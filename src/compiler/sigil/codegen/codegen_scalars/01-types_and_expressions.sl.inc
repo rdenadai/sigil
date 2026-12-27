@@ -498,10 +498,13 @@ class ScalarFunction:
             if (object_call is Annotation and object_call.reference_module == '' and
                 self.signatures.get(qualified(self.scope, node.value)) is None and self.local_or_global(node.value) is None):
                 return self.iterator_builtin(node, kind)
-        if node.kind == 'CallExpression' and node.value in ['transform', 'filter']:
-            if (object_call is Annotation and object_call.reference_module == '' and
+        if node.kind == 'CallExpression' and node.value in ['transform', 'filter', 'reduce', 'each']:
+            if (object_call is Annotation and object_call.reference_module in ['', '@builtin-spread'] and
                 self.signatures.get(qualified(self.scope, node.value)) is None and self.local_or_global(node.value) is None):
-                return self.iterator_callback(node, kind)
+                let arguments = self.iterator_arguments(node)
+                if node.value in ['reduce', 'each']:
+                    return self.iterator_terminal(node, kind, arguments)
+                return self.iterator_callback(node, kind, arguments)
         if node.kind in ['CallExpression', 'IndexedCall'] and is_c_pointer(kind):
             let info = self.kinds.get(key(node.kind, node.token, node.value))
             if info is Annotation and info.reference_module == '@c-pointer-constructor':
@@ -583,12 +586,12 @@ class ScalarFunction:
         return Err(unsupported(node))
 
     fn member_access(self, receiver: Operand, member: Node, token: Token) -> Result[Operand, CodegenError]:
-        if member.kind == 'CallExpression' and member.value == 'to_string':
-            let info = self.kinds.get(key(member.kind, member.token, member.value))
-            if info is Annotation and info.reference_module == '@provided-text':
         let method_value = self.kinds.get(key(member.kind, member.token, member.value))
         if method_value is Annotation and method_value.reference_module == '@bound-method-value':
             return self.bound_method_value(receiver, member, self.resolve_kind(method_value.inferred))
+        if member.kind == 'CallExpression' and member.value == 'to_string':
+            let info = self.kinds.get(key(member.kind, member.token, member.value))
+            if info is Annotation and info.reference_module == '@provided-text':
                 return self.format_text(receiver, member)
         if member.kind == 'CallExpression' and member.value in ['clone', 'compare', 'equals', 'hash']:
             let info = self.kinds.get(key(member.kind, member.token, member.value))

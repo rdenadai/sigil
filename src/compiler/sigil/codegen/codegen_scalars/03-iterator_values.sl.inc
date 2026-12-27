@@ -203,17 +203,27 @@
         self.release(iterator)
         return Ok(false)
 
-    fn iterator_callback(self, node: Node, kind: string) -> Result[Operand, CodegenError]:
-        if node.children.len() != 2:
+    fn iterator_arguments(self, node: Node) -> list[Node]:
+        let arguments: list[Node] = []
+        for argument in node.children:
+            if argument.kind == 'SpreadExpression':
+                for item in argument.children.get(0).children:
+                    arguments.append(item)
+            else:
+                arguments.append(argument)
+        return arguments
+
+    fn iterator_callback(self, node: Node, kind: string, arguments: list[Node]) -> Result[Operand, CodegenError]:
+        if arguments.len() != 2:
             return Err(unsupported(node))
-        let callback = node.children.get(1)
+        let callback = arguments.get(1)
         let parts = callable_parts(self.node_kind(callback))
         if parts.len() != 2 or parts.get(1) == 'none':
             return Err(unsupported(callback))
         let input = parts.get(0)
         let output_kind = iterator_element(kind)
         let filter_values = node.value == 'filter'
-        let iterator = try self.source_iterator(node.children.get(0), input)
+        let iterator = try self.source_iterator(arguments.get(0), input)
         let start = self.managed_slots.len()
         self.hold_temporary(iterator)
         let closure = self.hold_argument(try self.expression(callback))

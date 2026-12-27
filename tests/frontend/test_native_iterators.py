@@ -243,3 +243,35 @@ fn main() -> Result[None, PipelineError]:
 {Ana: adult}
 """
     )
+
+
+@pytest.mark.e2e
+def test_native_pipeline_terminals_keep_accumulators_and_report_iterator_failures(native_codegen: Path, tmp_path: Path) -> None:
+    (tmp_path / "main.sl").write_text(
+        """fn keep(total: list[int32], value: int32) -> list[int32]:
+    total.append(value)
+    return total
+
+fn main() -> Result[None, PipelineError]:
+    let source = [1, 2, 3]
+    print(try reduce(source, [0], keep))
+    print(try source |> reduce(0, lambda sum, value => sum + value))
+    try 'hé' |> each(lambda letter => print(letter))
+
+    let moving = [1, 2]
+    fn change(total: list[int32], value: int32) -> list[int32]:
+        moving.append(value)
+        total.append(value)
+        return total
+    match reduce(moving, [0], change):
+        Ok(total) => print(total)
+        Err(error) => print(error.message)
+    return Ok(None)
+"""
+    )
+    result = build_and_run(native_codegen, tmp_path)
+    assert (result.returncode, result.stdout, result.stderr) == (
+        0,
+        "[0, 1, 2, 3]\n6\nh\né\nsource mutated during iteration\n",
+        "",
+    )

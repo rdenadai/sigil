@@ -209,7 +209,7 @@
             return self.print_type(node)
         if index < 0 and node.value == 'range' and binding < 0:
             return self.builtin_range(node)
-        if index < 0 and binding < 0 and node.value in ['transform', 'filter']:
+        if index < 0 and binding < 0 and node.value in ['transform', 'filter', 'reduce', 'each']:
             return self.iterator_callback(node)
         if index < 0 and binding < 0 and node.value == 'reversed':
             return self.reversed_call(node)

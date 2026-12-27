@@ -437,6 +437,9 @@
 
     fn iterator_callback(self, node: Node) -> string:
         let name = node.value
+        let reducing = name == 'reduce'
+        let terminal = reducing or name == 'each'
+        let count: int64 = reducing ? 3 : 2
         let arguments: list[Node] = []
         let anchors: list[Token] = []
         let spread = false
@@ -456,36 +459,67 @@
             else:
                 arguments.append(argument)
                 anchors.append(argument.token)
-        if arguments.len() != 2:
-            self.error(node.token, 'E0306', `{name} expects 2 argument(s), got {arguments.len()}`,
-                       help='Provide 2 arguments')
+        if arguments.len() != count:
+            self.error(node.token, 'E0306', `{name} expects {count} argument(s), got {arguments.len()}`,
+                       help=`Provide {count} arguments`)
             return ''
         let source = self.expression_type(arguments.get(0))
         if source == '':
             return ''
         let element = self.iterator_element(source)
         if element == '':
-            self.error(node.token, 'E0307', `{name} expects an iterable source as its first argument`)
+            let detail = terminal ? '' : ' as its first argument'
+            self.error(node.token, 'E0307', `{name} expects an iterable source{detail}`)
             return ''
         if not self.check_iteration_element(element, node.token):
             return ''
-        let callback = arguments.get(1)
-        let anchor = anchors.get(1)
+        let seed = reducing ? self.expression_type(arguments.get(1)) : 'none'
+        if seed == '':
+            return ''
+        let callback = arguments.get(count - 1)
+        let anchor = anchors.get(count - 1)
         if callback.kind == 'Identifier' and self.lookup(callback.value) < 0:
             let index = self.functions.get(callback.value, -1)
             let target = index < 0 ? self.imported_functions.get(callback.value) : self.signatures.get(index)
-            if target is Signature and (target.effects.len() > 0 or target.blocking):
-                self.error(anchor, 'E0375', `{name} callback must be effect-set pure`)
-                return ''
-        let contextual = self.records.apply_type('Callable', [element, name == 'filter' ? 'bool' : ''])
+            if target is Signature:
+                if terminal:
+                    self.track_blocking_call(node, target)
+                else if target.effects.len() > 0 or target.blocking:
+                    self.error(anchor, 'E0375', `{name} callback must be effect-set pure`)
+                    return ''
+        let parts = reducing ? [seed, element, seed] : [element, name == 'filter' ? 'bool' : (terminal ? 'none' : '')]
+        let contextual = self.records.apply_type('Callable', parts)
         let kind = self.expression_type(callback, contextual)
         if kind == '':
             return ''
         let types = self.records.arguments(kind)
-        if not self.records.is_callable_kind(kind) or types.len() != 2:
-            self.error(anchor, 'E0307', `{name} expects a unary callback`)
+        if not self.records.is_callable_kind(kind) or types.len() != count:
+            self.error(anchor, 'E0307', `{name} expects a {reducing ? 'binary' : 'unary'} callback`)
             return ''
-        if callable_effects(kind).len() != 0:
+        let required = callable_effects(kind)
+        if terminal:
+            for requirement in required:
+                if requirement == 'Blocking':
+                    if self.in_async_function():
+                        self.error(node.token, 'E0374', 'Blocking call in async fn would stop every Task')
+                        return ''
+                else:
+                    self.skip(anchor)
+                    return ''
+            if reducing and (types.get(0) != seed or types.get(1) != element):
+                self.error(anchor, 'E0307', 'reduce callback parameters do not match seed and element types')
+                return ''
+            if reducing and types.get(2) != seed:
+                self.error(anchor, 'E0307', 'reduce callback must return the accumulator type')
+                return ''
+            if not reducing and (types.get(0) != element or types.get(1) != 'none'):
+                self.error(anchor, 'E0307', 'each callback must be T -> None')
+                return ''
+            let result = self.records.apply_type('Result', [seed, PIPELINE_ERROR_KIND])
+            if spread:
+                self.annotate(node, result, '@builtin-spread')
+            return result
+        if required.len() != 0:
             self.error(anchor, 'E0375', `{name} callback must be effect-set pure`)
             return ''
         if types.get(0) != element:
