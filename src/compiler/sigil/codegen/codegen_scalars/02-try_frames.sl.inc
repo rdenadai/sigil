@@ -72,6 +72,10 @@
         return Ok(None)
 
     fn emit_exit_target(self, transfer: ControlExit) -> Result[None, CodegenError]:
+        if transfer.task_cancelled:
+            self.release_function_values()
+            self.lines.append(self.returns == 'none' ? '    ret void' : `    ret {self.layouts.llvm_type(self.returns)} zeroinitializer`)
+            return Ok(None)
         if transfer.label == '':
             return self.emit_immediate_return(transfer.payload)
         if transfer.address != '':

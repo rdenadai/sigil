@@ -13,8 +13,8 @@
         let label = self.next_label()
         self.lines.append(`    br i1 {cancelled}, label %await_cancel{label}, label %await_ready{label}`)
         self.lines.append(`await_cancel{label}:`)
-        self.release_function_values()
-        self.lines.append(self.returns == 'none' ? '    ret void' : `    ret {self.layouts.llvm_type(self.returns)} zeroinitializer`)
+        let unwinding = ControlExit { payload: Operand { kind: 'none', value: '0' }, task_cancelled: true }
+        try self.emit_control_exit(unwinding)
         self.lines.append(`await_ready{label}:`)
         let value = '0'
         if kind != 'none':

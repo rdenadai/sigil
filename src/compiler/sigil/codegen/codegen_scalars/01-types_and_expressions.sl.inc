@@ -124,6 +124,7 @@ record ControlExit:
     scope_start: int64 = 0
     try_depth: int64 = 0
     loop_depth: int64 = 0
+    task_cancelled: bool = false
 
 class TryFrame:
     pub variables: map[string, StorageSlot]

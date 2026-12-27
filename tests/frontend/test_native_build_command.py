@@ -73,6 +73,47 @@ def test_standalone_run_links_the_async_runtime(standalone_linker: tuple[Path, d
 
 
 @pytest.mark.e2e
+def test_standalone_await_runs_nested_finally_during_cancellation(
+    standalone_linker: tuple[Path, dict[str, str]], tmp_path: Path
+) -> None:
+    source = tmp_path / "await_cleanup.sl"
+    source.write_text(
+        """import std.chrono.time as time
+from std.chrono.time import Duration
+
+async fn child(wait: Duration) -> string:
+    try:
+        try:
+            await time.sleep(wait)
+            return 'ready'
+        finally:
+            print('child inner')
+    finally:
+        print('child outer')
+
+async fn parent(wait: Duration) -> string:
+    try:
+        return await child(wait)
+    finally:
+        print('parent')
+
+async fn main():
+    print(await parent(time.milliseconds(1)))
+    match await time.timeout(parent(time.seconds(10)), time.milliseconds(100)):
+        Ok(value) => print(value)
+        Err(_) => print('cancelled')
+""",
+        encoding="utf-8",
+    )
+    ran = invoke(standalone_linker, source, "run", str(source))
+    assert (ran.returncode, ran.stdout, ran.stderr) == (
+        0,
+        "child inner\nchild outer\nparent\nready\nparent\nchild inner\nchild outer\ncancelled\n",
+        "",
+    )
+
+
+@pytest.mark.e2e
 def test_standalone_build_exports_the_c_abi_in_both_library_formats(
     standalone_linker: tuple[Path, dict[str, str]], tmp_path: Path
 ) -> None:
