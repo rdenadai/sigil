@@ -254,6 +254,8 @@ export class LoweredTypes:
                     self.native_handles.set(handle_kind, 'process_child')
                 else if handle_kind == 'sigil_module_3_std_6_system_7_process___Pipe':
                     self.native_handles.set(handle_kind, 'stream')
+                else if handle_kind == 'sigil_module_3_std_6_system_6_shared___SharedBuffer':
+                    self.native_handles.set(handle_kind, 'shared_buffer')
                 else if handle_kind == 'sigil_module_3_std_4_data_6_sqlite___Connection':
                     self.native_handles.set(handle_kind, 'sqlite_connection')
                 else if handle_kind == 'sigil_module_3_std_4_data_6_sqlite___Request':

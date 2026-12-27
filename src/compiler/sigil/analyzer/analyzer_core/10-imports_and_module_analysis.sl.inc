@@ -327,6 +327,9 @@
         if self.module_name == 'std.system.process':
             self.register_process(anchor)
             return
+        if self.module_name == 'std.system.shared':
+            self.register_shared_memory(anchor)
+            return
         if self.module_name == 'std.network.net':
             self.register_network(anchor)
             return

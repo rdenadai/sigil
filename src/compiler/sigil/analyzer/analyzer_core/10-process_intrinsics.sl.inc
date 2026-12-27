@@ -9,6 +9,32 @@
     fn native_task(self, result: string, failure: string) -> string:
         return self.records.apply_type('Task', [self.records.apply_type('Result', [result, failure])])
 
+    fn register_shared_memory(self, anchor: Token) -> None:
+        let buffer = self.native_handle('SharedBuffer', true)
+        let failure = self.record_identity('SharedError')
+        let mapped = self.records.apply_type('Result', [buffer, failure])
+        let removed = self.records.apply_type('Result', ['none', failure])
+        let bytes = self.records.apply_type('list', ['byte'])
+        self.register_std_native(anchor, 'create', 'sigil_shared_create', ['name', 'size'], ['string', 'int64'], mapped, exported=true)
+        self.register_std_native(anchor, 'open', 'sigil_shared_open', ['name'], ['string'], mapped, exported=true)
+        self.register_std_native(anchor, 'unlink', 'sigil_shared_unlink', ['name'], ['string'], removed, exported=true)
+        self.register_std_native(anchor, 'allocate', 'sigil_shared_allocate', ['size'], ['int64'], mapped, exported=true)
+        self.register_std_native(anchor, 'size', 'sigil_shared_size', ['buffer'], [buffer], 'int64', exported=true)
+        self.register_std_native(anchor, 'read_bytes', 'sigil_shared_read_bytes', ['buffer', 'offset', 'count'], [buffer, 'int64', 'int64'], bytes, exported=true)
+        self.register_std_native(anchor, 'write_bytes', 'sigil_shared_write_bytes', ['buffer', 'offset', 'data'], [buffer, 'int64', bytes], 'none', exported=true)
+        let position = ['buffer', 'offset']
+        let position_types = [buffer, 'int64']
+        for view in [('u8', 'byte'), ('i32', 'int32'), ('i64', 'int64'), ('f64', 'float64')]:
+            let (suffix, kind) = view
+            self.register_std_native(anchor, `get_{suffix}`, `sigil_shared_get_{suffix}`, position, position_types, kind, exported=true)
+            self.register_std_native(anchor, `set_{suffix}`, `sigil_shared_set_{suffix}`, ['buffer', 'offset', 'value'], [buffer, 'int64', kind], 'none', exported=true)
+            if suffix in ['i32', 'i64']:
+                self.register_std_native(anchor, `atomic_load_{suffix}`, `sigil_shared_atomic_load_{suffix}`, position, position_types, kind, exported=true)
+                self.register_std_native(anchor, `atomic_store_{suffix}`, `sigil_shared_atomic_store_{suffix}`, ['buffer', 'offset', 'value'], [buffer, 'int64', kind], 'none', exported=true)
+                self.register_std_native(anchor, `atomic_add_{suffix}`, `sigil_shared_atomic_add_{suffix}`, ['buffer', 'offset', 'delta'], [buffer, 'int64', kind], kind, exported=true)
+                self.register_std_native(anchor, `compare_exchange_{suffix}`, `sigil_shared_compare_exchange_{suffix}`,
+                                         ['buffer', 'offset', 'expected', 'desired'], [buffer, 'int64', kind, kind], kind, exported=true)
+
     fn register_process(self, anchor: Token) -> None:
         let child = self.native_handle('Child', true)
         let pipe = self.native_handle('Pipe', true)
