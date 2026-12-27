@@ -17,7 +17,7 @@ from source_targets import directory_sources
 from source_unit import CompileUnit
 from test_properties import PropertySettings, property_failure_file, property_seed
 from verification_command import needs_strict_verification, property_refutations, verify_source_units
-from test_report import TestOutcome, case_passed, report_case, report_tests, run_case, run_property_case
+from test_report import TestOutcome, case_passed, report_case, report_case_failure, report_tests, run_case, run_property_case
 
 extern 'C' fn calloc(count: int64, size: int64) -> ptr[byte]
 extern 'C' fn free(memory: ptr[byte]) -> None
@@ -649,6 +649,14 @@ export async fn finish_tests(suite: TestPlan) -> int32:
     let failures: int64 = 0
     let passed: int64 = 0
     for file in suite.tests:
+        if not suite.json and (not suite.fail_fast or failures == 0):
+            let seeds = false
+            for item in file.cases:
+                seeds := seeds or item.parameterized
+            let count = file.cases.len()
+            let noun = count == 1 ? 'test' : 'tests'
+            let seed = seeds ? ` with seed {suite.properties.seed}` : ''
+            write_report(1, `running {count} {noun} from {file.source}{seed}\n`)
         for index in 0..file.cases.len():
             if suite.fail_fast and failures != 0:
                 break
@@ -659,17 +667,22 @@ export async fn finish_tests(suite: TestPlan) -> int32:
                                         property_failure_file(path.parent(file.build.work), file.source, item.name),
                                         file.suggestions.get(item.name, [])) :
                 await run_case(program, file.filename, item.name, index, suite.capture))
-            if case_passed(result):
+            let succeeded = case_passed(result)
+            if succeeded:
                 passed += 1
             else:
                 failures += 1
-            if suite.json:
-                results.append(result)
-            else:
+            if suite.json or not succeeded:
+                results.append(TestOutcome { ...result, source: file.source })
+            if not suite.json:
                 report_case(result)
         cleanup(file.build)
     if suite.json:
         report_tests(results, suite.diagnostics, suite.diagnostic_file)
     else:
-        print(`{passed} passed, {failures} failed`)
+        if failures != 0:
+            write_report(1, '\nfailures:\n')
+            for failure in results:
+                report_case_failure(failure)
+        write_report(1, `\n{passed} passed, {failures} failed\n`)
     return failures == 0 ? 0 : 1

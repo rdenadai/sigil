@@ -9,6 +9,7 @@ const TIMEOUT: int32 = 60
 export record TestOutcome:
     filename: string
     name: string
+    source: string = ''
     status: Option[int32] = None
     stdout: string = ''
     stderr: string = ''
@@ -81,29 +82,33 @@ export fn case_passed(result: TestOutcome) -> bool:
 
 export fn report_case(result: TestOutcome) -> None:
     let property = result.property
-    if case_passed(result):
-        if property is PropertyReport:
-            write_report(1, `PASS {result.name} ({property.cases} cases)\n`)
+    let passed = case_passed(result)
+    let status = passed ? 'ok' : 'FAILED'
+    let cases = passed and property is PropertyReport ? ` ({property.cases} cases)` : ''
+    write_report(1, `test {result.name} ... {status}{cases}\n`)
+
+fn report_test_stream(label: string, value: string) -> None:
+    if value != '':
+        write_report(1, `--- {label} ---\n`)
+        write_report(1, value)
+        if not value.ends_with('\n'):
+            write_report(1, '\n')
+
+export fn report_case_failure(result: TestOutcome) -> None:
+    write_report(1, `\n---- {result.name} ({result.source}) ----\n`)
+    let property = result.property
+    if property is PropertyReport:
+        if property.saved:
+            write_report(1, 'property failed on the counterexample saved by an earlier run\n')
+        else if property.solved:
+            write_report(1, 'property failed on a counterexample of the solver\n')
         else:
-            write_report(1, `PASS {result.name}\n`)
-    else:
-        let status = result.status
-        let description = result.message
-        if status is int32 and property is not PropertyReport:
-            let code = status < 0 ? 128 - status : status
-            description := `exit {code}`
-        write_report(1, `FAIL {result.name} ({description})\n`)
-        write_report(1, result.stdout)
-        write_report(2, result.stderr)
-        if property is PropertyReport:
-            if property.saved:
-                write_report(1, 'property failed on the counterexample saved by an earlier run\n')
-            else if property.solved:
-                write_report(1, 'property failed on a counterexample of the solver\n')
-            else:
-                write_report(1, `property failed after {property.cases} cases with seed {property.seed}\n`)
-            for argument in property.counterexample:
-                write_report(1, `counterexample: {argument.name} = {argument.text}\n`)
+            write_report(1, `property failed after {property.cases} cases with seed {property.seed}\n`)
+        for argument in property.counterexample:
+            write_report(1, `counterexample: {argument.name} = {argument.text}\n`)
+    report_test_stream('stdout', result.stdout)
+    report_test_stream('stderr', result.stderr)
+    write_report(1, `{result.message}\n`)
 
 fn property_json(report: PropertyReport) -> string:
     let values: list[string] = []

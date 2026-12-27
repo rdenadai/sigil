@@ -35,13 +35,16 @@ test 'continues after failure':
     directory = tmp_path / "isolated build"
     result = invoke(standalone_linker, source, "test", f"--build-dir={directory}", str(source))
     assert result.returncode == 1
-    assert result.stdout.splitlines() == [
-        "PASS passes",
-        "FAIL fails (exit 134)",
-        "PASS continues after failure",
-        "2 passed, 1 failed",
+    assert result.stdout.splitlines()[:4] == [
+        f"running 3 tests from {source}",
+        "test passes ... ok",
+        "test fails ... FAILED",
+        "test continues after failure ... ok",
     ]
-    assert "assertion failed: assert twice(3) == 9" in result.stderr
+    assert f"\nfailures:\n\n---- fails ({source}) ----\n--- stderr ---\n" in result.stdout
+    assert "assertion failed: assert twice(3) == 9" in result.stdout
+    assert result.stdout.endswith("killed by signal SIGABRT\n\n2 passed, 1 failed\n")
+    assert result.stderr == ""
     assert not list(directory.iterdir())
 
 
@@ -63,7 +66,12 @@ def test_standalone_runs_scalar_property_tests(standalone_linker: tuple[Path, di
         f"--build-dir={directory}",
         str(source),
     )
-    assert (result.returncode, result.stdout, result.stderr) == (0, "PASS property (7 cases)\n1 passed, 0 failed\n", "")
+    assert (result.returncode, result.stdout, result.stderr) == (
+        0,
+        f"running 1 test from {source} with seed 18446744073709551615\n"
+        "test property ... ok (7 cases)\n\n1 passed, 0 failed\n",
+        "",
+    )
     assert not list(directory.iterdir())
 
     invalid = invoke(standalone_linker, source, "test", "--seed=18446744073709551616", str(source))
@@ -144,7 +152,7 @@ def test_standalone_generates_compound_property_arguments(
     result = invoke(standalone_linker, source, "test", "--cases=20", "--seed=42", str(source))
     assert (result.returncode, result.stdout, result.stderr) == (
         0,
-        "PASS compound (20 cases)\n1 passed, 0 failed\n",
+        f"running 1 test from {source} with seed 42\ntest compound ... ok (20 cases)\n\n1 passed, 0 failed\n",
         "",
     )
 
@@ -203,7 +211,7 @@ test 'draws list'(numbers: list[int32] from list_of(small)):
     result = invoke(standalone_linker, source, "test", "--cases=25", "--seed=42", str(source))
     assert (result.returncode, result.stdout, result.stderr) == (
         0,
-        "PASS draws list (25 cases)\n1 passed, 0 failed\n",
+        f"running 1 test from {source} with seed 42\ntest draws list ... ok (25 cases)\n\n1 passed, 0 failed\n",
         "",
     )
 
@@ -279,7 +287,14 @@ def test_standalone_discovers_and_filters_tests_in_directory(
     build = tmp_path / "artifacts"
     result = invoke(standalone_linker, project / "a.sl", "test", str(project), "--filter=keep", f"--build-dir={build}")
     assert (result.returncode, result.stderr) == (0, "")
-    assert result.stdout.splitlines() == ["PASS keep first", "PASS keep nested", "2 passed, 0 failed"]
+    assert result.stdout.splitlines() == [
+        f"running 1 test from {project / 'a.sl'}",
+        "test keep first ... ok",
+        f"running 1 test from {project / 'nested' / 'b_test.sl'}",
+        "test keep nested ... ok",
+        "",
+        "2 passed, 0 failed",
+    ]
     assert not list(build.iterdir())
 
 
@@ -292,8 +307,11 @@ def test_standalone_test_fail_fast_removes_unrun_artifacts(
     build = tmp_path / "artifacts"
     result = invoke(standalone_linker, source, "test", "--fail-fast", str(source), f"--build-dir={build}")
     assert result.returncode == 1
-    assert result.stdout.splitlines() == ["FAIL fail (exit 134)", "0 passed, 1 failed"]
-    assert "assertion failed" in result.stderr
+    assert result.stdout.startswith(f"running 2 tests from {source}\ntest fail ... FAILED\n")
+    assert "test unrun" not in result.stdout
+    assert "assertion failed" in result.stdout
+    assert result.stdout.endswith("killed by signal SIGABRT\n\n0 passed, 1 failed\n")
+    assert result.stderr == ""
     assert not list(build.iterdir())
 
 
@@ -351,10 +369,14 @@ def test_standalone_shows_passing_output_only_when_requested(
     source.write_text("test 'pass':\n    print('child output')\n")
     captured = invoke(standalone_linker, source, "test", str(source))
     streamed = invoke(standalone_linker, source, "test", "--no-capture", str(source))
-    assert (captured.returncode, captured.stdout, captured.stderr) == (0, "PASS pass\n1 passed, 0 failed\n", "")
+    assert (captured.returncode, captured.stdout, captured.stderr) == (
+        0,
+        f"running 1 test from {source}\ntest pass ... ok\n\n1 passed, 0 failed\n",
+        "",
+    )
     assert (streamed.returncode, streamed.stdout, streamed.stderr) == (
         0,
-        "child output\nPASS pass\n1 passed, 0 failed\n",
+        f"running 1 test from {source}\nchild output\ntest pass ... ok\n\n1 passed, 0 failed\n",
         "",
     )
 
@@ -388,7 +410,11 @@ test 'async':
 """
     )
     result = invoke(standalone_linker, source, "test", str(source))
-    assert (result.returncode, result.stdout, result.stderr) == (0, "PASS sync\nPASS async\n2 passed, 0 failed\n", "")
+    assert (result.returncode, result.stdout, result.stderr) == (
+        0,
+        f"running 2 tests from {source}\ntest sync ... ok\ntest async ... ok\n\n2 passed, 0 failed\n",
+        "",
+    )
     assert invocations.read_text() == "linked\n"
 
 
