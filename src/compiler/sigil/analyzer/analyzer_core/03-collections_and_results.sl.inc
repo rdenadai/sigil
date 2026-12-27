@@ -693,9 +693,11 @@
         let value = layout is ClassLayout ? self.class_member(node, layout, selector, -1, receiver_kind=inner, expected=expected) :
                     self.record_member(inner, selector, selector.token, expected)
         self.conditional_value_depth -= 1
-        if value == '' or self.records.base(value) == 'Option':
-            return value
-        return self.records.apply_type('Option', [value])
+        if value == '':
+            return ''
+        let result = self.records.base(value) == 'Option' ? value : self.records.apply_type('Option', [value])
+        self.annotate(node, result, '@safe-member')
+        return result
 
     fn open_result_issue(self, node: Node, kind: string) -> Option[AnalysisIssue]:
         if self.records.base(kind) != 'Result' or not self.records.arguments(kind).contains('Unknown'):
