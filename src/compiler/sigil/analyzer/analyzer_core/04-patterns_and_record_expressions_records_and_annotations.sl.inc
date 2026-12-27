@@ -310,6 +310,13 @@
         return actual
 
     fn literal_field_default(self, node: Node) -> bool:
+        if node.kind == 'ClassMemberAccess' and node.children.len() == 1:
+            let owner = node.value
+            let member = node.children.get(0)
+            loop member.kind == 'ClassMemberAccess' and member.children.len() == 1:
+                owner := `{owner}.{member.value}`
+                member := member.children.get(0)
+            return member.kind == 'ClassMemberAccess' and member.children.len() == 0 and self.records.enum_type(owner) is EnumLayout
         let persistent = node.kind == 'CallExpression' and self.records.persistent_collection(self.records.class_types.get(node.value, ''))
         if node.kind == 'CallExpression' and node.value not in ['Ok', 'Err'] and not persistent:
             return false
