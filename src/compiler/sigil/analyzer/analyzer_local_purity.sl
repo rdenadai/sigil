@@ -424,7 +424,10 @@ class LocalPurity:
             if source is not ModuleExports or destination is not ModuleExports:
                 return PurityFailure { token: site.token }
             for specialization in source.proof_specializations:
-                if specialization.kind != site.kind or specialization.token != site.token or specialization.value != site.value:
+                let at_site = specialization.kind == site.kind and specialization.token == site.token and specialization.value == site.value
+                let at_call = (specialization.kind == invocation.kind and specialization.token == invocation.token and
+                               specialization.value == invocation.value)
+                if not at_site and not at_call:
                     continue
                 let bindings = specialization.bindings
                 for index in 0..(bindings.len() // 2):
