@@ -66,8 +66,8 @@
         self.effect_handlers := outer
         return Ok(None)
 
-    fn recursive_return_branches(self, routine: Signature, subject: Node) -> list[Node]:
-        if (routine.body.len() not in [1, 2] or routine.measure_group != '' or routine.asynchronous or
+    fn recursive_return_branches(self, routine: Signature, subject: Node, body: list[Node]) -> list[Node]:
+        if (body.len() not in [1, 2] or routine.measure_group != '' or routine.asynchronous or
             subject.children.len() != routine.parameter_types.len()):
             return []
         # Omitted defaults could suspend before entry. Restrict this proof to
@@ -78,18 +78,18 @@
         for parameter in routine.parameter_types:
             if not self.suspension_value(parameter):
                 return []
-        let condition = routine.body.get(0)
+        let condition = body.get(0)
         if condition.kind != 'ConditionalStatement':
             return []
         let branches = condition.children
-        if branches.len() + routine.body.len() != 3:
+        if branches.len() + body.len() != 3:
             return []
         let first = branches.get(0)
         let branch = first.children.get(1).children
         if not self.tail_capture_quiet(first.children.get(0)) or branch.len() != 1:
             return []
-        let alternative = routine.body.len() == 2 ? [routine.body.get(1)] : branches.get(1).children
-        if alternative.len() != 1 or routine.body.len() == 1 and branches.get(1).kind != 'ElseStatement':
+        let alternative = body.len() == 2 ? [body.get(1)] : branches.get(1).children
+        if alternative.len() != 1 or body.len() == 1 and branches.get(1).kind != 'ElseStatement':
             return []
         let left = branch.get(0)
         let right = alternative.get(0)

@@ -11,7 +11,7 @@
         let entry = self.suspension_routine(subject, kind)
         if entry is not Signature:
             return Err(unsupported(clause))
-        let branches = self.recursive_return_branches(entry, subject)
+        let branches = self.recursive_return_branches(entry, subject, entry.body)
         if branches.len() != 0:
             let tail = self.tail_recursive_request(entry, branches)
             if tail is Node:
@@ -19,6 +19,9 @@
             let pending = self.recursive_accumulator(entry, branches)
             if pending is RecursiveAccumulator:
                 return self.handle_recursive_effect(node, clause, kind, pending.request, accumulator=pending)
+        let cleaned = self.recursive_finally_accumulator(entry, subject)
+        if cleaned is RecursiveAccumulator:
+            return self.handle_recursive_effect(node, clause, kind, cleaned.request, accumulator=cleaned)
         let forwarding = self.suspension_forwarding(entry)
         let computation = entry
         if forwarding is EffectForward:

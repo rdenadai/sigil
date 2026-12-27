@@ -209,6 +209,7 @@ class RecursiveAccumulator:
     pub recursive: Node
     pub addition: Node
     pub request: Node
+    pub cleanup: list[Node] = []
 
     fn new(routine: Signature, condition: Node, recurses_when_true: bool, recursive: Node, addition: Node, request: Node):
         self.routine = routine

@@ -486,3 +486,62 @@ fn main():
         assert "integer overflow" in result.stderr
     else:
         assert result.stderr == ""
+
+
+@pytest.mark.e2e
+@pytest.mark.parametrize(
+    ("answer", "expected"),
+    [
+        (
+            "continue",
+            "leaf 0\nparent 0\nparent 1\nparent 2\nparent 3\n"
+            "parent 0\nparent 1\nparent 2\nparent 3\n13\n17\n"
+            "parent 0\nparent 1\nparent 2\nparent 3\n30\ncleanup\n",
+        ),
+        ("abort", "leaf 0\nparent 0\nparent 1\nparent 2\nparent 3\n99\ncleanup\n"),
+        ("consume", "leaf 0\nparent 0\nparent 1\nparent 2\nparent 3\n13\ncleanup\n"),
+        ("shallow", "leaf 0\nparent 0\nparent 0\n7\n11\nparent 0\n18\ncleanup\n"),
+    ],
+)
+def test_multishot_recursive_finally_runs_in_frame_order(
+    native_codegen: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, answer: str, expected: str
+) -> None:
+    monkeypatch.setenv("SIGIL_STANDALONE_E2E", str(native_codegen))
+    run_with_asan(
+        tmp_path,
+        """effect Choice:
+    fn pick(message: string) -> int32:
+        ...
+
+fn choose(remaining: int32) -> int32 & {Choice}:
+    try:
+        if remaining > 0:
+            return choose(remaining - 1) + remaining
+        else:
+            return perform Choice.pick(`leaf {remaining}`)
+    finally:
+        print(`parent {remaining}`)
+
+fn main():
+    let answer = input()
+    let depth: int32 = answer == 'shallow' ? 0 : 3
+    try:
+        let result = handle choose(depth):
+            effect Choice.pick(message):
+                print(message)
+                if answer == 'abort':
+                    abort 99
+                if answer == 'consume':
+                    return resume 7
+                let first = resume 7
+                let second = resume 11
+                print(first)
+                print(second)
+                return first + second
+        print(result)
+    finally:
+        print('cleanup')
+""",
+        expected,
+        input_data=f"{answer}\n",
+    )
