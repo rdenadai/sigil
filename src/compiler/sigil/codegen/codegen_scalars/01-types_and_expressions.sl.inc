@@ -1,3 +1,5 @@
+from analyzer_comptime_eval import constant_site
+from analyzer_comptime_math import ConstantValue
 import std.files.path as path
 import std.formats.encoding as encoding
 from analyzer_classes import ClassField, ClassLayout, ClassMethod
@@ -293,6 +295,12 @@ class ScalarFunction:
         let kind = self.node_kind(node)
         if node.kind == 'NoneLiteral':
             return Ok(Operand { kind: 'none', value: '0' })
+        if node.kind == 'ComptimeExpression':
+            let stored = self.unit.analysis.comptime_values.get(constant_site(node))
+            if stored is not ConstantValue:
+                return Err(unsupported(node))
+            let value = stored.kind == 'bool' ? (stored.number == 0 ? 'false' : 'true') : stored.number.to_string()
+            return Ok(Operand { kind: stored.kind, value: value })
         if node.kind == 'TryExpression':
             return self.try_result(node)
         if node.kind == 'AwaitExpression':
