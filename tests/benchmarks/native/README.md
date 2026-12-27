@@ -15,3 +15,11 @@ scratch=$(mktemp -d)
 This small Collatz case checks the workflow. The reference models supply the expected checksums for larger workloads. The Python benchmark suite also measures individual compiler phases.
 
 Pass `build-cold` or `build-warm` as the last argument and use a fresh build directory for each comparison. The compiler commands use optimized builds, separate XDG cache locations and the same source. Executable output is checked outside the measured build.
+
+From the repository root, validate the maintained benchmark programs with one compiler:
+
+```sh
+"$scratch/tools/compare" validate "$seed" "$scratch/smoke"
+```
+
+This builds each workload with and without optimization and checks its exit status, checksum and stderr. Append a workload name such as `collatz` to run only that program. The checked-in checksums come from the reference models and are verified against them by the reference test suite. The validation command itself runs without Python.

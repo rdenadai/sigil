@@ -1,6 +1,16 @@
 import std.formats.encoding as encoding
+import std.formats.json as json
+from std.formats.json import FromJson
+import std.files.io as io
+import std.files.path as path
 import std.system.env as env
 import std.system.process as process
+
+@derive(FromJson)
+record ValidationCase:
+    name: string
+    size: int64
+    expected: string
 
 record Benchmark:
     older: string
@@ -16,8 +26,11 @@ fn failure(context: string, details: string) -> bool:
     print(`{context}: {details}`)
     return false
 
-async fn compile_one(compiler: string, workload: string, build_dir: string) -> bool:
-    let arguments = ['build', '--optimize', `--build-dir={build_dir}`, workload]
+async fn compile_one(compiler: string, workload: string, build_dir: string, optimized: bool = true) -> bool:
+    let arguments = ['build', `--build-dir={build_dir}`]
+    if optimized:
+        arguments.append('--optimize')
+    arguments.append(workload)
     return match await process.run(compiler, arguments):
         Ok(result) => process.success(result.status) or failure('compile', encoding.from_utf8_lossy(result.stderr))
         Err(error) => failure('compile', error.message)
@@ -89,8 +102,54 @@ async fn compare(benchmark: Benchmark, binary: string) -> bool:
                 return false
     return true
 
+fn check_validation_result(item: ValidationCase, mode: string, result: process.ProcessResult) -> bool:
+    let output = encoding.from_utf8_lossy(result.stdout).trim()
+    if not process.success(result.status) or result.stderr.len() != 0 or output != item.expected:
+        let errors = encoding.from_utf8_lossy(result.stderr)
+        return failure(item.name, `{mode} expected '{item.expected}', got '{output}'\n{errors}`)
+    return true
+
+async fn validate_case(compiler: string, scratch: string, item: ValidationCase, optimized: bool) -> bool:
+    let mode = optimized ? 'optimized' : 'plain'
+    let build_dir = path.join(path.join(scratch, item.name), mode)
+    let source = path.join('tests/benchmarks/programs', `{item.name}.sl`)
+    if not await compile_one(compiler, source, build_dir, optimized):
+        return failure(item.name, `{mode} build failed`)
+    return match await process.run(path.join(build_dir, item.name), [item.size.to_string()], env={'LC_ALL': 'C'}):
+        Ok(result) => check_validation_result(item, mode, result)
+        Err(error) => failure(item.name, `{mode} execution failed: {error.message}`)
+
+async fn validate_suite(args: list[string]) -> Result[bool, Error]:
+    let input = try await io.read_text('tests/benchmarks/native/smoke.json')
+    let cases = try json.parse_as[list[ValidationCase]](input)
+    let compiler = args.get(1)
+    let scratch = try path.absolute(args.get(2))
+    let selected = args.get(3, '')
+    let passed = 0
+    let failed = 0
+    for item in cases:
+        if selected != '' and item.name != selected:
+            continue
+        for optimized in [false, true]:
+            if await validate_case(compiler, scratch, item, optimized):
+                passed += 1
+            else:
+                failed += 1
+    print(`{passed} passed, {failed} failed`)
+    if passed == 0 and failed == 0:
+        return Ok(failure('validate', `Unknown workload '{selected}'`))
+    return Ok(failed == 0)
+
 async fn main() -> int32:
     let args = env.args()
+    if args.get(0, '') == 'validate':
+        if args.len() not in [3, 4]:
+            print('usage: compare validate COMPILER BUILD_DIR [WORKLOAD]')
+            return 2
+        let passed = match await validate_suite(args):
+            Ok(valid) => valid
+            Err(error) => failure('validate', error.message)
+        return passed ? 0 : 1
     if args.len() not in [8, 9]:
         print('usage: compare OLD_COMPILER NEW_COMPILER ABS_SOURCE ABS_BUILD_DIR EXE_NAME SIZE EXPECTED REPEATS [run|build-cold|build-warm]')
         return 2

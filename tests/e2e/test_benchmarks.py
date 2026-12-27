@@ -18,6 +18,9 @@ PROGRAMS = BENCHMARKS / "programs"
 
 def test_every_program_is_a_workload() -> None:
     assert {path.stem for path in PROGRAMS.glob("*.sl")} == set(WORKLOADS)
+    assert json.loads((BENCHMARKS / "native/smoke.json").read_text()) == [
+        {"name": name, "size": size, "expected": model(size)} for name, (model, size, _) in WORKLOADS.items()
+    ]
 
 
 @pytest.mark.parametrize("options", [(), ("--optimize",)], ids=["plain", "optimized"])
