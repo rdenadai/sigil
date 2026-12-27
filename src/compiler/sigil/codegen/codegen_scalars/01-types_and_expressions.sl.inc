@@ -399,7 +399,15 @@ class ScalarFunction:
             return Ok(Operand { ...value, kind: node.value })
         if node.kind == 'ComptimeExpression':
             let stored = self.unit.analysis.comptime_values.get(constant_site(node))
-            return stored is ConstantValue ? self.comptime_operand(node, stored) : Err(unsupported(node))
+            if stored is not ConstantValue:
+                return Err(unsupported(node))
+            let value = try self.comptime_operand(node, stored)
+            let info = self.kinds.get(key(node.kind, node.token, node.value))
+            if info is Annotation and info.reference_module == '@check-refinement-literal':
+                return self.check_refined_operand(node, self.node_kind(node), value)
+            if info is Annotation and info.reference_module == '@primitive-refinement':
+                return Ok(Operand { ...value, kind: self.node_kind(node) })
+            return Ok(value)
         if node.kind == 'EmbeddedComptime':
             let stored = self.comptime_slots.remove(node.value)
             return stored is ConstantValue ? self.comptime_operand(node, stored) : Err(unsupported(node))
@@ -452,6 +460,13 @@ class ScalarFunction:
         if object_call is Annotation and object_call.reference_module == '@check-refinement-number':
             let value = Operand { kind: refinement_storage(kind), value: object_call.reference_name }
             return self.check_refined_operand(node, kind, value)
+        if object_call is Annotation and object_call.reference_module in ['@refinement-real', '@check-refinement-real']:
+            let storage = refinement_storage(kind)
+            let decimal = float_constant(object_call.reference_name)
+            let real = storage == 'float32' ? self.output(`fptrunc double {decimal} to float`) : decimal
+            if object_call.reference_module == '@refinement-real':
+                return Ok(Operand { kind: kind, value: real })
+            return self.check_refined_operand(node, kind, Operand { kind: storage, value: real })
         if object_call is Annotation and object_call.reference_module == '@refinement-cast':
             return self.cast_refinement(node, kind)
         if object_call is Annotation and object_call.reference_module == '@primitive-static':

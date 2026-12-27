@@ -10,7 +10,7 @@ from analyzer_text import text_method, text_scalar
 from analyzer_text_literals import string_escape_problem, byte_literal_value, char_escape_problem, single_string_scalar
 from analyzer_collections import SortArguments, collection_argument, collection_get_fallback, priority_queue_ranked, collection_method, collection_only_key, mutates_collection, sort_arguments
 from analyzer_comptime_eval import ConstantEvaluator, constant_site
-from analyzer_comptime_math import ConstantProblem, ConstantValue, constant_cast, constant_text
+from analyzer_comptime_math import ConstantProblem, ConstantValue, constant_binary, constant_cast, constant_text
 from analyzer_blocking import BlockingEdge, BoundUse, CheckedMethodUse, ClassTextUse, FunctionReference, ProtocolPlacement, infer_blocking
 from analyzer_effects import EffectOperations, HandlerCoverage, callable_effect_family, callable_effects, single_shot_clause
 from analyzer_ffi import c_llvm_type, compiler_c_signature, is_c_callback, is_c_identifier, is_c_pointer, is_c_scalar, reserved_c_name, runtime_c_name
@@ -186,7 +186,7 @@ export class ScalarAnalysis:
             let actual = self.expression_type(node.children.get(0), refinement_storage(node.value))
             return actual == refinement_storage(node.value) ? node.value : ''
         if node.kind == 'ComptimeExpression':
-            return self.comptime_expression(node, expected)
+            return self.comptime_expression(node, self.refinement_storage_hint(expected))
         if node.kind == 'IntegerLiteral':
             let value = integer_literal(node.value)
             if value is None:
@@ -194,7 +194,7 @@ export class ScalarAnalysis:
                 return ''
             return fits_int32(value ?? 0) ? 'int32' : 'int64'
         if node.kind == 'FloatLiteral':
-            return self.float_literal_type(node, expected)
+            return self.float_literal_type(node, self.refinement_storage_hint(expected))
         if node.kind == 'ImplicitFloat':
             return 'float64'
         if node.kind == 'BooleanLiteral':
@@ -330,7 +330,8 @@ export class ScalarAnalysis:
         if node.kind == 'ChainedComparisonExpression':
             return self.chained_comparison(node)
         if node.kind == 'UnaryExpression':
-            return self.unary_type(node, expected in ['@wide-float', 'float64'] and self.literal_arithmetic(node) ? '@wide-float' : '')
+            let hint = self.refinement_storage_hint(expected)
+            return self.unary_type(node, hint in ['@wide-float', 'float64'] and self.literal_arithmetic(node) ? '@wide-float' : '')
         if node.kind == 'RangeExpression':
             return self.range_type(node)
         if node.kind == 'StringTemplate':

@@ -288,7 +288,22 @@ fn main() -> Result[None, Error]:
     [
         ("type Label = string where 1 <= len(value) <= 4\n", "let bad: Label = 'longer'", "'longer' is not a valid Label"),
         ("type Known = bool where value\n", "let bad: Known = false", "false is not a valid Known"),
+        (
+            "type Period = string where value in ['day', 'month']\n",
+            "let bad: Period = 'year'",
+            "'year' is not a valid Period",
+        ),
+        (
+            "type Port = int32 where value in 10..20\n",
+            "let bad: Port = 20",
+            "20 is not a valid Port",
+        ),
         ("type Initial = char where value != c'?'\n", "let bad: Initial = c'?'", "'?' is not a valid Initial"),
+        (
+            "type Fraction = float64 where 0.0 < value <= 1.0\n",
+            "let bad: Fraction = -1.25",
+            "-1.25 is not a valid Fraction",
+        ),
         (
             "type Even = int32 where even(value)\n\npure fn even(value: int32) -> bool:\n    return value % 2 == 0\n",
             "let bad: Even = 5",
@@ -413,3 +428,28 @@ def test_native_refinement_aggregates_keep_checked_entries(
     assert result.returncode == 2, result.stderr
     assert message in result.stdout
     assert not output.exists()
+
+
+@pytest.mark.e2e
+def test_native_refinements_embed_real_and_comptime_literals(native_codegen: Path, tmp_path: Path) -> None:
+    (tmp_path / "main.sl").write_text(
+        """type Fraction = float64 where value > 0.0 and value <= 1.0
+type Negative = float32 where value < 0.0
+type Port = int32 where value > 0
+type Name = string where len(value) > 0
+
+fn main():
+    let fraction: Fraction = 0.5
+    let full: Fraction = 1
+    let negative: Negative = -1.25
+    let port: Port = comptime (30 + 10)
+    let name: Name = comptime 'ok'
+    print(fraction)
+    print(full)
+    print(negative)
+    print(port)
+    print(name)
+"""
+    )
+    result = build_and_run(native_codegen, tmp_path)
+    assert (result.returncode, result.stdout, result.stderr) == (0, "0.5\n1\n-1.25\n40\nok\n", "")

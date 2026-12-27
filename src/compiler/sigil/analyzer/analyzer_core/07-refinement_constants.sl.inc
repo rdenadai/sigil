@@ -1,5 +1,7 @@
     fn refinement_constant_proof(self, layout: RefinementLayout, value: ConstantValue) -> Option[bool]:
         let predicate = layout.node.children.get(1).children.get(0)
+        if floating_type(value.kind):
+            return self.refinement_real_proof(predicate, value)
         let helpers: map[string, Signature] = {}
         let owner = layout.predicate
         if owner is Signature and owner.module_name == self.module_name and predicate.kind == 'CallExpression':
@@ -10,8 +12,54 @@
                     let statements = helper.body.get(0).children
                     if statements.len() == 1 and self.refinement_constant_syntax(statements.get(0), {}, layout.builtin_length):
                         helpers.set(predicate.value, helper)
-        let evaluator = ConstantEvaluator(helpers, self.comptime_environment(true), self.records, {})
-        return self.refinement_constant_condition(predicate, evaluator, {'value': value}, helpers, layout.builtin_length)
+        let globals = owner is Signature and owner.module_name == self.module_name ? self.comptime_environment(true) : {}
+        let evaluator = ConstantEvaluator(helpers, globals, self.records, {})
+        let locals = {'value': value}
+        for name, item in globals:
+            if name != 'value':
+                locals.set(name, item)
+        return self.refinement_constant_condition(predicate, evaluator, locals, helpers, layout.builtin_length)
+
+    fn refinement_real_proof(self, node: Node, value: ConstantValue) -> Option[bool]:
+        if node.kind == 'ChainedComparisonExpression':
+            let operators = node.children.get(0).children
+            let operands = node.children.get(1).children
+            for index in 0..operators.len():
+                let operator = operators.get(index).token
+                let comparison = Node('LogicalExpression', operator.value, operator, [operands.get(index), operands.get(index + 1)])
+                let holds = self.refinement_real_proof(comparison, value)
+                if holds is None or not (holds ?? false):
+                    return holds
+            return true
+        if not self.refinement_exact_real_syntax(node):
+            return None
+        let evaluator = ConstantEvaluator({}, {}, self.records, {})
+        return match evaluator.expression(node, {'value': value}):
+            Ok(result) => result.kind == 'bool' ? result.number != 0 : None
+            Err(_) => None
+
+    fn refinement_exact_real_syntax(self, node: Node) -> bool:
+        if node.kind == 'Identifier':
+            return node.value == 'value'
+        if node.kind == 'BooleanLiteral':
+            return true
+        if node.kind == 'IntegerLiteral':
+            let number = signed_integer_literal(node)
+            return number is int64 and number >= -16777216 and number <= 16777216
+        if node.kind == 'FloatLiteral':
+            return match float64.parse(node.value.replace('_', '')):
+                Ok(real) => real == float64(float32(real))
+                Err(_) => false
+        if node.kind == 'UnaryExpression' and node.token.kind not in ['NOT', '+', '-']:
+            return false
+        if node.kind == 'LogicalExpression' and node.token.kind not in ['AND', 'OR', '==', '!=', '<', '<=', '>', '>=']:
+            return false
+        if node.kind not in ['UnaryExpression', 'LogicalExpression', 'Parenthesized']:
+            return false
+        for child in node.children:
+            if not self.refinement_exact_real_syntax(child):
+                return false
+        return true
 
     fn refinement_constant_syntax(self, node: Node, helpers: map[string, Signature], builtin_length: bool) -> bool:
         if node.kind in ['IntegerLiteral', 'ByteLiteral', 'StringLiteral', 'CharLiteral', 'BooleanLiteral', 'Identifier']:
@@ -47,6 +95,12 @@
             if left is not bool or left == (node.token.kind == 'OR'):
                 return left
             return self.refinement_constant_condition(node.children.get(1), evaluator, values, helpers, builtin_length)
+        if node.kind == 'LogicalExpression' and (node.token.kind == 'IN' or node.value == 'not in'):
+            let item = self.refinement_constant_operand(node.children.get(0), evaluator, values, helpers, builtin_length)
+            if item is not ConstantValue:
+                return None
+            let present = self.refinement_constant_contains(item, node.children.get(1), evaluator, values, helpers, builtin_length)
+            return present is bool ? present != (node.value == 'not in') : None
         if node.kind == 'ChainedComparisonExpression':
             let operators = node.children.get(0).children
             let operands = node.children.get(1).children
@@ -59,10 +113,46 @@
                 if holds is None or not (holds ?? false):
                     return holds
             return true
+        let value = self.refinement_constant_operand(node, evaluator, values, helpers, builtin_length)
+        return value is ConstantValue and value.kind == 'bool' ? value.number != 0 : None
+
+    fn refinement_constant_operand(self, node: Node, evaluator: ConstantEvaluator, values: map[string, ConstantValue],
+                                    helpers: map[string, Signature], builtin_length: bool) -> Option[ConstantValue]:
         if not self.refinement_constant_syntax(node, helpers, builtin_length):
             return None
         return match evaluator.expression(node, values):
-            Ok(result) => result.kind == 'bool' ? result.number != 0 : None
+            Ok(result) => result
+            Err(_) => None
+
+    fn refinement_constant_contains(self, item: ConstantValue, container: Node, evaluator: ConstantEvaluator,
+                                     values: map[string, ConstantValue], helpers: map[string, Signature],
+                                     builtin_length: bool) -> Option[bool]:
+        if container.kind in ['ListLiteral', 'SetLiteral', 'TupleLiteral']:
+            let found = false
+            for child in container.children:
+                let value = self.refinement_constant_operand(child, evaluator, values, helpers, builtin_length)
+                if value is not ConstantValue:
+                    return None
+                let equal = match constant_binary('==', item, value):
+                    Ok(result) => result.number != 0
+                    Err(_) => None
+                if equal is not bool:
+                    return None
+                found := found or equal
+            return found
+        if container.kind == 'RangeExpression' and integer_type(item.kind):
+            let start = self.refinement_constant_operand(container.children.get(0), evaluator, values, helpers, builtin_length)
+            let stop = self.refinement_constant_operand(container.children.get(1), evaluator, values, helpers, builtin_length)
+            if start is not ConstantValue or stop is not ConstantValue or not integer_type(start.kind) or not integer_type(stop.kind):
+                return None
+            if item.number == stop.number:
+                return container.value == '..='
+            return (start.number <= item.number and item.number < stop.number or stop.number < item.number and item.number <= start.number)
+        let text = self.refinement_constant_operand(container, evaluator, values, helpers, builtin_length)
+        if text is not ConstantValue or text.kind != 'string' or item.kind not in ['char', 'string']:
+            return None
+        return match constant_text(item):
+            Ok(needle) => text.text.contains(needle)
             Err(_) => None
 
     fn refinement_constant_description(self, given: ConstantValue) -> string:

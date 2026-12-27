@@ -32,12 +32,20 @@
                 return written
         return None
 
+    fn refinement_pattern_declares(self, node: Node, name: string) -> bool:
+        if node.kind in ['IdentifierPattern', 'RestPattern', 'ShorthandPattern'] and node.value == name:
+            return true
+        for child in node.children:
+            if self.refinement_pattern_declares(child, name):
+                return true
+        return false
+
     fn refinement_functions(self, nodes: list[Node]) -> list[Node]:
         let generated: list[Node] = []
         let definitions: list[RefinementLayout] = []
         let builtin_length = not self.imported_name('len')
         for node in nodes:
-            if node.value == 'len':
+            if node.value == 'len' or (node.kind == 'DestructuringDeclaration' and self.refinement_pattern_declares(node.children.get(1), 'len')):
                 builtin_length := false
         for node in nodes:
             if node.kind == 'RefinementDeclaration':
@@ -171,14 +179,54 @@
         self.annotate(node, result, conversion.module_name, conversion.name)
         return result
 
+    fn refinement_target(self, expected: string) -> string:
+        let target = expected
+        loop self.records.base(target) == 'Option':
+            target := self.records.arguments(target).get(0)
+        return target
+
+    fn refinement_storage_hint(self, expected: string) -> string:
+        if not expected.contains('.refined.'):
+            return expected
+        let target = self.refinement_target(expected)
+        let raw = refinement_storage(target)
+        return target == raw ? expected : raw
+
+    fn refinement_real_spelling(self, node: Node) -> Option[string]:
+        if node.kind == 'FloatLiteral':
+            return node.value
+        if node.kind == 'Parenthesized':
+            return self.refinement_real_spelling(node.children.get(0))
+        if node.kind == 'UnaryExpression' and node.token.kind in ['+', '-']:
+            let spelling = self.refinement_real_spelling(node.children.get(0))
+            if spelling is string:
+                if node.token.kind == '+':
+                    return spelling
+                return spelling.starts_with('-') ? spelling.slice(1, spelling.len()) : `-{spelling}`
+        let whole = signed_integer_literal(node)
+        return whole is int64 ? whole.to_string() : None
+
     fn refinement_literal(self, node: Node, expected: string, actual: string) -> string:
         if actual == '' or not expected.contains('.refined.'):
             return actual
-        let target = self.records.base(expected) == 'Option' ? self.records.arguments(expected).get(0) : expected
+        let target = self.refinement_target(expected)
         let layout = self.records.refinements.get(target)
         if layout is not RefinementLayout or self.records.accepts(target, actual) or actual == 'none':
             return actual
         let raw = refinement_storage(target)
+        if node.kind == 'ComptimeExpression' and actual == raw:
+            let given = self.comptime_values.get(constant_site(node))
+            if given is ConstantValue and given.kind == raw:
+                return self.refine_constant_value(node, layout, given)
+        if floating_type(raw) and numeric_type(actual):
+            let spelling = self.refinement_real_spelling(node)
+            if spelling is string:
+                let evaluator = ConstantEvaluator({}, {}, self.records, {})
+                let written = Node('FloatLiteral', spelling, node.token, [])
+                let given = match evaluator.expression(written, {}, raw):
+                    Ok(value) => value
+                    Err(_) => None
+                return self.refine_constant_value(node, layout, given, '@refinement-real', '@check-refinement-real', spelling)
         if actual == raw and ((raw == 'string' and node.kind == 'StringLiteral') or
                              (raw == 'char' and node.kind == 'CharLiteral') or
                              (raw == 'bool' and node.kind == 'BooleanLiteral')):
@@ -233,6 +281,11 @@
         let given = match evaluator.expression(node, {}, raw):
             Ok(value) => value
             Err(_) => None
+        return self.refine_constant_value(node, layout, given)
+
+    fn refine_constant_value(self, node: Node, layout: RefinementLayout, given: Option[ConstantValue],
+                             proved: string = '@primitive-refinement', checked: string = '@check-refinement-literal',
+                             spelling: string = '') -> string:
         let runtime = given is not ConstantValue
         let current: Option[RefinementLayout] = layout
         loop given is ConstantValue and current is RefinementLayout:
@@ -244,5 +297,5 @@
                 return ''
             runtime := runtime or proof is None
             current := self.records.refinements.get(current.parent)
-        self.annotate(node, layout.kind, runtime ? '@check-refinement-literal' : '@primitive-refinement')
+        self.annotate(node, layout.kind, runtime ? checked : proved, spelling)
         return layout.kind
