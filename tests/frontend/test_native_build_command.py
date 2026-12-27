@@ -722,3 +722,35 @@ fn main():
     )
     ran = invoke(standalone_linker, source, "run", str(source))
     assert (ran.returncode, ran.stdout, ran.stderr) == (0, "42\n", "")
+
+
+@pytest.mark.e2e
+def test_standalone_union_holds_maps_and_lists_of_classes(
+    standalone_linker: tuple[Path, dict[str, str]], tmp_path: Path
+) -> None:
+    source = tmp_path / "objects.sl"
+    source.write_text(
+        """class Item:
+    pub number: int32
+
+    fn new(number: int32):
+        self.number = number
+
+type Items = Union[map[string, Item], list[Item]]
+
+fn first(items: Items) -> int32:
+    if items is map[string, Item]:
+        let item = items.get('first')
+        if item is Item:
+            return item.number
+        return 0
+    return items.get(0).number
+
+fn main():
+    print(first({'first': Item(42)}))
+    print(first([Item(21)]))
+""",
+        encoding="utf-8",
+    )
+    ran = invoke(standalone_linker, source, "run", str(source))
+    assert (ran.returncode, ran.stdout, ran.stderr) == (0, "42\n21\n", "")
