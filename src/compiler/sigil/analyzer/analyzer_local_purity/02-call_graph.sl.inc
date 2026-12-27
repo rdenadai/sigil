@@ -1,0 +1,297 @@
+    fn routine(self, signature: Signature, module_name: string, owner: string,
+               types: map[string, string] = {}, owned: list[int64] = []) -> Option[PurityFailure]:
+        let previous = self.type_arguments
+        let caller_storage = self.owned_parameters
+        self.type_arguments := types
+        self.owned_parameters := {}
+        for index in owned:
+            let parameter = self.info(signature.parameters.get(index), module_name)
+            if parameter is Annotation and parameter.binding_index >= 0:
+                self.owned_parameters.add(`{module_name}:{parameter.binding_index}`)
+        let result = self.check_routine(signature, module_name, owner, owned)
+        self.owned_parameters := caller_storage
+        self.type_arguments := previous
+        return result
+
+    fn check_routine(self, signature: Signature, module_name: string, owner: string, owned: list[int64]) -> Option[PurityFailure]:
+        if signature.native_intrinsic != '':
+            let unit = self.units.get(module_name)
+            if signature.pure and unit is ModuleExports and self.structural(signature.return_type, unit, {}):
+                return None
+            return PurityFailure { token: signature.token }
+        if (signature.asynchronous or signature.generator_element != '' or signature.blocking or signature.c_import_name != ''):
+            return PurityFailure { token: signature.token }
+        for requested in signature.effects:
+            if requested != self.allowed_effect:
+                if self.allowed_effect == '':
+                    return PurityFailure { token: signature.token }
+                return impurity_at(Node('FunctionDeclaration', signature.name, signature.token, []), 'can perform another effect')
+        let key = `{module_name}:{owner}:{signature.name}`
+        for index in owned:
+            key := `{key}:owned={index}`
+        if self.type_arguments.len() != 0:
+            let names = self.type_arguments.keys()
+            names.sort()
+            for name in names:
+                let resolved = self.type_arguments.get(name, '')
+                key := `{key}:{name}={resolved}`
+        if self.checked.contains(key) or not self.active.add(key):
+            return None
+        if self.borrowed_inputs:
+            for statement in signature.body:
+                self.collect_local_storage(statement, module_name)
+        let previous_constructor = self.constructor_owner
+        self.constructor_owner := signature.name == 'new' ? owner : ''
+        # Check defaults in the callee's scope too, including calls that omit an argument.
+        for param in signature.parameters:
+            if param.children.len() > 1:
+                let failure = self.node(param.children.get(1), module_name, owner)
+                if failure is PurityFailure:
+                    let _ = self.active.remove(key)
+                    self.constructor_owner := previous_constructor
+                    return failure
+        let failure = self.sequence(signature.body, module_name, owner)
+        self.constructor_owner := previous_constructor
+        let _ = self.active.remove(key)
+        if failure is None:
+            self.checked.add(key)
+        return failure
+
+    fn sequence(self, nodes: list[Node], module_name: string, owner: string) -> Option[PurityFailure]:
+        for node in nodes:
+            let failure = self.node(node, module_name, owner)
+            if failure is PurityFailure:
+                return failure
+        return None
+
+    fn through_call(self, signature: Signature, module_name: string, owner: string, site: Node,
+                    types: map[string, string] = {}, owned: list[int64] = []) -> Option[PurityFailure]:
+        let failure = self.routine(signature, module_name, owner, types, owned)
+        if failure is not PurityFailure:
+            return None
+        if failure.description == '':
+            return failure
+        let action = `calls '{signature.name}'`
+        let note = `'{signature.name}' {failure.action} at line {failure.token.line}`
+        let steps = failure.note == '' ? note : ''.join([note, '; ', failure.note])
+        return PurityFailure { token: site.token, description: `{action}, which {failure.reason}`,
+                               action: action, reason: failure.reason, note: steps }
+
+    fn constructor(self, layout: ClassLayout, site: Node, module_name: string, kind: string) -> Option[PurityFailure]:
+        let unit = self.units.get(module_name)
+        if unit is not ModuleExports:
+            return PurityFailure { token: site.token }
+        let previous = self.type_arguments
+        self.allocated.add(layout.name)
+        for ancestor in layout.order:
+            let part = self.classes.get(ancestor)
+            if part is not ClassLayout:
+                self.type_arguments := previous
+                return PurityFailure { token: site.token }
+            let projected = unit.layouts.class_as(kind, ancestor)
+            let types = unit.layouts.class_bindings(projected)
+            self.type_arguments := types
+            for field in part.fields.values():
+                if field.initialized:
+                    let start = field.node.children.get(0).kind == 'TypeAnnotation' ? 1 : 0
+                    let failure = self.node(field.node.children.get(start), part.module_name, part.name)
+                    if failure is PurityFailure:
+                        self.type_arguments := previous
+                        return failure
+            let method = part.methods.get('new')
+            if method is ClassMethod:
+                let failure = self.through_call(method.signature, part.module_name, part.name, site, types)
+                if failure is PurityFailure:
+                    self.type_arguments := previous
+                    return failure
+        self.type_arguments := previous
+        return None
+
+    fn dispatch(self, site: Node, info: Annotation, module_name: string) -> Option[PurityFailure]:
+        let declared = self.classes.get(info.reference_name)
+        let method_name = info.reference_module == '@method-fallback' ? 'get_or' : site.value
+        if declared is not ClassLayout:
+            return PurityFailure { token: site.token }
+        if (self.method_mode or self.contract_mode) and info.reference_module != '@super':
+            let method = declared.methods.get(method_name)
+            if method is ClassMethod and method.signature.pure:
+                # Every override must keep the base's promise of purity.
+                return None
+            return PurityFailure { token: site.token }
+        if info.reference_module == '@super':
+            let method = declared.methods.get(site.value)
+            if method is ClassMethod:
+                return self.through_call(method.signature, declared.module_name, declared.name, site)
+            return PurityFailure { token: site.token }
+        let unit = self.units.get(module_name)
+        if unit is not ModuleExports:
+            return PurityFailure { token: site.token }
+        let receiver = self.resolved_type(info.variant, module_name)
+        let base = unit.layouts.base(receiver)
+        if self.classes.get(base) is None:
+            return PurityFailure { token: site.token }
+        let targets: set[string] = {}
+        let rejected: Option[PurityFailure] = None
+        for concrete in self.classes.values():
+            if not self.allocated.contains(concrete.name) or not concrete.order.contains(base):
+                continue
+            for name in concrete.order:
+                let target = self.classes.get(name)
+                if target is not ClassLayout:
+                    return PurityFailure { token: site.token }
+                let method = target.methods.get(method_name)
+                if method is not ClassMethod:
+                    continue
+                if method.is_static or method.is_abstract or method.derived != '':
+                    return PurityFailure { token: site.token }
+                if targets.add(target.name):
+                    let source = concrete.name == base ? receiver : concrete.self_kind
+                    let target_kind = unit.layouts.class_as(source, target.name)
+                    let types = unit.layouts.class_bindings(target_kind)
+                    let failure = self.through_call(method.signature, target.module_name, target.name, site, types)
+                    if failure is PurityFailure and rejected is None:
+                        rejected := failure
+                break
+        # With several possible implementations this proof cannot attribute an effect to one call.
+        return rejected is not None and targets.len() > 1 ? PurityFailure { token: site.token } : rejected
+
+    fn owned_arguments(self, invocation: Node, signature: Signature, module_name: string) -> list[int64]:
+        let owned: list[int64] = []
+        let unit = self.units.get(module_name)
+        if not self.borrowed_inputs or unit is not ModuleExports:
+            return owned
+        let count = self.argument_count(invocation)
+        for offset in 0..count:
+            let argument = invocation.children.get(offset)
+            let position = offset
+            if argument.kind == 'NamedArgument':
+                position := -1
+                for index in 0..signature.parameters.len():
+                    if signature.parameters.get(index).value == argument.value:
+                        position := index
+                        break
+                argument := argument.children.get(0)
+            let kind = self.kind(argument, module_name)
+            if position < 0 or position >= signature.parameters.len() or unit.layouts.base(kind) != 'list':
+                continue
+            let source = self.info(argument, module_name)
+            let from_local = argument.kind == 'Identifier' and source is Annotation and self.local_collection(source.binding_index, module_name)
+            if (from_local or argument.kind == 'ListLiteral') and text_scalar(unit.layouts.arguments(kind).get(0)):
+                owned.append(position)
+        owned.sort()
+        return owned
+
+    fn argument_count(self, invocation: Node) -> int64:
+        let count = invocation.children.len()
+        if count == 0:
+            return 0
+        let written = invocation.children.get(count - 1)
+        return count - (invocation.kind == 'IndexedCall' or written.kind == 'TypeArguments' ? 1 : 0)
+
+    fn function_call(self, site: Node, invocation: Node, signature: Signature, caller: string, target: string) -> Option[PurityFailure]:
+        let types: map[string, string] = {}
+        if signature.generics.names.len() != 0:
+            let source = self.units.get(caller)
+            let destination = self.units.get(target)
+            if source is not ModuleExports or destination is not ModuleExports:
+                return PurityFailure { token: site.token }
+            for specialization in source.proof_specializations:
+                let at_site = specialization.kind == site.kind and specialization.token == site.token and specialization.value == site.value
+                let at_call = (specialization.kind == invocation.kind and specialization.token == invocation.token and
+                               specialization.value == invocation.value)
+                if not at_site and not at_call:
+                    continue
+                let bindings = specialization.bindings
+                for index in 0..(bindings.len() // 2):
+                    let key = bindings.get(2 * index)
+                    let kind = self.resolved_type(bindings.get(2 * index + 1), caller)
+                    destination.layouts.import_type(kind, source.layouts)
+                    types.set(`${key}`, kind)
+                break
+            if types.len() == 0:
+                return PurityFailure { token: site.token }
+        return self.through_call(signature, target, '', site, types, owned=self.owned_arguments(invocation, signature, caller))
+
+    fn bound_static(self, site: Node, invocation: Node, info: Annotation, module_name: string) -> Option[PurityFailure]:
+        let unit = self.units.get(module_name)
+        if unit is not ModuleExports:
+            return PurityFailure { token: site.token }
+        let kind = self.resolved_type(info.variant, module_name)
+        let leaf = self.info(invocation, module_name)
+        if leaf is Annotation and leaf.reference_name == FROM_JSON:
+            let reader = unit.layouts.builtin_json_reader(kind)
+            let library = self.units.get(JSON_MODULE)
+            if reader != '' and library is ModuleExports:
+                let routine = library.proof_functions.get(reader)
+                if routine is Signature:
+                    let types: map[string, string] = {}
+                    if routine.generics.names.len() != 0:
+                        let family = unit.layouts.base(kind)
+                        let element = family in ['list', 'map', 'Option'] ? unit.layouts.arguments(kind).get(family == 'map' ? 1 : 0) : kind
+                        library.layouts.import_type(element, unit.layouts)
+                        types.set(`${routine.generics.names.get(0)}`, element)
+                    return self.through_call(routine, JSON_MODULE, '', site, types)
+        let record_layout = unit.layouts.get(kind)
+        if record_layout is RecordLayout:
+            let callee = record_layout.static_methods.get(invocation.value)
+            if callee is Signature:
+                let types = unit.layouts.bindings(record_layout, kind)
+                return self.through_call(callee, callee.module_name, '', site, types)
+        return PurityFailure { token: site.token }
+
+    fn call(self, site: Node, invocation: Node, module_name: string, owner: string) -> Option[PurityFailure]:
+        let count = self.argument_count(invocation)
+        for index in 0..count:
+            let failure = self.node(invocation.children.get(index), module_name, owner)
+            if failure is PurityFailure:
+                return failure
+        let info = self.info(site, module_name)
+        if info is not Annotation:
+            return PurityFailure { token: site.token }
+        let address = info.reference_module
+        if address == '@bound-static':
+            return self.bound_static(site, invocation, info, module_name)
+        if address == '@new':
+            let layout = self.classes.get(info.reference_name)
+            if layout is ClassLayout:
+                return self.constructor(layout, site, module_name, self.resolved_type(info.inferred, module_name))
+            return PurityFailure { token: site.token }
+        if address == '@static-receiver':
+            let member = self.info(invocation, module_name)
+            if member is Annotation and member.reference_module == '@method':
+                let layout = self.classes.get(member.reference_name)
+                if layout is ClassLayout:
+                    let method = layout.methods.get(invocation.value)
+                    if method is ClassMethod and method.is_static:
+                        return self.through_call(method.signature, layout.module_name, layout.name, site)
+            return PurityFailure { token: site.token }
+        if address != '' and not address.starts_with('@'):
+            if (self.allowed_effect == 'std.language.testing.Draw' and address == 'std.language.testing' and
+                info.reference_name in ['list_of', 'one_of', 'frequency']):
+                # The predefined combinators only draw and call the generator arguments proved above.
+                return None
+            let unit = self.units.get(address)
+            if unit is ModuleExports:
+                let callee = unit.proof_functions.get(info.reference_name)
+                if callee is Signature:
+                    return self.function_call(site, invocation, callee, module_name, address)
+            return PurityFailure { token: site.token }
+        if address == '@primitive-static':
+            return None
+        if address == '@alias-cast':
+            return self.cast_arguments(invocation, module_name)
+        if address != '' and address != '@builtin-spread' or info.binding_index >= 0:
+            return PurityFailure { token: site.token }
+        if invocation.value == 'super' and owner != '':
+            # The enclosing constructor proves all initializers and constructors in the MRO.
+            return None
+        let unit = self.units.get(module_name)
+        if unit is ModuleExports:
+            let callee = unit.proof_functions.get(invocation.value)
+            if callee is Signature:
+                return self.function_call(site, invocation, callee, module_name, module_name)
+        if invocation.value == 'print':
+            return impurity_at(invocation, 'prints')
+        if invocation.value in ['Ok', 'Err', 'len', 'range', 'abs', 'min', 'max']:
+            return None
+        return PurityFailure { token: site.token }

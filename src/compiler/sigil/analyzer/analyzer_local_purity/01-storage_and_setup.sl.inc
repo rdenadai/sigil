@@ -1,0 +1,227 @@
+from analyzer_scalars import minimum_integer_magnitude, refinement_storage
+from analyzer_classes import ClassLayout, ClassMethod
+from analyzer_collections import mutates_collection
+from analyzer_purity import PurityFailure
+from analyzer_records import EnumLayout, FROM_JSON, JSON_MODULE, ModuleExports, RecordField, RecordLayout
+from analyzer_symbols import Annotation, Binding, Signature
+from analyzer_text import text_scalar
+from lexer_core import Token
+from parser_ast import Node
+
+fn expression_key(kind: string, token: Token, value: string) -> string:
+    return `{kind}:{token.line}:{token.column}:{token.end_column}:{value}`
+
+fn impurity_at(node: Node, action: string) -> PurityFailure:
+    return PurityFailure { token: node.token, description: action, reason: action, action: action }
+
+# A function of scalar values starts without mutable state from its caller. For structural
+# inputs, only an unassigned local collection literal guarantees fresh storage. Its items can
+# still alias inputs, so writes through projections of the collection are not proved here.
+class LocalPurity:
+    units: map[string, ModuleExports] = {}
+    classes: map[string, ClassLayout] = {}
+    annotations: map[string, map[string, Annotation]] = {}
+    active: set[string] = {}
+    checked: set[string] = {}
+    allocated: set[string] = {}
+    fresh_literals: set[string] = {}
+    owned_parameters: set[string] = {}
+    assigned: set[string] = {}
+    borrowed_inputs: bool = false
+    allowed_effect: string = ''
+    contract_mode: bool = false
+    type_arguments: map[string, string] = {}
+    method_mode: bool = false
+    constructor_owner: string = ''
+
+    fn new(home: string, entry: ModuleExports, imports: map[string, ModuleExports]):
+        self.units.set(home, entry)
+        for name, unit in imports:
+            self.units.set(name, unit)
+        for unit in self.units.values():
+            for name, layout in unit.class_catalog:
+                self.classes.set(name, layout)
+
+    fn index(self, unit: ModuleExports, module_name: string) -> map[string, Annotation]:
+        let known = self.annotations.get(module_name)
+        if known is map[string, Annotation]:
+            return known
+        let indexed: map[string, Annotation] = {}
+        for annotation in unit.proof_annotations:
+            let key = expression_key(annotation.kind, annotation.token, annotation.value)
+            if annotation.reference_module != '' or annotation.binding_index >= 0 or indexed.get(key) is None:
+                indexed.set(key, annotation)
+        self.annotations.set(module_name, indexed)
+        return indexed
+
+    fn info(self, node: Node, module_name: string) -> Option[Annotation]:
+        let unit = self.units.get(module_name)
+        if unit is not ModuleExports:
+            return None
+        return self.index(unit, module_name).get(expression_key(node.kind, node.token, node.value))
+
+    fn resolved_type(self, kind: string, module_name: string) -> string:
+        let unit = self.units.get(module_name)
+        return unit is ModuleExports and self.type_arguments.len() != 0 ? unit.layouts.substitute(kind, self.type_arguments) : kind
+
+    fn kind(self, node: Node, module_name: string) -> string:
+        let info = self.info(node, module_name)
+        return info is Annotation ? self.resolved_type(info.inferred, module_name) : ''
+
+    fn unit_enum(self, kind: string, unit: ModuleExports) -> bool:
+        let enumeration = unit.layouts.enum_type(kind)
+        if enumeration is not EnumLayout:
+            return false
+        for record_name in enumeration.records.values():
+            let layout = unit.layouts.get(record_name)
+            if layout is not RecordLayout or layout.fields.len() != 0:
+                return false
+        return true
+
+    fn structural(self, kind: string, unit: ModuleExports, seen: set[string]) -> bool:
+        if kind == 'none' or text_scalar(refinement_storage(kind)):
+            return true
+        if not seen.add(kind):
+            return true
+        let family = unit.layouts.base(kind)
+        if self.contract_mode and family == 'Matrix' or self.unit_enum(kind, unit):
+            return true
+        if unit.layouts.protocol_layout(kind) is RecordLayout:
+            return false
+        let layout = unit.layouts.get(kind)
+        if layout is RecordLayout and not kind.contains('$'):
+            let types = unit.layouts.bindings(layout, kind)
+            for field in layout.fields:
+                if not self.structural(unit.layouts.substitute(field.kind, types), unit, seen):
+                    return false
+            return true
+        if family not in ['list', 'set', 'map', 'array', 'tuple', 'tuple...', 'Option', 'Result', 'Union']:
+            return false
+        let parts = unit.layouts.arguments(kind)
+        for offset in 0..(family == 'array' ? 1 : parts.len()):
+            if not self.structural(parts.get(offset), unit, seen):
+                return false
+        return true
+
+    fn imported_value(self, info: Annotation, node: Node, writing: bool) -> Option[PurityFailure]:
+        let unit = self.units.get(info.reference_module)
+        if unit is ModuleExports:
+            let binding = unit.values.get(info.reference_name)
+            if binding is Binding:
+                return self.storage(binding, node, writing)
+        return PurityFailure { token: node.token }
+
+    fn storage(self, binding: Binding, node: Node, writing: bool) -> Option[PurityFailure]:
+        if binding.scope != 'module':
+            return None
+        if writing or binding.mutable:
+            let verb = writing ? 'changes' : 'reads'
+            return impurity_at(node, `{verb} the module variable '{binding.name}'`)
+        let unit = self.units.get(binding.module_name)
+        if text_scalar(refinement_storage(binding.type_name)) or unit is ModuleExports and unit.private_readonly_lists.contains(binding.name):
+            return None
+        return PurityFailure { token: node.token }
+
+    fn binding(self, binding_index: int64, module_name: string) -> Option[Binding]:
+        let unit = self.units.get(module_name)
+        if unit is ModuleExports and binding_index >= 0:
+            return unit.proof_bindings.get(binding_index)
+        return None
+
+    fn collect_local_storage(self, node: Node, module_name: string) -> None:
+        if node.kind in ['VariableDeclaration', 'ConstantDeclaration'] and node.children.len() != 0:
+            let first = node.children.get(0)
+            let info = self.info(node, module_name)
+            let initializer: int64 = first.kind == 'TypeAnnotation' ? 1 : 0
+            if info is Annotation and info.binding_index >= 0 and initializer < node.children.len():
+                let value = node.children.get(initializer)
+                let collection_literal = value.kind in ['ListLiteral', 'MapLiteral', 'SetLiteral', 'ArrayLiteral']
+                if collection_literal or (info.inferred.starts_with('list[') and self.fresh_list_source(value, module_name, {}, {})):
+                    self.fresh_literals.add(`{module_name}:{info.binding_index}`)
+        else if node.kind == 'AssignmentExpression':
+            let target = node.children.get(0)
+            if target.kind == 'Identifier':
+                let info = self.info(target, module_name)
+                if info is Annotation and info.binding_index >= 0:
+                    self.assigned.add(`{module_name}:{info.binding_index}`)
+        for child in node.children:
+            self.collect_local_storage(child, module_name)
+
+    fn pattern_storage(self, token: Token, name: string) -> string:
+        return `{token.line}:{token.column}:{name}`
+
+    fn fresh_list_source(self, node: Node, module_name: string, patterns: set[string], visited: set[string]) -> bool:
+        if node.kind == 'ListLiteral':
+            return true
+        let info = self.info(node, module_name)
+        if node.kind == 'Identifier':
+            if info is Annotation:
+                let binding = self.binding(info.binding_index, module_name)
+                if binding is Binding and binding.pattern_name:
+                    return patterns.contains(self.pattern_storage(binding.token, binding.name))
+            return false
+        if node.kind == 'Parenthesized':
+            return self.fresh_list_source(node.children.get(0), module_name, patterns, visited)
+        if node.kind == 'MatchExpression':
+            let fresh = self.fresh_list_source(node.children.get(0), module_name, patterns, visited)
+            for index in 1..node.children.len():
+                let arm = node.children.get(index)
+                let pattern = arm.children.get(0)
+                let available = patterns
+                if fresh and pattern.kind == 'ResultPattern' and pattern.value == 'Ok':
+                    let payload = pattern.children.get(0)
+                    if payload.kind == 'IdentifierPattern':
+                        available := patterns.clone()
+                        available.add(self.pattern_storage(payload.token, payload.value))
+                if not self.fresh_list_source(arm.children.get(arm.children.len() - 1), module_name, available, visited):
+                    return false
+            return true
+        if node.kind == 'CallExpression' and node.value in ['Ok', 'Err'] and node.children.len() == 1:
+            return node.value == 'Err' or self.fresh_list_source(node.children.get(0), module_name, patterns, visited)
+        if info is not Annotation or node.kind not in ['CallExpression', 'ClassMemberAccess']:
+            return false
+        let address = info.reference_module == '' ? module_name : info.reference_module
+        let name = info.reference_module == '' ? node.value : info.reference_name
+        let unit = self.units.get(address)
+        if info.binding_index >= 0 or unit is not ModuleExports:
+            return false
+        let signature = unit.proof_functions.get(name)
+        if signature is not Signature:
+            return false
+        if signature.native_intrinsic in ['sigil_string_encode_utf8', 'sigil_encoding_from_hex', 'sigil_encoding_from_base64']:
+            return true
+        if signature.body.len() != 1:
+            return false
+        let body = signature.body.get(0)
+        let key = `{address}:{name}`
+        if body.kind != 'ReturnStatement' or body.children.len() != 1 or not visited.add(key):
+            return false
+        let result = self.fresh_list_source(body.children.get(0), address, {}, visited)
+        let _ = visited.remove(key)
+        return result
+
+    fn local_collection(self, index: int64, module_name: string) -> bool:
+        let name = `{module_name}:{index}`
+        return (self.fresh_literals.contains(name) or self.owned_parameters.contains(name)) and not self.assigned.contains(name)
+
+    pub fn prove(self, signature: Signature, module_name: string, owner: string) -> Option[PurityFailure]:
+        if signature.class_callable and owner == '':
+            return PurityFailure { token: signature.token }
+        self.method_mode := owner != ''
+        self.borrowed_inputs := self.method_mode
+        let unit = self.units.get(module_name)
+        if unit is not ModuleExports:
+            return PurityFailure { token: signature.token }
+        for kind in signature.parameter_types:
+            if not text_scalar(kind) and kind != 'none':
+                if not self.structural(kind, unit, {}):
+                    return PurityFailure { token: signature.token }
+                self.borrowed_inputs := true
+        # Discoveries in one branch can supply a new dynamic receiver to an earlier branch.
+        # Repeat with the larger set until the call graph has no new allocation sites.
+        loop true:
+            let count = self.allocated.len()
+            self.checked := {}
+            let failure = self.routine(signature, module_name, owner)
+            if failure is PurityFailure or self.allocated.len() == count:
+                return failure
