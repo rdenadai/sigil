@@ -39,8 +39,8 @@ fn describe_exit(status: int32) -> string:
         return exit_message(-status)
     return status == 0 ? '' : `exit status {status}`
 
-async fn inherit_streams(program: string) -> Result[process.ProcessResult, process.ProcessError]:
-    let child = try await process.start(program, stdin=process.Stdio.Null, kill_on_drop=true)
+async fn inherit_streams(program: string, args: list[string]) -> Result[process.ProcessResult, process.ProcessError]:
+    let child = try await process.start(program, args, stdin=process.Stdio.Null, kill_on_drop=true)
     let status = try await process.wait(child)
     return Ok(process.ProcessResult { status: status, stdout: [], stderr: [] })
 
@@ -56,8 +56,9 @@ fn finished_outcome(filename: string, name: string, result: process.ProcessResul
         stdout: encoding.from_utf8_lossy(result.stdout), stderr: encoding.from_utf8_lossy(result.stderr),
     }
 
-export async fn run_case(program: string, filename: string, name: string, capture: bool) -> TestOutcome:
-    let task = capture ? process.run(program) : inherit_streams(program)
+export async fn run_case(program: string, filename: string, name: string, index: int64, capture: bool) -> TestOutcome:
+    let args = [index.to_string()]
+    let task = capture ? process.run(program, args) : inherit_streams(program, args)
     let result = await time.timeout(task, time.seconds(float64(TIMEOUT)))
     return match result:
         Ok(finished) => process_outcome(filename, name, finished)

@@ -5,13 +5,15 @@ import std.formats.encoding as encoding
 import std.system.env as env
 import std.system.process as process
 from check_command import check_failure
-from codegen_driver import IrFiles, compile_artifacts, compile_test
+from codegen_driver import IrFiles, compile_artifacts, compile_tests
 from codegen_errors import CodegenError
 from compiler_diagnostics import Diagnostic, SourceFailure
 from lexer_core import source_lines
+from package_fetch import prepare_packages_for_build
 from project_manifest import read_metadata
 from source_project import load_project
 from source_targets import directory_sources
+from source_unit import CompileUnit
 from test_report import TestOutcome, case_passed, report_case, report_tests, run_case
 
 extern 'C' fn calloc(count: int64, size: int64) -> ptr[byte]
@@ -38,7 +40,6 @@ class BuildOptions:
     pub link_args: list[string] = []
     pub program_args: list[string] = []
     pub emits: list[string] = []
-    pub test_name: Option[string] = None
     pub test_filter: string = ''
     pub fail_fast: bool = false
     pub capture: bool = true
@@ -60,19 +61,27 @@ export class BuildPlan:
     pub program_args: list[string] = []
     pub run: bool = false
 
-class NativeTest:
+class TestCompilation:
+    pub units: list[CompileUnit]
+    pub names: list[string]
+
+    fn new(units: list[CompileUnit], names: list[string]):
+        self.units = units
+        self.names = names
+
+class NativeTestFile:
     pub filename: string
-    pub name: string
+    pub names: list[string]
     pub build: BuildPlan
 
-    fn new(filename: string, name: string, build: BuildPlan):
+    fn new(filename: string, names: list[string], build: BuildPlan):
         self.filename = filename
-        self.name = name
+        self.names = names
         self.build = build
 
 export class TestPlan:
     pub status: int32 = 0
-    pub tests: list[NativeTest] = []
+    pub tests: list[NativeTestFile] = []
     pub fail_fast: bool = false
     pub capture: bool = true
     pub json: bool = false
@@ -197,9 +206,7 @@ fn cleanup(plan: BuildPlan) -> None:
 
 fn failed_compilation(plan: BuildPlan, issue: Error) -> Result[BuildPlan, Error]:
     cleanup(plan)
-    if issue is SourceFailure:
-        return Err(issue)
-    return Err(CodegenError { message: issue.message })
+    return Err(issue)
 
 fn intermediates(plan: BuildPlan, directory: string, name: string, optimized: bool) -> IrFiles:
     let initial = path.join(plan.work, 'out.ll')
@@ -211,10 +218,12 @@ fn intermediates(plan: BuildPlan, directory: string, name: string, optimized: bo
         return IrFiles { initial: initial, optimized: final_ir }
     return IrFiles { initial: initial }
 
-fn make_plan(options: BuildOptions) -> Result[BuildPlan, Error]:
+fn make_plan(options: BuildOptions, tests: Option[TestCompilation] = None) -> Result[BuildPlan, Error]:
     let builds_object = options.emits != ['header']
     let archive = builds_object ? try runtime_archive() : ''
     let source = try path.absolute(options.source)
+    if tests is None:
+        try prepare_packages_for_build(source)
     let directory = path.join(path.parent(source), options.directory)
     try fs.make_dir(directory, parents=true)
     let details = try fs.info(directory, follow=false)
@@ -260,14 +269,14 @@ fn make_plan(options: BuildOptions) -> Result[BuildPlan, Error]:
     for flag in ['-Wl,--gc-sections', '-lm']:
         arguments.append(flag)
     plan.linker_args := arguments
-    return match make_artifacts(plan, source, archive, options.optimize, library, header_file, options.test_name, ir_files):
+    let compiled = (tests is TestCompilation ? compile_tests(tests.units, plan.object_file, tests.names, options.optimize) :
+                    make_artifacts(plan, source, archive, options.optimize, library, header_file, ir_files))
+    return match compiled:
         Ok(_) => Ok(plan)
         Err(issue) => failed_compilation(plan, issue)
 
 fn make_artifacts(plan: BuildPlan, source: string, archive: string, optimized: bool, library: bool, header_file: string,
-                  test_name: Option[string], ir_files: IrFiles) -> Result[None, Error]:
-    if test_name is string:
-        return compile_test(source, plan.object_file, test_name, optimized)
+                  ir_files: IrFiles) -> Result[None, Error]:
     try compile_artifacts(source, plan.object_file, optimized, library, header_file, plan.version_script, ir_files)
     for artifact in plan.artifacts:
         if artifact.kind == 'staticlib':
@@ -384,14 +393,16 @@ fn discover_tests(target: string) -> Result[list[string], Error]:
 
 fn collect_file(options: BuildOptions, suite: TestPlan) -> Result[None, Error]:
     let source = try path.absolute(options.source)
+    try prepare_packages_for_build(source)
     let units = try load_project(source)
     let entry = units.get(units.len() - 1)
+    let names: list[string] = []
     for declaration in entry.nodes:
         if declaration.kind == 'TestDeclaration' and declaration.value.contains(options.test_filter):
-            options.run := true
-            options.test_name := declaration.value
-            let plan = try make_plan(options)
-            suite.tests.append(NativeTest(test_display(source), declaration.value, plan))
+            names.append(declaration.value)
+    if names.len() > 0:
+        let plan = try make_plan(options, tests=TestCompilation(units, names))
+        suite.tests.append(NativeTestFile(test_display(source), names, plan))
     return Ok(None)
 
 fn collect_tests(options: BuildOptions, suite: TestPlan) -> Result[None, Error]:
@@ -450,15 +461,12 @@ export fn prepare_tests(args: list[string]) -> TestPlan:
         Ok(options) => setup_tests(options, suite)
         Err(problem) => test_option_error(suite, problem.message)
 
-async fn finish_case(test: NativeTest, capture: bool) -> TestOutcome:
-    let plan = test.build
-    let artifact = plan.artifacts.get(0)
-    let status = await link_artifact(plan, artifact)
-    let outcome = (status == 0
-        ? await run_case(artifact.staged, test.filename, test.name, capture)
-        : TestOutcome { filename: test.filename, name: test.name, status: status, message: 'linking the test failed' })
-    cleanup(plan)
-    return outcome
+async fn link_test_files(files: list[NativeTestFile]) -> int32:
+    for file in files:
+        let status = await link_artifact(file.build, file.build.artifacts.get(0))
+        if status != 0:
+            return status
+    return 0
 
 export async fn finish_tests(suite: TestPlan) -> int32:
     let results: list[TestOutcome] = []
@@ -466,21 +474,31 @@ export async fn finish_tests(suite: TestPlan) -> int32:
         if suite.json and suite.status != 2:
             report_tests(results, suite.diagnostics, suite.diagnostic_file)
         return suite.status
+    let linked = await link_test_files(suite.tests)
+    if linked != 0:
+        for file in suite.tests:
+            cleanup(file.build)
+        if suite.json:
+            report_tests(results, suite.diagnostics, suite.diagnostic_file)
+        return linked
     let failures: int64 = 0
     let passed: int64 = 0
-    for item in suite.tests:
-        if suite.fail_fast and failures != 0:
-            cleanup(item.build)
-            continue
-        let result = await finish_case(item, suite.capture)
-        if case_passed(result):
-            passed += 1
-        else:
-            failures += 1
-        if suite.json:
-            results.append(result)
-        else:
-            report_case(result)
+    for file in suite.tests:
+        for index in 0..file.names.len():
+            if suite.fail_fast and failures != 0:
+                break
+            let name = file.names.get(index)
+            let program = file.build.artifacts.get(0).staged
+            let result = await run_case(program, file.filename, name, index, suite.capture)
+            if case_passed(result):
+                passed += 1
+            else:
+                failures += 1
+            if suite.json:
+                results.append(result)
+            else:
+                report_case(result)
+        cleanup(file.build)
     if suite.json:
         report_tests(results, suite.diagnostics, suite.diagnostic_file)
     else:

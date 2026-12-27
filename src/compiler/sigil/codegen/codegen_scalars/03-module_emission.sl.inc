@@ -251,20 +251,21 @@ fn emit_unit(unit: CompileUnit, functions: map[string, Signature], constants: ma
             sections.append(line)
     return Ok(None)
 
-export fn emit_scalar_ir(units: list[CompileUnit], library: bool = false, test_entry: Option[Signature] = None) -> Result[string, CodegenError]:
+export fn emit_scalar_ir(units: list[CompileUnit], library: bool = false, test_cases: list[Signature] = []) -> Result[string, CodegenError]:
     let functions: map[string, Signature] = {}
     let layouts = LoweredTypes(units)
     let last = units.len() - 1
+    let testing = test_cases.len() != 0
     for index in 0..units.len():
-        try register_unit(units.get(index), functions, layouts, index == last, index == last and test_entry is Signature)
+        try register_unit(units.get(index), functions, layouts, index == last, index == last and testing)
     if last < 0:
         return Err(CodegenError { message: 'Native codegen requires an entry source' })
     let entry = units.get(last)
-    let script = test_entry
+    let script: Option[Signature] = None
     let entry_function = functions.get(qualified(entry.analysis.module_name, 'main'))
     if library and entry_function is Signature:
         return Err(CodegenError { message: 'A library for C cannot declare main' })
-    if not library and entry_function is None and script is None:
+    if not library and not testing and entry_function is None:
         for node in entry.nodes:
             if executable_module_statement(node):
                 script := Signature('main', node.token, [], [], 'none', [], GenericParameters())
@@ -382,11 +383,23 @@ export fn emit_scalar_ir(units: list[CompileUnit], library: bool = false, test_e
     let entry_steps = exports.len() == 0 ? initializers : [EXPORT_INIT]
     for unit in units:
         let steps = module_steps.get(unit.analysis.module_name, [])
-        let failure = match emit_unit(unit, functions, constants, layouts, element_types, external, globals, entry_steps, steps, sections, test_entry is Signature and unit.filename == entry.filename):
+        let failure = match emit_unit(unit, functions, constants, layouts, element_types, external, globals, entry_steps, steps, sections, testing and unit.filename == entry.filename):
             Ok(_) => ''
             Err(problem) => problem.message
         if failure != '':
             return Err(CodegenError { message: `{unit.filename}: {failure}` })
+    if testing:
+        let environment = functions.get(qualified('std.system.env', 'args')) is Signature
+        for index in 0..test_cases.len():
+            let signature = test_cases.get(index)
+            let emitter = ScalarFunction(entry, functions, constants, layouts, element_types, external, globals)
+            emitter.specialized_label := test_case_name(index)
+            let lowered = signature.asynchronous ? try emitter.lower_async(signature, false, []) :
+                try emitter.lower(signature, false, [])
+            for line in lowered:
+                sections.append(line)
+        for line in test_dispatch(test_cases, environment, entry_steps, external):
+            sections.append(line)
     if script is Signature:
         let environment = functions.get(qualified('std.system.env', 'args')) is Signature
         let emitter = ScalarFunction(entry, functions, constants, layouts, element_types, external, globals)

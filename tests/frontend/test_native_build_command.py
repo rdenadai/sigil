@@ -3,6 +3,7 @@
 import json
 import os
 from pathlib import Path
+import shlex
 import shutil
 import subprocess
 
@@ -835,3 +836,36 @@ def test_standalone_build_and_run_sync_the_workspace_lock_but_check_does_not(
     ran = invoke(standalone_linker, source, "run", str(source))
     assert (ran.returncode, ran.stdout, ran.stderr) == (0, "== workspace ==\n", "Updated sigil.lock\n")
     assert b'version = "5.0.0"' in lock.read_bytes()
+
+
+@pytest.mark.e2e
+def test_standalone_links_each_test_file_once_and_runs_async_tests(
+    standalone_linker: tuple[Path, dict[str, str]], tmp_path: Path
+) -> None:
+    _, environment = standalone_linker
+    linker = Path(environment["PATH"]) / "cc"
+    cc = linker.resolve()
+    linker.unlink()
+    invocations = tmp_path / "linked.log"
+    linker.write_text(
+        f"#!/bin/sh\nprintf 'linked\\n' >> {shlex.quote(str(invocations))}\nexec {shlex.quote(str(cc))} \"$@\"\n"
+    )
+    linker.chmod(0o755)
+    source = tmp_path / "suite.sl"
+    source.write_text(
+        """import std.chrono.time as time
+
+let counter: int32 = 0
+
+test 'sync':
+    assert counter == 0
+    counter += 1
+
+test 'async':
+    await time.sleep(time.milliseconds(1))
+    assert counter == 0
+"""
+    )
+    result = invoke(standalone_linker, source, "test", str(source))
+    assert (result.returncode, result.stdout, result.stderr) == (0, "PASS sync\nPASS async\n2 passed, 0 failed\n", "")
+    assert invocations.read_text() == "linked\n"
