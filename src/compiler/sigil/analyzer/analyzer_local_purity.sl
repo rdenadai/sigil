@@ -1,4 +1,5 @@
 from analyzer_classes import ClassLayout, ClassMethod
+from analyzer_collections import mutates_collection
 from analyzer_purity import PurityFailure
 from analyzer_records import ModuleExports, RecordField, RecordLayout
 from analyzer_symbols import Annotation, Binding, Signature
@@ -12,9 +13,9 @@ fn expression_key(kind: string, token: Token, value: string) -> string:
 fn impurity_at(node: Node, action: string) -> PurityFailure:
     return PurityFailure { token: node.token, description: action, reason: action, action: action }
 
-# A function of scalar values starts without any mutable state from its caller. If all the
-# operations reachable from it stay within that state, every object they touch was allocated
-# during the call. Aliases between those objects do not require separate mutation checks.
+# A function of scalar values starts without mutable state from its caller. For structural
+# inputs, only an unassigned local collection literal guarantees fresh storage. Its items can
+# still alias inputs, so writes through projections of the collection are not proved here.
 class LocalPurity:
     units: map[string, ModuleExports] = {}
     classes: map[string, ClassLayout] = {}
@@ -22,6 +23,9 @@ class LocalPurity:
     active: set[string] = {}
     checked: set[string] = {}
     allocated: set[string] = {}
+    fresh_literals: set[string] = {}
+    assigned: set[string] = {}
+    borrowed_inputs: bool = false
 
     fn new(home: string, entry: ModuleExports, imports: map[string, ModuleExports]):
         self.units.set(home, entry)
@@ -59,6 +63,8 @@ class LocalPurity:
         if not seen.add(kind):
             return true
         let family = unit.layouts.base(kind)
+        if unit.layouts.protocol_layout(kind) is RecordLayout:
+            return false
         let layout = unit.layouts.get(kind)
         if layout is RecordLayout and not kind.contains('$'):
             let types = unit.layouts.bindings(layout, kind)
@@ -96,7 +102,39 @@ class LocalPurity:
             return unit.proof_bindings.get(binding_index)
         return None
 
+    fn collect_local_storage(self, node: Node, module_name: string) -> None:
+        if node.kind in ['VariableDeclaration', 'ConstantDeclaration'] and node.children.len() != 0:
+            let first = node.children.get(0)
+            let info = self.info(node, module_name)
+            let initializer: int64 = first.kind == 'TypeAnnotation' ? 1 : 0
+            if info is Annotation and info.binding_index >= 0 and initializer < node.children.len():
+                let value = node.children.get(initializer)
+                if value.kind in ['ListLiteral', 'MapLiteral', 'SetLiteral', 'ArrayLiteral']:
+                    self.fresh_literals.add(`{module_name}:{info.binding_index}`)
+        else if node.kind == 'AssignmentExpression':
+            let target = node.children.get(0)
+            if target.kind == 'Identifier':
+                let info = self.info(target, module_name)
+                if info is Annotation and info.binding_index >= 0:
+                    self.assigned.add(`{module_name}:{info.binding_index}`)
+        for child in node.children:
+            self.collect_local_storage(child, module_name)
+
+    fn local_collection(self, index: int64, module_name: string) -> bool:
+        let name = `{module_name}:{index}`
+        return self.fresh_literals.contains(name) and not self.assigned.contains(name)
+
     pub fn prove(self, signature: Signature, module_name: string) -> Option[PurityFailure]:
+        if signature.class_callable:
+            return PurityFailure { token: signature.token }
+        let unit = self.units.get(module_name)
+        if unit is not ModuleExports:
+            return PurityFailure { token: signature.token }
+        for kind in signature.parameter_types:
+            if not text_scalar(kind) and kind != 'none':
+                if not self.structural(kind, unit, {}):
+                    return PurityFailure { token: signature.token }
+                self.borrowed_inputs := true
         # Discoveries in one branch can supply a new dynamic receiver to an earlier branch.
         # Repeat with the larger set until the call graph has no new allocation sites.
         loop true:
@@ -118,6 +156,9 @@ class LocalPurity:
         let key = `{module_name}:{owner}:{signature.name}`
         if self.checked.contains(key) or not self.active.add(key):
             return None
+        if self.borrowed_inputs:
+            for statement in signature.body:
+                self.collect_local_storage(statement, module_name)
         # Check defaults in the callee's scope too, including calls that omit an argument.
         for param in signature.parameters:
             if param.children.len() > 1:
@@ -273,7 +314,7 @@ class LocalPurity:
         return false
 
     fn selector(self, node: Node, module_name: string, owner: string, writing: bool,
-                receiver: string = '') -> Option[PurityFailure]:
+                receiver: string = '', owned_collection: bool = false) -> Option[PurityFailure]:
         let unit = self.units.get(module_name)
         if unit is ModuleExports and node.kind == 'ClassMemberAccess':
             let layout = unit.layouts.get(receiver)
@@ -295,8 +336,11 @@ class LocalPurity:
                 return failure
             if info.reference_module in ['@method', '@method-fallback', '@super']:
                 return self.dispatch(node, info, module_name)
-            if info.reference_module == '@collection' and self.collection(node, info.reference_name, module_name):
-                return None
+            if info.reference_module == '@collection':
+                if self.borrowed_inputs and not owned_collection and mutates_collection(node.value):
+                    return PurityFailure { token: node.token }
+                if self.collection(node, info.reference_name, module_name):
+                    return None
             if info.reference_module == '@text-member':
                 return None
             return PurityFailure { token: node.token }
@@ -309,8 +353,13 @@ class LocalPurity:
         if info is not Annotation:
             return PurityFailure { token: node.token }
         if node.kind == 'ReceiverMember':
-            let failure = self.node(node.children.get(0), module_name, owner)
-            return failure is PurityFailure ? failure : self.selector(node.children.get(1), module_name, owner, writing, self.kind(node.children.get(0), module_name))
+            let receiver = node.children.get(0)
+            let failure = self.node(receiver, module_name, owner)
+            if failure is PurityFailure:
+                return failure
+            let source = self.info(receiver, module_name)
+            let owned = receiver.kind == 'Identifier' and source is Annotation and self.local_collection(source.binding_index, module_name)
+            return self.selector(node.children.get(1), module_name, owner, writing, self.kind(receiver, module_name), owned)
         if info.reference_module != '' and not info.reference_module.starts_with('@') or info.reference_module in ['@new', '@static-receiver', '@primitive-static']:
             let leaf = node.children.get(0)
             loop leaf.kind == 'ClassMemberAccess' and leaf.children.len() == 1:
@@ -326,7 +375,8 @@ class LocalPurity:
         if subject is not Binding:
             return PurityFailure { token: node.token }
         let failure = self.storage(subject, node, writing)
-        return failure is PurityFailure ? failure : self.selector(node.children.get(0), module_name, owner, writing, subject.type_name)
+        return failure is PurityFailure ? failure : self.selector(node.children.get(0), module_name, owner, writing,
+            subject.type_name, self.local_collection(info.binding_index, module_name))
 
     fn identifier(self, node: Node, module_name: string, writing: bool) -> Option[PurityFailure]:
         let info = self.info(node, module_name)
@@ -356,8 +406,10 @@ class LocalPurity:
             return None
         if token == 'IN' or node.value == 'not in':
             let container = self.kind(node.children.get(1), module_name)
-            let element = unit.layouts.arguments(container).get(0)
-            return container == 'string' or self.structural(element, unit, {}) ? None : PurityFailure { token: node.token }
+            if container == 'string':
+                return None
+            let parts = unit.layouts.arguments(container)
+            return parts.len() > 0 and self.structural(parts.get(0), unit, {}) ? None : PurityFailure { token: node.token }
         for operand in node.children:
             if not self.structural(self.kind(operand, module_name), unit, {}):
                 return PurityFailure { token: node.token }
@@ -435,9 +487,4 @@ class LocalPurity:
 
 export fn prove_local_purity(signature: Signature, module_name: string, unit: ModuleExports,
                              imports: map[string, ModuleExports]) -> Option[PurityFailure]:
-    if signature.class_callable:
-        return PurityFailure { token: signature.token }
-    for kind in signature.parameter_types:
-        if not text_scalar(kind) and kind != 'none':
-            return PurityFailure { token: signature.token }
     return LocalPurity(module_name, unit, imports).prove(signature, module_name)

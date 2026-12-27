@@ -367,6 +367,45 @@ pure fn write(value: int32) -> None:
     assert "reads the module variable 'outside'" in diagnostic["message"]
 
 
+def test_local_purity_distinguishes_caller_collections_from_fresh_storage(
+    native_check_binary: Path, tmp_path: Path
+) -> None:
+    entry = tmp_path / "main.sl"
+    source = """class Counter:
+    pub count: int64 = 0
+    pub fn add(self, value: int64):
+        self.count += value
+
+pure fn tally(rows: list[list[int32]]) -> int64:
+    let counter = Counter()
+    let lengths: list[int64] = []
+    for row in rows:
+        lengths.append(row.len())
+    for size in lengths:
+        counter.add(size)
+    return counter.count
+"""
+    entry.write_text(source, encoding="utf-8")
+    checked = run_check(native_check_binary, tmp_path, "--format=json", "main.sl")
+    assert (checked.returncode, checked.stderr) == (0, "")
+    assert json.loads(checked.stdout)["diagnostics"] == []
+
+    entry.write_text(
+        source
+        + """
+pure fn mutate(rows: list[list[int32]]) -> int64:
+    let values: list[int32] = []
+    values := rows.get(0)
+    values.append(1)
+    return values.len()
+""",
+        encoding="utf-8",
+    )
+    checked = run_check(native_check_binary, tmp_path, "--format=json", "main.sl")
+    assert (checked.returncode, checked.stderr) == (0, "")
+    assert json.loads(checked.stdout)["diagnostics"]
+
+
 def test_native_project_root_and_package_modules(
     native_check_binary: Path, tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
