@@ -48,7 +48,7 @@
         let start = self.managed_slots.len()
         let item = self.hold_argument(try self.convert(try self.expression(needle), wanted, needle))
         let receiver = self.hold_argument(try self.expression(container))
-        let target = self.object_dispatch(receiver.value, slot)
+        let target = self.object_dispatch(receiver.value, slot, 'contains')
         let result = self.object_invoke(target, 'bool', [item], receiver.value)
         self.release_temporaries(start)
         return Ok(result.value)
