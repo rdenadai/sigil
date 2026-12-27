@@ -211,3 +211,21 @@ fn main() -> Result[None, Error]:
     )
     result = build_and_run(native_codegen, tmp_path)
     assert (result.returncode, result.stdout, result.stderr) == (0, "hello\nhello\n42\ntrue\n", "")
+
+
+@pytest.mark.e2e
+def test_native_json_comparison_contextualizes_collection_literals(native_codegen: Path, tmp_path: Path) -> None:
+    (tmp_path / "main.sl").write_text(
+        """from std.formats.json import Json
+
+fn main() -> None:
+    let document: map[string, Json] = {'items': ['label', 1.5], 'nested': {'flags': [true, None]}}
+    print(document.get('items') == ['label', 1.5])
+    print((['label', 1.5]) == document.get('items'))
+    print(document.get('nested') == {'flags': [true, None]})
+    print(document.get('missing') == [])
+""",
+        encoding="utf-8",
+    )
+    result = build_and_run(native_codegen, tmp_path)
+    assert (result.returncode, result.stdout, result.stderr) == (0, "true\ntrue\ntrue\nfalse\n", "")

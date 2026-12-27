@@ -17,6 +17,18 @@
         return (node.kind == 'BinaryExpression' and node.token.kind in ['+', '-', '*', '/', '//', '%', '**'] and
                 self.literal_arithmetic(node.children.get(0)) and self.literal_arithmetic(node.children.get(1)))
 
+    fn json_comparison_literal(self, source: Node) -> bool:
+        let node = source
+        loop node.kind == 'Parenthesized':
+            node := node.children.get(0)
+        return node.kind in ['ListLiteral', 'MapLiteral'] or node.kind == 'SetLiteral' and node.children.len() == 0
+
+    fn json_comparison_context(self, kind: string, operand: Node) -> string:
+        let payload = kind
+        loop payload != JSON_TYPE and self.records.base(payload) == 'Option':
+            payload := self.records.arguments(payload).get(0)
+        return payload == JSON_TYPE and self.json_comparison_literal(operand) ? JSON_TYPE : ''
+
     fn binary_type(self, node: Node, expected: string = '') -> string:
         let operator = node.token.kind
         let lhs = node.children.get(0)
@@ -37,7 +49,9 @@
                           self.bindings.get(matrix_receiver).type_name : expected) : ''
         let hint = matrix_hint != '' ? matrix_hint : widen or wide_choice ? '@wide-float' : right_index >= 0 ? self.optional_comparison_hint(self.bindings.get(right_index).type_name, lhs) : ''
         let presence_test = operator in ['==', '!=', 'IS'] and (lhs.kind == 'NoneLiteral' or rhs.kind == 'NoneLiteral')
-        let defer_left = compare and self.needs_collection_context(lhs, direct=true) and not self.needs_collection_context(rhs, direct=true)
+        let left_empty = self.needs_collection_context(lhs, direct=true) and not self.needs_collection_context(rhs, direct=true)
+        let left_json_literal = self.json_comparison_literal(lhs) and not self.json_comparison_literal(rhs)
+        let defer_left = compare and (left_empty or left_json_literal)
         let left = defer_left ? '' : presence_test ? self.option_storage_type(lhs) : self.expression_type(lhs, hint)
         let left_open = self.open_result_issue(lhs, left)
         if left_open is AnalysisIssue:
@@ -48,13 +62,16 @@
         if short_circuit:
             self.apply_condition_facts(lhs, operator == 'AND')
         let right_matrix = rhs.kind == 'MatrixLiteral' and self.records.base(left) == 'Matrix'
-        let right_collection = compare and self.needs_collection_context(rhs, direct=true) ? self.collection_context(left) : ''
+        let right_json = compare ? self.json_comparison_context(left, rhs) : ''
+        let right_collection = (right_json != '' ? right_json :
+            compare and self.needs_collection_context(rhs, direct=true) ? self.collection_context(left) : '')
         let right_hint = (right_matrix ? left : widen ? '@wide-float' : right_collection != '' ? right_collection :
                           compare ? self.optional_comparison_hint(left, rhs) :
                           left == 'float64' and (self.literal_arithmetic(rhs) or self.is_numeric_choice(rhs, left)) ? '@wide-float' : '')
         let right = presence_test ? self.option_storage_type(rhs) : self.expression_type(rhs, right_hint)
         if defer_left and right != '':
-            left := self.expression_type(lhs, self.collection_context(right))
+            let json_hint = self.json_comparison_context(right, lhs)
+            left := self.expression_type(lhs, json_hint != '' ? json_hint : self.collection_context(right))
         if short_circuit:
             self.narrowed := self.common_narrowing([previous, self.narrowed])
         let right_open = self.open_result_issue(rhs, right)
