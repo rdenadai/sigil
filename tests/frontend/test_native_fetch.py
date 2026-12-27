@@ -226,7 +226,8 @@ def test_native_fetch_materializes_pinned_git_subtree(
     (dependency / "run").write_bytes(b"#!/bin/sh\n")
     (dependency / "run").chmod(0o755)
     if scenario == "symlink":
-        (dependency / "link").symlink_to("raw")
+        (dependency / "nested").mkdir()
+        (dependency / "nested" / "link").symlink_to("../raw")
     (repository / "outside").write_text("outside the package\n")
     for command in (["init", "-q"], ["add", "."], ["commit", "-qm", "fixture"]):
         subprocess.run(
@@ -262,16 +263,18 @@ def test_native_fetch_materializes_pinned_git_subtree(
     )
     assert lock.read_bytes() == expected
     assert list((cache / "sigil" / "src").glob(".fetch-*")) == []
-    if scenario != "verified":
+    if scenario == "checksum":
         assert result.returncode == 1
-        problem = "checksum changed" if scenario == "checksum" else "materialization of symlink 'link' is not supported"
-        assert problem in result.stderr
+        assert "checksum changed" in result.stderr
         assert list((cache / "sigil" / "src").iterdir()) == []
     else:
         assert (result.returncode, result.stdout, result.stderr) == (0, "", "")
         assert (tree / "raw").read_bytes() == payload
         assert (tree / "run").stat().st_mode & 0o100
         assert not (tree / "outside").exists()
+        if scenario == "symlink":
+            link = tree / "nested" / "link"
+            assert link.is_symlink() and os.readlink(link) == "../raw"
         verified = fetch(compiler_path, root, "--locked")
         assert (verified.returncode, verified.stdout, verified.stderr) == (0, "", "")
 
@@ -483,3 +486,36 @@ def test_native_fetch_registry_checks_index_before_materializing(
     assert "library' 1.2.0 was yanked" in clean.stderr
     assert lock.read_bytes() == previous
     assert (tree / "version").read_text() == "1.2.0"
+
+
+@pytest.mark.skipif(shutil.which("git") is None, reason="the fetch uses Git as its transport")
+def test_native_fetch_rejects_link_that_leaves_package(
+    compiler_path: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    repository = tmp_path / "repository"
+    package(repository, "words")
+    (repository / "link").symlink_to("../outside")
+    for command in (["init", "-q"], ["add", "."], ["commit", "-qm", "fixture"], ["tag", "v1.0.0"]):
+        subprocess.run(
+            ["git", "-c", "user.name=fixture", "-c", "user.email=fixture@example.test", *command],
+            cwd=repository,
+            check=True,
+        )
+    root = tmp_path / "project"
+    package(root, "app", {"words": f'{{ git = "{repository.as_uri()}", tag = "v1.0.0" }}'})
+    cache = tmp_path / "cache"
+    monkeypatch.setenv("XDG_CACHE_HOME", str(cache))
+    tools = tmp_path / "tools"
+    tools.mkdir()
+    (tools / "git").symlink_to(shutil.which("git"))
+    result = subprocess.run(
+        [str(compiler_path), "fetch", str(root)],
+        env={**os.environ, "PATH": str(tools)},
+        capture_output=True,
+        text=True,
+        timeout=30,
+    )
+    assert result.returncode == 1
+    assert "symlink 'link' leaves the package" in result.stderr
+    assert not (root / "sigil.lock").exists()
+    assert list((cache / "sigil" / "src").iterdir()) == []

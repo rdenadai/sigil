@@ -23,6 +23,10 @@ record BlobEntry:
     name: string
     oid: string
 
+record TreeLink:
+    name: string
+    target: string
+
 record Repository:
     url: string
     reference: string
@@ -172,6 +176,7 @@ fn git(source: GitRequest, work: string, operation: string, args: list[string],
 fn entries(source: GitRequest, raw: list[byte]) -> Result[list[BlobEntry], Error]:
     let text = try encoding.from_utf8(raw)
     let result: list[BlobEntry] = []
+    let names: set[string] = {}
     for line in text.split('\0'):
         if line == '':
             continue
@@ -186,11 +191,18 @@ fn entries(source: GitRequest, raw: list[byte]) -> Result[list[BlobEntry], Error
         let mode = fields.get(0)
         if kind == 'commit' and mode == '160000':
             continue
-        if mode == '120000':
-            return Err(git_error(source, `native materialization of symlink '{name}' is not supported yet`))
-        if kind != 'blob' or mode not in ['100644', '100755']:
+        if kind != 'blob' or mode not in ['100644', '100755', '120000']:
             return Err(git_error(source, `unsupported Git tree entry '{name}'`))
+        if not names.add(name):
+            return Err(git_error(source, `duplicate Git tree entry '{name}'`))
         result.append(BlobEntry { mode: mode, name: name, oid: fields.get(2) })
+    for entry in result:
+        let parents = entry.name.split('/')
+        let _ = parents.pop()
+        loop parents.len() > 0:
+            if names.contains('/'.join(parents)):
+                return Err(git_error(source, `Git tree entry '{entry.name}' goes through a file or symlink`))
+            let _ = parents.pop()
     return Ok(result)
 
 fn write_blob(source: GitRequest, stage: string, entry: BlobEntry, content: list[byte]) -> Result[None, Error]:
@@ -237,18 +249,51 @@ fn next_header(source: GitRequest, response: list[byte], offset: int64, oid: str
         return Err(git_error(source, 'incomplete or invalid Git blob'))
     return Ok((start, size))
 
+# A stored path must stay in the private tree even when a component is followed by '..'.
+fn safe_link(entry: TreeLink, links: set[string]) -> bool:
+    if entry.target == '' or path.is_absolute(entry.target) or entry.target.contains('\0'):
+        return false
+    let parents = entry.name.split('/')
+    let _ = parents.pop()
+    for part in entry.target.split('/'):
+        if links.contains('/'.join(parents)):
+            return false
+        if part == '..':
+            if parents.len() == 0:
+                return false
+            let _ = parents.pop()
+        else if part != '' and part != '.':
+            parents.append(part)
+    return true
+
+fn build_links(source: GitRequest, stage: string, links: list[TreeLink]) -> Result[None, Error]:
+    let names: set[string] = {}
+    for entry in links:
+        names.add(entry.name)
+    for entry in links:
+        if not safe_link(entry, names):
+            return Err(git_error(source, `symlink '{entry.name}' leaves the package or traverses another symlink`))
+        let filename = path.join(stage, entry.name)
+        try fs.make_dir(path.parent(filename), parents=true)
+        try fs.make_link(entry.target, filename)
+    return Ok(None)
+
 fn write_batch(source: GitRequest, stage: string, blobs: list[BlobEntry], data: list[byte]) -> Result[None, Error]:
     let offset: int64 = 0
+    let links: list[TreeLink] = []
     for blob in blobs:
         let (start, size) = try next_header(source, data, offset, blob.oid)
         let content: list[byte] = []
         for index in start..(start + size):
             content.append(data.get(index))
-        try write_blob(source, stage, blob, content)
+        if blob.mode == '120000':
+            links.append(TreeLink { name: blob.name, target: try encoding.from_utf8(content) })
+        else:
+            try write_blob(source, stage, blob, content)
         offset := start + size + 1
     if offset != data.len():
         return Err(git_error(source, 'unexpected data after Git blobs'))
-    return Ok(None)
+    return build_links(source, stage, links)
 
 fn matches_ranges(version: string, ranges: list[string]) -> bool:
     for constraint in ranges:
