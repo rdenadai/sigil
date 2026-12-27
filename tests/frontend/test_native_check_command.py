@@ -992,3 +992,27 @@ fn main():
     assert (checked.returncode, checked.stderr) == (0, "")
     [diagnostic] = json.loads(checked.stdout)["diagnostics"]
     assert (diagnostic["stage"], diagnostic["file"], diagnostic["line"]) == ("analyzer", "main.sl", 3)
+
+
+@pytest.mark.parametrize(
+    ("condition", "column", "code", "message"),
+    [
+        ("0 < narrow < 128", 24, "E0380", "Value 128 out of range for int8"),
+        ("narrow < 1 < wide", 22, "E0300", "Cannot compare int8 with int64"),
+    ],
+)
+def test_numeric_chain_literals_keep_one_type(
+    native_check_binary: Path, tmp_path: Path, condition: str, column: int, code: str, message: str
+) -> None:
+    (tmp_path / "main.sl").write_text(
+        "fn main():\n    let narrow: int8 = 1\n    let wide: int64 = 3\n" + f"    print({condition})\n"
+    )
+    checked = run_check(native_check_binary, tmp_path, "--format=json", "main.sl")
+    assert (checked.returncode, checked.stderr) == (0, "")
+    [diagnostic] = json.loads(checked.stdout)["diagnostics"]
+    assert (diagnostic["line"], diagnostic["column"], diagnostic["code"], diagnostic["message"]) == (
+        4,
+        column,
+        code,
+        message,
+    )

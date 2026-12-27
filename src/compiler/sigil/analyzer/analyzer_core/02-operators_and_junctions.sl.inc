@@ -461,6 +461,12 @@
                 results.append(result)
         return self.records.apply_type(mode, results)
 
+    fn comparison_literal(self, operand: Node) -> bool:
+        let item = operand
+        loop item.kind == 'Parenthesized' or item.kind == 'UnaryExpression' and item.token.kind in ['+', '-']:
+            item := item.children.get(0)
+        return item.kind in ['IntegerLiteral', 'FloatLiteral']
+
     fn chained_comparison(self, node: Node) -> string:
         let operators = node.children.get(0).children
         let operands = node.children.get(1).children
@@ -475,17 +481,36 @@
                     for child in item.children:
                         pending.append(child)
         let kinds: list[string] = []
+        let literals: list[bool] = []
+        let governing = ''
         for operand in operands:
             let kind = self.expression_type(operand)
             if kind == '':
                 return ''
             kinds.append(kind)
+            let numeric_literal = self.comparison_literal(operand)
+            literals.append(numeric_literal)
+            if not numeric_literal and governing == '':
+                governing := kind
+        if governing == '' and kinds.contains('float32'):
+            governing := 'float32'
+        # An operand is evaluated once, so a literal uses the same width on both sides.
+        if governing in ['int8', 'int32', 'int64', 'float32', 'float64']:
+            for index in 0..operands.len():
+                if literals.get(index):
+                    let placed = self.adapt_junction_operand(operands.get(index), kinds.get(index), governing)
+                    if placed == '':
+                        return ''
+                    kinds.set(index, placed)
         for index in 0..operators.len():
             let left = kinds.get(index)
             let right = kinds.get(index + 1)
             let operator = operators.get(index)
-            if left != right or self.records.junction(left):
+            if self.records.junction(left) or self.records.junction(right):
                 self.skip(operator.token)
+                return ''
+            if left != right and governing != '':
+                self.error(operator.token, 'E0300', `Cannot compare {self.records.shown(left)} with {self.records.shown(right)}`)
                 return ''
             if index == 0 and self.ordered_comparison(operator.token, left) == '':
                 return ''

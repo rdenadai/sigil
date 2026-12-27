@@ -115,3 +115,20 @@ def test_float_literal_operations_keep_full_float64_range(native_codegen: Path, 
     )
     result = build_and_run(native_codegen, tmp_path)
     assert (result.returncode, result.stdout, result.stderr) == (0, "1\n-1\n1\n", "")
+
+
+@pytest.mark.e2e
+def test_numeric_chains_contextualize_literals_and_evaluate_once(native_codegen: Path, tmp_path: Path) -> None:
+    (tmp_path / "main.sl").write_text(
+        """fn midpoint() -> int64:
+    print('middle')
+    return 8
+fn main():
+    let scale: float64 = 1e80
+    print(1.5 < scale < 1e300)
+    print(0 <= midpoint() < 16)
+    print(2_147_483_648 > 1 > 0)
+"""
+    )
+    result = build_and_run(native_codegen, tmp_path)
+    assert (result.returncode, result.stdout, result.stderr) == (0, "true\nmiddle\ntrue\ntrue\n", "")
