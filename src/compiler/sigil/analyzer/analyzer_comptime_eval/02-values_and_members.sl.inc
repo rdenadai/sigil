@@ -298,6 +298,32 @@
             return Err(unknown_value(node.value))
         return self.member_call(value, member, locals, depth, owner.writable)
 
+    fn constant_safe_member(self, node: Node, locals: ConstantScope, depth: int64,
+                            hint: string) -> Result[ConstantValue, ConstantProblem]:
+        let source = node.children.get(0)
+        let scope = source.kind == 'Identifier' ? locals.owner(source.value) : None
+        # A narrowed identifier still has its original Option when used as the receiver of ?.
+        let original = scope is ConstantScope ? scope.values.get(source.value) : None
+        let receiver = original is ConstantValue and self.records.base(original.kind) == 'Option' ? original :
+                       try self.evaluate(source, locals, depth)
+        let unit = self.modules.get(self.comptime_module)
+        let types = self.comptime_module != self.comptime_home and unit is ModuleExports ?
+                    unit.safe_member_types : self.home_safe_member_types
+        let annotated = types.get(constant_site(node), '')
+        let kind = annotated != '' ? self.records.substitute(annotated, locals.types) :
+                   self.records.base(hint) == 'Option' ? hint : ''
+        if self.constant_absent(receiver):
+            return Ok(ConstantValue(kind == '' ? self.records.apply_type('Option', ['Unknown']) : kind))
+        if self.records.base(receiver.kind) != 'Option':
+            return Err(unsupported(node))
+        let writable = not receiver.frozen and (scope is not ConstantScope or scope.writable)
+        let result = try self.member_call(receiver.items.get(0), node.children.get(1), locals, depth, writable)
+        if self.records.base(result.kind) == 'Option':
+            return Ok(result)
+        let wrapped = kind == '' ? self.records.apply_type('Option', [result.kind]) : kind
+        let payload = try self.coerce_constant(self.records.arguments(wrapped).get(0), result, depth)
+        return Ok(ConstantValue(wrapped, items=[payload]))
+
     fn member_call(self, receiver: ConstantValue, member: Node, locals: ConstantScope, depth: int64,
                    writable: bool) -> Result[ConstantValue, ConstantProblem]:
         let object_layout = self.constant_class(receiver.kind)

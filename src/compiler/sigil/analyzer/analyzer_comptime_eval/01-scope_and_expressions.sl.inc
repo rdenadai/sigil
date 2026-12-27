@@ -100,6 +100,7 @@ export class ConstantEvaluator:
     home_imports: map[string, Signature] = {}
     home_paths: map[string, string] = {}
     pub home_numeric_expansions: map[string, Node] = {}
+    pub home_safe_member_types: map[string, string] = {}
     module_globals: map[string, ConstantScope] = {}
     steps: int64 = 0
     propagated_result: Option[ConstantValue] = None
@@ -181,6 +182,8 @@ export class ConstantEvaluator:
             return self.constant_try(node, locals, depth + 1)
         if node.kind == 'TypeTest':
             return self.constant_type_test(node, locals, depth + 1)
+        if node.kind == 'SafeMemberExpression':
+            return self.constant_safe_member(node, locals, depth + 1, hint)
         if node.kind == 'CoalesceExpression':
             let value = try self.evaluate(node.children.get(0), locals, depth + 1)
             if self.constant_absent(value):

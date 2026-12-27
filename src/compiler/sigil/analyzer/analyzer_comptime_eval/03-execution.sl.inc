@@ -227,7 +227,8 @@
                 let condition = try self.evaluate(statement.children.get(0), locals, depth + 1)
                 if condition.number == 0:
                     return Err(constant_failure('assertion failed'))
-            else if statement.kind in ['CallExpression', 'IndexedCall', 'ClassMemberAccess', 'ReceiverMember', 'MatchStatement', 'TryExpression']:
+            else if statement.kind in ['CallExpression', 'IndexedCall', 'ClassMemberAccess', 'ReceiverMember', 'SafeMemberExpression',
+                                          'MatchStatement', 'TryExpression']:
                 let _ = try self.evaluate(statement, locals, depth + 1)
             else:
                 return Err(unsupported(statement))

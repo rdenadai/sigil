@@ -293,14 +293,13 @@
             return ''
         let selector = node.children.get(1)
         let inner = self.records.arguments(receiver).get(0)
-        let layout = self.classes.get(self.records.base(inner))
         self.conditional_value_depth += 1
-        let value = layout is ClassLayout ? self.class_member(node, layout, selector, -1, receiver_kind=inner, expected=expected) :
-                    self.record_member(inner, selector, selector.token, expected)
+        let value = self.projected_member(node, inner, selector, expected)
         self.conditional_value_depth -= 1
         if value == '':
             return ''
         let result = self.records.base(value) == 'Option' ? value : self.records.apply_type('Option', [value])
+        self.exports.safe_member_types.set(constant_site(node), result)
         self.annotate(node, result, '@safe-member')
         return result
 

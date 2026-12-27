@@ -236,6 +236,16 @@
             return self.identifier(node, module_name, false)
         if node.kind in ['ReceiverMember', 'ClassMemberAccess']:
             return self.member(node, module_name, owner)
+        if node.kind == 'SafeMemberExpression':
+            let receiver = node.children.get(0)
+            let failure = self.node(receiver, module_name, owner)
+            if failure is PurityFailure:
+                return failure
+            let unit = self.units.get(module_name)
+            let kind = self.kind(receiver, module_name)
+            if unit is not ModuleExports or unit.layouts.base(kind) != 'Option':
+                return PurityFailure { token: node.token }
+            return self.selector(node.children.get(1), module_name, owner, false, unit.layouts.arguments(kind).get(0))
         if node.kind in ['CallExpression', 'IndexedCall']:
             return self.call(node, node, module_name, owner)
         if node.kind in ['TypeAnnotation', 'TypeArguments', 'SourceEnd', 'ForBindings']:

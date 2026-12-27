@@ -63,6 +63,7 @@ export class ModuleExports:
     pub proof_annotations: list[Annotation] = []
     pub proof_specializations: list[SpecializedCall] = []
     pub numeric_expansions: map[string, Node] = {}
+    pub safe_member_types: map[string, string] = {}
     pub layouts: RecordLayouts = RecordLayouts()
 
 export fn signed_integer_literal(node: Node) -> Option[int64]:
