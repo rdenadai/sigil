@@ -136,6 +136,66 @@ export fn combined_variant_fields(patterns: list[Node], subject: string, enumera
             return true
     return false
 
+fn tuple_boolean_width(kind: string, records: RecordLayouts) -> int64:
+    if kind == 'bool':
+        return 1
+    let width: int64 = 0
+    if records.base(kind) == 'tuple':
+        for field in records.arguments(kind):
+            width += tuple_boolean_width(field, records)
+            if width > 8:
+                return width
+    return width
+
+fn matches_tuple_case(pattern: Node, kind: string, bits: int64, offset: int64, records: RecordLayouts) -> bool:
+    if irrefutable(pattern):
+        return true
+    if pattern.kind in ['BindingPattern', 'OrPattern']:
+        for child in pattern.children:
+            if matches_tuple_case(child, kind, bits, offset, records):
+                return true
+        return false
+    if kind == 'bool' and pattern.kind == 'BooleanLiteral':
+        let active = ((bits >> offset) & 1) != 0
+        return (pattern.value == 'true') == active
+    if records.base(kind) != 'tuple' or pattern.kind != 'TuplePattern':
+        return false
+    let fields = records.arguments(kind)
+    let field_index: int64 = 0
+    let bit = offset
+    for index in 0..pattern.children.len():
+        let child = pattern.children.get(index)
+        if child.kind == 'RestPattern':
+            let ending = fields.len() - (pattern.children.len() - index - 1)
+            loop field_index < ending:
+                bit += tuple_boolean_width(fields.get(field_index), records)
+                field_index += 1
+            continue
+        if field_index >= fields.len():
+            return false
+        let field = fields.get(field_index)
+        if not matches_tuple_case(child, field, bits, bit, records):
+            return false
+        bit += tuple_boolean_width(field, records)
+        field_index += 1
+    return field_index == fields.len()
+
+fn covers_boolean_tuple(subject: string, patterns: list[Node], records: RecordLayouts) -> bool:
+    # Values in other fields must be covered by irrefutable patterns.
+    # Keep the finite part bounded so a wide tuple cannot make the analysis exponential.
+    let width = tuple_boolean_width(subject, records)
+    if width == 0 or width > 8:
+        return false
+    for bits in 0..(1 << width):
+        let covered = false
+        for pattern in patterns:
+            if matches_tuple_case(pattern, subject, bits, 0, records):
+                covered := true
+                break
+        if not covered:
+            return false
+    return true
+
 export fn covers_match(subject: string, patterns: list[Node], records: RecordLayouts) -> bool:
     let choices: list[Node] = []
     for pattern in patterns:
@@ -178,6 +238,8 @@ export fn covers_match(subject: string, patterns: list[Node], records: RecordLay
                 err.append(choice.children.get(0))
     if subject == 'bool':
         return truth and falsehood
+    if records.base(subject) == 'tuple':
+        return covers_boolean_tuple(subject, choices, records)
     if records.base(subject) == 'Result':
         let arguments = records.arguments(subject)
         return covers_match(arguments.get(0), ok, records) and covers_match(arguments.get(1), err, records)
