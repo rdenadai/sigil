@@ -31,8 +31,11 @@
                                   depth: int64) -> Result[None, ConstantProblem]:
         let locals = ConstantScope({'self': receiver}, self.comptime_globals(owner.module_name))
         for member in owner.node.children:
-            if member.kind == 'ClassAttribute' and owner.fields.contains(member.value):
-                let field = owner.fields.get(member.value, ClassField(member, '', false, false, false))
+            if member.kind != 'ClassAttribute':
+                continue
+            for name, field in owner.fields:
+                if name != member.value:
+                    continue
                 let kind = field.kind
                 let value = ConstantValue(self.records.base(kind) == 'Option' ? kind : '@uninitialized')
                 if field.initialized:
@@ -44,6 +47,7 @@
                     receiver.items.append(value)
                 else:
                     receiver.items.set(slot, value)
+                break
         return Ok(None)
 
     fn constant_field_default(self, initializer: Node, kind: string, module_name: string, locals: ConstantScope,
@@ -210,8 +214,9 @@
         for name in layout.order:
             let owner = self.constant_class(name)
             if owner is ClassLayout:
-                if owner.fields.contains(field.value):
-                    let member = owner.fields.get(field.value, ClassField(field, '', false, false, false))
+                for candidate, member in owner.fields:
+                    if candidate != field.value:
+                        continue
                     let current = receiver.items.get(slot)
                     if member.constant and current.kind != '@uninitialized':
                         return Err(effectful())
