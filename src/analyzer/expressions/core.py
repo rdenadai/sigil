@@ -15,7 +15,7 @@ from src.analyzer.expressions.comparisons import (
     protocol_membership_element,
     supports_identity,
 )
-from src.analyzer.expressions.literal_operands import LiteralOperandAnalyzerMixin, literal_chain
+from src.analyzer.expressions.literal_operands import LiteralOperandAnalyzerMixin, is_literal_operand
 from src.analyzer.expressions.numeric_literals import NumericLiteralAnalyzerMixin
 from src.analyzer.float_range import fits_float, float_value
 from src.lexer.scanners import decode_char_literal, decode_string_value
@@ -351,7 +351,7 @@ class ExpressionAnalyzerMixin(
             self._expected_expression_type = previous_expected
         operands = list(zip(node.children, operand_types, strict=True))
         chain_type = next(
-            (kind for operand, kind in operands if literal_chain(operand) is None),
+            (kind for operand, kind in operands if not is_literal_operand(operand)),
             FLOAT32 if FLOAT32 in operand_types else UNKNOWN,
         )
         for index, (operand, _) in enumerate(operands):

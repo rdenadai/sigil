@@ -5,6 +5,8 @@ from __future__ import annotations
 from typing import Any
 
 from src.analyzer.base import INSTANCE_MARK
+from src.analyzer.conversions import arms_of
+from src.analyzer.expressions.literal_operands import is_literal_operand
 from src.analyzer.matrix.elements import matrix_element_context, matrix_element_problem, unsafe_matrix_element
 from src.analyzer.open_types import OpenType
 from src.analyzer.schema import TypeMismatchError
@@ -78,6 +80,12 @@ class MatrixLiteralAnalyzerMixin:
         self._record_type(node, MatrixType(element))
 
     def _convert_matrix_element(self: Any, child: ASTNode, element: SemanticType) -> None:
+        if (arms := arms_of(child)) and is_literal_operand(child):
+            # The exactness rule for integer literals must hold for each possible scalar.
+            for arm in arms:
+                self._convert_matrix_element(arm, element)
+            self._record_type(child, element)
+            return
         number = signed_integer_literal(child)
         if number is not None and element in _EXACT_INTEGERS and not _holds_exactly(number, element):
             self._raise_error(
