@@ -244,13 +244,15 @@ fn filesystem_entry(filename: string) -> bool:
         Ok(_) => true
         Err(_) => false
 
-export fn load_project(filename: string, capture_types: bool = true) -> Result[list[CompileUnit], Error]:
+export fn load_project(filename: string, capture_types: bool = true,
+                       replacement: Option[string] = None) -> Result[list[CompileUnit], Error]:
     let source = path.normalize(filename)
     let absolute = path.normalize(try path.absolute(source))
     let manifest = try manifest_for(absolute, source)
     let root = manifest is ProjectManifest ? manifest.root : path.parent(source)
     let project = try project_with_prelude(root, capture_types, manifest)
-    let loaded = project.load_entry(manifest is ProjectManifest ? absolute : source)
+    let entry = manifest is ProjectManifest ? absolute : source
+    let loaded = replacement is string ? project.load_text(ENTRY, entry, replacement) : project.load_entry(entry)
     try mark_project_failure(loaded, manifest)
     return Ok(project.ordered())
 

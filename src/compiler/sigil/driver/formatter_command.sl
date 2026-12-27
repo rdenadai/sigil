@@ -113,7 +113,7 @@ fn replace_staged(filename: string, staged: string, formatted: string, mode: int
             return Err(CodegenError { message: `Cannot replace '{filename}'` })
     return Ok(None)
 
-fn replace_source(filename: string, formatted: string, mode: int32) -> Result[None, Error]:
+export fn replace_source(filename: string, formatted: string, mode: int32) -> Result[None, Error]:
     if not writable(filename):
         return Err(CodegenError { message: `Cannot write '{filename}': Permission denied` })
     let folder = try stage_folder(filename)

@@ -4,35 +4,44 @@ import std.files.path as path
 from codegen_errors import CodegenError
 from compiler_diagnostics import Diagnostic, SourceFailure, diagnostic_json, diagnostic_text
 from lint_config import LintConfig, apply_config, read_config
+from formatter_command import replace_source
+from lexer_core import source_lines
+from lint_fix import finding_position, fix_imports
 from lint_names import name_findings
 from lint_safety import safety_findings
 from lint_structure import structure_findings
+from parser_ast import Node
+from project_manifest import read_metadata
 from source_project import load_project
 from source_targets import directory_sources
 from source_unit import parse_source
 
-const USAGE = 'usage: sigil lint [--format=text|json] [path ...]'
+const USAGE = 'usage: sigil lint [--fix] [--format=text|json] [path ...]'
 
 record LintOptions:
     paths: list[string]
     format: string = 'text'
     help: bool = false
+    fix: bool = false
 
 class LintRun:
     pub json: bool
+    pub fix: bool
     pub status: int32 = 0
     pub findings: list[Diagnostic] = []
     pub configs: map[string, LintConfig] = {}
     pub reported_configs: set[string] = {}
 
-    fn new(json: bool):
+    fn new(json: bool, fix: bool):
         self.json = json
+        self.fix = fix
 
 fn parse_options(args: list[string]) -> Result[LintOptions, CodegenError]:
     let paths: list[string] = []
     let format = 'text'
     let index: int64 = 1
     let positional = false
+    let fix = false
     loop index < args.len():
         let arg = args.get(index)
         index += 1
@@ -40,6 +49,8 @@ fn parse_options(args: list[string]) -> Result[LintOptions, CodegenError]:
             return Ok(LintOptions { paths: [], help: true })
         if not positional and arg == '--':
             positional := true
+        else if not positional and arg == '--fix':
+            fix := true
         else if not positional and arg == '--format' and index < args.len():
             format := args.get(index)
             index += 1
@@ -51,7 +62,7 @@ fn parse_options(args: list[string]) -> Result[LintOptions, CodegenError]:
             paths.append(arg)
     if format not in ['text', 'json']:
         return Err(CodegenError { message: 'Expected --format=text or --format=json' })
-    return Ok(LintOptions { paths: paths.len() == 0 ? ['.'] : paths, format: format })
+    return Ok(LintOptions { paths: paths.len() == 0 ? ['.'] : paths, format: format, fix: fix })
 
 fn lint_diagnostics(run: LintRun, filename: string, lines: list[string], findings: list[Diagnostic]) -> None:
     for item in findings:
@@ -82,12 +93,42 @@ fn config_for(run: LintRun, filename: string) -> Result[LintConfig, Error]:
         lint_diagnostics(run, config.filename, config.lines, config.errors)
     return Ok(config)
 
+record FixedSource:
+    lines: list[string]
+    findings: list[Diagnostic]
+
+fn fix_source(filename: string, text: string, mode: int32, nodes: list[Node],
+              findings: list[Diagnostic]) -> Result[FixedSource, Error]:
+    let plan = fix_imports(filename, text, nodes, findings)
+    let unchanged = FixedSource { lines: source_lines(text), findings: findings }
+    if plan.positions.len() == 0:
+        return Ok(unchanged)
+    let compiles = match load_project(filename, capture_types=false, replacement=plan.text):
+        Ok(_) => true
+        Err(_) => false
+    if not compiles:
+        return Ok(unchanged)
+    let actual = try read_metadata(filename, filename, false, document='source')
+    if actual != text:
+        return Err(CodegenError { message: `'{filename}' changed during lint --fix` })
+    try replace_source(filename, plan.text, mode)
+    let remaining: list[Diagnostic] = []
+    for item in findings:
+        if item.rule != 'unused-import' or not plan.positions.contains(finding_position(item)):
+            remaining.append(item)
+    return Ok(FixedSource { lines: source_lines(plan.text), findings: remaining })
+
+fn failed_fix(run: LintRun, filename: string, lines: list[string], findings: list[Diagnostic], issue: Error) -> None:
+    lint_failure(run, issue)
+    lint_diagnostics(run, filename, lines, findings)
+
 fn lint_file(run: LintRun, filename: string) -> Result[None, Error]:
     let info = try fs.info(filename, follow=false)
     if info.kind != 'file' or path.extension(filename).lower() != '.sl':
         return Err(CodegenError { message: `Expected a regular .sl file: '{filename}'` })
     let config = try config_for(run, filename)
-    let units = try load_project(filename)
+    let original = run.fix ? try read_metadata(filename, filename, false, document='source') : None
+    let units = try load_project(filename, replacement=original)
     let entry = units.get(units.len() - 1)
     let nodes = try parse_source(entry.source, filename)
     let findings = name_findings(nodes, entry.source, entry.analysis.annotations)
@@ -95,7 +136,14 @@ fn lint_file(run: LintRun, filename: string) -> Result[None, Error]:
         findings.append(item)
     for item in safety_findings(nodes, entry.analysis):
         findings.append(item)
-    lint_diagnostics(run, filename, entry.source, apply_config(filename, entry.source, findings, config))
+    let filtered = apply_config(filename, entry.source, findings, config)
+    if original is string:
+        let fixed = fix_source(filename, original, info.mode, nodes, filtered)
+        match fixed:
+            Ok(value) => lint_diagnostics(run, filename, value.lines, value.findings)
+            Err(issue) => failed_fix(run, filename, entry.source, filtered, issue)
+    else:
+        lint_diagnostics(run, filename, entry.source, filtered)
     return Ok(None)
 
 fn lint_target(run: LintRun, filename: string) -> Result[None, Error]:
@@ -113,7 +161,7 @@ fn run_lint(options: LintOptions) -> int32:
     if options.help:
         print(USAGE)
         return 0
-    let run = LintRun(options.format == 'json')
+    let run = LintRun(options.format == 'json', options.fix)
     for filename in options.paths:
         let result = lint_target(run, filename)
         match result:
