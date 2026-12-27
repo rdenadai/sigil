@@ -23,12 +23,29 @@
             pieces.append(text)
         return Ok(string_value(''.join(pieces)))
 
+    fn collection_hint(self, kind: string, family: string) -> string:
+        let shape = self.records.base(kind)
+        if shape == family:
+            return kind
+        if shape == 'Option':
+            return self.collection_hint(self.records.arguments(kind).get(0), family)
+        if shape != 'Union':
+            return ''
+        let selected = ''
+        for member in self.records.arguments(kind):
+            let hint = self.collection_hint(member, family)
+            if hint != '':
+                if selected != '':
+                    return ''
+                selected := hint
+        return selected
+
     fn sequence_literal(self, node: Node, locals: ConstantScope, depth: int64, hint: string) -> Result[ConstantValue, ConstantProblem]:
         let family = match node.kind:
             'ListLiteral' => 'list'
             'ArrayLiteral' => 'array'
             _ => 'tuple'
-        let known = self.records.base(hint) == family ? self.records.arguments(hint) : []
+        let known = self.records.arguments(self.collection_hint(hint, family))
         let items: list[ConstantValue] = []
         let item_types: list[string] = []
         let element = family != 'tuple' and known.len() > 0 ? known.get(0) : ''
@@ -64,9 +81,9 @@
         return Ok(value.items.get(position))
 
     fn hashed_literal(self, node: Node, locals: ConstantScope, depth: int64, hint: string) -> Result[ConstantValue, ConstantProblem]:
-        let mapping = node.kind == 'MapLiteral' or self.records.base(hint) == 'map' and node.children.len() == 0
+        let mapping = node.kind == 'MapLiteral' or node.children.len() == 0 and self.collection_hint(hint, 'map') != ''
         let family = mapping ? 'map' : 'set'
-        let known = self.records.base(hint) == family ? self.records.arguments(hint) : []
+        let known = self.records.arguments(self.collection_hint(hint, family))
         let key_kind = known.len() > 0 ? known.get(0) : ''
         let item_kind = known.len() > 1 ? known.get(1) : ''
         let items: list[ConstantValue] = []

@@ -413,8 +413,7 @@ def test_native_comptime_embeds_tagged_json_payloads(native_codegen: Path, tmp_p
         """from std.formats.json import Json
 
 fn document() -> map[string, Json]:
-    let payload: list[Json] = [int64(42), 'text', None]
-    return {'payload': payload}
+    return {'payload': [int64(42), 'text', None]}
 
 const DOCUMENT = comptime document()
 
