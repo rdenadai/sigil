@@ -256,10 +256,11 @@
         if self.finally_depth != 0:
             self.error(node.token, 'E0300', 'try in finally requires an exhaustive catch')
             return ''
-        let returns_result = self.records.base(self.expected_return) == 'Result'
+        let result = self.try_return_kind()
+        let returns_result = self.records.base(result) == 'Result'
         let hint = expected
         if returns_result and expected != '' and self.records.base(expected) != 'Result':
-            hint := self.records.apply_type('Result', [expected, self.records.arguments(self.expected_return).get(1)])
+            hint := self.records.apply_type('Result', [expected, self.records.arguments(result).get(1)])
         let operand = node.children.get(0)
         let source = self.expression_type(operand, hint)
         if source == '':
@@ -271,9 +272,9 @@
             self.error(node.token, 'E0300', 'try expression requires enclosing function to return Result')
             return ''
         let given = self.records.arguments(source)
-        if given.get(1) in ['Unknown', self.records.arguments(self.expected_return).get(1)]:
+        if given.get(1) in ['Unknown', self.records.arguments(result).get(1)]:
             return given.get(0)
-        let required = self.records.arguments(self.expected_return).get(1)
+        let required = self.records.arguments(result).get(1)
         if required == 'sigil_module_3_std_8_language_4_core___Error':
             let reason = given.get(1) == PIPELINE_ERROR_KIND ? '' : self.records.error_conformance(given.get(1))
             if reason != '':

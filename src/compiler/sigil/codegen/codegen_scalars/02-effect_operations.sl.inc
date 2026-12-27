@@ -211,8 +211,8 @@
         emitter.substitutions := self.substitutions
         emitter.returns := 'none'
         emitter.effect_returns := true
-        let returns = sum_parts(self.returns)
-        emitter.effect_catch_kind := returns.len() == 2 ? returns.get(1) : self.effect_catch_kind
+        let returns = sum_parts(kind)
+        emitter.effect_catch_kind := returns.len() == 2 ? returns.get(1) : ''
         emitter.effect_handlers := emitter.effect_capture(shape, 0)
         emitter.effect_signal := emitter.effect_capture(shape, 1)
         emitter.effect_clause_output := EffectClauseOutput { operation_kind: contract.return_type, computation_kind: kind,

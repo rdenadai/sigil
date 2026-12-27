@@ -248,6 +248,10 @@
                 return false
         return self.check_pattern(pattern, kind, names)
 
+    fn try_return_kind(self) -> string:
+        # A handler clause finishes the handled computation, independently of its enclosing function.
+        return self.in_handler_clause() ? self.handler_computation_result : self.expected_return
+
     fn try_statement(self, node: Node) -> bool:
         if self.constructor or self.finally_depth != 0:
             self.skip(node.token)
@@ -262,7 +266,8 @@
             let clause = node.children.get(index)
             if clause.kind == 'CatchClause':
                 catches := true
-        let returns_result = self.records.base(self.expected_return) == 'Result'
+        let result = self.try_return_kind()
+        let returns_result = self.records.base(result) == 'Result'
         if catches and not returns_result:
             self.error(node.token, 'E0300', 'catch requires the enclosing function to return Result',
                        help='Return a Result from the function, or remove the catch clause')
@@ -279,7 +284,7 @@
                 self.finally_depth -= 1
             else:
                 self.narrowed := self.copy_narrowing(after_protected)
-                let kind = self.records.arguments(self.expected_return).get(1)
+                let kind = self.records.arguments(result).get(1)
                 let names = PatternBindings()
                 let valid = self.catch_pattern(clause, kind, names)
                 self.enter_scope()
