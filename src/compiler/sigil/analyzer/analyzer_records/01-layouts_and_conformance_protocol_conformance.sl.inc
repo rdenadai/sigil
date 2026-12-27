@@ -141,7 +141,9 @@
             let element = self.arguments(actual).get(0)
             if arithmetic != 'divide' or floating_type(element) or element == 'complex':
                 return ''
-        if protocol_name == 'Comparable' and self.base(actual) in ['tuple', 'tuple...'] and self.orderable(actual, active):
+        if (protocol_name == 'Comparable' and
+            (self.base(actual) in ['tuple', 'tuple...'] or layout is RecordLayout or self.enum_type(actual) is EnumLayout) and
+            self.orderable(actual, active)):
             return ''
         if protocol_name == 'Stringable' or protocol_name == 'Equatable':
             return ''

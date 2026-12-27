@@ -63,7 +63,9 @@
         return Ok(ordered ? '0' : 'true')
 
     fn derived_order(self, left: Operand, right: Operand, node: Node) -> Result[string, CodegenError]:
-        let kind = left.kind
+        let kind = refinement_storage(left.kind)
+        if kind != left.kind:
+            return self.derived_order(Operand { ...left, kind: kind }, Operand { ...right, kind: kind }, node)
         let layout = self.layouts.object_layout(kind)
         if layout is LoweredClass:
             let method = layout.method('compare')
@@ -78,7 +80,16 @@
             let compare = try self.order_callback(element, node)
             return Ok(self.output(`call i32 @sigil_tuple_order(ptr {left.value}, ptr {right.value}, ptr {compare})`))
         if fixed_tuple_kind(kind):
-            return self.order_tuple(left, right, node)
+            return self.order_aggregate(left, right, tuple_parts(kind), node)
+        let enumeration = self.layouts.enum_layout(kind)
+        if enumeration is EnumLayout and enumeration.ordered_by_fields:
+            return self.order_enum(left, right, enumeration, node)
+        let record_layout = self.layouts.record_layout(kind)
+        if record_layout is LoweredRecord:
+            let parts: list[string] = []
+            for field in record_layout.fields:
+                parts.append(field.kind)
+            return self.order_aggregate(left, right, parts, node)
         if not scalar(kind):
             return Err(unsupported(node))
         let ty = self.layouts.llvm_type(kind)
@@ -100,9 +111,8 @@
         let below = self.output(`zext i1 {before} to i32`)
         return Ok(self.output(`sub i32 {above}, {below}`))
 
-    fn order_tuple(self, left: Operand, right: Operand, node: Node) -> Result[string, CodegenError]:
+    fn order_aggregate(self, left: Operand, right: Operand, parts: list[string], node: Node) -> Result[string, CodegenError]:
         let ty = self.layouts.llvm_type(left.kind)
-        let parts = tuple_parts(left.kind)
         let slot = self.entry_slot('i32')
         self.lines.append(`    store i32 0, ptr {slot}`)
         let end = self.next_label()
@@ -118,6 +128,49 @@
             self.lines.append(`order_next{next}:`)
         self.lines.append(`    br label %order_done{end}`)
         self.lines.append(`order_done{end}:`)
+        return Ok(self.output(`load i32, ptr {slot}`))
+
+    fn order_enum(self, left: Operand, right: Operand, enumeration: EnumLayout, node: Node) -> Result[string, CodegenError]:
+        let header = '{ i64, ptr, i64 }'
+        let left_address = self.output(`getelementptr {header}, ptr {left.value}, i32 0, i32 2`)
+        let right_address = self.output(`getelementptr {header}, ptr {right.value}, i32 0, i32 2`)
+        let left_tag = self.output(`load i64, ptr {left_address}`)
+        let right_tag = self.output(`load i64, ptr {right_address}`)
+        let pick = self.output(`icmp ult i64 {left_tag}, {right_tag}`)
+        let same = self.output(`icmp eq i64 {left_tag}, {right_tag}`)
+        let tag_order = self.output(`select i1 {pick}, i32 -1, i32 1`)
+        let order = self.output(`select i1 {same}, i32 0, i32 {tag_order}`)
+        let slot = self.entry_slot('i32')
+        let end = self.next_label()
+        let cases: list[string] = []
+        for index in 0..enumeration.variants.len():
+            let variant = enumeration.records.get(enumeration.variants.get(index), '')
+            let fields = self.layouts.record_layout(variant)
+            if fields is LoweredRecord and fields.fields.len() > 0:
+                cases.append(`i64 {index}, label %enum_order_{end}_{index}`)
+        if cases.len() == 0:
+            return Ok(order)
+        self.lines.append(`    store i32 {order}, ptr {slot}`)
+        self.lines.append(`    br i1 {same}, label %enum_same{end}, label %enum_order_done{end}`)
+        self.lines.append(`enum_same{end}:`)
+        self.lines.append(`    switch i64 {left_tag}, label %enum_order_done{end} [ {' '.join(cases)} ]`)
+        for index in 0..enumeration.variants.len():
+            let variant = enumeration.records.get(enumeration.variants.get(index), '')
+            let layout = self.layouts.record_layout(variant)
+            if layout is LoweredRecord and layout.fields.len() > 0:
+                self.lines.append(`enum_order_{end}_{index}:`)
+                let left_payload = self.output(`getelementptr {header}, ptr {left.value}, i32 1`)
+                let right_payload = self.output(`getelementptr {header}, ptr {right.value}, i32 1`)
+                let ty = self.layouts.llvm_type(variant)
+                let a = Operand { kind: variant, value: self.output(`load {ty}, ptr {left_payload}`) }
+                let b = Operand { kind: variant, value: self.output(`load {ty}, ptr {right_payload}`) }
+                let parts: list[string] = []
+                for field in layout.fields:
+                    parts.append(field.kind)
+                let result = try self.order_aggregate(a, b, parts, node)
+                self.lines.append(`    store i32 {result}, ptr {slot}`)
+                self.lines.append(`    br label %enum_order_done{end}`)
+        self.lines.append(`enum_order_done{end}:`)
         return Ok(self.output(`load i32, ptr {slot}`))
 
     fn derived_hash(self, layout: LoweredClass, receiver: Operand) -> string:

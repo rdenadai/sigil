@@ -439,6 +439,7 @@
                 self.register_extern(node)
         self.bind_record_derives(nodes)
         self.bind_refinement_functions(nodes)
+        self.check_derived_ordering(nodes)
         if self.errors.len() != 0 or self.unsupported is not None:
             return
         self.enable_recursion_checks()

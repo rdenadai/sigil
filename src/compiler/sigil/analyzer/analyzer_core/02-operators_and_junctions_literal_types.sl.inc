@@ -184,6 +184,11 @@
             let effects = callable_effects(left)
             if effects == callable_effects(right):
                 return self.records.apply_type(callable_effect_family('Callable', effects), self.records.arguments(left))
+        if self.classes.get(self.records.base(left)) is ClassLayout and self.classes.get(self.records.base(right)) is ClassLayout:
+            if self.records.accepts(left, right):
+                return left
+            if self.records.accepts(right, left):
+                return right
         return self.widen_scalar_union(left, right)
 
     fn widen_scalar_union(self, left: string, right: string) -> string:

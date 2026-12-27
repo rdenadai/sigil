@@ -249,6 +249,18 @@
             return self.order_problem(refinement_storage(kind), active, depth)
         if depth >= 64:
             return OrderProblem {}
+        let enumeration = self.enum_type(kind)
+        if enumeration is EnumLayout and enumeration.ordered_by_fields:
+            for variant in enumeration.variants:
+                let fields = self.get(enumeration.records.get(variant, ''))
+                if fields is RecordLayout:
+                    let problem = self.order_record_fields(fields, kind, active, depth + 1)
+                    if problem is OrderProblem:
+                        return problem
+            return None
+        let record_layout = self.get(kind)
+        if record_layout is RecordLayout and record_layout.ordered_by_fields:
+            return self.order_record_fields(record_layout, kind, active, depth + 1)
         if self.base(kind) in ['tuple', 'tuple...', 'Entry']:
             for part in self.arguments(kind):
                 let problem = self.order_problem(part, active, depth + 1)
@@ -293,6 +305,16 @@
                         let shown = self.shown(field.kind, source_types=true)
                         let reason = problem.note == '' ? `Values of type {shown} have no order` : problem.note
                         return OrderProblem { note: `Field '{field.owner}.{field.name}': {reason}`, help: problem.help }
+        return None
+
+    fn order_record_fields(self, layout: RecordLayout, kind: string, active: GenericParameters, depth: int64) -> Option[OrderProblem]:
+        let bindings = self.bindings(layout, kind)
+        for field in layout.fields:
+            let part = self.substitute(field.kind, bindings)
+            let problem = self.order_problem(part, active, depth)
+            if problem is OrderProblem:
+                let reason = problem.note == '' ? `Values of type {self.shown(part, source_types=true)} have no order` : problem.note
+                return OrderProblem { note: `Field '{layout.source_name}.{field.name}': {reason}`, help: problem.help }
         return None
 
     pub fn merges_key_values(self, target: string, source: string) -> bool:

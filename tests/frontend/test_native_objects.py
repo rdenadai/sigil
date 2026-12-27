@@ -37,6 +37,34 @@ def build_and_run(
 
 
 @pytest.mark.e2e
+def test_native_infers_a_base_class_list_in_either_order(native_codegen: Path, tmp_path: Path) -> None:
+    (tmp_path / "main.sl").write_text(
+        """class Base:
+    pub fn value(self) -> int64:
+        return 1
+
+class Derived(Base):
+    pub override fn value(self) -> int64:
+        return 2
+
+fn first(items: list[Base]) -> int64:
+    return items.get(0).value()
+
+fn main():
+    let base = Base()
+    let derived = Derived()
+    let forward = [base, derived]
+    let backward = [derived, base]
+    print(first(forward))
+    print(first(backward))
+""",
+        encoding="utf-8",
+    )
+    run = build_and_run(native_codegen, tmp_path)
+    assert (run.returncode, run.stdout, run.stderr) == (0, "1\n2\n", "")
+
+
+@pytest.mark.e2e
 def test_constructor_calls_instance_method_after_initializing_fields(native_codegen: Path, tmp_path: Path) -> None:
     (tmp_path / "main.sl").write_text(
         """class Queue[T]:

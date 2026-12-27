@@ -480,7 +480,7 @@
         if left.kind == right.kind and (family in ['class', 'enum', 'list', 'tuple', 'array', 'map', 'set', 'matrix'] or
             aggregate or left.kind.starts_with('range[')):
             if predicate not in ['eq', 'ne']:
-                if family in ['class', 'tuple'] or fixed_tuple_kind(left.kind):
+                if family in ['class', 'tuple', 'enum'] or fixed_tuple_kind(left.kind) or self.layouts.record_layout(left.kind) is LoweredRecord:
                     let order = try self.derived_order(left, right, operator)
                     return Ok(self.output(`icmp s{predicate} i32 {order}, 0`))
                 return Err(unsupported(operator))

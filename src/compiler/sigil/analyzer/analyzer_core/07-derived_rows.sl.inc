@@ -16,6 +16,16 @@
     fn add_record_derives(self, nodes: list[Node]) -> list[Node]:
         let generated: list[Node] = []
         for node in nodes:
+            if node.kind == 'EnumDeclaration':
+                let enumeration = self.records.enum_type(node.value)
+                let requested = self.derived_names.get(node.value, [])
+                if enumeration is EnumLayout and requested.len() > 0:
+                    if requested.len() != 1:
+                        self.error(requested.get(1).token, 'E0410', '\'Comparable\' is already in this @derive',
+                                   help='Remove one of the two')
+                        return generated
+                    enumeration.ordered_by_fields := true
+                continue
             if node.kind != 'RecordDeclaration':
                 continue
             let layout = self.records.get(node.value)
@@ -24,6 +34,14 @@
             let collected: set[string] = {}
             for request in self.derived_names.get(node.value, []):
                 let derived_protocol = self.records.protocol_layout(request.value)
+                if (request.value == 'Comparable' and
+                    (derived_protocol is None or derived_protocol.name == 'sigil_module_3_std_8_language_4_core___Comparable')):
+                    if not collected.add(request.value):
+                        self.error(request.token, 'E0410', '\'Comparable\' is already in this @derive',
+                                   help='Remove one of the two')
+                        return generated
+                    layout.ordered_by_fields := true
+                    continue
                 if (request.value in ['Addable', 'Subtractable', 'Negatable'] and
                     (derived_protocol is None or derived_protocol.name.starts_with('sigil_module_3_std_8_language_4_core___'))):
                     if not collected.add(request.value):
@@ -77,6 +95,19 @@
                                         bounds.append(requirement)
                                     routine.generics.bounds.set(parameter, bounds)
                             layout.static_methods.set(name, routine)
+
+    fn check_derived_ordering(self, nodes: list[Node]) -> None:
+        for node in nodes:
+            let record_layout = node.kind == 'RecordDeclaration' ? self.records.get(node.value) : None
+            let enumeration = node.kind == 'EnumDeclaration' ? self.records.enum_type(node.value) : None
+            let kind = (record_layout is RecordLayout and record_layout.ordered_by_fields and record_layout.generics.names.len() == 0 ? record_layout.name :
+                        enumeration is EnumLayout and enumeration.ordered_by_fields and enumeration.generics.names.len() == 0 ? enumeration.name : '')
+            if kind == '':
+                continue
+            let problem = self.records.order_problem(kind, self.empty_generics)
+            if problem is OrderProblem:
+                let note = problem.note == '' ? 'The fields of the type do not have a finite order' : problem.note
+                self.error(node.token, 'E0410', `'{node.value}' cannot derive Comparable`, note=note, help=problem.help)
 
     fn record_arithmetic_functions(self, layout: RecordLayout, request: Node) -> list[Node]:
         if layout.generics.names.len() != 0:

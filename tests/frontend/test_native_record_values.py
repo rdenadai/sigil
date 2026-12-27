@@ -1,6 +1,8 @@
 """Check that defaults and spreads preserve record field order and ownership."""
 
+import json
 from pathlib import Path
+import subprocess
 
 import pytest
 
@@ -28,6 +30,63 @@ fn main():
     assert result.returncode != 0
     assert result.stdout == "70\n"
     assert "contract violated: Percent requires" in result.stderr
+
+
+@pytest.mark.e2e
+def test_native_orders_derived_records_and_enum_payloads(native_codegen: Path, tmp_path: Path) -> None:
+    (tmp_path / "main.sl").write_text(
+        """@derive(Comparable)
+record Key:
+    group: string
+    serial: int32
+
+@derive(Comparable)
+enum Label:
+    Empty
+    Named { name: string }
+    Limit
+
+fn main():
+    let keys = [Key { group: 'b', serial: 0 }, Key { group: 'a', serial: 3 }, Key { group: 'a', serial: 1 }]
+    keys.sort()
+    print(keys.get(0).serial)
+    print(keys.get(1).serial)
+    let labels = [Label.Limit, Label.Named { name: 'y' }, Label.Empty, Label.Named { name: 'x' }]
+    labels.sort()
+    print(labels)
+"""
+    )
+    result = build_and_run(native_codegen, tmp_path)
+    assert (result.returncode, result.stdout, result.stderr) == (
+        0,
+        "1\n3\n[Empty, Named { name: x }, Named { name: y }, Limit]\n",
+        "",
+    )
+
+
+def test_native_rejects_comparable_derive_for_an_unordered_field(native_codegen: Path, tmp_path: Path) -> None:
+    source = tmp_path / "main.sl"
+    source.write_text(
+        """@derive(Comparable)
+record Key:
+    items: list[int32]
+
+fn main():
+    print(0)
+""",
+        encoding="utf-8",
+    )
+    result = subprocess.run(
+        [native_codegen, "check", "--format=json", source],
+        check=True,
+        text=True,
+        capture_output=True,
+        timeout=20,
+    )
+    issues = json.loads(result.stdout)["diagnostics"]
+    assert len(issues) == 1
+    assert issues[0]["code"] == "E0410"
+    assert issues[0]["note"].startswith("Field 'Key.items'")
 
 
 @pytest.mark.e2e

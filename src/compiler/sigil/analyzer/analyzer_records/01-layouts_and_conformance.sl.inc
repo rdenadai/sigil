@@ -74,6 +74,7 @@ export class RecordLayout:
     pub fields: list[RecordField] = []
     pub defaults: map[string, Node] = {}
     pub c_layout: bool = false
+    pub ordered_by_fields: bool = false
     pub invariants: list[Node] = []
     pub methods: map[string, ClassMethod] = {}
     pub static_methods: map[string, Signature] = {}
@@ -100,6 +101,7 @@ export class EnumLayout:
     pub generics: GenericParameters
     pub variants: list[string] = []
     pub records: map[string, string] = {}
+    pub ordered_by_fields: bool = false
 
     fn new(name: string, source_name: string, generics: GenericParameters):
         self.name = name

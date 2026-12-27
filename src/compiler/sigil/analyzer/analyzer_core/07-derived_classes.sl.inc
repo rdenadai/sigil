@@ -23,9 +23,13 @@
                 for requested in names:
                     let shape = self.records.protocol_layout(requested.value)
                     defaults := (defaults or shape is RecordLayout and shape.name == CORE_DEFAULT or
-                                 requested.value in ['Addable', 'Subtractable', 'Negatable'])
+                                 requested.value in ['Addable', 'Subtractable', 'Negatable', 'Comparable'])
                 if not defaults and self.modules.get('std.data.sqlite') is None and self.modules.get(JSON_MODULE) is None:
                     return node
+            else if subject.kind == 'EnumDeclaration':
+                for requested in names:
+                    if requested.value != 'Comparable':
+                        return node
             else if subject.kind != 'ClassDeclaration':
                 return node
             self.derived_names.set(subject.value, names)
