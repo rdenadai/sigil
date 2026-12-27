@@ -70,12 +70,21 @@
         return None
 
     fn constant_call_body(self, signature: Signature, locals: ConstantScope, depth: int64,
-                          result_kind: string, defining_module: string) -> Result[ConstantControl, ConstantProblem]:
+                          result_kind: string, defining_module: string, trace: bool) -> Result[ConstantControl, ConstantProblem]:
         let previous = self.comptime_module
+        # The reference traces source functions, excluding generic specializations and synthesized functions.
+        let named = trace and signature.generics.names.len() == 0 and not signature.name.contains('$') and not signature.name.starts_with('.')
+        if named:
+            self.call_trace.append(signature.name)
         self.enter_comptime_module(defining_module)
         let outcome = self.run_constant_body(signature.body, locals, depth, result_kind)
+        let reported: Result[ConstantControl, ConstantProblem] = match outcome:
+            Err(problem) => Err(self.note_call_trace(problem))
+            _ => outcome
         self.enter_comptime_module(previous)
-        return outcome
+        if named:
+            let _ = self.call_trace.pop()
+        return reported
 
     fn module_route(self, node: Node) -> Option[Node]:
         let owner = self.modules.get(self.comptime_module)

@@ -95,6 +95,7 @@ fn main():
     [diagnostic] = json.loads(result.stdout)["diagnostics"]
     assert (diagnostic["code"], diagnostic["line"], diagnostic["column"]) == ("E0408", 8, 11)
     assert diagnostic["message"] == "the evaluation failed: division by zero"
+    assert diagnostic["note"] == "in 'risky', called by 'lookup'"
 
 
 @pytest.mark.e2e

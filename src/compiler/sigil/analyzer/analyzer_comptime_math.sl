@@ -34,6 +34,7 @@ export record ConstantProblem:
     code: string = 'E0405'
     message: string
     note: string = ''
+    stack_noted: bool = false
 
 export fn constant_failure(reason: string) -> ConstantProblem:
     return ConstantProblem { code: 'E0408', message: `the evaluation failed: {reason}` }

@@ -14,7 +14,7 @@
         let parsed = try self.constant_regex_pattern(pattern)
         return match parsed:
             Ok(program) => Ok(self.constant_regex_program(kind, program))
-            Err(issue) => Err(ConstantProblem { code: 'E0408', note: `in 'compile'`,
+            Err(issue) => Err(ConstantProblem { code: 'E0408',
                                                message: `the evaluation failed: Runtime error: regex.compile: {issue.message} (position {issue.position})` })
 
     fn constant_regex_parse(self, pattern: ConstantValue, kind: string) -> Result[ConstantValue, ConstantProblem]:

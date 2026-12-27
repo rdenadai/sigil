@@ -8,7 +8,7 @@
 
     fn evaluate_signature(self, node: Node, signature: Signature, caller: ConstantScope,
                           depth: int64, defining_module: string,
-                          fixed: map[string, string] = {}) -> Result[ConstantValue, ConstantProblem]:
+                          fixed: map[string, string] = {}, trace: bool = true) -> Result[ConstantValue, ConstantProblem]:
         if signature.proof_only:
             return Ok(ConstantValue('none'))
         if signature.c_import_name != '':
@@ -86,7 +86,7 @@
                 return self.constant_regex_parse(values.get(0), result_kind)
             if signature.native_intrinsic == 'sigil_regex_match':
                 return self.constant_regex_match(node, values.get(0), values.get(1))
-        let execution = try self.constant_call_body(signature, locals, depth, result_kind, defining_module)
+        let execution = try self.constant_call_body(signature, locals, depth, result_kind, defining_module, trace)
         let result = execution.value
         if execution.kind == 'return' and result is ConstantValue:
             self.records.import_type(result_kind, target)
@@ -181,13 +181,13 @@
             if method is ClassMethod:
                 if method.is_static and not method.is_abstract and method.derived == '':
                     return self.evaluate_signature(member, method.signature, locals, depth, object_layout.module_name,
-                                                   self.records.class_bindings(kind))
+                                                   self.records.class_bindings(kind), trace=false)
         let layout = self.records.get(kind)
         if layout is RecordLayout:
             let signature = layout.static_methods.get(member.value)
             if signature is Signature:
                 return self.evaluate_signature(member, signature, locals, depth, signature.module_name,
-                                               self.records.bindings(layout, kind))
+                                               self.records.bindings(layout, kind), trace=false)
         if member.value == 'from_json':
             let reader = self.records.builtin_json_reader(kind)
             let signature = self.constant_module_function(reader, JSON_MODULE)
@@ -197,5 +197,5 @@
                     let args = self.records.arguments(kind)
                     let element = reader == 'enum_from_json' ? kind : args.get(reader == 'map_from_json' ? 1 : 0)
                     fixed.set('$T', element)
-                return self.evaluate_signature(member, signature, locals, depth, JSON_MODULE, fixed)
+                return self.evaluate_signature(member, signature, locals, depth, JSON_MODULE, fixed, trace=false)
         return Err(unsupported(member))

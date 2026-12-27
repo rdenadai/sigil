@@ -103,6 +103,7 @@ export class ConstantEvaluator:
     pub home_safe_member_types: map[string, string] = {}
     module_globals: map[string, ConstantScope] = {}
     steps: int64 = 0
+    call_trace: list[string] = []
     propagated_result: Option[ConstantValue] = None
     object_classes: map[string, ClassLayout] = {}
 
