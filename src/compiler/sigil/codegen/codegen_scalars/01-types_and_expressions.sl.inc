@@ -202,6 +202,22 @@ class EffectForward:
         self.returned = returned
         self.prefix = prefix
 
+class RecursiveAccumulator:
+    pub routine: Signature
+    pub condition: Node
+    pub recurses_when_true: bool
+    pub recursive: Node
+    pub addition: Node
+    pub request: Node
+
+    fn new(routine: Signature, condition: Node, recurses_when_true: bool, recursive: Node, addition: Node, request: Node):
+        self.routine = routine
+        self.condition = condition
+        self.recurses_when_true = recurses_when_true
+        self.recursive = recursive
+        self.addition = addition
+        self.request = request
+
 class EffectSuspension:
     pub computation: Signature
     pub operation: Signature
@@ -216,11 +232,12 @@ class EffectSuspension:
     pub prefix_performs: bool
     pub closure: Option[StorageSlot]
     pub capture_tail_call: bool
+    pub accumulator: Option[RecursiveAccumulator]
 
     fn new(computation: Signature, operation: Signature, request: Node, cleanup: list[Node],
            prefix: list[Node], bindings: list[Node], outer_prefix_count: int64, remainder: list[Node], frame_kinds: list[string],
            forwarding: Option[EffectForward], prefix_performs: bool = false, closure: Option[StorageSlot] = None,
-           capture_tail_call: bool = false):
+           capture_tail_call: bool = false, accumulator: Option[RecursiveAccumulator] = None):
         self.computation = computation
         self.operation = operation
         self.request = request
@@ -234,6 +251,7 @@ class EffectSuspension:
         self.prefix_performs = prefix_performs
         self.closure = closure
         self.capture_tail_call = capture_tail_call
+        self.accumulator = accumulator
 
 class ScalarFunction:
     lines: list[string] = []

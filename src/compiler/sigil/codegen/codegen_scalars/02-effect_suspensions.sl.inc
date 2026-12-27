@@ -11,9 +11,14 @@
         let entry = self.suspension_routine(subject, kind)
         if entry is not Signature:
             return Err(unsupported(clause))
-        let tail = self.tail_recursive_request(entry, subject)
-        if tail is Node:
-            return self.handle_tail_recursion(node, clause, kind, tail)
+        let branches = self.recursive_return_branches(entry, subject)
+        if branches.len() != 0:
+            let tail = self.tail_recursive_request(entry, branches)
+            if tail is Node:
+                return self.handle_recursive_effect(node, clause, kind, tail)
+            let pending = self.recursive_accumulator(entry, branches)
+            if pending is RecursiveAccumulator:
+                return self.handle_recursive_effect(node, clause, kind, pending.request, accumulator=pending)
         let forwarding = self.suspension_forwarding(entry)
         let computation = entry
         if forwarding is EffectForward:
@@ -236,8 +241,11 @@
                 let address = self.output(`getelementptr inbounds {shape}, ptr {arguments}, i32 0, i32 {index}`)
                 self.lines.append(`    store {self.layouts.payload_type(parameter)} zeroinitializer, ptr {address}`)
                 self.managed_slots.append(StorageSlot { kind: parameter, address: address })
+        let accumulator = suspension.accumulator
         if subject.kind == 'PerformExpression':
             try self.save_operation_arguments(subject, operation, shape, arguments)
+        else if accumulator is RecursiveAccumulator:
+            frame := try self.capture_recursive_accumulator(subject, operation, shape, arguments, accumulator)
         else if suspension.capture_tail_call:
             try self.capture_tail_perform(label, subject, suspension.closure, operation, suspension.request, arguments)
         else:
@@ -508,6 +516,9 @@
         return count
 
     fn emit_suspended_effect(self, resumption: EffectResumption, discard: string, suspension: EffectSuspension) -> Result[None, CodegenError]:
+        let accumulator = suspension.accumulator
+        if accumulator is RecursiveAccumulator:
+            return self.emit_recursive_accumulator(resumption, discard, accumulator)
         let routine = suspension.computation
         let request = suspension.request
         let discarded = ScalarFunction(self.unit, self.signatures, self.constants, self.layouts,

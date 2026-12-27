@@ -66,59 +66,66 @@
         self.effect_handlers := outer
         return Ok(None)
 
-    # This shape has no saved parent frames. Every recursive branch returns
-    # its callee's value directly and the base case returns the operation.
-    fn tail_recursive_request(self, routine: Signature, subject: Node) -> Option[Node]:
+    fn recursive_return_branches(self, routine: Signature, subject: Node) -> list[Node]:
         if (routine.body.len() not in [1, 2] or routine.measure_group != '' or routine.asynchronous or
             subject.children.len() != routine.parameter_types.len()):
-            return None
+            return []
         # Omitted defaults could suspend before entry. Restrict this proof to
         # explicit positional arguments with no effects of their own.
         for argument in subject.children:
             if not self.tail_capture_quiet(argument):
-                return None
+                return []
         for parameter in routine.parameter_types:
             if not self.suspension_value(parameter):
-                return None
+                return []
         let condition = routine.body.get(0)
         if condition.kind != 'ConditionalStatement':
-            return None
+            return []
         let branches = condition.children
         if branches.len() + routine.body.len() != 3:
-            return None
+            return []
         let first = branches.get(0)
         let branch = first.children.get(1).children
         if not self.tail_capture_quiet(first.children.get(0)) or branch.len() != 1:
-            return None
+            return []
         let alternative = routine.body.len() == 2 ? [routine.body.get(1)] : branches.get(1).children
         if alternative.len() != 1 or routine.body.len() == 1 and branches.get(1).kind != 'ElseStatement':
-            return None
+            return []
         let left = branch.get(0)
         let right = alternative.get(0)
         if (left.kind != 'ReturnStatement' or left.children.len() != 1 or
             right.kind != 'ReturnStatement' or right.children.len() != 1):
-            return None
-        let first_value = left.children.get(0)
-        let other_value = right.children.get(0)
-        let recursive = first_value.kind == 'CallExpression' ? first_value : other_value
-        let request = first_value.kind == 'PerformExpression' ? first_value : other_value
+            return []
+        return [first.children.get(0), left.children.get(0), right.children.get(0)]
+
+    fn recursive_terminal_shapes(self, routine: Signature, recursive: Node, request: Node) -> bool:
         if recursive.kind != 'CallExpression' or recursive.value != routine.name or request.kind != 'PerformExpression':
-            return None
+            return false
         let annotation = self.kinds.get(key(recursive.kind, recursive.token, recursive.value))
         if annotation is not Annotation or annotation.reference_module != self.scope or annotation.reference_name != routine.name:
-            return None
+            return false
         if (recursive.children.len() != routine.parameter_types.len() or self.node_kind(recursive) != routine.return_type or
             self.node_kind(request) != routine.return_type):
-            return None
+            return false
         for argument in recursive.children:
             if not self.tail_capture_quiet(argument):
-                return None
+                return false
         for index in 0..(request.children.len() - 1):
             if not self.tail_capture_quiet(request.children.get(index)):
-                return None
-        return request
+                return false
+        return true
 
-    fn handle_tail_recursion(self, node: Node, clause: Node, kind: string, request: Node) -> Result[Operand, CodegenError]:
+    # This shape has no saved parent frames. Every recursive branch returns
+    # its callee's value directly and the base case returns the operation.
+    fn tail_recursive_request(self, routine: Signature, branches: list[Node]) -> Option[Node]:
+        let first = branches.get(1)
+        let other = branches.get(2)
+        let recursive = first.kind == 'CallExpression' ? first : other
+        let request = first.kind == 'PerformExpression' ? first : other
+        return self.recursive_terminal_shapes(routine, recursive, request) ? request : None
+
+    fn handle_recursive_effect(self, node: Node, clause: Node, kind: string, request: Node,
+                               accumulator: Option[RecursiveAccumulator] = None) -> Result[Operand, CodegenError]:
         let reference = clause.children.get(clause.children.len() - 2)
         let bindings = clause.children.get(clause.children.len() - 1)
         if bindings.value == 'short' or self.effect_key(reference) != self.effect_key(request.children.get(request.children.len() - 1)):
@@ -127,5 +134,5 @@
         let returned = Node('ReturnStatement', '', request.token, [request])
         let computation = Signature('', request.token, [], [], kind, [returned], GenericParameters())
         let suspension = EffectSuspension(computation, operation, request, [], [], [], 0, [returned], [], None,
-                                          capture_tail_call=true)
+                                          capture_tail_call=accumulator is None, accumulator=accumulator)
         return self.emit_suspension(node, clause, kind, suspension)

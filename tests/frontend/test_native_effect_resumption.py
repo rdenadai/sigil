@@ -1,10 +1,11 @@
 """Check cleanup when a suspended computation is resumed more than once."""
 
 from pathlib import Path
+import signal
 
 import pytest
 
-from tests.e2e.native_harness import run_with_asan
+from tests.e2e.native_harness import run_program, run_with_asan
 from tests.frontend.test_native_objects import build_and_run
 
 
@@ -397,3 +398,91 @@ fn main():
         f"depth {entered}\n18\n",
         input_data=f"{depth}\n",
     )
+
+
+@pytest.mark.e2e
+@pytest.mark.parametrize(
+    ("answer", "expected"),
+    [
+        ("continue", "leaf 0\n13\n17\n30\ncleanup\n"),
+        ("abort", "leaf 0\n99\ncleanup\n"),
+    ],
+)
+def test_multishot_recursive_addition_preserves_parent_values_and_cleanup(
+    native_codegen: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, answer: str, expected: str
+) -> None:
+    monkeypatch.setenv("SIGIL_STANDALONE_E2E", str(native_codegen))
+    run_with_asan(
+        tmp_path,
+        """effect Choice:
+    fn pick(message: string) -> int32:
+        ...
+
+fn choose(remaining: int32) -> int32 & {Choice}:
+    if remaining > 0:
+        return choose(remaining - 1) + remaining
+    else:
+        return perform Choice.pick(`leaf {remaining}`)
+
+fn main():
+    let cancel = input() == 'abort'
+    try:
+        let result = handle choose(3):
+            effect Choice.pick(message):
+                print(message)
+                if cancel:
+                    abort 99
+                let first = resume 7
+                let second = resume 11
+                print(first)
+                print(second)
+                return first + second
+        print(result)
+    finally:
+        print('cleanup')
+""",
+        expected,
+        input_data=f"{answer}\n",
+    )
+
+
+@pytest.mark.e2e
+@pytest.mark.parametrize(
+    ("answer", "status", "expected"),
+    [("within", 0, "2147483647\n0\n0\n"), ("overflow", -signal.SIGILL, "")],
+)
+def test_recursive_resumption_checks_additions_in_return_order(
+    native_codegen: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, answer: str, status: int, expected: str
+) -> None:
+    monkeypatch.setenv("SIGIL_STANDALONE_E2E", str(native_codegen))
+    result = run_program(
+        tmp_path,
+        """effect Choice:
+    fn pick() -> int32:
+        ...
+
+fn choose(remaining: int32, step: int32) -> int32 & {Choice}:
+    if remaining > 0:
+        return choose(remaining - 1, -step) + step
+    else:
+        return perform Choice.pick()
+
+fn main():
+    let step: int32 = input() == 'overflow' ? -1 : 1
+    let result = handle choose(2, step):
+        effect Choice.pick():
+            let first = resume 2147483647
+            let second = resume 0
+            print(first)
+            print(second)
+            return second
+    print(result)
+""",
+        capture_native_output=True,
+        input_data=f"{answer}\n",
+    )
+    assert (result.returncode, result.stdout) == (status, expected)
+    if status:
+        assert "integer overflow" in result.stderr
+    else:
+        assert result.stderr == ""
