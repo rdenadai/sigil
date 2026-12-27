@@ -23,7 +23,9 @@ fn main() -> Result[None, Error]:
     print(values.len())
     print(values.get(1) is None)
     print(values.get(2) ?? 0)
-    print(json.parse_as[int32]('3000000000') is Err)
+    match json.parse_as[int32]('3000000000'):
+        Ok(_) => print(false)
+        Err(_) => print(true)
     return Ok(None)
 """,
         encoding="utf-8",
@@ -58,7 +60,9 @@ fn main() -> Result[None, Error]:
     print(trace.origin.y)
     let encoded = try json.dump(trace)
     print(try json.parse_as[Trace](encoded) == trace)
-    print(json.parse_as[Trace]('{"origin": {}, "route": []}') is Err)
+    match json.parse_as[Trace]('{"origin": {}, "route": []}'):
+        Ok(_) => print(false)
+        Err(_) => print(true)
     return Ok(None)
 """,
         encoding="utf-8",
