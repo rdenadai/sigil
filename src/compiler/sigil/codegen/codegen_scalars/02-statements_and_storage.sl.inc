@@ -196,6 +196,14 @@
                 return self.float_binary(node, kind, operated, before, '1.000000e+00')
             return Err(unsupported(node))
         let child = node.children.get(1)
+        if matrix_element_kind(kind) != '' and spelling not in ['=', ':=']:
+            let start = self.managed_slots.len()
+            let left = self.hold_argument(Operand { kind: kind, value: before })
+            let right = self.hold_argument(try self.expression(child))
+            let operator = spelling.slice(0, spelling.len() - 1)
+            let result = try self.matrix_operation(node, kind, operator, left, right)
+            self.release_temporaries(start)
+            return Ok(result)
         let operand = try self.expression(child)
         if spelling in ['=', ':=']:
             return self.convert(operand, kind, child)

@@ -20,7 +20,7 @@
         if family != '':
             let operation = retaining ? 'retain' : 'release'
             let callee = `sigil_{family}_{operation}`
-            if family in ['task', 'process_child', 'stream']:
+            if family in ['task', 'process_child', 'stream', 'matrix']:
                 self.native_declarations.set(callee, `declare void @{callee}(ptr)`)
             self.lines.append(`    call void @{callee}(ptr {operand.value})`)
             return

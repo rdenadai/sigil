@@ -13,6 +13,10 @@
             let callee = self.object_dispatch(operand.value, instance.method_slot('clone'), 'clone')
             return Ok(self.object_invoke(callee, kind, [], operand.value))
         let family = self.layouts.reference_family(kind)
+        if family == 'matrix':
+            self.native_declarations.set('sigil_matrix_copy', 'declare ptr @sigil_matrix_copy(ptr)')
+            let copied = self.output(`call ptr @sigil_matrix_copy(ptr {operand.value})`)
+            return Ok(Operand { kind: kind, value: copied, owned: true })
         if family in ['list', 'array', 'set', 'map']:
             let elements = match family:
                 'list' => [list_element(kind)]

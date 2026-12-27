@@ -16,6 +16,9 @@
         return Ok(Operand { kind: 'string', value: text, owned: true })
 
     fn text_printer(self, kind: string) -> string:
+        if matrix_element_kind(kind) != '':
+            self.native_declarations.set('sigil_matrix_print_item', 'declare void @sigil_matrix_print_item(ptr)')
+            return '@sigil_matrix_print_item'
         # These callbacks already consume the ABI's address of an element, including byte-sized bools.
         let runtime = match kind:
             'string' => 'sigil_print_string_item'

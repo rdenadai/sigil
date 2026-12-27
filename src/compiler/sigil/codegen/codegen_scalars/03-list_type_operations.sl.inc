@@ -9,7 +9,9 @@
             self.release(operand)
             return copy
         let family = self.layouts.reference_family(operand.kind)
-        if family in ['list', 'array', 'map', 'set']:
+        if family in ['list', 'array', 'map', 'set', 'matrix']:
+            if family == 'matrix':
+                self.native_declarations.set('sigil_matrix_copy_frozen', 'declare ptr @sigil_matrix_copy_frozen(ptr)')
             let copy = self.output(`call ptr @sigil_{family}_copy_frozen(ptr {operand.value})`)
             let was_present = self.output(`icmp ne ptr {operand.value}, null`)
             let no_copy = self.output(`icmp eq ptr {copy}, null`)
@@ -54,6 +56,10 @@
         let family = self.layouts.reference_family(kind)
         if family == 'range':
             return self.equal_ranges(kind, left, right)
+        if family == 'matrix':
+            self.native_declarations.set('sigil_matrix_equals', 'declare i8 @sigil_matrix_equals(ptr, ptr)')
+            let status = self.output(`call i8 @sigil_matrix_equals(ptr {left}, ptr {right})`)
+            return self.output(`icmp ne i8 {status}, 0`)
         if family in ['string', 'list', 'array', 'map', 'set', 'tuple']:
             let status = self.output(`call i8 @sigil_{family}_equals(ptr {left}, ptr {right})`)
             return self.output(`icmp ne i8 {status}, 0`)

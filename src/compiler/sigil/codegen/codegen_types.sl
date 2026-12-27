@@ -128,6 +128,9 @@ fn layout_bindings(kind: string, bracket: int64, parameters: list[string]) -> Op
 export fn iterator_element(kind: string) -> string:
     return kind.starts_with('Iterator[') and kind.ends_with(']') ? kind.slice(9, kind.len() - 1) : ''
 
+export fn matrix_element_kind(kind: string) -> string:
+    return kind.starts_with('Matrix[') and kind.ends_with(']') ? kind.slice(7, kind.len() - 1) : ''
+
 export const CALLABLE_VALUE = '{ ptr, ptr }'
 export const COMPLEX_VALUE = '{ double, double }'
 
@@ -353,6 +356,8 @@ export class LoweredTypes:
             self.text_types.append(kind)
 
     pub fn reference_family(self, kind: string) -> string:
+        if matrix_element_kind(kind) != '':
+            return 'matrix'
         if variadic_tuple_element(kind) != '':
             return 'tuple'
         if kind in ['range[int32]', 'range[int64]', 'range[int8]', 'range[byte]']:
@@ -425,7 +430,7 @@ export class LoweredTypes:
         return true
 
     pub fn hashable(self, kind: string, payload: bool = false) -> bool:
-        if self.reference_family(kind) == 'range':
+        if self.reference_family(kind) in ['range', 'matrix']:
             return true
         if scalar(kind) or kind == 'none' or self.enums.get(kind) is EnumLayout or self.protocols.get(kind) is LoweredProtocol:
             return true

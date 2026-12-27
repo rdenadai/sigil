@@ -23,7 +23,7 @@ from codegen_objects import CLASS_EQUALITY_ROOT_SLOT, CLASS_EQUALS_SLOT, CLASS_H
 from codegen_protocols import ERROR_PROTOCOL, LoweredProtocol, PROTOCOL_EQUALITY_TAG_SLOT, PROTOCOL_HASH_SLOT, PROTOCOL_VALUE, protocol_box_table, protocol_return_kind, protocol_tag, protocol_witness_name
 from codegen_records import LoweredRecord, record_type
 from codegen_types import FunctionSpecialization, LoweredTypes, MethodDispatch, MethodDispatchTarget, array_parts, c_parameter_type, c_return_type, c_variadic_type, floating, iterator_element, list_element, map_parts, option_part, scalar, set_element, sum_parts, tagged_parts, task_result, tuple_parts, union_parts, width
-from codegen_types import CALLABLE_VALUE, COMPLEX_VALUE, callable_kind, callable_parts, fixed_tuple_kind, variadic_tuple_element
+from codegen_types import CALLABLE_VALUE, COMPLEX_VALUE, callable_kind, callable_parts, fixed_tuple_kind, matrix_element_kind, variadic_tuple_element
 from lexer_core import Token
 from parser_ast import Node
 
@@ -410,6 +410,8 @@ class ScalarFunction:
             return self.list_literal(node, kind)
         if node.kind == 'ArrayLiteral':
             return self.array_literal(node, kind)
+        if node.kind == 'MatrixLiteral':
+            return self.matrix_literal(node, kind)
         if node.kind in ['MapLiteral', 'SetLiteral']:
             return self.hashed_literal(node, kind)
         if node.kind == 'TupleLiteral':
@@ -499,6 +501,8 @@ class ScalarFunction:
                 let a = try self.coerce(try self.expression(left), kind, left)
                 let b = try self.coerce(try self.expression(right), kind, right)
                 return self.complex_binary(node, node.token.kind, a, b)
+            if matrix_element_kind(kind) != '':
+                return self.matrix_binary(node, kind)
             return self.integer_operation(node, kind, node.token.kind)
         return Err(unsupported(node))
 
@@ -920,7 +924,7 @@ class ScalarFunction:
         let family = self.layouts.reference_family(left.kind)
         let aggregate = (fixed_tuple_kind(left.kind) or tagged_parts(left.kind).len() != 0 or
             self.layouts.record_layout(left.kind) is LoweredRecord or self.layouts.protocols.get(left.kind) is LoweredProtocol)
-        if left.kind == right.kind and (family in ['class', 'enum', 'list', 'tuple', 'array', 'map', 'set'] or
+        if left.kind == right.kind and (family in ['class', 'enum', 'list', 'tuple', 'array', 'map', 'set', 'matrix'] or
             aggregate or left.kind.starts_with('range[')):
             if predicate not in ['eq', 'ne']:
                 if family in ['class', 'tuple'] or fixed_tuple_kind(left.kind):
