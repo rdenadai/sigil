@@ -117,12 +117,7 @@
         for child in node.children:
             self.collect_lambda_captures(child, excluded, captures, before_binding)
 
-    fn lambda_value(self, node: Node, kind: string) -> Result[Operand, CodegenError]:
-        let parts = callable_parts(kind)
-        let parameters = node.children.get(0).children
-        if parts.len() != parameters.len() + 1:
-            return Err(unsupported(node))
-        let body = node.children.get(2).children.get(0)
+    fn lambda_capture_names(self, body: Node, parameters: list[Node]) -> list[string]:
         let excluded: set[string] = {}
         for parameter in parameters:
             excluded.add(parameter.value)
@@ -132,6 +127,15 @@
         for capture in captures:
             names.append(capture)
         names.sort()
+        return names
+
+    fn lambda_value(self, node: Node, kind: string) -> Result[Operand, CodegenError]:
+        let parts = callable_parts(kind)
+        let parameters = node.children.get(0).children
+        if parts.len() != parameters.len() + 1:
+            return Err(unsupported(node))
+        let body = node.children.get(2).children.get(0)
+        let names = self.lambda_capture_names(body, parameters)
         let types: list[string] = []
         let slots: list[StorageSlot] = []
         for capture in names:

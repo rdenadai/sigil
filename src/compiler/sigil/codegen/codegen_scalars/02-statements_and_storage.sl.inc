@@ -1,4 +1,4 @@
-    fn bind(self, name: string, operand: Operand) -> None:
+    fn bind(self, name: string, operand: Operand, effect_lambda: Option[Signature] = None) -> None:
         let slot = `%local{self.next_label()}`
         let ty = self.layouts.payload_type(operand.kind)
         self.allocations.append(`    {slot} = alloca {ty}`)
@@ -6,6 +6,8 @@
         self.lines.append(`    store {ty} {value}, ptr {slot}`)
         let storage = StorageSlot { kind: operand.kind, address: slot }
         self.values.set(name, storage)
+        if effect_lambda is Signature:
+            self.effect_lambdas.set(slot, effect_lambda)
         if self.needs_storage(operand.kind):
             self.managed_slots.append(storage)
 
@@ -127,7 +129,8 @@
                 self.release(operand)
                 return Ok(false)
             let kind = self.node_kind(node)
-            self.bind(node.value, try self.convert(operand, kind, child))
+            let lambda_signature = node.kind == 'ConstantDeclaration' ? self.effect_lambda_signature(child, kind) : None
+            self.bind(node.value, try self.convert(operand, kind, child), effect_lambda=lambda_signature)
             return Ok(false)
         if node.kind in ['DestructuringDeclaration', 'DestructuringAssignment']:
             try self.destructure(node)

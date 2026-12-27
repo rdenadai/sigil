@@ -216,3 +216,33 @@ fn main():
 """,
         "prefix\n6\n",
     )
+
+
+@pytest.mark.e2e
+def test_multishot_local_lambda_uses_its_captured_snapshot(
+    native_codegen: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("SIGIL_STANDALONE_E2E", str(native_codegen))
+    run_with_asan(
+        tmp_path,
+        """effect Ask:
+    fn value(prompt: string) -> string:
+        ...
+
+fn main():
+    let holder = 5
+    let label = `owned {holder}`
+    const operation: Callable[int32, string] & {Ask} = lambda amount: int32 -> string & {Ask} => perform Ask.value(`{label}:{amount}`)
+    label := 'changed'
+    let result = handle operation(7):
+        effect Ask.value(prompt):
+            print(prompt)
+            let first = resume `<{prompt}>`
+            let second = resume 'again'
+            print(second)
+            return first
+    print(result)
+    print(label)
+""",
+        "owned 5:7\nagain\n<owned 5:7>\nchanged\n",
+    )

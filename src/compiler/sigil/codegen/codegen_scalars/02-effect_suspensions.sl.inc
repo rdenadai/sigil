@@ -3,8 +3,11 @@
     # also runs its cleanup.
     fn handle_single_suspension(self, node: Node, clause: Node, kind: string) -> Result[Operand, CodegenError]:
         let subject = node.children.get(0)
-        if subject.kind != 'CallExpression' or self.local_or_global(subject.value) is StorageSlot:
+        if subject.kind != 'CallExpression':
             return Err(unsupported(clause))
+        let binding = self.local_or_global(subject.value)
+        if binding is StorageSlot:
+            return self.handle_lambda_suspension(node, clause, kind, binding)
         let entry = self.suspension_routine(subject, kind)
         if entry is not Signature:
             return Err(unsupported(clause))
@@ -117,6 +120,59 @@
             if not self.suspension_input_call(node.children.get(index)):
                 return false
         return true
+
+    fn effect_lambda_signature(self, node: Node, kind: string) -> Option[Signature]:
+        if node.kind != 'LambdaExpression' or not has_callable_user_effects(kind) or self.substitutions.len() != 0:
+            return None
+        let body = node.children.get(2).children.get(0)
+        if body.kind != 'PerformExpression':
+            return None
+        let parts = callable_parts(kind)
+        let parameters: list[Node] = [...node.children.get(0).children]
+        if parts.len() != parameters.len() + 1 or parts != callable_parts(self.node_kind(node)):
+            return None
+        let returned = parts.get(parts.len() - 1)
+        if not self.suspension_type(returned) or self.node_kind(body) != returned:
+            return None
+        for index in 0..(body.children.len() - 1):
+            if not self.suspension_input_call(body.children.get(index)):
+                return None
+        let types: list[string] = []
+        for index in 0..parameters.len():
+            let parameter = parts.get(index)
+            if not self.suspension_type(parameter):
+                return None
+            types.append(parameter)
+        for name in self.lambda_capture_names(body, parameters):
+            let slot = self.values.get(name)
+            if slot is not StorageSlot or not self.suspension_type(slot.kind):
+                return None
+            parameters.append(Node('Identifier', name, body.token, []))
+            types.append(slot.kind)
+        let result = Node('ReturnStatement', '', body.token, [body])
+        return Signature('', body.token, parameters, types, returned, [result], GenericParameters())
+
+    fn handle_lambda_suspension(self, node: Node, clause: Node, kind: string,
+                                binding: StorageSlot) -> Result[Operand, CodegenError]:
+        let signature = self.effect_lambdas.get(binding.address)
+        if signature is not Signature or signature.return_type != kind:
+            return Err(unsupported(clause))
+        let request = signature.body.get(0).children.get(0)
+        let handled = clause.children.get(clause.children.len() - 2)
+        let bindings = clause.children.get(clause.children.len() - 1)
+        if bindings.value == 'short' or self.effect_key(request.children.get(request.children.len() - 1)) != self.effect_key(handled):
+            return Err(unsupported(clause))
+        let subject = node.children.get(0)
+        let arity = callable_parts(binding.kind).len() - 1
+        if subject.children.len() != arity:
+            return Err(unsupported(subject))
+        for argument in subject.children:
+            if not self.suspension_input_call(argument) or argument.kind in ['NamedArgument', 'SpreadExpression']:
+                return Err(unsupported(argument))
+        let operation = try self.effect_operation(handled)
+        let suspension = EffectSuspension(signature, operation, request, [], [], [], 0, signature.body,
+                                          signature.parameter_types, None, closure=binding)
+        return self.emit_suspension(node, clause, kind, suspension)
 
     fn handle_direct_suspension(self, node: Node, clause: Node, kind: string) -> Result[Operand, CodegenError]:
         let request = node.children.get(0)
@@ -312,11 +368,37 @@
         if suspension.prefix_performs:
             # The payload callback may abort before it saves any prefix bindings.
             self.lines.append(`    store {frame_type} zeroinitializer, ptr {frame}`)
+        let closure = suspension.closure
+        if closure is StorageSlot:
+            try self.save_lambda_frame(subject, closure, frame, signature, frame_type)
+            return Ok(frame)
         let label = symbol(signature.module_name, signature.name)
         let arguments = try self.call_arguments(subject, signature, signature.module_name, label)
         for index in 0..arguments.len():
             self.save_suspension_value(frame, frame_type, index, arguments.get(index))
         return Ok(frame)
+
+    fn save_lambda_frame(self, subject: Node, closure: StorageSlot, frame: string, signature: Signature,
+                         frame_type: string) -> Result[None, CodegenError]:
+        let saved_closure = self.hold_argument(self.load_slot(closure, closure.kind))
+        let arity = subject.children.len()
+        for index in 0..arity:
+            let node = subject.children.get(index)
+            let kind = signature.parameter_types.get(index)
+            let value = self.hold_argument(try self.convert(try self.expression(node), kind, node))
+            self.save_suspension_value(frame, frame_type, index, value)
+        if arity < signature.parameter_types.len():
+            let environment = self.output(`extractvalue {CALLABLE_VALUE} {saved_closure.value}, 1`)
+            let captures: list[string] = []
+            for index in arity..signature.parameter_types.len():
+                captures.append(signature.parameter_types.get(index))
+            let shape = self.effect_storage_type(captures)
+            for index in 0..captures.len():
+                let kind = captures.get(index)
+                let address = self.output(`getelementptr inbounds {shape}, ptr {environment}, i32 0, i32 {index}`)
+                let value = self.output(`load {self.layouts.payload_type(kind)}, ptr {address}`)
+                self.save_suspension_value(frame, frame_type, arity + index, Operand { kind: kind, value: value })
+        return Ok(None)
 
     fn save_suspension_value(self, frame: string, shape: string, index: int64, value: Operand) -> None:
         let slot = self.output(`getelementptr inbounds {shape}, ptr {frame}, i32 0, i32 {index}`)

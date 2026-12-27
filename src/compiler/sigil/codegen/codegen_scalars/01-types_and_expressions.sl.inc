@@ -213,10 +213,11 @@ class EffectSuspension:
     pub frame_kinds: list[string]
     pub forwarding: Option[EffectForward]
     pub prefix_performs: bool
+    pub closure: Option[StorageSlot]
 
     fn new(computation: Signature, operation: Signature, request: Node, cleanup: list[Node],
            prefix: list[Node], bindings: list[Node], outer_prefix_count: int64, remainder: list[Node], frame_kinds: list[string],
-           forwarding: Option[EffectForward], prefix_performs: bool = false):
+           forwarding: Option[EffectForward], prefix_performs: bool = false, closure: Option[StorageSlot] = None):
         self.computation = computation
         self.operation = operation
         self.request = request
@@ -228,6 +229,7 @@ class EffectSuspension:
         self.frame_kinds = frame_kinds
         self.forwarding = forwarding
         self.prefix_performs = prefix_performs
+        self.closure = closure
 
 class ScalarFunction:
     lines: list[string] = []
@@ -257,6 +259,7 @@ class ScalarFunction:
     effect_catch_kind: string = ''
     values: map[string, StorageSlot] = {}
     local_callables: map[string, LocalCallable] = {}
+    effect_lambdas: map[string, Signature] = {}
     global_slots: map[string, StorageSlot]
     returns: string = ''
     generator_kind: string = ''
