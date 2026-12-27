@@ -191,8 +191,10 @@
             let method = layout.method(name)
             if method is not ClassMethod:
                 return Err(unsupported(node))
-            let callee = self.object_dispatch(receiver.value, layout.method_slot(name), name)
-            return Ok(self.object_invoke(callee, method.signature.return_type, args, receiver.value))
+            let signature = method.signature
+            let callee = (user_effects(signature) ? self.method_dispatch_label(layout.source.name, signature, [], from_super=false) :
+                          self.object_dispatch(receiver.value, layout.method_slot(name), name))
+            return self.invoke_method(callee, signature, args, self.managed_slots.len(), node, receiver.value)
         if name == 'negate':
             if floating(kind):
                 return Ok(Operand { kind: kind, value: self.output(`fneg {self.layouts.llvm_type(kind)} {receiver.value}`) })

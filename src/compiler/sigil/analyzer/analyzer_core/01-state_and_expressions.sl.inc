@@ -720,11 +720,13 @@ export class ScalarAnalysis:
         let kind = refinement_storage(self.expression_type(node.children.get(0), expected))
         if kind == '':
             return ''
-        if node.token.kind == '-' and self.records.has_core_method(kind, 'negate'):
+        if node.token.kind == '-' and self.records.has_core_method(kind, 'negate', allow_user_effects=true):
             let owner = self.records.root_method(kind, 'negate')
             if owner is ClassLayout:
                 let method = owner.methods.get('negate')
                 if method is ClassMethod:
+                    if not self.require_call_effects(method.signature.effects, node.token):
+                        return ''
                     self.track_blocking_call(node, method.signature)
                     let returns = self.member_signature(kind, owner, method).return_type
                     self.annotate(node, returns, '@class-arithmetic', 'negate')

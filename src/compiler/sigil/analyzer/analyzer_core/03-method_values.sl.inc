@@ -21,7 +21,8 @@
 
     fn protocol_method_value(self, node: Node, receiver: string, member: Node, binding: int64,
                              interface_layout: RecordLayout, method: ClassMethod) -> string:
-        if method.is_static or method.signature.asynchronous or method.signature.generics.names.len() != 0:
+        if (method.is_static or method.signature.asynchronous or method.signature.generics.names.len() != 0 or
+            method.signature.effects.len() != 0):
             self.skip(member.token)
             return ''
         if not self.bound_receiver_available(node, receiver, member, binding):
@@ -51,13 +52,13 @@
             self.error(member.token, 'E0371', `The method '{name}' ends its object, so it cannot be a value: it could be called twice`,
                        help=''.join(['Call it, `', name, '()`']))
             return ''
-        if (declared.effects.len() != 0 or member.children.len() > 1 or
+        if (member.children.len() > 1 or
             (member.children.len() == 1 and member.children.get(0).kind != 'TypeArguments')):
             self.skip(member.token)
             return ''
         let parameters = signature.parameter_types.clone()
         parameters.append(signature.return_type)
-        let template = self.records.apply_type('Callable', parameters)
+        let template = self.records.apply_type(callable_effect_family('Callable', signature.effects), parameters)
         let kind = template
         if signature.generics.names.len() != 0 or member.children.len() != 0:
             kind := self.specialized_method_value(member, signature, template, expected)

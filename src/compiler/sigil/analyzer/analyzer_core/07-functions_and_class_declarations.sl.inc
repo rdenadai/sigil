@@ -289,8 +289,12 @@
         if constructor and asynchronous:
             self.error(member.token, 'E0374', `Constructor 'new' cannot be async`)
             return
-        if params.value not in ['++', '+pure+', 'async++', 'async+pure+'] or effects.children.len() != 0:
+        let pure = params.value in ['+pure+', 'async+pure+'] or effects.value == 'explicit' and effects.children.len() == 0
+        if params.value not in ['++', '+pure+', 'async++', 'async+pure+'] or (pure or constructor) and effects.children.len() != 0:
             self.skip(member.token)
+            return
+        let required = self.declared_effects(effects)
+        if required is not list[string]:
             return
         let method_types = self.generic_names(header.get(3), member.token)
         if constructor and method_types.names.len() != 0:
@@ -371,6 +375,10 @@
                 self.error(generated.token, 'E0326', `A function containing yield must return Iterator[T], not {self.records.shown(result)}`,
                            help='Declare the return type as Iterator[T]')
                 return
+            if required.len() > 0:
+                self.error(member.token, 'E0328', 'A generator cannot declare effects',
+                           note='Pulling a value from an Iterator cannot perform an effect')
+                return
             element := self.records.arguments(result).get(0)
             if element == 'none':
                 self.error(member.token, 'E0326', 'A generator cannot produce None values')
@@ -382,7 +390,8 @@
         signature.generator_element := element
         signature.finish_parameter := finishing ? 'self' : ''
         signature.class_callable := true
-        signature.pure := params.value in ['+pure+', 'async+pure+'] or effects.value == 'explicit'
+        signature.pure := pure
+        signature.effects := required
         let method = ClassMethod(member, signature, is_static=static_method, public=class_modifier(member, 'PUB'),
                                  explicit_self=explicit_self)
         method.is_abstract := abstract_body
@@ -472,6 +481,9 @@
                 overrides := true
                 if own.is_static != previous.is_static:
                     self.error(own.node.token, 'E0377', `Override '{name}' changes static dispatch`)
+                    return
+                if self.adds_method_effects(own.signature, previous.signature):
+                    self.error(own.node.token, 'E0375', `Override '{name}' adds effects to base method`)
                     return
                 let copied = (name == 'clone' and own.signature.return_type == layout.self_kind and
                              own.signature.parameters.len() == 0 and own.signature.generics.names.len() == 0 and
@@ -586,8 +598,17 @@
                         if earlier.is_static != method.is_static or not self.same_class_signature(self.member_signature(layout.self_kind, first, earlier), self.member_signature(layout.self_kind, base, method)):
                             self.error(layout.node.token, 'E0377', `C3-selected method '{name}' has incompatible signature with base '{base.node.value}'`)
                             return
+                        if layout.methods.get(name) is None and self.adds_method_effects(earlier.signature, method.signature):
+                            self.error(layout.node.token, 'E0375', `C3-selected method '{name}' adds effects to base '{base.node.value}'`)
+                            return
                 else:
                     methods.set(name, base.name)
+
+    fn adds_method_effects(self, actual: Signature, expected: Signature) -> bool:
+        for name in actual.effects:
+            if not expected.effects.contains(name):
+                return true
+        return false
 
     fn same_class_signature(self, a: Signature, b: Signature) -> bool:
         if a.parameters.len() != b.parameters.len() or a.generics.names.len() != b.generics.names.len():

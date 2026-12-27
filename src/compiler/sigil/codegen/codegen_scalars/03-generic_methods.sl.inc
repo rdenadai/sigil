@@ -6,12 +6,11 @@
         specialization.method := method
         return Ok(specialization)
 
-    fn method_dispatch_label(self, receiver: string, specialization: FunctionSpecialization, from_super: bool) -> string:
-        let signature = specialization.signature
+    fn method_dispatch_label(self, receiver: string, signature: Signature, arguments: list[string], from_super: bool) -> string:
         let mode = from_super ? 'super' : 'virtual'
-        let suffix = encoding.hex(encoding.utf8(', '.join(specialization.arguments)))
+        let suffix = encoding.hex(encoding.utf8(', '.join(arguments)))
         let label = class_symbol(receiver, `{mode}.{signature.name}.{suffix}`)
-        self.layouts.register_method_dispatch(MethodDispatch(label, receiver, signature, specialization.arguments, from_super))
+        self.layouts.register_method_dispatch(MethodDispatch(label, receiver, signature, arguments, from_super))
         return label
 
     fn method_target_owner(self, target: MethodDispatchTarget) -> Option[LoweredClass]:
@@ -62,26 +61,38 @@
         for index in 0..parameters.len():
             if self.layouts.payload_type(parameters.get(index)) != self.layouts.payload_type(dispatch.signature.parameter_types.get(index)):
                 return Err(unsupported(method.node))
-        let signature = Signature(name, declared.token, declared.parameters, parameters, result, declared.body, declared.generics)
-        signature.module_name := owner.source.module_name
-        signature.asynchronous := declared.asynchronous
-        signature.effects := declared.effects
-        signature.generator_element := records.substitute(declared.generator_element, bindings)
-        signature.class_bindings := bindings
         let label = class_symbol(owner.source.name, `method.{name}`)
-        let suffix = encoding.hex(encoding.utf8(', '.join(dispatch.arguments)))
-        let specialization = FunctionSpecialization(`{label}.types.{suffix}`, signature, bindings)
-        specialization.receiver := owner.source.name
-        specialization.method := method
-        specialization.arguments := dispatch.arguments
-        self.layouts.register_specialization(specialization)
-        dispatch.targets.set(target.layout.source.name, specialization.label)
+        let target_label = label
+        if generics.len() != 0:
+            let signature = Signature(name, declared.token, declared.parameters, parameters, result, declared.body, declared.generics)
+            signature.module_name := owner.source.module_name
+            signature.asynchronous := declared.asynchronous
+            signature.effects := declared.effects
+            signature.generator_element := records.substitute(declared.generator_element, bindings)
+            signature.class_bindings := bindings
+            let suffix = encoding.hex(encoding.utf8(', '.join(dispatch.arguments)))
+            let specialization = FunctionSpecialization(`{label}.types.{suffix}`, signature, bindings)
+            specialization.arguments := dispatch.arguments
+            specialization.receiver := owner.source.name
+            specialization.method := method
+            self.layouts.register_specialization(specialization)
+            target_label := specialization.label
+        if user_effects(declared):
+            if not user_effects(dispatch.signature):
+                return Err(unsupported(method.node))
+            dispatch.effectful_targets.add(target_label)
+        dispatch.targets.set(target.layout.source.name, target_label)
         return Ok(None)
 
     fn emit_method_dispatch(self, dispatch: MethodDispatch) -> list[string]:
         let signature = dispatch.signature
         let result_type = self.layouts.llvm_type(signature.return_type)
         let parameters = ['ptr %self']
+        if user_effects(signature):
+            self.effect_handlers := '%handlers'
+            self.effect_signal := '%signal'
+            parameters.append('ptr %handlers')
+            parameters.append('ptr %signal')
         let arguments: list[Operand] = []
         for index in 0..signature.parameter_types.len():
             let kind = signature.parameter_types.get(index)
@@ -94,7 +105,7 @@
         for value in dispatch.targets.values():
             implementations.add(value)
         if implementations.len() == 1:
-            self.dispatch_return(dispatch.targets.get(names.get(0), ''), signature.return_type, arguments)
+            self.dispatch_return(dispatch, names.get(0), arguments)
         else:
             let table = self.object_vtable('%self')
             for index in 0..names.len():
@@ -103,11 +114,14 @@
                 let found = self.output(`icmp eq ptr {table}, {expected}`)
                 self.lines.append(`    br i1 {found}, label %method_call{index}, label %method_next{index}`)
                 self.lines.append(`method_call{index}:`)
-                self.dispatch_return(dispatch.targets.get(name, ''), signature.return_type, arguments)
+                self.dispatch_return(dispatch, name, arguments)
                 self.lines.append(`method_next{index}:`)
             self.lines.append('    unreachable')
         return self.defined_function(`internal {result_type} {dispatch.label}({', '.join(parameters)})`, self.lines)
 
-    fn dispatch_return(self, target: string, kind: string, arguments: list[Operand]) -> None:
-        let value = self.object_invoke(target, kind, arguments, '%self')
+    fn dispatch_return(self, dispatch: MethodDispatch, dynamic_kind: string, arguments: list[Operand]) -> None:
+        let target = dispatch.targets.get(dynamic_kind, '')
+        let kind = dispatch.signature.return_type
+        # Overrides may drop effects, so each implementation has its own ABI.
+        let value = self.object_invoke(target, kind, arguments, '%self', dispatch.effectful_targets.contains(target))
         self.lines.append(kind == 'none' ? '    ret void' : `    ret {self.layouts.llvm_type(kind)} {value.value}`)

@@ -35,12 +35,8 @@
             self.error(node.token, 'E0353', `The call of the C function '{signature.c_import_name}' needs an unsafe: block`,
                        help='The compiler cannot see what C does with its arguments; mark the call with unsafe:')
             return ''
-        for effect_name in signature.effects:
-            if self.finally_depth != 0 and effect_name != 'Blocking':
-                self.error(node.token, 'E0375', 'finally cannot suspend')
-                return ''
-            if not self.require_effect(effect_name, node.token):
-                return ''
+        if not self.require_call_effects(signature.effects, node.token):
+            return ''
         let arguments: list[Node] = []
         let written_types = explicit_types
         for argument in node.children:

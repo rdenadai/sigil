@@ -61,7 +61,7 @@
 
     fn witness_method_matches(self, concrete: LoweredClass, required: Signature, method: ClassMethod) -> bool:
         let actual = method.signature
-        if (method.is_static or actual.asynchronous or actual.generics.names.len() != 0 or
+        if (method.is_static or actual.asynchronous or actual.generics.names.len() != 0 or user_effects(actual) or user_effects(required) or
             actual.return_type != protocol_return_kind(required.return_type, concrete.source.name) or
             actual.parameter_types.len() != required.parameter_types.len()):
             return false

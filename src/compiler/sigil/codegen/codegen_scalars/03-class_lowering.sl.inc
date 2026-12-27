@@ -29,16 +29,15 @@
                 signature := specialization.signature
                 callee_name := specialization.label
                 bindings := specialization.bindings
-                target := self.method_dispatch_label(layout.source.name, specialization, from_super=false)
+                target := self.method_dispatch_label(layout.source.name, signature, specialization.arguments, from_super=false)
             let instance = Operand { ...held, kind: owner.name }
             let values = try self.call_arguments(invocation, signature, owner.module_name, callee_name, instance, bindings=bindings)
             if target == '':
-                target := self.object_dispatch(held.value, layout.method_slot(invocation.value), invocation.value)
+                target := (user_effects(signature) ? self.method_dispatch_label(layout.source.name, signature, [], from_super=false) :
+                           self.object_dispatch(held.value, layout.method_slot(invocation.value), invocation.value))
             if layout.source.precondition_owners.get(invocation.value) is not None:
                 self.mark_contract_call(member)
-            let result = self.object_invoke(target, signature.return_type, values, held.value)
-            self.release_temporaries(start)
-            return Ok(result)
+            return self.invoke_method(target, signature, values, start, member, held.value)
         let index = layout.field_index(member.value)
         if member.kind != 'ClassMemberAccess' or index < 0:
             return Err(unsupported(member))
@@ -48,10 +47,14 @@
         self.release(receiver)
         return member.children.len() == 0 ? Ok(field) : self.member_access(field, member.children.get(0), token)
 
-    fn object_invoke(self, callee: string, kind: string, values: list[Operand], receiver: string = '') -> Operand:
+    fn object_invoke(self, callee: string, kind: string, values: list[Operand], receiver: string = '',
+                     effectful: bool = false) -> Operand:
         let arguments: list[string] = []
         if receiver != '':
             arguments.append(`ptr {receiver}`)
+        if effectful:
+            arguments.append(`ptr {self.effect_handlers}`)
+            arguments.append(`ptr {self.effect_signal}`)
         for value in values:
             arguments.append(`{self.layouts.payload_type(value.kind)} {value.value}`)
         let call = `call {self.layouts.llvm_type(kind)} {callee}({', '.join(arguments)})`
@@ -59,6 +62,18 @@
             self.lines.append(`    {call}`)
             return Operand { kind: kind, value: '' }
         return Operand { kind: kind, value: self.output(call), owned: self.needs_storage(kind) }
+
+    fn invoke_method(self, callee: string, signature: Signature, values: list[Operand], start: int64, node: Node,
+                     receiver: string = '', result_kind: string = '') -> Result[Operand, CodegenError]:
+        let effectful = user_effects(signature)
+        if effectful and self.effect_signal == 'null':
+            return Err(unsupported(node))
+        let kind = result_kind == '' ? signature.return_type : result_kind
+        let result = self.object_invoke(callee, kind, values, receiver, effectful)
+        self.release_temporaries(start)
+        if effectful:
+            try self.check_effect_abort()
+        return Ok(result)
 
     fn object_call(self, node: Node, annotation: Annotation) -> Result[Operand, CodegenError]:
         let creating = annotation.reference_module == '@new'
@@ -113,9 +128,7 @@
         let values = try self.call_arguments(invocation, signature, owner.source.module_name, callee, bindings=bindings)
         if self.has_precondition(signature):
             self.mark_contract_call(node)
-        let result = self.object_invoke(callee, creating ? layout.source.name : signature.return_type, values)
-        self.release_temporaries(start)
-        return Ok(result)
+        return self.invoke_method(callee, signature, values, start, node, result_kind=creating ? layout.source.name : '')
 
     fn assign_object_field(self, node: Node) -> Result[Operand, CodegenError]:
         let target = node.children.get(0)
@@ -210,6 +223,12 @@
         else if not method.is_static:
             parameters.append('ptr %self')
             self.bind('self', Operand { kind: layout.source.name, value: '%self' })
+        if user_effects(signature):
+            self.effect_handlers := '%handlers'
+            self.effect_signal := '%signal'
+            self.effect_returns := true
+            parameters.append('ptr %handlers')
+            parameters.append('ptr %signal')
         for parameter in self.bind_parameters(signature):
             parameters.append(parameter)
         let statements = signature.body

@@ -111,3 +111,123 @@ def test_native_uses_builtin_method_values_as_pipeline_callbacks(native_codegen:
     )
     result = build_and_run(native_codegen, tmp_path)
     assert (result.returncode, result.stdout, result.stderr) == (0, "Ok(41)\n0\na,b\nc\n[]\n[r, s]\n", "")
+
+
+@pytest.mark.e2e
+def test_native_dispatches_effectful_methods_and_propagates_abort(native_codegen: Path, tmp_path: Path) -> None:
+    (tmp_path / "main.sl").write_text(
+        """effect Choice:
+    fn pick(value: int32) -> int32:
+        ...
+
+class Base:
+    pub fn run(self, value: int32) -> int32 & {Choice}:
+        try:
+            return perform Choice.pick(value)
+        finally:
+            print('cleanup')
+    pub static fn static_pick(value: int32) -> int32 & {Choice}:
+        return perform Choice.pick(value)
+    pub fn generic[U](self, original: U) -> tuple[U, int32] & {Choice}:
+        return (original, perform Choice.pick(5))
+
+class Pure(Base):
+    pub override fn run(self, value: int32) -> int32:
+        return value + 50
+
+class Inherited(Base):
+    pub override fn run(self, value: int32) -> int32 & {Choice}:
+        return super.run(value + 1)
+
+fn across(value: Base, number: int32) -> int32 & {Choice}:
+    return value.run(number)
+
+fn main():
+    let direct = handle across(Inherited(), 1):
+        effect Choice.pick(number) => resume number + 2
+    print(direct)
+    let base: Base = Pure()
+    let pure = base.run
+    let dispatched = handle pure(3):
+        effect Choice.pick(number) => resume -number
+    print(dispatched)
+    let real = Base().run
+    let cancelled = handle real(6):
+        effect Choice.pick(number) => abort number * 2
+    print(cancelled)
+    let stat = Base.static_pick
+    let static_value = handle stat(9):
+        effect Choice.pick(number) => resume number + 1
+    print(static_value)
+    let real_base = Base()
+    let generic = real_base.generic[bool]
+    let pair = handle generic(true):
+        effect Choice.pick(number) => resume number + 10
+    print(pair)
+"""
+    )
+    result = build_and_run(native_codegen, tmp_path)
+    assert (result.returncode, result.stdout, result.stderr) == (0, "cleanup\n4\n53\ncleanup\n12\n10\n(true, 15)\n", "")
+
+
+@pytest.mark.e2e
+def test_native_dispatches_effectful_super_using_c3_order(native_codegen: Path, tmp_path: Path) -> None:
+    (tmp_path / "main.sl").write_text(
+        """effect Ask:
+    fn get(value: int32) -> int32:
+        ...
+
+class Root:
+    pub fn select(self, value: int32) -> int32 & {Ask}:
+        return perform Ask.get(value)
+class Left(Root):
+    pub override fn select(self, value: int32) -> int32 & {Ask}:
+        try:
+            return super.select(value + 10)
+        finally:
+            print('left')
+class Right(Root):
+    pub override fn select(self, value: int32) -> int32 & {Ask}:
+        return value + 100
+class Diamond(Left, Right):
+    pass
+fn main():
+    let from_left: Root = Left()
+    let left = handle from_left.select(1):
+        effect Ask.get(value) => resume value + 3
+    print(left)
+    let from_diamond: Root = Diamond()
+    let diamond = handle from_diamond.select(1):
+        effect Ask.get(value) => resume value + 3
+    print(diamond)
+"""
+    )
+    result = build_and_run(native_codegen, tmp_path)
+    assert (result.returncode, result.stdout, result.stderr) == (0, "left\n14\nleft\n111\n", "")
+
+
+@pytest.mark.e2e
+def test_native_runs_class_operators_with_effects(native_codegen: Path, tmp_path: Path) -> None:
+    (tmp_path / "main.sl").write_text(
+        """effect Adjust:
+    fn adjust(value: int32) -> int32:
+        ...
+class Meter:
+    pub value: int32
+    fn new(value: int32):
+        self.value = value
+    pub fn add(self, other: Self) -> Self & {Adjust}:
+        return Meter(perform Adjust.adjust(self.value + other.value))
+    pub fn negate(self) -> Self & {Adjust}:
+        return Meter(perform Adjust.adjust(-self.value))
+fn main():
+    let sum = handle Meter(2) + Meter(3):
+        effect Adjust.adjust(total) => resume total * 10
+    print(sum.value)
+    let negative = handle -Meter(8):
+        effect Adjust.adjust(value) => abort Meter(value * 3)
+    print(negative.value)
+"""
+    )
+    result = build_and_run(native_codegen, tmp_path)
+    assert (result.returncode, result.stdout, result.stderr) == (0, "50\n-24\n", "")

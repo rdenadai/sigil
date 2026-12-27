@@ -235,11 +235,13 @@
                 '/' => 'divide'
                 _ => ''
             let owner = self.records.root_method(left, method)
-            if owner is ClassLayout and self.records.has_core_method(left, method):
+            if owner is ClassLayout and self.records.has_core_method(left, method, allow_user_effects=true):
                 let declared = owner.methods.get(method)
                 if declared is ClassMethod:
                     let signature = self.member_signature(left, owner, declared)
                     if self.records.accepts(signature.parameter_types.get(0), right):
+                        if not self.require_call_effects(signature.effects, node.token):
+                            return ''
                         self.track_blocking_call(node, declared.signature)
                         self.annotate(node, signature.return_type, '@class-arithmetic', method)
                         return signature.return_type

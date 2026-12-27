@@ -38,7 +38,7 @@
         let method = specialization.method
         if method is ClassMethod:
             let layout = self.layouts.object_layout(specialization.receiver)
-            if layout is not LoweredClass or user_effects(signature):
+            if layout is not LoweredClass or not supported_method_signature(signature, self.layouts):
                 return Err(unsupported(method.node))
             if specialization.precondition:
                 return self.lower_virtual_precondition(layout, method, specialization)

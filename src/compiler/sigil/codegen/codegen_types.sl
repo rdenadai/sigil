@@ -173,6 +173,7 @@ export class MethodDispatch:
     pub arguments: list[string]
     pub from_super: bool
     pub targets: map[string, string] = {}
+    pub effectful_targets: set[string] = {}
 
     fn new(label: string, receiver: string, signature: Signature, arguments: list[string], from_super: bool):
         self.label = label

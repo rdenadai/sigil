@@ -158,10 +158,21 @@ fn user_effects(signature: Signature) -> bool:
             return true
     return false
 
+fn has_callable_user_effects(kind: string) -> bool:
+    for requirement in callable_effects(kind):
+        if requirement != 'Blocking':
+            return true
+    return false
+
 fn supported_body_signature(signature: Signature, layouts: LoweredTypes) -> bool:
     if user_effects(signature) and (signature.asynchronous or signature.c_import_name != '' or signature.c_export_name != ''):
         return false
     return signature.return_type == 'none' or layouts.available(signature.return_type)
+
+fn supported_method_signature(signature: Signature, layouts: LoweredTypes) -> bool:
+    if user_effects(signature) and (signature.name in ['new', 'to_string'] or signature.generator_element != ''):
+        return false
+    return supported_body_signature(signature, layouts)
 
 fn emit_record_type(layout: LoweredRecord, layouts: LoweredTypes) -> Result[string, CodegenError]:
     let types: list[string] = []
@@ -195,7 +206,7 @@ fn emit_class(unit: CompileUnit, layout: LoweredClass, functions: map[string, Si
                 sections.append(line)
         if method.is_abstract or method.signature.generics.names.len() != 0:
             continue
-        if user_effects(method.signature) or not direct_signature(method.signature, layouts):
+        if not supported_method_signature(method.signature, layouts):
             return Err(unsupported(method.node))
         for parameter in method.signature.parameter_types:
             if parameter != 'none' and not layouts.available(parameter):

@@ -172,7 +172,7 @@
                     return layout
         return None
 
-    pub fn has_core_method(self, kind: string, name: string) -> bool:
+    pub fn has_core_method(self, kind: string, name: string, allow_user_effects: bool = false) -> bool:
         let owner = self.root_method(kind, name)
         if owner is not ClassLayout:
             return false
@@ -180,7 +180,7 @@
         if method is not ClassMethod or method.is_static:
             return false
         let signature = method.signature
-        if signature.generics.names.len() != 0 or signature.effects.len() != 0:
+        if signature.generics.names.len() != 0 or (signature.effects.len() != 0 and not allow_user_effects):
             return false
         for parameter in signature.parameters:
             if parameter.children.len() > 1:

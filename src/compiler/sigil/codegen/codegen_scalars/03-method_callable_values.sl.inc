@@ -17,7 +17,9 @@
                     return Err(unsupported(member))
                 let parts = callable_parts(kind)
                 let request = try self.method_request(owner, method, member, parts.get(parts.len() - 1))
-                target := self.method_dispatch_label(layout.source.name, request, from_super=false)
+                target := self.method_dispatch_label(layout.source.name, request.signature, request.arguments, from_super=false)
+            else if method is ClassMethod and user_effects(method.signature):
+                target := self.method_dispatch_label(layout.source.name, method.signature, [], from_super=false)
             else:
                 target := self.object_dispatch(receiver.value, layout.method_slot(member.value), member.value)
         return self.pack_bound_method(receiver, member, kind, target)
@@ -75,7 +77,11 @@
                 let stored = emitter.output(`getelementptr inbounds {shape}, ptr %environment, i32 0, i32 1`)
                 target := emitter.output(`load ptr, ptr {stored}`)
             let returns = parts.get(parts.len() - 1)
-            let output = emitter.object_invoke(target, returns, arguments, receiver)
+            let effectful = has_callable_user_effects(kind)
+            if effectful:
+                emitter.effect_handlers := '%handlers'
+                emitter.effect_signal := '%signal'
+            let output = emitter.object_invoke(target, returns, arguments, receiver, effectful)
             let ty = self.layouts.llvm_type(returns)
             emitter.lines.append(returns == 'none' ? '    ret void' : `    ret {ty} {output.value}`)
             let header = `internal {ty} @{name}({', '.join(parameters)})`

@@ -35,18 +35,17 @@
         let bindings = signature.class_bindings
         if signature.generics.names.len() != 0:
             let specialization = try self.method_request(ancestor.source, method, member)
-            target := self.method_dispatch_label(current.source.name, specialization, from_super=true)
             callee := specialization.label
             signature := specialization.signature
+            target := self.method_dispatch_label(current.source.name, signature, specialization.arguments, from_super=true)
             bindings := specialization.bindings
         let arguments = try self.call_arguments(member, signature, ancestor.source.module_name, callee, instance, bindings=bindings)
         if target == callee and self.layouts.has_multiple_inheritance:
-            target := self.super_dispatch(instance.value, current.source.name, member.value, callee)
+            target := (user_effects(signature) ? self.method_dispatch_label(current.source.name, signature, [], from_super=true) :
+                       self.super_dispatch(instance.value, current.source.name, member.value, callee))
         if ancestor.source.precondition_owners.get(member.value) is not None:
             self.mark_contract_call(member)
-        let result = self.object_invoke(target, signature.return_type, arguments, instance.value)
-        self.release_temporaries(start)
-        return Ok(result)
+        return self.invoke_method(target, signature, arguments, start, member, instance.value)
 
     fn super_constructor_call(self, node: Node, implicit: bool = false, forward_parameters: bool = false) -> Result[Operand, CodegenError]:
         let stored = self.values.get('self')

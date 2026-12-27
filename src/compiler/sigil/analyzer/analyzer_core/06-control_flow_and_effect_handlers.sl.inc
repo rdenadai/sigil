@@ -672,6 +672,28 @@
             self.annotate(action, result)
         return result
 
+    fn declared_effects(self, effects: Node) -> Option[list[string]]:
+        let required: list[string] = []
+        for name in effects.children:
+            if name.value == 'Blocking':
+                self.skip(name.token)
+                return None
+            let definition = self.effect_catalog.get(name.value)
+            if definition is not EffectOperations:
+                self.error(name.token, 'E0361', `Unknown effect '{name.value}'`)
+                return None
+            required.append(definition.canonical)
+        return required
+
+    fn require_call_effects(self, required: list[string], token: Token) -> bool:
+        for name in required:
+            if self.finally_depth != 0 and name != 'Blocking':
+                self.error(token, 'E0375', 'finally cannot suspend')
+                return false
+            if not self.require_effect(name, token):
+                return false
+        return true
+
     fn register(self, node: Node) -> None:
         let name = node.value
         if self.records.named_type(name):
@@ -703,15 +725,10 @@
             if params.value not in ['++', '+pure+', 'async++', 'async+pure+'] or pure and effects.children.len() != 0:
                 self.skip(node.token)
                 return
-            for effect_node in effects.children:
-                if effect_node.value == 'Blocking':
-                    self.skip(node.token)
-                    return
-                let definition = self.effect_catalog.get(effect_node.value)
-                if definition is not EffectOperations:
-                    self.error(node.token, 'E0361', `Unknown effect '{effect_node.value}'`)
-                    return
-                required_effects.append(definition.canonical)
+            let declared = self.declared_effects(effects)
+            if declared is not list[string]:
+                return
+            required_effects := declared
             if node.kind == 'MainDeclaration' and required_effects.len() != 0:
                 self.skip(node.token)
                 return

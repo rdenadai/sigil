@@ -56,7 +56,7 @@
         let closure = self.hold_argument(self.load_slot(slot, slot.kind))
         let target = self.output(`extractvalue {CALLABLE_VALUE} {closure.value}, 0`)
         let environment = self.output(`extractvalue {CALLABLE_VALUE} {closure.value}, 1`)
-        let effectful = callable_effects(slot.kind).len() != 0
+        let effectful = has_callable_user_effects(slot.kind)
         if effectful and self.effect_signal == 'null':
             return Err(unsupported(node))
         let arguments = [`ptr {environment}`, `ptr {self.effect_handlers}`, `ptr {self.effect_signal}`]
