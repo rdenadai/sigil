@@ -72,7 +72,9 @@
             if adapted_left == '':
                 return ''
             return self.junction_binary(node, adapted_left, adapted_right, 0)
-        return self.scalar_binary(node, left, right)
+        let kind = self.scalar_binary(node, left, right)
+        # An all-literal true division rounds in the enclosing floating context.
+        return widen and operator == '/' and kind == 'float32' ? 'float64' : kind
 
     fn place_matrix_value(self, node: Node, source: string, element: string) -> string:
         if source == '':

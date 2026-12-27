@@ -118,6 +118,25 @@ def test_float_literal_operations_keep_full_float64_range(native_codegen: Path, 
 
 
 @pytest.mark.e2e
+def test_literal_division_uses_the_declared_float_width(native_codegen: Path, tmp_path: Path) -> None:
+    (tmp_path / "main.sl").write_text(
+        """fn main():
+    let wide: float64 = (1 + 1) / 3
+    let numerator: int32 = 1
+    print(float64(1 / 3))
+    print(wide)
+    print(float64(numerator / 3))
+"""
+    )
+    result = build_and_run(native_codegen, tmp_path)
+    assert (result.returncode, result.stdout, result.stderr) == (
+        0,
+        "0.3333333333333333\n0.6666666666666666\n0.3333333432674408\n",
+        "",
+    )
+
+
+@pytest.mark.e2e
 def test_numeric_chains_contextualize_literals_and_evaluate_once(native_codegen: Path, tmp_path: Path) -> None:
     (tmp_path / "main.sl").write_text(
         """fn midpoint() -> int64:
