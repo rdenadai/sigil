@@ -1,0 +1,215 @@
+    fn install_refinement_error(self, nodes: list[Node]) -> None:
+        let standard = self.modules.get('std.language.refinement')
+        if standard is not ModuleExports:
+            return
+        let kind = standard.record_types.get('RefinementError', '')
+        if kind == '':
+            return
+        self.records.import_named_type(REFINEMENT_ISSUE, kind, standard.layouts)
+        if self.imported_name('RefinementError'):
+            return
+        for node in nodes:
+            if node.value == 'RefinementError':
+                return
+        self.records.import_alias('RefinementError', kind, standard.layouts)
+
+    fn refinement_symbol(self, layout: RefinementLayout, method: string) -> string:
+        return `.refinement.{layout.canonical}.{method}`
+
+    fn refinement_clause_text(self, node: Node) -> string:
+        let clause = self.precondition_excerpt(node.children.get(1), self.exports.contract_lines)
+        return clause.starts_with('where ') ? clause.slice(6, clause.len()) : clause
+
+    fn refinement_written_target(self, node: Node) -> Option[Node]:
+        if node.kind == 'LambdaExpression':
+            return None
+        if (node.kind in ['AssignmentExpression', 'DestructuringAssignment'] or
+            (node.kind == 'UnaryExpression' and node.token.kind in ['++', '--'])):
+            return node.children.get(0)
+        for child in node.children:
+            let written = self.refinement_written_target(child)
+            if written is Node:
+                return written
+        return None
+
+    fn refinement_functions(self, nodes: list[Node]) -> list[Node]:
+        let generated: list[Node] = []
+        let definitions: list[RefinementLayout] = []
+        for node in nodes:
+            if node.kind == 'RefinementDeclaration':
+                let written = self.refinement_written_target(node.children.get(1).children.get(0))
+                if written is Node:
+                    let tick = '`'
+                    self.error(written.token, 'E0392',
+                        `The {tick}where{tick} clause of '{node.value}' must be pure but changes the variable '{written.value}'`)
+                    return generated
+                let layout = self.records.named_refinement(node.value)
+                if layout is RefinementLayout:
+                    layout.clause := self.refinement_clause_text(node)
+                    definitions.append(layout)
+        for layout in definitions:
+            for routine in self.refinement_node_functions(layout):
+                generated.append(routine)
+        return generated
+
+    fn refinement_node_functions(self, layout: RefinementLayout) -> list[Node]:
+        let declaration = layout.node
+        if not self.records.named_type(REFINEMENT_ISSUE):
+            self.skip(declaration.token)
+            return []
+        let raw = refinement_storage(layout.kind)
+        let raw_alias = self.refinement_symbol(layout, 'base')
+        self.records.import_named_type(raw_alias, raw, self.records)
+        let names = {'GeneratedBase': raw_alias, 'GeneratedRefined': layout.source_name, 'GeneratedRefinementError': REFINEMENT_ISSUE,
+                     'refinement_predicate': self.refinement_symbol(layout, 'predicate'),
+                     'refinement_from': self.refinement_symbol(layout, 'from'),
+                     'refinement_parse': self.refinement_symbol(layout, 'parse')}
+        let originals: map[string, Node] = {'refinement_condition': declaration.children.get(1).children.get(0)}
+        let source = [
+            'pure fn refinement_predicate(value: GeneratedBase) -> bool:',
+            '    return refinement_condition',
+            '',
+            'pure fn refinement_from(value: GeneratedBase) -> Result[GeneratedRefined, GeneratedRefinementError]:',
+        ]
+        let checks: list[RefinementLayout] = [layout]
+        let immediate_base = self.records.refinements.get(layout.parent)
+        let parent = immediate_base
+        loop parent is RefinementLayout:
+            checks.append(parent)
+            parent := self.records.refinements.get(parent.parent)
+        let index = checks.len()
+        loop index > 0:
+            index -= 1
+            let part = checks.get(index)
+            let predicate = self.refinement_symbol(part, 'predicate')
+            let name = `refinement_check{index}`
+            let imported = part.predicate
+            if imported is Signature:
+                self.imported_functions.set(predicate, imported)
+            names.set(name, predicate)
+            let reason = `refinement_message{index}`
+            let explanation = `requires {part.clause}`.replace('\\', '\\\\').replace('\'', '\\\'')
+            originals.set(reason, Node('StringLiteral', explanation, declaration.token, []))
+            source.append(`    if not {name}(value):`)
+            source.append(`        return Err(GeneratedRefinementError \{ type_name: '{layout.source_name}', message: {reason} \})`)
+        let checked = Node('Identifier', 'value', declaration.token, [])
+        originals.set('refinement_verified', Node('VerifiedRefinement', layout.kind, declaration.token, [checked]))
+        source.append('    return Ok(refinement_verified)')
+        source.append('')
+        source.append('pure fn refinement_parse(text: string) -> Result[GeneratedRefined, string]:')
+        if immediate_base is RefinementLayout:
+            let parser_name = self.refinement_symbol(immediate_base, 'parse')
+            let imported = immediate_base.parsing
+            if imported is Signature:
+                let owner = self.modules.get(imported.module_name)
+                if owner is ModuleExports:
+                    self.records.import_type(imported.return_type, owner.layouts)
+                self.imported_functions.set(parser_name, imported)
+            names.set('parse_refinement_base', parser_name)
+            source.append('    let parsed_value = try parse_refinement_base(text)')
+        else:
+            source.append(`    let parsed_value = try {raw}.parse(text)`)
+        source.append('    return match refinement_from(parsed_value):')
+        source.append('        Ok(result) => Ok(result)')
+        source.append('        Err(problem) => Err(`{problem.type_name} {problem.message}`)')
+        let scanned = scan(source)
+        let parsed = Parser(scanned.tokens).parse()
+        if scanned.errors.len() != 0 or parsed.errors.len() != 0:
+            self.skip(declaration.token)
+            return []
+        let offset = self.exports.contract_lines.len() + self.generated_positions
+        self.generated_positions += source.len() + 1
+        let routines: list[Node] = []
+        let issue = match self.records.alias_type(REFINEMENT_ISSUE):
+            Ok(kind) => kind
+            Err(problem) => self.annotation_issue(problem)
+        names.set('GeneratedRefinementError', issue)
+        for routine in parsed.nodes:
+            routines.append(self.rewrite_generated_node(routine, names, originals, offset))
+        return routines
+
+    fn bind_refinement_functions(self, nodes: list[Node]) -> None:
+        for node in nodes:
+            if node.kind != 'RefinementDeclaration':
+                continue
+            let layout = self.records.named_refinement(node.value)
+            if layout is RefinementLayout:
+                let predicate = self.functions.get(self.refinement_symbol(layout, 'predicate'), -1)
+                let conversion = self.functions.get(self.refinement_symbol(layout, 'from'), -1)
+                let parsing = self.functions.get(self.refinement_symbol(layout, 'parse'), -1)
+                if predicate >= 0 and conversion >= 0 and parsing >= 0:
+                    layout.predicate := self.signatures.get(predicate)
+                    layout.conversion := self.signatures.get(conversion)
+                    layout.parsing := self.signatures.get(parsing)
+
+    fn refinement_member(self, node: Node, member: Node, layout: RefinementLayout, expected: string) -> string:
+        if member.kind != 'CallExpression' or member.value not in ['from', 'parse']:
+            self.error(member.token, 'E0362', `The type '{layout.source_name}' has no member '{member.value}'`)
+            return ''
+        if member.children.len() != 1:
+            let action = member.value == 'from' ? 'check' : 'parse'
+            self.error(member.token, 'E0306', `'{layout.source_name}.{member.value}' takes one value to {action}`)
+            return ''
+        let conversion = member.value == 'from' ? layout.conversion : layout.parsing
+        if conversion is not Signature:
+            self.skip(member.token)
+            return ''
+        let owner = self.modules.get(conversion.module_name)
+        if owner is ModuleExports:
+            self.records.import_type(conversion.return_type, owner.layouts)
+        let result = self.call_signature(member, conversion, expected)
+        self.annotate(node, result, conversion.module_name, conversion.name)
+        return result
+
+    fn refinement_literal(self, node: Node, expected: string, actual: string) -> string:
+        if actual == '' or not expected.contains('.refined.'):
+            return actual
+        let target = self.records.base(expected) == 'Option' ? self.records.arguments(expected).get(0) : expected
+        let layout = self.records.refinements.get(target)
+        if layout is not RefinementLayout or self.records.accepts(target, actual) or actual == 'none':
+            return actual
+        let raw = refinement_storage(target)
+        let number = self.contract_integer(node, {})
+        if (number is int64 and integer_type(raw) and integer_type(actual) and
+            (raw == 'byte' ? number >= 0 and number <= 255 : fits_integer(raw, number))):
+            let known = {'value': number}
+            let current: Option[RefinementLayout] = layout
+            loop current is RefinementLayout:
+                let predicate = current.node.children.get(1).children.get(0)
+                let proof = self.contract_truth(predicate, known, {})
+                if proof is None:
+                    self.error(node.token, 'E0300', `Cannot prove that {number} is a valid {layout.source_name}`,
+                               help=`Use {layout.source_name}.from(...) to check the value at runtime`)
+                    return ''
+                if not (proof ?? false):
+                    let actual_clause = current.clause == '' ? self.refinement_clause_text(current.node) : current.clause
+                    self.error(node.token, 'E0401', `{number} is not a valid {layout.source_name}: requires {actual_clause}`)
+                    return ''
+                current := self.records.refinements.get(current.parent)
+            self.annotate(node, target, '@refinement-literal', number.to_string())
+            return target
+        if self.records.accepts(raw, actual):
+            let given = self.records.shown(actual, source_types=true)
+            self.error(node.token, 'E0300', `Cannot use {given} as {layout.source_name} without a check`,
+                       help=`Use {layout.source_name}.from(...) to check the value at runtime`)
+            return ''
+        return actual
+
+    fn refinement_cast(self, node: Node, layout: RefinementLayout) -> string:
+        if node.children.len() != 1:
+            self.error(node.token, 'E0306', `'{layout.source_name}' takes one value to check`)
+            return ''
+        let conversion = layout.conversion
+        if conversion is not Signature:
+            self.skip(node.token)
+            return ''
+        let actual = self.call_signature(node, conversion, '')
+        if actual == '':
+            return ''
+        self.annotate(node, layout.kind, '@refinement-cast')
+        return layout.kind
+
+    fn refinement_assignment_error(self, kind: string, token: Token) -> string:
+        let name = self.records.shown(kind, source_types=true)
+        self.error(token, 'E0300', `Cannot assign {refinement_storage(kind)} to {name}`)
+        return ''

@@ -48,6 +48,8 @@
         return self.hash_value(kind, field)
 
     fn hash_value(self, kind: string, value: string) -> string:
+        if kind.starts_with('.refined.'):
+            return self.hash_value(refinement_storage(kind), value)
         if self.layouts.protocols.get(kind) is LoweredProtocol:
             return self.output(`call i64 @.sigil.protocol.hash({PROTOCOL_VALUE} {value})`)
         let family = self.layouts.reference_family(kind)

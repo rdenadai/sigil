@@ -9,8 +9,8 @@ from analyzer_ffi import is_c_pointer
 from analyzer_flow import after_contracts, leading_contracts, loop_never_exits
 from analyzer_iterators import PIPELINE_ERROR_KIND
 from analyzer_pipes import replace_pipe_placeholder
-from analyzer_scalars import compatible, integer_literal, minimum_integer_magnitude
-from analyzer_records import EnumLayout, FROM_JSON, JSON_MODULE, JSON_TYPE, RecordField, TO_JSON, WEAK_TYPE, record_static_name, signed_integer_literal
+from analyzer_scalars import compatible, integer_literal, minimum_integer_magnitude, refinement_storage
+from analyzer_records import EnumLayout, FROM_JSON, JSON_MODULE, JSON_TYPE, RecordField, RefinementLayout, TO_JSON, WEAK_TYPE, record_static_name, signed_integer_literal
 from analyzer_symbols import Annotation, GenericParameters, ProtocolWitness, Signature, SpecializedCall
 from codegen_defaults import DefaultExpression, default_uses_try
 from source_unit import CompileUnit
@@ -32,7 +32,7 @@ const EFFECT_HANDLER = '{ ptr, ptr, ptr, ptr }'
 const MATRIX_HEADER = '{ i64, i64, i64, i8, i8, ptr, [0 x i64] }'
 
 fn signed(kind: string) -> bool:
-    return kind in ['int8', 'int32', 'int64']
+    return refinement_storage(kind) in ['int8', 'int32', 'int64']
 
 fn power_of_two_shift(value: int64) -> int64:
     if value < 1 or (value & (value - 1)) != 0:
@@ -304,6 +304,10 @@ class ScalarFunction:
     fn convert(self, operand: Operand, target: string, node: Node) -> Result[Operand, CodegenError]:
         if operand.kind == target:
             return Ok(target == 'none' ? Operand { kind: target, value: '0' } : operand)
+        if (operand.kind.starts_with('.refined.') and
+            (target == refinement_storage(operand.kind) or
+             target.starts_with('.refined.') and self.unit.analysis.records.accepts(target, operand.kind))):
+            return Ok(Operand { ...operand, kind: target })
         if callable_kind(operand.kind) and callable_kind(target):
             return Ok(Operand { ...operand, kind: target })
         if fixed_tuple_kind(operand.kind) and fixed_tuple_kind(target) and tuple_parts(operand.kind) == tuple_parts(target):
@@ -332,6 +336,12 @@ class ScalarFunction:
     fn coerce(self, operand: Operand, target: string, node: Node) -> Result[string, CodegenError]:
         if operand.kind == target:
             return Ok(operand.value)
+        if target.starts_with('.refined.'):
+            if self.unit.analysis.records.accepts(target, operand.kind):
+                return Ok(operand.value)
+            return Err(unsupported(node))
+        if operand.kind.starts_with('.refined.'):
+            return self.coerce(Operand { ...operand, kind: refinement_storage(operand.kind) }, target, node)
         if target == 'complex':
             let real = try self.coerce(operand, 'float64', node)
             return Ok(self.pack_complex(real, '0.0'))
@@ -366,6 +376,9 @@ class ScalarFunction:
             return Ok(Operand { kind: 'bool', value: node.value.lower() })
         if node.kind == 'NoneLiteral':
             return Ok(Operand { kind: 'none', value: '0' })
+        if node.kind == 'VerifiedRefinement':
+            let value = try self.expression(node.children.get(0))
+            return Ok(Operand { ...value, kind: node.value })
         if node.kind == 'ComptimeExpression':
             let stored = self.unit.analysis.comptime_values.get(constant_site(node))
             return stored is ConstantValue ? self.comptime_operand(node, stored) : Err(unsupported(node))
@@ -412,6 +425,10 @@ class ScalarFunction:
             return self.object_call(node, object_call)
         if object_call is Annotation and object_call.reference_module == '@primitive-method-value':
             return self.primitive_method_value(node, object_call.reference_name, kind)
+        if object_call is Annotation and object_call.reference_module == '@refinement-literal':
+            return Ok(Operand { kind: kind, value: object_call.reference_name })
+        if object_call is Annotation and object_call.reference_module == '@refinement-cast':
+            return self.cast_refinement(node, kind)
         if object_call is Annotation and object_call.reference_module == '@primitive-static':
             return self.primitive_static_value(node, object_call.reference_name, kind)
         if object_call is Annotation and object_call.reference_module == '@class-arithmetic':
@@ -1058,12 +1075,12 @@ class ScalarFunction:
         if self.needs_storage(left.kind) or self.needs_storage(right.kind):
             return Err(unsupported(operator))
         if floating(left.kind) or floating(right.kind):
-            let precision = left.kind == 'float64' or right.kind == 'float64' ? 'float64' : 'float32'
+            let precision = refinement_storage(left.kind) == 'float64' or refinement_storage(right.kind) == 'float64' ? 'float64' : 'float32'
             let a = try self.coerce(left, precision, lhs)
             let b = try self.coerce(right, precision, rhs)
             let condition = predicate == 'ne' ? 'une' : `o{predicate}`
             return Ok(self.output(`fcmp {condition} {self.layouts.llvm_type(precision)} {a}, {b}`))
-        let kind = width(left.kind) >= width(right.kind) ? left.kind : right.kind
+        let kind = refinement_storage(width(left.kind) >= width(right.kind) ? left.kind : right.kind)
         let relation = predicate in ['eq', 'ne'] ? predicate : `{signed(kind) ? 's' : 'u'}{predicate}`
         let a = try self.coerce(left, kind, lhs)
         let b = try self.coerce(right, kind, rhs)

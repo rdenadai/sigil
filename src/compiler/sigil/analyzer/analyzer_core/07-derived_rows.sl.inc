@@ -72,7 +72,7 @@
             names.set(internal, alias)
             self.records.import_named_type(alias, kind, library.layouts)
         let routines = ['column', 'field', 'bool_of', 'byte_of', 'int8_of', 'int32_of', 'int64_of',
-                        'float32_of', 'float64_of', 'string_of', 'enum_of', 'bytes_of']
+                        'float32_of', 'float64_of', 'string_of', 'enum_of', 'bytes_of', 'checked']
         for source in routines:
             let signature = library.proof_functions.get(source)
             if signature is not Signature:
@@ -113,6 +113,12 @@
             let optional = self.records.base(declared.kind) == 'Option'
             let source = optional ? self.records.arguments(declared.kind).get(0) : declared.kind
             let parameter = `GeneratedMember{index}`
+            let refined = self.records.refinements.get(source)
+            let refined_name = `GeneratedRefined{index}`
+            if refined is RefinementLayout:
+                let alias = record_static_name(layout.source_name, `row_refinement{index}`)
+                self.records.import_named_type(alias, source, self.records)
+                names.set(refined_name, alias)
             if read == 'enum_of':
                 let alias = record_static_name(layout.source_name, `row_member{index}`)
                 names.set(parameter, alias)
@@ -129,7 +135,11 @@
             if optional:
                 lines.append('    if cell is None:')
                 lines.append('        return Ok(None)')
-            lines.append(`    return Ok(try sqlite_field({key}, {converter}(cell)))`)
+            if refined is RefinementLayout:
+                lines.append(`    let unrefined = try sqlite_field({key}, {converter}(cell))`)
+                lines.append(`    return Ok(try sqlite_field({key}, sqlite_checked({refined_name}.from(unrefined))))`)
+            else:
+                lines.append(`    return Ok(try sqlite_field({key}, {converter}(cell)))`)
             lines.append('')
             fields.append(`{column.value}: try {name}(row)`)
         lines.append(`fn row_from_sqlite(row: GeneratedRow) -> Result[GeneratedRecord, GeneratedSqliteError]:`)
@@ -154,12 +164,13 @@
         let children: list[Node] = []
         for child in node.children:
             children.append(self.derived_source_node(child, names, defaults, offset))
-        let name = node.kind in ['CallExpression', 'IndexedCall', 'Identifier', 'FunctionDeclaration', 'TypeAnnotation', 'RecordLiteral'] ? names.get(node.value, node.value) : node.value
+        let name = node.kind in ['CallExpression', 'IndexedCall', 'Identifier', 'FunctionDeclaration', 'TypeAnnotation', 'RecordLiteral', 'ClassMemberAccess'] ? names.get(node.value, node.value) : node.value
         let token = Token { ...node.token, line: node.token.line + offset }
         return Node(node.kind, name, token, children)
 
     fn sqlite_row_reader(self, kind: string) -> string:
-        let value = self.records.base(kind) == 'Option' ? self.records.arguments(kind).get(0) : kind
+        let member = self.records.base(kind) == 'Option' ? self.records.arguments(kind).get(0) : kind
+        let value = refinement_storage(member)
         if value in ['bool', 'byte', 'int8', 'int32', 'int64', 'float32', 'float64', 'string']:
             return `{value}_of`
         if value == 'list[byte]':

@@ -36,6 +36,9 @@
         return self.apply_type('Union', members)
 
     pub fn union_issue(self, kind: string, token: Token) -> Option[AnalysisIssue]:
+        let refinement = self.refinement_union_issue(kind, token)
+        if refinement is AnalysisIssue:
+            return refinement
         let parts = self.arguments(kind)
         if parts.contains('none'):
             return AnalysisIssue { token: token, code: 'E0300', message: `Union cannot include None: {kind}`,
@@ -229,6 +232,8 @@
         return self.order_problem(kind, active, depth) is None
 
     pub fn order_problem(self, kind: string, active: GenericParameters, depth: int64 = 0) -> Option[OrderProblem]:
+        if kind.starts_with('.refined.'):
+            return self.order_problem(refinement_storage(kind), active, depth)
         if depth >= 64:
             return OrderProblem {}
         if self.base(kind) in ['tuple', 'tuple...', 'Entry']:
@@ -440,6 +445,10 @@
     pub fn shown(self, kind: string, source_types: bool = false) -> string:
         if kind == JSON_TYPE:
             return 'Json'
+        if kind.starts_with('.refined.'):
+            let named = self.refinements.get(kind)
+            if named is RefinementLayout:
+                return named.source_name
         let name = self.union_aliases.get(kind)
         if name is string:
             return name
@@ -475,6 +484,11 @@
 
     pub fn accepts(self, target: string, actual: string) -> bool:
         if compatible(target, actual):
+            return true
+        if target.starts_with('.refined.'):
+            let parent = self.refinements.get(actual)
+            return parent is RefinementLayout and parent.parent != '' and self.accepts(target, parent.parent)
+        if actual.starts_with('.refined.') and compatible(target, refinement_storage(actual)):
             return true
         if self.class_ancestors.get(self.base(actual)) is not None and self.class_as(actual, self.base(target)) == target:
             return true
@@ -537,6 +551,9 @@
                     return self.accepts(payload, actual_payload)
                 return self.accepts(payload, actual)
             if given is AppliedRecord and given.base == wanted.base:
+                if (wanted.base in ['list', 'array', 'set', 'map'] and
+                    (target.contains('.refined.') or actual.contains('.refined.'))):
+                    return false
                 if wanted.base == 'range':
                     return self.accepts(wanted.arguments.get(0), given.arguments.get(0))
                 if wanted.base == 'array':

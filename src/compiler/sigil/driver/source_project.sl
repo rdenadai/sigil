@@ -21,12 +21,21 @@ const MAX_MODULES: int64 = 256
 const ENTRY = '$entry'
 const CORE = 'std.language.core'
 const MATRIX = 'std.numbers.matrix'
+const REFINEMENT = 'std.language.refinement'
 
 fn uses_matrices(nodes: list[Node]) -> bool:
     for node in nodes:
         if node.kind == 'MatrixLiteral' or node.token.kind == 'IDENTIFIER' and node.token.value == 'Matrix':
             return true
         if uses_matrices(node.children):
+            return true
+    return false
+
+fn uses_refinements(nodes: list[Node]) -> bool:
+    for node in nodes:
+        if node.kind == 'RefinementDeclaration' or (node.kind == 'TypeAnnotation' and node.value == 'RefinementError'):
+            return true
+        if uses_refinements(node.children):
             return true
     return false
 
@@ -218,6 +227,10 @@ class SourceProject:
         if (name != MATRIX and self.analyzed.get(MATRIX) is None and (text.contains('m![') or text.contains('Matrix')) and
             uses_matrices(nodes)):
             let dependency = Node('ImportStatement', MATRIX, nodes.get(0).token, [])
+            try self.load_import(name, filename, lines, dependency)
+        if (name != REFINEMENT and self.analyzed.get(REFINEMENT) is None and
+            (text.contains('where') or text.contains('RefinementError')) and uses_refinements(nodes)):
+            let dependency = Node('ImportStatement', REFINEMENT, nodes.get(0).token, [])
             try self.load_import(name, filename, lines, dependency)
         let compiled = try analyze_source(nodes, filename, name, lines, self.analyzed, self.prelude, self.capture_types)
         self.analyzed.set(name, compiled.analysis.exports)

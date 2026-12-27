@@ -523,6 +523,8 @@ class LocalPurity:
             if failure is PurityFailure or node.children.len() == 1:
                 return failure
             return self.node(node.children.get(1), module_name, owner)
+        if node.kind == 'VerifiedRefinement':
+            return self.node(node.children.get(0), module_name, owner)
         if node.kind == 'ChainedComparisonExpression':
             let unit = self.units.get(module_name)
             if unit is not ModuleExports:

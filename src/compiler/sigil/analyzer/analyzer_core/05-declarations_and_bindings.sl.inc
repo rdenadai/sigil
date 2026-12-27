@@ -593,6 +593,8 @@
         return true
 
     fn compound_assignment(self, node: Node, index: int64, target: string, actual: string) -> string:
+        if target.starts_with('.refined.'):
+            return self.refinement_assignment_error(target, node.token)
         let spelling = node.token.kind
         let matrix = self.records.base(target) == 'Matrix'
         if not matrix and (not numeric_type(target) or not numeric_type(actual)):

@@ -167,8 +167,8 @@
         let operator = node.token.kind
         if operator == 'IS':
             return self.identity_type(node, left_kind, right_kind, distributed)
-        let left = left_kind
-        let right = right_kind
+        let left = self.records.base(right_kind) in ['Option', 'Union'] ? left_kind : refinement_storage(left_kind)
+        let right = self.records.base(left_kind) in ['Option', 'Union'] ? right_kind : refinement_storage(right_kind)
         if operator == 'AND' or operator == 'OR':
             if left != 'bool' or right != 'bool':
                 let name = operator == 'AND' ? 'and' : 'or'
@@ -610,6 +610,8 @@
         return result
 
     fn collection_placement(self, target: string, actual: string, value: Node) -> string:
+        if (target.contains('.refined.') or actual.contains('.refined.')) and self.records.accepts(target, actual):
+            return target
         if target == JSON_TYPE or target.starts_with('Union[') or target.starts_with('Option[Union['):
             if self.can_store(target, actual, value):
                 return target
@@ -784,7 +786,7 @@
             if kind.contains('$'):
                 self.defer_text_cast(kind)
                 continue
-            if text_scalar(kind):
+            if text_scalar(refinement_storage(kind)):
                 continue
             if self.composite_text_kind(kind):
                 let shown = self.records.shown(kind, source_types=true)

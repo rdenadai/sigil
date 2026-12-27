@@ -240,6 +240,8 @@
         return Operand { kind: 'string', value: value, owned: true }
 
     fn format_text(self, operand: Operand, node: Node) -> Result[Operand, CodegenError]:
+        if operand.kind.starts_with('.refined.'):
+            return self.format_text(Operand { ...operand, kind: refinement_storage(operand.kind) }, node)
         if operand.kind == 'string':
             return Ok(operand)
         if operand.kind == 'complex':

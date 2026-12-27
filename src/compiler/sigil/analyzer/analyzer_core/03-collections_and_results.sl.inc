@@ -283,6 +283,9 @@
         return true
 
     fn checked_collection(self, kind: string, token: Token) -> string:
+        let ambiguity = self.records.refinement_union_issue(kind, token)
+        if ambiguity is AnalysisIssue:
+            return self.annotation_issue(ambiguity)
         let issue = self.records.collection_key_issue(kind, token)
         if issue is AnalysisIssue:
             return self.annotation_issue(issue)

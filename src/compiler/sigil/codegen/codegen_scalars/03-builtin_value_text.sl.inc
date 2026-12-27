@@ -16,6 +16,8 @@
         return Ok(Operand { kind: 'string', value: text, owned: true })
 
     fn text_printer(self, kind: string) -> string:
+        if kind.starts_with('.refined.'):
+            return self.text_printer(refinement_storage(kind))
         if matrix_element_kind(kind) != '':
             self.native_declarations.set('sigil_matrix_print_item', 'declare void @sigil_matrix_print_item(ptr)')
             return '@sigil_matrix_print_item'

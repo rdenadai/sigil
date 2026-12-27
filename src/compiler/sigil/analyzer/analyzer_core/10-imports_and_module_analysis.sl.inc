@@ -9,7 +9,8 @@
 
     fn portable_type(self, kind: string) -> bool:
         let base = self.records.base(kind)
-        if kind == JSON_TYPE or self.classes.get(base) is not None or self.records.native_handles.contains(base) or kind == 'cstring':
+        if (kind == JSON_TYPE or self.classes.get(base) is not None or self.records.native_handles.contains(base) or
+            kind == 'cstring' or kind.starts_with('.refined.')):
             return true
         if base in ['array', 'ptr'] and self.records.arguments(kind).len() > 0:
             return self.portable_type(self.records.arguments(kind).get(0))
@@ -169,6 +170,9 @@
                 return self.class_namespace(node, member, layout, expected)
             let record_layout = self.records.get(next)
             let access = member.children.get(0)
+            let refinement = self.records.named_refinement(next)
+            if refinement is RefinementLayout:
+                return self.refinement_member(node, access, refinement, expected)
             if record_layout is RecordLayout and record_layout.static_methods.get(access.value) is Signature:
                 return self.record_static_call(node, access, record_layout, expected)
             if self.module_paths.get(next) is None and not self.namespace_paths.contains(next):
@@ -427,6 +431,8 @@
         for parsed in nodes:
             let node = self.unwrap_derived(parsed)
             let declaration = node.kind == 'ExportDeclaration' and node.value == 'declaration' ? node.children.get(0) : node
+            if declaration.kind == 'RefinementDeclaration':
+                return true
             if declaration.kind == 'TestDeclaration' and declaration.children.len() > 1:
                 return true
             if self.has_contract_clause(declaration):
@@ -714,19 +720,22 @@
                     exported.append(subject)
                 else:
                     nodes.append(self.strip_finishes(declaration))
+        self.install_refinement_error(nodes)
         for node in nodes:
-            if node.kind == 'TypeAliasDeclaration':
+            if node.kind in ['TypeAliasDeclaration', 'RefinementDeclaration']:
                 if self.records.named_type(node.value) or self.imported_name(node.value):
                     self.error(node.token, 'E0360', `Type '{node.value}' already declared`)
                     return
                 self.records.declare_alias(node)
+                if node.kind == 'RefinementDeclaration':
+                    self.records.declare_refinement(node, self.record_identity(node.value))
         self.register_effect_names(nodes)
         self.declare_classes(nodes)
         self.register_layouts(nodes)
         if self.errors.len() != 0 or self.unsupported is not None:
             return
         for node in nodes:
-            if node.kind == 'TypeAliasDeclaration':
+            if node.kind in ['TypeAliasDeclaration', 'RefinementDeclaration']:
                 let resolved = self.records.alias_type(node.value)
                 let valid = match resolved:
                     Ok(_) => true
@@ -759,7 +768,9 @@
         if self.errors.len() == 0 and self.unsupported is None:
             for layout in self.class_order:
                 self.inherit_constructor(layout)
-        self.generated_functions := self.add_record_derives(nodes)
+        self.generated_functions := self.refinement_functions(nodes)
+        for generated in self.add_record_derives(nodes):
+            self.generated_functions.append(generated)
         for generated in self.generated_functions:
             nodes.append(generated)
         for node in nodes:
@@ -768,6 +779,7 @@
             else if node.kind == 'ExternWrapper':
                 self.register_extern(node)
         self.bind_record_derives(nodes)
+        self.bind_refinement_functions(nodes)
         if self.errors.len() != 0 or self.unsupported is not None:
             return
         self.enable_recursion_checks()
@@ -806,7 +818,7 @@
                     self.publish(item.value, item.token)
             else if node.kind == 'EnumDeclaration' and self.records.enum_type(node.value) is None:
                 self.skip(node.token)
-            else if node.kind != 'RecordDeclaration' and node.kind != 'ProtocolDeclaration' and node.kind != 'EnumDeclaration' and node.kind != 'ExternDeclaration' and node.kind != 'EffectDeclaration':
+            else if node.kind != 'RecordDeclaration' and node.kind != 'RefinementDeclaration' and node.kind != 'ProtocolDeclaration' and node.kind != 'EnumDeclaration' and node.kind != 'ExternDeclaration' and node.kind != 'EffectDeclaration':
                 let name = `statement:{node.token.line}:{node.token.column}`
                 self.statics.roots.append(StaticRoot { name: name, token: node.token })
                 self.statics.context := name

@@ -176,6 +176,9 @@
             return self.pointer_constructor(node)
         if index < 0 and self.lookup(node.value) < 0:
             if self.records.named_type(node.value):
+                let refinement = self.records.named_refinement(node.value)
+                if refinement is RefinementLayout:
+                    return self.refinement_cast(node, refinement)
                 let target = match self.records.alias_type(node.value):
                     Ok(kind) => kind
                     Err(issue) => self.annotation_issue(issue)

@@ -63,6 +63,8 @@ class PurityProof:
         return None
 
     fn node(self, node: Node, locals: map[string, string], globals: map[string, string], fields: map[string, string], visiting: set[string]) -> Option[PurityFailure]:
+        if node.kind == 'VerifiedRefinement':
+            return self.node(node.children.get(0), locals, globals, fields, visiting)
         if node.kind == 'Identifier':
             let kind = locals.get(node.value, globals.get(node.value, ''))
             return scalar(kind) or kind == 'list[byte]' ? None : PurityFailure { token: node.token }

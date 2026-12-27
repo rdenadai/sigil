@@ -1,3 +1,4 @@
+from analyzer_scalars import refinement_storage
 import std.formats.encoding as encoding
 from analyzer_classes import ClassLayout, ClassMethod
 from analyzer_ffi import is_c_pointer
@@ -17,13 +18,13 @@ export fn integer_width(kind: string) -> int64:
         'int32' => 32
         'char' => 32
         'int64' => 64
-        _ => 0
+        _ => kind.starts_with('.refined.') ? integer_width(refinement_storage(kind)) : 0
 
 export fn element_operations(kind: string) -> string:
     return `.sigil.element.{encoding.hex(encoding.utf8(kind))}`
 
 export fn floating(kind: string) -> bool:
-    return kind in ['float32', 'float64']
+    return kind in ['float32', 'float64'] or (kind.starts_with('.refined.') and floating(refinement_storage(kind)))
 
 export fn scalar(kind: string) -> bool:
     return integer_width(kind) > 0 or floating(kind) or kind == 'string'
@@ -514,7 +515,7 @@ fn scalar_llvm_type(kind: string) -> string:
         'float64' => 'double'
         'complex' => COMPLEX_VALUE
         'string' => 'ptr'
-        _ => width(kind) == 0 ? record_type(kind) : `i{width(kind)}`
+        _ => kind.starts_with('.refined.') ? scalar_llvm_type(refinement_storage(kind)) : width(kind) == 0 ? record_type(kind) : `i{width(kind)}`
 
 fn c_extension(kind: string) -> string:
     return match kind:

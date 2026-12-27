@@ -3,6 +3,10 @@
 export const INT32_MIN: int64 = -2147483648
 export const INT32_MAX: int64 = 2147483647
 
+# A nominal refinement keeps its storage type in its internal name.
+export fn refinement_storage(kind: string) -> string:
+    return kind.starts_with('.refined.') ? kind.split('.').get(2) : kind
+
 export fn fits_int32(value: int64) -> bool:
     return value >= INT32_MIN and value <= INT32_MAX
 

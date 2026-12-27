@@ -1,7 +1,7 @@
     pub fn clone_problem(self, kind: string, active: GenericParameters, frozen: bool = false,
                          seen: set[string] = {}) -> Option[CloneProblem]:
         let shape = self.base(kind)
-        if numeric_type(kind) or kind in ['string', 'char', 'bool', 'none', 'Unknown'] or shape in ['Matrix', 'range', WEAK_TYPE]:
+        if numeric_type(refinement_storage(kind)) or kind in ['string', 'char', 'bool', 'none', 'Unknown'] or shape in ['Matrix', 'range', WEAK_TYPE]:
             return None
         let visit = frozen ? `frozen:{kind}` : kind
         if seen.contains(visit):

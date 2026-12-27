@@ -1,4 +1,4 @@
-from analyzer_records import WEAK_TYPE, record_static_name
+from analyzer_records import WEAK_TYPE, RefinementLayout, record_static_name
 from lexer_core import Token, scan
 from parser_ast import Node
 from parser_core import Parser
@@ -20,11 +20,12 @@ from analyzer_pipes import replace_pipe_placeholder
 from analyzer_matrix import MATRIX_ERROR_KIND, broadcast_shapes, literal_matrix_shape, matrix_context, matrix_conversion, matrix_element, matrix_integer_exact, matrix_is_elementwise, matrix_is_reduction, matrix_method_requirement, matrix_reduction_element
 from analyzer_patterns import DestructuredLeaf, PatternBinding, PatternBindings, bare_wildcard, combined_variant_fields, covers_fixed_tuple, covers_match, irrefutable, names_missing_cases, rest_only, unreachable_variant, var_pattern, variant_name
 from analyzer_records import CORE_EQUATABLE, CORE_HASHABLE, FROM_JSON, JSON_MODULE, JSON_TYPE, TO_JSON, CloneProblem, EnumLayout, ModuleExports, OrderProblem, RecordField, RecordLayout, RecordLayouts, argument_rank, describe_record_type, record_argument_order, signed_integer_literal, type_source
-from analyzer_scalars import castable, compatible, finite_decimal, fitting_decimal, fits_int32, fits_integer, floating_type, integer_literal, integer_type, minimum_integer_magnitude, numeric_type, type_name
+from analyzer_scalars import castable, compatible, finite_decimal, fitting_decimal, fits_int32, fits_integer, floating_type, integer_literal, integer_type, minimum_integer_magnitude, numeric_type, refinement_storage, type_name
 
 from analyzer_standard_math import math_intrinsics
 from analyzer_symbols import AnalysisIssue, Annotation, Binding, CallPlacement, CollectionCheck, LargeFloat, SpecializedCall, GenericParameters, LexicalScope, OpenVariant, ProtocolWitness, Signature
 
+const REFINEMENT_ISSUE = '.refinement.Error'
 const PROPERTY_DRAW = 'std.language.testing.Draw'
 const PRIVATE_DRAW = '.test.Draw'
 
@@ -159,12 +160,17 @@ export class ScalarAnalysis:
         if conditional:
             self.conditional_value_depth += 1
         let inferred = self.infer_expression(node, expected)
+        if expected != '' and self.records.refinements.len() != 0:
+            inferred := self.refinement_literal(node, expected, inferred)
         if conditional:
             self.conditional_value_depth -= 1
         self.annotate(node, inferred)
         return inferred
 
     fn infer_expression(self, node: Node, expected: string) -> string:
+        if node.kind == 'VerifiedRefinement':
+            let actual = self.expression_type(node.children.get(0), refinement_storage(node.value))
+            return actual == refinement_storage(node.value) ? node.value : ''
         if node.kind == 'ComptimeExpression':
             return self.comptime_expression(node, expected)
         if node.kind == 'IntegerLiteral':
@@ -250,6 +256,9 @@ export class ScalarAnalysis:
             if layout is ClassLayout:
                 return self.class_namespace(node, node, layout, expected)
             if receiver < 0 and node.children.len() == 1:
+                let refinement = self.records.named_refinement(node.value)
+                if refinement is RefinementLayout:
+                    return self.refinement_member(node, node.children.get(0), refinement, expected)
                 let record_layout = self.records.get(node.value)
                 if record_layout is RecordLayout and record_layout.static_methods.get(node.children.get(0).value) is Signature:
                     return self.record_static_call(node, node.children.get(0), record_layout, expected)
@@ -705,7 +714,7 @@ export class ScalarAnalysis:
                 return self.static_assignment(node, operand, target)
             if operand.kind == 'Identifier':
                 return self.postfix_scalar(node, operand)
-        let kind = self.expression_type(node.children.get(0), expected)
+        let kind = refinement_storage(self.expression_type(node.children.get(0), expected))
         if kind == '':
             return ''
         if node.token.kind == '-' and self.records.has_core_method(kind, 'negate'):
@@ -729,6 +738,8 @@ export class ScalarAnalysis:
             return ''
         let binding = self.bindings.get(index)
         let kind = binding.type_name
+        if kind.starts_with('.refined.'):
+            return self.refinement_assignment_error(kind, node.token)
         if not binding.mutable or kind == 'complex' or not numeric_type(kind):
             self.skip(node.token)
             return ''

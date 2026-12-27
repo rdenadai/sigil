@@ -3,7 +3,7 @@ from analyzer_classes import ClassField, ClassLayout, ClassMethod
 from analyzer_effects import EffectOperations, callable_effect_family, callable_effects
 from lexer_core import Token
 from parser_ast import Node
-from analyzer_scalars import compatible, integer_literal, fits_int32, floating_type, minimum_integer_magnitude, numeric_type, type_name
+from analyzer_scalars import compatible, integer_literal, fits_int32, floating_type, minimum_integer_magnitude, numeric_type, refinement_storage, type_name
 from analyzer_symbols import AnalysisIssue, Annotation, Binding, GenericParameters, Signature
 
 export const CORE_EQUATABLE = 'sigil_module_3_std_8_language_4_core___Equatable'
@@ -22,6 +22,22 @@ export const JSON_PAYLOAD = `Union[bool, float64, int64, list[{JSON_TYPE}], map[
 
 export const MAX_SPECIALIZATION_DEPTH: int64 = 32
 export const MAX_SPECIALIZATION_PARTS: int64 = 2000
+
+export class RefinementLayout:
+    pub node: Node
+    pub canonical: string
+    pub kind: string = ''
+    pub parent: string = ''
+    pub clause: string = ''
+    pub source_name: string = ''
+    pub predicate: Option[Signature] = None
+    pub conversion: Option[Signature] = None
+    pub parsing: Option[Signature] = None
+
+    fn new(node: Node, canonical: string):
+        self.node = node
+        self.canonical = canonical
+        self.source_name := node.value
 
 export record RecordField:
     name: string
@@ -111,6 +127,8 @@ export class RecordLayouts:
     pub class_generics: map[string, GenericParameters] = {}
     pub class_bases: map[string, list[string]] = {}
     pub native_handles: set[string] = {}
+    pub refinements: map[string, RefinementLayout] = {}
+    refinement_declarations: map[string, RefinementLayout] = {}
     pub allow_open_weak: bool = false
     applications: map[string, AppliedRecord] = {}
     finite: set[string] = {}
@@ -155,9 +173,12 @@ export class RecordLayouts:
         if declaration is not Node:
             return Ok('')
         if self.resolving_names.contains(name):
-            return Err(AnalysisIssue { token: declaration.token, code: 'E0400', message: `The type '{name}' has no end: it names itself` })
+            let reason = declaration.kind == 'RefinementDeclaration' ? 'it is its own base' : 'it names itself'
+            return Err(AnalysisIssue { token: declaration.token, code: 'E0400', message: `The type '{name}' has no end: {reason}` })
         self.resolving_names.add(name)
-        let resolved = self.annotation(declaration.children.get(0))
+        let base = self.annotation(declaration.children.get(0))
+        let refinement = self.refinement_declarations.get(name)
+        let resolved = refinement is RefinementLayout ? self.resolve_refinement(refinement, base) : base
         let _ = self.resolving_names.remove(name)
         let fixed = match resolved:
             Ok(kind) => kind
@@ -196,6 +217,11 @@ export class RecordLayouts:
                 self.aliases.set(`{alias}.{variant}`, enumeration.records.get(variant, ''))
 
     pub fn import_type(self, kind: string, source: RecordLayouts) -> None:
+        if kind.starts_with('.refined.') and self.refinements.get(kind) is None:
+            let refinement = source.refinements.get(kind)
+            if refinement is RefinementLayout:
+                self.refinements.set(kind, refinement)
+                self.import_type(refinement.parent, source)
         let shape = source.applications.get(kind)
         if shape is AppliedRecord and self.applications.get(kind) is None:
             self.applications.set(kind, shape)
@@ -675,6 +701,8 @@ export class RecordLayouts:
         return ''
 
     pub fn hashable(self, kind: string, active: GenericParameters, depth: int64, open_field: bool = false) -> bool:
+        if kind.starts_with('.refined.'):
+            return self.hashable(refinement_storage(kind), active, depth, open_field)
         if depth >= 32:
             return false
         if self.protocol_layout(kind) is RecordLayout:
