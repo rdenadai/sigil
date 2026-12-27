@@ -357,6 +357,10 @@
         if self.module_name == 'std.chrono.time':
             self.register_time(anchor)
             return
+        if self.module_name == 'std.chrono.date.zones':
+            let bytes = self.records.apply_type('list', ['byte'])
+            self.register_std_native(anchor, 'zone_file', 'sigil_clock_zone_file', ['path'], ['string'], bytes)
+            return
         if self.module_name == 'std.formats.document':
             let generics = GenericParameters()
             generics.names.append('T')
