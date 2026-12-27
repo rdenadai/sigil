@@ -228,13 +228,13 @@
         if (text_scalar(kind) and kind != 'complex' or kind == 'none' or kind.contains('$') or
             self.records.base(kind) in ['Option', 'list', 'map', 'set']):
             return ''
-        let record = self.records.get(kind)
-        if record is RecordLayout:
-            if record.static_methods.get('default') is Signature:
+        let storage_layout = self.records.get(kind)
+        if storage_layout is RecordLayout:
+            if storage_layout.static_methods.get('default') is Signature:
                 return ''
-            for request in self.derived_names.get(record.source_name, []):
+            for request in self.derived_names.get(storage_layout.source_name, []):
                 let shape = self.records.protocol_layout(request.value)
-                if shape is RecordLayout and shape.name == CORE_DEFAULT and record.generics.names.len() == 0:
+                if shape is RecordLayout and shape.name == CORE_DEFAULT and storage_layout.generics.names.len() == 0:
                     return ''
         let owner = self.classes.get(self.records.base(kind))
         if owner is not ClassLayout:
