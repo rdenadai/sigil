@@ -18,7 +18,7 @@
             return []
         self.records.import_named_type('.derive.json.error', error, library.layouts)
         if decoding:
-            for name in ['fields_of', 'field', 'read_field', 'converted', 'checked', 'problem']:
+            for name in ['fields_of', 'field', 'field_result', 'converted', 'checked', 'problem']:
                 let helper = library.proof_functions.get(name)
                 if helper is not Signature:
                     self.skip(request.token)
@@ -69,7 +69,7 @@
                 readers.append(`fn {reader}(value: GeneratedJson) -> Result[{element}, GeneratedError]:`)
                 readers.append(`    return read_checked({element}.from(try read_converted[{wide_name}](value)))`)
                 readers.append('')
-                read := `try read_read_field[{element}](fields, '{column.value}', {reader})`
+                read := `try read_field_result[{element}]('{column.value}', '{column.value}' in fields, {reader}(fields.get('{column.value}')))`
             if declared.has_default:
                 let default_name = `stored_default{index}`
                 let index = column.children.get(0).kind == 'TypeAnnotation' ? 1 : 0

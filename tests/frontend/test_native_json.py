@@ -74,6 +74,41 @@ fn main() -> Result[None, Error]:
 
 
 @pytest.mark.e2e
+def test_native_json_preserves_paths_for_refined_and_enum_fields(native_codegen: Path, tmp_path: Path) -> None:
+    (tmp_path / "main.sl").write_text(
+        """import std.formats.json as json
+from std.formats.json import FromJson, ToJson
+
+type Port = int32 where 1 <= value <= 65535
+
+enum Zone:
+    Europe
+    America
+
+@derive(FromJson, ToJson)
+record Address:
+    port: Port
+    zone: Zone = Zone.Europe
+
+fn main() -> Result[None, Error]:
+    let address = try json.parse_as[Address]('{"port": 443}')
+    print(try json.dump(address))
+    match json.parse_as[Address]('{"port": 65536}'):
+        Ok(_) => print(false)
+        Err(error) => print('port' in error.message)
+    match json.parse_as[Address]('{"port": 80, "zone": "Outside"}'):
+        Ok(_) => print(false)
+        Err(error) => print('zone' in error.message)
+    return Ok(None)
+""",
+        encoding="utf-8",
+    )
+
+    result = build_and_run(native_codegen, tmp_path)
+    assert (result.returncode, result.stdout, result.stderr) == (0, '{"port":443,"zone":"Europe"}\ntrue\ntrue\n', "")
+
+
+@pytest.mark.e2e
 def test_native_json_dispatches_custom_classes_inside_collections(native_codegen: Path, tmp_path: Path) -> None:
     (tmp_path / "main.sl").write_text(
         """import std.formats.json as json
