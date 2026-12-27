@@ -20,3 +20,16 @@ bash src/compiler/bootstrap/rebuild.sh "$PWD" /path/to/seed/sigil /path/to/seed/
 The seed builds the Sigil source preparer. The preparer combines the compiler fragments and embeds the standard-library sources in a private directory. The seed builds stage 1 from that snapshot, and stage 1 builds stage 2. Both rebuilt compilers then emit an object from the same snapshot with an empty PATH. After the objects match, the output directory receives the stage 2 compiler and its runtime archive.
 
 The seed must be able to compile the current source and use the selected runtime archive. Compatibility across released versions and release artifact provenance still need coverage before distribution.
+
+Append `--portable` to omit the build machine's LLVM directory from the installed executable. The two bootstrap stages find the selected LLVM library during the build. The installed compiler uses the system library search path, so the target machine must supply the same LLVM shared-library ABI. If LLVM is installed in a private directory, include that directory in `LD_LIBRARY_PATH` when running the installed compiler.
+
+A portable install can be packaged with GNU tar, gzip, and binutils. Pass the commit and timestamp of the source used for the bootstrap.
+
+```sh
+revision=$(git rev-parse HEAD)
+epoch=$(git show -s --format=%ct "$revision")
+bash src/compiler/bootstrap/bundle.sh "$PWD" /path/to/new-install \
+    "$revision" "$epoch" ./sigil-linux-x86_64.tar.gz
+```
+
+Extract the archive and keep `sigil.runtime.a` alongside `sigil`. The checksum file covers the binaries, license, and source information. Run `sha256sum -c SHA256SUMS` from the extracted directory to verify its contents. The host still needs the native shared libraries and platform linker used by the compiler and generated programs.

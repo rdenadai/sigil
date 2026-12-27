@@ -207,7 +207,7 @@ jobs:
           uv run coverage combine --rcfile=.forgejo/ci/coverage.ini "${data[@]}"
           uv run coverage report --rcfile=.forgejo/ci/coverage.ini
 
-      - name: Rebuild Sigil and run a property test without Python
+      - name: Rebuild and verify the native Sigil bundle
         if: env.NATIVE == 'true'
         run: |
           if [[ "$(uname -m)" != x86_64 ]]; then
@@ -220,13 +220,27 @@ jobs:
           trap 'rm -rf -- "$workspace"' EXIT
           uv run python -m src.frontend.build --unoptimized --llvm-library "$llvm" "$workspace/seed"
           mkdir "$workspace/toolchain"
-          for tool in ar as basename cc cmp cp dirname ld ln mkdir mktemp mv pkg-config realpath rm xargs; do
+          for tool in ar as basename cc cmp cp dirname git gzip install ld ln mkdir mktemp mv pkg-config readelf realpath rm sha256sum tar xargs; do
             ln -s "$(command -v "$tool")" "$workspace/toolchain/$tool"
           done
           export PATH="$workspace/toolchain"
           /bin/bash src/compiler/bootstrap/build-runtime.sh "$PWD" "$workspace/runtime.a"
-          /bin/bash src/compiler/bootstrap/rebuild.sh "$PWD" "$workspace/seed" "$workspace/runtime.a" "$llvm" "$workspace/installed"
-          "$workspace/installed/sigil" test --seed=42 --cases=20 --filter 'split then join' \
+          /bin/bash src/compiler/bootstrap/rebuild.sh "$PWD" "$workspace/seed" "$workspace/runtime.a" "$llvm" "$workspace/installed" --portable
+          revision=$(git rev-parse HEAD)
+          epoch=$(git show -s --format=%ct "$revision")
+          for archive in "$workspace/sigil.tar.gz" "$workspace/sigil-repeated.tar.gz"; do
+            /bin/bash src/compiler/bootstrap/bundle.sh "$PWD" "$workspace/installed" "$revision" "$epoch" "$archive"
+          done
+          cmp -- "$workspace/sigil.tar.gz" "$workspace/sigil-repeated.tar.gz"
+          tar -xf "$workspace/sigil.tar.gz" -C "$workspace"
+          (
+            cd -- "$workspace/sigil-linux-x86_64"
+            sha256sum -c SHA256SUMS
+          )
+          llvm_dir=$(dirname -- "$llvm")
+          export LD_LIBRARY_PATH="$llvm_dir${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
+          unset SIGIL_RUNTIME_ARCHIVE
+          "$workspace/sigil-linux-x86_64/sigil" test --seed=42 --cases=20 --filter 'split then join' \
             --build-dir "$workspace/test" tests/properties/text_test.sl
 
       # Time limits fail when other tests compete for the CPU, so these run alone without coverage.

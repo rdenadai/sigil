@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # Rebuild a Linux x86-64 compiler from an existing native compiler and runtime.
 set -euo pipefail
-if [[ $# -ne 5 ]]; then
-    printf '%s\n' 'usage: rebuild.sh REPO_ROOT SEED_COMPILER RUNTIME_ARCHIVE LLVM_LIBRARY NEW_OUTPUT_DIR' >&2
+if [[ $# -ne 5 && ( $# -ne 6 || "${6:-}" != --portable ) ]]; then
+    printf '%s\n' 'usage: rebuild.sh REPO_ROOT SEED_COMPILER RUNTIME_ARCHIVE LLVM_LIBRARY NEW_OUTPUT_DIR [--portable]' >&2
     exit 2
 fi
 repo=$(realpath -e -- "$1")
@@ -18,17 +18,23 @@ output=$(realpath -e -- "$5")
 workspace=$(mktemp -d -- "$output/.bootstrap.XXXXXXXX")
 trap 'rm -rf -- "$workspace"' EXIT
 export SIGIL_RUNTIME_ARCHIVE="$runtime"
+llvm_directory=$(dirname -- "$llvm")
+llvm_link=("--link-arg=$llvm" --link-arg=-Xlinker --link-arg=-rpath
+    --link-arg=-Xlinker "--link-arg=$llvm_directory")
+if [[ "${6:-}" == --portable ]]; then
+    llvm_name=$(basename -- "$llvm")
+    llvm_link=("--link-search=$llvm_directory" "--link-arg=-l:$llvm_name")
+    export LD_LIBRARY_PATH="$llvm_directory${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
+fi
 "$seed" build --optimize --build-dir "$workspace/tools" "$repo/src/compiler/bootstrap/prepare_sources.sl"
 "$workspace/tools/prepare_sources" "$repo" "$workspace/snapshot"
 
 source_file="$workspace/snapshot/frontend.sl"
-llvm_directory=$(dirname -- "$llvm")
 build_compiler() {
     local compiler=$1
     local directory=$2
     "$compiler" build --optimize --build-dir "$directory" \
-        "--link-arg=$llvm" --link-arg=-Xlinker --link-arg=-rpath \
-        --link-arg=-Xlinker "--link-arg=$llvm_directory" "$source_file"
+        "${llvm_link[@]}" "$source_file"
 }
 
 build_compiler "$seed" "$workspace/stage1"
