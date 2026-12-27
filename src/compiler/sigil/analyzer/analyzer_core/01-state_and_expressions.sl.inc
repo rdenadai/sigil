@@ -92,6 +92,7 @@ export class ScalarAnalysis:
     loop_depth: int64 = 0
     known_integers: map[int64, int64] = {}
     large_floats: map[string, LargeFloat] = {}
+    class_memberships: set[string] = {}
     annotated_classes: map[string, Token] = {}
 
     fn skip(self, token: Token) -> None:
@@ -747,8 +748,7 @@ export class ScalarAnalysis:
             return self.tuple_membership_type(node, needle, container, held)
         let element = held == 'string' ? 'string' : family in ['list', 'set', 'map', 'range', 'array', 'tuple...'] ? self.records.arguments(held).get(0) : ''
         if element == '':
-            self.skip(node.token)
-            return ''
+            return self.class_membership_type(node, needle, held)
         if actual == '':
             actual := self.expression_type(needle, element)
         if actual == '':

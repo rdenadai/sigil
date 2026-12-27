@@ -9,6 +9,39 @@ from src.module_graph import STD_MODULE_ROOT
 from tests.frontend.test_native_objects import build_and_run
 
 
+@pytest.mark.e2e
+def test_native_class_membership_dispatches_in_evaluation_order(native_codegen: Path, tmp_path: Path) -> None:
+    (tmp_path / "main.sl").write_text(
+        """class Base:
+    pub fn contains(self, value: string) -> bool:
+        return false
+
+class Lookup(Base):
+    pub override fn contains(self, value: string) -> bool:
+        print('contains')
+        return value == 'found-7'
+
+fn needle() -> string:
+    print('needle')
+    return `found-{7}`
+
+fn container() -> Base:
+    print('container')
+    return Lookup()
+
+fn main():
+    print(needle() in container())
+    print('missing' not in container())
+"""
+    )
+    result = build_and_run(native_codegen, tmp_path)
+    assert (result.returncode, result.stdout, result.stderr) == (
+        0,
+        "needle\ncontainer\ncontains\ntrue\ncontainer\ncontains\ntrue\n",
+        "",
+    )
+
+
 def test_native_analyzer_provides_index_error_to_standard_collections(native_frontend: None) -> None:
     frontend = NativeFrontend.configured()
     assert frontend is not None

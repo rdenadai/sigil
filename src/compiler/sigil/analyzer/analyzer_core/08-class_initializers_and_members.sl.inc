@@ -173,6 +173,14 @@
                     return false
         return true
 
+    fn allow_constructor_dispatch(self, token: Token) -> bool:
+        let active = self.classes.get(self.current_class)
+        if active is not ClassLayout or not self.constructor_dispatch_ready(active):
+            self.skip(token)
+            return false
+        active.constructor_dispatches := true
+        return true
+
     fn validate_constructor_dispatches(self) -> None:
         for layout in self.class_order:
             for index in 1..layout.order.len():
@@ -418,12 +426,8 @@
                         self.error(member.token, 'E0368', message)
                         return ''
                     self.depend_on_class(layout)
-                    if self.constructor and (node.value == 'self' or self.receiver_aliases.contains(binding)):
-                        let active = self.classes.get(self.current_class)
-                        if active is not ClassLayout or not self.constructor_dispatch_ready(active):
-                            self.skip(member.token)
-                            return ''
-                        active.constructor_dispatches := true
+                    if self.constructor and (node.value == 'self' or self.receiver_aliases.contains(binding)) and not self.allow_constructor_dispatch(member.token):
+                        return ''
                     let receiver = receiver_kind == '' ? layout.self_kind : receiver_kind
                     if not self.check_derived_use(receiver, owner, method, member.token):
                         return ''

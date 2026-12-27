@@ -327,6 +327,55 @@
             self.error(item.token, 'E0300', 'List spread requires a list source')
         return ''
 
+    fn class_membership_type(self, node: Node, needle: Node, held: string) -> string:
+        let layout = self.classes.get(self.records.base(held))
+        if layout is not ClassLayout or self.constructor and not self.allow_constructor_dispatch(node.token):
+            self.skip(node.token)
+            return ''
+        let owner = self.find_class_owner(layout, 'contains', true)
+        let method = owner is ClassLayout ? owner.methods.get('contains') : None
+        let has_shape = (method is ClassMethod and not method.is_static and
+                         method.signature.parameter_types.len() == 1 and method.signature.return_type == 'bool')
+        let shown = self.records.shown(held, source_types=true)
+        if not has_shape:
+            let actual = self.expression_type(needle)
+            if actual == '':
+                return ''
+            let message = `Cannot check membership of {self.records.shown(actual)} in {shown}`
+            let note = method is ClassMethod ? `'{shown}.contains' does not have the signature that the built-in operation calls` : ''
+            let declaration = '`fn contains(self, value: T) -> bool`'
+            let help = method is ClassMethod ? `Declare it as {declaration}, or give the method another name` :
+                `Declare {declaration} in '{layout.node.value}'`
+            self.error(node.token, 'E0300', message, note=note, help=help)
+            return ''
+        if method is not ClassMethod or owner is not ClassLayout:
+            return ''
+        let member = Node('CallExpression', 'contains', node.token, [needle])
+        if not self.can_access_class_member(owner, method.public, member, 'method'):
+            return ''
+        let signature = self.member_signature(held, owner, method)
+        let wanted = signature.parameter_types.get(0)
+        if signature.generics.names.len() != 0 or self.records.holds_task(wanted):
+            self.skip(node.token)
+            return ''
+        let actual = self.expression_type(needle, wanted)
+        if actual == '' or not self.fits_narrow_literal(wanted, needle):
+            return ''
+        let placed = self.record_numeric_literal(wanted, actual, needle)
+        if placed == '':
+            return ''
+        if not self.can_store(wanted, placed, needle):
+            self.error(needle.token, 'E0307', `Argument 1 expects {self.records.shown(wanted)}, got {self.records.shown(actual)}`)
+            return ''
+        let message = `Cannot check membership of {self.records.shown(actual)} in {shown}`
+        let operation = '`in`'
+        let note = `'{shown}.contains' performs Blocking, and {operation} cannot`
+        self.checked_methods.append(CheckedMethodUse(method.signature, node.token, 'E0300', message,
+            note=note, help='Call the method: `values.contains(x)`'))
+        self.class_memberships.add(purity_site(node))
+        self.annotate(node, 'bool', '@class-membership', owner.name, variant=held)
+        return 'bool'
+
     fn check_iteration_element(self, kind: string, token: Token) -> bool:
         if self.records.contains_complex(kind):
             self.error(token, 'E0381', 'Complex values are not supported as collection elements')

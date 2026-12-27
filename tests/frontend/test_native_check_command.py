@@ -1049,3 +1049,31 @@ def test_complex_constructor_contextualizes_components(native_check_binary: Path
     assert (checked.returncode, checked.stderr) == (0, "")
     [diagnostic] = json.loads(checked.stdout)["diagnostics"]
     assert (diagnostic["code"], diagnostic["message"]) == ("E0300", "Cannot use complex as a complex component")
+
+
+@pytest.mark.parametrize(
+    ("declaration", "probe", "code"),
+    [
+        (
+            "class Lookup:\n    pub fn contains(self, value: int32) -> bool:\n"
+            "        let _ = input()\n        return false\n",
+            "fn main():\n    print(1 in Lookup())\n",
+            "E0300",
+        ),
+        (
+            "let calls: int32 = 0\nclass Lookup[T]:\n    pub fn contains(self, value: T) -> bool:\n"
+            "        calls += 1\n        return true\n",
+            "pure fn probe() -> bool:\n    return 1 in Lookup[int32]()\n",
+            "E0390",
+        ),
+    ],
+)
+def test_class_membership_checks_effects(
+    native_check_binary: Path, tmp_path: Path, declaration: str, probe: str, code: str
+) -> None:
+    (tmp_path / "main.sl").write_text(declaration + probe)
+    checked = run_check(native_check_binary, tmp_path, "--format=json", "main.sl")
+    assert (checked.returncode, checked.stderr) == (0, "")
+    [diagnostic] = json.loads(checked.stdout)["diagnostics"]
+    assert diagnostic["code"] == code
+    assert "contains" in (diagnostic["message"] + (diagnostic["note"] or ""))

@@ -1,6 +1,7 @@
 from lexer_core import Token
 from parser_ast import Node
 from analyzer_classes import ClassLayout, ClassMethod
+from analyzer_purity import purity_site
 from analyzer_records import RecordLayouts
 from analyzer_symbols import AnalysisIssue, Binding, Signature
 
@@ -52,15 +53,18 @@ class OwnershipWalker:
     scope: string
     records: RecordLayouts
     builtin_clone: bool
+    class_memberships: set[string]
     result: OwnershipResult = OwnershipResult {}
     additional: list[AnalysisIssue] = []
 
-    fn new(finishers: map[string, Signature], bindings: list[Binding], scope: string, records: RecordLayouts, builtin_clone: bool):
+    fn new(finishers: map[string, Signature], bindings: list[Binding], scope: string, records: RecordLayouts,
+           builtin_clone: bool, class_memberships: set[string]):
         self.finishers = finishers
         self.bindings = bindings
         self.scope = scope
         self.records = records
         self.builtin_clone = builtin_clone
+        self.class_memberships = class_memberships
 
     fn unknown(self, token: Token) -> None:
         if self.result.issue is None and self.result.unsupported is None:
@@ -270,6 +274,9 @@ class OwnershipWalker:
                                       OwnershipPath(ran, right.token, 'when this operand runs')])
             return
         if node.kind in ['BinaryExpression', 'LogicalExpression', 'RangeExpression'] or node.kind == 'UnaryExpression' and node.token.kind in ['-', '+', 'NOT', '~']:
+            if self.places.len() != 0 and (node.token.kind == 'IN' or node.value == 'not in') and self.class_memberships.contains(purity_site(node)):
+                self.unknown(node.token)
+                return
             for child in node.children:
                 self.expression(child, 'read')
             return
@@ -577,7 +584,8 @@ class OwnershipWalker:
         return OwnershipResult { issue: self.result.issue, unsupported: self.result.unsupported, additional: self.additional }
 
 export fn analyze_owned_body(signature: Signature, bindings: list[Binding], known: list[Signature],
-                            records: RecordLayouts, scope: string, builtin_clone: bool) -> OwnershipResult:
+                            records: RecordLayouts, scope: string, builtin_clone: bool,
+                            class_memberships: set[string]) -> OwnershipResult:
     let has_ownership = false
     let pending: list[Node] = []
     for node in signature.body:
@@ -597,4 +605,4 @@ export fn analyze_owned_body(signature: Signature, bindings: list[Binding], know
     let finishers: map[string, Signature] = {}
     for callee in known:
         finishers.set(callee.name, callee)
-    return OwnershipWalker(finishers, bindings, scope, records, builtin_clone).run(signature)
+    return OwnershipWalker(finishers, bindings, scope, records, builtin_clone, class_memberships).run(signature)

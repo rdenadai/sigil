@@ -384,6 +384,12 @@ class LocalPurity:
             let annotation = self.info(node, module_name)
             if annotation is Annotation and annotation.reference_module == '@type-test':
                 return self.node(node.children.get(0), module_name, owner)
+            if annotation is Annotation and annotation.reference_module == '@class-membership':
+                let failure = self.sequence(node.children, module_name, owner)
+                if failure is PurityFailure:
+                    return failure
+                let call = Node('CallExpression', 'contains', node.token, [])
+                return self.dispatch(call, annotation, module_name)
             let failure = self.comparison(node, module_name)
             if failure is PurityFailure:
                 return failure

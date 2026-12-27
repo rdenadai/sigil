@@ -6,6 +6,8 @@
         let found = ''
         if annotation is Annotation and annotation.reference_module == '@tuple-membership':
             found := try self.tuple_contains(lhs, rhs, annotation.reference_name.split(','))
+        else if annotation is Annotation and annotation.reference_module == '@class-membership':
+            found := try self.class_contains(lhs, rhs, kind)
         else if kind.starts_with('range['):
             let item = try self.range_number(lhs)
             found := self.range_contains(try self.range_source(rhs), item)
@@ -33,6 +35,23 @@
             found := self.output(`icmp ne i8 {present}, 0`)
         let value = node.value == 'not in' ? self.output(`xor i1 {found}, true`) : found
         return Ok(Operand { kind: 'bool', value: value })
+
+    fn class_contains(self, needle: Node, container: Node, kind: string) -> Result[string, CodegenError]:
+        let layout = self.layouts.object_layout(kind)
+        if layout is not LoweredClass:
+            return Err(unsupported(container))
+        let method = layout.method('contains')
+        let slot = layout.method_slot('contains')
+        if method is not ClassMethod or slot < 0:
+            return Err(unsupported(container))
+        let wanted = method.signature.parameter_types.get(0)
+        let start = self.managed_slots.len()
+        let item = self.hold_argument(try self.convert(try self.expression(needle), wanted, needle))
+        let receiver = self.hold_argument(try self.expression(container))
+        let target = self.object_dispatch(receiver.value, slot)
+        let result = self.object_invoke(target, 'bool', [item], receiver.value)
+        self.release_temporaries(start)
+        return Ok(result.value)
 
     fn tuple_contains(self, lhs: Node, rhs: Node, positions: list[string]) -> Result[string, CodegenError]:
         let start = self.managed_slots.len()
