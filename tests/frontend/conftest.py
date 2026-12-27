@@ -2,6 +2,7 @@
 
 import os
 from pathlib import Path
+import shutil
 
 import pytest
 
@@ -43,3 +44,21 @@ def native_codegen(monkeypatch: pytest.MonkeyPatch) -> Path:
     monkeypatch.setattr(Parser, "parse", forbidden)
     monkeypatch.setattr(SemanticAnalyzer, "analyze", forbidden)
     return Path(binary).absolute()
+
+
+@pytest.fixture
+def standalone_linker(native_codegen: Path, tmp_path: Path) -> tuple[Path, dict[str, str]]:
+    archive = Path(os.environ.get("SIGIL_RUNTIME_ARCHIVE", f"{native_codegen.resolve()}.runtime.a")).resolve()
+    if not archive.is_file():
+        pytest.skip("requires a native compiler bootstrapped with --with-runtime")
+    toolchain = tmp_path / "toolchain"
+    toolchain.mkdir()
+    for executable in ("cc", "as", "ld", "ar"):
+        resolved = shutil.which(executable)
+        if resolved is None:
+            pytest.skip(f"the native compiler needs {executable}")
+        (toolchain / executable).symlink_to(resolved)
+    environment = {**os.environ, "PATH": str(toolchain)}
+    if "SIGIL_RUNTIME_ARCHIVE" in environment:
+        environment["SIGIL_RUNTIME_ARCHIVE"] = str(archive)
+    return native_codegen, environment

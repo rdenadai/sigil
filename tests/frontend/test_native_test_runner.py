@@ -1,0 +1,435 @@
+"""Exercise the standalone runner for ordinary and property tests."""
+
+import json
+from pathlib import Path
+import shlex
+
+import pytest
+
+from tests.frontend.native_linker import invoke
+
+
+@pytest.mark.e2e
+def test_standalone_executes_each_test_without_running_main(
+    standalone_linker: tuple[Path, dict[str, str]], tmp_path: Path
+) -> None:
+    source = tmp_path / "example.sl"
+    source.write_text(
+        """fn twice(value: int64) -> int64:
+    return value * 2
+
+fn main() -> None:
+    print('ordinary main')
+
+test 'passes':
+    assert twice(21) == 42
+
+test 'fails':
+    assert twice(3) == 9
+
+test 'continues after failure':
+    assert twice(-3) == -6
+""",
+        encoding="utf-8",
+    )
+    directory = tmp_path / "isolated build"
+    result = invoke(standalone_linker, source, "test", f"--build-dir={directory}", str(source))
+    assert result.returncode == 1
+    assert result.stdout.splitlines() == [
+        "PASS passes",
+        "FAIL fails (exit 134)",
+        "PASS continues after failure",
+        "2 passed, 1 failed",
+    ]
+    assert "assertion failed: assert twice(3) == 9" in result.stderr
+    assert not list(directory.iterdir())
+
+
+@pytest.mark.e2e
+def test_standalone_runs_scalar_property_tests(standalone_linker: tuple[Path, dict[str, str]], tmp_path: Path) -> None:
+    source = tmp_path / "property.sl"
+    source.write_text(
+        "test 'property'(value: int32, text: string, flag: bool):\n"
+        "    assert value == value and text == text and flag == flag\n",
+        encoding="utf-8",
+    )
+    directory = tmp_path / "isolated build"
+    result = invoke(
+        standalone_linker,
+        source,
+        "test",
+        "--cases=7",
+        "--seed=18446744073709551615",
+        f"--build-dir={directory}",
+        str(source),
+    )
+    assert (result.returncode, result.stdout, result.stderr) == (0, "PASS property (7 cases)\n1 passed, 0 failed\n", "")
+    assert not list(directory.iterdir())
+
+    invalid = invoke(standalone_linker, source, "test", "--seed=18446744073709551616", str(source))
+    assert invalid.returncode == 2
+    assert "--seed expects" in invalid.stderr
+
+
+@pytest.mark.e2e
+def test_standalone_property_reports_the_seed_and_failing_arguments(
+    standalone_linker: tuple[Path, dict[str, str]], tmp_path: Path
+) -> None:
+    source = tmp_path / "property.sl"
+    source.write_text("test 'property'(value: int32):\n    assert value != value\n")
+    result = invoke(
+        standalone_linker, source, "test", "--format=json", "--seed=42", "--cases=3", "--max-shrinks=0", str(source)
+    )
+    assert (result.returncode, result.stderr) == (1, "")
+    (outcome,) = json.loads(result.stdout)["results"]
+    assert outcome["exit"] == -6
+    assert outcome["property"]["seed"] == 42
+    assert outcome["property"]["cases"] == 1
+    assert outcome["property"]["counterexample"]["value"] == "9892048"
+
+
+@pytest.mark.e2e
+def test_standalone_replays_saved_property_failures_and_forgets_fixed_cases(
+    standalone_linker: tuple[Path, dict[str, str]], tmp_path: Path
+) -> None:
+    source = tmp_path / "property.sl"
+    source.write_text("test 'property'(value: int32):\n    assert value != value\n", encoding="utf-8")
+    directory = tmp_path / "artifacts"
+    flags = ("test", "--format=json", "--cases=2", "--max-shrinks=0", f"--build-dir={directory}")
+
+    seeded = invoke(standalone_linker, source, *flags, "--seed=42", str(source))
+    assert seeded.returncode == 1
+    original = json.loads(seeded.stdout)["results"][0]["property"]
+    assert original["saved"] is False
+    (entry,) = directory.glob(".sigil-property-*.failure")
+
+    replayed = invoke(standalone_linker, source, *flags, str(source))
+    assert replayed.returncode == 1
+    persisted = json.loads(replayed.stdout)["results"][0]["property"]
+    assert persisted == {**original, "saved": True}
+
+    chosen = invoke(standalone_linker, source, *flags, "--seed=43", str(source))
+    assert chosen.returncode == 1
+    selected = json.loads(chosen.stdout)["results"][0]["property"]
+    assert selected["seed"] == 43
+    assert selected["saved"] is False
+
+    source.write_text("test 'property'(value: int32):\n    assert value == value\n", encoding="utf-8")
+    fixed = invoke(standalone_linker, source, *flags, str(source))
+    assert fixed.returncode == 0
+    assert json.loads(fixed.stdout)["results"][0]["property"]["cases"] == 2
+    assert not entry.exists()
+
+
+@pytest.mark.e2e
+def test_standalone_generates_compound_property_arguments(
+    standalone_linker: tuple[Path, dict[str, str]], tmp_path: Path
+) -> None:
+    source = tmp_path / "property.sl"
+    source.write_text(
+        """test 'compound'(nested: list[map[string, set[int32]]],
+                fixed: array[tuple[int32, string], 3], variadic: tuple[bool, ...],
+                optional: Option[Result[None, string]], choice: Union[int8, int32, float32, string]):
+    assert nested == nested
+    assert len(fixed) == 3
+    assert len(variadic) >= 1
+    assert optional == optional
+    if choice is float32:
+        assert choice == choice or choice != choice
+    else:
+        assert choice == choice
+""",
+        encoding="utf-8",
+    )
+    result = invoke(standalone_linker, source, "test", "--cases=20", "--seed=42", str(source))
+    assert (result.returncode, result.stdout, result.stderr) == (
+        0,
+        "PASS compound (20 cases)\n1 passed, 0 failed\n",
+        "",
+    )
+
+
+@pytest.mark.e2e
+def test_standalone_property_runs_draw_and_explicit_record_generator(
+    standalone_linker: tuple[Path, dict[str, str]], tmp_path: Path
+) -> None:
+    source = tmp_path / "property.sl"
+    source.write_text(
+        """record Point:
+    x: int32
+    name: string
+
+fn point(value: int32) -> Point:
+    return Point { x: value, name: 'point' }
+
+test 'explicit'(point_value: Point from point(7), chosen: int32 from perform Draw.int32(3, 8),
+                coin: bool from perform Draw.bool(), fixed: int64 from 9):
+    assert point_value.x == 7 and point_value.name == 'point'
+    assert chosen >= 3 and chosen <= 8
+    assert coin == coin
+    assert fixed == 9
+
+test 'reports'(value: Point from point(7)):
+    assert value.x == 0
+""",
+        encoding="utf-8",
+    )
+    outcome = invoke(
+        standalone_linker, source, "test", "--format=json", "--seed=42", "--cases=12", "--max-shrinks=0", str(source)
+    )
+    assert (outcome.returncode, outcome.stderr) == (1, "")
+    passed, failed = json.loads(outcome.stdout)["results"]
+    assert passed["status"] == "pass"
+    assert failed["property"]["counterexample"] == {"value": "Point { x: 7, name: 'point' }"}
+
+
+@pytest.mark.e2e
+def test_standalone_property_uses_standard_draw_combinators(
+    standalone_linker: tuple[Path, dict[str, str]], tmp_path: Path
+) -> None:
+    source = tmp_path / "property.sl"
+    source.write_text(
+        """from std.language.testing import Draw, list_of
+
+fn small() -> int32 & {Draw}:
+    return perform Draw.int32(1, 9)
+
+test 'draws list'(numbers: list[int32] from list_of(small)):
+    for value in numbers:
+        assert 1 <= value and value <= 9
+""",
+        encoding="utf-8",
+    )
+    result = invoke(standalone_linker, source, "test", "--cases=25", "--seed=42", str(source))
+    assert (result.returncode, result.stdout, result.stderr) == (
+        0,
+        "PASS draws list (25 cases)\n1 passed, 0 failed\n",
+        "",
+    )
+
+
+@pytest.mark.e2e
+def test_standalone_rejects_effects_other_than_draw_in_generators(
+    standalone_linker: tuple[Path, dict[str, str]], tmp_path: Path
+) -> None:
+    source = tmp_path / "effectful.sl"
+    source.write_text(
+        """fn impure() -> int32:
+    print('outside the property')
+    return 7
+
+test 'effectful'(value: int32 from impure()):
+    assert value == 7
+""",
+        encoding="utf-8",
+    )
+    checked = invoke(standalone_linker, source, "check", "--format=json", str(source))
+    assert (checked.returncode, checked.stderr) == (0, "")
+    (diagnostic,) = json.loads(checked.stdout)["diagnostics"]
+    assert diagnostic["code"] == "E0375"
+    assert diagnostic["message"] == "A generator can perform only Draw"
+
+
+@pytest.mark.e2e
+def test_standalone_reports_comparison_operands_and_match_pattern(
+    standalone_linker: tuple[Path, dict[str, str]], tmp_path: Path
+) -> None:
+    source = tmp_path / "assertions.sl"
+    source.write_text(
+        """fn observe(value: string) -> string:
+    print(value)
+    return value
+
+test 'passes':
+    assert_eq([1, 2], [1, 2])
+    assert_eq(None, None)
+    assert_matches((7, 'same'), (7, same))
+
+test 'comparison':
+    assert_eq(observe('actual'), observe('expected'))
+
+test 'pattern':
+    assert_matches((7, 'actual'), (8, _))
+""",
+        encoding="utf-8",
+    )
+    result = invoke(standalone_linker, source, "test", "--format=json", str(source))
+    assert (result.returncode, result.stderr) == (1, "")
+    passed, comparison, pattern = json.loads(result.stdout)["results"]
+    assert passed["status"] == "pass"
+    assert comparison["stdout"] == "actual\nexpected\n"
+    assert "assertion failed: assert_eq(observe('actual'), observe('expected'))\n" in comparison["stderr"]
+    assert comparison["stderr"].endswith("  left:  actual\n  right: expected\n")
+    assert pattern["stderr"].endswith("  value:   (7, actual)\n  pattern: (8, _)\n")
+
+
+@pytest.mark.e2e
+def test_standalone_discovers_and_filters_tests_in_directory(
+    standalone_linker: tuple[Path, dict[str, str]], tmp_path: Path
+) -> None:
+    project = tmp_path / "suite"
+    project.mkdir()
+    (project / "nested").mkdir()
+    (project / ".hidden").mkdir()
+    (project / "a.sl").write_text("test 'keep first':\n    assert true\ntest 'skip':\n    assert false\n")
+    (project / "nested" / "b_test.sl").write_text("test 'keep nested':\n    assert true\n")
+    (project / ".hidden" / "hidden_test.sl").write_text("test 'keep hidden':\n    assert false\n")
+    (project / "link_test.sl").symlink_to(project / ".hidden" / "hidden_test.sl")
+    (project / "other.sl").write_text("fn main(:\n")
+
+    build = tmp_path / "artifacts"
+    result = invoke(standalone_linker, project / "a.sl", "test", str(project), "--filter=keep", f"--build-dir={build}")
+    assert (result.returncode, result.stderr) == (0, "")
+    assert result.stdout.splitlines() == ["PASS keep first", "PASS keep nested", "2 passed, 0 failed"]
+    assert not list(build.iterdir())
+
+
+@pytest.mark.e2e
+def test_standalone_test_fail_fast_removes_unrun_artifacts(
+    standalone_linker: tuple[Path, dict[str, str]], tmp_path: Path
+) -> None:
+    source = tmp_path / "test.sl"
+    source.write_text("test 'fail':\n    assert false\ntest 'unrun':\n    print('unexpected')\n")
+    build = tmp_path / "artifacts"
+    result = invoke(standalone_linker, source, "test", "--fail-fast", str(source), f"--build-dir={build}")
+    assert result.returncode == 1
+    assert result.stdout.splitlines() == ["FAIL fail (exit 134)", "0 passed, 1 failed"]
+    assert "assertion failed" in result.stderr
+    assert not list(build.iterdir())
+
+
+@pytest.mark.e2e
+def test_standalone_reports_captured_tests_as_json(
+    standalone_linker: tuple[Path, dict[str, str]], tmp_path: Path
+) -> None:
+    source = tmp_path / "report.sl"
+    source.write_text(
+        "test 'pass':\n    print('the answer: π')\ntest 'trap':\n    print('about to fail')\n    assert false\n"
+    )
+    result = invoke(standalone_linker, source, "test", "--format=json", str(source))
+    assert (result.returncode, result.stderr) == (1, "")
+    document = json.loads(result.stdout)
+    assert document["schema"] == "sigilc.tests/1"
+    assert document["diagnostics"] == []
+    passed, failed = document["results"]
+    assert passed == {
+        "file": f"{tmp_path.name}/report.sl",
+        "name": "pass",
+        "status": "pass",
+        "exit": 0,
+        "stdout": "the answer: π\n",
+        "stderr": "",
+        "message": None,
+    }
+    assert failed["status"] == "fail" and failed["exit"] == -6
+    assert failed["stdout"] == "about to fail\n"
+    assert "assertion failed" in failed["stderr"]
+    assert failed["message"] == "killed by signal SIGABRT"
+    rejected = invoke(standalone_linker, source, "test", "--format=json", "--no-capture", str(source))
+    assert rejected.returncode == 2
+    assert rejected.stdout == ""
+
+
+@pytest.mark.e2e
+def test_standalone_reports_test_compile_errors_as_json(
+    standalone_linker: tuple[Path, dict[str, str]], tmp_path: Path
+) -> None:
+    source = tmp_path / "report.sl"
+    source.write_text("test 'broken':\n    let value: string = 5\n")
+    result = invoke(standalone_linker, source, "test", "--format=json", str(source))
+    assert (result.returncode, result.stderr) == (1, "")
+    document = json.loads(result.stdout)
+    assert document["schema"] == "sigilc.tests/1"
+    assert document["results"] == []
+    assert document["diagnostics"][0]["stage"] == "analyzer"
+
+
+@pytest.mark.e2e
+def test_standalone_shows_passing_output_only_when_requested(
+    standalone_linker: tuple[Path, dict[str, str]], tmp_path: Path
+) -> None:
+    source = tmp_path / "report.sl"
+    source.write_text("test 'pass':\n    print('child output')\n")
+    captured = invoke(standalone_linker, source, "test", str(source))
+    streamed = invoke(standalone_linker, source, "test", "--no-capture", str(source))
+    assert (captured.returncode, captured.stdout, captured.stderr) == (0, "PASS pass\n1 passed, 0 failed\n", "")
+    assert (streamed.returncode, streamed.stdout, streamed.stderr) == (
+        0,
+        "child output\nPASS pass\n1 passed, 0 failed\n",
+        "",
+    )
+
+
+@pytest.mark.e2e
+def test_standalone_links_each_test_file_once_and_runs_async_tests(
+    standalone_linker: tuple[Path, dict[str, str]], tmp_path: Path
+) -> None:
+    _, environment = standalone_linker
+    linker = Path(environment["PATH"]) / "cc"
+    cc = linker.resolve()
+    linker.unlink()
+    invocations = tmp_path / "linked.log"
+    linker.write_text(
+        f"#!/bin/sh\nprintf 'linked\\n' >> {shlex.quote(str(invocations))}\nexec {shlex.quote(str(cc))} \"$@\"\n"
+    )
+    linker.chmod(0o755)
+    source = tmp_path / "suite.sl"
+    source.write_text(
+        """import std.chrono.time as time
+
+let counter: int32 = 0
+
+test 'sync':
+    assert counter == 0
+    counter += 1
+
+test 'async':
+    await time.sleep(time.milliseconds(1))
+    assert counter == 0
+"""
+    )
+    result = invoke(standalone_linker, source, "test", str(source))
+    assert (result.returncode, result.stdout, result.stderr) == (0, "PASS sync\nPASS async\n2 passed, 0 failed\n", "")
+    assert invocations.read_text() == "linked\n"
+
+
+@pytest.mark.e2e
+def test_standalone_shrinks_a_property_without_changing_the_failed_assertion(
+    standalone_linker: tuple[Path, dict[str, str]], tmp_path: Path
+) -> None:
+    source = tmp_path / "property.sl"
+    source.write_text("test 'property'(value: int32):\n    assert value >= 0\n    assert value < 3\n")
+    result = invoke(
+        standalone_linker,
+        source,
+        "test",
+        "--format=json",
+        "--seed=42",
+        "--cases=1",
+        "--max-shrinks=100",
+        str(source),
+    )
+    assert (result.returncode, result.stderr) == (1, "")
+    (outcome,) = json.loads(result.stdout)["results"]
+    report = outcome["property"]
+    assert report["counterexample"] == {"value": "3"}
+    assert report["shrinks"] > 0
+    assert "assert value < 3" in outcome["stderr"]
+
+
+@pytest.mark.e2e
+def test_standalone_property_keeps_only_the_tail_of_noisy_output(
+    standalone_linker: tuple[Path, dict[str, str]], tmp_path: Path
+) -> None:
+    source = tmp_path / "property.sl"
+    source.write_text(
+        "test 'noisy'(value: int32):\n"
+        "    for index in 0..32:\n"
+        "        print('xyz'.repeat(2048))\n"
+        "    print('finished')\n"
+    )
+    result = invoke(standalone_linker, source, "test", "--format=json", "--seed=42", "--cases=1", str(source))
+    assert (result.returncode, result.stderr) == (0, "")
+    (outcome,) = json.loads(result.stdout)["results"]
+    assert len(outcome["stdout"]) == 65536
+    assert outcome["stdout"].endswith("finished\n")
