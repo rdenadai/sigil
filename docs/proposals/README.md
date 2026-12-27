@@ -158,6 +158,7 @@ The page title is the H1; do not duplicate it in frontmatter.
 | [095](095-complex-numbers-as-elements.md) | Complex Numbers as Elements | proposed | 2026-12-26 | | | |
 | [096](096-fourier-transforms.md) | Fourier Transforms | proposed | 2026-12-26 | | | |
 | [097](097-fast-matrix-products.md) | A Faster Matrix Product, Written in Sigil | proposed | 2026-12-26 | | | |
+| [098](098-decompositions.md) | Decompositions | proposed | 2026-12-26 | | | |
 
 ## Platforms
 
