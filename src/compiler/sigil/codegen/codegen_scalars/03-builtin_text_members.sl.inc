@@ -80,11 +80,7 @@
         if result_kind == 'bool':
             return Ok(Operand { kind: 'bool', value: self.output(`icmp ne i8 {result}, 0`) })
         if found_index:
-            let found = self.output(`icmp sge i64 {result}, 0`)
-            let position = self.output(`select i1 {found}, i64 {result}, i64 0`)
-            let ty = self.layouts.llvm_type(result_kind)
-            let tag = self.output(`insertvalue {ty} zeroinitializer, i1 {found}, 0`)
-            return Ok(Operand { kind: result_kind, value: self.output(`insertvalue {ty} {tag}, i64 {position}, 1`) })
+            return Ok(self.option_index(result))
         return Ok(Operand { kind: result_kind, value: result, owned: self.needs_storage(result_kind) })
 
     fn split_text_once(self, receiver: Operand, member: Node, kind: string, token: Token) -> Result[Operand, CodegenError]:

@@ -41,14 +41,8 @@
             return ''
         let kind = self.records.shown(key)
         let message = callback is Node ? `list.sort cannot order by type {kind}` : `list.sort does not support element type {kind}`
-        let problem = self.records.order_problem(key, self.active_generics)
-        if problem is OrderProblem:
-            if key.contains('$'):
-                self.skip(member.token)
-                return ''
-            self.error(member.token, 'E0300', message, note=problem.note, help=problem.help)
+        if not self.check_list_order(key, member.token, message):
             return ''
-        self.check_order_effects(key, member.token, 'E0300', message)
         let descending = arguments.descending
         if descending is Node:
             let value = collection_argument(descending)
@@ -62,3 +56,26 @@
         self.annotate(member, 'none', '@collection', receiver, variant='sort')
         self.annotate(node, 'none', binding_index=binding)
         return 'none'
+
+    fn list_search(self, node: Node, member: Node, receiver: string, element: string, binding: int64) -> string:
+        let message = `list.search does not support element type {self.records.shown(element)}`
+        if not self.check_list_order(element, member.token, message):
+            return ''
+        let value = Node('Parameter', 'value', member.token, [Node('TypeAnnotation', '', member.token, [])])
+        let option = self.records.apply_type('Option', ['int64'])
+        let signature = Signature('list.search', member.token, [value], [element], option, [], self.empty_generics)
+        let result = self.call_signature(member, signature, '')
+        self.annotate(member, result, '@collection', receiver, variant='search')
+        self.annotate(node, result, binding_index=binding)
+        return result
+
+    fn check_list_order(self, kind: string, token: Token, message: string) -> bool:
+        let problem = self.records.order_problem(kind, self.active_generics)
+        if problem is OrderProblem:
+            if kind.contains('$'):
+                self.skip(token)
+            else:
+                self.error(token, 'E0300', message, note=problem.note, help=problem.help)
+            return false
+        self.check_order_effects(kind, token, 'E0300', message)
+        return true

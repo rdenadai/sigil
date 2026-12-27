@@ -18,28 +18,30 @@
 
     fn emit_list_sort(self, receiver: Operand, member: Node, element: string, token: Token,
                       arguments: SortArguments) -> Result[Operand, CodegenError]:
+        let callback = arguments.callback
+        let key = Operand { kind: '', value: '' }
+        let result_kind = ''
+        if callback is Node:
+            let value = collection_argument(callback)
+            let parts = callable_parts(self.node_kind(value))
+            if parts.len() != 2 or parts.get(0) != element or parts.get(1) == 'none':
+                return Err(unsupported(value))
+            key := self.hold_argument(try self.expression(value))
+            result_kind := parts.get(1)
         let descending = '0'
         let flag = arguments.descending
         if flag is Node:
             let predicate = try self.condition(collection_argument(flag))
             descending := self.output(`zext i1 {predicate} to i8`)
-        let callback = arguments.callback
         let status = ''
         if callback is Node:
-            let value = collection_argument(callback)
-            let info = self.kinds.get(key(value.kind, value.token, value.value))
-            if info is not Annotation or info.reference_name == '' or info.reference_module.starts_with('@'):
-                return Err(unsupported(value))
-            let callee = self.signatures.get(qualified(info.reference_module, info.reference_name))
-            if (callee is not Signature or callee.c_import_name != '' or callee.native_intrinsic != '' or
-                callee.parameter_types != [element] or callee.return_type == 'none'):
-                return Err(unsupported(value))
-            let adapter = self.sort_key_adapter(element, callee.return_type)
-            self.element_types.add(callee.return_type)
-            let keys = element_operations(callee.return_type)
-            let target = symbol(callee.module_name, callee.name)
-            let compare = try self.order_callback(callee.return_type, value)
-            status := self.output(`call i8 @sigil_list_sort_keys(ptr {receiver.value}, ptr @{keys}, ptr @{adapter}, ptr {target}, ptr null, ptr {compare}, i8 {descending})`)
+            let target = self.output(`extractvalue {CALLABLE_VALUE} {key.value}, 0`)
+            let environment = self.output(`extractvalue {CALLABLE_VALUE} {key.value}, 1`)
+            let adapter = self.iterator_callback_adapter(element, result_kind, false)
+            self.element_types.add(result_kind)
+            let keys = element_operations(result_kind)
+            let compare = try self.order_callback(result_kind, callback)
+            status := self.output(`call i8 @sigil_list_sort_keys(ptr {receiver.value}, ptr @{keys}, ptr @{adapter}, ptr {target}, ptr {environment}, ptr {compare}, i8 {descending})`)
         else:
             let order = self.ordered_scalar(element)
             if order < 0:
@@ -66,14 +68,21 @@
             self.native_declarations.set(name, '\n'.join(definition))
         return Ok(`@{name}`)
 
-    fn sort_key_adapter(self, element: string, result: string) -> string:
-        let name = `.sigil.sort_key.{encoding.hex(encoding.utf8(qualified(element, result)))}`
-        if self.native_declarations.get(name) is None:
-            let input = self.layouts.llvm_type(element)
-            let output_type = self.layouts.llvm_type(result)
-            let definition = [`define internal i8 @{name}(ptr %function, ptr %environment, ptr %element, ptr %key) \{`,
-                              `    %value = load {input}, ptr %element`,
-                              `    %order = call {output_type} %function({input} %value)`,
-                              `    store {output_type} %order, ptr %key`, '    ret i8 1', '}']
-            self.native_declarations.set(name, '\n'.join(definition))
-        return name
+    fn lower_list_search(self, receiver: Operand, member: Node, element: string) -> Result[Operand, CodegenError]:
+        let argument = collection_argument(member.children.get(0))
+        let value = try self.convert(try self.expression(argument), element, argument)
+        let slot = self.entry_slot(self.layouts.element_storage_type(element))
+        self.store_element(slot, element, value.value)
+        let compare = try self.order_callback(element, argument)
+        self.native_declarations.set('sigil_list_search', 'declare i64 @sigil_list_search(ptr, ptr, ptr)')
+        let result = self.output(`call i64 @sigil_list_search(ptr {receiver.value}, ptr {slot}, ptr {compare})`)
+        self.release(value)
+        return Ok(self.option_index(result))
+
+    fn option_index(self, result: string) -> Operand:
+        let kind = 'Option[int64]'
+        let found = self.output(`icmp sge i64 {result}, 0`)
+        let position = self.output(`select i1 {found}, i64 {result}, i64 0`)
+        let ty = self.layouts.llvm_type(kind)
+        let tag = self.output(`insertvalue {ty} zeroinitializer, i1 {found}, 0`)
+        return Operand { kind: kind, value: self.output(`insertvalue {ty} {tag}, i64 {position}, 1`) }

@@ -166,6 +166,8 @@
         let element = types.get(0)
         if family == 'list' and member.value == 'sort':
             return self.list_sort(node, member, receiver, element, binding)
+        if family == 'list' and member.value == 'search':
+            return self.list_search(node, member, receiver, element, binding)
         let value = family == 'map' ? types.get(1) : element
         let map_contains = family == 'map' and member.value == 'contains'
         let mode = 'key'
@@ -199,7 +201,7 @@
         let shape = collection_method(family, member.value, needle, value, arguments.len(), member.token)
         if shape is not Signature:
             let noun = family == 'map' ? 'map' : 'collection'
-            if member.value in ['search', 'get_or']:
+            if member.value == 'get_or':
                 self.skip(member.token)
                 return ''
             self.error(member.token, 'E0362', `Unknown {noun} member '{member.value}'`)

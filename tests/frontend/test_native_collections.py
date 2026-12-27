@@ -349,3 +349,22 @@ fn main():
     )
     result = build_and_run(native_codegen, tmp_path)
     assert (result.returncode, result.stdout, result.stderr) == (0, "0\n2\n1\n0\n", "")
+
+
+@pytest.mark.e2e
+def test_native_list_search_and_captured_key_sort(native_codegen: Path, tmp_path: Path) -> None:
+    (tmp_path / "main.sl").write_text(
+        """fn main():
+    let ordered: list[int64] = [1, 2, 2, 8]
+    print(ordered.search(value=2))
+    print(ordered.search(3))
+    let missing: list[int32] = []
+    print(missing.search(1))
+    let offset = 6
+    let values = [2, 8, 4, 5]
+    values.sort(by=lambda value => (abs(value - offset), value))
+    print(values)
+"""
+    )
+    result = build_and_run(native_codegen, tmp_path)
+    assert (result.returncode, result.stdout, result.stderr) == (0, "1\nNone\nNone\n[5, 4, 8, 2]\n", "")

@@ -124,6 +124,8 @@
             return Ok(Operand { kind: 'int64', value: self.collection_length(receiver) })
         if name == 'sort':
             return self.lower_list_sort(receiver, member, element, token)
+        if name == 'search' and family == 'list':
+            return self.lower_list_search(receiver, member, element)
         if name in ['clear', 'reverse']:
             let status = self.output(`call i8 @sigil_list_{name}(ptr {sequence})`)
             self.check_status(status, token)
