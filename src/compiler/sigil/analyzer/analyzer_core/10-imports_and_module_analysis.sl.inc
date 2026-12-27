@@ -357,6 +357,9 @@
         if self.module_name == 'std.formats.encoding':
             self.register_encoders(anchor)
             return
+        if self.module_name == 'std.formats.uuid':
+            self.register_std_native(anchor, 'random_bits', 'sigil_entropy_uuid', [], [], 'int64')
+            return
         if self.module_name == 'std.formats.csv':
             let bytes = self.records.apply_type('list', ['byte'])
             self.register_std_native(anchor, 'text_between', 'sigil_string_decode_part', ['data', 'start', 'end'],
