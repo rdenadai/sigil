@@ -1,10 +1,58 @@
 """Exercise fixed arrays and their managed elements in the Sigil backend."""
 
+import json
 from pathlib import Path
+import subprocess
 
 import pytest
 
 from tests.frontend.test_native_objects import build_and_run
+
+
+@pytest.mark.e2e
+def test_native_codegen_defaults_fixed_arrays_in_a_loop(native_codegen: Path, tmp_path: Path) -> None:
+    (tmp_path / "main.sl").write_text(
+        """const LENGTH = comptime 100000
+
+fn main():
+    let numbers = array[int32, LENGTH].default()
+    print(numbers.len())
+    print(numbers.get(LENGTH - 1))
+    let lists = array[list[string], 3].default()
+    lists.get(0).append('changed')
+    print(lists.get(0))
+    print(lists.get(1))
+    let nested = array[array[int32, 0], 2].default()
+    print(nested)
+"""
+    )
+    result = build_and_run(native_codegen, tmp_path)
+    assert (result.returncode, result.stdout, result.stderr) == (0, "100000\n0\n[changed]\n[]\n[[], []]\n", "")
+
+
+def test_native_default_array_requires_a_default_only_when_nonempty(native_codegen: Path, tmp_path: Path) -> None:
+    source = tmp_path / "main.sl"
+    source.write_text(
+        """class Item:
+    pub number: int32 = 1
+
+fn main():
+    let empty = array[Item, 0].default()
+    let populated = array[Item, 1].default()
+""",
+        encoding="utf-8",
+    )
+    result = subprocess.run(
+        [native_codegen, "check", "--format=json", source],
+        check=True,
+        capture_output=True,
+        text=True,
+        timeout=20,
+    )
+    issues = json.loads(result.stdout)["diagnostics"]
+    assert len(issues) == 1
+    assert (issues[0]["code"], issues[0]["line"]) == ("E0362", 6)
+    assert issues[0]["note"] == "The class 'Item' has no static method 'default'"
 
 
 @pytest.mark.e2e

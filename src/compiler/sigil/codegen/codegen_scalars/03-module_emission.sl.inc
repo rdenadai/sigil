@@ -123,7 +123,8 @@ fn text_runtime() -> list[string]:
             'declare ptr @sigil_float_fixed(double, i64)']
 
 fn array_runtime() -> list[string]:
-    return ['declare ptr @sigil_array_new(ptr, ptr, i64)', 'declare ptr @sigil_array_copy_frozen(ptr)',
+    return ['declare ptr @sigil_array_new(ptr, ptr, i64)', 'declare ptr @sigil_array_new_unset(ptr, i64)',
+            'declare void @sigil_array_put(ptr, i64, ptr)', 'declare ptr @sigil_array_copy_frozen(ptr)',
             'declare void @sigil_array_retain(ptr)', 'declare void @sigil_array_release(ptr)',
             'declare i64 @sigil_array_len(ptr)', 'declare i8 @sigil_array_get(ptr, i64, ptr)',
             'declare ptr @sigil_array_data(ptr) nounwind willreturn memory(argmem: read)',

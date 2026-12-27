@@ -489,6 +489,8 @@ class ScalarFunction:
             return self.cast(node, kind)
         if object_call is Annotation and object_call.reference_module == '@primitive-static':
             return self.primitive_static_value(node, object_call.reference_name, kind)
+        if object_call is Annotation and object_call.reference_module == '@array-default':
+            return self.default_array(kind, node)
         if object_call is Annotation and (object_call.reference_module == '@class-arithmetic' or
             object_call.reference_module == '@generic-arithmetic' and self.layouts.object_layout(kind) is LoweredClass):
             let start = self.managed_slots.len()

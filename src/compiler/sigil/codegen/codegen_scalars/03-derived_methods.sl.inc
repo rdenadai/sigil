@@ -169,6 +169,8 @@
         return self.default_operand(kind, node)
 
     fn default_operand(self, kind: string, node: Node) -> Result[Operand, CodegenError]:
+        if array_parts(kind).len() != 0:
+            return self.default_array(kind, node)
         if kind == 'string':
             return Ok(self.literal_text(''))
         if floating(kind):

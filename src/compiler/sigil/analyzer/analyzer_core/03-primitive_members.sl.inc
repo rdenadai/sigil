@@ -1,3 +1,24 @@
+    fn array_static_member(self, node: Node, expected: string) -> string:
+        let member = node.children.get(0)
+        let declared = Node('TypeAnnotation', 'ARRAY', node.token, node.children.get(1).children)
+        let kind = self.annotation(declared)
+        if kind == '':
+            return ''
+        if member.value != 'default':
+            self.error(member.token, 'E0362', `The type '{self.records.shown(kind)}' has no static method '{member.value}'`)
+            return ''
+        if member.kind != 'CallExpression':
+            self.skip(member.token)
+            return ''
+        let problem = self.derived_default_problem(kind, {})
+        if problem != '':
+            self.error(member.token, 'E0362', `The type '{self.records.shown(kind)}' has no 'default'`, note=problem)
+            return ''
+        let signature = Signature('default', member.token, [], [], kind, [], self.empty_generics)
+        let actual = self.call_signature(member, signature, expected)
+        self.annotate(node, actual, '@array-default')
+        return actual
+
     fn primitive_static_member(self, node: Node, kind: string, expected: string) -> string:
         let member = node.children.get(0)
         let name = member.value

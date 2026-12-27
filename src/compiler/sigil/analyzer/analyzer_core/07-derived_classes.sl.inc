@@ -225,6 +225,9 @@
         return scalar or self.records.has_core_method(kind, name) ? '' : `Values of type {shown} have no '{name}'`
 
     fn derived_default_problem(self, kind: string, pending: set[string]) -> string:
+        if self.records.base(kind) == 'array':
+            let parts = self.records.arguments(kind)
+            return parts.get(1) == '0' ? '' : self.derived_default_problem(parts.get(0), pending)
         if (text_scalar(kind) and kind != 'complex' or kind == 'none' or kind.contains('$') or
             self.records.base(kind) in ['Option', 'list', 'map', 'set']):
             return ''
