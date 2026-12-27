@@ -161,6 +161,64 @@ fn main():
     assert diagnostic["help"] == "A contract only reads values, so do this work outside of it"
 
 
+@pytest.mark.parametrize("method", ["pop", "pop_first"])
+def test_native_generic_record_invariant_rejects_mutating_a_field(
+    native_check_binary: Path, tmp_path: Path, method: str
+) -> None:
+    (tmp_path / "main.sl").write_text(
+        f"""record Box[T]:
+    items: list[T]
+    invariant items.{method}() is not None
+
+fn main():
+    let box = Box {{ items: [1] }}
+    print(box.items)
+""",
+        encoding="utf-8",
+    )
+    checked = run_check(native_check_binary, tmp_path, "--format=json", "main.sl")
+    assert (checked.returncode, checked.stderr) == (0, "")
+    [diagnostic] = json.loads(checked.stdout)["diagnostics"]
+    assert (diagnostic["code"], diagnostic["line"], diagnostic["column"], diagnostic["endColumn"]) == (
+        "E0391",
+        3,
+        15,
+        20,
+    )
+    assert diagnostic["message"] == (
+        "The `invariant` clause of 'Box' must be pure but changes its parameter '.contract.record'"
+    )
+    assert diagnostic["note"] == f"The function calls '{method}' on it"
+    assert diagnostic["help"] == "A contract only reads values, so do this work outside of it"
+
+
+@pytest.mark.parametrize(("clause", "column"), [("requires", 14), ("ensures", 13)])
+def test_native_function_contract_diagnoses_a_direct_parameter_mutation(
+    native_check_binary: Path, tmp_path: Path, clause: str, column: int
+) -> None:
+    (tmp_path / "main.sl").write_text(
+        f"""fn size(items: list[int32]) -> int64:
+    {clause} items.pop() is not None
+    return items.len()
+
+fn main():
+    print(size([1]))
+""",
+        encoding="utf-8",
+    )
+    checked = run_check(native_check_binary, tmp_path, "--format=json", "main.sl")
+    assert (checked.returncode, checked.stderr) == (0, "")
+    [diagnostic] = json.loads(checked.stdout)["diagnostics"]
+    assert (diagnostic["code"], diagnostic["line"], diagnostic["column"], diagnostic["endColumn"]) == (
+        "E0391",
+        2,
+        column,
+        column + 5,
+    )
+    assert diagnostic["message"] == f"The `{clause}` clause of 'size' must be pure but changes its parameter 'items'"
+    assert diagnostic["note"] == "The function calls 'pop' on it"
+
+
 def test_static_precondition_uses_the_imported_contract_source(native_check_binary: Path, tmp_path: Path) -> None:
     (tmp_path / "bounds.sl").write_text(
         """module bounds

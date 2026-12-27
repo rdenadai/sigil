@@ -17,7 +17,8 @@
         return false
 
     fn selector(self, node: Node, module_name: string, owner: string, writing: bool,
-                receiver: string = '', owned_collection: bool = false) -> Option[PurityFailure]:
+                receiver: string = '', owned_collection: bool = false,
+                parameter: Option[BorrowedParameter] = None) -> Option[PurityFailure]:
         let unit = self.units.get(module_name)
         if self.borrowed_classes and unit is ModuleExports and node.kind in ['Identifier', 'ClassMemberAccess']:
             let field = self.borrowed_class_field_type(unit, receiver, node.value)
@@ -57,6 +58,11 @@
                 return self.dispatch(node, info, module_name)
             if info.reference_module == '@collection':
                 if self.borrowed_inputs and not owned_collection and mutates_collection(node.value):
+                    if parameter is BorrowedParameter:
+                        let description = `changes its parameter '{parameter.name}'`
+                        let action = `calls '{node.value}' on it`
+                        return PurityFailure { token: parameter.token, code: 'E0391', description: description,
+                                               reason: description, action: action, note: `The function {action}` }
                     return PurityFailure { token: node.token }
                 if self.collection(node, self.resolved_type(info.reference_name, module_name), module_name):
                     return None
@@ -125,8 +131,17 @@
         if subject is not Binding:
             return PurityFailure { token: node.token }
         let failure = self.storage(subject, node, writing)
-        return failure is PurityFailure ? failure : self.selector(node.children.get(0), module_name, owner, writing,
-            self.resolved_type(subject.type_name, module_name), self.local_collection(info.binding_index, module_name))
+        if failure is PurityFailure:
+            return failure
+        let parameter: Option[BorrowedParameter] = None
+        let selection = node.children.get(0)
+        if (self.contract_mode and self.active.len() == 0 and subject.parameter
+            and selection.kind == 'CallExpression' and mutates_collection(selection.value)):
+            # Record invariants borrow the enclosing record as a whole.
+            let name = subject.scope.starts_with('.record.invariant.') ? '.contract.record' : subject.name
+            parameter := BorrowedParameter { token: node.token, name: name }
+        return self.selector(selection, module_name, owner, writing, self.resolved_type(subject.type_name, module_name),
+                             self.local_collection(info.binding_index, module_name), parameter)
 
     fn identifier(self, node: Node, module_name: string, writing: bool) -> Option[PurityFailure]:
         let info = self.info(node, module_name)

@@ -42,5 +42,7 @@
                     self.skip(clause.token)
                 else:
                     let form = ''.join(['The ', '`', clause.value, '`'])
-                    self.error(failure.token, 'E0390', `{form} clause of '{name}' must be pure but {failure.description}`,
+                    let code = failure.code == '' ? 'E0390' : failure.code
+                    let description = code == 'E0391' and name == 'loop' ? 'changes a value of the function around it' : failure.description
+                    self.error(failure.token, code, `{form} clause of '{name}' must be pure but {description}`,
                                note=failure.note, help='A contract only reads values, so do this work outside of it')

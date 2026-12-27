@@ -14,6 +14,10 @@ fn expression_key(kind: string, token: Token, value: string) -> string:
 fn impurity_at(node: Node, action: string) -> PurityFailure:
     return PurityFailure { token: node.token, description: action, reason: action, action: action }
 
+record BorrowedParameter:
+    token: Token
+    name: string
+
 # A function of scalar values starts without mutable state from its caller. For structural
 # inputs, only an unassigned local collection literal guarantees fresh storage. Its items can
 # still alias inputs, so writes through projections of the collection are not proved here.
