@@ -73,3 +73,36 @@ def test_native_weak_rejects_non_class_targets(
     assert result.returncode == 2, result.stderr
     assert f"E0372: A Weak refers to an object of a class, not to {wrong_type}" in result.stdout
     assert not output.exists()
+
+
+@pytest.mark.e2e
+def test_native_constructor_callback_can_capture_weak_self(native_codegen: Path, tmp_path: Path) -> None:
+    (tmp_path / "main.sl").write_text(
+        """from std.language.weak import Weak
+
+class Button:
+    pub name: string = 'ready'
+    pub press: Callable[None] = lambda => print('default')
+
+    fn new():
+        let observer = Weak(self)
+        self.press := lambda => show(observer)
+
+fn show(observer: Weak[Button]) -> None:
+    let button = observer.get()
+    print(button?.name ?? 'gone')
+
+fn build_callback() -> Callable[None]:
+    let button = Button()
+    button.press()
+    return button.press
+
+fn main():
+    let press = build_callback()
+    press()
+""",
+        encoding="utf-8",
+    )
+
+    result = build_and_run(native_codegen, tmp_path)
+    assert (result.returncode, result.stdout, result.stderr) == (0, "ready\ngone\n", "")

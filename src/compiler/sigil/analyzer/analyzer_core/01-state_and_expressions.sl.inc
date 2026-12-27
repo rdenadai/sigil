@@ -409,6 +409,11 @@ export class ScalarAnalysis:
                         let kind = self.bindings.get(index).type_name
                         let display = self.records.is_callable_kind(kind) ? 'callable' : self.records.shown(kind)
                         return `Lambdas cannot capture '{child.value}', a '{display}' taken from self: it can hold self, which creates an uncollectable cycle`
+                    if self.constructor and index >= 0:
+                        let capture = self.bindings.get(index)
+                        if (capture.scope != 'module' and self.records.base(capture.type_name) != WEAK_TYPE and
+                            self.can_hold_receiver(capture.type_name)):
+                            return `Lambdas in a constructor cannot capture '{child.value}' because it can hold self`
                 for nested in child.children:
                     pending.append(nested)
         return ''
@@ -468,7 +473,7 @@ export class ScalarAnalysis:
         let body = parts.get(2).children
         let effects = parts.get(4)
         if (parts.get(3).children.len() != 0 or params.value != '' or effects.value != '' or
-                effects.children.len() != 0 or body.len() != 1 or self.constructor):
+                effects.children.len() != 0 or body.len() != 1):
             self.skip(node.token)
             return ''
         let capture_problem = self.lambda_capture_problem(body.get(0), params.children)
