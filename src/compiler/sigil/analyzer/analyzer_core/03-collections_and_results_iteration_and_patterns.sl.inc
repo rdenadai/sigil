@@ -59,12 +59,18 @@
             self.error(node.token, 'E0306', `{name} expects {count} argument(s), got {arguments.len()}`,
                        help=`Provide {count} arguments`)
             return ''
-        let source = self.expression_type(arguments.get(0))
+        let argument = arguments.get(0)
+        let source = self.expression_type(argument)
         if source == '':
             return ''
+        let detail = terminal ? '' : ' as its first argument'
+        let layout = self.classes.get(self.records.base(source))
+        if layout is ClassLayout:
+            source := self.class_iterator(argument, source, layout, 'iter', `{name} expects an iterable source{detail}`, 'E0307')
+            if source == '':
+                return ''
         let element = self.iterator_element(source)
         if element == '':
-            let detail = terminal ? '' : ' as its first argument'
             self.error(node.token, 'E0307', `{name} expects an iterable source{detail}`)
             return ''
         if not self.check_iteration_element(element, node.token):

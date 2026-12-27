@@ -38,12 +38,15 @@ fn main() -> Result[None, PipelineError]:
     print((try first({3})) ?? 0)
     print((try first(Holder())) ?? 0)
     print(contains_from_two([1, 2], 2))
-    print(contains_from_two(Holder(), 5))
+    let holder = Holder()
+    print(contains_from_two(holder, 5))
+    print([...holder])
+    print(try (holder |> filter(lambda value => value > 4) |> to_list()))
     return Ok(None)
 """
     )
     result = build_and_run(native_codegen, tmp_path)
-    assert (result.returncode, result.stdout, result.stderr) == (0, "1\n3\n4\ntrue\ntrue\n", "")
+    assert (result.returncode, result.stdout, result.stderr) == (0, "1\n3\n4\ntrue\ntrue\n[4, 5]\n[5]\n", "")
 
 
 @pytest.mark.e2e

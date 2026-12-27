@@ -22,6 +22,17 @@ fn copy[T: Cloneable](value: T) -> T:
     return value.clone()
 """
 
+LINEAR_MATCH = """class Transaction:
+    @finishes
+    pub fn commit(self) -> string:
+        return 'done'
+
+fn finish(choice: Result[None, string]) -> string:
+    linear let transaction = Transaction()
+    return match choice:
+        Ok(_) => transaction.commit()
+        Err(_) => """
+
 
 @pytest.mark.parametrize(
     ("source", "dependency", "stages"),
@@ -209,6 +220,8 @@ fn copy[T: Cloneable](value: T) -> T:
             None,
             ["analyzer"],
         ),
+        (LINEAR_MATCH + "transaction.commit()\n", None, []),
+        (LINEAR_MATCH + "'unfinished'\n", None, ["analyzer"]),
     ],
 )
 def test_standalone_check_matches_reference_json(

@@ -260,7 +260,8 @@
         let family = self.records.base(receiver)
         if refinement_storage(receiver) == 'string' or receiver == 'tuple[]' or family in ['list', 'map', 'set', 'tuple', 'tuple...', 'array']:
             return 'int64'
-        if receiver.starts_with('$') and self.records.covers(receiver, self.records.value_protocol_name('Sized'), self.active_generics):
+        let sized = self.records.protocol_layout(CORE_SIZED) is None ? 'Sized' : CORE_SIZED
+        if receiver.starts_with('$') and self.records.covers(receiver, sized, self.active_generics):
             self.annotate(node, 'int64', '@bound-length')
             return 'int64'
         if family in ['any', 'all'] or receiver.starts_with('$'):

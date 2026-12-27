@@ -306,6 +306,13 @@ export class RecordLayouts:
         let base = self.base(kind)
         return self.protocols.get(self.protocol_aliases.get(base, base))
 
+    pub fn shadow_iteration_protocol(self, name: string) -> bool:
+        let canonical = self.protocol_aliases.get(name, '')
+        if canonical not in [CORE_SIZED, CORE_ITERABLE, CORE_CONTAINER, CORE_COLLECTION]:
+            return false
+        let _ = self.protocol_aliases.remove(name)
+        return true
+
     pub fn value_protocol_name(self, name: string) -> string:
         let canonical = self.protocol_aliases.get(name)
         if canonical is string:

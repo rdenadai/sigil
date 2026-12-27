@@ -40,7 +40,7 @@
         if list_element(self.node_kind(item)) != element:
             return Err(unsupported(item))
         let iterator = try self.source_iterator(source, element)
-        if iterator_element(source_kind) != '':
+        if iterator_element(source_kind) != '' or self.layouts.object_layout(source_kind) is LoweredClass:
             let collected = self.collect_iterator(iterator, `Result[{kind}, {PIPELINE_ERROR_KIND}]`, element, item.token)
             return self.propagate_result(collected, item)
         self.native_declarations.set('sigil_iterator_to_list', 'declare ptr @sigil_iterator_to_list(ptr, ptr)')

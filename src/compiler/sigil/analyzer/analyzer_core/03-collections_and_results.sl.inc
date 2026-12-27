@@ -342,9 +342,15 @@
 
     fn list_spread_type(self, item: Node, expected_element: string) -> string:
         let expected = expected_element == '' ? '' : self.records.apply_type('list', [expected_element])
-        let source = self.expression_type(item.children.get(0), expected)
+        let expression = item.children.get(0)
+        let source = self.expression_type(expression, expected)
         if source == '':
             return ''
+        let layout = self.classes.get(self.records.base(source))
+        if layout is ClassLayout:
+            source := self.class_iterator(expression, source, layout, 'iter', 'List spread requires a list source')
+            if source == '':
+                return ''
         let family = self.records.base(source)
         if refinement_storage(source) == 'string' or family in ['list', 'set', 'array', 'range', 'tuple...', 'Iterator']:
             let element = self.iterator_element(source)
@@ -369,8 +375,7 @@
         if family == 'map':
             self.error(item.token, 'E0300', 'List spread requires a list source',
                        help='Spread `iter(values)` for its entries, or `values.keys()`')
-        else if (family in ['Matrix', 'Union'] or
-                 source.starts_with('$') or self.core_class_method(source, 'iter') is not None):
+        else if family in ['Matrix', 'Union'] or source.starts_with('$'):
             self.skip(item.token)
         else:
             self.error(item.token, 'E0300', 'List spread requires a list source')

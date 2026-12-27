@@ -14,8 +14,11 @@
 
     fn source_iterator(self, source: Node, element: string) -> Result[Operand, CodegenError]:
         let kind = `Iterator[{element}]`
-        if self.node_kind(source).starts_with('range['):
+        let source_kind = self.node_kind(source)
+        if source_kind.starts_with('range['):
             return Ok(Operand { kind: kind, value: try self.range_iterator(source, element), owned: true })
+        if self.layouts.object_layout(source_kind) is LoweredClass:
+            return self.class_iterator_value(source, 'iter', source.token)
         let value = try self.expression(source)
         let family = self.layouts.reference_family(value.kind)
         if family == 'iterator':

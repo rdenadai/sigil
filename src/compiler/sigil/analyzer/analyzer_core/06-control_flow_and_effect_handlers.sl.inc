@@ -163,6 +163,8 @@
             self.error(source.token, 'E0300', `A loop needs a tuple[T, ...], got {kind}`)
             return
         let text = refinement_storage(kind) == 'string'
+        if range_value or collection or text:
+            self.builtin_ownership_loops.add(purity_site(node))
         if not range_value and not collection and not iterator and not junction and not text:
             self.error(source.token, 'E0300', 'Value is not iterable')
             return

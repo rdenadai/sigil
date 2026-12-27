@@ -18,10 +18,11 @@
                     if layout is RecordLayout:
                         layout.c_layout := true
             else:
-                if self.records.protocol_layout(node.value) is not None:
+                let canonical = self.record_identity(node.value)
+                let previous = self.records.protocol_layout(node.value)
+                if previous is RecordLayout and (previous.name == canonical or not self.records.shadow_iteration_protocol(node.value)):
                     self.skip(node.token)
                     return
-                let canonical = self.record_identity(node.value)
                 self.records.declare_protocol(node.value, node.token, generics, qualified=canonical)
                 let layout = self.records.protocol_layout(canonical)
                 if layout is RecordLayout:

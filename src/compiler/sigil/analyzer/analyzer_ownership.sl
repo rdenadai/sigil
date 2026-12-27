@@ -54,17 +54,19 @@ class OwnershipWalker:
     records: RecordLayouts
     builtin_clone: bool
     class_memberships: set[string]
+    builtin_loops: set[string]
     result: OwnershipResult = OwnershipResult {}
     additional: list[AnalysisIssue] = []
 
     fn new(finishers: map[string, Signature], bindings: list[Binding], scope: string, records: RecordLayouts,
-           builtin_clone: bool, class_memberships: set[string]):
+           builtin_clone: bool, class_memberships: set[string], builtin_loops: set[string]):
         self.finishers = finishers
         self.bindings = bindings
         self.scope = scope
         self.records = records
         self.builtin_clone = builtin_clone
         self.class_memberships = class_memberships
+        self.builtin_loops = builtin_loops
 
     fn unknown(self, token: Token) -> None:
         if self.result.issue is None and self.result.unsupported is None:
@@ -259,6 +261,9 @@ class OwnershipWalker:
         if node.kind == 'Parenthesized':
             self.expression(node.children.get(0), position)
             return
+        if node.kind == 'MatchExpression':
+            let _ = self.match_paths(node, position=position)
+            return
         if node.kind in ['TypeAnnotation', 'IntegerLiteral', 'FloatLiteral', 'CharLiteral', 'ByteLiteral',
                          'StringLiteral', 'BooleanLiteral', 'NoneLiteral', 'ComplexLiteral', 'SourceEnd']:
             return
@@ -408,7 +413,7 @@ class OwnershipWalker:
             return payload == '' ? '' : `{node.value}({payload})`
         return ''
 
-    fn match_paths(self, node: Node, signature: Signature) -> bool:
+    fn match_paths(self, node: Node, signature: Option[Signature] = None, position: string = 'read') -> bool:
         let subject = node.children.get(0)
         if subject.kind == 'Identifier' and self.mentions_owned(subject):
             self.unknown(subject.token)
@@ -426,13 +431,31 @@ class OwnershipWalker:
             if text == '':
                 self.unknown(pattern.token)
                 return false
-            if pattern.kind == 'ResultPattern' and self.places.get(pattern.children.get(0).value) is not None:
+            let bound = pattern
+            loop bound.kind == 'ResultPattern':
+                bound := bound.children.get(0)
+            if bound.kind == 'IdentifierPattern' and before.get(bound.value) is not None:
                 self.unknown(pattern.token)
                 return false
             let reason = ''.join(['when the match takes `', text, '`'])
             let body = arm.children.get(1)
-            let contents = body.kind == 'Block' ? body.children : [body]
-            let path = self.branch(contents, signature, before, arm.token, reason)
+            let names = self.local_names
+            if bound.kind == 'IdentifierPattern':
+                self.local_names := {}
+                for name in names:
+                    self.local_names.add(name)
+                self.local_names.add(bound.value)
+            let path: Option[OwnershipPath] = None
+            if signature is Signature:
+                let contents = body.kind == 'Block' ? body.children : [body]
+                path := self.branch(contents, signature, before, arm.token, reason)
+            else if body.kind == 'Block':
+                self.unknown(body.token)
+            else:
+                self.places := self.snapshot(before)
+                self.expression(body, position)
+                path := OwnershipPath(self.snapshot(self.places), arm.token, reason)
+            self.local_names := names
             if path is OwnershipPath:
                 paths.append(path)
             if self.result.issue is not None or self.result.unsupported is not None:
@@ -490,7 +513,8 @@ class OwnershipWalker:
         let cycle = OwnershipLoop(first)
         if bounded:
             let source = node.children.get(1)
-            if source.kind != 'RangeExpression' and (source.kind != 'CallExpression' or source.value != 'range'):
+            let range_syntax = source.kind == 'RangeExpression' or source.kind == 'CallExpression' and source.value == 'range'
+            if not self.builtin_loops.contains(purity_site(node)) or not range_syntax and self.mentions_owned(source):
                 self.unknown(source.token)
                 return false
             for binding in node.children.get(0).children:
@@ -585,7 +609,7 @@ class OwnershipWalker:
 
 export fn analyze_owned_body(signature: Signature, bindings: list[Binding], known: list[Signature],
                             records: RecordLayouts, scope: string, builtin_clone: bool,
-                            class_memberships: set[string]) -> OwnershipResult:
+                            class_memberships: set[string], builtin_loops: set[string]) -> OwnershipResult:
     let has_ownership = false
     let pending: list[Node] = []
     for node in signature.body:
@@ -605,4 +629,4 @@ export fn analyze_owned_body(signature: Signature, bindings: list[Binding], know
     let finishers: map[string, Signature] = {}
     for callee in known:
         finishers.set(callee.name, callee)
-    return OwnershipWalker(finishers, bindings, scope, records, builtin_clone, class_memberships).run(signature)
+    return OwnershipWalker(finishers, bindings, scope, records, builtin_clone, class_memberships, builtin_loops).run(signature)
