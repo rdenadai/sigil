@@ -4,9 +4,6 @@
             self.skip(request.token)
             return []
         let decoding = requirement == FROM_JSON
-        if decoding and layout.invariants.len() != 0:
-            self.skip(request.token)
-            return []
         let method = decoding ? 'from_json' : 'to_json'
         let names: map[string, string] = {
             'write_codec': record_static_name(layout.source_name, method),
@@ -21,7 +18,7 @@
             return []
         self.records.import_named_type('.derive.json.error', error, library.layouts)
         if decoding:
-            for name in ['fields_of', 'field']:
+            for name in ['fields_of', 'field', 'read_field', 'converted', 'checked', 'problem']:
                 let helper = library.proof_functions.get(name)
                 if helper is not Signature:
                     self.skip(request.token)
@@ -31,6 +28,8 @@
                 self.imported_functions.set(alias, helper)
                 names.set(`read_{name}`, alias)
         let lines: list[string] = []
+        let readers: list[string] = []
+        let fields: map[string, string] = {}
         let parameters = layout.generics.names
         let generics = parameters.len() == 0 ? '' : `[{', '.join(parameters)}]`
         let record_type = `GeneratedRecord{generics}`
@@ -57,25 +56,60 @@
             let element = `GeneratedField{index}`
             names.set(element, alias)
             self.records.import_named_type(alias, declared.kind, self.records)
-            let read = `try read_field[{element}](fields, '{column.value}')`
             let found = `field{index}_`
+            fields.set(column.value, found)
+            let read = `try read_field[{element}](fields, '{column.value}')`
+            if self.records.refinements.get(declared.kind) is RefinementLayout:
+                let wide_name = `GeneratedWide{index}`
+                let wide_alias = record_static_name(layout.source_name, `json_wide{index}`)
+                names.set(wide_name, wide_alias)
+                self.records.import_named_type(wide_alias, refinement_storage(declared.kind), self.records)
+                let reader = `read_checked{index}`
+                names.set(reader, record_static_name(layout.source_name, `json_read{index}`))
+                readers.append(`fn {reader}(value: GeneratedJson) -> Result[{element}, GeneratedError]:`)
+                readers.append(`    return read_checked({element}.from(try read_converted[{wide_name}](value)))`)
+                readers.append('')
+                read := `try read_read_field[{element}](fields, '{column.value}', {reader})`
             if declared.has_default:
                 let default_name = `stored_default{index}`
-                defaults.set(default_name, column.children.get(1))
+                let index = column.children.get(0).kind == 'TypeAnnotation' ? 1 : 0
+                defaults.set(default_name, column.children.get(index))
                 lines.append(`    let {found}: {element} = '{column.value}' in fields ? {read} : {default_name}`)
             else:
                 lines.append(`    let {found}: {element} = {read}`)
             written.append(`{column.value}: {found}`)
         if decoding:
+            for index in 0..layout.invariants.len():
+                let clause = layout.invariants.get(index)
+                let condition = `json_invariant{index}`
+                let message = `json_violation{index}`
+                defaults.set(condition, self.json_field_names(clause.children.get(0), fields))
+                let text = self.precondition_excerpt(clause, self.exports.contract_lines)
+                defaults.set(message, Node('StringLiteral', `{layout.source_name} breaks its {text}`, clause.token, []))
+                lines.append(`    if not ({condition}):`)
+                lines.append(`        return Err(read_problem({message}))`)
             lines.append(`    let decoded: {record_type} = GeneratedRecord \{ {', '.join(written)} \}`)
             lines.append('    return Ok(decoded)')
         else:
             lines.append('    return encoded')
-        let scanned = scan(lines)
+        for line in lines:
+            readers.append(line)
+        let scanned = scan(readers)
         let parsed = Parser(scanned.tokens).parse()
         if scanned.errors.len() != 0 or parsed.errors.len() != 0:
             self.skip(request.token)
             return []
         let offset = self.exports.contract_lines.len() + self.generated_positions
-        self.generated_positions += lines.len() + 1
-        return [self.derived_source_node(parsed.nodes.get(0), names, defaults, offset)]
+        self.generated_positions += readers.len() + 1
+        let routines: list[Node] = []
+        for routine in parsed.nodes:
+            routines.append(self.derived_source_node(routine, names, defaults, offset))
+        return routines
+
+    fn json_field_names(self, node: Node, fields: map[string, string], selector: bool = false) -> Node:
+        let value = not selector and node.kind in ['Identifier', 'ClassMemberAccess'] ? fields.get(node.value, node.value) : node.value
+        let children: list[Node] = []
+        for index in 0..node.children.len():
+            let relative = node.kind == 'ClassMemberAccess' or node.kind == 'ReceiverMember' and index == 1
+            children.append(self.json_field_names(node.children.get(index), fields, relative))
+        return Node(node.kind, value, node.token, children)
