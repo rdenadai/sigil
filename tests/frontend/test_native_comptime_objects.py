@@ -9,10 +9,8 @@ from tests.frontend.test_native_objects import build_and_run
 
 @pytest.mark.e2e
 def test_native_comptime_runs_constructor_and_inherited_methods(native_codegen: Path, tmp_path: Path) -> None:
-    (tmp_path / "counters.sl").write_text(
-        """const START_SCALE: int64 = 2
-
-class Counter:
+    (tmp_path / "base.sl").write_text(
+        """export class Counter:
     current: int64
 
     fn new(current: int64):
@@ -23,6 +21,13 @@ class Counter:
 
     pub fn total() -> int64:
         return self.current
+""",
+        encoding="utf-8",
+    )
+    (tmp_path / "counters.sl").write_text(
+        """from base import Counter
+
+const START_SCALE: int64 = 2
 
 class DoubleCounter(Counter):
     fn new(current: int64):
