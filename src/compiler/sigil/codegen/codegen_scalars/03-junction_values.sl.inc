@@ -58,6 +58,9 @@
         return self.output(`call ptr @sigil_junction_single(ptr {pointer}, i64 {index}, ptr @{self.source_label}, i64 {source})`)
 
     fn junction_printer(self, kind: string) -> string:
+        # Native complex values are inline pairs, so use their native text callback.
+        if kind == 'complex':
+            return self.text_printer(kind)
         let suffix = match kind:
             'none' => 'none'
             'bool' => 'bool'
@@ -68,7 +71,6 @@
             'char' => 'char'
             'float32' => 'f32'
             'float64' => 'f64'
-            'complex' => 'complex'
             'string' => 'string'
             _ => junction_kind(kind) ? 'nested' : ''
         if suffix != '':

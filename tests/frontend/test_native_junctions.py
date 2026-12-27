@@ -51,13 +51,14 @@ fn main():
     let empty: any[int32] = any()
     print(empty)
     print(positive(empty))
+    print(any(1 + 2i, 3 + 4i) + 2i)
 """,
         encoding="utf-8",
     )
     result = build_and_run(native_codegen, tmp_path)
     assert (result.returncode, result.stdout, result.stderr) == (
         0,
-        "true\nany(1, 3)\nall(-2)\nany(1, -2, 3)\nany((2, 'y', false))\nany()\nfalse\n",
+        "true\nany(1, 3)\nall(-2)\nany(1, -2, 3)\nany((2, 'y', false))\nany()\nfalse\nany(1+4i, 3+6i)\n",
         "",
     )
 
