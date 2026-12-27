@@ -68,3 +68,28 @@ async fn count_when_handle_finishes(abort_effect: bool) -> int64:
 test 'tasks spawned by a handler join after resume and abort':
     assert_eq(await count_when_handle_finishes(false), int64(1))
     assert_eq(await count_when_handle_finishes(true), int64(1))
+
+effect Read:
+    fn value(number: int32) -> int32:
+        ...
+
+fn read(number: int32) -> Result[int32, string] & {Read}:
+    return Ok(perform Read.value(number))
+
+fn checked(number: int32) -> Result[int32, string]:
+    return number == 1 ? Err('missing') : Ok(number + 1)
+
+fn recover_in_handler(number: int32) -> Result[int32, string]:
+    return handle read(number):
+        effect Read.value(value):
+            try:
+                return resume (try checked(value))
+            catch error:
+                assert_eq(error, 'missing')
+                return resume 5
+
+test 'a local catch uses the result of its handled computation':
+    let restored: Result[int32, string] = Ok(5)
+    let unchanged: Result[int32, string] = Ok(3)
+    assert_eq(recover_in_handler(1), restored)
+    assert_eq(recover_in_handler(2), unchanged)
