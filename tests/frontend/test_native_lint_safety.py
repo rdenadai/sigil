@@ -81,16 +81,6 @@ fn queries(db: sqlite.Database, other: Lookup, value: int64) -> Result[None, Err
     (tmp_path / "main.sl").write_text(source)
     result = run_lint(native_codegen, tmp_path, "--format=json", "main.sl")
     findings = json.loads(result.stdout)["diagnostics"]
-    if len(findings) == 1 and (
-        findings[0]["stage"],
-        findings[0]["file"],
-        findings[0]["message"],
-    ) == (
-        "analyzer",
-        "<std>/data/sqlite.sl",
-        "Native analyzer has no implementation for this feature",
-    ):
-        pytest.xfail("the native analyzer cannot yet load std.data.sqlite")
     assert (result.returncode, result.stderr) == (0, ""), result.stdout
     observed = [item for item in findings if item["rule"] == "sql-template"]
     assert [item["line"] for item in observed] == [8, 9]

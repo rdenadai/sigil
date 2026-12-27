@@ -31,8 +31,13 @@
             if not self.layouts.available(value.kind):
                 return Err(unsupported(node))
             let ty = self.layouts.llvm_type(value.kind)
-            parameters.append(ty)
-            arguments.append(`{ty} {value.value}`)
+            if callee == 'sigil_sqlite_connection_new' and value.kind == 'bool':
+                let wal = self.output(`zext i1 {value.value} to i8`)
+                parameters.append('i8')
+                arguments.append(`i8 {wal}`)
+            else:
+                parameters.append(ty)
+                arguments.append(`{ty} {value.value}`)
         if callee == 'llvm.ctpop' and kind == 'int64':
             callee := 'llvm.ctpop.i64'
         else if callee.starts_with('llvm.'):
@@ -56,7 +61,7 @@
         let aggregate = parts.len() > 0
         let slot = ''
         let ty = self.layouts.llvm_type(kind)
-        let result_type = callee == 'sigil_draw_bool' ? 'i8' : ty
+        let result_type = callee in ['sigil_draw_bool', 'sigil_sqlite_finished'] ? 'i8' : ty
         if aggregate:
             slot := self.entry_slot(ty)
             parameters.append('ptr')
@@ -74,7 +79,7 @@
                 result := self.output(`load {ty}, ptr {slot}`)
         else:
             result := self.output(call)
-            if callee == 'sigil_draw_bool':
+            if result_type == 'i8' and ty == 'i1':
                 result := self.output(`icmp ne i8 {result}, 0`)
         return Ok(Operand { kind: kind, value: result, owned: self.needs_storage(kind) })
 

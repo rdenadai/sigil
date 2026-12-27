@@ -283,6 +283,9 @@
         if self.module_name == 'std.files.fs':
             self.register_filesystem(anchor)
             return
+        if self.module_name == 'std.data.sqlite':
+            self.register_sqlite(anchor)
+            return
         if self.module_name == 'std.language.weak':
             self.register_weak(anchor)
             return

@@ -612,6 +612,31 @@
             return ''
         return self.fit_generic_argument(target, actual, value)
 
+    fn collection_literal_member(self, node: Node, kind: string) -> bool:
+        let family = self.records.base(kind)
+        return match node.kind:
+            'ArrayLiteral' => family == 'array'
+            'ListLiteral' => family == 'list'
+            'MapLiteral' => family == 'map'
+            'SetLiteral' => family == 'set' or (node.children.len() == 0 and family == 'map')
+            'TupleLiteral' => family == 'tuple...' or (family in ['tuple', 'Entry'] and self.records.arguments(kind).len() == node.children.len())
+            _ => false
+
+    fn collection_literal_hint(self, node: Node, expected: string) -> string:
+        let payload = expected
+        loop self.records.base(payload) == 'Option':
+            payload := self.records.arguments(payload).get(0)
+        if self.records.base(payload) != 'Union':
+            return payload
+        let hint = ''
+        for arm in self.records.arguments(payload):
+            let member = self.records.base(arm) == 'Option' ? self.records.arguments(arm).get(0) : arm
+            if self.collection_literal_member(node, member):
+                if hint != '':
+                    return payload
+                hint := member
+        return hint == '' ? payload : hint
+
     fn sequence_type(self, node: Node, expected: string) -> string:
         let family = node.kind == 'ArrayLiteral' ? 'array' : 'list'
         let hint = ''

@@ -328,3 +328,24 @@ fn main():
         "first\ncollision\nfalse\nfailed-2\nfailed-3\n",
         "",
     )
+
+
+@pytest.mark.e2e
+def test_native_union_infers_literal_from_the_only_collection_shape(native_codegen: Path, tmp_path: Path) -> None:
+    (tmp_path / "main.sl").write_text(
+        """type Items = Union[list[int64], map[string, int64]]
+
+fn count(values: Items = []) -> int64:
+    return match values:
+        items: list[int64] => items.len()
+        fields: map[string, int64] => fields.len()
+
+fn main():
+    print(count())
+    print(count([1, 2]))
+    print(count({'one': 1}))
+    print(count({}))
+"""
+    )
+    result = build_and_run(native_codegen, tmp_path)
+    assert (result.returncode, result.stdout, result.stderr) == (0, "0\n2\n1\n0\n", "")

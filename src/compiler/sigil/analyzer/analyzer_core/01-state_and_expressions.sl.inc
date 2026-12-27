@@ -288,13 +288,13 @@ export class ScalarAnalysis:
         if node.kind == 'JunctionLiteral':
             return self.junction_literal(node, expected)
         if node.kind in ['ListLiteral', 'ArrayLiteral']:
-            return self.sequence_type(node, expected)
+            return self.sequence_type(node, self.collection_literal_hint(node, expected))
         if node.kind == 'TupleLiteral':
-            return self.tuple_type(node, expected)
+            return self.tuple_type(node, self.collection_literal_hint(node, expected))
         if node.kind == 'MatrixLiteral':
             return self.matrix_literal(node, expected)
         if node.kind == 'MapLiteral' or node.kind == 'SetLiteral':
-            return self.hash_collection_type(node, expected)
+            return self.hash_collection_type(node, self.collection_literal_hint(node, expected))
         if node.kind == 'IndexExpression':
             let source = self.expression_type(node.children.get(0))
             if self.records.junction(source):
