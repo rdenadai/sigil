@@ -55,7 +55,10 @@
                     return Err(unsupported(part))
                 values.append(self.hold_argument(value))
             else:
-                let converted = try self.convert(value, signature.parameter_types.get(parameter), expression)
+                let expected = signature.parameter_types.get(parameter)
+                let converted = (scope == 'std.numbers.matrix' and expected == 'list[int64]' and
+                                 list_element(value.kind) in ['int8', 'int32']) ?
+                    try self.widen_matrix_indices(value, expression) : try self.convert(value, expected, expression)
                 values.set(parameter, self.hold_argument(converted))
         for index in 0..fixed:
             if values.get(index).value != '':

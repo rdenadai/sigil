@@ -867,6 +867,8 @@ class ScalarFunction:
             arguments.append(`{ty} {value}`)
         if self.has_precondition(target):
             self.mark_contract_call(node)
+        if scope == 'std.numbers.matrix' and self.scope != scope:
+            self.matrix_call_position(node.token)
         let result_type = foreign ? c_return_type(target.return_type) : self.layouts.llvm_type(target.return_type)
         let function_type = target.c_variadic ? ` {c_variadic_type(target.parameter_types)}` : ''
         let call = `call {result_type}{function_type} {callee}({', '.join(arguments)})`

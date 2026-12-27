@@ -35,7 +35,7 @@
             if dtype < 0 or dtype > 5:
                 return Err(unsupported(member))
             let ty = self.layouts.llvm_type(kind)
-            let slot = self.entry_slot(ty)
+            let slot = self.matrix_result_slot(ty)
             self.native_declarations.set('sigil_matrix_convert', 'declare void @sigil_matrix_convert(ptr, i32, ptr)')
             self.matrix_position(member.token)
             self.lines.append(`    call void @sigil_matrix_convert(ptr {matrix}, i32 {dtype}, ptr {slot})`)

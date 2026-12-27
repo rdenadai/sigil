@@ -309,3 +309,35 @@ value
 true
 [16777218, 0.25]
 """
+
+
+@pytest.mark.e2e
+def test_native_codegen_calls_matrix_standard_kernels(native_codegen: Path, tmp_path: Path) -> None:
+    (tmp_path / "main.sl").write_text(
+        """import std.numbers.matrix as matrix
+fn main():
+    let dimensions = [2, 2]
+    let a = matrix.ones[int32](dimensions)
+    let b = matrix.full_like(a, 4)
+    print(matrix.linspace[float32](0.0, 1.0, 5))
+    print(matrix.concatenate([a, b], 1))
+    print(matrix.add(a, b))
+    print(matrix.matmul(a, b))
+    print(matrix.where(matrix.equal(a, a), a, b))
+    let bad: Matrix[int32] = m![1, 2, 3]
+    print(matrix.add(a, bad))
+"""
+    )
+    result = build_and_run(native_codegen, tmp_path, runtime=RuntimeParts(matrices=True))
+    assert (result.returncode, result.stderr) == (0, "")
+    assert result.stdout == """[0, 0.25, 0.5, 0.75, 1]
+[[1, 1, 4, 4],
+ [1, 1, 4, 4]]
+Ok([[5, 5],
+ [5, 5]])
+Ok([[8, 8],
+ [8, 8]])
+[[1, 1],
+ [1, 1]]
+Err(MatrixError { reason: Shape, message: matrix.add: the shapes [2, 2] and [3] do not fit together: axis 1 of the result would need length 2 and 3 })
+"""
