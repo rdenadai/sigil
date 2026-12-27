@@ -37,6 +37,7 @@
         self.exports.comptime_paths := self.module_paths
         self.exports.proof_bindings := self.bindings
         self.exports.proof_annotations := self.annotations
+        self.exports.proof_specializations := self.specialized_calls
 
     fn initial_purity(self, signature: Signature, scope: string, fields: map[string, string]) -> Option[PurityFailure]:
         return prove_pure(signature, scope, fields, self.signatures, self.functions, self.bindings,

@@ -61,6 +61,7 @@ export class ModuleExports:
     pub proof_bindings: list[Binding] = []
     pub private_readonly_lists: set[string] = {}
     pub proof_annotations: list[Annotation] = []
+    pub proof_specializations: list[SpecializedCall] = []
     pub layouts: RecordLayouts = RecordLayouts()
 
 export fn signed_integer_literal(node: Node) -> Option[int64]:

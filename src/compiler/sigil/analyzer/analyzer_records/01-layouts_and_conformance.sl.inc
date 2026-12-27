@@ -4,7 +4,7 @@ from analyzer_effects import EffectOperations, callable_effect_family, callable_
 from lexer_core import Token
 from parser_ast import Node
 from analyzer_scalars import compatible, integer_literal, fits_int32, floating_type, minimum_integer_magnitude, numeric_type, refinement_name, refinement_storage, type_name
-from analyzer_symbols import AnalysisIssue, Annotation, Binding, GenericParameters, Signature
+from analyzer_symbols import AnalysisIssue, Annotation, Binding, GenericParameters, Signature, SpecializedCall
 
 export const CORE_EQUATABLE = 'sigil_module_3_std_8_language_4_core___Equatable'
 export const CORE_HASHABLE = 'sigil_module_3_std_8_language_4_core___Hashable'

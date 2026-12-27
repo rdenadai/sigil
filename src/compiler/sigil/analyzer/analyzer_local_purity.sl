@@ -2,7 +2,7 @@ from analyzer_scalars import minimum_integer_magnitude, refinement_storage
 from analyzer_classes import ClassLayout, ClassMethod
 from analyzer_collections import mutates_collection
 from analyzer_purity import PurityFailure
-from analyzer_records import EnumLayout, ModuleExports, RecordField, RecordLayout
+from analyzer_records import EnumLayout, FROM_JSON, JSON_MODULE, ModuleExports, RecordField, RecordLayout
 from analyzer_symbols import Annotation, Binding, Signature
 from analyzer_text import text_scalar
 from lexer_core import Token
@@ -388,7 +388,7 @@ class LocalPurity:
         let unit = self.units.get(module_name)
         if not self.borrowed_inputs or unit is not ModuleExports:
             return owned
-        let count = invocation.children.len() - (invocation.kind == 'IndexedCall' ? 1 : 0)
+        let count = self.argument_count(invocation)
         for offset in 0..count:
             let argument = invocation.children.get(offset)
             let position = offset
@@ -409,10 +409,63 @@ class LocalPurity:
         owned.sort()
         return owned
 
+    fn argument_count(self, invocation: Node) -> int64:
+        let count = invocation.children.len()
+        if count == 0:
+            return 0
+        let written = invocation.children.get(count - 1)
+        return count - (invocation.kind == 'IndexedCall' or written.kind == 'TypeArguments' ? 1 : 0)
+
+    fn function_call(self, site: Node, invocation: Node, signature: Signature, caller: string, target: string) -> Option[PurityFailure]:
+        let types: map[string, string] = {}
+        if signature.generics.names.len() != 0:
+            let source = self.units.get(caller)
+            let destination = self.units.get(target)
+            if source is not ModuleExports or destination is not ModuleExports:
+                return PurityFailure { token: site.token }
+            for specialization in source.proof_specializations:
+                if specialization.kind != site.kind or specialization.token != site.token or specialization.value != site.value:
+                    continue
+                let bindings = specialization.bindings
+                for index in 0..(bindings.len() // 2):
+                    let key = bindings.get(2 * index)
+                    let kind = self.resolved_type(bindings.get(2 * index + 1), caller)
+                    destination.layouts.import_type(kind, source.layouts)
+                    types.set(`${key}`, kind)
+                break
+            if types.len() == 0:
+                return PurityFailure { token: site.token }
+        return self.through_call(signature, target, '', site, types, owned=self.owned_arguments(invocation, signature, caller))
+
+    fn bound_static(self, site: Node, invocation: Node, info: Annotation, module_name: string) -> Option[PurityFailure]:
+        let unit = self.units.get(module_name)
+        if unit is not ModuleExports:
+            return PurityFailure { token: site.token }
+        let kind = self.resolved_type(info.variant, module_name)
+        let leaf = self.info(invocation, module_name)
+        if leaf is Annotation and leaf.reference_name == FROM_JSON:
+            let reader = unit.layouts.builtin_json_reader(kind)
+            let library = self.units.get(JSON_MODULE)
+            if reader != '' and library is ModuleExports:
+                let routine = library.proof_functions.get(reader)
+                if routine is Signature:
+                    let types: map[string, string] = {}
+                    if routine.generics.names.len() != 0:
+                        let family = unit.layouts.base(kind)
+                        let element = family in ['list', 'map', 'Option'] ? unit.layouts.arguments(kind).get(family == 'map' ? 1 : 0) : kind
+                        library.layouts.import_type(element, unit.layouts)
+                        types.set(`${routine.generics.names.get(0)}`, element)
+                    return self.through_call(routine, JSON_MODULE, '', site, types)
+        let record_layout = unit.layouts.get(kind)
+        if record_layout is RecordLayout:
+            let callee = record_layout.static_methods.get(invocation.value)
+            if callee is Signature:
+                let types = unit.layouts.bindings(record_layout, kind)
+                return self.through_call(callee, callee.module_name, '', site, types)
+        return PurityFailure { token: site.token }
+
     fn call(self, site: Node, invocation: Node, module_name: string, owner: string) -> Option[PurityFailure]:
-        # IndexedCall retains the bracketed type name as the last child.
-        # It is used to look up the callee, and is not evaluated as a value.
-        let count = invocation.children.len() - (invocation.kind == 'IndexedCall' ? 1 : 0)
+        let count = self.argument_count(invocation)
         for index in 0..count:
             let failure = self.node(invocation.children.get(index), module_name, owner)
             if failure is PurityFailure:
@@ -421,6 +474,8 @@ class LocalPurity:
         if info is not Annotation:
             return PurityFailure { token: site.token }
         let address = info.reference_module
+        if address == '@bound-static':
+            return self.bound_static(site, invocation, info, module_name)
         if address == '@new':
             let layout = self.classes.get(info.reference_name)
             if layout is ClassLayout:
@@ -444,7 +499,7 @@ class LocalPurity:
             if unit is ModuleExports:
                 let callee = unit.proof_functions.get(info.reference_name)
                 if callee is Signature:
-                    return self.through_call(callee, address, '', site, owned=self.owned_arguments(invocation, callee, module_name))
+                    return self.function_call(site, invocation, callee, module_name, address)
             return PurityFailure { token: site.token }
         if address == '@primitive-static':
             return None
@@ -459,7 +514,7 @@ class LocalPurity:
         if unit is ModuleExports:
             let callee = unit.proof_functions.get(invocation.value)
             if callee is Signature:
-                return self.through_call(callee, module_name, '', site, owned=self.owned_arguments(invocation, callee, module_name))
+                return self.function_call(site, invocation, callee, module_name, module_name)
         if invocation.value == 'print':
             return impurity_at(invocation, 'prints')
         if invocation.value in ['Ok', 'Err', 'len', 'range', 'abs', 'min', 'max']:
@@ -543,11 +598,11 @@ class LocalPurity:
             let source = self.info(receiver, module_name)
             let owned = receiver.kind == 'Identifier' and source is Annotation and self.local_collection(source.binding_index, module_name)
             return self.selector(node.children.get(1), module_name, owner, writing, self.kind(receiver, module_name), owned)
-        if info.reference_module != '' and not info.reference_module.starts_with('@') or info.reference_module in ['@new', '@static-receiver', '@primitive-static']:
+        if info.reference_module != '' and not info.reference_module.starts_with('@') or info.reference_module in ['@new', '@static-receiver', '@primitive-static', '@bound-static']:
             let leaf = node.children.get(0)
             loop leaf.kind == 'ClassMemberAccess' and leaf.children.len() == 1:
                 leaf := leaf.children.get(0)
-            if leaf.kind == 'CallExpression' and not writing:
+            if leaf.kind in ['CallExpression', 'IndexedCall'] and not writing:
                 return self.call(node, leaf, module_name, owner)
             return self.imported_value(info, node, writing)
         if node.value == 'super' and owner != '' and not writing:
