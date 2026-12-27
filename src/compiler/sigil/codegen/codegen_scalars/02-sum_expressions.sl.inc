@@ -134,7 +134,8 @@
         self.lines.append(`safe_some{label}:`)
         let payload = self.output(`extractvalue {option_type} {receiver.value}, 1`)
         let selected = try self.member_access(Operand { kind: inner, value: payload }, selector, node.token)
-        try self.store_choice(storage, kind, selected, selector, join_label)
+        let stored = selected.kind == 'none' ? try self.present_option(kind, selected, selector) : selected
+        try self.store_choice(storage, kind, stored, selector, join_label)
         self.lines.append(`safe_none{label}:`)
         self.lines.append(`    store {ty} zeroinitializer, ptr {storage}`)
         self.lines.append(`    br label %{join_label}`)

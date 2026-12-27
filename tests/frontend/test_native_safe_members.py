@@ -8,6 +8,31 @@ from tests.frontend.test_native_objects import build_and_run
 
 
 @pytest.mark.e2e
+def test_native_safe_call_distinguishes_none_result_from_absent_receiver(
+    native_codegen: Path, tmp_path: Path
+) -> None:
+    (tmp_path / "main.sl").write_text(
+        """class Counter:
+    pub value: int32 = 0
+    fn add(self):
+        self.value += 1
+
+fn change(counter: Option[Counter]):
+    let result = counter?.add()
+    print(result is None)
+    print(counter?.value ?? 0)
+
+fn main():
+    change(Counter())
+    change(None)
+""",
+        encoding="utf-8",
+    )
+    result = build_and_run(native_codegen, tmp_path)
+    assert (result.returncode, result.stdout, result.stderr) == (0, "false\n1\ntrue\n0\n", "")
+
+
+@pytest.mark.e2e
 def test_native_codegen_evaluates_only_present_safe_members(native_codegen: Path, tmp_path: Path) -> None:
     (tmp_path / "main.sl").write_text(
         """record Label:
