@@ -74,3 +74,34 @@ def test_native_codegen_propagates_failed_iterator(native_codegen: Path, tmp_pat
     assert (result.returncode, result.stdout) == (1, "")
     assert "source_mutated" in result.stderr
     assert "source mutated during iteration" in result.stderr
+
+
+@pytest.mark.e2e
+def test_native_codegen_lazily_runs_named_pipeline_callbacks(native_codegen: Path, tmp_path: Path) -> None:
+    (tmp_path / "words.sl").write_text(
+        """module words
+
+export fn longer(value: string) -> bool:
+    return len(value) > 1
+
+export fn warn(value: string) -> string:
+    print(`converting {value}`)
+    return `!{value}`
+""",
+        encoding="utf-8",
+    )
+    (tmp_path / "main.sl").write_text(
+        """from words import longer, warn
+
+fn main() -> Result[None, PipelineError]:
+    let names = ['A', 'Bia', 'Caio']
+    let pipeline = names |> filter(longer) |> transform(warn) |> take(1)
+    print('ready')
+    let converted = try pipeline |> to_list()
+    print(converted.get(0))
+    return Ok(None)
+""",
+        encoding="utf-8",
+    )
+    result = build_and_run(native_codegen, tmp_path)
+    assert (result.returncode, result.stdout, result.stderr) == (0, "ready\nconverting Bia\n!Bia\n", "")

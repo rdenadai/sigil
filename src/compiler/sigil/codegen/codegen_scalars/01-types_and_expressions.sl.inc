@@ -331,6 +331,10 @@ class ScalarFunction:
             if (object_call is Annotation and object_call.reference_module == '' and
                 self.signatures.get(qualified(self.scope, node.value)) is None and self.local_or_global(node.value) is None):
                 return self.iterator_builtin(node, kind)
+        if node.kind == 'CallExpression' and node.value in ['transform', 'filter']:
+            if (object_call is Annotation and object_call.reference_module == '' and
+                self.signatures.get(qualified(self.scope, node.value)) is None and self.local_or_global(node.value) is None):
+                return self.iterator_callback(node, kind)
         if node.kind in ['CallExpression', 'IndexedCall'] and is_c_pointer(kind):
             let info = self.kinds.get(key(node.kind, node.token, node.value))
             if info is Annotation and info.reference_module == '@c-pointer-constructor':

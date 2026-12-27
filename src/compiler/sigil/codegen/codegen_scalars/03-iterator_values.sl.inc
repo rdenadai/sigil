@@ -164,3 +164,48 @@
         let _ = self.managed_slots.pop()
         self.release(iterator)
         return Ok(false)
+
+    fn iterator_callback(self, node: Node, kind: string) -> Result[Operand, CodegenError]:
+        if node.children.len() != 2:
+            return Err(unsupported(node))
+        let callback = node.children.get(1)
+        let info = self.kinds.get(key(callback.kind, callback.token, callback.value))
+        if info is not Annotation or info.reference_name == '' or info.reference_module.starts_with('@'):
+            return Err(unsupported(callback))
+        let target = self.signatures.get(qualified(info.reference_module, info.reference_name))
+        if (target is not Signature or target.c_import_name != '' or target.native_intrinsic != '' or
+            target.parameter_types.len() != 1 or target.return_type == 'none'):
+            return Err(unsupported(callback))
+        let input = target.parameter_types.get(0)
+        let output_kind = iterator_element(kind)
+        let filter_values = node.value == 'filter'
+        let iterator = try self.source_iterator(node.children.get(0), input)
+        self.element_types.add(input)
+        self.element_types.add(output_kind)
+        let adapter = self.iterator_callback_adapter(input, target.return_type, filter_values)
+        let callee = `sigil_{node.value}_iterator_new`
+        let parameters = filter_values ? 'ptr, ptr, ptr, ptr, ptr' : 'ptr, ptr, ptr, ptr, ptr, ptr'
+        self.native_declarations.set(callee, `declare ptr @{callee}({parameters})`)
+        let output_ops = filter_values ? '' : `ptr @{element_operations(output_kind)}, `
+        let callback_symbol = symbol(target.module_name, target.name)
+        let result = self.output(`call ptr @{callee}(ptr {iterator.value}, ptr @{element_operations(input)}, {output_ops}ptr @{adapter}, ptr {callback_symbol}, ptr null)`)
+        self.release(iterator)
+        return Ok(Operand { kind: kind, value: result, owned: true })
+
+    fn iterator_callback_adapter(self, input: string, result: string, filter_values: bool) -> string:
+        let purpose = filter_values ? 'filter' : 'transform'
+        let name = `.sigil.{purpose}.{encoding.hex(encoding.utf8(qualified(input, result)))}`
+        if self.native_declarations.get(name) is None:
+            let emitter = ScalarFunction(self.unit, self.signatures, self.constants, self.layouts,
+                                         self.element_types, self.native_declarations, self.global_slots)
+            let value = emitter.load_element('%input', input)
+            let converted = emitter.output(`call {self.layouts.llvm_type(result)} %function({self.layouts.llvm_type(input)} {value})`)
+            if filter_values:
+                let status = emitter.output(`zext i1 {converted} to i8`)
+                emitter.lines.append(`    ret i8 {status}`)
+            else:
+                emitter.store_element('%output', result, converted)
+                emitter.lines.append('    ret i8 1')
+            let header = `internal i8 @{name}(ptr %function, ptr %environment, ptr %input, ptr %output)`
+            self.native_declarations.set(name, '\n'.join(emitter.defined_function(header, emitter.lines)))
+        return name
