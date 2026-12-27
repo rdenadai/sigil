@@ -1,9 +1,11 @@
     fn pipe_expression(self, node: Node) -> Result[Operand, CodegenError]:
         let info = self.kinds.get(key(node.kind, node.token, node.value))
-        if info is not Annotation or info.reference_module not in ['@pipe-call', '@pipe-member']:
+        if info is not Annotation or info.reference_module not in ['@pipe-call', '@pipe-member', '@pipe-expression']:
             return Err(unsupported(node))
         let value = node.children.get(0)
         let stage = node.children.get(1)
+        if info.reference_module == '@pipe-expression':
+            return self.expression(replace_pipe_placeholder(stage, value))
         let token = info.reference_module == '@pipe-member' ? stage.token : node.token
         return self.expression(self.pipe_invocation(stage, value, token))
 

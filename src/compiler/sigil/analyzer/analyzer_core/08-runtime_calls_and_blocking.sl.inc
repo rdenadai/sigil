@@ -108,7 +108,7 @@
     fn pipe_type(self, node: Node, expected: string) -> string:
         let left = node.children.get(0)
         let stage = node.children.get(1)
-        if stage.kind not in ['Identifier', 'CallExpression', 'ClassMemberAccess'] or stage.value == '_':
+        if stage.kind == 'Identifier' and stage.value == '_':
             self.skip(stage.token)
             return ''
         let previous_errors = self.errors.len()
@@ -119,7 +119,9 @@
                 self.error(node.token, 'E0361', `Unknown callable 'collect'`)
             return ''
         if stage.kind == 'ClassMemberAccess':
-            return self.pipe_call(node, left, kind, stage, expected, qualified=true)
+            return self.pipe_call(node, left, kind, stage, expected, route='@pipe-member')
+        if stage.kind not in ['Identifier', 'CallExpression']:
+            return self.pipe_call(node, left, kind, stage, expected, route='@pipe-expression')
         let local_index = self.lookup(stage.value)
         let function_index = self.functions.get(stage.value, -1)
         let imported = self.imported_functions.get(stage.value)
@@ -144,8 +146,9 @@
             arguments.append(part)
         return Node('CallExpression', stage.value, token, arguments)
 
-    fn pipe_call(self, node: Node, left: Node, kind: string, stage: Node, expected: string, qualified: bool = false) -> string:
-        let call = self.lower_pipe_stage(stage, left, qualified ? stage.token : node.token)
+    fn pipe_call(self, node: Node, left: Node, kind: string, stage: Node, expected: string, route: string = '@pipe-call') -> string:
+        let call = route == '@pipe-expression' ? replace_pipe_placeholder(stage, left) :
+            self.lower_pipe_stage(stage, left, route == '@pipe-member' ? stage.token : node.token)
         let previous = self.pipe_input
         let previous_kind = self.pipe_input_kind
         self.pipe_input := left
@@ -153,7 +156,7 @@
         let inferred = self.expression_type(call, expected)
         self.pipe_input := previous
         self.pipe_input_kind := previous_kind
-        self.annotate(node, inferred, qualified ? '@pipe-member' : '@pipe-call', stage.value)
+        self.annotate(node, inferred, route, stage.value)
         return inferred
 
     fn call_type(self, node: Node, expected_result: string = '') -> string:
