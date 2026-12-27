@@ -293,6 +293,12 @@
             let cursor = try self.class_iterator_value(source, details.variant, source.token)
             return self.iterator_for(node, source, self.resolve_kind(details.reference_name), supplied=cursor,
                                      split_entry=details.reference_module == '@object-entry-iterator')
+        if details is Annotation and details.reference_module == '@bound-iterator':
+            let element = self.resolve_kind(details.reference_name)
+            if self.layouts.object_layout(kind) is LoweredClass:
+                let cursor = try self.class_iterator_value(source, 'iter', source.token)
+                return self.iterator_for(node, source, element, supplied=cursor)
+            return self.iterator_for(node, source, element)
         if self.generator_kind != '' and details is Annotation and details.reference_module == '@generator-cursor':
             let element = self.resolve_kind(details.reference_name)
             if element == '':

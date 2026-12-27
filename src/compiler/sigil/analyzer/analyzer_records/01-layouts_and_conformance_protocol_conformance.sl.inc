@@ -54,6 +54,17 @@
             return ''
         if protocol_name == CORE_BOUNDED and self.has_primitive_static(actual) and actual not in ['bool', 'string']:
             return ''
+        if protocol_name == CORE_ITERABLE and object_layout is not ClassLayout:
+            let element = self.builtin_iteration_member(actual)
+            if element != '' and self.arguments(required).get(0, '') == element:
+                return ''
+        if protocol_name == CORE_SIZED and (refinement_storage(actual) == 'string' or
+            self.base(actual) in ['list', 'set', 'map', 'array', 'tuple', 'tuple...']):
+            return ''
+        if protocol_name == CORE_CONTAINER and object_layout is not ClassLayout:
+            let element = self.builtin_container_member(actual)
+            if element != '' and self.arguments(required).get(0, '') == element:
+                return ''
         if protocol_name == TO_JSON and self.accepts(JSON_TYPE, actual):
             return ''
         if protocol_name in [FROM_JSON, TO_JSON]:
@@ -85,6 +96,8 @@
                     let failure = self.conformance(actual, self.substitute(parent, bindings), active, visited)
                     if failure != '':
                         return failure
+            if protocol_name == CORE_COLLECTION:
+                return ''
             if (object_layout is not ClassLayout and required_layout.fields.len() == 0 and
                 required_layout.methods.len() == 1 and self.is_order_requirement(required_layout) and
                 self.orderable(actual, active)):
@@ -376,6 +389,33 @@
         return match self.applications.get(shape):
             applied: AppliedRecord => applied.arguments
             None => []
+
+    pub fn builtin_iteration_member(self, kind: string) -> string:
+        if refinement_storage(kind) == 'string':
+            return 'char'
+        let family = self.base(kind)
+        if family == 'map':
+            return self.apply_type('Entry', self.arguments(kind))
+        return family in ['Iterator', 'list', 'set', 'array', 'range', 'tuple...'] ? self.arguments(kind).get(0) : ''
+
+    pub fn builtin_container_member(self, kind: string) -> string:
+        if refinement_storage(kind) == 'string':
+            return 'string'
+        let family = self.base(kind)
+        if family not in ['list', 'set', 'array', 'tuple...', 'map']:
+            return ''
+        let element = self.arguments(kind).get(0)
+        return family == 'map' or self.equatable_value(element) ? element : ''
+
+    pub fn iteration_bound_element(self, kind: string, protocol_name: string, active: GenericParameters) -> string:
+        if not kind.starts_with('$'):
+            return ''
+        let name = kind.slice(1, kind.len())
+        for bound in active.bounds.get(name, []):
+            let applied = self.protocol_ancestor(bound, protocol_name, match_family=true)
+            if applied != '':
+                return self.arguments(applied).get(0, '')
+        return ''
 
     pub fn has_open_enum(self, kind: string) -> bool:
         if kind == JSON_TYPE:

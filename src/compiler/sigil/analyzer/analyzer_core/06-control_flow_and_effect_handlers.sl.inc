@@ -120,6 +120,9 @@
         let kind = self.expression_type(source)
         if kind == '':
             return
+        let bound_element = self.records.iteration_bound_element(kind, CORE_ITERABLE, self.active_generics)
+        if bound_element != '':
+            kind := self.records.apply_type('Iterator', [bound_element])
         let object_method = ''
         let layout = self.classes.get(self.records.base(kind))
         if layout is ClassLayout:
@@ -149,6 +152,8 @@
             if object_method != '':
                 self.annotate(node, 'none', object_entry ? '@object-entry-iterator' : '@object-iterator',
                               self.iterator_element(kind), variant=object_method)
+            else if bound_element != '':
+                self.annotate(node, 'none', '@bound-iterator', bound_element)
         if consumer_runs and collection:
             let element = self.iterator_element(kind)
             if mapping and not self.check_iteration_element(element, node.token):

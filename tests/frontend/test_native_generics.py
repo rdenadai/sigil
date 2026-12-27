@@ -13,6 +13,40 @@ from tests.frontend.test_native_objects import build_and_run
 
 
 @pytest.mark.e2e
+def test_native_iterable_bound_uses_the_specialized_iterator(native_codegen: Path, tmp_path: Path) -> None:
+    (tmp_path / "main.sl").write_text(
+        """class Holder:
+    pub fn iter(self) -> Iterator[int32]:
+        return iter([4, 5])
+
+    pub fn len(self) -> int64:
+        return 2
+
+    pub fn contains(self, value: int32) -> bool:
+        return value in [4, 5]
+
+fn first[E, T: Iterable[E]](values: T) -> Result[Option[E], PipelineError]:
+    for item in values:
+        return Ok(item)
+    return Ok(None)
+
+fn contains_from_two[T: Collection[int32]](values: T, item: int32) -> bool:
+    return len(values) == 2 and item in values
+
+fn main() -> Result[None, PipelineError]:
+    print((try first([1, 2])) ?? 0)
+    print((try first({3})) ?? 0)
+    print((try first(Holder())) ?? 0)
+    print(contains_from_two([1, 2], 2))
+    print(contains_from_two(Holder(), 5))
+    return Ok(None)
+"""
+    )
+    result = build_and_run(native_codegen, tmp_path)
+    assert (result.returncode, result.stdout, result.stderr) == (0, "1\n3\n4\ntrue\ntrue\n", "")
+
+
+@pytest.mark.e2e
 def test_native_arithmetic_bounds_specialize_class_and_scalar_operations(native_codegen: Path, tmp_path: Path) -> None:
     (tmp_path / "main.sl").write_text(
         """class Counter:

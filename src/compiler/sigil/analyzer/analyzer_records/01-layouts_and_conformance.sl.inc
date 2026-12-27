@@ -12,6 +12,10 @@ export const CORE_STRINGABLE = 'sigil_module_3_std_8_language_4_core___Stringabl
 export const CORE_DEFAULT = 'sigil_module_3_std_8_language_4_core___Default'
 export const CORE_PARSABLE = 'sigil_module_3_std_8_language_4_core___Parsable'
 export const CORE_BOUNDED = 'sigil_module_3_std_8_language_4_core___Bounded'
+export const CORE_SIZED = 'sigil_module_3_std_8_language_4_core___Sized'
+export const CORE_ITERABLE = 'sigil_module_3_std_8_language_4_core___Iterable'
+export const CORE_CONTAINER = 'sigil_module_3_std_8_language_4_core___Container'
+export const CORE_COLLECTION = 'sigil_module_3_std_8_language_4_core___Collection'
 export const WEAK_TYPE = 'sigil_module_3_std_8_language_4_weak___Weak'
 
 export fn record_static_name(record_name: string, method: string) -> string:
@@ -406,17 +410,25 @@ export class RecordLayouts:
         if required is not RecordLayout:
             return
         let provided = actual.starts_with('$') ? active.bounds.get(actual.slice(1, actual.len()), []) : [actual]
+        let applied = ''
         for bound in provided:
-            let applied = self.protocol_ancestor(bound, required.name, match_family=true)
+            applied := self.protocol_ancestor(bound, required.name, match_family=true)
             if applied != '':
-                let inferred: map[string, string] = {}
-                let _ = self.infer(kind, applied, known, inferred)
-                for name in scope.names:
-                    let key = `${name}`
-                    let value = inferred.get(key, '')
-                    if value != '' and known.get(key, '') == '':
-                        known.set(key, value)
-                return
+                break
+        if applied == '':
+            let part = (required.name == CORE_CONTAINER ? self.builtin_container_member(actual) :
+                        required.name in [CORE_ITERABLE, CORE_COLLECTION] ? self.builtin_iteration_member(actual) : '')
+            if part != '' and (required.name != CORE_COLLECTION or part == self.builtin_container_member(actual)):
+                applied := self.apply_type(required.name, [part])
+        if applied != '':
+            let inferred: map[string, string] = {}
+            let _ = self.infer(kind, applied, known, inferred)
+            for name in scope.names:
+                let key = `${name}`
+                let value = inferred.get(key, '')
+                if value != '' and known.get(key, '') == '':
+                    known.set(key, value)
+            return
         let concrete = self.class_layouts.get(self.base(actual))
         if concrete is not ClassLayout:
             return

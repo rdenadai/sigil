@@ -455,6 +455,16 @@
         let held = self.expression_type(container, hint)
         if held == '':
             return ''
+        let bound = self.records.iteration_bound_element(held, CORE_CONTAINER, self.active_generics)
+        if bound != '':
+            let found = self.expression_type(needle, bound)
+            if found == '':
+                return ''
+            if not self.can_store(bound, found, needle):
+                self.error(node.token, 'E0300', `Cannot check membership of {self.records.shown(found)} in {self.records.shown(held)}`)
+                return ''
+            self.annotate(node, 'bool', '@bound-membership')
+            return 'bool'
         let family = self.records.base(held)
         if family == 'tuple':
             return self.tuple_membership_type(node, needle, container, held)

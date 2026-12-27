@@ -338,12 +338,7 @@
         return signature is Signature and self.lambda_depth == 0 ? signature.generator_element : ''
 
     fn iterator_element(self, source: string) -> string:
-        if refinement_storage(source) == 'string':
-            return 'char'
-        let base = self.records.base(source)
-        if base == 'map':
-            return self.records.apply_type('Entry', self.records.arguments(source))
-        return base in ['Iterator', 'list', 'set', 'array', 'range', 'tuple...'] ? self.records.arguments(source).get(0) : ''
+        return self.records.builtin_iteration_member(source)
 
     fn list_spread_type(self, item: Node, expected_element: string) -> string:
         let expected = expected_element == '' ? '' : self.records.apply_type('list', [expected_element])

@@ -6,7 +6,8 @@
         let found = ''
         if annotation is Annotation and annotation.reference_module == '@tuple-membership':
             found := try self.tuple_contains(lhs, rhs, annotation.reference_name.split(','))
-        else if annotation is Annotation and annotation.reference_module == '@class-membership':
+        else if annotation is Annotation and (annotation.reference_module == '@class-membership' or
+            annotation.reference_module == '@bound-membership' and self.layouts.object_layout(kind) is LoweredClass):
             found := try self.class_contains(lhs, rhs, kind)
         else if kind.starts_with('range['):
             let item = try self.range_number(lhs)

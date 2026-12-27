@@ -577,6 +577,10 @@ class ScalarFunction:
                 return self.tuple_literal(node, kind)
         if node.kind == 'CallExpression' and node.value == 'len' and node.children.len() == 1:
             let call_info = self.kinds.get(key(node.kind, node.token, node.value))
+            if call_info is Annotation and call_info.reference_module == '@bound-length':
+                let target = self.node_kind(node.children.get(0))
+                let method = self.layouts.object_layout(target) is LoweredClass or self.layouts.protocol_layout(target) is LoweredProtocol
+                return self.lower_builtin_length(node, method)
             if call_info is Annotation and call_info.reference_module in ['', '@length-method']:
                 return self.lower_builtin_length(node, method=call_info.reference_module == '@length-method')
         if node.kind == 'CallExpression' and node.value in ['iter', 'reversed', 'next', 'take', 'skip', 'to_list']:

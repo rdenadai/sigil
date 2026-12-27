@@ -458,7 +458,7 @@
                 if layout is RecordLayout:
                     layout.source_name := source_name
                     self.define_protocol(entry, layout)
-        for source_name in ['Default', 'Parsable', 'Bounded', 'Closeable']:
+        for source_name in ['Default', 'Parsable', 'Bounded', 'Closeable', 'Sized', 'Iterable', 'Container', 'Collection']:
             let entry = catalog.get(source_name)
             if entry is Node:
                 let canonical = `sigil_module_3_std_8_language_4_core___{source_name}`
