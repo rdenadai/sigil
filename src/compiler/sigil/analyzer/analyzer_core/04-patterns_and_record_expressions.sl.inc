@@ -752,7 +752,8 @@
         return actual
 
     fn literal_field_default(self, node: Node) -> bool:
-        if node.kind == 'CallExpression' and node.value not in ['Ok', 'Err']:
+        let persistent = node.kind == 'CallExpression' and self.records.persistent_collection(self.records.class_types.get(node.value, ''))
+        if node.kind == 'CallExpression' and node.value not in ['Ok', 'Err'] and not persistent:
             return false
         if node.kind not in ['IntegerLiteral', 'FloatLiteral', 'StringLiteral', 'BooleanLiteral', 'NoneLiteral',
             'ByteLiteral', 'CharLiteral', 'ListLiteral', 'ArrayLiteral', 'TupleLiteral', 'SetLiteral',
@@ -762,6 +763,8 @@
         if node.kind == 'UnaryExpression' and node.token.kind not in ['-', 'NOT', '~']:
             return false
         for child in node.children:
+            if persistent and child.kind == 'TypeArguments':
+                continue
             if not self.literal_field_default(child):
                 return false
         return true
@@ -804,9 +807,10 @@
             if self.records.base(kind) == 'Result' and self.records.base(self.records.arguments(kind).get(0)) == 'Union':
                 self.skip(member.token)
                 return
-            if self.records.contains_class(kind):
+            let unsupported = self.records.unsupported_record_class(kind)
+            if unsupported != '':
                 let noun = self.records.owner_of_variant(layout.name) is None ? 'Record' : 'Variant'
-                self.error(member.token, 'E0381', `{noun} field cannot store '{kind}'`)
+                self.error(member.token, 'E0381', `{noun} field cannot store '{self.records.shown(unsupported)}'`)
                 return
             if self.records.stores_c_pointer(kind):
                 self.stored_pointer_error(`Field '{member.value}' of '{layout.source_name}'`, kind, node.token)

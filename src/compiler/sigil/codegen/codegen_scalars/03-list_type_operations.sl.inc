@@ -5,6 +5,8 @@
             return copy
         let object_layout = self.layouts.object_layout(operand.kind)
         if object_layout is LoweredClass:
+            if self.unit.analysis.records.immutable_collection_contents(operand.kind):
+                return self.retain(operand)
             let copy = self.output(`call ptr @.sigil.class.snapshot(ptr {operand.value})`)
             self.release(operand)
             return copy

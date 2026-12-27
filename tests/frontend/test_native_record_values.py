@@ -4,6 +4,7 @@ from pathlib import Path
 
 import pytest
 
+from src.runtime_sources import RuntimeParts
 from tests.frontend.test_native_objects import build_and_run
 
 
@@ -61,3 +62,36 @@ fn main():
     )
     result = build_and_run(native_codegen, tmp_path)
     assert (result.returncode, result.stdout, result.stderr) == (0, "true\ntrue\ntrue\n", "")
+
+
+@pytest.mark.e2e
+def test_native_records_store_persistent_collections_without_changing_old_versions(
+    native_codegen: Path, tmp_path: Path
+) -> None:
+    (tmp_path / "main.sl").write_text(
+        """from std.data.collections import PersistentMap, PersistentVector
+
+record Shop:
+    stock: PersistentMap[string, int32]
+    orders: PersistentVector[string] = PersistentVector[string]([])
+
+record Snapshot:
+    groups: PersistentVector[list[int32]]
+
+fn main():
+    let original = Shop { stock: PersistentMap[string, int32]({'tea': 3}) }
+    let updated = Shop { stock: original.stock.set('tea', 2), orders: original.orders.append('tea') }
+    print(original.stock.get('tea', 0))
+    print(updated.stock.get('tea', 0))
+    print(original.orders.len())
+    print(updated.orders.get(0))
+    let items = [2]
+    let current = PersistentVector[list[int32]]([items])
+    let saved = Snapshot { groups: current }
+    items.append(3)
+    print(current.get(0).len())
+    print(saved.groups.get(0).len())
+"""
+    )
+    result = build_and_run(native_codegen, tmp_path, runtime=RuntimeParts(generators=True))
+    assert (result.returncode, result.stdout, result.stderr) == (0, "3\n2\n0\ntea\n2\n1\n", "")

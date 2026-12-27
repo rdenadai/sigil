@@ -75,6 +75,32 @@
                 return true
         return false
 
+    pub fn persistent_collection(self, kind: string) -> bool:
+        let layout = self.class_layouts.get(self.base(kind))
+        return (layout is ClassLayout and layout.module_name == 'std.data.collections' and
+                layout.node.value in ['PersistentMap', 'PersistentSet', 'PersistentVector', 'MapNode', 'Node'])
+
+    pub fn unsupported_record_class(self, kind: string) -> string:
+        if kind == JSON_TYPE:
+            return ''
+        if self.class_ancestors.get(self.base(kind)) is not None and not self.persistent_collection(kind):
+            return kind
+        for part in self.arguments(kind):
+            let unsupported = self.unsupported_record_class(part)
+            if unsupported != '':
+                return unsupported
+        return ''
+
+    pub fn immutable_collection_contents(self, kind: string) -> bool:
+        if kind in ['bool', 'byte', 'char', 'complex', 'float32', 'float64', 'int8', 'int32', 'int64', 'none', 'string']:
+            return true
+        if not self.persistent_collection(kind) and self.base(kind) not in ['tuple', 'Entry', 'Option', 'Result', 'Union', 'range']:
+            return false
+        for part in self.arguments(kind):
+            if not self.immutable_collection_contents(part):
+                return false
+        return true
+
     pub fn unhashable_part(self, kind: string, seen: set[string] = {}) -> string:
         if seen.contains(kind):
             return ''
