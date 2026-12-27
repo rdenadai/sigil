@@ -36,3 +36,34 @@
         if self.steps > MAX_STEPS:
             return Err(step_limit())
         return Ok(boolean_value(program.match(text.text)))
+
+    fn constant_regex_find(self, node: Node, receiver: ConstantValue, text: ConstantValue,
+                           kind: string) -> Result[ConstantValue, ConstantProblem]:
+        let field = self.constant_object_index(receiver, 'program')
+        if field < 0:
+            return Err(unsupported(node))
+        let program = receiver.items.get(field).regex_program
+        if program is not Regex:
+            return Err(unsupported(node))
+        self.steps += text.text.len()
+        if self.steps > MAX_STEPS:
+            return Err(step_limit())
+        let found = program.find(text.text)
+        if found is not Match:
+            return Ok(ConstantValue(kind))
+        let value = ConstantValue(self.records.arguments(kind).get(0))
+        value.regex_match := found
+        return Ok(ConstantValue(kind, items=[value]))
+
+    fn constant_regex_location(self, node: Node, receiver: ConstantValue, member: string) -> Result[ConstantValue, ConstantProblem]:
+        let found = receiver.regex_match
+        if found is not Match:
+            return Err(unsupported(node))
+        if member == 'start':
+            return Ok(ConstantValue('int64', found.start()))
+        if member == 'end':
+            return Ok(ConstantValue('int64', found.end()))
+        self.steps += found.end() - found.start()
+        if self.steps > MAX_STEPS:
+            return Err(step_limit())
+        return Ok(string_value(found.text()))

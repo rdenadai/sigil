@@ -68,6 +68,9 @@
             if part.regex_program is not None:
                 self.error(node.token, 'E0407', 'native comptime cannot embed a compiled regex program')
                 return ''
+            if part.regex_match is not None:
+                self.error(node.token, 'E0407', 'native comptime cannot embed a regex match')
+                return ''
             if self.records.base(part.kind) == 'Result':
                 self.error(node.token, 'E0407', 'native comptime cannot embed a Result inside this value yet')
                 return ''

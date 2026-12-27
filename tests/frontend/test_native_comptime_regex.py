@@ -126,3 +126,77 @@ fn main():
     [diagnostic] = json.loads(checked.stdout)["diagnostics"]
     assert (diagnostic["code"], diagnostic["line"], diagnostic["column"]) == ("E0407", 10, 20)
     assert diagnostic["message"] == "native comptime cannot embed a class inside this value yet"
+
+
+@pytest.mark.e2e
+def test_native_comptime_regex_find_exposes_only_safe_match_properties(
+    standalone_linker: tuple[Path, dict[str, str]], tmp_path: Path
+) -> None:
+    source = tmp_path / "main.sl"
+    source.write_text(
+        """import std.formats.regex as regex
+from std.formats.regex import Match
+
+fn describe(pattern: string, input: string) -> string:
+    let found = regex.compile(pattern).find(text=input)
+    if found is Match:
+        return `{found.start()}:{found.end()}:{found.text()}`
+    return 'absent'
+
+fn main():
+    print(comptime(describe('λ+', 'é! λλ?')))
+    print(comptime(describe('[0-9]+', 'olá')))
+    print(comptime(describe('$', 'é')))
+""",
+        encoding="utf-8",
+    )
+    result = invoke(standalone_linker, source, "run", "--optimize", str(source))
+    assert (result.returncode, result.stdout, result.stderr) == (0, "3:5:λλ\nabsent\n1:1:\n", "")
+
+
+def test_native_comptime_regex_find_cannot_embed_an_opaque_match(native_check_binary: Path, tmp_path: Path) -> None:
+    (tmp_path / "main.sl").write_text(
+        """import std.formats.regex as regex
+from std.formats.regex import Match
+
+fn extract() -> list[Match]:
+    let found = regex.compile('x').find('x')
+    if found is Match:
+        return [found]
+    return []
+
+fn main():
+    let matches = comptime(extract())
+    print(matches.len())
+""",
+        encoding="utf-8",
+    )
+    checked = run_check(native_check_binary, tmp_path, "--format=json", "main.sl")
+    assert (checked.returncode, checked.stderr) == (0, "")
+    [diagnostic] = json.loads(checked.stdout)["diagnostics"]
+    assert (diagnostic["code"], diagnostic["line"], diagnostic["column"]) == ("E0407", 11, 19)
+    assert diagnostic["message"] == "native comptime cannot embed a regex match"
+
+
+def test_native_comptime_regex_find_does_not_call_a_host_group_lookup(
+    native_check_binary: Path, tmp_path: Path
+) -> None:
+    (tmp_path / "main.sl").write_text(
+        """import std.formats.regex as regex
+from std.formats.regex import Match
+
+fn describe() -> string:
+    let found = regex.compile('x').find('x')
+    if found is Match:
+        return found.get('unknown') ?? 'absent'
+    return 'absent'
+
+fn main():
+    print(comptime(describe()))
+""",
+        encoding="utf-8",
+    )
+    checked = run_check(native_check_binary, tmp_path, "--format=json", "main.sl")
+    assert (checked.returncode, checked.stderr) == (0, "")
+    [diagnostic] = json.loads(checked.stdout)["diagnostics"]
+    assert diagnostic["code"] == "E0405"

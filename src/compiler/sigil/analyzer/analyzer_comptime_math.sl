@@ -1,5 +1,5 @@
 import std.numbers.math as math
-from std.formats.regex import Regex
+from std.formats.regex import Match, Regex
 from source_text import scalar_text
 from analyzer_scalars import fits_integer, floating_type, integer_type
 
@@ -17,6 +17,7 @@ export class ConstantValue:
     pub frozen: bool
     pub revision: int64 = 0
     pub regex_program: Option[Regex] = None
+    pub regex_match: Option[Match] = None
 
     fn new(kind: string, number: int64 = 0, real: float64 = 0.0, text: string = '', items: list[ConstantValue] = [],
            fields: list[string] = [], variant: string = '', frozen: bool = false):

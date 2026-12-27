@@ -196,6 +196,16 @@
             let kind = signature.parameter_types.get(index)
             locals.values.set(parameter.value, try self.constant_typed_expression(parameter.children.get(1), kind, locals, depth + 1))
 
+        if owner.module_name == 'std.formats.regex' and signature.pure:
+            let receiver = locals.values.get('self')
+            if receiver is ConstantValue:
+                if owner.node.value == 'Regex' and signature.name == 'find':
+                    let text = locals.values.get('text')
+                    if text is ConstantValue:
+                        return self.constant_regex_find(node, receiver, text, signature.return_type)
+                if owner.node.value == 'Match' and signature.name in ['start', 'end', 'text']:
+                    return self.constant_regex_location(node, receiver, signature.name)
+
         if constructor and owner.bases.len() == 1:
             let first = signature.body.len() == 0 ? None : signature.body.get(0)
             let explicit = first is Node ? first.kind == 'CallExpression' and first.value == 'super' : false

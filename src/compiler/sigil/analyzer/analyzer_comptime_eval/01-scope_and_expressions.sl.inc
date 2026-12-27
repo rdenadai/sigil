@@ -1,7 +1,7 @@
 import std.numbers.math as math
 import std.formats.encoding as encoding
 import std.formats.regex as regex
-from std.formats.regex import Regex, RegexError
+from std.formats.regex import Match, Regex, RegexError
 from analyzer_classes import ClassLayout, ClassMethod
 from analyzer_comptime_math import ConstantProblem, ConstantValue, boolean_value, constant_binary, constant_cast, constant_failure, constant_text, constant_unary, floating_value, string_value
 from analyzer_scalars import fits_int32, fitting_decimal, floating_type, integer_literal, integer_type, minimum_integer_magnitude, type_name
