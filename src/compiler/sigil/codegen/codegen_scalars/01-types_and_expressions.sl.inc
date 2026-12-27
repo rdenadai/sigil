@@ -10,7 +10,7 @@ from analyzer_flow import after_contracts, leading_contracts, loop_never_exits
 from analyzer_iterators import PIPELINE_ERROR_KIND
 from analyzer_pipes import replace_pipe_placeholder
 from analyzer_scalars import compatible, integer_literal, minimum_integer_magnitude
-from analyzer_records import EnumLayout, RecordField, WEAK_TYPE, record_static_name, signed_integer_literal
+from analyzer_records import EnumLayout, JSON_TYPE, RecordField, TO_JSON, WEAK_TYPE, record_static_name, signed_integer_literal
 from analyzer_symbols import Annotation, GenericParameters, ProtocolWitness, Signature, SpecializedCall
 from codegen_defaults import DefaultExpression, default_uses_try
 from source_unit import CompileUnit
@@ -607,6 +607,10 @@ class ScalarFunction:
                 if (info.reference_module == '@bound-equality' and self.layouts.object_layout(receiver.kind) is None and
                     self.layouts.protocols.get(receiver.kind) is None):
                     return member.value == 'hash' ? self.provided_hash(receiver, member) : self.provided_equals(receiver, member)
+        if method_value is Annotation and (method_value.reference_module == '@json-value' or
+            method_value.reference_module == '@bound-method' and method_value.reference_name == TO_JSON and
+            self.unit.analysis.records.accepts(JSON_TYPE, receiver.kind)):
+            return self.convert(receiver, JSON_TYPE, member)
         let receiver_class = self.layouts.object_layout(receiver.kind)
         if receiver_class is LoweredClass:
             return self.object_member(receiver, member, token, receiver_class)

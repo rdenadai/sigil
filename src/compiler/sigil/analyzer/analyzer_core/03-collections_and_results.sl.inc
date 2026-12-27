@@ -115,6 +115,14 @@
         let interface_layout = self.records.protocol_layout(receiver)
         if interface_layout is RecordLayout:
             return self.protocol_member(node, receiver, member, interface_layout, binding)
+        if (member.kind == 'CallExpression' and member.value == 'to_json' and
+            self.records.protocol_layout(TO_JSON) is RecordLayout and self.records.accepts(JSON_TYPE, receiver)):
+            if member.children.len() != 0:
+                self.error(member.token, 'E0306', `'to_json' expects 0 arguments, got {member.children.len()}`)
+                return ''
+            self.annotate(member, JSON_TYPE, '@json-value')
+            self.annotate(node, JSON_TYPE, binding_index=binding)
+            return JSON_TYPE
         if member.kind == 'CallExpression' and member.value == 'clone':
             if not receiver.starts_with('$') or self.records.covers(receiver, 'Cloneable', self.active_generics):
                 return self.clone_member(node, receiver, member, binding)
