@@ -61,7 +61,7 @@ void sigil_text_begin(void) {
 
 sigil_string *sigil_text_end(void) {
     sigil_text *text = current;
-    sigil_string *result = sigil_string_new(text->bytes, text->length, UINT64_MAX);
+    sigil_string *result = sigil_string_measured(text->bytes, text->length);
     current = text->outer;
     free(text->bytes);
     free(text);
