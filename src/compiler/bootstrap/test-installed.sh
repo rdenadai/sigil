@@ -16,6 +16,8 @@ mkdir -- "$output/diagnostics"
 "$compiler" test --seed 466 --cases 25 --build-dir "$output/tests" tests/properties
 "$compiler" test --sanitize=address --seed 466 --cases 10 --filter 'split then join' \
     --build-dir "$output/sanitized-tests" tests/properties/text_test.sl
+"$compiler" test --sanitize=address --optimize --build-dir "$output/effect-tests" \
+    tests/frontend/standalone/effects_test.sl
 "$compiler" build --build-dir "$output/tools" tests/benchmarks/native/compare.sl
 "$output/tools/compare" validate "$compiler" "$output/benchmarks"
 samples="$output/benchmark-pairs.csv"
