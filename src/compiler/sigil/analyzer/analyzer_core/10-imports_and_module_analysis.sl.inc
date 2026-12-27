@@ -22,6 +22,14 @@
             return true
         return kind in ['none', 'bool', 'byte', 'char', 'int8', 'int32', 'int64', 'float32', 'float64', 'complex', 'string'] or kind.starts_with('$')
 
+    fn import_signature_types(self, signature: Signature, owner: RecordLayouts) -> None:
+        self.records.import_type(signature.return_type, owner)
+        for kind in signature.parameter_types:
+            self.records.import_type(kind, owner)
+        for requirements in signature.generics.bounds.values():
+            for bound in requirements:
+                self.records.import_type(bound, owner)
+
     fn import_symbol(self, alias: string, item: Node, exported: ModuleExports, address: string) -> None:
         let name = item.value
         let fn_symbol = exported.functions.get(name)
@@ -44,9 +52,7 @@
             self.records.import_named_type(alias, named_type, exported.layouts)
             self.imported_types.add(alias)
         else if fn_symbol is Signature:
-            for kind in fn_symbol.parameter_types:
-                self.records.import_type(kind, exported.layouts)
-            self.records.import_type(fn_symbol.return_type, exported.layouts)
+            self.import_signature_types(fn_symbol, exported.layouts)
             self.imported_functions.set(alias, fn_symbol)
         else if binding is Binding:
             self.records.import_type(binding.type_name, exported.layouts)
@@ -183,9 +189,7 @@
                     return result
                 let signature = exported.functions.get(member.value)
                 if signature is Signature:
-                    for kind in signature.parameter_types:
-                        self.records.import_type(kind, exported.layouts)
-                    self.records.import_type(signature.return_type, exported.layouts)
+                    self.import_signature_types(signature, exported.layouts)
                     self.track_blocking_call(member, signature)
                     let result = self.call_signature(member, signature, expected)
                     self.annotate(member, result, signature.module_name, signature.name)
@@ -250,7 +254,7 @@
             let portable = self.portable_type(candidate.return_type)
             for kind in candidate.parameter_types:
                 portable := self.portable_type(kind) and portable
-            if portable and candidate.generics.bounds.len() == 0:
+            if portable:
                 self.exports.functions.set(name, candidate)
             else:
                 self.exports.other_names.add(name)
