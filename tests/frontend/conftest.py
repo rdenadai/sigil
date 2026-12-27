@@ -62,3 +62,13 @@ def standalone_linker(native_codegen: Path, tmp_path: Path) -> tuple[Path, dict[
     if "SIGIL_RUNTIME_ARCHIVE" in environment:
         environment["SIGIL_RUNTIME_ARCHIVE"] = str(archive)
     return native_codegen, environment
+
+
+@pytest.fixture
+def native_check_binary(monkeypatch: pytest.MonkeyPatch) -> Path:
+    binary = os.environ.get("SIGIL_NATIVE_FRONTEND")
+    if not binary:
+        pytest.skip("requires a native Sigil compiler executable")
+    monkeypatch.delenv("SIGIL_NATIVE_FRONTEND")
+    monkeypatch.delenv("SIGIL_NATIVE_CODEGEN", raising=False)
+    return Path(binary).absolute()

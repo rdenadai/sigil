@@ -158,11 +158,7 @@ fn main():
 
 def test_native_refinement_clause_cannot_change_the_value(native_codegen: Path, tmp_path: Path) -> None:
     source = tmp_path / "main.sl"
-    source.write_text(
-        "type Port = int32 where (value := 5) > 0\n\n"
-        "fn main():\n"
-        "    print(Port(0))\n"
-    )
+    source.write_text("type Port = int32 where (value := 5) > 0\n\nfn main():\n    print(Port(0))\n")
     output = tmp_path / "program.o"
     result = subprocess.run(
         [native_codegen, "compile-object", source, output],
@@ -286,7 +282,11 @@ fn main() -> Result[None, Error]:
 @pytest.mark.parametrize(
     ("declarations", "expression", "wanted"),
     [
-        ("type Label = string where 1 <= len(value) <= 4\n", "let bad: Label = 'longer'", "'longer' is not a valid Label"),
+        (
+            "type Label = string where 1 <= len(value) <= 4\n",
+            "let bad: Label = 'longer'",
+            "'longer' is not a valid Label",
+        ),
         ("type Known = bool where value\n", "let bad: Known = false", "false is not a valid Known"),
         (
             "type Period = string where value in ['day', 'month']\n",
@@ -353,7 +353,9 @@ fn main():
 
 
 @pytest.mark.e2e
-def test_native_record_and_tuple_refinements_reuse_the_base_representation(native_codegen: Path, tmp_path: Path) -> None:
+def test_native_record_and_tuple_refinements_reuse_the_base_representation(
+    native_codegen: Path, tmp_path: Path
+) -> None:
     (tmp_path / "geometry.sl").write_text(
         """module geometry
 

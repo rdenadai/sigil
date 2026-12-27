@@ -185,7 +185,11 @@ fn main():
         encoding="utf-8",
     )
     result = build_and_run(native_codegen, tmp_path)
-    assert (result.returncode, result.stdout, result.stderr) == (0, "asked a\ncleaned\naccepted <a>\n[a]\nblocking b\ncleaned\ncancelled b\n", "")
+    assert (result.returncode, result.stdout, result.stderr) == (
+        0,
+        "asked a\ncleaned\naccepted <a>\n[a]\nblocking b\ncleaned\ncancelled b\n",
+        "",
+    )
 
 
 @pytest.mark.e2e
@@ -220,7 +224,11 @@ fn main():
         encoding="utf-8",
     )
     result = build_and_run(native_codegen, tmp_path)
-    assert (result.returncode, result.stdout, result.stderr) == (0, "stopping\ncleanup\naborted 3\ncleanup\ncontinued 90\n3\ncleanup\ncontinued 4\n", "")
+    assert (result.returncode, result.stdout, result.stderr) == (
+        0,
+        "stopping\ncleanup\naborted 3\ncleanup\ncontinued 90\n3\ncleanup\ncontinued 4\n",
+        "",
+    )
 
 
 @pytest.mark.e2e
@@ -270,7 +278,11 @@ fn main():
         encoding="utf-8",
     )
     result = build_and_run(native_codegen, tmp_path)
-    assert (result.returncode, result.stdout, result.stderr) == (0, "cleanup\nvalue\ncleanup\nvalue\nprefix\ncleanup\ncancelled\nquiet\nquiet\n", "")
+    assert (result.returncode, result.stdout, result.stderr) == (
+        0,
+        "cleanup\nvalue\ncleanup\nvalue\nprefix\ncleanup\ncancelled\nquiet\nquiet\n",
+        "",
+    )
 
 
 @pytest.mark.e2e

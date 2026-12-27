@@ -1,6 +1,5 @@
 """Build and run programs through the standalone compiler and the system linker."""
 
-import json
 import os
 from pathlib import Path
 import shutil

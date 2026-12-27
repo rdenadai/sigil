@@ -461,9 +461,7 @@ test 'checked generators'(ports: list[Service], name: Name, flag: Confirmed):
 type Confirmed = bool where value
 """
     )
-    result = invoke(
-        standalone_linker, source, "test", "--format=json", "--seed=42", "--cases=30", str(source)
-    )
+    result = invoke(standalone_linker, source, "test", "--format=json", "--seed=42", "--cases=30", str(source))
     assert (result.returncode, result.stderr) == (0, ""), result.stdout
     (outcome,) = json.loads(result.stdout)["results"]
     assert outcome["property"]["cases"] == 30
@@ -481,9 +479,7 @@ test 'impossible'(value: Impossible):
     assert false
 """
     )
-    result = invoke(
-        standalone_linker, source, "test", "--format=json", "--seed=42", "--cases=3", str(source)
-    )
+    result = invoke(standalone_linker, source, "test", "--format=json", "--seed=42", "--cases=3", str(source))
     assert (result.returncode, result.stderr) == (1, ""), result.stdout
     (outcome,) = json.loads(result.stdout)["results"]
     assert "Impossible" in outcome["stderr"]
@@ -518,9 +514,7 @@ test 'JSON preserves a checked port'(port: Port):
     assert preserved
 """
     )
-    result = invoke(
-        standalone_linker, source, "test", "--format=json", "--seed=42", "--cases=15", str(source)
-    )
+    result = invoke(standalone_linker, source, "test", "--format=json", "--seed=42", "--cases=15", str(source))
     assert (result.returncode, result.stderr) == (0, ""), result.stdout
     (outcome,) = json.loads(result.stdout)["results"]
     assert outcome["property"]["cases"] == 15
