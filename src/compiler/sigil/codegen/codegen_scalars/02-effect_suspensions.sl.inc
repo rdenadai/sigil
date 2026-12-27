@@ -170,8 +170,10 @@
             if not self.suspension_input_call(argument) or argument.kind in ['NamedArgument', 'SpreadExpression']:
                 return Err(unsupported(argument))
         let operation = try self.effect_operation(handled)
+        let capture_factory_call = self.effect_factory_bindings.contains(binding.address)
         let suspension = EffectSuspension(signature, operation, request, [], [], [], 0, signature.body,
-                                          signature.parameter_types, None, closure=binding)
+                                          signature.parameter_types, None, closure=binding,
+                                          capture_factory_call=capture_factory_call)
         return self.emit_suspension(node, clause, kind, suspension)
 
     fn handle_direct_suspension(self, node: Node, clause: Node, kind: string) -> Result[Operand, CodegenError]:
@@ -230,6 +232,11 @@
                 self.managed_slots.append(StorageSlot { kind: parameter, address: address })
         if subject.kind == 'PerformExpression':
             try self.save_operation_arguments(subject, operation, shape, arguments)
+        else if suspension.capture_factory_call:
+            let closure = suspension.closure
+            if closure is not StorageSlot:
+                return Err(unsupported(subject))
+            try self.capture_factory_perform(label, subject, closure, operation, suspension.request, arguments)
         else:
             frame := try self.suspension_frame(suspension, subject)
             try self.operation_payload(label, frame, suspension, shape, arguments)

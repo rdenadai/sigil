@@ -1,4 +1,5 @@
-    fn bind(self, name: string, operand: Operand, effect_lambda: Option[Signature] = None) -> None:
+    fn bind(self, name: string, operand: Operand, effect_lambda: Option[Signature] = None,
+            effect_factory: bool = false) -> None:
         let slot = `%local{self.next_label()}`
         let ty = self.layouts.payload_type(operand.kind)
         self.allocations.append(`    {slot} = alloca {ty}`)
@@ -8,6 +9,8 @@
         self.values.set(name, storage)
         if effect_lambda is Signature:
             self.effect_lambdas.set(slot, effect_lambda)
+            if effect_factory:
+                self.effect_factory_bindings.add(slot)
         if self.needs_storage(operand.kind):
             self.managed_slots.append(storage)
 
@@ -129,8 +132,11 @@
                 self.release(operand)
                 return Ok(false)
             let kind = self.node_kind(node)
-            let lambda_signature = node.kind == 'ConstantDeclaration' ? self.effect_lambda_signature(child, kind) : None
-            self.bind(node.value, try self.convert(operand, kind, child), effect_lambda=lambda_signature)
+            let factory_signature = self.effect_factory_signature(node, child, kind)
+            let lambda_signature = factory_signature is Signature ? factory_signature :
+                node.kind == 'ConstantDeclaration' ? self.effect_lambda_signature(child, kind) : None
+            self.bind(node.value, try self.convert(operand, kind, child), effect_lambda=lambda_signature,
+                      effect_factory=factory_signature is Signature)
             return Ok(false)
         if node.kind in ['DestructuringDeclaration', 'DestructuringAssignment']:
             try self.destructure(node)
@@ -354,6 +360,7 @@
         return initialize_environment ? ['i32 %argc', 'ptr %argv'] : []
 
     fn lower_body(self, signature: Signature) -> Result[None, CodegenError]:
+        self.source_body := signature.body
         if self.has_precondition(signature) or signature.name.starts_with('.record.invariant.') or signature.measure_group != '':
             self.contract_caller := self.take_contract_caller()
         self.prepare_postconditions(signature)

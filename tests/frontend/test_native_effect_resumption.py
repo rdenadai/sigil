@@ -246,3 +246,43 @@ fn main():
 """,
         "owned 5:7\nagain\n<owned 5:7>\nchanged\n",
     )
+
+
+@pytest.mark.e2e
+@pytest.mark.parametrize(("choice", "prompt"), [("A", "heap12A"), ("B", "other12B:heap12")])
+def test_multishot_factory_callable_uses_the_selected_body_and_capture(
+    native_codegen: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, choice: str, prompt: str
+) -> None:
+    monkeypatch.setenv("SIGIL_STANDALONE_E2E", str(native_codegen))
+    run_with_asan(
+        tmp_path,
+        """effect Ask:
+    fn value(prompt: string) -> string:
+        ...
+
+fn maker(label: string, other: string, choose_other: bool) -> (Callable[string] & {Ask}):
+    let operation: Callable[string] & {Ask} = lambda -> string & {Ask} => perform Ask.value(`{label}A`)
+    if choose_other:
+        operation := lambda -> string & {Ask} => perform Ask.value(`{other}B:{label}`)
+    print('factory')
+    return operation
+
+fn main():
+    let base = 12
+    let label = `heap{base}`
+    let other = `other{base}`
+    let operation = maker(label, other, input() == 'B')
+    label := 'changed'
+    other := 'discarded'
+    let result = handle operation():
+        effect Ask.value(prompt):
+            print(prompt)
+            let first = resume prompt
+            let second = resume `again {prompt}`
+            print(second)
+            return first
+    print(result)
+""",
+        f"factory\n{prompt}\nagain {prompt}\n{prompt}\n",
+        input_data=f"{choice}\n",
+    )
