@@ -442,6 +442,9 @@ class ScalarFunction:
             return self.cast_refinement_literal(node, kind)
         if object_call is Annotation and object_call.reference_module == '@refinement-literal':
             return Ok(Operand { kind: kind, value: object_call.reference_name })
+        if object_call is Annotation and object_call.reference_module == '@check-refinement-number':
+            let value = Operand { kind: refinement_storage(kind), value: object_call.reference_name }
+            return self.check_refined_operand(node, kind, value)
         if object_call is Annotation and object_call.reference_module == '@refinement-cast':
             return self.cast_refinement(node, kind)
         if object_call is Annotation and object_call.reference_module == '@primitive-static':

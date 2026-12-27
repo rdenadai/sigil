@@ -35,6 +35,10 @@
     fn refinement_functions(self, nodes: list[Node]) -> list[Node]:
         let generated: list[Node] = []
         let definitions: list[RefinementLayout] = []
+        let builtin_length = not self.imported_name('len')
+        for node in nodes:
+            if node.value == 'len':
+                builtin_length := false
         for node in nodes:
             if node.kind == 'RefinementDeclaration':
                 let written = self.refinement_written_target(node.children.get(1).children.get(0))
@@ -46,6 +50,7 @@
                 let layout = self.records.named_refinement(node.value)
                 if layout is RefinementLayout:
                     layout.clause := self.refinement_clause_text(node)
+                    layout.builtin_length := builtin_length
                     definitions.append(layout)
         for layout in definitions:
             for routine in self.refinement_node_functions(layout):
@@ -177,20 +182,20 @@
         if (number is int64 and integer_type(raw) and integer_type(actual) and
             (raw == 'byte' ? number >= 0 and number <= 255 : fits_integer(raw, number))):
             let known = {'value': number}
+            let given = ConstantValue(raw, number)
+            let runtime = false
             let current: Option[RefinementLayout] = layout
             loop current is RefinementLayout:
                 let predicate = current.node.children.get(1).children.get(0)
-                let proof = self.contract_truth(predicate, known, {})
-                if proof is None:
-                    self.error(node.token, 'E0300', `Cannot prove that {number} is a valid {layout.source_name}`,
-                               help=`Use {layout.source_name}.from(...) to check the value at runtime`)
-                    return ''
-                if not (proof ?? false):
+                let folded = self.contract_truth(predicate, known, {})
+                let proof = folded is bool ? folded : self.refinement_constant_proof(current, given)
+                if proof is bool and not proof:
                     let actual_clause = current.clause == '' ? self.refinement_clause_text(current.node) : current.clause
                     self.error(node.token, 'E0401', `{number} is not a valid {layout.source_name}: requires {actual_clause}`)
                     return ''
+                runtime := runtime or proof is None
                 current := self.records.refinements.get(current.parent)
-            self.annotate(node, target, '@refinement-literal', number.to_string())
+            self.annotate(node, target, runtime ? '@check-refinement-number' : '@refinement-literal', number.to_string())
             return target
         if self.records.accepts(raw, actual):
             let given = self.records.shown(actual, source_types=true)
@@ -219,20 +224,20 @@
         return ''
 
     fn refine_primitive_literal(self, node: Node, layout: RefinementLayout, raw: string) -> string:
-        let runtime = raw != 'bool'
-        if raw == 'bool':
-            let known = {'value': node.value == 'true'}
-            let current: Option[RefinementLayout] = layout
-            loop current is RefinementLayout:
-                let predicate = current.node.children.get(1).children.get(0)
-                let proof = self.contract_truth(predicate, {}, known)
-                if proof is None:
-                    runtime := true
-                    break
-                if not (proof ?? false):
-                    let clause = current.clause == '' ? self.refinement_clause_text(current.node) : current.clause
-                    self.error(node.token, 'E0401', `{node.value} is not a valid {layout.source_name}: requires {clause}`)
-                    return ''
-                current := self.records.refinements.get(current.parent)
+        let evaluator = ConstantEvaluator({}, {}, self.records, {})
+        let given = match evaluator.expression(node, {}, raw):
+            Ok(value) => value
+            Err(_) => None
+        let runtime = given is not ConstantValue
+        let current: Option[RefinementLayout] = layout
+        loop given is ConstantValue and current is RefinementLayout:
+            let proof = self.refinement_constant_proof(current, given)
+            if proof is bool and not proof:
+                let clause = current.clause == '' ? self.refinement_clause_text(current.node) : current.clause
+                let value = self.refinement_constant_description(given)
+                self.error(node.token, 'E0401', `{value} is not a valid {layout.source_name}: requires {clause}`)
+                return ''
+            runtime := runtime or proof is None
+            current := self.records.refinements.get(current.parent)
         self.annotate(node, layout.kind, runtime ? '@check-refinement-literal' : '@primitive-refinement')
         return layout.kind

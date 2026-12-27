@@ -281,3 +281,57 @@ fn main() -> Result[None, Error]:
         "the column 'enabled' breaks a condition of Enabled: requires value\n",
         "",
     )
+
+
+@pytest.mark.parametrize(
+    ("declarations", "expression", "wanted"),
+    [
+        ("type Label = string where 1 <= len(value) <= 4\n", "let bad: Label = 'longer'", "'longer' is not a valid Label"),
+        ("type Known = bool where value\n", "let bad: Known = false", "false is not a valid Known"),
+        ("type Initial = char where value != c'?'\n", "let bad: Initial = c'?'", "'?' is not a valid Initial"),
+        (
+            "type Even = int32 where even(value)\n\npure fn even(value: int32) -> bool:\n    return value % 2 == 0\n",
+            "let bad: Even = 5",
+            "5 is not a valid Even",
+        ),
+    ],
+)
+def test_native_refinement_constant_predicates_reject_invalid_literals(
+    native_codegen: Path, tmp_path: Path, declarations: str, expression: str, wanted: str
+) -> None:
+    source = tmp_path / "main.sl"
+    source.write_text(f"{declarations}\nfn main():\n    {expression}\n")
+    output = tmp_path / "program.o"
+    result = subprocess.run(
+        [native_codegen, "compile-object", source, output],
+        text=True,
+        capture_output=True,
+        timeout=15,
+        env={**os.environ, "PATH": ""},
+    )
+    assert result.returncode == 2, result.stderr
+    assert f"E0401: {wanted}: requires" in result.stdout
+    assert not output.exists()
+
+
+@pytest.mark.e2e
+def test_native_refinement_unknown_literals_are_checked_at_runtime(native_codegen: Path, tmp_path: Path) -> None:
+    (tmp_path / "main.sl").write_text(
+        """type Even = int32 where even(value)
+
+pure fn even(value: int32) -> bool:
+    let remainder = value % 2
+    return remainder == 0
+
+fn main():
+    let good: Even = 6
+    print(good)
+    let bad: Even = 5
+    print(bad)
+"""
+    )
+    result = build_and_run(native_codegen, tmp_path)
+    assert result.returncode != 0
+    assert result.stdout == "6\n"
+    assert "contract violated: Even requires even(value)" in result.stderr
+    assert "blame: conversion" in result.stderr
