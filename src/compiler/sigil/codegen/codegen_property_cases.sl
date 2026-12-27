@@ -1,5 +1,7 @@
-from analyzer_scalars import integer_literal
+from analyzer_scalars import integer_literal, refinement_storage
 from analyzer_symbols import Signature
+from codegen_errors import CodegenError
+from codegen_property_refinements import add_refinement
 from codegen_records import LoweredRecord
 from codegen_types import LoweredTypes, array_parts, callable_kind, element_operations, list_element, map_parts, set_element, sum_parts, tuple_parts, union_parts, variadic_tuple_element
 
@@ -22,6 +24,8 @@ record PropertyShape:
     length: int64 = 0
 
 fn property_shape(kind: string) -> PropertyShape:
+    if kind.starts_with('.refined.'):
+        return property_shape(refinement_storage(kind))
     let index: int64 = 0
     for candidate in SCALARS:
         index += 1
@@ -64,10 +68,10 @@ export fn property_type_supported(kind: string, depth: int64 = 0) -> bool:
     return true
 
 fn add_shape(lines: list[string], names: map[string, string], prefix: string, kind: string,
-             layouts: LoweredTypes, elements: set[string], seen: map[string, string]) -> string:
+             layouts: LoweredTypes, elements: set[string], seen: map[string, string]) -> Result[string, CodegenError]:
     let earlier = seen.get(kind)
     if earlier is string:
-        return earlier
+        return Ok(earlier)
     let shape_kind = property_shape(kind)
     let shape = `@{prefix}.shape`
     seen.set(kind, shape)
@@ -94,7 +98,7 @@ fn add_shape(lines: list[string], names: map[string, string], prefix: string, ki
     let offsets: list[string] = []
     for index in 0..parts_kind.len():
         let part = parts_kind.get(index)
-        let child = add_shape(lines, names, `{prefix}.part{index}`, part, layouts, elements, seen)
+        let child = try add_shape(lines, names, `{prefix}.part{index}`, part, layouts, elements, seen)
         parts.append(`ptr {child}`)
         if number in [SHAPE_TUPLE, SHAPE_OPTION, SHAPE_RESULT, SHAPE_NATIVE_UNION, SHAPE_RECORD]:
             let field = index + (number in [SHAPE_TUPLE, SHAPE_RECORD] ? 0 : 1)
@@ -109,13 +113,14 @@ fn add_shape(lines: list[string], names: map[string, string], prefix: string, ki
         lines.append(`{positions} = private constant [{offsets.len()} x i64] [{', '.join(offsets)}]`)
     if fields.len() > 0:
         lines.append(`{labels} = private constant [{fields.len()} x ptr] [{', '.join(fields)}]`)
+    let limit = try add_refinement(lines, names, prefix, kind, layouts)
     let layout = '{ i64, ptr, ptr, i64, i64, ptr, ptr, ptr, ptr }'
-    lines.append(`{shape} = private constant {layout} \{ i64 {number}, ptr {ops}, ptr @{prefix}.type, i64 {shape_kind.length}, i64 {parts.len()}, ptr {children}, ptr {positions}, ptr {labels}, ptr null \}`)
-    return shape
+    lines.append(`{shape} = private constant {layout} \{ i64 {number}, ptr {ops}, ptr @{prefix}.type, i64 {shape_kind.length}, i64 {parts.len()}, ptr {children}, ptr {positions}, ptr {labels}, ptr {limit} \}`)
+    return Ok(shape)
 
 export fn property_wrapper(label: string, case_index: int64, signature: Signature,
                            layouts: LoweredTypes, constants: map[string, string],
-                           declarations: map[string, string], elements: set[string]) -> list[string]:
+                           declarations: map[string, string], elements: set[string]) -> Result[list[string], CodegenError]:
     declarations.set('sigil_property_generate', 'declare void @sigil_property_generate(ptr, ptr)')
     declarations.set('sigil_property_argument', 'declare void @sigil_property_argument(ptr, ptr, ptr)')
     let lines: list[string] = []
@@ -126,7 +131,7 @@ export fn property_wrapper(label: string, case_index: int64, signature: Signatur
         let parameter = signature.parameters.get(index).value
         let prefix = `.sigil.property.{case_index}.{index}`
         constants.set(`{prefix}.name`, parameter)
-        shapes.append(add_shape(lines, constants, prefix, kind, layouts, elements, seen))
+        shapes.append(try add_shape(lines, constants, prefix, kind, layouts, elements, seen))
     lines.append(`define internal void {label}.case() \{`)
     lines.append('entry:')
     let arguments: list[string] = []
@@ -154,4 +159,4 @@ export fn property_wrapper(label: string, case_index: int64, signature: Signatur
             lines.append(`    call void @{element_operations(kind)}.release(ptr %slot{index})`)
     lines.append('    ret void')
     lines.append('}')
-    return lines
+    return Ok(lines)

@@ -23,6 +23,10 @@ export fn integer_width(kind: string) -> int64:
 export fn element_operations(kind: string) -> string:
     return `.sigil.element.{encoding.hex(encoding.utf8(kind))}`
 
+export fn function_symbol(scope: string, name: string) -> string:
+    let qualified = `{scope}:{name}`
+    return name == 'main' ? '@main' : `@sigil_{encoding.hex(encoding.utf8(qualified))}`
+
 export fn floating(kind: string) -> bool:
     return kind in ['float32', 'float64'] or (kind.starts_with('.refined.') and floating(refinement_storage(kind)))
 

@@ -16,6 +16,7 @@ from codegen_defaults import DefaultExpression, default_uses_try
 from source_unit import CompileUnit
 from codegen_test_entry import test_case_name, test_dispatch
 from codegen_property_cases import property_wrapper
+from codegen_types import function_symbol
 from codegen_errors import CodegenError, unsupported
 from codegen_list_access import list_access_ir, list_access_name
 from codegen_literals import decode_text, float_constant
@@ -92,7 +93,7 @@ fn qualified(scope: string, name: string) -> string:
     return `{scope}:{name}`
 
 fn symbol(scope: string, name: string) -> string:
-    return name == 'main' ? '@main' : `@sigil_{encoding.hex(encoding.utf8(qualified(scope, name)))}`
+    return function_symbol(scope, name)
 
 fn key(kind: string, token: Token, value: string) -> string:
     return `{kind}:{token.line}:{token.column}:{token.end_column}:{value}`

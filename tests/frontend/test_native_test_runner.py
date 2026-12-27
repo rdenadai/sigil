@@ -433,3 +433,94 @@ def test_standalone_property_keeps_only_the_tail_of_noisy_output(
     (outcome,) = json.loads(result.stdout)["results"]
     assert len(outcome["stdout"]) == 65536
     assert outcome["stdout"].endswith("finished\n")
+
+
+@pytest.mark.e2e
+def test_standalone_generates_bounded_refinements_in_nested_property_types(
+    standalone_linker: tuple[Path, dict[str, str]], tmp_path: Path
+) -> None:
+    (tmp_path / "limits.sl").write_text(
+        """module limits
+
+export type Port = int32 where 65000 <= value <= 65535
+export type Service = Port where value >= 65490 and value % 2 == 0
+export type Name = string where 3 <= len(value) <= 4
+"""
+    )
+    source = tmp_path / "property.sl"
+    source.write_text(
+        """from limits import Service, Name
+
+test 'checked generators'(ports: list[Service], name: Name, flag: Confirmed):
+    assert len(name) >= 3 and len(name) <= 4
+    assert flag
+    for port in ports:
+        assert port >= 65490 and port <= 65535
+        assert port % 2 == 0
+
+type Confirmed = bool where value
+"""
+    )
+    result = invoke(
+        standalone_linker, source, "test", "--format=json", "--seed=42", "--cases=30", str(source)
+    )
+    assert (result.returncode, result.stderr) == (0, ""), result.stdout
+    (outcome,) = json.loads(result.stdout)["results"]
+    assert outcome["property"]["cases"] == 30
+
+
+@pytest.mark.e2e
+def test_standalone_reports_refinement_with_no_values(
+    standalone_linker: tuple[Path, dict[str, str]], tmp_path: Path
+) -> None:
+    source = tmp_path / "property.sl"
+    source.write_text(
+        """type Impossible = int32 where value > 30 and value < 2
+
+test 'impossible'(value: Impossible):
+    assert false
+"""
+    )
+    result = invoke(
+        standalone_linker, source, "test", "--format=json", "--seed=42", "--cases=3", str(source)
+    )
+    assert (result.returncode, result.stderr) == (1, ""), result.stdout
+    (outcome,) = json.loads(result.stdout)["results"]
+    assert "Impossible" in outcome["stderr"]
+    assert "value > 30 and value < 2" in outcome["stderr"]
+    assert "assert false" not in outcome["stderr"]
+
+
+@pytest.mark.e2e
+def test_standalone_round_trips_generated_refinements_through_json_records(
+    standalone_linker: tuple[Path, dict[str, str]], tmp_path: Path
+) -> None:
+    source = tmp_path / "property.sl"
+    source.write_text(
+        """import std.formats.json as json
+from std.formats.json import FromJson, JsonError, ToJson
+
+type Port = int32 where value in 65000..65536
+
+@derive(FromJson, ToJson)
+record Endpoint:
+    port: int32
+
+fn round_trip(port: Port) -> Result[int32, JsonError]:
+    let text = try json.dump(Endpoint { port: port })
+    let decoded = try json.parse_as[Endpoint](text)
+    return Ok(decoded.port)
+
+test 'JSON preserves a checked port'(port: Port):
+    let preserved = match round_trip(port):
+        Ok(decoded) => decoded == port
+        Err(_) => false
+    assert preserved
+"""
+    )
+    result = invoke(
+        standalone_linker, source, "test", "--format=json", "--seed=42", "--cases=15", str(source)
+    )
+    assert (result.returncode, result.stderr) == (0, ""), result.stdout
+    (outcome,) = json.loads(result.stdout)["results"]
+    assert outcome["property"]["cases"] == 15

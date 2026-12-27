@@ -441,7 +441,8 @@ export fn emit_scalar_ir(units: list[CompileUnit], library: bool = false, test_c
                         body.specialized_label := `{emitter.specialized_label}.generator.{parameter}`
                         for line in try body.lower(generator, false, []):
                             sections.append(line)
-                for line in property_wrapper(emitter.specialized_label, index, signature, layouts, constants, external, element_types):
+                let wrapper = try property_wrapper(emitter.specialized_label, index, signature, layouts, constants, external, element_types)
+                for line in wrapper:
                     sections.append(line)
         for line in test_dispatch(test_cases, environment, entry_steps, external):
             sections.append(line)
