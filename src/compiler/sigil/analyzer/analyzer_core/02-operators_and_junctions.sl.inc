@@ -641,7 +641,7 @@
     fn tuple_type(self, node: Node, expected: string) -> string:
         let types: list[string] = []
         let family = self.records.base(expected)
-        let hints = family in ['tuple', 'tuple...'] ? self.records.arguments(expected) : []
+        let hints = family in ['tuple', 'tuple...', 'Entry'] ? self.records.arguments(expected) : []
         for index in 0..node.children.len():
             let hint = family == 'tuple...' ? hints.get(0) : index < hints.len() ? hints.get(index) : ''
             let value = node.children.get(index)

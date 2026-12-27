@@ -6,7 +6,7 @@
         if seen.contains(kind) or self.specialization_grows(kind):
             return false
         let shape = self.base(kind)
-        if shape in ['list', 'array', 'Option', 'Result', 'Union', 'tuple', 'tuple...']:
+        if shape in ['list', 'array', 'Option', 'Result', 'Union', 'tuple', 'tuple...', 'Entry']:
             for argument in self.arguments(kind):
                 if self.contains_complex(argument, seen):
                     return true
@@ -80,7 +80,7 @@
             return kind
         if family in ['map', 'set', 'list', 'Task'] or self.is_callable_kind(kind):
             return kind
-        if family in ['array', 'tuple', 'tuple...', 'Option', 'Result', 'Union']:
+        if family in ['array', 'tuple', 'tuple...', 'Entry', 'Option', 'Result', 'Union']:
             for argument in self.arguments(kind):
                 let failure = self.unhashable_part(argument, seen)
                 if failure != '':
@@ -163,7 +163,7 @@
                 let problem = self.derived_hash_problem(kind, hash_owner, GenericParameters())
                 if problem != '':
                     return AnalysisIssue { token: token, code: 'E0305', message: message, note: problem }
-        else if identity in ['array', 'tuple', 'Option', 'Result', 'Union']:
+        else if identity in ['array', 'tuple', 'Entry', 'Option', 'Result', 'Union']:
             for argument in self.arguments(kind):
                 let issue = self.class_key_problem(argument, token, use, visited)
                 if issue is AnalysisIssue:
@@ -176,7 +176,7 @@
     pub fn order_problem(self, kind: string, active: GenericParameters, depth: int64 = 0) -> Option[OrderProblem]:
         if depth >= 64:
             return OrderProblem {}
-        if self.base(kind) in ['tuple', 'tuple...']:
+        if self.base(kind) in ['tuple', 'tuple...', 'Entry']:
             for part in self.arguments(kind):
                 let problem = self.order_problem(part, active, depth + 1)
                 if problem is OrderProblem:
@@ -293,7 +293,7 @@
         if is_c_pointer(kind):
             return true
         let family = self.base(kind)
-        if family in ['list', 'set', 'array', 'map', 'Option', 'Result', 'tuple', 'any', 'all', 'Union', 'Iterator', 'Task'] or self.contains(kind) or self.class_layouts.get(family) is not None or self.enum_type(kind) is not None:
+        if family in ['list', 'set', 'array', 'map', 'Option', 'Result', 'tuple', 'Entry', 'any', 'all', 'Union', 'Iterator', 'Task'] or self.contains(kind) or self.class_layouts.get(family) is not None or self.enum_type(kind) is not None:
             for argument in self.arguments(kind):
                 if self.stores_c_pointer(argument):
                     return true
@@ -426,12 +426,18 @@
             return false
         let wanted = self.applications.get(target)
         let given = self.applications.get(actual)
-        if wanted is AppliedRecord and wanted.base == 'tuple...' and given is AppliedRecord and given.base in ['tuple', 'tuple...']:
+        if wanted is AppliedRecord and wanted.base == 'tuple...' and given is AppliedRecord and given.base in ['tuple', 'tuple...', 'Entry']:
             if given.arguments.len() == 0:
                 return false
             let element = wanted.arguments.get(0)
             for kind in given.arguments:
                 if not self.accepts(element, kind):
+                    return false
+            return true
+        if (wanted is AppliedRecord and given is AppliedRecord and wanted.base in ['tuple', 'Entry'] and
+            given.base in ['tuple', 'Entry'] and wanted.arguments.len() == given.arguments.len()):
+            for index in 0..wanted.arguments.len():
+                if not self.accepts(wanted.arguments.get(index), given.arguments.get(index)):
                     return false
             return true
         if self.junction(actual) and target == 'bool':
@@ -482,11 +488,6 @@
                     return self.accepts(wanted.arguments.get(0), given.arguments.get(0))
                 if wanted.base in ['Result', 'map']:
                     return self.accepts(wanted.arguments.get(0), given.arguments.get(0)) and self.accepts(wanted.arguments.get(1), given.arguments.get(1))
-                if wanted.base == 'tuple' and wanted.arguments.len() == given.arguments.len():
-                    for index in 0..wanted.arguments.len():
-                        if not self.accepts(wanted.arguments.get(index), given.arguments.get(index)):
-                            return false
-                    return true
         return false
 
     pub fn annotation(self, node: Node, parameters: list[string] = [], aliases: map[string, string] = {},
@@ -614,6 +615,10 @@
             if name == 'Iterator' and node.children.len() == 1:
                 let kind = try self.annotation(node.children.get(0), parameters, aliases, self_type)
                 return Ok(self.apply_type('Iterator', [kind]))
+            if node.children.len() == 2 and (name == 'Entry' or name.lower() == 'entry'):
+                let key = try self.annotation(node.children.get(0), parameters, aliases, self_type)
+                let value = try self.annotation(node.children.get(1), parameters, aliases, self_type)
+                return Ok(self.apply_type('Entry', [key, value]))
             if name == 'range' and node.children.len() == 1:
                 let kind = try self.annotation(node.children.get(0), parameters, aliases, self_type)
                 if kind not in ['int8', 'int32', 'int64', 'byte']:
@@ -715,14 +720,15 @@
             return ''
         let written = self.applications.get(template)
         let obtained = self.applications.get(actual)
-        if written is AppliedRecord and written.base == 'tuple...' and obtained is AppliedRecord and obtained.base in ['tuple', 'tuple...']:
+        if written is AppliedRecord and written.base == 'tuple...' and obtained is AppliedRecord and obtained.base in ['tuple', 'tuple...', 'Entry']:
             for kind in obtained.arguments:
                 let mismatch = self.infer(written.arguments.get(0), kind, fixed, found)
                 if mismatch != '':
                     return mismatch
             return ''
         if (written is AppliedRecord and obtained is AppliedRecord and written.arguments.len() == obtained.arguments.len() and
-                (written.base == obtained.base or self.is_callable_kind(template) and self.is_callable_kind(actual))):
+                (written.base == obtained.base or written.base in ['tuple', 'Entry'] and obtained.base in ['tuple', 'Entry'] or
+                 self.is_callable_kind(template) and self.is_callable_kind(actual))):
             for index in 0..written.arguments.len():
                 let mismatch = self.infer(written.arguments.get(index), obtained.arguments.get(index), fixed, found)
                 if mismatch != '':

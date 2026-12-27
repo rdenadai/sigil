@@ -524,7 +524,7 @@
                 return self.destructured_leaves(children.get(1), tail, leaves, names)
             self.error(pattern.token, 'E0376', 'Tuple pattern does not match subject tuple')
             return false
-        if self.records.base(kind) != 'tuple' or prefix > types.len() or not rest and prefix != types.len():
+        if self.records.base(kind) not in ['tuple', 'Entry'] or prefix > types.len() or not rest and prefix != types.len():
             self.error(pattern.token, 'E0376', 'Tuple pattern does not match subject tuple')
             return false
         for index in 0..prefix:
@@ -626,6 +626,9 @@
                 let origin = self.lookup(left.value)
                 if origin >= 0:
                     let receiver = self.narrowed.get(origin, self.bindings.get(origin).type_name)
+                    if self.records.base(receiver) == 'Entry':
+                        self.error(left.token, 'E0365', 'Invalid assignment target')
+                        return ''
                     let interface_layout = self.records.protocol_layout(receiver)
                     if interface_layout is RecordLayout:
                         return self.protocol_assignment(node, left, receiver, interface_layout, origin)

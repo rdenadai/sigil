@@ -329,6 +329,13 @@
         return ''
 
     fn record_member(self, receiver: string, member: Node, anchor: Token) -> string:
+        if self.records.base(receiver) == 'Entry':
+            if member.value not in ['key', 'value']:
+                self.error(member.token, 'E0362', `Unknown Entry member '{member.value}'`)
+                return ''
+            let kind = self.records.arguments(receiver).get(member.value == 'key' ? 0 : 1)
+            self.annotate(member, kind, '@entry-field', member.value)
+            return member.children.len() == 0 ? kind : self.projected_member(member, kind, member.children.get(0))
         if member.kind == 'CallExpression' and self.records.base(receiver) in ['list', 'array', 'map', 'set']:
             return self.value_member(member, receiver, member, -1)
         if receiver.slice(0, 1) == '$':

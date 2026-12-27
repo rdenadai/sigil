@@ -917,3 +917,46 @@ def test_pipeline_error_is_not_a_user_constructible_record(native_check_binary: 
         "A program cannot build a PipelineError",
         "Declare a record with a `message`, and return it as an Error",
     )
+
+
+def test_map_iterators_expose_key_and_value_as_entry(native_check_binary: Path, tmp_path: Path) -> None:
+    (tmp_path / "main.sl").write_text(
+        """fn get_key[K, V](entry: Entry[K, V]) -> K:
+    return entry.key
+
+fn values() -> Iterator[Entry[string, int64]]:
+    yield from {'a': int64(42)}
+
+fn main() -> Result[None, PipelineError]:
+    let table: map[string, int64] = {'a': 42}
+    for entry in iter(table):
+        let (key, value) = entry
+        let pair: tuple[string, int64] = entry
+        let copied: Entry[string, int64] = pair
+        let text: string = copied.key.upper()
+        let number: int64 = copied.value
+        print(get_key(entry))
+    for entry in values():
+        print(entry.value)
+    return Ok(None)
+"""
+    )
+    checked = run_check(native_check_binary, tmp_path, "--format=json", "main.sl")
+    assert (checked.returncode, checked.stderr) == (0, "")
+    assert json.loads(checked.stdout)["diagnostics"] == []
+
+
+def test_entry_fields_are_read_only(native_check_binary: Path, tmp_path: Path) -> None:
+    (tmp_path / "main.sl").write_text(
+        """fn inspect(entry: Entry[string, int32]):
+    entry.key := 'other'
+    print(entry.missing)
+"""
+    )
+    checked = run_check(native_check_binary, tmp_path, "--format=json", "main.sl")
+    assert (checked.returncode, checked.stderr) == (0, "")
+    diagnostics = json.loads(checked.stdout)["diagnostics"]
+    assert [(item["line"], item["code"], item["message"]) for item in diagnostics] == [
+        (2, "E0365", "Invalid assignment target"),
+        (3, "E0362", "Unknown Entry member 'missing'"),
+    ]

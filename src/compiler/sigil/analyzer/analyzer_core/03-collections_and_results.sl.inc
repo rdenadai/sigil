@@ -304,6 +304,8 @@
         if source == 'string':
             return 'char'
         let base = self.records.base(source)
+        if base == 'map':
+            return self.records.apply_type('Entry', self.records.arguments(source))
         return base in ['Iterator', 'list', 'set', 'array', 'range', 'tuple...'] ? self.records.arguments(source).get(0) : ''
 
     fn check_iteration_element(self, kind: string, token: Token) -> bool:

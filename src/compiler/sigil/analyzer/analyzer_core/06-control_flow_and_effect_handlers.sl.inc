@@ -145,7 +145,7 @@
             return
         if consumer_runs and collection:
             self.annotate(node, 'none', '@generator-cursor')
-        if self.records.base(kind) == 'tuple':
+        if self.records.base(kind) in ['tuple', 'Entry']:
             self.error(source.token, 'E0300', `A loop needs a tuple[T, ...], got {kind}`)
             return
         if not range_value and not collection and not iterator and kind != 'string':
