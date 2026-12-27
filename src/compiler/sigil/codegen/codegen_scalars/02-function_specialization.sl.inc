@@ -36,7 +36,7 @@
         let method = specialization.method
         if method is ClassMethod:
             let layout = self.layouts.object_layout(specialization.receiver)
-            if layout is not LoweredClass or signature.asynchronous:
+            if layout is not LoweredClass or signature.asynchronous or user_effects(signature):
                 return Err(unsupported(method.node))
             return self.lower_method(layout, method, specialization)
         self.specialized_label := specialization.label

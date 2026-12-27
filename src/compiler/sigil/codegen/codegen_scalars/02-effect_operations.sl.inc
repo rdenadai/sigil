@@ -1,0 +1,203 @@
+    fn effect_operation(self, reference: Node) -> Result[Signature, CodegenError]:
+        let catalog = self.unit.analysis.effect_catalog.get(reference.value)
+        if catalog is EffectOperations:
+            let operation = catalog.operations.get(reference.children.get(0).value)
+            if operation is Signature:
+                return Ok(operation)
+        return Err(unsupported(reference))
+
+    fn effect_key(self, reference: Node) -> string:
+        let operation = reference.children.get(0).value
+        let qualified_name = qualified(self.scope, `{reference.value}.{operation}`)
+        let label = `.sigil.effect.key.{encoding.hex(encoding.utf8(qualified_name))}`
+        self.constants.set(label, qualified_name)
+        return `@{label}`
+
+    fn effect_argument_type(self, contract: Signature) -> string:
+        let types: list[string] = []
+        for kind in contract.parameter_types:
+            types.append(self.layouts.payload_type(kind))
+        return types.len() == 0 ? 'i8' : `\{ {', '.join(types)} \}`
+
+    fn effect_lookup(self, key: string) -> string:
+        if self.native_declarations.get('.sigil.find_effect') is None:
+            self.native_declarations.set('.sigil.find_effect', '\n'.join([
+                'define internal ptr @.sigil.find_effect(ptr %head, ptr %key) {',
+                'entry:', '    br label %scan',
+                'scan:', '    %frame = phi ptr [ %head, %entry ], [ %next, %step ]',
+                '    %empty = icmp eq ptr %frame, null',
+                '    br i1 %empty, label %absent, label %candidate',
+                'candidate:', `    %address = getelementptr inbounds {EFFECT_HANDLER}, ptr %frame, i32 0, i32 1`,
+                '    %current = load ptr, ptr %address', '    %matches = icmp eq ptr %current, %key',
+                '    br i1 %matches, label %found, label %step',
+                'step:', '    %next = load ptr, ptr %frame', '    br label %scan',
+                'found:', '    ret ptr %frame',
+                'absent:', '    unreachable', '}']))
+        return self.output(`call ptr @.sigil.find_effect(ptr {self.effect_handlers}, ptr {key})`)
+
+    fn check_effect_abort(self) -> Result[None, CodegenError]:
+        let target = self.output(`load ptr, ptr {self.effect_signal}`)
+        let aborted = self.output(`icmp ne ptr {target}, null`)
+        let label = self.next_label()
+        self.lines.append(`    br i1 {aborted}, label %effect_check{label}, label %effect_resume{label}`)
+        self.lines.append(`effect_check{label}:`)
+        let index = self.effect_exits.len()
+        loop index > 0:
+            index -= 1
+            let exit = self.effect_exits.get(index)
+            let matches = self.output(`icmp eq ptr {target}, {exit.key}`)
+            self.lines.append(`    br i1 {matches}, label %effect_leave{label}.{index}, label %effect_next{label}.{index}`)
+            self.lines.append(`effect_leave{label}.{index}:`)
+            try self.emit_control_exit(ControlExit { payload: Operand { kind: 'none', value: '0' },
+                label: exit.label, scope_start: exit.scope_start, try_depth: exit.try_depth, loop_depth: exit.loop_depth })
+            self.lines.append(`effect_next{label}.{index}:`)
+        if self.effect_returns:
+            let value = self.returns == 'none' ? '0' : 'zeroinitializer'
+            try self.emit_return_value(Operand { kind: self.returns, value: value })
+        else:
+            self.lines.append('    unreachable')
+        self.lines.append(`effect_resume{label}:`)
+        return Ok(None)
+
+    fn perform_effect(self, node: Node) -> Result[Operand, CodegenError]:
+        if self.effect_signal == 'null':
+            return Err(unsupported(node))
+        let reference = node.children.get(node.children.len() - 1)
+        let contract = try self.effect_operation(reference)
+        let start = self.managed_slots.len()
+        let argument_type = self.effect_argument_type(contract)
+        let payload = self.entry_slot(argument_type)
+        for index in 0..contract.parameter_types.len():
+            let child = node.children.get(index)
+            let kind = contract.parameter_types.get(index)
+            let value = self.hold_argument(try self.convert(try self.expression(child), kind, child))
+            let slot = self.output(`getelementptr inbounds {argument_type}, ptr {payload}, i32 0, i32 {index}`)
+            self.lines.append(`    store {self.layouts.payload_type(kind)} {value.value}, ptr {slot}`)
+        let kind = contract.return_type
+        let result = self.entry_slot(self.layouts.payload_type(kind))
+        let frame = self.effect_lookup(self.effect_key(reference))
+        let callback_slot = self.output(`getelementptr inbounds {EFFECT_HANDLER}, ptr {frame}, i32 0, i32 2`)
+        let env_slot = self.output(`getelementptr inbounds {EFFECT_HANDLER}, ptr {frame}, i32 0, i32 3`)
+        let callback = self.output(`load ptr, ptr {callback_slot}`)
+        let environment = self.output(`load ptr, ptr {env_slot}`)
+        self.lines.append(`    call void {callback}(ptr {environment}, ptr {payload}, ptr {result})`)
+        self.release_temporaries(start)
+        try self.check_effect_abort()
+        let value = kind == 'none' ? '0' : self.output(`load {self.layouts.payload_type(kind)}, ptr {result}`)
+        return Ok(Operand { kind: kind, value: value, owned: self.needs_storage(kind) })
+
+    fn handle_effect(self, node: Node, kind: string) -> Result[Operand, CodegenError]:
+        let outer = self.effect_handlers
+        let previous_signal = self.effect_signal
+        if previous_signal == 'null':
+            self.effect_signal := self.entry_slot('ptr')
+            self.lines.append(`    store ptr null, ptr {self.effect_signal}`)
+        let storage = self.entry_slot(self.layouts.payload_type(kind))
+        let identity = self.entry_slot('i8')
+        let label = self.next_label()
+        let aborted = `effect_abort{label}`
+        let done = `effect_join{label}`
+        let exit = EffectExit { key: identity, label: aborted, scope_start: self.managed_slots.len(),
+                               try_depth: self.try_frames.len(), loop_depth: self.loops.len() }
+        self.effect_exits.append(exit)
+        for index in 1..node.children.len():
+            let clause = node.children.get(index)
+            self.effect_handlers := try self.install_effect_handler(clause, kind, outer, identity, storage)
+        let subject = node.children.get(0)
+        let value = try self.convert(try self.expression(subject), kind, subject)
+        let ty = self.layouts.payload_type(kind)
+        self.lines.append(`    store {ty} {self.retain(value)}, ptr {storage}`)
+        self.lines.append(`    br label %{done}`)
+        self.lines.append(`{aborted}:`)
+        self.lines.append(`    store ptr null, ptr {self.effect_signal}`)
+        self.lines.append(`    br label %{done}`)
+        self.lines.append(`{done}:`)
+        let _ = self.effect_exits.pop()
+        self.effect_handlers := outer
+        self.effect_signal := previous_signal
+        return Ok(Operand { kind: kind, value: self.output(`load {ty}, ptr {storage}`), owned: self.needs_storage(kind) })
+
+    fn install_effect_handler(self, clause: Node, kind: string, outer: string, identity: string,
+                              result_slot: string) -> Result[string, CodegenError]:
+        if clause.children.len() != 3 or clause.children.get(2).value != 'short':
+            return Err(unsupported(clause))
+        let action = clause.children.get(0)
+        if action.kind not in ['AbortExpression', 'ResumeExpression']:
+            return Err(unsupported(action))
+        let reference = clause.children.get(1)
+        let contract = try self.effect_operation(reference)
+        let bindings = clause.children.get(2).children
+        let excluded: set[string] = {}
+        for binding in bindings:
+            excluded.add(binding.value)
+        let captures: set[string] = {}
+        self.collect_lambda_captures(action.children.get(0), excluded, captures)
+        let names: list[string] = []
+        for name in captures:
+            names.append(name)
+        names.sort()
+        let slots: list[StorageSlot] = []
+        let values = [outer, self.effect_signal, identity, result_slot]
+        let types: list[string] = []
+        for name in names:
+            let slot = self.values.get(name)
+            if slot is not StorageSlot:
+                return Err(unsupported(clause))
+            slots.append(slot)
+            values.append(slot.address)
+            types.append(slot.kind)
+        let shape = `[{values.len()} x ptr]`
+        let substitutions = self.substitutions.keys()
+        substitutions.sort()
+        for name in substitutions:
+            types.append(self.substitutions.get(name, ''))
+        let encoding_types = encoding.hex(encoding.utf8(', '.join([kind, ', '.join(types)])))
+        let label = `.sigil.effect.action{self.source_label}.{clause.token.line}.{clause.token.column}.{encoding_types}`
+        if self.native_declarations.get(label) is None:
+            try self.define_effect_handler(label, action, contract, bindings, kind, shape, names, slots)
+        let environment = self.entry_slot(shape)
+        for index in 0..values.len():
+            let address = self.output(`getelementptr inbounds {shape}, ptr {environment}, i32 0, i32 {index}`)
+            self.lines.append(`    store ptr {values.get(index)}, ptr {address}`)
+        let frame = self.entry_slot(EFFECT_HANDLER)
+        let entry = [self.effect_handlers, self.effect_key(reference), `@{label}`, environment]
+        for index in 0..entry.len():
+            let address = self.output(`getelementptr inbounds {EFFECT_HANDLER}, ptr {frame}, i32 0, i32 {index}`)
+            self.lines.append(`    store ptr {entry.get(index)}, ptr {address}`)
+        return Ok(frame)
+
+    fn define_effect_handler(self, label: string, action: Node, contract: Signature, bindings: list[Node], kind: string,
+                             shape: string, capture_names: list[string], captures: list[StorageSlot]) -> Result[None, CodegenError]:
+        let emitter = ScalarFunction(self.unit, self.signatures, self.constants, self.layouts,
+                                     self.element_types, self.native_declarations, self.global_slots)
+        emitter.substitutions := self.substitutions
+        emitter.returns := 'none'
+        emitter.effect_returns := true
+        emitter.effect_handlers := emitter.effect_capture(shape, 0)
+        emitter.effect_signal := emitter.effect_capture(shape, 1)
+        for index in 0..capture_names.len():
+            let slot = emitter.effect_capture(shape, index + 4)
+            emitter.values.set(capture_names.get(index), StorageSlot { kind: captures.get(index).kind, address: slot })
+        let argument_type = self.effect_argument_type(contract)
+        for index in 0..bindings.len():
+            let parameter = contract.parameter_types.get(index)
+            let slot = emitter.output(`getelementptr inbounds {argument_type}, ptr %arguments, i32 0, i32 {index}`)
+            let value = emitter.output(`load {self.layouts.payload_type(parameter)}, ptr {slot}`)
+            emitter.bind(bindings.get(index).value, Operand { kind: parameter, value: value })
+        let aborts = action.kind == 'AbortExpression'
+        let result_kind = aborts ? kind : contract.return_type
+        let child = action.children.get(0)
+        let value = try emitter.convert(try emitter.expression(child), result_kind, child)
+        let result_slot = aborts ? emitter.effect_capture(shape, 3) : '%resumed'
+        emitter.lines.append(`    store {self.layouts.payload_type(result_kind)} {emitter.retain(value)}, ptr {result_slot}`)
+        if aborts:
+            let key = emitter.effect_capture(shape, 2)
+            emitter.lines.append(`    store ptr {key}, ptr {emitter.effect_signal}`)
+        try emitter.emit_return_value(Operand { kind: 'none', value: '0' })
+        let header = `internal void @{label}(ptr %environment, ptr %arguments, ptr %resumed)`
+        self.native_declarations.set(label, '\n'.join(emitter.defined_function(header, emitter.lines)))
+        return Ok(None)
+
+    fn effect_capture(self, shape: string, index: int64) -> string:
+        let address = self.output(`getelementptr inbounds {shape}, ptr %environment, i32 0, i32 {index}`)
+        return self.output(`load ptr, ptr {address}`)

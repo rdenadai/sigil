@@ -167,7 +167,8 @@
             let value = try self.coerce(operand, kind, child)
             self.lines.append(`    call void @sigil_print_{suffix}({self.layouts.llvm_type(kind)} {value})`)
             return Ok(false)
-        if node.kind in ['CallExpression', 'ClassMemberAccess', 'ReceiverMember', 'AwaitExpression', 'TryExpression', 'PipeExpression']:
+        if node.kind in ['CallExpression', 'ClassMemberAccess', 'ReceiverMember', 'AwaitExpression', 'TryExpression', 'PipeExpression',
+                         'HandleExpression', 'PerformExpression']:
             self.release(try self.expression(node))
             return Ok(false)
         return Err(unsupported(node))
@@ -265,6 +266,12 @@
         if self.entry:
             for parameter in self.initialize_entry(initialize_environment, initializers):
                 parameters.append(parameter)
+        if user_effects(signature):
+            self.effect_handlers := '%handlers'
+            self.effect_signal := '%signal'
+            self.effect_returns := true
+            parameters.append('ptr %handlers')
+            parameters.append('ptr %signal')
         for parameter in self.bind_parameters(signature):
             parameters.append(parameter)
         try self.lower_body(signature)

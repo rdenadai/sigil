@@ -4,6 +4,7 @@ import std.files.path as path
 import std.formats.encoding as encoding
 from analyzer_classes import ClassField, ClassLayout, ClassMethod
 from analyzer_collections import SortArguments, collection_argument, collection_get_fallback, sort_arguments
+from analyzer_effects import EffectOperations
 from analyzer_ffi import is_c_pointer
 from analyzer_flow import loop_never_exits
 from analyzer_iterators import PIPELINE_ERROR_KIND
@@ -25,6 +26,8 @@ from codegen_types import FunctionSpecialization, LoweredTypes, MethodDispatch, 
 from codegen_types import CALLABLE_VALUE, COMPLEX_VALUE, callable_kind, callable_parts, fixed_tuple_kind, variadic_tuple_element
 from lexer_core import Token
 from parser_ast import Node
+
+const EFFECT_HANDLER = '{ ptr, ptr, ptr, ptr }'
 
 fn signed(kind: string) -> bool:
     return kind in ['int8', 'int32', 'int64']
@@ -97,6 +100,13 @@ record ConstructorParameter:
     name: string
     kind: string
 
+record EffectExit:
+    key: string
+    label: string
+    scope_start: int64
+    try_depth: int64
+    loop_depth: int64
+
 class ConstructorChain:
     pub order: list[string]
     pub visited: set[string] = {}
@@ -115,6 +125,10 @@ class ScalarFunction:
     loops: list[LoopLabels] = []
     try_frames: list[TryFrame] = []
     pending_exits: list[ControlExit] = []
+    effect_exits: list[EffectExit] = []
+    effect_handlers: string = 'null'
+    effect_signal: string = 'null'
+    effect_returns: bool = false
     values: map[string, StorageSlot] = {}
     global_slots: map[string, StorageSlot]
     returns: string = ''
@@ -311,6 +325,10 @@ class ScalarFunction:
             return self.await_task(node)
         if node.kind == 'PipeExpression':
             return self.pipe_expression(node)
+        if node.kind == 'HandleExpression':
+            return self.handle_effect(node, kind)
+        if node.kind == 'PerformExpression':
+            return self.perform_effect(node)
         if node.kind == 'ImplicitFloat':
             return Ok(Operand { kind: 'float64', value: '0.0' })
         if kind != 'none' and not self.layouts.available(kind):
@@ -820,6 +838,12 @@ class ScalarFunction:
             let result = try self.native_call(target, values, node)
             self.release_temporaries(start)
             return Ok(result)
+        let effectful = user_effects(target)
+        if effectful:
+            if self.effect_signal == 'null':
+                return Err(unsupported(node))
+            arguments.append(`ptr {self.effect_handlers}`)
+            arguments.append(`ptr {self.effect_signal}`)
         for argument in values:
             let value = argument.value
             if foreign and argument.kind == 'string':
@@ -840,6 +864,8 @@ class ScalarFunction:
         for temporary in c_text:
             self.lines.append(`    call void @free(ptr {temporary})`)
         self.release_temporaries(start)
+        if effectful:
+            try self.check_effect_abort()
         return Ok(Operand { kind: target.return_type, value: result, owned: self.needs_storage(target.return_type) })
 
     fn condition(self, node: Node) -> Result[string, CodegenError]:

@@ -155,10 +155,15 @@ fn register_unit(unit: CompileUnit, functions: map[string, Signature], layouts: 
 fn direct_signature(signature: Signature, layouts: LoweredTypes) -> bool:
     return signature.generics.names.len() == 0 and supported_body_signature(signature, layouts)
 
-fn supported_body_signature(signature: Signature, layouts: LoweredTypes) -> bool:
+fn user_effects(signature: Signature) -> bool:
     for requirement in signature.effects:
         if requirement != 'Blocking':
-            return false
+            return true
+    return false
+
+fn supported_body_signature(signature: Signature, layouts: LoweredTypes) -> bool:
+    if user_effects(signature) and (signature.asynchronous or signature.c_import_name != '' or signature.c_export_name != ''):
+        return false
     return signature.return_type == 'none' or layouts.available(signature.return_type)
 
 fn emit_record_type(layout: LoweredRecord, layouts: LoweredTypes) -> Result[string, CodegenError]:
@@ -188,7 +193,7 @@ fn emit_class(unit: CompileUnit, layout: LoweredClass, functions: map[string, Si
     for method in layout.source.methods.values():
         if method.is_abstract or method.signature.generics.names.len() != 0:
             continue
-        if method.signature.asynchronous or not direct_signature(method.signature, layouts):
+        if method.signature.asynchronous or user_effects(method.signature) or not direct_signature(method.signature, layouts):
             return Err(unsupported(method.node))
         for parameter in method.signature.parameter_types:
             if parameter != 'none' and not layouts.available(parameter):
@@ -224,7 +229,7 @@ fn emit_unit(unit: CompileUnit, functions: map[string, Signature], constants: ma
             continue
         let declaration = source_declaration(parsed)
         let node = declaration.kind == 'ExternWrapper' ? declaration.children.get(declaration.children.len() - 1) : declaration
-        if node.kind in ['RecordDeclaration', 'EnumDeclaration', 'TypeAliasDeclaration', 'ProtocolDeclaration', 'ExternDeclaration', 'TestDeclaration',
+        if node.kind in ['RecordDeclaration', 'EnumDeclaration', 'TypeAliasDeclaration', 'ProtocolDeclaration', 'ExternDeclaration', 'TestDeclaration', 'EffectDeclaration',
                         'ConstantDeclaration', 'VariableDeclaration', 'DestructuringDeclaration'] or executable_module_statement(node):
             continue
         if node.kind == 'ClassDeclaration':
