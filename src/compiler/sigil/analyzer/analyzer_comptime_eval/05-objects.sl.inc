@@ -31,14 +31,13 @@
                                   depth: int64) -> Result[None, ConstantProblem]:
         let locals = ConstantScope({'self': receiver}, self.comptime_globals(owner.module_name))
         for member in owner.node.children:
-            let field = owner.fields.get(member.value)
-            if member.kind != 'ClassAttribute':
-                continue
-            if field is ClassField and field.node.token == member.token:
-                let value = ConstantValue(self.records.base(field.kind) == 'Option' ? field.kind : '@uninitialized')
+            if member.kind == 'ClassAttribute' and owner.fields.contains(member.value):
+                let field = owner.fields.get(member.value, ClassField(member, '', false, false, false))
+                let kind = field.kind
+                let value = ConstantValue(self.records.base(kind) == 'Option' ? kind : '@uninitialized')
                 if field.initialized:
                     let initializer = member.children.get(member.children.get(0).kind == 'TypeAnnotation' ? 1 : 0)
-                    value := try self.constant_field_default(initializer, field.kind, owner.module_name, locals, depth + 1)
+                    value := try self.constant_field_default(initializer, kind, owner.module_name, locals, depth + 1)
                 let slot = self.constant_object_index(receiver, member.value)
                 if slot < 0:
                     receiver.fields.append(member.value)
@@ -66,9 +65,11 @@
             return Err(step_limit())
         let method = owner.methods.get('new')
         let parent = owner.bases.len() == 1 ? self.constant_class(owner.bases.get(0)) : None
-        if method is ClassMethod and not method.synthetic:
-            let _ = try self.constant_invoke_method(node, receiver, owner, method, caller, depth + 1, constructor=true)
-        else if parent is ClassLayout:
+        if method is ClassMethod:
+            if not method.synthetic:
+                let _ = try self.constant_invoke_method(node, receiver, owner, method, caller, depth + 1, constructor=true)
+                return Ok(None)
+        if parent is ClassLayout:
             try self.constant_initialize_object(node, receiver, parent, caller, depth + 1)
         else if node.children.len() != 0:
             return Err(unsupported(node))
@@ -99,7 +100,9 @@
                 let owner = self.constant_class(name)
                 if owner is ClassLayout:
                     let method = owner.methods.get(member.value)
-                    if method is ClassMethod and not method.is_static and member.value != 'new':
+                    if method is ClassMethod:
+                        if method.is_static or member.value == 'new':
+                            continue
                         if not writable or receiver.frozen:
                             return Err(effectful())
                         return self.constant_invoke_method(member, receiver, owner, method, caller, depth + 1)
@@ -168,7 +171,7 @@
 
         if constructor and owner.bases.len() == 1:
             let first = signature.body.len() == 0 ? None : signature.body.get(0)
-            let explicit = first is Node and first.kind == 'CallExpression' and first.value == 'super'
+            let explicit = first is Node ? first.kind == 'CallExpression' and first.value == 'super' : false
             if not explicit:
                 let call = Node('CallExpression', 'super', node.token, [])
                 let _ = try self.constant_super(call, locals, depth + 1)
@@ -207,8 +210,8 @@
         for name in layout.order:
             let owner = self.constant_class(name)
             if owner is ClassLayout:
-                let member = owner.fields.get(field.value)
-                if member is ClassField:
+                if owner.fields.contains(field.value):
+                    let member = owner.fields.get(field.value, ClassField(field, '', false, false, false))
                     let current = receiver.items.get(slot)
                     if member.constant and current.kind != '@uninitialized':
                         return Err(effectful())
