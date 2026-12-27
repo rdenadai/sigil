@@ -61,6 +61,10 @@ EXPECTED_EXIT_CODES = {
     "03-advanced/20-generics.sl": 42,
 }
 
+HTTP_ADAPTER_OUTPUT = (
+    '201 {"text":"draft","raw_path":"/n%6Ftes","labels":["a","b"],"tags":["first","second"]}\n404\n405\n422\n400\n'
+)
+
 EXPECTED_OUTPUTS = {
     "03-advanced/20-generics.sl": "[0.1, 0.25]\n",
     "01-basics/01-comments-and-layout.sl": "hello\n6\n",
@@ -557,6 +561,8 @@ EXPECTED_OUTPUTS = {
         '[{"name":"Bia","age":30}]\n210\n201 {"name":"Ana","age":41}\nBia is 30\nAna is 41\n400 false\n404\n'
         "/users\nBadUrl\nstopped\n"
     ),
+    "04-expert/21o-http-async-adapter.sl": HTTP_ADAPTER_OUTPUT,
+    "04-expert/21p-http-sync-adapter.sl": HTTP_ADAPTER_OUTPUT,
     "04-expert/21l-tls.sl": "hello Ana\nTlsFailed: the certificate of '127.0.0.1' is for another name\n"
     "TlsFailed: the certificate of 'localhost' comes from nobody that this program trusts\ndone\n",
     "04-expert/21i-worker-pools.sl": "1479\nErr(WorkerError { reason: Failed, message: 501 is more than 500 })\n"
