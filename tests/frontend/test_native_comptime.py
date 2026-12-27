@@ -405,3 +405,62 @@ fn main() -> None:
     )
     result = build_and_run(native_codegen, tmp_path)
     assert (result.returncode, result.stdout, result.stderr) == (0, "6\n10\n20\n", "")
+
+
+@pytest.mark.e2e
+def test_native_comptime_embeds_tagged_json_payloads(native_codegen: Path, tmp_path: Path) -> None:
+    (tmp_path / "main.sl").write_text(
+        """from std.formats.json import Json
+
+fn document() -> map[string, Json]:
+    let payload: list[Json] = [int64(42), 'text', None]
+    return {'payload': payload}
+
+const DOCUMENT = comptime document()
+
+fn main() -> None:
+    let payload = DOCUMENT.get('payload')
+    if payload is list[Json]:
+        let number = payload.get(0)
+        let text = payload.get(1)
+        if number is int64 and text is string:
+            print(number)
+            print(text)
+        print(payload.get(2) is None)
+""",
+        encoding="utf-8",
+    )
+    result = build_and_run(native_codegen, tmp_path)
+    assert (result.returncode, result.stdout, result.stderr) == (0, "42\ntext\ntrue\n", "")
+
+
+@pytest.mark.e2e
+def test_native_comptime_propagates_try_and_applies_record_defaults(native_codegen: Path, tmp_path: Path) -> None:
+    (tmp_path / "main.sl").write_text(
+        """record Fault:
+    message: string
+    exit_code: int32 = 17
+
+fn read(available: bool) -> Result[int32, Fault]:
+    return available ? Ok(40) : Err(Fault { message: 'missing' })
+
+fn expected(available: bool) -> Result[int32, Fault]:
+    let value = try read(available)
+    return Ok(value + 2)
+
+fn code(available: bool) -> int32:
+    return match expected(available):
+        Ok(value) => value
+        Err(problem) => problem.exit_code
+
+const GOOD = comptime code(true)
+const BAD = comptime code(false)
+
+fn main() -> None:
+    print(GOOD)
+    print(BAD)
+""",
+        encoding="utf-8",
+    )
+    result = build_and_run(native_codegen, tmp_path)
+    assert (result.returncode, result.stdout, result.stderr) == (0, "42\n17\n", "")
