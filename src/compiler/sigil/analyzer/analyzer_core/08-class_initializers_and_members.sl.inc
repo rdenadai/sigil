@@ -405,11 +405,15 @@
         let invocation = member
         if not on_class and calling and member.value == 'get':
             let fallback_owner = self.find_class_owner(layout, 'get_or', true)
-            if fallback_owner is ClassLayout and fallback_owner.module_name in ['std.data.collections', 'std.network.http.wire']:
-                let types = self.records.arguments(receiver)
-                let optional_values = types.len() == 2 and self.records.base(types.get(1)) == 'Option'
-                if member.children.len() == 2 or optional_values and collection_only_key(member):
-                    invocation := collection_get_fallback(member)
+            if fallback_owner is ClassLayout:
+                let owner_module = fallback_owner.module_name
+                let standard = (owner_module == 'std.data.collections' or owner_module.starts_with('std.data.collections.')
+                    or owner_module == 'std.network.http.wire' or owner_module.starts_with('std.network.http.wire.'))
+                if standard:
+                    let types = self.records.arguments(receiver)
+                    let optional_values = types.len() == 2 and self.records.base(types.get(1)) == 'Option'
+                    if member.children.len() == 2 or optional_values and collection_only_key(member):
+                        invocation := collection_get_fallback(member)
         let name = invocation.value
         let fallback = name != member.value
         let storage = self.static_owner(layout, name)
