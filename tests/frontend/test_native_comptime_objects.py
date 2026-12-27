@@ -15,8 +15,8 @@ def test_native_comptime_runs_constructor_and_inherited_methods(native_codegen: 
 class Counter:
     current: int64
 
-    fn new(value: int64):
-        self.current = value
+    fn new(current: int64):
+        self.current = current
 
     pub fn add(value: int64 = 1) -> None:
         self.current += value
@@ -25,8 +25,8 @@ class Counter:
         return self.current
 
 class DoubleCounter(Counter):
-    fn new(value: int64):
-        super(value * START_SCALE)
+    fn new(current: int64):
+        super(current * START_SCALE)
 
 export fn measure(value: int64) -> int64:
     let counter = DoubleCounter(value)

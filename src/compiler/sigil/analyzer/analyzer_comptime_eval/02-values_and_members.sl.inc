@@ -301,10 +301,13 @@
         let object_layout = self.constant_class(receiver.kind)
         if object_layout is ClassLayout:
             return self.constant_object_member(receiver, object_layout, member, locals, depth + 1, writable)
-        if member.kind == 'ClassMemberAccess' and member.children.len() == 0:
+        if member.kind == 'ClassMemberAccess' and member.children.len() <= 1:
             for index in 0..receiver.fields.len():
                 if receiver.fields.get(index) == member.value:
-                    return Ok(receiver.items.get(index))
+                    let value = receiver.items.get(index)
+                    if member.children.len() == 1:
+                        return self.member_call(value, member.children.get(0), locals, depth + 1, writable and not receiver.frozen)
+                    return Ok(value)
         if member.kind != 'CallExpression':
             return Err(unsupported(member))
         let family = self.records.base(receiver.kind)
