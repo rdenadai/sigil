@@ -10,6 +10,11 @@
             if binding.kind == 'IdentifierPattern':
                 self.bind(binding.value, operand)
             else:
+                if binding.kind != 'WildcardPattern':
+                    let names: map[string, Operand] = {}
+                    try self.test_pattern(binding, operand, '', names)
+                    for name, value in names:
+                        self.bind(name, value)
                 self.release(operand)
         self.loops.append(labels)
         let terminated = try self.block(node.children.get(2).children, scoped=false)
@@ -27,7 +32,7 @@
         let owned = Operand { kind: initial.kind, value: self.retain(initial), owned: true }
         self.hold_temporary(owned)
         let bindings = node.children.get(0).children
-        let read_associated = family == 'map' and bindings.len() == 2 and bindings.get(1).kind == 'IdentifierPattern'
+        let read_associated = family == 'map' and bindings.len() == 2 and bindings.get(1).kind != 'WildcardPattern'
         let index_slot = self.entry_slot('i64')
         let storage = self.entry_slot(self.layouts.element_storage_type(element))
         let associated_slot = read_associated ? self.entry_slot(self.layouts.element_storage_type(associated)) : 'null'

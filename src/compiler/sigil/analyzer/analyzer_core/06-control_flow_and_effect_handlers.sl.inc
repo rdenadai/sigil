@@ -154,11 +154,8 @@
         if range_value and targets.len() != 1:
             self.error(node.token, 'E0376', 'Indexed for requires key and value bindings')
             return
-        for target in targets:
-            if target.kind != 'IdentifierPattern' and target.kind != 'WildcardPattern':
-                self.skip(target.token)
-                return
-        if targets.len() == 2 and targets.get(0).value == targets.get(1).value and targets.get(1).kind != 'WildcardPattern':
+        if (targets.len() == 2 and targets.get(0).kind == 'IdentifierPattern' and targets.get(1).kind == 'IdentifierPattern' and
+            targets.get(0).value == targets.get(1).value):
             let duplicate = targets.get(1)
             self.error(duplicate.token, 'E0360', `Loop name '{duplicate.value}' is bound more than once`)
             return
@@ -173,19 +170,28 @@
             self.initialized_fields := self.copy_fields(entry_fields)
         self.enter_scope()
         self.loop_depth += 1
-        let index: int64 = 0
-        for target in targets:
+        let bound = true
+        let names: set[string] = {}
+        for index in 0..targets.len():
+            let target = targets.get(index)
             let binding_type = mapping ? self.records.arguments(kind).get(index) : targets.len() == 2 and index == 0 ? 'int64' : element
-            let binding_index = target.kind == 'IdentifierPattern' ? self.bindings.len() : -1
-            if binding_index >= 0:
-                self.local_names.set(target.value, binding_index)
-                self.bindings.append(Binding {
-                    name: target.value, type_name: binding_type, scope: self.scope != '' ? self.scope : 'module',
-                    token: target.token, mutable: true
-                })
-            self.annotate(target, binding_type, binding_index=binding_index)
-            index += 1
-        let exits = self.statements(body)
+            if target.kind == 'WildcardPattern':
+                self.annotate(target, binding_type)
+                continue
+            if target.kind == 'IdentifierPattern':
+                if not names.add(target.value):
+                    self.error(target.token, 'E0360', `Pattern name '{target.value}' is bound more than once`)
+                    bound := false
+                    break
+                self.bind_declaration(target, binding_type, None)
+                continue
+            let leaves: list[DestructuredLeaf] = []
+            if not self.destructured_leaves(target, binding_type, leaves, names):
+                bound := false
+                break
+            for leaf in leaves:
+                self.bind_declaration(leaf.pattern, leaf.kind, None)
+        let exits = bound and self.statements(body)
         self.loop_depth -= 1
         self.leave_scope()
         if self.constructor:

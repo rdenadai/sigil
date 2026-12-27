@@ -70,3 +70,33 @@ fn main():
         "[2, 3, 4]\n[1, 5]\n([1],)\nsource\nErr(stop)\nsource\nOk(first 1: done)\n",
         "",
     )
+
+
+@pytest.mark.e2e
+def test_native_for_bindings_destructure_tuple_record_and_map_items(native_codegen: Path, tmp_path: Path) -> None:
+    (tmp_path / "main.sl").write_text(
+        """record Note:
+    name: string
+    times: int32
+
+fn main() -> Result[None, PipelineError]:
+    let pairs = [('ana'.upper(), 7), ('bia'.upper(), 9)]
+    for index, (name, _) in pairs:
+        print(`{index}: {name}`)
+    let notes = [Note { name: 'hello'.upper(), times: 2 }]
+    for Note { name, times } in notes:
+        print(`{name}: {times}`)
+    let windows = {'first'.upper(): (3, 8)}
+    for key, (start, stop) in windows:
+        print(`{key}: {stop - start}`)
+    for index, (key, (start, _)) in iter(windows):
+        print(`{index}: {key} {start}`)
+    return Ok(None)
+"""
+    )
+    result = build_and_run(native_codegen, tmp_path)
+    assert (result.returncode, result.stdout, result.stderr) == (
+        0,
+        "0: ANA\n1: BIA\nHELLO: 2\nFIRST: 5\n0: FIRST 3\n",
+        "",
+    )
