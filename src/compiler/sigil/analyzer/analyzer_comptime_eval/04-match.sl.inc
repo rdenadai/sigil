@@ -70,12 +70,8 @@
             let wanted = self.bound_annotation(pattern.children.get(1), scope)
             if wanted == '':
                 return Err(unsupported(pattern))
-            let selected = value
-            if family == 'Option' and wanted != value.kind:
-                if value.items.len() == 0:
-                    return Ok(false)
-                selected := value.items.get(0)
-            if wanted != selected.kind:
+            let selected = self.constant_payload(value, wanted)
+            if selected is not ConstantValue:
                 return Ok(false)
             return self.matches_pattern(pattern.children.get(0), selected, scope, depth + 1)
         if kind in ['ListPattern', 'TuplePattern']:
@@ -157,7 +153,7 @@
         let known = self.records.base(hint) == 'Result'
         let expected = known ? self.records.arguments(hint).get(part) : ''
         let value = try self.evaluate(node.children.get(0), locals, depth, expected)
-        let payload = expected == '' ? value : try constant_cast(expected, value)
+        let payload = expected == '' ? value : try self.coerce_constant(expected, value, depth)
         let types = part == 0 ? [payload.kind, 'Unknown'] : ['Unknown', payload.kind]
         let kind = known ? hint : self.records.apply_type('Result', types)
         return Ok(ConstantValue(kind, items=[payload], variant=node.value))

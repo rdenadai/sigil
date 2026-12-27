@@ -36,8 +36,8 @@
             let child = node.children.get(index)
             let wanted = (family == 'tuple' and index < known.len() ? known.get(index) : element)
             let value = try self.evaluate(child, locals, depth, wanted)
-            let item = wanted == '' ? value : try constant_cast(wanted, value)
-            items.append(try self.snapshot(item, depth))
+            let item = wanted == '' ? value : try self.coerce_constant(wanted, value, depth)
+            items.append(try self.collection_value(item, depth))
             item_types.append(item.kind)
             if family != 'tuple':
                 element := item.kind
@@ -74,14 +74,14 @@
             let key = try self.evaluate(mapping ? child.children.get(0) : child, locals, depth, key_kind)
             if key_kind == '':
                 key_kind := key.kind
-            let needle = try constant_cast(key_kind, key)
+            let needle = try self.coerce_constant(key_kind, key, depth)
             let index = try self.hashed_index(items, needle, mapping)
             if mapping:
                 let value = try self.evaluate(child.children.get(1), locals, depth, item_kind)
                 if item_kind == '':
                     item_kind := value.kind
-                let stored = try constant_cast(item_kind, value)
-                self.map_store(items, index, needle, try self.snapshot(stored, depth))
+                let stored = try self.coerce_constant(item_kind, value, depth)
+                self.map_store(items, index, needle, try self.collection_value(stored, depth))
             else if index < 0:
                 items.append(needle)
         if key_kind == '' or mapping and item_kind == '':
@@ -116,11 +116,18 @@
                      mapping: bool, writable: bool) -> Result[ConstantValue, ConstantProblem]:
         let name = member.value
         let count = member.children.len()
+        if mapping and count == 0 and name in ['keys', 'values']:
+            let offset: int64 = name == 'keys' ? 0 : 1
+            let items: list[ConstantValue] = []
+            for index in range(offset, receiver.items.len(), 2):
+                items.append(receiver.items.get(index))
+            let kind = self.records.arguments(receiver.kind).get(offset)
+            return Ok(ConstantValue(self.records.apply_type('list', [kind]), items=items))
         if count < 1 or count > 2:
             return Err(unsupported(member))
         let types = self.records.arguments(receiver.kind)
         let key_kind = types.get(0)
-        let key = try constant_cast(key_kind, try self.evaluate(member.children.get(0), locals, depth, key_kind))
+        let key = try self.coerce_constant(key_kind, try self.evaluate(member.children.get(0), locals, depth, key_kind), depth)
         let items = receiver.items
         let index = try self.hashed_index(items, key, mapping)
         if name == 'contains' and count == 1:
@@ -144,13 +151,14 @@
         let item_kind = types.get(1)
         let fallback = count == 2 ? try self.evaluate(member.children.get(1), locals, depth, item_kind) : ConstantValue('none')
         if name == 'set' and count == 2:
-            let converted = try constant_cast(item_kind, fallback)
-            self.map_store(items, index, key, try self.snapshot(converted, depth))
+            let converted = try self.coerce_constant(item_kind, fallback, depth)
+            self.map_store(items, index, key, try self.collection_value(converted, depth))
+            receiver.revision += 1
             return Ok(ConstantValue('none'))
         if name == 'get':
             let found = index >= 0 ? items.get(index + 1) : fallback
-            let result = count == 2 ? item_kind : self.records.apply_type('Option', [item_kind])
-            return constant_cast(result, found)
+            let result = count == 2 or self.records.base(item_kind) == 'Option' ? item_kind : self.records.apply_type('Option', [item_kind])
+            return self.coerce_constant(result, found, depth)
         return Err(unsupported(member))
 
     fn record_literal(self, node: Node, locals: ConstantScope, depth: int64, hint: string) -> Result[ConstantValue, ConstantProblem]:
@@ -178,22 +186,32 @@
                 return Err(unsupported(argument))
             let kind = self.records.substitute(field.kind, bindings)
             let source = try self.evaluate(argument.children.get(0), locals, depth, kind)
-            values.set(field.name, try self.snapshot(try constant_cast(kind, source), depth))
+            values.set(field.name, try self.snapshot(try self.coerce_constant(kind, source, depth), depth))
         let fields: list[string] = []
         let items: list[ConstantValue] = []
         for field in layout.fields:
             let value = values.get(field.name)
-            if value is not ConstantValue:
-                return Err(ConstantProblem { message: `comptime cannot evaluate the default for '{field.name}' yet` })
             fields.append(field.name)
-            items.append(value)
+            if value is ConstantValue:
+                items.append(value)
+            else:
+                let initializer = layout.defaults.get(field.name)
+                if initializer is not Node:
+                    return Err(ConstantProblem { message: `comptime requires a value for '{field.name}'` })
+                let kind = self.records.substitute(field.kind, bindings)
+                let source = try self.evaluate(initializer, locals, depth + 1, kind)
+                items.append(try self.snapshot(try self.coerce_constant(kind, source, depth), depth))
         let names = layout.source_name.split('.')
         let variant = enumeration is EnumLayout ? names.get(names.len() - 1) : ''
         return Ok(ConstantValue(contextual, items=items, fields=fields, variant=variant))
 
+    fn collection_value(self, value: ConstantValue, depth: int64) -> Result[ConstantValue, ConstantProblem]:
+        # Json boxes its lists and maps by reference, which TOML uses to build nested tables.
+        return value.kind == JSON_TYPE ? Ok(value) : self.snapshot(value, depth)
+
     fn snapshot(self, value: ConstantValue, depth: int64) -> Result[ConstantValue, ConstantProblem]:
         let family = self.records.base(value.kind)
-        if value.frozen or family not in ['list', 'array', 'map', 'set', 'tuple', 'Option']:
+        if value.frozen or family not in ['list', 'array', 'map', 'set', 'tuple', 'Option', 'Result', 'Union']:
             return Ok(value)
         self.steps += 1 + value.items.len()
         if self.steps > MAX_STEPS or depth > MAX_DEPTH:
@@ -201,7 +219,7 @@
         let items: list[ConstantValue] = []
         for part in value.items:
             items.append(try self.snapshot(part, depth + 1))
-        return Ok(ConstantValue(value.kind, items=items, frozen=true))
+        return Ok(ConstantValue(value.kind, items=items, fields=value.fields, variant=value.variant, frozen=true))
 
     fn module_math(self, member: Node, locals: ConstantScope, depth: int64) -> Result[ConstantValue, ConstantProblem]:
         if member.kind != 'CallExpression':
@@ -252,7 +270,7 @@
             if self.comptime_module == self.comptime_home and self.encoding_aliases.contains(node.value):
                 return self.module_encoding(member, locals, depth)
             return Err(unknown_value(node.value))
-        let value = owner.value(node.value)
+        let value = locals.value(node.value)
         if value is not ConstantValue:
             return Err(unknown_value(node.value))
         return self.member_call(value, member, locals, depth, owner.writable)
@@ -293,6 +311,14 @@
             if index.number < 0 or index.number >= receiver.items.len():
                 return Err(constant_failure('collection index is out of bounds'))
             return Ok(receiver.items.get(index.number))
+        if family in ['list', 'map', 'set'] and member.value == 'clear' and count == 0:
+            if not writable:
+                return Err(effectful())
+            if receiver.frozen:
+                return Err(constant_failure('cannot change a frozen collection'))
+            receiver.items.clear()
+            receiver.revision += 1
+            return Ok(ConstantValue('none'))
         if family == 'list' and member.value == 'append' and count == 1:
             if not writable:
                 return Err(effectful())
@@ -300,7 +326,7 @@
                 return Err(constant_failure('cannot change a frozen list'))
             let element = self.records.arguments(receiver.kind).get(0)
             let value = try self.evaluate(member.children.get(0), locals, depth, element)
-            receiver.items.append(try self.snapshot(try constant_cast(element, value), depth))
+            receiver.items.append(try self.collection_value(try self.coerce_constant(element, value, depth), depth))
             receiver.revision += 1
             return Ok(ConstantValue('none'))
         if family in ['map', 'set']:

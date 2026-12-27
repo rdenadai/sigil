@@ -4,7 +4,7 @@ from analyzer_classes import ClassLayout, ClassMethod
 from analyzer_comptime_math import ConstantProblem, ConstantValue, boolean_value, constant_binary, constant_cast, constant_failure, constant_text, constant_unary, floating_value, string_value
 from analyzer_scalars import fits_int32, fitting_decimal, floating_type, integer_literal, integer_type, minimum_integer_magnitude, type_name
 from analyzer_symbols import Binding, Signature
-from analyzer_records import EnumLayout, JSON_MODULE, ModuleExports, RecordField, RecordLayout, RecordLayouts
+from analyzer_records import EnumLayout, JSON_MODULE, JSON_TYPE, ModuleExports, RecordField, RecordLayout, RecordLayouts
 from analyzer_text_literals import byte_literal_value
 from source_text import decode_source_text
 from parser_ast import Node
@@ -27,9 +27,18 @@ fn step_limit() -> ConstantProblem:
 fn effectful() -> ConstantProblem:
     return ConstantProblem { code: 'E0406', message: 'this comptime expression can perform an effect' }
 
+class NarrowedConstant:
+    pub original: ConstantValue
+    pub payload: ConstantValue
+
+    fn new(original: ConstantValue, payload: ConstantValue):
+        self.original = original
+        self.payload = payload
+
 class ConstantScope:
     pub values: map[string, ConstantValue]
     parent: Option[ConstantScope]
+    pub narrowed: map[string, NarrowedConstant] = {}
     pub writable: bool
     pub method_class: string = ''
     pub constructing: bool = false
@@ -49,8 +58,17 @@ class ConstantScope:
         return outer is ConstantScope ? outer.owner(name) : None
 
     pub fn value(self, name: string) -> Option[ConstantValue]:
-        let scope = self.owner(name)
-        return scope is ConstantScope ? scope.values.get(name) : None
+        let local = self.values.get(name)
+        if local is ConstantValue:
+            return local
+        let outer = self.parent
+        if outer is not ConstantScope:
+            return None
+        let value = outer.value(name)
+        let narrowed = self.narrowed.get(name)
+        if narrowed is NarrowedConstant and value is ConstantValue and narrowed.original is value:
+            return narrowed.payload
+        return value
 
 class ConstantControl:
     pub kind: string
@@ -81,6 +99,7 @@ export class ConstantEvaluator:
     home_paths: map[string, string] = {}
     module_globals: map[string, ConstantScope] = {}
     steps: int64 = 0
+    propagated_result: Option[ConstantValue] = None
 
     fn new(functions: map[string, Signature], globals: map[string, ConstantValue], records: RecordLayouts,
            math_aliases: set[string], encoding_aliases: set[string] = {}):
@@ -92,7 +111,10 @@ export class ConstantEvaluator:
         self.encoding_aliases = encoding_aliases
 
     pub fn expression(self, node: Node, locals: map[string, ConstantValue], hint: string = '') -> Result[ConstantValue, ConstantProblem]:
-        return self.evaluate(node, ConstantScope(locals, writable=false), 0, hint)
+        let result = self.evaluate(node, ConstantScope(locals, writable=false), 0, hint)
+        return match result:
+            Err(problem) if problem.code == '@return-result' => Err(ConstantProblem { message: problem.message })
+            _ => result
 
     fn evaluate(self, node: Node, locals: ConstantScope, depth: int64, hint: string = '') -> Result[ConstantValue, ConstantProblem]:
         self.steps += 1
@@ -139,10 +161,21 @@ export class ConstantEvaluator:
             return self.binary_expression(node, locals, depth + 1, hint)
         if node.kind == 'TernaryExpression':
             let condition = try self.evaluate(node.children.get(0), locals, depth + 1)
-            let branch = condition.number != 0 ? 1 : 2
-            return self.evaluate(node.children.get(branch), locals, depth + 1, hint)
+            let truth = condition.number != 0
+            let branch = ConstantScope({}, locals)
+            self.narrow_constant_condition(node.children.get(0), locals, branch, truth)
+            return self.evaluate(node.children.get(truth ? 1 : 2), branch, depth + 1, hint)
         if node.kind in ['MatchExpression', 'MatchStatement']:
             return self.evaluate_match(node, locals, depth + 1, hint)
+        if node.kind == 'TryExpression':
+            return self.constant_try(node, locals, depth + 1)
+        if node.kind == 'TypeTest':
+            return self.constant_type_test(node, locals, depth + 1)
+        if node.kind == 'CoalesceExpression':
+            let value = try self.evaluate(node.children.get(0), locals, depth + 1)
+            if self.constant_absent(value):
+                return self.evaluate(node.children.get(1), locals, depth + 1, hint)
+            return Ok(self.records.base(value.kind) == 'Option' ? value.items.get(0) : value)
         if node.kind == 'CastExpression':
             let kind = type_name(node.value)
             let source = try self.evaluate(node.children.get(0), locals, depth + 1, kind)

@@ -70,6 +70,7 @@ export class RecordLayout:
     pub token: Token
     pub generics: GenericParameters
     pub fields: list[RecordField] = []
+    pub defaults: map[string, Node] = {}
     pub c_layout: bool = false
     pub invariants: list[Node] = []
     pub methods: map[string, ClassMethod] = {}

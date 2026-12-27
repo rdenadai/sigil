@@ -14,9 +14,28 @@
             return Ok(boolean_value(false))
         if operator == 'OR' and left.number != 0:
             return Ok(boolean_value(true))
-        let right = try self.evaluate(node.children.get(1), locals, depth, wide)
+        if operator == 'IS' and self.constant_type_test_kind(node, locals) != '':
+            let matches = self.constant_payload(left, self.constant_type_test_kind(node, locals)) is ConstantValue
+            return Ok(boolean_value(matches != (node.value == 'is not')))
+        let rhs = locals
+        if operator in ['AND', 'OR']:
+            rhs := ConstantScope({}, locals)
+            self.narrow_constant_condition(node.children.get(0), locals, rhs, operator == 'AND')
+        let right = try self.evaluate(node.children.get(1), rhs, depth, wide)
         if operator in ['AND', 'OR']:
             return Ok(boolean_value(right.number != 0))
+        if operator == 'IN' or node.value == 'not in':
+            let contains = try self.constant_membership(left, right, depth)
+            return Ok(boolean_value(contains != (node.value == 'not in')))
+        if operator in ['IS', '==', '!='] and (left.kind == 'none' or right.kind == 'none'):
+            let absent = self.constant_absent(left) and self.constant_absent(right)
+            return Ok(boolean_value(absent != (operator == '!=' or node.value == 'is not')))
+        if operator == 'IS':
+            let family = self.records.base(left.kind)
+            let same = left is right
+            if not self.records.class_layouts.contains(family) and family not in ['array', 'list', 'set', 'map']:
+                same := (try constant_binary('==', left, right)).number != 0
+            return Ok(boolean_value(same != (node.value == 'is not')))
         return constant_binary(operator, left, right, wide)
 
     fn function_call(self, node: Node, caller: ConstantScope, depth: int64) -> Result[ConstantValue, ConstantProblem]:
@@ -38,7 +57,9 @@
                 return self.block(branch.children, ConstantScope({}, locals), depth + 1, hint)
             let condition = try self.evaluate(branch.children.get(0), locals, depth + 1)
             if condition.number != 0:
-                return self.block(branch.children.get(1).children, ConstantScope({}, locals), depth + 1, hint)
+                let selected = ConstantScope({}, locals)
+                self.narrow_constant_condition(branch.children.get(0), locals, selected, true)
+                return self.block(branch.children.get(1).children, selected, depth + 1, hint)
         return Ok(ConstantControl())
 
     fn store_local(self, node: Node, locals: ConstantScope, depth: int64) -> Result[None, ConstantProblem]:
@@ -51,7 +72,7 @@
             if kind == '':
                 return Err(unsupported(node))
         let value = try self.evaluate(node.children.get(size - 1), locals, depth, kind)
-        locals.values.set(node.value, kind == '' ? value : try constant_cast(kind, value))
+        locals.values.set(node.value, kind == '' ? value : try self.coerce_constant(kind, value, depth))
         return Ok(None)
 
     fn assign_local(self, node: Node, locals: ConstantScope, depth: int64) -> Result[None, ConstantProblem]:
@@ -68,7 +89,7 @@
         let operator = node.token.kind
         let changed = (operator in ['=', ':='] ? right :
             try constant_binary(operator.slice(0, operator.len() - 1), before, right))
-        scope.values.set(target.value, try constant_cast(before.kind, changed))
+        scope.values.set(target.value, try self.coerce_constant(before.kind, changed, depth))
         return Ok(None)
 
     fn loop_statement(self, node: Node, locals: ConstantScope, depth: int64, hint: string) -> Result[ConstantControl, ConstantProblem]:
@@ -195,7 +216,7 @@
                 let condition = try self.evaluate(statement.children.get(0), locals, depth + 1)
                 if condition.number == 0:
                     return Err(constant_failure('assertion failed'))
-            else if statement.kind in ['CallExpression', 'ClassMemberAccess', 'ReceiverMember', 'MatchStatement']:
+            else if statement.kind in ['CallExpression', 'ClassMemberAccess', 'ReceiverMember', 'MatchStatement', 'TryExpression']:
                 let _ = try self.evaluate(statement, locals, depth + 1)
             else:
                 return Err(unsupported(statement))

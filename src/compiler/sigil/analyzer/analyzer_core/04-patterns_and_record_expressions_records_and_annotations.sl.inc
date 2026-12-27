@@ -376,6 +376,7 @@
                     self.error(member.token, 'E0303', `Cannot assign {self.records.shown(actual)} to {self.records.shown(kind)}`)
                     return
                 kind := written ? kind : actual
+                layout.defaults.set(member.value, initializer)
             if self.records.base(kind) == 'Result' and self.records.base(self.records.arguments(kind).get(0)) == 'Union':
                 self.skip(member.token)
                 return
