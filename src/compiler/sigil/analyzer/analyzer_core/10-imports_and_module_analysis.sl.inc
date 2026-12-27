@@ -299,6 +299,9 @@
         if self.module_name == 'std.files.io':
             self.register_file_io(anchor)
             return
+        if self.module_name == 'std.files.gzip':
+            self.register_gzip(anchor)
+            return
         if self.module_name == 'std.files.fs':
             self.register_filesystem(anchor)
             return

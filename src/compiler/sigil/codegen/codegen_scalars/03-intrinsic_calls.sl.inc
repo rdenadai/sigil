@@ -31,10 +31,10 @@
             if not self.layouts.available(value.kind):
                 return Err(unsupported(node))
             let ty = self.layouts.llvm_type(value.kind)
-            if callee == 'sigil_sqlite_connection_new' and value.kind == 'bool':
-                let wal = self.output(`zext i1 {value.value} to i8`)
+            if value.kind == 'bool' and callee in ['sigil_sqlite_connection_new', 'sigil_gzip_pack', 'sigil_gzip_problem']:
+                let flag = self.output(`zext i1 {value.value} to i8`)
                 parameters.append('i8')
-                arguments.append(`i8 {wal}`)
+                arguments.append(`i8 {flag}`)
             else:
                 parameters.append(ty)
                 arguments.append(`{ty} {value.value}`)

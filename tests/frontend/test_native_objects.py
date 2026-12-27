@@ -420,3 +420,27 @@ float64
 [1, 2, 3, 4]
 """
     )
+
+
+@pytest.mark.e2e
+def test_native_gzip_streams_keep_shared_handles_and_return_errors(native_codegen: Path, tmp_path: Path) -> None:
+    (tmp_path / "main.sl").write_text(
+        """import std.files.gzip as gzip
+import std.formats.encoding as encoding
+
+fn main() -> Result[None, Error]:
+    let compressor = gzip.Compressor(level=4)
+    let alias = compressor
+    let first = compressor.add(encoding.utf8('hello '))
+    let second = alias.add(encoding.utf8('world'))
+    let compressed = [...first, ...second, ...compressor.finish()]
+    let roundtrip = try gzip.decompress(compressed)
+    print(encoding.from_utf8_lossy(roundtrip))
+    match gzip.decompress(compressed, limit=4):
+        Ok(data) => print(data)
+        Err(issue) => print(issue.reason)
+    return Ok(None)
+"""
+    )
+    result = build_and_run(native_codegen, tmp_path, runtime=RuntimeParts(gzip=True))
+    assert (result.returncode, result.stdout, result.stderr) == (0, "hello world\nTooLarge\n", "")
