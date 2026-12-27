@@ -2,8 +2,12 @@
         let slot = self.output(`getelementptr inbounds %sigil.class_header, ptr {receiver}, i32 0, i32 1`)
         return self.output(`load ptr, ptr {slot}`)
 
-    fn object_dispatch(self, receiver: string, slot: int64) -> string:
+    fn object_dispatch(self, receiver: string, slot: int64, name: string) -> string:
         let table = self.object_vtable(receiver)
+        if self.layouts.has_multiple_inheritance:
+            self.native_declarations.set('sigil_vtable_lookup', 'declare ptr @sigil_vtable_lookup(ptr, ptr, i64)')
+            let methods = self.output(`getelementptr inbounds ptr, ptr {table}, i64 {CLASS_HASH_SLOT + 1}`)
+            return self.output(`call ptr @sigil_vtable_lookup(ptr {methods}, ptr {self.dispatch_key(name)}, i64 {slot - CLASS_HASH_SLOT - 1})`)
         let address = self.output(`getelementptr inbounds ptr, ptr {table}, i64 {slot}`)
         return self.output(`load ptr, ptr {address}`)
 
@@ -28,7 +32,9 @@
         let callee = class_symbol(ancestor.source.name, `method.{member.value}`)
         let arguments = try self.call_arguments(member, method.signature, ancestor.source.module_name, callee, instance,
                                                 bindings=method.signature.class_bindings)
-        let result = self.object_invoke(callee, method.signature.return_type, arguments, instance.value)
+        let target = self.layouts.has_multiple_inheritance ?
+            self.super_dispatch(instance.value, current.source.name, member.value, callee) : callee
+        let result = self.object_invoke(target, method.signature.return_type, arguments, instance.value)
         self.release_temporaries(start)
         return Ok(result)
 
@@ -39,6 +45,9 @@
         let source = self.layouts.object_layout(stored.kind)
         if source is not LoweredClass:
             return Err(unsupported(node))
+        let chain = self.constructor_chain
+        if chain is ConstructorChain:
+            return self.cooperative_super(node, source, stored, chain, implicit, forward_parameters)
         let parent = self.layouts.object_layout(source.parent_constructor)
         if parent is not LoweredClass:
             return Err(unsupported(node))

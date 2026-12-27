@@ -90,6 +90,21 @@ class TryFrame:
         self.scope_start = scope_start
         self.loop_depth = loop_depth
 
+record ConstructorParameter:
+    owner: string
+    name: string
+    kind: string
+
+class ConstructorChain:
+    pub order: list[string]
+    pub visited: set[string] = {}
+    pub arguments: map[string, Operand] = {}
+    pub position: int64 = 0
+
+    fn new(order: list[string]):
+        self.order = order
+        self.visited.add(order.get(0))
+
 class ScalarFunction:
     lines: list[string] = []
     allocations: list[string] = []
@@ -103,6 +118,9 @@ class ScalarFunction:
     returns: string = ''
     generator_kind: string = ''
     constructing: bool = false
+    constructor_chain: Option[ConstructorChain] = None
+    constructor_exit: string = ''
+    constructor_scope: int64 = 0
     entry: bool = false
     kinds: map[string, Annotation] = {}
     specializations: map[string, SpecializedCall] = {}

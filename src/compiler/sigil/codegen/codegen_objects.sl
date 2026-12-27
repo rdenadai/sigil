@@ -19,6 +19,7 @@ export class LoweredClass:
     pub methods: map[string, ClassLayout] = {}
     pub method_order: list[string] = []
     pub parent_constructor: string = ''
+    pub named_dispatch: bool = false
     pub equality_root: string
     pub has_core_hash: bool
     indices: map[string, int64] = {}
@@ -30,11 +31,16 @@ export class LoweredClass:
         self.projections = projections
         self.equality_root = equality_root
         self.has_core_hash = has_core_hash
+        self.named_dispatch := source.bases.len() > 1
         for ancestor in 1..source.order.len():
             let owner = catalog.get(source.order.get(ancestor))
-            if owner is ClassLayout and owner.methods.get('new') is ClassMethod:
-                self.parent_constructor := owner.name
-                break
+            if owner is ClassLayout:
+                if owner.bases.len() > 1:
+                    self.named_dispatch := true
+                let initializer = owner.methods.get('new')
+                if initializer is ClassMethod:
+                    if self.parent_constructor == '':
+                        self.parent_constructor := owner.name
         let index = source.order.len()
         loop index > 0:
             index -= 1

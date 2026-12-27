@@ -69,7 +69,7 @@
             let method = layout.method('compare')
             if method is not ClassMethod:
                 return Err(unsupported(node))
-            let callee = self.object_dispatch(left.value, layout.method_slot('compare'))
+            let callee = self.object_dispatch(left.value, layout.method_slot('compare'), 'compare')
             return Ok(self.object_invoke(callee, 'int32', [right], left.value).value)
         if kind == 'string':
             return Ok(self.output(`call i32 @sigil_string_compare(ptr {left.value}, ptr {right.value})`))
@@ -191,7 +191,7 @@
             let method = layout.method(name)
             if method is not ClassMethod:
                 return Err(unsupported(node))
-            let callee = self.object_dispatch(receiver.value, layout.method_slot(name))
+            let callee = self.object_dispatch(receiver.value, layout.method_slot(name), name)
             return Ok(self.object_invoke(callee, method.signature.return_type, args, receiver.value))
         if name == 'negate':
             if floating(kind):

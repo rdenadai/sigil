@@ -84,8 +84,12 @@
                 return Ok(true)
             if self.constructing:
                 # Constructors can only return self. The factory owns and returns it.
-                self.release_function_values()
-                self.lines.append('    ret void')
+                if self.constructor_exit == '':
+                    self.release_function_values()
+                    self.lines.append('    ret void')
+                else:
+                    self.unwind(self.constructor_scope)
+                    self.lines.append(`    br label %{self.constructor_exit}`)
                 return Ok(true)
             if node.children.len() == 0:
                 try self.emit_return_value(Operand { kind: 'none', value: '0' })

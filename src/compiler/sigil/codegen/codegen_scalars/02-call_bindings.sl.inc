@@ -24,7 +24,8 @@
 
     fn call_arguments(self, node: Node, signature: Signature, scope: string, callee: string,
                       receiver: Operand = Operand { kind: '', value: '' }, implicit_parent: Option[LoweredClass] = None,
-                      forward_parameters: bool = false, bindings: map[string, string] = {}) -> Result[list[Operand], CodegenError]:
+                      forward_parameters: bool = false, bindings: map[string, string] = {},
+                      forwarded: map[string, Operand] = {}) -> Result[list[Operand], CodegenError]:
         let values: list[Operand] = []
         let fixed = signature.parameters.len()
         for kind in signature.parameter_types:
@@ -61,6 +62,11 @@
                 continue
             let parameter = signature.parameters.get(index)
             let kind = signature.parameter_types.get(index)
+            let supplied = forwarded.get(parameter.value)
+            if supplied is Operand:
+                let value = try self.convert(supplied, kind, parameter)
+                values.set(index, self.hold_argument(value))
+                continue
             if forward_parameters:
                 let stored = self.values.get(parameter.value)
                 if stored is StorageSlot:

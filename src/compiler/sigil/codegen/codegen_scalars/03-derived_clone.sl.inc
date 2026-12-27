@@ -10,7 +10,7 @@
         if instance is LoweredClass:
             if instance.method('clone') is not ClassMethod:
                 return Err(unsupported(node))
-            let callee = self.object_dispatch(operand.value, instance.method_slot('clone'))
+            let callee = self.object_dispatch(operand.value, instance.method_slot('clone'), 'clone')
             return Ok(self.object_invoke(callee, kind, [], operand.value))
         let family = self.layouts.reference_family(kind)
         if family in ['list', 'array', 'set', 'map']:

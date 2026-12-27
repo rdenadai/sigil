@@ -159,6 +159,9 @@ export class LoweredTypes:
     object_sources: map[string, ClassLayout] = {}
     concrete_sources: map[string, ClassLayout] = {}
     pub pending_objects: list[LoweredClass] = []
+    pub has_multiple_inheritance: bool = false
+    pub field_names: list[string] = []
+    pub field_entries: map[string, int64] = {}
     pub modules: map[string, CompileUnit] = {}
     pub enums: map[string, EnumLayout] = {}
     pub file_handles: set[string] = {}
@@ -180,6 +183,8 @@ export class LoweredTypes:
             self.modules.set(unit.analysis.module_name, unit)
             for layout in unit.analysis.class_order:
                 self.object_sources.set(layout.name, layout)
+                if layout.bases.len() > 1:
+                    self.has_multiple_inheritance := true
             for layout in unit.analysis.records.local_enums:
                 if layout.generics.names.len() == 0:
                     self.enums.set(layout.name, layout)
@@ -193,6 +198,16 @@ export class LoweredTypes:
                     self.process_handles.set(handle_kind, 'process_child')
                 else if handle_kind == 'sigil_module_3_std_6_system_7_process___Pipe':
                     self.process_handles.set(handle_kind, 'stream')
+        if self.has_multiple_inheritance:
+            let names: set[string] = {}
+            for source in self.object_sources.values():
+                for field in source.fields.keys():
+                    names.add(field)
+            for name in names:
+                self.field_names.append(name)
+            self.field_names.sort()
+            for index in 0..self.field_names.len():
+                self.field_entries.set(self.field_names.get(index), index)
         for name, template in self.record_sources:
             if template.parameters.len() == 0:
                 self.records.set(name, template)

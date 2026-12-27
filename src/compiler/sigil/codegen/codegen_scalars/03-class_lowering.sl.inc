@@ -1,4 +1,10 @@
     fn object_field(self, receiver: Operand, layout: LoweredClass, index: int64) -> StorageSlot:
+        if self.layouts.has_multiple_inheritance:
+            let field = layout.fields.get(index)
+            let entry = self.layouts.field_entries.get(field.node.value, -1)
+            if entry >= 0:
+                let address = self.dispatched_field(receiver.value, layout.source.name, entry, index)
+                return StorageSlot { kind: field.kind, address: address }
         let address = self.output(`getelementptr inbounds {class_type(layout.source.name)}, ptr {receiver.value}, i32 0, i32 {index + 3}`)
         return StorageSlot { kind: layout.fields.get(index).kind, address: address }
 
@@ -16,7 +22,7 @@
             let instance = Operand { ...held, kind: owner.name }
             let values = try self.call_arguments(member, method.signature, owner.module_name, callee_name, instance,
                                                  bindings=method.signature.class_bindings)
-            let callee = self.object_dispatch(held.value, layout.method_slot(member.value))
+            let callee = self.object_dispatch(held.value, layout.method_slot(member.value), member.value)
             let result = self.object_invoke(callee, method.signature.return_type, values, held.value)
             self.release_temporaries(start)
             return Ok(result)
@@ -157,6 +163,8 @@
         if signature.generator_element != '':
             return self.lower_generator(signature, name, method.is_static ? '' : layout.source.name)
         self.constructing := signature.name == 'new'
+        if self.constructing and layout.named_dispatch:
+            self.constructor_chain := ConstructorChain(layout.source.order)
         self.returns := self.constructing ? 'none' : signature.return_type
         let parameters: list[string] = []
         if self.constructing:
@@ -295,11 +303,16 @@
         table.append(`ptr {root}`)
         table.append(`ptr {equality}`)
         table.append(`ptr {hasher}`)
+        if layout.named_dispatch:
+            return self.lower_named_vtable(layout, table)
         for method in layout.method_order:
             let owner = layout.methods.get(method)
             if owner is ClassLayout:
                 let method_entry = `method.{method}`
                 table.append(`ptr {class_symbol(owner.name, method_entry)}`)
+        if self.layouts.has_multiple_inheritance:
+            loop table.len() <= CLASS_HASH_SLOT + 2:
+                table.append('ptr null')
         let ty = `[{table.len()} x ptr]`
         return [`{class_symbol(name, 'vtable')} = private constant {ty} [{', '.join(table)}]`]
 

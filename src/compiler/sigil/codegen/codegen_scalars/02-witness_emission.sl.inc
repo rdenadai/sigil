@@ -85,7 +85,7 @@
             parameters.append(`{parameter_type} {name}`)
             let data = needs_witness ? self.protocol_self_data(name, witness) : name
             arguments.append(Operand { kind: kind, value: data })
-        let callee = self.object_dispatch('%data', slot)
+        let callee = self.object_dispatch('%data', slot, signature.name)
         let result = self.object_invoke(callee, signature.return_type, arguments, '%data')
         let kind = protocol_return_kind(required.return_type, protocol_kind)
         let ty = self.layouts.llvm_type(kind)

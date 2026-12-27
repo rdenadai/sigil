@@ -172,8 +172,6 @@ fn emit_record_type(layout: LoweredRecord, layouts: LoweredTypes) -> Result[stri
 fn emit_class(unit: CompileUnit, layout: LoweredClass, functions: map[string, Signature], constants: map[string, string],
               layouts: LoweredTypes, element_types: set[string], native_declarations: map[string, string],
               globals: map[string, StorageSlot], sections: list[string], type_declarations: list[string]) -> Result[None, CodegenError]:
-    if layout.source.bases.len() > 1:
-        return Err(unsupported(layout.source.node))
     let types = ['i64', 'ptr', 'i64']
     for field in layout.fields:
         if not layouts.available(field.kind):
