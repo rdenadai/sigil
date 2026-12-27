@@ -1,7 +1,7 @@
     fn emit_protocol_witnesses(self, sections: list[string]) -> Result[None, CodegenError]:
         let boxes: set[string] = {}
         for witness, binding in self.layouts.witnesses:
-            let layout = self.layouts.protocols.get(binding.requirement)
+            let layout = self.layouts.protocol_layout(binding.requirement)
             let concrete = binding.concrete
             let concrete_record = self.layouts.record_layout(concrete)
             let concrete_class = self.layouts.object_layout(concrete)

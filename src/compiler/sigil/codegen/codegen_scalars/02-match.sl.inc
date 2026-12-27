@@ -63,7 +63,7 @@
         if pattern.kind == 'WildcardPattern':
             return Ok(None)
         let annotation = self.kinds.get(key(pattern.kind, pattern.token, pattern.value))
-        if (self.layouts.protocols.get(value.kind) is LoweredProtocol and annotation is Annotation and
+        if (self.layouts.protocol_layout(value.kind) is LoweredProtocol and annotation is Annotation and
             annotation.reference_module == '@protocol-pattern'):
             let kind = annotation.reference_name
             self.require_pattern(self.protocol_matches(value, kind), rejected)

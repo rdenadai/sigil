@@ -29,13 +29,13 @@
                     user_effects(actual.signature) and actual.signature.generics.names.len() == 0):
                     let _ = self.method_dispatch_label(concrete, actual.signature, [], from_super=false)
         for name in layout.parents:
-            let parent = self.layouts.protocols.get(name)
+            let parent = self.layouts.protocol_layout(name)
             if parent is LoweredProtocol:
                 let _ = self.register_protocol_witness(concrete, parent)
         return witness
 
     fn convert_protocol(self, operand: Operand, target: string, layout: LoweredProtocol, node: Node) -> Result[Operand, CodegenError]:
-        let source = self.layouts.protocols.get(operand.kind)
+        let source = self.layouts.protocol_layout(operand.kind)
         if source is LoweredProtocol:
             if source.name == layout.name:
                 return Ok(Operand { ...operand, kind: target })

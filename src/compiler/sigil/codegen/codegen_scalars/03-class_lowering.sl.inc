@@ -184,7 +184,7 @@
             let field = Node(member.kind, member.value, member.token, [])
             receiver := try self.member_access(receiver, field, member.token)
             member := member.children.get(0)
-        let protocol_layout = self.layouts.protocols.get(receiver.kind)
+        let protocol_layout = self.layouts.protocol_layout(receiver.kind)
         if protocol_layout is LoweredProtocol:
             return self.assign_protocol_field(receiver, protocol_layout, member, node)
         let layout = self.layouts.object_layout(receiver.kind)

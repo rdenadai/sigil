@@ -2,8 +2,8 @@ from analyzer_scalars import refinement_storage
 import std.formats.encoding as encoding
 from analyzer_classes import ClassLayout, ClassMethod
 from analyzer_ffi import is_c_callback, is_c_pointer
-from analyzer_records import EnumLayout, RecordField, JSON_TYPE, JSON_PAYLOAD, MAX_SPECIALIZATION_DEPTH, MAX_SPECIALIZATION_PARTS
-from analyzer_symbols import Annotation, ProtocolWitness, Signature, SpecializedCall
+from analyzer_records import EnumLayout, RecordField, RecordLayout, JSON_TYPE, JSON_PAYLOAD, MAX_SPECIALIZATION_DEPTH, MAX_SPECIALIZATION_PARTS
+from analyzer_symbols import Annotation, GenericParameters, ProtocolWitness, Signature, SpecializedCall
 from codegen_defaults import DefaultExpression
 from codegen_objects import LoweredClass, specialize_class
 from codegen_protocols import LoweredProtocol, PROTOCOL_VALUE
@@ -218,7 +218,8 @@ export class LoweredTypes:
     pub enums: map[string, EnumLayout] = {}
     pub file_handles: set[string] = {}
     pub native_handles: map[string, string] = {}
-    pub protocols: map[string, LoweredProtocol] = {}
+    protocols: map[string, LoweredProtocol] = {}
+    protocol_modules: map[string, string] = {}
     pub witnesses: map[string, ProtocolWitness] = {}
     pub annotation_indices: map[string, map[string, Annotation]] = {}
     pub specialization_indices: map[string, map[string, SpecializedCall]] = {}
@@ -245,8 +246,11 @@ export class LoweredTypes:
                 if layout.generics.names.len() == 0:
                     self.enums.set(layout.name, layout)
             for name, layout in unit.analysis.records.protocols:
-                if layout.generics.names.len() == 0 and self.protocols.get(name) is None:
-                    self.protocols.set(name, LoweredProtocol(layout, name))
+                if layout.generics.names.len() == 0:
+                    if self.protocols.get(name) is None:
+                        self.protocols.set(name, LoweredProtocol(layout, name))
+                else if unit.analysis.records.local_protocols.contains(name):
+                    self.protocol_modules.set(name, unit.analysis.module_name)
             for handle_kind in unit.analysis.records.native_handles:
                 if handle_kind == 'sigil_module_3_std_5_files_2_io___FileHandle':
                     self.file_handles.add(handle_kind)
@@ -287,19 +291,67 @@ export class LoweredTypes:
                 self.records.set(name, template)
                 self.pending_records.append(template)
         for layout in self.protocols.values():
-            let pending: list[string] = []
-            for parent in layout.source.parents:
-                pending.append(parent)
-            let seen: set[string] = {}
-            loop pending.len() > 0:
-                let parent = pending.pop() ?? ''
-                if not seen.add(parent):
-                    continue
-                let ancestor = self.protocols.get(parent)
-                if ancestor is LoweredProtocol and not layout.parents.contains(ancestor.name):
-                    layout.parents.append(ancestor.name)
-                    for above in ancestor.source.parents:
-                        pending.append(above)
+            self.include_protocol_parents(layout)
+
+    pub fn has_protocols(self) -> bool:
+        return self.protocols.len() != 0 or self.protocol_modules.len() != 0
+
+    fn include_protocol_parents(self, layout: LoweredProtocol) -> None:
+        let pending: list[string] = []
+        for parent in layout.source.parents:
+            pending.append(parent)
+        let seen: set[string] = {}
+        loop pending.len() > 0:
+            let parent = pending.pop() ?? ''
+            if not seen.add(parent):
+                continue
+            let ancestor = self.protocol_layout(parent)
+            if ancestor is LoweredProtocol and not layout.parents.contains(ancestor.name):
+                layout.parents.append(ancestor.name)
+                for above in ancestor.source.parents:
+                    pending.append(above)
+
+    pub fn protocol_layout(self, kind: string) -> Option[LoweredProtocol]:
+        let existing = self.protocols.get(kind)
+        if existing is LoweredProtocol:
+            return existing
+        let bracket = kind.find('[') ?? -1
+        if bracket < 0:
+            return None
+        let base = kind.slice(0, bracket)
+        let module_name = self.protocol_modules.get(base)
+        if module_name is not string:
+            return None
+        let unit = self.modules.get(module_name)
+        if unit is not CompileUnit:
+            return None
+        let records = unit.analysis.records
+        let template = records.protocol_layout(base)
+        if template is not RecordLayout:
+            return None
+        let bindings = layout_bindings(kind, bracket, template.generics.names)
+        if bindings is not map[string, string]:
+            return None
+        let concrete = RecordLayout(kind, template.token, GenericParameters(), template.source_name)
+        for field in template.fields:
+            concrete.add(RecordField { ...field, kind: records.substitute(field.kind, bindings) })
+        for name, method in template.methods:
+            let written = method.signature
+            let parameters: list[string] = []
+            for parameter in written.parameter_types:
+                parameters.append(records.substitute(parameter, bindings))
+            let result = records.substitute(written.return_type, bindings)
+            let signature = Signature(name, written.token, written.parameters, parameters, result, written.body, written.generics)
+            signature.asynchronous := written.asynchronous
+            signature.effects := written.effects
+            signature.pure := written.pure
+            concrete.methods.set(name, ClassMethod(method.node, signature, method.is_static, method.public, method.explicit_self))
+        for parent in template.parents:
+            concrete.parents.append(records.substitute(parent, bindings))
+        let layout = LoweredProtocol(concrete, kind)
+        self.protocols.set(kind, layout)
+        self.include_protocol_parents(layout)
+        return layout
 
     pub fn enum_layout(self, kind: string) -> Option[EnumLayout]:
         let known = self.enums.get(kind)
@@ -491,7 +543,7 @@ export class LoweredTypes:
                     return false
             return true
         if (scalar(kind) or kind == 'complex' or is_c_pointer(kind) or is_c_callback(kind) or self.record_layout(kind) is LoweredRecord or
-            self.protocols.get(kind) is LoweredProtocol or self.reference_family(kind) != ''):
+            self.protocol_layout(kind) is LoweredProtocol or self.reference_family(kind) != ''):
             return true
         if fixed_tuple_kind(kind):
             for part in tuple_parts(kind):
@@ -509,7 +561,7 @@ export class LoweredTypes:
     pub fn hashable(self, kind: string, payload: bool = false) -> bool:
         if self.reference_family(kind) in ['range', 'matrix']:
             return true
-        if scalar(kind) or kind == 'none' or self.enum_layout(kind) is EnumLayout or self.protocols.get(kind) is LoweredProtocol:
+        if scalar(kind) or kind == 'none' or self.enum_layout(kind) is EnumLayout or self.protocol_layout(kind) is LoweredProtocol:
             return true
         if kind.starts_with('array['):
             return self.hashable(array_parts(kind).get(0), payload)
@@ -542,7 +594,7 @@ export class LoweredTypes:
     pub fn llvm_type(self, kind: string) -> string:
         if kind.starts_with('.refined.'):
             return self.llvm_type(refinement_storage(kind))
-        if self.protocols.get(kind) is LoweredProtocol:
+        if self.protocol_layout(kind) is LoweredProtocol:
             return PROTOCOL_VALUE
         if callable_kind(kind):
             return CALLABLE_VALUE

@@ -317,7 +317,7 @@ class ScalarFunction:
         if narrowed != '' and option_part(stored.kind) == narrowed:
             let value = self.output(`extractvalue {ty} {loaded}, 1`)
             return Operand { kind: narrowed, value: value }
-        if (narrowed != stored.kind and self.layouts.protocols.get(stored.kind) is LoweredProtocol and
+        if (narrowed != stored.kind and self.layouts.protocol_layout(stored.kind) is LoweredProtocol and
             (self.layouts.record_layout(narrowed) is LoweredRecord or self.layouts.object_layout(narrowed) is LoweredClass)):
             return self.protocol_unbox(Operand { kind: stored.kind, value: loaded }, narrowed)
         return Operand { kind: stored.kind, value: loaded }
@@ -346,7 +346,7 @@ class ScalarFunction:
             let annotation = self.kinds.get(key(node.kind, node.token, node.value))
             if annotation is Annotation and annotation.reference_module == '@matrix-scalar':
                 return self.matrix_from_scalar(operand, target, node)
-        let protocol_layout = self.layouts.protocols.get(target)
+        let protocol_layout = self.layouts.protocol_layout(target)
         if protocol_layout is LoweredProtocol:
             return self.convert_protocol(operand, target, protocol_layout, node)
         if option_part(target) != '':

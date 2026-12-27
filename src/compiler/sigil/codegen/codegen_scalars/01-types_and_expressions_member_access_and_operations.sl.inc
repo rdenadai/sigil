@@ -25,20 +25,20 @@
                 if info.reference_module == '@provided-hash':
                     return self.provided_hash(receiver, member)
                 if (info.reference_module == '@bound-equality' and self.layouts.object_layout(receiver.kind) is None and
-                    self.layouts.protocols.get(receiver.kind) is None):
+                    self.layouts.protocol_layout(receiver.kind) is None):
                     return member.value == 'hash' ? self.provided_hash(receiver, member) : self.provided_equals(receiver, member)
         if method_value is Annotation and method_value.reference_module == '@json-value':
             return self.lower_json_encoder(receiver, member)
         if (method_value is Annotation and method_value.reference_module == '@bound-method' and
             method_value.reference_name == TO_JSON and self.layouts.object_layout(receiver.kind) is None and
-            self.layouts.protocols.get(receiver.kind) is None):
+            self.layouts.protocol_layout(receiver.kind) is None):
             return self.lower_json_encoder(receiver, member)
         let receiver_class = self.layouts.object_layout(receiver.kind)
         if receiver_class is LoweredClass:
             return self.object_member(receiver, member, token, receiver_class)
         if is_c_pointer(receiver.kind):
             return self.pointer_access(receiver, member)
-        let protocol_layout = self.layouts.protocols.get(receiver.kind)
+        let protocol_layout = self.layouts.protocol_layout(receiver.kind)
         if protocol_layout is LoweredProtocol:
             return self.protocol_member(receiver, protocol_layout, member, token)
         let family = self.layouts.reference_family(receiver.kind)
@@ -422,7 +422,7 @@
         let subject = try self.expression(node.children.get(0))
         let parts = sum_parts(subject.kind)
         let present = ''
-        if self.layouts.protocols.get(subject.kind) is LoweredProtocol:
+        if self.layouts.protocol_layout(subject.kind) is LoweredProtocol:
             present := self.protocol_matches(subject, selected)
         else if self.union_kind(subject.kind) != '':
             present := self.union_matches(subject, selected)
@@ -467,7 +467,7 @@
             return Ok(predicate == 'eq' ? same : self.output(`xor i1 {same}, true`))
         let family = self.layouts.reference_family(left.kind)
         let aggregate = (fixed_tuple_kind(left.kind) or tagged_parts(left.kind).len() != 0 or
-            self.layouts.record_layout(left.kind) is LoweredRecord or self.layouts.protocols.get(left.kind) is LoweredProtocol)
+            self.layouts.record_layout(left.kind) is LoweredRecord or self.layouts.protocol_layout(left.kind) is LoweredProtocol)
         if left.kind == right.kind and (family in ['class', 'enum', 'list', 'tuple', 'array', 'map', 'set', 'matrix'] or
             aggregate or left.kind.starts_with('range[')):
             if predicate not in ['eq', 'ne']:

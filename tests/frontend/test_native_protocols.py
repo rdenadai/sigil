@@ -59,6 +59,47 @@ fn main():
 
 
 @pytest.mark.e2e
+def test_native_codegen_specializes_associated_protocols_across_modules(native_codegen: Path, tmp_path: Path) -> None:
+    (tmp_path / "sources.sl").write_text(
+        """module sources
+export protocol Source:
+    type Item
+    type Tag
+    fn get(self) -> Option[Item]
+    fn tag(self) -> Tag
+
+export fn number(source: Source[Tag=string, Item=int32]) -> int32:
+    print(source.tag())
+    return source.get() ?? 0
+
+export fn text(source: Source[Item=string, Tag=string]) -> string:
+    print(source.tag())
+    return source.get() ?? ''
+""",
+        encoding="utf-8",
+    )
+    (tmp_path / "main.sl").write_text(
+        """from sources import number, text
+class Box[T]:
+    value: T
+    fn new(value: T):
+        self.value = value
+    pub fn get(self) -> Option[T]:
+        return self.value
+    pub fn tag(self) -> string:
+        return 'box'
+
+fn main():
+    print(number(Box[int32](42)))
+    print(text(Box[string]('value'.upper())))
+""",
+        encoding="utf-8",
+    )
+    result = build_and_run(native_codegen, tmp_path)
+    assert (result.returncode, result.stdout, result.stderr) == (0, "box\n42\nbox\nVALUE\n", "")
+
+
+@pytest.mark.e2e
 def test_native_codegen_propagates_protocol_errors_across_modules(native_codegen: Path, tmp_path: Path) -> None:
     (tmp_path / "checks.sl").write_text(
         """module checks

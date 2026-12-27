@@ -1,6 +1,6 @@
     fn bound_method_value(self, receiver: Operand, member: Node, kind: string) -> Result[Operand, CodegenError]:
         let target = ''
-        let interface_layout = self.layouts.protocols.get(receiver.kind)
+        let interface_layout = self.layouts.protocol_layout(receiver.kind)
         if interface_layout is LoweredProtocol:
             let index = interface_layout.slot(member.value)
             if index < 0:
@@ -73,7 +73,7 @@
             let target = static_target
             if static_target == '':
                 let value = Operand { kind: receiver_kind, value: emitter.load_element('%environment', receiver_kind) }
-                receiver := self.layouts.protocols.get(receiver_kind) is LoweredProtocol ? emitter.protocol_part(value, 0) : value.value
+                receiver := self.layouts.protocol_layout(receiver_kind) is LoweredProtocol ? emitter.protocol_part(value, 0) : value.value
                 let stored = emitter.output(`getelementptr inbounds {shape}, ptr %environment, i32 0, i32 1`)
                 target := emitter.output(`load ptr, ptr {stored}`)
             let returns = parts.get(parts.len() - 1)

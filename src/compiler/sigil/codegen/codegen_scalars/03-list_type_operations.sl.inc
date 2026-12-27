@@ -1,5 +1,5 @@
     fn snapshot(self, operand: Operand) -> string:
-        if self.layouts.protocols.get(operand.kind) is LoweredProtocol:
+        if self.layouts.protocol_layout(operand.kind) is LoweredProtocol:
             let copy = self.output(`call {PROTOCOL_VALUE} @.sigil.protocol.snapshot({PROTOCOL_VALUE} {operand.value})`)
             self.release(operand)
             return copy
@@ -55,7 +55,7 @@
             return self.equal_complexes(left, right)
         if self.layouts.enum_layout(kind) is EnumLayout:
             return self.equal_enums(left, right)
-        if self.layouts.protocols.get(kind) is LoweredProtocol:
+        if self.layouts.protocol_layout(kind) is LoweredProtocol:
             return self.output(`call i1 @.sigil.protocol.equals({PROTOCOL_VALUE} {left}, {PROTOCOL_VALUE} {right})`)
         let object_layout = self.layouts.object_layout(kind)
         if object_layout is LoweredClass:

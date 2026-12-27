@@ -9,7 +9,7 @@
         self.lines.append(`main_error{label}:`)
         let payload = self.output(`extractvalue {ty} {result.value}, 2`)
         let error = Operand { kind: kind, value: payload }
-        let protocol_layout = self.layouts.protocols.get(kind)
+        let protocol_layout = self.layouts.protocol_layout(kind)
         if protocol_layout is LoweredProtocol and protocol_layout.name == ERROR_PROTOCOL:
             let message = self.protocol_field_read(error, protocol_layout, 'message', 'string')
             self.lines.append(`    call void @sigil_error_report(ptr {message.value})`)

@@ -2,6 +2,7 @@ from analyzer_scalars import integer_literal, refinement_storage
 from analyzer_symbols import Signature
 from codegen_errors import CodegenError
 from codegen_property_refinements import add_refinement
+from codegen_protocols import LoweredProtocol
 from codegen_records import LoweredRecord
 from codegen_types import LoweredTypes, array_parts, callable_kind, element_operations, list_element, map_parts, set_element, sum_parts, tuple_parts, union_parts, variadic_tuple_element
 
@@ -155,7 +156,7 @@ export fn property_wrapper(label: string, case_index: int64, signature: Signatur
     for index in 0..signature.parameters.len():
         let kind = signature.parameter_types.get(index)
         if (layouts.reference_family(kind) != '' or property_shape(kind).number >= SHAPE_LIST or callable_kind(kind) or
-            layouts.protocols.contains(kind) or layouts.record_layout(kind) is LoweredRecord):
+            layouts.protocol_layout(kind) is LoweredProtocol or layouts.record_layout(kind) is LoweredRecord):
             lines.append(`    call void @{element_operations(kind)}.release(ptr %slot{index})`)
     lines.append('    ret void')
     lines.append('}')

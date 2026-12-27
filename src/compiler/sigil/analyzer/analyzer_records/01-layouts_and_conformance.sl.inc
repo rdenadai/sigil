@@ -69,6 +69,7 @@ export class RecordLayout:
     pub source_name: string
     pub token: Token
     pub generics: GenericParameters
+    pub associated_types: list[string] = []
     pub fields: list[RecordField] = []
     pub defaults: map[string, Node] = {}
     pub c_layout: bool = false
@@ -315,6 +316,8 @@ export class RecordLayouts:
         let name = alias == '' ? node.value : alias
         let declared = self.protocol_layout(name)
         if declared is RecordLayout:
+            if declared.associated_types.len() != 0:
+                return self.associated_application(node, declared, scope.names, scope.aliases, '')
             let expected = declared.generics.names.len()
             let supplied = node.children.len()
             if expected != supplied:

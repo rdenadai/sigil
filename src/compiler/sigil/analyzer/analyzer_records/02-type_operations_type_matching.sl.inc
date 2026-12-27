@@ -158,6 +158,30 @@
                     return self.accepts(wanted.arguments.get(0), given.arguments.get(0)) and self.accepts(wanted.arguments.get(1), given.arguments.get(1))
         return false
 
+    fn associated_application(self, node: Node, layout: RecordLayout, parameters: list[string],
+                              aliases: map[string, string], self_type: string) -> Result[string, AnalysisIssue]:
+        let arguments: list[string] = []
+        let associated: map[string, string] = {}
+        for argument in node.children:
+            if argument.kind != 'TypeNamedArgument':
+                arguments.append(try self.annotation(argument, parameters, aliases, self_type))
+                continue
+            let name = argument.value
+            if associated.get(name) is not None:
+                return Err(AnalysisIssue { token: node.token, code: 'E0360', message: `Duplicate associated type binding '{name}'` })
+            if not layout.associated_types.contains(name):
+                return Err(AnalysisIssue { token: node.token, code: 'E0362', message: `Unknown associated type '{name}' on protocol '{layout.source_name}'` })
+            associated.set(name, try self.annotation(argument.children.get(0), parameters, aliases, self_type))
+        let arity = layout.generics.names.len() - layout.associated_types.len()
+        if arguments.len() != arity:
+            return Err(AnalysisIssue { token: node.token, code: 'E0372', message: `Generic type '{node.value}' expects {arity} argument(s), got {arguments.len()}` })
+        for name in layout.associated_types:
+            let kind = associated.get(name)
+            if kind is not string:
+                return Err(AnalysisIssue { token: node.token, code: '', message: '' })
+            arguments.append(kind)
+        return Ok(self.apply_type(layout.name, arguments))
+
     pub fn annotation(self, node: Node, parameters: list[string] = [], aliases: map[string, string] = {},
                       self_type: string = '') -> Result[string, AnalysisIssue]:
         if node.kind == 'TypeAnnotation':
@@ -190,6 +214,8 @@
             let protocol_name = self.value_protocol_name(name)
             let interface_layout = self.protocol_layout(protocol_name)
             if interface_layout is RecordLayout and interface_layout.name == protocol_name:
+                if interface_layout.associated_types.len() != 0:
+                    return self.associated_application(node, interface_layout, parameters, aliases, self_type)
                 let arity = interface_layout.generics.names.len()
                 if node.children.len() != arity:
                     return Err(AnalysisIssue { token: node.token, code: 'E0372', message: `Generic type '{name}' expects {arity} argument(s), got {node.children.len()}` })

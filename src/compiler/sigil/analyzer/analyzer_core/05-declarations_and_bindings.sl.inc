@@ -5,7 +5,9 @@
                 continue
             if node.kind != 'RecordDeclaration' and node.kind != 'ProtocolDeclaration':
                 continue
-            let generics = self.generic_names(node.children.get(0), node.token)
+            let header = node.children.get(0)
+            let generics = node.kind == 'ProtocolDeclaration' and header.children.len() == 0 ?
+                GenericParameters() : self.generic_names(header, node.token)
             if node.kind == 'RecordDeclaration':
                 if self.records.named_type(node.value) or self.records.contains(node.value) or self.records.enum_type(node.value) is not None or self.imported_name(node.value):
                     self.error(node.token, 'E0360', `Record '{node.value}' already declared`)
@@ -21,6 +23,20 @@
                     return
                 let canonical = self.record_identity(node.value)
                 self.records.declare_protocol(node.value, node.token, generics, qualified=canonical)
+                let layout = self.records.protocol_layout(canonical)
+                if layout is RecordLayout:
+                    for member in node.children:
+                        if member.kind != 'ProtocolAssociatedType':
+                            continue
+                        let name = member.value
+                        if layout.associated_types.contains(name):
+                            self.error(node.token, 'E0360', `Duplicate associated type '{name}'`)
+                            return
+                        if generics.names.contains(name):
+                            self.skip(member.token)
+                            return
+                        layout.associated_types.append(name)
+                        generics.names.append(name)
                 self.protocol_nodes.set(canonical, node)
         for node in nodes:
             if node.kind == 'ProtocolDeclaration':
@@ -141,7 +157,7 @@
                 return
         let own: set[string] = {}
         for member in node.children:
-            if member.kind in ['TypeParameters', 'Parents', 'EmptyMember']:
+            if member.kind in ['TypeParameters', 'Parents', 'EmptyMember', 'ProtocolAssociatedType']:
                 continue
             if own.contains(member.value):
                 self.skip(member.token)

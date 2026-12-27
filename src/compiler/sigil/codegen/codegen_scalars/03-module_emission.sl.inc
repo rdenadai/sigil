@@ -353,7 +353,7 @@ export fn emit_scalar_ir(units: list[CompileUnit], library: bool = false, test_c
         for line in enum_runtime():
             sections.append(line)
         emit_enum_constants(layouts, sections)
-    if layouts.protocols.len() != 0:
+    if layouts.has_protocols():
         sections.append(global_text('.protocol_field_write', 'a record field cannot be assigned through a protocol'))
         sections.append(global_text('.protocol_self_mismatch', 'the two values of a protocol method have different types'))
         for line in protocol_runtime():
