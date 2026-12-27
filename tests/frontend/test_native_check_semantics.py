@@ -691,3 +691,27 @@ pure fn count_a(word: Word) -> int64:
     checked = run_check(native_check_binary, tmp_path, "--format=json", "main.sl")
     assert (checked.returncode, checked.stderr) == (0, "")
     assert json.loads(checked.stdout)["diagnostics"] == []
+
+
+def test_native_purity_allows_copying_elements_with_list_spread(native_check_binary: Path, tmp_path: Path) -> None:
+    (tmp_path / "main.sl").write_text(
+        """pure fn grow(input: list[int32]) -> int64:
+    let items = [...input, 2]
+    items.append(3)
+    return items.len()
+""",
+        encoding="utf-8",
+    )
+    checked = run_check(native_check_binary, tmp_path, "--format=json", "main.sl")
+    assert (checked.returncode, checked.stderr) == (0, "")
+    assert json.loads(checked.stdout)["diagnostics"] == []
+
+
+def test_native_purity_can_check_a_variadic_tuple_refinement(native_check_binary: Path, tmp_path: Path) -> None:
+    (tmp_path / "main.sl").write_text(
+        "type Series = tuple[int32, ...] where 2 <= len(value) <= 3\n",
+        encoding="utf-8",
+    )
+    checked = run_check(native_check_binary, tmp_path, "--format=json", "main.sl")
+    assert (checked.returncode, checked.stderr) == (0, "")
+    assert json.loads(checked.stdout)["diagnostics"] == []

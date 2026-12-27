@@ -95,7 +95,7 @@ class LocalPurity:
                 if not self.structural(unit.layouts.substitute(field.kind, types), unit, seen):
                     return false
             return true
-        if family not in ['list', 'set', 'map', 'array', 'tuple', 'Option', 'Result', 'Union']:
+        if family not in ['list', 'set', 'map', 'array', 'tuple', 'tuple...', 'Option', 'Result', 'Union']:
             return false
         let parts = unit.layouts.arguments(kind)
         for offset in 0..(family == 'array' ? 1 : parts.len()):
@@ -710,6 +710,12 @@ class LocalPurity:
                     return PurityFailure { token: part.token }
         else if node.kind == 'ForStatement':
             return self.for_loop(node, module_name, owner)
+        else if node.kind == 'SpreadExpression':
+            let source = node.children.get(0)
+            let unit = self.units.get(module_name)
+            if unit is ModuleExports and unit.layouts.base(self.kind(source, module_name)) in ['list', 'array', 'tuple', 'tuple...']:
+                return self.node(source, module_name, owner)
+            return PurityFailure { token: node.token }
         else if node.kind == 'MapLiteral' or node.kind == 'SetLiteral':
             # An empty collection does not call key equality or hashing.
             if node.children.len() == 0:
