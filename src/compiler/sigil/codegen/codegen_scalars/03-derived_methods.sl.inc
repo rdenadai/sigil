@@ -173,9 +173,9 @@
             return Ok(self.literal_text(''))
         if floating(kind):
             return Ok(Operand { kind: kind, value: '0.0' })
-        if scalar(kind):
+        if kind == 'none' or scalar(kind):
             return Ok(Operand { kind: kind, value: '0' })
-        if kind.starts_with('Option['):
+        if option_part(kind) != '':
             return Ok(Operand { kind: kind, value: 'zeroinitializer' })
         let family = self.layouts.reference_family(kind)
         if family == 'list':
