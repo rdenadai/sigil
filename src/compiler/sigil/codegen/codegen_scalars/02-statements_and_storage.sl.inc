@@ -265,8 +265,7 @@
 
     fn lower_body(self, signature: Signature) -> Result[None, CodegenError]:
         if self.has_precondition(signature):
-            self.native_declarations.set('sigil_contract_take_call', 'declare ptr @sigil_contract_take_call()')
-            self.contract_caller := self.output('call ptr @sigil_contract_take_call()')
+            self.contract_caller := self.take_contract_caller()
         let returned = try self.block(signature.body, scoped=false)
         if not returned:
             if self.returns != 'none':

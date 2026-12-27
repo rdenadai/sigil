@@ -260,9 +260,14 @@
             return (binding.parameter or not binding.mutable) and text_scalar(binding.type_name)
         if node.kind == 'UnaryExpression' and node.token.kind in ['++', '--']:
             return false
+        if node.kind == 'ChainedComparisonExpression':
+            for operand in node.children.get(1).children:
+                if not self.scalar_contract(operand):
+                    return false
+            return true
         if node.kind not in ['IntegerLiteral', 'FloatLiteral', 'BooleanLiteral', 'ByteLiteral', 'CharLiteral',
                              'StringLiteral', 'Parenthesized', 'UnaryExpression', 'LogicalExpression',
-                             'BinaryExpression', 'ChainedComparisonExpression', 'TernaryExpression']:
+                             'BinaryExpression', 'TernaryExpression']:
             return false
         for child in node.children:
             if not self.scalar_contract(child):
@@ -275,11 +280,13 @@
             self.error(node.token, 'E0400', '`main` has no caller, so it takes no contract')
             return
         if (node.value != 'requires' or signature is not Signature or signature.asynchronous or
-            signature.generator_element != '' or self.current_class != ''):
+            signature.generator_element != '' or self.current_class != '' and not self.constructor):
             self.skip(node.token)
             return
         let condition = node.children.get(0)
+        self.before_instance := self.constructor
         let kind = self.expression_type(condition)
+        self.before_instance := false
         let tick = '`'
         if kind != '' and not self.records.accepts('bool', kind):
             self.error(condition.token, 'E0300', `{tick}{node.value}{tick} takes a bool, not {kind}`)

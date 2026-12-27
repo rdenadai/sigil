@@ -75,9 +75,10 @@
             parts.append(source.slice(start, end).trim())
         return ' '.join(parts)
 
-    fn check_known_preconditions(self, call: Node, signature: Signature, arguments: list[Node], positions: list[int64]) -> None:
+    fn check_known_preconditions(self, call: Node, signature: Signature, arguments: list[Node], positions: list[int64],
+                                 bindings: map[string, string] = {}) -> None:
         if (signature.body.len() == 0 or signature.body.get(0).kind != 'ContractClause' or
-            signature.class_callable or signature.asynchronous or signature.generator_element != ''):
+            signature.asynchronous or signature.generator_element != ''):
             return
         let integers: map[string, int64] = {}
         let booleans: map[string, bool] = {}
@@ -88,7 +89,7 @@
                 continue
             let node = at < 0 ? parameter.children.get(1) : arguments.get(at)
             let value = node.kind == 'NamedArgument' ? node.children.get(0) : node
-            let kind = signature.parameter_types.get(index)
+            let kind = self.records.substitute(signature.parameter_types.get(index), bindings)
             if kind in ['int8', 'int32', 'int64']:
                 let number = self.contract_integer(value, {})
                 if number is int64 and fits_integer(kind, number):
@@ -108,5 +109,6 @@
             let truth = self.contract_truth(clause.children.get(0), integers, booleans)
             if truth is bool and not truth:
                 let text = self.precondition_excerpt(clause, lines)
-                self.error(call.token, 'E0401', `This call breaks the contract of '{signature.name}': {text}`)
+                let name = signature.class_constructor ? 'new' : signature.name
+                self.error(call.token, 'E0401', `This call breaks the contract of '{name}': {text}`)
                 return

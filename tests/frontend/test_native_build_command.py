@@ -1,5 +1,6 @@
 """Build and run programs through the standalone compiler and the system linker."""
 
+import json
 import os
 from pathlib import Path
 import shutil
@@ -385,6 +386,115 @@ fn main() -> None:
     assert overflow.returncode != 0
     assert "integer overflow" in overflow.stderr
     assert "inside contract: requires value + 1 > 0\n  --> limits.sl:6:5" in overflow.stderr
+
+
+@pytest.mark.e2e
+def test_native_constructor_precondition_keeps_the_call_site(
+    standalone_linker: tuple[Path, dict[str, str]], tmp_path: Path
+) -> None:
+    (tmp_path / "limits.sl").write_text(
+        """module limits
+
+fn default_value(value: int32) -> int32:
+    requires value >= 0
+    return value
+
+export class Scale[T]:
+    pub saved: T
+    initial: int32 = default_value(1)
+    fn new(saved: T, factor: int32 = 2):
+        requires factor > 0, 'factor must be positive'
+        self.saved = saved
+""",
+        encoding="utf-8",
+    )
+    source = tmp_path / "main.sl"
+    source.write_text(
+        """from limits import Scale
+import std.system.env as env
+
+fn main() -> None:
+    for argument in env.args():
+        let value = Scale(42, int32(argument))
+        print(value.saved)
+""",
+        encoding="utf-8",
+    )
+    accepted = invoke(standalone_linker, source, "run", str(source), "--", "2")
+    assert (accepted.returncode, accepted.stdout, accepted.stderr) == (0, "42\n", "")
+
+    rejected = invoke(standalone_linker, source, "run", str(source), "--", "-1")
+    assert (rejected.returncode, rejected.stdout) == (134, "")
+    assert rejected.stderr == (
+        "contract violated: requires factor > 0: factor must be positive\n"
+        "  --> limits.sl:11:9\n"
+        "  caller: main.sl:6:21\n"
+        "  blame: caller\n"
+    )
+
+
+@pytest.mark.e2e
+def test_native_constructor_precondition_runs_before_explicit_super(
+    standalone_linker: tuple[Path, dict[str, str]], tmp_path: Path
+) -> None:
+    source = tmp_path / "main.sl"
+    source.write_text(
+        """import std.system.env as env
+
+class Base:
+    fn new(value: int32):
+        requires value != 0
+        let _ = value
+
+class Child(Base):
+    fn new(value: int32):
+        requires value > 0
+        super(value)
+
+fn main() -> None:
+    for argument in env.args():
+        let thing = Child(int32(argument))
+        print('constructed')
+""",
+        encoding="utf-8",
+    )
+    accepted = invoke(standalone_linker, source, "run", str(source), "--", "2")
+    assert (accepted.returncode, accepted.stdout, accepted.stderr) == (0, "constructed\n", "")
+
+    rejected = invoke(standalone_linker, source, "run", str(source), "--", "0")
+    assert (rejected.returncode, rejected.stdout) == (134, "")
+    assert "requires value > 0" in rejected.stderr
+
+
+def test_native_constructor_precondition_rejects_known_default(
+    standalone_linker: tuple[Path, dict[str, str]], tmp_path: Path
+) -> None:
+    (tmp_path / "limits.sl").write_text(
+        """module limits
+export class Bounded[T]:
+    pub value: T
+    fn new(value: T, limit: int32 = 0):
+        requires 0 < limit <= 10
+        self.value = value
+""",
+        encoding="utf-8",
+    )
+    source = tmp_path / "main.sl"
+    source.write_text(
+        """from limits import Bounded
+fn main() -> None:
+    let value = Bounded(42)
+""",
+        encoding="utf-8",
+    )
+    checked = invoke(standalone_linker, source, "check", "--format=json", str(source))
+    assert (checked.returncode, checked.stderr) == (0, "")
+    [diagnostic] = json.loads(checked.stdout)["diagnostics"]
+    assert (diagnostic["line"], diagnostic["code"], diagnostic["message"]) == (
+        3,
+        "E0401",
+        "This call breaks the contract of 'new': requires 0 < limit <= 10",
+    )
 
 
 @pytest.mark.e2e

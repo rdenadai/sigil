@@ -52,6 +52,8 @@
         let implicit_parent = implicit ? parent : None
         let values = try self.call_arguments(node, constructor.signature, parent.source.module_name, callee,
                                              instance, implicit_parent, forward_parameters, bindings=constructor.signature.class_bindings)
+        if self.has_precondition(constructor.signature):
+            self.mark_contract_call(node)
         let result = self.object_invoke(callee, 'none', values, stored.address)
         self.release_temporaries(start)
         return Ok(result)

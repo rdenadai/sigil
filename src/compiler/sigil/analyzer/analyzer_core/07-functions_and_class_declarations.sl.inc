@@ -340,8 +340,13 @@
                 return
         for part in body:
             if part.kind == 'ContractClause':
-                self.skip(part.token)
-                return
+                if constructor and part.value == 'ensures':
+                    self.error(part.token, 'E0400', 'A constructor takes only `requires`: a class has no invariant',
+                               help='Use a record with an `invariant`, or a function that builds the object and has the `ensures`')
+                    return
+                if not constructor or part.value != 'requires':
+                    self.skip(part.token)
+                    return
         let finishing = member.children.len() > 2 and member.children.get(2).kind == 'FinishingReceiver'
         if finishing:
             let operator = self.finishing_operator(member.value, kinds, result, layout.self_kind)

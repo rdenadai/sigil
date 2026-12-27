@@ -74,6 +74,8 @@
         let start = self.managed_slots.len()
         let values = try self.call_arguments(invocation, method.signature, owner.source.module_name, callee,
                                              bindings=method.signature.class_bindings)
+        if creating and self.has_precondition(method.signature):
+            self.mark_contract_call(node)
         let result = self.object_invoke(callee, creating ? layout.source.name : method.signature.return_type, values)
         self.release_temporaries(start)
         return Ok(result)
@@ -163,13 +165,24 @@
             self.bind('self', Operand { kind: layout.source.name, value: '%self' })
         for parameter in self.bind_parameters(signature):
             parameters.append(parameter)
+        let statements = signature.body
+        let first: int64 = 0
+        if self.constructing and self.has_precondition(signature):
+            self.contract_caller := self.take_contract_caller()
+            loop first < statements.len() and statements.get(first).kind == 'ContractClause':
+                try self.precondition(statements.get(first))
+                first += 1
         if self.constructing and layout.parent_constructor != '':
-            let statements = signature.body
-            let head = statements.len() == 0 ? None : statements.get(0)
+            let head = first == statements.len() ? None : statements.get(first)
             if head is not Node or head.kind != 'CallExpression' or head.value != 'super':
                 let invocation = Node('CallExpression', 'super', signature.token, [])
                 try self.super_constructor_call(invocation, implicit=true, forward_parameters=method.synthetic)
-        let returned = try self.block(signature.body, scoped=false)
+        let body = statements
+        if first > 0:
+            body := []
+            for index in first..statements.len():
+                body.append(statements.get(index))
+        let returned = try self.block(body, scoped=false)
         if not returned:
             if self.returns == 'none':
                 self.release_function_values()
@@ -198,6 +211,9 @@
 
     fn lower_factory(self, layout: LoweredClass) -> Result[list[string], CodegenError]:
         let name = layout.source.name
+        let constructor = layout.source.methods.get('new')
+        # Field initializers can call other functions with contracts during allocation.
+        let caller = constructor is ClassMethod and self.has_precondition(constructor.signature) ? self.take_contract_caller() : ''
         let holder = self.allocate_instance(layout)
         let instance = holder.value
         let owned = self.hold_temporary(holder)
@@ -209,7 +225,6 @@
                 self.store_object_field(self.object_field(holder, layout, index), value)
         let parameters: list[string] = []
         let result = instance
-        let constructor = layout.source.methods.get('new')
         if constructor is ClassMethod:
             let arguments: list[Operand] = []
             let signature = constructor.signature
@@ -217,6 +232,8 @@
                 let kind = signature.parameter_types.get(index)
                 parameters.append(`{self.layouts.payload_type(kind)} %p{index}`)
                 arguments.append(Operand { kind: kind, value: `%p{index}` })
+            if caller != '':
+                self.pass_contract_caller(caller)
             self.object_invoke(class_symbol(name, 'method.new'), 'none', arguments, owned)
             result := self.output(`load ptr, ptr {owned}`)
         let _ = self.managed_slots.pop()

@@ -125,9 +125,12 @@
         self.initialized_fields := {}
         self.assigned_fields := {}
         self.super_anchor := None
-        let body = method.signature.body
-        if body.len() != 0 and body.get(0).kind == 'CallExpression' and body.get(0).value == 'super':
-            self.super_anchor := body.get(0).token
+        for statement in method.signature.body:
+            if statement.kind == 'ContractClause':
+                continue
+            if statement.kind == 'CallExpression' and statement.value == 'super':
+                self.super_anchor := statement.token
+            break
         for name in layout.order:
             let owner = self.classes.get(name)
             if owner is not ClassLayout:
@@ -196,6 +199,8 @@
             self.track_blocking_call(node, method.signature)
             signature.parameters := method.signature.parameters
             signature.parameter_types := method.signature.parameter_types
+            signature.body := method.signature.body
+            signature.module_name := layout.module_name
             signature.print_uses := method.signature.print_uses
         else:
             for owner_name in layout.order:
@@ -238,6 +243,8 @@
         let names: set[string] = {}
         let providers: list[string] = []
         let found = false
+        let parent_signature: Option[Signature] = None
+        let parent_module = ''
         for index in 1..layout.order.len():
             let owner = self.classes.get(layout.order.get(index))
             if owner is not ClassLayout:
@@ -257,6 +264,8 @@
                 kinds.append(signature.parameter_types.get(part))
                 providers.append(owner.name)
             if layout.bases.len() == 1:
+                parent_signature := signature
+                parent_module := owner.module_name
                 break
         if layout.bases.len() == 1 and not found:
             self.error(node.token, 'E0378', 'Parent class has no constructor')
@@ -267,6 +276,10 @@
                     self.error(node.token, 'E0363', 'Multiple-inheritance super requires named arguments')
                     return ''
         let signature = Signature('super', node.token, params, kinds, 'none', [], self.empty_generics)
+        if parent_signature is Signature:
+            signature.body := parent_signature.body
+            signature.module_name := parent_module
+            signature.class_constructor := true
         let result = self.call_signature(node, signature, '', parent_call=true,
                                          parent_pool=layout.bases.len() > 1, parent_owners=providers)
         for index in 1..layout.order.len():

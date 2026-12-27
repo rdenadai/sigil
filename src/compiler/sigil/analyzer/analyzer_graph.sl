@@ -1,7 +1,7 @@
 from analyzer_effects import EffectOperations
 from analyzer_symbols import Signature
 from analyzer_core import ScalarAnalysis
-from analyzer_classes import ClassField, ClassMethod
+from analyzer_classes import ClassField, ClassLayout, ClassMethod
 from analyzer_records import CORE_EQUATABLE, CORE_HASHABLE, ModuleExports, RecordLayout
 from lexer_core import scan, source_lines
 from parser_ast import Node
@@ -270,6 +270,14 @@ export async fn analyze_graph(plan: string, in_memory: bool = false) -> Result[i
             if signature.body.len() != 0 and signature.body.get(0).kind == 'ContractClause':
                 exports_contracts := true
                 break
+        if not exports_contracts:
+            for kind in analysis.exports.class_names.values():
+                let layout = analysis.exports.class_catalog.get(kind)
+                if layout is ClassLayout:
+                    let constructor = layout.methods.get('new')
+                    if constructor is ClassMethod and constructor.signature.body.len() != 0 and constructor.signature.body.get(0).kind == 'ContractClause':
+                        exports_contracts := true
+                        break
         if not exports_contracts:
             analysis.exports.contract_lines := []
         modules.set(name, analysis.exports)

@@ -12,8 +12,15 @@
 
     fn mark_contract_call(self, node: Node) -> None:
         let place = self.contract_text(self.contract_location(node.token))
+        self.pass_contract_caller(place)
+
+    fn pass_contract_caller(self, place: string) -> None:
         self.native_declarations.set('sigil_contract_call', 'declare void @sigil_contract_call(ptr)')
         self.lines.append(`    call void @sigil_contract_call(ptr {place})`)
+
+    fn take_contract_caller(self) -> string:
+        self.native_declarations.set('sigil_contract_take_call', 'declare ptr @sigil_contract_take_call()')
+        return self.output('call ptr @sigil_contract_take_call()')
 
     fn contract_can_stop(self, node: Node) -> bool:
         if node.kind in ['Identifier', 'IntegerLiteral', 'FloatLiteral', 'ByteLiteral',

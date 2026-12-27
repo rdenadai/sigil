@@ -211,7 +211,7 @@
                 indices.append(string(index))
             self.annotate(node, result, '@junction-call', ','.join(indices))
             return result
-        if not parent_call and not parent_pool and self.errors.len() == 0:
+        if not parent_pool and self.errors.len() == 0:
             self.check_known_preconditions(node, signature, arguments, bound)
         return signature.return_type
 
@@ -599,6 +599,8 @@
                 if bindings.get(key) is None:
                     bindings.set(key, signature.class_bindings.get(key, ''))
             self.capture_specialized_call(origin, positions, resolved, types, bindings)
+        if self.errors.len() == 0:
+            self.check_known_preconditions(origin, signature, arguments, positions, bindings)
         return result
 
     fn validate_print_uses(self, signature: Signature, bindings: map[string, string], token: Token) -> bool:
