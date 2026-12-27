@@ -64,21 +64,34 @@ class CollectionCodegenMixin:
 
     def _emit_string_value(self, value: str) -> ir.Value:
         decoded = decode_string_value(value)
-        zero = ir.Constant(ir.IntType(32), 0)
-        pointer = self._builder.gep(self._string_data(decoded), [zero, zero], inbounds=True, name="string_bytes")
-        byte_length = ir.Constant(ir.IntType(64), len(decoded.encode("utf-8")))
-        return self._new_static_string(pointer, byte_length, ir.Constant(ir.IntType(64), len(decoded)))
+        cells = self._string_cells  # type: ignore[attr-defined]
+        cell = cells.get(decoded)
+        if cell is None:
+            contents = self._string_cell(decoded)
+            cell = ir.GlobalVariable(self.module, contents.type, name=f".string.{len(cells)}")
+            cell.global_constant = True
+            cell.linkage = "private"
+            cell.initializer = contents
+            cells[decoded] = cell
+        return self._string_literal(cell)
 
-    def _new_static_string(self, pointer: ir.Value, byte_length: ir.Value, scalar_length: ir.Value) -> ir.Value:
-        runtime = self.module.globals.get("sigil_string_new_static") or ir.Function(
-            self.module,
-            ir.FunctionType(
-                ir.IntType(8).as_pointer(),
-                (ir.IntType(8).as_pointer(), ir.IntType(64), ir.IntType(64)),
-            ),
-            name="sigil_string_new_static",
-        )
-        return self._builder.call(runtime, (pointer, byte_length, scalar_length), name="string_value")
+    def _string_literal(self, cell: ir.Value) -> ir.Value:
+        """The object of a literal. A sanitized build calls the C function of this name, which makes a counted one."""
+        pointer = ir.IntType(8).as_pointer()
+        function = self.module.globals.get("sigil_string_literal")
+        if function is None:
+            function = ir.Function(self.module, ir.FunctionType(pointer, (pointer,)), name="sigil_string_literal")
+            function.linkage = "linkonce_odr"
+            function.attributes.add("alwaysinline")
+            ir.IRBuilder(function.append_basic_block("entry")).ret(function.args[0])
+        return self._builder.call(function, (self._builder.bitcast(cell, pointer),), name="string_value")
+
+    def _string_cell(self, decoded: str) -> ir.Constant:
+        """The `sigil_string` of a literal. Its count of zero says that it is never counted or freed."""
+        zero = ir.Constant(ir.IntType(32), 0)
+        sizes = (len(decoded.encode("utf-8")), len(decoded), 0)
+        parts = [self._string_data(decoded).gep([zero, zero]), *(ir.Constant(ir.IntType(64), size) for size in sizes)]
+        return ir.Constant.literal_struct([*parts, ir.Constant(ir.IntType(8), 0)])
 
     def _emit_literal_element(self, node: ASTNode, kind: object) -> ir.Value:
         """Emit an element of a collection literal, tracking an owned one until the container takes it.

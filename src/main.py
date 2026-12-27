@@ -34,6 +34,7 @@ from src.build_cache import BuildCache, cache_key
 from src.build_files import BuildFiles, link_or_copy
 from src.cli.c_header import render_header
 from src.cli.entry import complete_entry, has_c_exports
+from src.cli.leave import leave
 from src.cli.project import display_path, find_project
 from src.cli.proofs import REMOVE, add_removal_argument, proof_request
 from src.cli.sanitizers import ASAN_FLAGS, add_sanitize_argument
@@ -661,4 +662,4 @@ def _compile(args: Namespace, source_path: Path, source_bytes: bytes, build_dir:
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    leave(main())

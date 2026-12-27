@@ -112,6 +112,7 @@ int sigil_complex_text(char *out, double real, double imag);
 sigil_string *sigil_string_new(const uint8_t *bytes, uint64_t byte_length, uint64_t scalar_length);
 sigil_string *sigil_string_unwritten(uint64_t byte_length, uint64_t scalar_length);
 sigil_string *sigil_string_new_static(const uint8_t *bytes, uint64_t byte_length, uint64_t scalar_length);
+sigil_string *sigil_string_literal(const sigil_string *constant);
 sigil_string *sigil_string_from_input(const uint8_t *bytes, uint64_t byte_length);
 sigil_string *sigil_string_from_utf8(const uint8_t *bytes, uint64_t byte_length, uint64_t *bad_offset);
 sigil_string *sigil_string_from_scalar(uint32_t scalar);
@@ -528,6 +529,7 @@ void sigil_class_retain(void *object);
 #define SIGIL_CLASS_WATCHED (UINT64_C(1) << 62)
 void sigil_weak_clear(void *object);
 void sigil_class_release(void *object);
+void sigil_class_release_last(void *object);
 /* Set in the process that looks for unreachable objects of a test (testing/objects.c). It gets each object that would be
  * destroyed inside the release of another one, and returns whether the object must stay.
  *

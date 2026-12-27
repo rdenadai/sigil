@@ -5,11 +5,13 @@ Coverage program: docs/examples/02-intermediate/23-persistent-collections.sl.
 
 from __future__ import annotations
 
+import subprocess
+import sys
 from pathlib import Path
 
 import pytest
 
-from tests.e2e.native_harness import E2E_SKIP, run_with_asan
+from tests.e2e.native_harness import E2E_SKIP, ROOT, compile_program, run_with_asan
 
 pytestmark = [pytest.mark.e2e, E2E_SKIP]
 IMPORT = "from std.data.collections import PersistentMap, PersistentSet, PersistentVector\n\n"
@@ -318,3 +320,34 @@ async fn main() -> Result[None, WorkerError]:
     return Ok(None)
 """
     run_with_asan(tmp_path, source, "[42, 2, 39, 1] [42, 2, 39, 1]\n")
+
+
+@pytest.mark.skipif(sys.platform != "linux", reason="the GNU linker counts the allocations")
+def test_reads_and_updates_in_place_allocate_nothing(tmp_path: Path) -> None:
+    source = tmp_path / "program.sl"
+    source.write_text("""from std.data.collections import Deque, PersistentVector
+
+extern 'C' fn allocation_calls() -> int64
+
+fn main() -> None:
+    let items: list[int64] = [...range(int64(2000))]
+    let vector = PersistentVector[int64](items)
+    let queue = Deque[int64](items)
+    let sum: int64 = 0
+    unsafe:
+        let before = allocation_calls()
+    for i in range(int64(2000)):
+        vector := vector.set(i, i + 1)
+        queue.set(i, i + 1)
+        sum += vector.get(i) + queue.get(i)
+    unsafe:
+        print(allocation_calls() - before)
+    print(sum)
+""")
+    wrapped = ",".join(f"--wrap={name}" for name in ("malloc", "calloc", "realloc", "free"))
+    counter = ROOT / "tests/benchmarks/persistent_versions/allocations.c"
+    built = compile_program(source, tmp_path, f"--link-arg={counter}", f"--link-arg=-Wl,{wrapped}")
+    assert built.returncode == 0, built.stderr
+    result = subprocess.run([str(tmp_path / "program")], capture_output=True, text=True, check=False, timeout=60)
+    # The loop uses the bounds directly, so even the range needs no allocation.
+    assert result.stdout == "0\n4002000\n", result.stderr

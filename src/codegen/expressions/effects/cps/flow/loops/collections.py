@@ -286,7 +286,8 @@ class SequenceLoopCPSCodegenMixin(IteratorCPSCodegenMixin):
                 bound = self._emit_loop_entry(collection, index, collection_type, len(iterators))
             else:
                 element_type = collection_type.element
-                get_runtime = access_function(self, collection_kind, "get", element_type)
+                fixed = collection_type.length if collection_kind == "array" else None
+                get_runtime = access_function(self, collection_kind, "get", element_type, fixed)
                 element = self._entry_alloca(self._collection_element_llvm_type(element_type), "effect.list.element")
                 found = self._builder.call(
                     get_runtime,

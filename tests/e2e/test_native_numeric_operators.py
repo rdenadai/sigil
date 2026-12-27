@@ -347,6 +347,30 @@ def test_numeric_literals_take_the_other_operand_type(tmp_path, optimize):
     ]  # fmt: skip
 
 
+def test_literal_choices_take_the_other_operand_type(tmp_path, optimize):
+    source = """fn check(t: float64, x: float64, n: int64):
+    assert (t >= 0.0 ? 1.0 : -1.0) / x == t / x
+    let scaled = x * match n:
+        1 if t > 0.0 => 1.0000000000000002
+        _ => -1
+    assert scaled == (n == 1 ? x * 1.0000000000000002 : -x)
+    assert (t > 0.0 ? 0 : -2) < n < 2
+    assert [n] == [t > 0.0 ? 1 : -1]
+    assert any(n, n) == (t > 0.0 ? 1 : -1)
+    let small: int8 = 0
+    small += (t > 0.0 ? -128 : 127)
+    print(small)
+    print(n + (t > 0.0 ? 1 : -1))
+
+fn main():
+    check(1.0, 3.0, 1)
+    check(-1.0, 3.0, -1)
+"""
+    result = run_program(tmp_path, source, capture_native_output=True, optimize=optimize)
+    assert result.returncode == 0, result.stderr
+    assert result.stdout.splitlines() == ["-128", "2", "127", "-2"]
+
+
 def test_power_assignment_updates_every_numeric_target(tmp_path):
     source = """fn main() -> None:
     let wide: int64 = 3

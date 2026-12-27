@@ -3,13 +3,14 @@
 Nothing here is shared with the compiler, so a wrong optimization cannot change both. A model may take a shorter way
 to the same value.
 
-    python benchmarks/models.py collatz 1000
+    python tests/benchmarks/models.py collatz 1000
 """
 
 from __future__ import annotations
 
 import sys
 from bisect import bisect_left
+from collections import Counter
 from collections.abc import Callable, Iterator
 from itertools import accumulate, islice
 from math import sqrt
@@ -166,6 +167,24 @@ def nbody(steps: int) -> str:
     return repr(total)
 
 
+def word_count(size: int) -> str:
+    counts = Counter(f"word-{seed // 8 % 5000}" for seed in islice(randoms(), size))
+    groups: dict[int, list[str]] = {}
+    for word, count in counts.items():
+        groups.setdefault(count, []).append(word)
+    ordered = ((count, word) for count, words in groups.items() for word in sorted(words))
+    return f"{len(counts)} {folded([count + len(word) + int(word[5:]) for count, word in ordered])}"
+
+
+def trees(rounds: int) -> str:
+    def total(depth: int, value: int) -> int:
+        # The nodes `below` levels down have the values from `value * 2**below` on, `2**below` of them.
+        widths = [2**below for below in range(depth + 1)]
+        return sum(width * width * value + width * (width - 1) // 2 for width in widths)
+
+    return f"{folded([total(10, start) for start in range(rounds)])} {total(14, 1)}"
+
+
 # Each program with its model, a size for the tests, and one that runs for some tenths of a second.
 WORKLOADS: dict[str, tuple[Callable[[int], str], int, int]] = {
     "array_scan": (scan, 3, 2500),
@@ -178,11 +197,14 @@ WORKLOADS: dict[str, tuple[Callable[[int], str], int, int]] = {
     "matrix_product": (matrix_product, 12, 400),
     "nbody": (nbody, 100, 150000),
     "objects": (objects, 5, 10000),
+    "objects_scalar": (objects, 5, 10000),
     "results": (results, 1000, 20000000),
     "sort_search": (sort_search, 500, 700000),
     "text_parse": (text_parse, 200, 300000),
     "text_parse_cached": (invariant_text, 200, 300000),
     "text_parse_repeated": (invariant_text, 200, 300000),
+    "trees": (trees, 20, 2500),
+    "word_count": (word_count, 2000, 1500000),
 }
 
 

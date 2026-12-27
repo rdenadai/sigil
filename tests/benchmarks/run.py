@@ -1,8 +1,9 @@
-"""Measure the Sigil programs of `benchmarks/programs`, or compare two earlier measurements.
+"""Measure the Sigil programs of `tests/benchmarks/programs`, or compare two earlier measurements.
 
-    python benchmarks/run.py --output new.json --flag=--optimize
-    python benchmarks/run.py --flag=--optimize --old-compiler ../main
-    python benchmarks/run.py --compare old.json new.json
+    python tests/benchmarks/run.py --output new.json --flag=--optimize
+    python tests/benchmarks/run.py --flag=--optimize --old-compiler ../main
+    python tests/benchmarks/run.py --compare old.json new.json
+    python tests/benchmarks/run.py --phases calls docs/examples/02-intermediate/33-archives.sl
 
 Each program is checked against its Python model before anything is measured. See README.md.
 """
@@ -27,9 +28,12 @@ from typing import Any
 sys.path.insert(0, str(Path(__file__).parent))
 
 from models import WORKLOADS
+from phases import PHASES
 
 HERE = Path(__file__).resolve().parent
+ROOT = HERE.parents[1]
 SCHEMA = "sigil.benchmarks/1"
+PHASES_SCHEMA = "sigil.benchmark-phases/1"
 # Two runs of the same build differ by about this much, even when the samples inside each run agree.
 SMALLEST_DIFFERENCE = 0.03
 
@@ -39,11 +43,11 @@ REFERENCE = [sys.executable, "-I", "-c", "sum(number * number for number in rang
 Sample = dict[str, float]
 
 
-def measured(command: list[str], cwd: Path, output: Path) -> Sample:
+def measured(command: list[str], cwd: Path, output: Path, environment: dict[str, str] | None = None) -> Sample:
     """Run a command to its end: its wall and CPU seconds and its peak memory, with those of the processes it waited for."""
     with output.open("wb") as file:
         started = time.perf_counter()
-        process = subprocess.Popen(command, cwd=cwd, stdout=file, stderr=subprocess.STDOUT)
+        process = subprocess.Popen(command, cwd=cwd, stdout=file, stderr=subprocess.STDOUT, env=environment)
         # Not `getrusage(RUSAGE_CHILDREN)`: its peak is the largest of all the children so far.
         _, status, usage = os.wait4(process.pid, 0)
         wall = time.perf_counter() - started
@@ -179,6 +183,101 @@ def measure(names: list[str], repeats: int, sides: list[tuple[Path, list[str]]])
     ]
 
 
+# What a build finds, by whether it runs `llc` and whether it compiles the C runtime.
+CASES = {"same folder": (False, False), "new folder": (True, False), "cold runtime": (True, True)}
+
+
+class PhasedBuilds:
+    """The builds of one program. All of them must give the same object file, and the program must work."""
+
+    def __init__(self, source: Path, compiler: Path, flags: list[str], scratch: Path, runtime_cache: Path) -> None:
+        self._source = source
+        self._compiler = compiler
+        self._flags = flags
+        self._scratch = scratch
+        self._runtime_cache = runtime_cache
+        self._builds = 0
+        self._object = b""
+        self.samples: dict[str, list[dict[str, Any]]] = {case: [] for case in CASES}
+        self._build("new folder", scratch / "same folder")  # Fills both caches, outside the samples.
+
+    def measure(self, case: str) -> None:
+        self._builds += 1
+        folder = self._scratch / ("same folder" if case == "same folder" else str(self._builds))
+        self.samples[case].append(self._build(case, folder))
+
+    def _build(self, case: str, folder: Path) -> dict[str, Any]:
+        cache = folder / "runtime" if case == "cold runtime" else self._runtime_cache
+        environment = {**os.environ, "XDG_CACHE_HOME": str(cache)}
+        report = self._scratch / "phases.json"
+        script = [sys.executable, str(HERE / "phases.py"), str(report), str(time.monotonic())]
+        command = [*script, str(self._source), "--build-dir", str(folder), *self._flags]
+        total = measured(command, self._compiler, self._scratch / "compile.txt", environment)
+        found = json.loads(report.read_text())
+        phases = found["phases"]
+        phases["other"] = {
+            key: phases["other"][key] + total[key] - sum(phase[key] for phase in phases.values())
+            for key in ("cpu_s", "wall_s")
+        }
+        self._check(case, folder, found["tools"])
+        return {"phases": phases, "tools": found["tools"], "total": total}
+
+    def _check(self, case: str, folder: Path, tools: dict[str, int]) -> None:
+        name = self._source.stem
+        if self._object:
+            ran = (tools.get("llc", 0) > 0, tools.get("C compile", 0) > 0)
+            if ran != CASES[case]:
+                raise SystemExit(f"{name}, {case}: this build is not one of that case, it ran {tools}")
+        contents = (folder / f"{name}.o").read_bytes()
+        if self._object not in (b"", contents):
+            raise SystemExit(f"{name}, {case}: the object file is not the one of the first build")
+        self._object = contents
+        if self._source.parent == HERE / "programs":
+            model, size, _ = WORKLOADS[name]
+            done = subprocess.run([str(folder / name), str(size)], capture_output=True, text=True, check=False)
+            if done.stdout.strip() != model(size):
+                raise SystemExit(f"{name}, {case}: {size} printed {done.stdout.strip()!r}, not {model(size)!r}")
+
+
+def measure_phases(sources: list[Path], repeats: int, compiler: Path, flags: list[str]) -> dict[str, Any]:
+    """Build each program in each case, in a new random order for each round."""
+    with TemporaryDirectory(prefix="sigil-bench-") as folder:
+        root = Path(folder)
+        programs = []
+        for number, source in enumerate(sources):
+            scratch = root / str(number)
+            scratch.mkdir()
+            programs.append(PhasedBuilds(source.resolve(), compiler, flags, scratch, root / "cache"))
+        tasks = [(program, case) for program in programs for case in CASES]
+        loads = [os.getloadavg()[0]]
+        for number in range(repeats):
+            for program, case in random.sample(tasks, len(tasks)):
+                program.measure(case)
+            loads.append(os.getloadavg()[0])
+            print(f"round {number + 1} of {repeats}, load {loads[-1]:.1f}", file=sys.stderr)
+        floor = measured(["true"], root, root / "true.txt")["peak_bytes"]
+        return {
+            "schema": PHASES_SCHEMA,
+            "metadata": {**metadata(compiler, flags, floor), "load": [round(load, 2) for load in loads]},
+            "programs": {str(source): program.samples for source, program in zip(sources, programs, strict=True)},
+        }
+
+
+def show_phases(report: dict[str, Any]) -> None:
+    """Print the median CPU milliseconds of each phase, and the wall time of the whole build."""
+    about = report["metadata"]
+    print(f"{about['commit'][:12]} {' '.join(about['flags'])} on {about['cpu']}, load {median(about['load']):.1f}")
+    for source, cases in report["programs"].items():
+        print(f"\n{Path(source).stem + ', CPU ms':28}" + "".join(f"{case:>14}" for case in cases))
+        rows = {
+            phase: [[each["phases"][phase]["cpu_s"] for each in case] for case in cases.values()] for phase in PHASES
+        }
+        rows["total"] = [[each["total"]["cpu_s"] for each in case] for case in cases.values()]
+        rows["total, wall"] = [[each["total"]["wall_s"] for each in case] for case in cases.values()]
+        for label, samples in rows.items():
+            print(f"  {label:26}" + "".join(f"{1000 * median(each):14.0f}" for each in samples))
+
+
 def values(entry: dict[str, Any], kind: str, key: str) -> list[float]:
     return [sample[key] for sample in entry[kind]]
 
@@ -290,11 +389,14 @@ def positive(text: str) -> int:
 def main() -> None:
     parser = ArgumentParser(description="Measure Sigil programs, or compare two measurements.")
     parser.add_argument("workloads", nargs="*", metavar="workload", help=f"default: all of {', '.join(WORKLOADS)}")
+    parser.add_argument(
+        "--phases", action="store_true", help="measure the phases of a build instead; also takes the path of a program"
+    )
     parser.add_argument("--output", type=Path, help="write the samples and the metadata to this JSON file")
     parser.add_argument("--repeats", type=positive, default=10, help="samples of each measure (default: 10)")
     parser.add_argument("--flag", action="append", default=[], help="a compiler flag, as --flag=--optimize; repeatable")
     parser.add_argument(
-        "--compiler", type=Path, default=HERE.parent, help="the checkout whose compiler to measure (default: this one)"
+        "--compiler", type=Path, default=ROOT, help="the checkout whose compiler to measure (default: this one)"
     )
     parser.add_argument("--old-compiler", type=Path, help="also measure this checkout, in turns, and compare")
     parser.add_argument(
@@ -307,6 +409,16 @@ def main() -> None:
     if args.compare:
         reports, paired = load_reports(args.compare)
         compare(reports, paired=paired)
+        return
+    if args.phases:
+        names = args.workloads or list(WORKLOADS)
+        sources = [HERE / "programs" / f"{name}.sl" if name in WORKLOADS else Path(name) for name in names]
+        if missing := [str(source) for source in sources if not source.is_file()]:
+            parser.error(f"unknown workload or file: {', '.join(missing)}")
+        report = measure_phases(sources, args.repeats, args.compiler.resolve(), args.flag)
+        if args.output:
+            args.output.write_text(json.dumps(report, indent=1) + "\n")
+        show_phases(report)
         return
     unknown = set(args.workloads) - set(WORKLOADS)
     if unknown:

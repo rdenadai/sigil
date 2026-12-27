@@ -59,7 +59,8 @@ export class Deque[T]:
         return self.len() == 0 ? None : self.at(self.len() - 1)
 
     pub fn get(self, index: int64) -> T:
-        self.check('get', index)
+        if not (0 <= index < self.len()):
+            index_error('Deque.get', index, self.len())
         return self.at(index)
 
     # The compiler calls it for `get(index, fallback)`.
@@ -67,7 +68,8 @@ export class Deque[T]:
         return 0 <= index < self.len() ? self.at(index) : fallback
 
     pub fn set(self, index: int64, value: T) -> None:
-        self.check('set', index)
+        if not (0 <= index < self.len()):
+            index_error('Deque.set', index, self.len())
         self.changes := self.changes + 1
         let before = self.front.len()
         if index < before:
@@ -97,10 +99,6 @@ export class Deque[T]:
     fn at(self, index: int64) -> T:
         let before = self.front.len()
         return index < before ? self.front.get(before - 1 - index) : self.back.get(index - before)
-
-    fn check(self, method: string, index: int64) -> None:
-        if not (0 <= index < self.len()):
-            index_error(`Deque.{method}`, index, self.len())
 
 # Take the first half of a list out of it, the first item last.
 fn taken_half[T](items: list[T]) -> list[T]:

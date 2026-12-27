@@ -88,6 +88,12 @@ does not take integer literals: `b + 1` works because byte arithmetic promotes
 to `int32` (see [casts](09-casts.md)), but a comparison needs a byte literal or a
 cast, as in `b == b'\x05'` or `int32(b) == 5`.
 
+The same rule applies to a ternary or a `match` when every possible result is
+a numeric literal, including a signed one. For example, with `x: float64`,
+`(positive ? 1.0 : -1.0) / x` uses `float64` for both choices. Each result
+must fit, even if its branch never runs. Parentheses leave the rule unchanged.
+A variable or an explicit cast in a branch keeps its own type.
+
 ## When an operation has no result
 
 An integer overflow, a division by zero, a wrong shift count or a cast of a value

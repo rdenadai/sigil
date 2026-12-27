@@ -107,7 +107,8 @@ fn main() -> None:
 
 
 def test_the_budget_of_a_module_counts_steps(tmp_path: Path, runner: Runner, monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(calls, "MODULE_STEPS", 4600)
+    # Each turn of count now takes two backward branches. Two calls of count(500) fit, but not a third of count(900).
+    monkeypatch.setattr(calls, "MODULE_STEPS", 3500)
     monkeypatch.setattr(calls, "CALL_STEPS", 3000)
     body = "print([count(500), count(4000), count(100)])"
     # The second call ends at the limit of a call or of the module, and leaves nothing for the third.

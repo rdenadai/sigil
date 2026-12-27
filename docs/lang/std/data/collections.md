@@ -222,6 +222,18 @@ nodes on the way to one element: four short lists for 100,000 elements. `get`,
 for a small one, and a new version needs little memory. `equals`, `to_list`, and
 building from a list read every element.
 
+Choose by what a program does with the old versions:
+
+| The program | Use |
+|---|---|
+| needs only the last version | a `list`: `get` and `set` take a few nanoseconds, and those of a vector 50 to 150 |
+| keeps versions that differ in a few elements: undo, snapshots | a `PersistentVector`: a version of 32,768 numbers with one change adds 2 KiB in 2 microseconds, and a clone of the list 260 KiB in 185 |
+| keeps versions that differ in more than about one element in a hundred, spread over the collection | a `list` and `clone`: the vector then copies most of its nodes, which takes longer and can need more memory |
+
+When nothing else holds a vector, `v := v.set(i, x)` changes it in place, so a run of updates
+makes no copies. After a version is kept, only the first change of each node copies it.
+Elements next to each other share nodes, so changes in one part of a vector cost less.
+
 A map or a set is a tree of the same width, ordered by the hash of the keys, with
 the same costs. Building one from a `map` or a `set` fills its nodes in place, so it is
 much faster than adding the entries one by one. Keys that somebody chooses to share one
