@@ -1,18 +1,3 @@
-    fn collection_iterator_element(self, kind: string) -> string:
-        let listed = list_element(kind)
-        if listed != '':
-            return listed
-        let member = set_element(kind)
-        if member != '':
-            return member
-        let fixed = array_parts(kind)
-        if fixed.len() == 2:
-            return fixed.get(0)
-        let tuple_element = variadic_tuple_element(kind)
-        if tuple_element != '':
-            return tuple_element
-        return kind == 'string' ? 'char' : ''
-
     fn range_iterator(self, source: Node, element: string) -> Result[string, CodegenError]:
         let bounds = try self.range_source(source)
         let inclusive = self.output(`zext i1 {bounds.inclusive} to i8`)
@@ -161,7 +146,10 @@
         let iterator = try self.source_iterator(source, element)
         self.hold_temporary(iterator)
         let storage = self.entry_slot(self.layouts.element_storage_type(element))
-        let indexed = not delegate and node.children.get(0).children.len() == 2
+        let mapping = map_parts(self.node_kind(source))
+        let map_loop = not delegate and mapping.len() == 2
+        let two_bindings = not delegate and node.children.get(0).children.len() == 2
+        let indexed = two_bindings and not map_loop
         let index_slot = indexed ? self.entry_slot('i64') : ''
         if indexed:
             self.lines.append(`    store i64 0, ptr {index_slot}`)
@@ -183,12 +171,24 @@
             try self.yield_value(item, source)
             self.lines.append(`    br label %{condition}`)
         else:
-            let operands = [item]
-            if indexed:
+            let operands: list[Operand] = []
+            if map_loop:
+                let ty = self.layouts.llvm_type(element)
+                let key = self.output(`extractvalue {ty} {value}, 0`)
+                operands.append(Operand { kind: mapping.get(0), value: key, owned: self.needs_storage(mapping.get(0)) })
+                let payload = self.output(`extractvalue {ty} {value}, 1`)
+                let associated = Operand { kind: mapping.get(1), value: payload, owned: self.needs_storage(mapping.get(1)) }
+                if two_bindings:
+                    operands.append(associated)
+                else:
+                    self.release(associated)
+            else if indexed:
                 let index = self.output(`load i64, ptr {index_slot}`)
                 let next = self.output(`add i64 {index}, 1`)
                 self.lines.append(`    store i64 {next}, ptr {index_slot}`)
-                operands.insert(0, Operand { kind: 'int64', value: index })
+                operands.append(Operand { kind: 'int64', value: index })
+            if not map_loop:
+                operands.append(item)
             try self.for_body(node, LoopLabels { entry: condition, exit: done, scope_start: self.managed_slots.len() }, operands)
         self.lines.append(`{done}:`)
         let _ = self.managed_slots.pop()

@@ -16,7 +16,8 @@
             return true
         if base in ['array', 'ptr'] and self.records.arguments(kind).len() > 0:
             return self.portable_type(self.records.arguments(kind).get(0))
-        if base in ['Option', 'Result', 'list', 'set', 'map', 'tuple', 'range', 'Task', 'any', 'all', 'Union'] or self.records.contains(kind) or self.records.enum_type(kind) is not None:
+        if (base in ['Option', 'Result', 'list', 'set', 'map', 'tuple', 'tuple...', 'Entry', 'Iterator', 'range', 'Task', 'any', 'all', 'Union'] or
+            self.records.contains(kind) or self.records.enum_type(kind) is not None):
             for argument in self.records.arguments(kind):
                 if not self.portable_type(argument):
                     return false

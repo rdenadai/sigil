@@ -140,11 +140,11 @@
             if custom_iteration:
                 self.skip(source.token)
                 return
-        if consumer_runs and mapping:
-            self.skip(node.token)
-            return
         if consumer_runs and collection:
-            self.annotate(node, 'none', '@generator-cursor')
+            let element = self.iterator_element(kind)
+            if mapping and not self.check_iteration_element(element, node.token):
+                return
+            self.annotate(node, 'none', '@generator-cursor', element)
         if self.records.base(kind) in ['tuple', 'Entry']:
             self.error(source.token, 'E0300', `A loop needs a tuple[T, ...], got {kind}`)
             return
