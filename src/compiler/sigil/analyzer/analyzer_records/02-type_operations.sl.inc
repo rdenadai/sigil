@@ -109,8 +109,16 @@
         return (layout is ClassLayout and layout.module_name == 'std.data.collections' and
                 layout.node.value in ['PersistentMap', 'PersistentSet', 'PersistentVector', 'MapNode', 'Node'])
 
+    fn standard_value_class(self, kind: string) -> bool:
+        let layout = self.class_layouts.get(self.base(kind))
+        if layout is not ClassLayout:
+            return false
+        return ((layout.module_name == 'std.chrono.date' and layout.node.value == 'Date') or
+                (layout.module_name == 'std.system.settings' and layout.node.value == 'Secret') or
+                (layout.module_name == 'std.language.weak' and layout.node.value == 'Weak'))
+
     pub fn unsupported_record_class(self, kind: string) -> string:
-        if kind == JSON_TYPE:
+        if kind == JSON_TYPE or self.standard_value_class(kind):
             return ''
         if self.class_ancestors.get(self.base(kind)) is not None and not self.persistent_collection(kind):
             return kind
@@ -121,7 +129,7 @@
         return ''
 
     pub fn immutable_collection_contents(self, kind: string) -> bool:
-        if kind in ['bool', 'byte', 'char', 'complex', 'float32', 'float64', 'int8', 'int32', 'int64', 'none', 'string']:
+        if kind in ['bool', 'byte', 'char', 'complex', 'float32', 'float64', 'int8', 'int32', 'int64', 'none', 'string'] or self.standard_value_class(kind):
             return true
         if not self.persistent_collection(kind) and self.base(kind) not in ['tuple', 'Entry', 'Option', 'Result', 'Union', 'range']:
             return false
