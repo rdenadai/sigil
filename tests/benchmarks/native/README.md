@@ -1,6 +1,6 @@
 # Paired benchmark runner in Sigil
 
-The runner compiles one workload with two compiler executables, validates a known output on every run and emits paired CPU, wall time and peak RSS samples as CSV. It uses GNU time on Linux, alternates order and discards the first pair as warm-up. It measures execution of the generated programs. Choose a workload long enough for GNU time's centisecond resolution.
+The runner compares one workload with two compiler executables, validates a known output on every run and emits paired CPU, wall time and peak RSS samples as CSV. It uses GNU time on Linux, alternates order and discards the first pair as warm-up. Use `run` to time generated programs, `build-cold` to time builds in fresh directories or `build-warm` to time builds that reuse their object caches. Choose a workload long enough for GNU time's centisecond resolution.
 
 From the repository root, with a native compiler and its runtime archive:
 
@@ -12,4 +12,6 @@ scratch=$(mktemp -d)
     "$scratch/programs" collatz 1000 '59542 178' 3
 ```
 
-This small Collatz case checks the workflow; use the existing reference models for the expected checksum of a larger case. The original benchmark suite still covers compiler phases, cold and warm build costs, and more workloads.
+This small Collatz case checks the workflow. The reference models supply the expected checksums for larger workloads. The Python benchmark suite also measures individual compiler phases.
+
+Pass `build-cold` or `build-warm` as the last argument and use a fresh build directory for each comparison. The compiler commands use optimized builds, separate XDG cache locations and the same source. Executable output is checked outside the measured build.
