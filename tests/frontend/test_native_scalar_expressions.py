@@ -151,3 +151,19 @@ fn main():
     )
     result = build_and_run(native_codegen, tmp_path)
     assert (result.returncode, result.stdout, result.stderr) == (0, "true\nmiddle\ntrue\ntrue\n", "")
+
+
+@pytest.mark.e2e
+def test_native_bitwise_complement_preserves_integer_width(native_codegen: Path, tmp_path: Path) -> None:
+    (tmp_path / "main.sl").write_text(
+        """fn main():
+    let small: int8 = 127
+    let wide = int64(1) << 47
+    print(~small)
+    print(~0)
+    print(~wide)
+    print(wide & ~wide)
+"""
+    )
+    result = build_and_run(native_codegen, tmp_path)
+    assert (result.returncode, result.stdout, result.stderr) == (0, "-128\n-1\n-140737488355329\n0\n", "")

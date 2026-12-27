@@ -476,6 +476,11 @@ class ScalarFunction:
             let value = try self.coerce(try self.expression(child), kind, child)
             let result = node.token.kind == '-' ? self.checked('ssub', kind, '0', value, node.token) : value
             return Ok(Operand { kind: kind, value: result })
+        if node.kind == 'UnaryExpression' and node.token.kind == '~' and signed(kind):
+            let child = node.children.get(0)
+            let value = try self.coerce(try self.expression(child), kind, child)
+            let ty = self.layouts.llvm_type(kind)
+            return Ok(Operand { kind: kind, value: self.output(`xor {ty} {value}, -1`) })
         if node.kind == 'UnaryExpression' and node.token.kind == 'NOT' and kind == 'bool':
             let child = try self.condition(node.children.get(0))
             return Ok(Operand { kind: 'bool', value: self.output(`xor i1 {child}, true`) })
