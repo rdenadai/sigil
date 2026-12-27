@@ -73,13 +73,7 @@ fn single_shot_statement(node: Node, allow_try: bool) -> Option[Node]:
     if node.kind == 'AbortExpression':
         return clause_prefix(node.children.get(0), allow_try) ? Node('ReturnStatement', '@handler.abort', node.token, node.children) : None
     if node.kind == 'ReturnStatement':
-        if node.children.len() == 0:
-            return Node(node.kind, '@handler.abort', node.token, [])
-        let child = node.children.get(0)
-        if child.kind in ['ResumeExpression', 'AbortExpression']:
-            let tag = child.kind == 'ResumeExpression' ? '@handler.resume' : '@handler.abort'
-            return clause_prefix(child.children.get(0), allow_try) ? Node(node.kind, tag, child.token, child.children) : None
-        return clause_prefix(child, allow_try) ? Node(node.kind, '@handler.abort', node.token, node.children) : None
+        return single_shot_return(node, allow_try)
     if node.kind in ['LoopStatement', 'ForStatement']:
         return single_shot_loop(node, allow_try)
     if node.kind == 'TryStatement':
@@ -104,6 +98,42 @@ fn single_shot_statement(node: Node, allow_try: bool) -> Option[Node]:
             branches.append(Node(branch.kind, branch.value, branch.token,
                 [condition, Node(body.kind, body.value, body.token, statements)]))
     return Node(node.kind, node.value, node.token, branches)
+
+fn single_shot_return(node: Node, allow_try: bool) -> Option[Node]:
+    if node.children.len() == 0:
+        return Node(node.kind, '@handler.abort', node.token, [])
+    let value = node.children.get(0)
+    if value.kind in ['ResumeExpression', 'AbortExpression']:
+        let tag = value.kind == 'ResumeExpression' ? '@handler.resume' : '@handler.abort'
+        return clause_prefix(value.children.get(0), allow_try) ? Node(node.kind, tag, value.token, value.children) : None
+    if clause_prefix(value, allow_try):
+        return Node(node.kind, '@handler.abort', node.token, node.children)
+    if value.kind == 'Parenthesized':
+        return single_shot_return(Node(node.kind, '', node.token, value.children), allow_try)
+    if value.kind == 'TernaryExpression' and clause_prefix(value.children.get(0), allow_try):
+        let yes = single_shot_return(Node(node.kind, '', node.token, [value.children.get(1)]), allow_try)
+        let no = single_shot_return(Node(node.kind, '', node.token, [value.children.get(2)]), allow_try)
+        if yes is Node and no is Node:
+            let branch = Node('IfStatement', '', value.token, [value.children.get(0), Node('Block', '', value.token, [yes])])
+            return Node('ConditionalStatement', '', value.token, [branch, Node('ElseStatement', '', value.token, [no])])
+    if value.kind == 'MatchExpression' and clause_prefix(value.children.get(0), allow_try):
+        let parts = [value.children.get(0)]
+        for index in 1..value.children.len():
+            let arm = value.children.get(index)
+            let last = arm.children.len() - 1
+            let children: list[Node] = []
+            for part in 0..last:
+                let pattern = arm.children.get(part)
+                if not clause_prefix(pattern, allow_try):
+                    return None
+                children.append(pattern)
+            let result = single_shot_return(Node(node.kind, '', node.token, [arm.children.get(last)]), allow_try)
+            if result is not Node:
+                return None
+            children.append(result)
+            parts.append(Node('HandlerTailArm', '', arm.token, children))
+        return Node('HandlerTailMatch', '', value.token, parts)
+    return None
 
 fn single_shot_loop(node: Node, allow_try: bool) -> Option[Node]:
     let limit = node.children.len() - 1

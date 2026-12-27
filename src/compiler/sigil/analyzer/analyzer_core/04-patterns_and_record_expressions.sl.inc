@@ -165,7 +165,12 @@
                 self.leave_scope()
                 return ''
             self.apply_condition_facts(guard, true)
-        let result = defer_value ? '@empty-arm' : self.expression_type(arm.children.get(arm.children.len() - 1), expected)
+        let value = arm.children.get(arm.children.len() - 1)
+        let result = 'none'
+        if arm.kind == 'HandlerTailArm':
+            let _ = self.statement(value)
+        else:
+            result := defer_value ? '@empty-arm' : self.expression_type(value, expected)
         self.leave_scope()
         return result
 
@@ -261,6 +266,8 @@
             if node.kind == 'MatchStatement':
                 self.check_discarded_value(value, kind, match_arm=true)
                 continue
+            if node.kind == 'HandlerTailMatch':
+                continue
             if value.kind == 'NoneLiteral':
                 absent := true
             else if kind == '@empty-arm':
@@ -308,7 +315,7 @@
         if not covered:
             outcomes.append(before)
         self.narrowed := self.common_narrowing(outcomes)
-        if node.kind == 'MatchStatement':
+        if node.kind in ['MatchStatement', 'HandlerTailMatch']:
             return subject
         if absent and results.len() == 0 and pending.len() == 0 and expected == '':
             self.error(node.token, 'E0373', 'Every arm of the match is None')

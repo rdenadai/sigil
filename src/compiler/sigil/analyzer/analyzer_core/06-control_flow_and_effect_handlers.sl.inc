@@ -395,6 +395,9 @@
             self.destructure(node)
         else if node.kind == 'AssignmentExpression':
             let _ = self.expression_type(node)
+        else if node.kind == 'HandlerTailMatch':
+            let _ = self.match_value(node, '')
+            return true
         else if (node.kind in ['CallExpression', 'AssertMatchesCall', 'IndexedCall', 'MatchStatement', 'ClassMemberAccess',
                               'ReceiverMember', 'SafeMemberExpression', 'AwaitExpression', 'PerformExpression', 'PipeExpression', 'TryExpression'] or
                  node.kind == 'UnaryExpression' and node.token.kind in ['++', '--']):

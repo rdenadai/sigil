@@ -9,6 +9,7 @@
         let join_label = `match_join{group}`
         let result_type = self.layouts.llvm_type(kind)
         let slot = kind == 'none' ? '' : self.entry_slot(result_type)
+        let tail_return = node.kind == 'HandlerTailMatch'
         for index in 1..node.children.len():
             let arm = node.children.get(index)
             if not self.viable_enum_arm(arm.children.get(0), subject.kind):
@@ -16,10 +17,14 @@
             let next_arm = `match_next{group}.{index}`
             let outside = self.substitutions
             self.substitutions := self.variant_arm_substitutions(arm.children.get(0), subject.kind)
-            try self.emit_match_arm(arm, subject, kind, slot, next_arm, join_label)
+            try self.emit_match_arm(arm, subject, kind, slot, next_arm, join_label, tail_return)
             self.substitutions := outside
             self.lines.append(`{next_arm}:`)
         self.lines.append(node.kind == 'MatchStatement' ? `    br label %{join_label}` : '    unreachable')
+        if tail_return:
+            loop self.managed_slots.len() > start:
+                let _ = self.managed_slots.pop()
+            return Ok(Operand { kind: 'none', value: '' })
         self.lines.append(`{join_label}:`)
         self.release_temporaries(start)
         if slot == '':
@@ -66,7 +71,7 @@
             let _ = self.unit.analysis.records.infer(annotation.inferred, kind, self.substitutions, bound)
 
     fn emit_match_arm(self, arm: Node, subject: Operand, kind: string, slot: string,
-                      next_arm: string, join_label: string) -> Result[None, CodegenError]:
+                      next_arm: string, join_label: string, tail_return: bool) -> Result[None, CodegenError]:
         let names: map[string, Operand] = {}
         let rests: list[ListRestBinding] = []
         try self.test_pattern(arm.children.get(0), subject, next_arm, names, rests)
@@ -88,6 +93,13 @@
             self.lines.append(`    br label %{next_arm}`)
             self.lines.append(`match_guard_yes{label}:`)
         let body = arm.children.get(arm.children.len() - 1)
+        if tail_return:
+            if not (try self.statement(body)):
+                return Err(unsupported(body))
+            loop self.managed_slots.len() > start:
+                let _ = self.managed_slots.pop()
+            self.values := outer
+            return Ok(None)
         if slot != '':
             let value = try self.expression(body)
             let held = self.retain(try self.convert(value, kind, body))

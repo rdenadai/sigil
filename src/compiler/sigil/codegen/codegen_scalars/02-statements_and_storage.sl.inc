@@ -143,9 +143,9 @@
             return Ok(false)
         if node.kind == 'ConditionalStatement':
             return self.conditional(node)
-        if node.kind == 'MatchStatement':
+        if node.kind in ['MatchStatement', 'HandlerTailMatch']:
             try self.emit_match(node, 'none')
-            return Ok(false)
+            return Ok(node.kind == 'HandlerTailMatch')
         if node.kind == 'AssertStatement':
             return self.assertion(node)
         if node.kind == 'ContractClause':
