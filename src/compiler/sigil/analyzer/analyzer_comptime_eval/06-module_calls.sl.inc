@@ -19,10 +19,12 @@
 
     fn constant_module_function(self, name: string, address: string) -> Option[Signature]:
         if address == self.comptime_home:
-            return self.functions.get(name) ?? self.home_imports.get(name)
+            let local_routine = self.functions.get(name)
+            return local_routine is Signature ? local_routine : self.home_imports.get(name)
         let owner = self.modules.get(address)
         if owner is ModuleExports:
-            return owner.proof_functions.get(name) ?? owner.comptime_imports.get(name)
+            let local_routine = owner.proof_functions.get(name)
+            return local_routine is Signature ? local_routine : owner.comptime_imports.get(name)
         return None
 
     fn comptime_globals(self, address: string) -> ConstantScope:
