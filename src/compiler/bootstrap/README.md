@@ -57,8 +57,10 @@ runtime, and compares the objects emitted by the two native compiler stages.
 It then packs the same compiler twice, compares the bundles, and installs the
 validated archive. The installed compiler runs the frontend smoke tests, a
 seeded property-test suite, the locked package and workspace examples, and the
-benchmark workload checks in both build modes. The validation output directory retains the release and the installed
-compiler for inspection.
+benchmark workload checks in both build modes. It also exercises formatting,
+linting, dependency edits and rollback, and publishing to a local Git index.
+The validation output directory retains the release and the installed compiler
+for inspection.
 
 The **Sigil native bootstrap** workflow runs the same validation with a trusted
 seed URL, SHA-256, and source commit supplied when the workflow is started.

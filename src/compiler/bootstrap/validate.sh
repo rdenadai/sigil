@@ -52,6 +52,7 @@ package=docs/examples/02-intermediate/21-packages
 workspace=docs/examples/02-intermediate/21b-workspace
 "$compiler" fetch --locked "$package"
 "$compiler" fetch --locked "$workspace"
+bash tests/frontend/standalone/packages.sh "$compiler" "$output/package-cli"
 "$compiler" build --build-dir "$output/tools" tests/e2e/run_examples.sl
 "$output/tools/run_examples" "$compiler" "$output/package-examples" 21-packages
 "$output/tools/run_examples" "$compiler" "$output/workspace-examples" 21b-workspace
