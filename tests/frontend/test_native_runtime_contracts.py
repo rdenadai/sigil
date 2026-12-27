@@ -60,7 +60,7 @@ def test_native_override_keeps_base_postcondition_on_original_arguments(
 ) -> None:
     (tmp_path / "base.sl").write_text(
         """export abstract class Base:
-    pub fn offset(self) -> int32:
+    pub pure fn offset(self) -> int32:
         return 2
 
     pub fn adjust(self, value: int32) -> int32:

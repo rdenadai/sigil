@@ -336,14 +336,11 @@ class LocalPurity:
         return None
 
     fn dispatch(self, site: Node, info: Annotation, module_name: string) -> Option[PurityFailure]:
-        # A caller may supply any subclass, including one not allocated by this clause.
-        if self.contract_mode:
-            return PurityFailure { token: site.token }
         let declared = self.classes.get(info.reference_name)
         let method_name = info.reference_module == '@method-fallback' ? 'get_or' : site.value
         if declared is not ClassLayout:
             return PurityFailure { token: site.token }
-        if self.method_mode and info.reference_module != '@super':
+        if (self.method_mode or self.contract_mode) and info.reference_module != '@super':
             let method = declared.methods.get(method_name)
             if method is ClassMethod and method.signature.pure:
                 # Every override must keep the base's promise of purity.
