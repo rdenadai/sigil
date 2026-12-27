@@ -1,0 +1,166 @@
+    fn range_iterator(self, source: Node, element: string) -> Result[string, CodegenError]:
+        let bounds = try self.range_source(source)
+        let inclusive = self.output(`zext i1 {bounds.inclusive} to i8`)
+        if element == 'int64':
+            self.native_declarations.set('sigil_range_iterator_new_i64', 'declare ptr @sigil_range_iterator_new_i64(i64, i64, i64, i8)')
+            return Ok(self.output(`call ptr @sigil_range_iterator_new_i64(i64 {bounds.start}, i64 {bounds.stop}, i64 {bounds.stride}, i8 {inclusive})`))
+        let suffix = element == 'byte' ? '_byte' : (element == 'int8' ? '_i8' : '')
+        let callee = `sigil_range_iterator_new{suffix}`
+        self.native_declarations.set(callee, `declare ptr @{callee}(i32, i32, i32, i8)`)
+        let start = self.output(`trunc i64 {bounds.start} to i32`)
+        let stop = self.output(`trunc i64 {bounds.stop} to i32`)
+        let stride = self.output(`trunc i64 {bounds.stride} to i32`)
+        return Ok(self.output(`call ptr @{callee}(i32 {start}, i32 {stop}, i32 {stride}, i8 {inclusive})`))
+
+    fn source_iterator(self, source: Node, element: string) -> Result[Operand, CodegenError]:
+        let kind = `Iterator[{element}]`
+        if self.node_kind(source).starts_with('range['):
+            return Ok(Operand { kind: kind, value: try self.range_iterator(source, element), owned: true })
+        let value = try self.expression(source)
+        let family = self.layouts.reference_family(value.kind)
+        if family == 'iterator':
+            return Ok(Operand { ...value, value: self.retain(value), owned: true })
+        if family not in ['list', 'array', 'set', 'tuple', 'string']:
+            return Err(unsupported(source))
+        self.element_types.add(element)
+        let callee = `sigil_{family}_iterator_new`
+        self.native_declarations.set(callee, `declare ptr @{callee}(ptr, ptr)`)
+        let created = self.output(`call ptr @{callee}(ptr {value.value}, ptr @{element_operations(element)})`)
+        self.release(value)
+        return Ok(Operand { kind: kind, value: created, owned: true })
+
+    fn iterator_pull(self, iterator: Operand, slot: string, item: string, empty: string, failed: string) -> None:
+        self.native_declarations.set('sigil_iterator_next', 'declare i8 @sigil_iterator_next(ptr, ptr)')
+        let status = self.output(`call i8 @sigil_iterator_next(ptr {iterator.value}, ptr {slot})`)
+        self.lines.append(`    switch i8 {status}, label %{empty} [ i8 1, label %{item} i8 2, label %{failed} ]`)
+
+    fn iterator_failure(self, iterator: Operand) -> string:
+        self.native_declarations.set('sigil_pipeline_error', 'declare void @sigil_pipeline_error(ptr, ptr)')
+        let ty = self.layouts.llvm_type(PIPELINE_ERROR_KIND)
+        let slot = self.entry_slot(ty)
+        self.lines.append(`    call void @sigil_pipeline_error(ptr {iterator.value}, ptr {slot})`)
+        return self.output(`load {ty}, ptr {slot}`)
+
+    fn iterator_next(self, iterator: Operand, kind: string, element: string, node: Node) -> Result[Operand, CodegenError]:
+        let option = sum_parts(kind).get(0)
+        let slot = self.entry_slot(self.layouts.element_storage_type(element))
+        let label = self.next_label()
+        let item = `next_item{label}`
+        let empty = `next_empty{label}`
+        let failed = `next_failed{label}`
+        let done = `next_done{label}`
+        self.iterator_pull(iterator, slot, item, empty, failed)
+        self.lines.append(`{item}:`)
+        let value = self.load_element(slot, element)
+        let present = try self.present_option(option, Operand { kind: element, value: value, owned: true }, node)
+        let success = self.pack_result(kind, present.value, success=true)
+        self.lines.append(`    br label %{done}`)
+        self.lines.append(`{empty}:`)
+        let exhausted = self.pack_result(kind, 'zeroinitializer', success=true)
+        self.lines.append(`    br label %{done}`)
+        self.lines.append(`{failed}:`)
+        let failure = self.pack_result(kind, self.iterator_failure(iterator), success=false)
+        self.lines.append(`    br label %{done}`)
+        self.lines.append(`{done}:`)
+        let ty = self.layouts.llvm_type(kind)
+        let result = self.output(`phi {ty} [ {success}, %{item} ], [ {exhausted}, %{empty} ], [ {failure}, %{failed} ]`)
+        self.release(iterator)
+        return Ok(Operand { kind: kind, value: result, owned: true })
+
+    fn collect_iterator(self, iterator: Operand, kind: string, element: string, token: Token) -> Operand:
+        self.element_types.add(element)
+        let pointer = self.output(`call ptr @sigil_list_new(ptr @{element_operations(element)}, ptr null, i64 0)`)
+        let missing = self.output(`icmp eq ptr {pointer}, null`)
+        self.guard(missing, '.out_of_memory', token)
+        let values = Operand { kind: sum_parts(kind).get(0), value: pointer, owned: true }
+        let slot = self.entry_slot(self.layouts.element_storage_type(element))
+        let label = self.next_label()
+        let pull = `collect_pull{label}`
+        let item = `collect_item{label}`
+        let empty = `collect_empty{label}`
+        let failed = `collect_failed{label}`
+        let done = `collect_done{label}`
+        self.lines.append(`    br label %{pull}`)
+        self.lines.append(`{pull}:`)
+        self.iterator_pull(iterator, slot, item, empty, failed)
+        self.lines.append(`{item}:`)
+        let status = self.output(`call i8 @sigil_list_append(ptr {pointer}, ptr {slot})`)
+        let value = self.load_element(slot, element)
+        self.release(Operand { kind: element, value: value, owned: true })
+        self.check_status(status, token)
+        self.lines.append(`    br label %{pull}`)
+        self.lines.append(`{empty}:`)
+        let success = self.pack_result(kind, pointer, success=true)
+        self.lines.append(`    br label %{done}`)
+        self.lines.append(`{failed}:`)
+        self.release(values)
+        let failure = self.pack_result(kind, self.iterator_failure(iterator), success=false)
+        self.lines.append(`    br label %{done}`)
+        self.lines.append(`{done}:`)
+        let result = self.output(`phi {self.layouts.llvm_type(kind)} [ {success}, %{empty} ], [ {failure}, %{failed} ]`)
+        self.release(iterator)
+        return Operand { kind: kind, value: result, owned: true }
+
+    fn iterator_builtin(self, node: Node, kind: string) -> Result[Operand, CodegenError]:
+        let source = node.children.get(0)
+        let element = iterator_element(kind)
+        if node.value == 'next':
+            element := option_part(sum_parts(kind).get(0))
+        else if node.value == 'to_list':
+            element := list_element(sum_parts(kind).get(0))
+        if element == '' or not self.layouts.available(element):
+            return Err(unsupported(node))
+        let iterator = try self.source_iterator(source, element)
+        if node.value == 'iter':
+            return Ok(iterator)
+        if node.value == 'next':
+            return self.iterator_next(iterator, kind, element, node)
+        if node.value == 'to_list':
+            return Ok(self.collect_iterator(iterator, kind, element, node.token))
+        self.element_types.add(element)
+        let start = self.managed_slots.len()
+        self.hold_temporary(iterator)
+        let argument = node.children.get(1)
+        let count = try self.coerce(try self.expression(argument), 'int64', argument)
+        let callee = `sigil_{node.value}_iterator_new`
+        self.native_declarations.set(callee, `declare ptr @{callee}(ptr, ptr, i64)`)
+        let result = self.output(`call ptr @{callee}(ptr {iterator.value}, ptr @{element_operations(element)}, i64 {count})`)
+        self.release_temporaries(start)
+        return Ok(Operand { kind: kind, value: result, owned: true })
+
+    fn iterator_for(self, node: Node, source: Node, element: string) -> Result[bool, CodegenError]:
+        if not self.returns.starts_with('Result['):
+            return Err(unsupported(node))
+        let iterator = try self.source_iterator(source, element)
+        self.hold_temporary(iterator)
+        let storage = self.entry_slot(self.layouts.element_storage_type(element))
+        let indexed = node.children.get(0).children.len() == 2
+        let index_slot = indexed ? self.entry_slot('i64') : ''
+        if indexed:
+            self.lines.append(`    store i64 0, ptr {index_slot}`)
+        let label = self.next_label()
+        let condition = `iterator_test{label}`
+        let body = `iterator_body{label}`
+        let failed = `iterator_failed{label}`
+        let done = `iterator_done{label}`
+        self.lines.append(`    br label %{condition}`)
+        self.lines.append(`{condition}:`)
+        self.iterator_pull(iterator, storage, body, done, failed)
+        self.lines.append(`{failed}:`)
+        let reason = Operand { kind: PIPELINE_ERROR_KIND, value: self.iterator_failure(iterator), owned: true }
+        let converted = try self.convert(reason, sum_parts(self.returns).get(1), node)
+        let returned = self.pack_result(self.returns, self.retain(converted), success=false)
+        try self.emit_return_value(Operand { kind: self.returns, value: returned, owned: true })
+        self.lines.append(`{body}:`)
+        let value = self.load_element(storage, element)
+        let operands = [Operand { kind: element, value: value, owned: true }]
+        if indexed:
+            let index = self.output(`load i64, ptr {index_slot}`)
+            let next = self.output(`add i64 {index}, 1`)
+            self.lines.append(`    store i64 {next}, ptr {index_slot}`)
+            operands.insert(0, Operand { kind: 'int64', value: index })
+        try self.for_body(node, LoopLabels { entry: condition, exit: done, scope_start: self.managed_slots.len() }, operands)
+        self.lines.append(`{done}:`)
+        let _ = self.managed_slots.pop()
+        self.release(iterator)
+        return Ok(false)

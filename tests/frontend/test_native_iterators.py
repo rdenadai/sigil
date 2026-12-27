@@ -1,0 +1,76 @@
+"""Check native pulls, adapters and iterator cleanup."""
+
+from pathlib import Path
+
+import pytest
+
+from tests.frontend.test_native_objects import build_and_run
+
+
+@pytest.mark.e2e
+def test_native_codegen_pulls_and_collects_built_in_iterators(native_codegen: Path, tmp_path: Path) -> None:
+    (tmp_path / "main.sl").write_text(
+        """fn main() -> Result[None, PipelineError]:
+    let cursor = iter(['one', 'two', 'three'])
+    let first = try next(cursor)
+    print(first ?? 'empty')
+    let after_first = try to_list(take(cursor, 1))
+    print(after_first.get(0))
+    let final = try next(cursor)
+    print(final ?? 'empty')
+    let no_more = try next(cursor)
+    print(no_more ?? 'empty')
+    for index, value in skip(iter(6..=1), 2):
+        if index == 1:
+            continue
+        print(index)
+        print(value)
+        if index == 2:
+            break
+    let flags = try to_list(iter([true, false]))
+    print(flags.get(0))
+    print(flags.get(1))
+    for scalar in iter('𝄞é'):
+        print(scalar)
+    let fixed: array[int32, 2] = ![7, 8]
+    for number in iter(fixed):
+        print(number)
+    let frozen: tuple[int32, ...] = (9, 10)
+    for number in iter(frozen):
+        print(number)
+    return Ok(None)
+""",
+        encoding="utf-8",
+    )
+    result = build_and_run(native_codegen, tmp_path)
+    assert (result.returncode, result.stdout, result.stderr) == (
+        0,
+        "one\ntwo\nthree\nempty\n0\n4\n2\n2\ntrue\nfalse\n𝄞\né\n7\n8\n9\n10\n",
+        "",
+    )
+
+
+@pytest.mark.e2e
+@pytest.mark.parametrize(
+    "consumer",
+    [
+        "let _ = try next(cursor)",
+        "let _ = try to_list(cursor)",
+        "for item in cursor:\n        print(item)",
+    ],
+)
+def test_native_codegen_propagates_failed_iterator(native_codegen: Path, tmp_path: Path, consumer: str) -> None:
+    (tmp_path / "main.sl").write_text(
+        f"""fn main() -> Result[None, PipelineError]:
+    let values = ['before']
+    let cursor = iter(values)
+    values.append('after')
+    {consumer}
+    return Ok(None)
+""",
+        encoding="utf-8",
+    )
+    result = build_and_run(native_codegen, tmp_path)
+    assert (result.returncode, result.stdout) == (1, "")
+    assert "source_mutated" in result.stderr
+    assert "source mutated during iteration" in result.stderr

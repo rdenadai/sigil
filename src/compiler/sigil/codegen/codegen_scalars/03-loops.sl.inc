@@ -239,6 +239,9 @@
     fn for_statement(self, node: Node) -> Result[bool, CodegenError]:
         let source = node.children.get(1)
         let kind = self.node_kind(source)
+        let iterator = iterator_element(kind)
+        if iterator != '':
+            return self.iterator_for(node, source, iterator)
         let tuple_element = variadic_tuple_element(kind)
         if tuple_element != '':
             return self.collection_for(node, source, 'tuple', tuple_element)
