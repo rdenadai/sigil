@@ -11,6 +11,9 @@
         let entry = self.suspension_routine(subject, kind)
         if entry is not Signature:
             return Err(unsupported(clause))
+        let tail = self.tail_recursive_request(entry, subject)
+        if tail is Node:
+            return self.handle_tail_recursion(node, clause, kind, tail)
         let forwarding = self.suspension_forwarding(entry)
         let computation = entry
         if forwarding is EffectForward:
@@ -173,10 +176,10 @@
             if not self.suspension_input_call(argument) or argument.kind in ['NamedArgument', 'SpreadExpression']:
                 return Err(unsupported(argument))
         let operation = try self.effect_operation(handled)
-        let capture_factory_call = self.effect_factory_bindings.contains(binding.address)
+        let capture_tail_call = self.effect_factory_bindings.contains(binding.address)
         let suspension = EffectSuspension(signature, operation, request, [], [], [], 0, signature.body,
                                           signature.parameter_types, None, closure=binding,
-                                          capture_factory_call=capture_factory_call)
+                                          capture_tail_call=capture_tail_call)
         return self.emit_suspension(node, clause, kind, suspension)
 
     fn handle_direct_suspension(self, node: Node, clause: Node, kind: string) -> Result[Operand, CodegenError]:
@@ -235,11 +238,8 @@
                 self.managed_slots.append(StorageSlot { kind: parameter, address: address })
         if subject.kind == 'PerformExpression':
             try self.save_operation_arguments(subject, operation, shape, arguments)
-        else if suspension.capture_factory_call:
-            let closure = suspension.closure
-            if closure is not StorageSlot:
-                return Err(unsupported(subject))
-            try self.capture_factory_perform(label, subject, closure, operation, suspension.request, arguments)
+        else if suspension.capture_tail_call:
+            try self.capture_tail_perform(label, subject, suspension.closure, operation, suspension.request, arguments)
         else:
             frame := try self.suspension_frame(suspension, subject)
             try self.operation_payload(label, frame, suspension, shape, arguments)

@@ -328,3 +328,35 @@ fn main():
         f"factory\n{prompt}\nagain {prompt}\n{prompt}\n",
         input_data=f"{choice}\n",
     )
+
+
+@pytest.mark.e2e
+@pytest.mark.parametrize(("depth", "entered"), [("shallow", 0), ("deep", 3)])
+def test_multishot_tail_recursion_preserves_the_base_request(
+    native_codegen: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, depth: str, entered: int
+) -> None:
+    monkeypatch.setenv("SIGIL_STANDALONE_E2E", str(native_codegen))
+    run_with_asan(
+        tmp_path,
+        """effect Choice:
+    fn pick(entered: string) -> int32:
+        ...
+
+fn choose(remaining: int32, entered: int32) -> int32 & {Choice}:
+    if remaining > 0:
+        return choose(remaining - 1, entered + 1)
+    return perform Choice.pick(`depth {entered}`)
+
+fn main():
+    let count: int32 = input() == 'deep' ? 3 : 0
+    let result = handle choose(count, 0):
+        effect Choice.pick(entered):
+            print(entered)
+            let first = resume 7
+            let second = resume 11
+            return first + second
+    print(result)
+""",
+        f"depth {entered}\n18\n",
+        input_data=f"{depth}\n",
+    )

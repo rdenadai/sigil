@@ -11,7 +11,7 @@
     fn suspension_quiet_statement(self, statement: Node, local_names: set[string], in_loop: bool) -> bool:
         if statement.kind == 'LoopStatement':
             for condition in statement.children.get(0).children:
-                if not self.effect_factory_quiet(condition):
+                if not self.tail_capture_quiet(condition):
                     return false
             return self.suspension_quiet_block(statement.children.get(1).children, local_names, true)
         if statement.kind == 'ForStatement':
@@ -19,13 +19,13 @@
             if source.kind != 'RangeExpression':
                 return false
             for bound in source.children:
-                if not self.effect_factory_quiet(bound):
+                if not self.tail_capture_quiet(bound):
                     return false
             return self.suspension_quiet_block(statement.children.get(2).children, local_names, true)
         if statement.kind == 'ConditionalStatement':
             for branch in statement.children:
                 let alternate = branch.kind == 'ElseStatement'
-                if not alternate and not self.effect_factory_quiet(branch.children.get(0)):
+                if not alternate and not self.tail_capture_quiet(branch.children.get(0)):
                     return false
                 let body = alternate ? branch.children : branch.children.get(1).children
                 if not self.suspension_quiet_block(body, local_names, in_loop):
@@ -36,10 +36,10 @@
         if statement.kind == 'AssignmentExpression':
             let target = statement.children.get(0)
             return (target.kind == 'Identifier' and target.value in local_names and
-                    self.effect_factory_quiet(statement.children.get(1)))
+                    self.tail_capture_quiet(statement.children.get(1)))
         if statement.kind == 'CallExpression' and statement.value == 'print':
             for argument in statement.children:
-                if not self.effect_factory_quiet(argument):
+                if not self.tail_capture_quiet(argument):
                     return false
             return true
         return false
