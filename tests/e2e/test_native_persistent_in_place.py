@@ -349,5 +349,5 @@ fn main() -> None:
     built = compile_program(source, tmp_path, f"--link-arg={counter}", f"--link-arg=-Wl,{wrapped}")
     assert built.returncode == 0, built.stderr
     result = subprocess.run([str(tmp_path / "program")], capture_output=True, text=True, check=False, timeout=60)
-    # The range makes one.
-    assert result.stdout == "1\n4002000\n", result.stderr
+    # The loop uses the bounds directly, so even the range needs no allocation.
+    assert result.stdout == "0\n4002000\n", result.stderr
