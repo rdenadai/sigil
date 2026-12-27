@@ -129,6 +129,7 @@ export fn iterator_element(kind: string) -> string:
     return kind.starts_with('Iterator[') and kind.ends_with(']') ? kind.slice(9, kind.len() - 1) : ''
 
 export const CALLABLE_VALUE = '{ ptr, ptr }'
+export const COMPLEX_VALUE = '{ double, double }'
 
 export fn callable_kind(kind: string) -> bool:
     return (kind.starts_with('Callable[') or kind.starts_with('PureCallable[') or
@@ -351,7 +352,7 @@ export class LoweredTypes:
                 if part != 'none' and not self.available(part):
                     return false
             return true
-        if (scalar(kind) or is_c_pointer(kind) or self.record_layout(kind) is LoweredRecord or
+        if (scalar(kind) or kind == 'complex' or is_c_pointer(kind) or self.record_layout(kind) is LoweredRecord or
             self.protocols.get(kind) is LoweredProtocol or self.reference_family(kind) != ''):
             return true
         if fixed_tuple_kind(kind):
@@ -437,6 +438,7 @@ fn scalar_llvm_type(kind: string) -> string:
         'none' => 'void'
         'float32' => 'float'
         'float64' => 'double'
+        'complex' => COMPLEX_VALUE
         'string' => 'ptr'
         _ => width(kind) == 0 ? record_type(kind) : `i{width(kind)}`
 

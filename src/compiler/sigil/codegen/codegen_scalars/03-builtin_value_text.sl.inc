@@ -62,6 +62,13 @@
         if kind == 'none':
             self.put_text('None')
             return Ok(None)
+        if kind == 'complex':
+            let value = self.output(`load {COMPLEX_VALUE}, ptr {address}`)
+            let text = self.complex_text(value)
+            self.native_declarations.set('sigil_print_string_value', 'declare void @sigil_print_string_value(ptr)')
+            self.lines.append(`    call void @sigil_print_string_value(ptr {text.value})`)
+            self.release(text)
+            return Ok(None)
         let family = self.layouts.reference_family(kind)
         if family in ['list', 'array', 'set', 'map', 'tuple']:
             let parts = match family:

@@ -19,7 +19,7 @@ from codegen_objects import CLASS_EQUALITY_ROOT_SLOT, CLASS_EQUALS_SLOT, CLASS_H
 from codegen_protocols import ERROR_PROTOCOL, LoweredProtocol, PROTOCOL_EQUALITY_TAG_SLOT, PROTOCOL_HASH_SLOT, PROTOCOL_VALUE, protocol_box_table, protocol_return_kind, protocol_tag, protocol_witness_name
 from codegen_records import LoweredRecord, record_type
 from codegen_types import FunctionSpecialization, LoweredTypes, array_parts, c_parameter_type, c_return_type, c_variadic_type, floating, iterator_element, list_element, map_parts, option_part, scalar, set_element, sum_parts, tagged_parts, task_result, tuple_parts, union_parts, width
-from codegen_types import CALLABLE_VALUE, callable_kind, callable_parts, fixed_tuple_kind, variadic_tuple_element
+from codegen_types import CALLABLE_VALUE, COMPLEX_VALUE, callable_kind, callable_parts, fixed_tuple_kind, variadic_tuple_element
 from lexer_core import Token
 from parser_ast import Node
 
@@ -239,6 +239,9 @@ class ScalarFunction:
     fn coerce(self, operand: Operand, target: string, node: Node) -> Result[string, CodegenError]:
         if operand.kind == target:
             return Ok(operand.value)
+        if target == 'complex':
+            let real = try self.coerce(operand, 'float64', node)
+            return Ok(self.pack_complex(real, '0.0'))
         let source_class = self.layouts.object_layout(operand.kind)
         if source_class is LoweredClass and source_class.source.order.contains(target):
             return Ok(operand.value)
@@ -277,6 +280,8 @@ class ScalarFunction:
             return self.await_task(node)
         if node.kind == 'PipeExpression':
             return self.pipe_expression(node)
+        if node.kind == 'ImplicitFloat':
+            return Ok(Operand { kind: 'float64', value: '0.0' })
         if kind != 'none' and not self.layouts.available(kind):
             return Err(unsupported(node))
         if node.value == 'super':
@@ -316,6 +321,9 @@ class ScalarFunction:
             # Match the reference compiler's double rounding through float64.
             let value = kind == 'float32' ? self.output(`fptrunc double {decimal} to float`) : decimal
             return Ok(Operand { kind: kind, value: value })
+        if node.kind == 'ComplexLiteral':
+            let imag = float_constant(node.value.slice(0, node.value.len() - 1))
+            return Ok(Operand { kind: 'complex', value: self.pack_complex('0.0', imag) })
         if node.kind == 'Parenthesized':
             return self.expression(node.children.get(0))
         if node.kind == 'TernaryExpression':
@@ -406,6 +414,8 @@ class ScalarFunction:
             return self.call(node)
         if node.kind == 'CastExpression':
             return self.cast(node, kind)
+        if node.kind == 'UnaryExpression' and kind == 'complex' and node.token.kind in ['+', '-']:
+            return self.complex_unary(node)
         if node.kind == 'UnaryExpression' and node.token.kind in ['+', '-'] and floating(kind):
             let child = try self.expression(node.children.get(0))
             let result = node.token.kind == '-' ? self.output(`fneg {self.layouts.llvm_type(kind)} {child.value}`) : child.value
@@ -434,6 +444,12 @@ class ScalarFunction:
                 return Ok(Operand { kind: 'bool', value: result })
             if floating(kind):
                 return self.float_operation(node, kind, node.token.kind)
+            if kind == 'complex':
+                let left = node.children.get(0)
+                let right = node.children.get(1)
+                let a = try self.coerce(try self.expression(left), kind, left)
+                let b = try self.coerce(try self.expression(right), kind, right)
+                return self.complex_binary(node, node.token.kind, a, b)
             return self.integer_operation(node, kind, node.token.kind)
         return Err(unsupported(node))
 
@@ -516,6 +532,8 @@ class ScalarFunction:
         return Err(unsupported(member))
 
     fn cast(self, node: Node, kind: string) -> Result[Operand, CodegenError]:
+        if kind == 'complex':
+            return self.complex_cast(node)
         let child = node.children.get(0)
         let operand = try self.expression(child)
         let source_ty = self.layouts.llvm_type(operand.kind)
@@ -832,6 +850,14 @@ class ScalarFunction:
             _ => ''
         if predicate == '':
             return Err(unsupported(operator))
+        if (left.kind == 'complex' and width(right.kind) != 0 or right.kind == 'complex' and width(left.kind) != 0 or
+            left.kind == 'complex' and right.kind == 'complex'):
+            if predicate not in ['eq', 'ne']:
+                return Err(unsupported(operator))
+            let a = try self.coerce(left, 'complex', lhs)
+            let b = try self.coerce(right, 'complex', rhs)
+            let same = self.equal_complexes(a, b)
+            return Ok(predicate == 'eq' ? same : self.output(`xor i1 {same}, true`))
         let family = self.layouts.reference_family(left.kind)
         let aggregate = (fixed_tuple_kind(left.kind) or tagged_parts(left.kind).len() != 0 or
             self.layouts.record_layout(left.kind) is LoweredRecord or self.layouts.protocols.get(left.kind) is LoweredProtocol)

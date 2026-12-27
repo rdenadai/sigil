@@ -202,6 +202,8 @@
             return self.integer_binary(node, kind, operator, before, right)
         if floating(kind):
             return self.float_binary(node, kind, operator, before, right)
+        if kind == 'complex':
+            return self.complex_binary(node, operator, before, right)
         return Err(unsupported(node))
 
     fn literal_text(self, text: string) -> Operand:
@@ -214,6 +216,8 @@
     fn format_text(self, operand: Operand, node: Node) -> Result[Operand, CodegenError]:
         if operand.kind == 'string':
             return Ok(operand)
+        if operand.kind == 'complex':
+            return Ok(self.complex_text(operand.value))
         if not scalar(operand.kind):
             return self.format_composite_text(operand, node)
         let suffix = match operand.kind:
