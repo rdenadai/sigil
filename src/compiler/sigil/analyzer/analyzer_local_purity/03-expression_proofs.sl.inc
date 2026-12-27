@@ -89,10 +89,14 @@
         let info = self.info(node, module_name)
         if info is not Annotation:
             return PurityFailure { token: node.token }
-        if not writing and info.variant != '':
+        if not writing and info.variant != '' and info.reference_module == '':
             let unit = self.units.get(module_name)
-            if unit is ModuleExports and self.unit_enum(info.inferred, unit):
-                return None
+            if unit is ModuleExports:
+                let enumeration = unit.layouts.enum_type(info.inferred)
+                if enumeration is EnumLayout:
+                    let selected = unit.layouts.get(enumeration.records.get(info.variant, ''))
+                    if selected is RecordLayout and selected.fields.len() == 0:
+                        return None
         if writing and self.method_mode:
             let owns_self = (owner != '' and owner == self.constructor_owner and node.kind == 'ClassMemberAccess'
                 and node.value == 'self' and node.children.len() == 1 and node.children.get(0).children.len() == 0)
@@ -280,6 +284,10 @@
                     return PurityFailure { token: part.token }
         else if node.kind == 'ForStatement':
             return self.for_loop(node, module_name, owner)
+        else if node.kind == 'StructPattern':
+            let unit = self.units.get(module_name)
+            if unit is not ModuleExports or not self.structural(self.kind(node, module_name), unit, {}):
+                return PurityFailure { token: node.token }
         else if node.kind == 'SpreadExpression':
             let source = node.children.get(0)
             let unit = self.units.get(module_name)
@@ -303,7 +311,8 @@
             'IntegerLiteral', 'FloatLiteral', 'ComplexLiteral', 'CharLiteral', 'ByteLiteral', 'StringLiteral',
             'BooleanLiteral', 'NoneLiteral', 'AssertStatement', 'LoopStatement', 'LoopCondition', 'BreakStatement',
             'ContinueStatement', 'MatchExpression', 'MatchStatement', 'MatchArm', 'ResultPattern', 'IdentifierPattern',
-            'WildcardPattern', 'BindingPattern', 'TypePattern', 'BareStructPattern', 'OrPattern', 'TypeTest', 'RecordLiteral',
+            'WildcardPattern', 'BindingPattern', 'TypePattern', 'BareStructPattern', 'ShorthandPattern',
+            'OrPattern', 'TypeTest', 'RecordLiteral',
             'NamedArgument', 'ListLiteral',
             'ArrayLiteral', 'TupleLiteral', 'TemplateText', 'MapEntry', 'RangeExpression', 'TryExpression',
             'CoalesceExpression']:

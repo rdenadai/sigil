@@ -277,6 +277,30 @@ class Loud(Counter):
             None,
             ["analyzer"],
         ),
+        (
+            "type Score = int32 where 0 <= value <= 100\n"
+            "pure fn bounded(number: int32) -> Score:\n"
+            "    ensures result == number\n    return Score(number)\n",
+            None,
+            [],
+        ),
+        (
+            "enum Speed:\n    Stopped\n    Moving { distance: int32, time: int32 }\n"
+            "pure fn average(speed: Speed) -> Option[int32]:\n"
+            "    ensures result is not None or speed == Speed.Stopped or match speed:\n"
+            "        Moving { time } => time <= 0\n        _ => false\n"
+            "    return match speed:\n        Moving { distance, time } if time > 0 => distance // time\n"
+            "        _ => None\n",
+            None,
+            [],
+        ),
+        (
+            "pure fn swap(values: array[int32, 2]) -> array[int32, 2]:\n"
+            "    let items = ![0, 0]\n    let alias = items\n"
+            "    alias.set(0, values.get(1))\n    alias.set(1, values.get(0))\n    return items\n",
+            None,
+            [],
+        ),
         (LINEAR_LIST, None, []),
         (CONTRACT_ON_VIRTUAL_READ, None, []),
         (CONTRACT_ON_VIRTUAL_READ + IMPURE_OVERRIDE, None, ["analyzer"]),

@@ -32,6 +32,7 @@
         let initial = try self.expression(source)
         let owned = Operand { kind: initial.kind, value: self.retain(initial), owned: true }
         self.hold_temporary(owned)
+        let checks = self.prepare_loop_contracts(leading_contracts(node.children.get(2).children))
         let bindings = node.children.get(0).children
         let read_associated = family == 'map' and bindings.len() == 2 and bindings.get(1).kind != 'WildcardPattern'
         let index_slot = self.entry_slot('i64')
@@ -45,6 +46,7 @@
         self.lines.append(`    store i64 0, ptr {index_slot}`)
         self.lines.append(`    br label %{condition}`)
         self.lines.append(`{condition}:`)
+        try self.check_loop_header(checks)
         let index = self.output(`load i64, ptr {index_slot}`)
         let length = ''
         if family == 'junction':
@@ -55,6 +57,7 @@
         let more = self.output(`icmp ult i64 {index}, {length}`)
         self.lines.append(`    br i1 {more}, label %{body}, label %{done}`)
         self.lines.append(`{body}:`)
+        try self.check_loop_entry(checks)
         let value = 'null'
         if family == 'junction':
             if bindings.get(0).kind != 'WildcardPattern':
@@ -95,6 +98,7 @@
         let initial = try self.expression(source)
         let owned = Operand { kind: 'string', value: self.retain(initial), owned: true }
         self.hold_temporary(owned)
+        let checks = self.prepare_loop_contracts(leading_contracts(node.children.get(2).children))
         let offset = self.entry_slot('i64')
         let storage = self.entry_slot('i32')
         let indexed = node.children.get(0).children.len() == 2
@@ -108,11 +112,13 @@
             self.lines.append(`    store i64 0, ptr {index_slot}`)
         self.lines.append(`    br label %{condition}`)
         self.lines.append(`{condition}:`)
+        try self.check_loop_header(checks)
         let position = self.output(`load i64, ptr {offset}`)
         let next = self.output(`call i64 @sigil_string_next_scalar(ptr {owned.value}, i64 {position}, ptr {storage})`)
         let more = self.output(`icmp ne i64 {next}, 0`)
         self.lines.append(`    br i1 {more}, label %{body}, label %{done}`)
         self.lines.append(`{body}:`)
+        try self.check_loop_entry(checks)
         self.lines.append(`    store i64 {next}, ptr {offset}`)
         let value = self.output(`load i32, ptr {storage}`)
         let item = Operand { kind: 'char', value: value }

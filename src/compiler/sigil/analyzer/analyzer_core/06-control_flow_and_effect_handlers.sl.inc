@@ -185,7 +185,9 @@
         let statements = node.children.get(2).children
         let clauses = leading_contracts(statements)
         let body = after_contracts(statements, clauses.len())
-        if clauses.len() != 0 and (not range_value or targets.get(0).kind not in ['IdentifierPattern', 'WildcardPattern']):
+        let supported_contract = (range_value ? targets.get(0).kind in ['IdentifierPattern', 'WildcardPattern'] :
+                                  collection or text)
+        if clauses.len() != 0 and not supported_contract:
             self.skip(clauses.get(0).token)
             return
         self.end_repeated_narrowing(body, [])
@@ -218,6 +220,8 @@
             for leaf in leaves:
                 self.bind_declaration(leaf.pattern, leaf.kind, None)
         if bound:
+            if not range_value:
+                self.check_collection_loop_names(clauses, names)
             self.check_loop_contracts(clauses)
         let exits = bound and self.statements(body)
         self.loop_depth -= 1

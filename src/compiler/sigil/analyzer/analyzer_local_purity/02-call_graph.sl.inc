@@ -260,6 +260,24 @@
                 return self.through_call(callee, callee.module_name, '', site, types)
         return PurityFailure { token: site.token }
 
+    fn refinement_check(self, site: Node, kind: string, module_name: string) -> Option[PurityFailure]:
+        let unit = self.units.get(module_name)
+        if unit is not ModuleExports:
+            return PurityFailure { token: site.token }
+        let refinement = unit.layouts.refinements.get(kind)
+        if refinement is not RefinementLayout:
+            return PurityFailure { token: site.token }
+        let current: Option[RefinementLayout] = refinement
+        loop current is RefinementLayout:
+            let predicate = current.predicate
+            if predicate is not Signature:
+                return PurityFailure { token: site.token }
+            let failure = self.through_call(predicate, predicate.module_name, '', site)
+            if failure is PurityFailure:
+                return failure
+            current := unit.layouts.refinements.get(current.parent)
+        return None
+
     fn call(self, site: Node, invocation: Node, module_name: string, owner: string) -> Option[PurityFailure]:
         let count = self.argument_count(invocation)
         for index in 0..count:
@@ -299,6 +317,8 @@
             return PurityFailure { token: site.token }
         if address == '@primitive-static':
             return None
+        if address == '@refinement-cast':
+            return self.refinement_check(site, self.resolved_type(info.inferred, module_name), module_name)
         if address == '@alias-cast':
             return self.cast_arguments(invocation, module_name)
         if address == '' and info.binding_index >= 0:

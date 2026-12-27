@@ -491,3 +491,25 @@ fn main():
         "  caller: main.sl:13:18\n"
         "  blame: caller\n",
     )
+
+
+@pytest.mark.e2e
+def test_native_collection_invariant_runs_before_the_last_test(
+    standalone_linker: tuple[Path, dict[str, str]], tmp_path: Path
+) -> None:
+    source = tmp_path / "main.sl"
+    source.write_text(
+        """fn main() -> None:
+    let count = 0
+    for item in [7, 8]:
+        invariant count < 2
+        print(item)
+        count += 1
+""",
+        encoding="utf-8",
+    )
+    result = invoke(standalone_linker, source, "run", str(source))
+    assert result.returncode != 0
+    assert result.stdout == "7\n8\n"
+    assert "contract violated: invariant count < 2" in result.stderr
+    assert "blame: loop" in result.stderr

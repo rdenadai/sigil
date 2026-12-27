@@ -2,7 +2,7 @@ from analyzer_scalars import minimum_integer_magnitude, refinement_storage
 from analyzer_classes import ClassField, ClassLayout, ClassMethod
 from analyzer_collections import mutates_collection
 from analyzer_purity import PurityFailure
-from analyzer_records import EnumLayout, FROM_JSON, JSON_MODULE, ModuleExports, RecordField, RecordLayout
+from analyzer_records import EnumLayout, FROM_JSON, JSON_MODULE, ModuleExports, RecordField, RecordLayout, RefinementLayout
 from analyzer_symbols import Annotation, Binding, Signature
 from analyzer_text import text_scalar
 from lexer_core import Token
@@ -25,6 +25,7 @@ class LocalPurity:
     checked: set[string] = {}
     allocated: set[string] = {}
     fresh_literals: set[string] = {}
+    collection_aliases: map[string, string] = {}
     owned_parameters: set[string] = {}
     assigned: set[string] = {}
     borrowed_inputs: bool = false
@@ -87,6 +88,12 @@ class LocalPurity:
         let family = unit.layouts.base(kind)
         if self.contract_mode and family == 'Matrix' or self.unit_enum(kind, unit):
             return true
+        let enumeration = unit.layouts.enum_type(kind)
+        if enumeration is EnumLayout and enumeration.generics.names.len() == 0:
+            for payload in enumeration.records.values():
+                if not self.structural(payload, unit, seen):
+                    return false
+            return true
         if unit.layouts.protocol_layout(kind) is RecordLayout:
             return false
         let layout = unit.layouts.get(kind)
@@ -136,9 +143,14 @@ class LocalPurity:
             let initializer: int64 = first.kind == 'TypeAnnotation' ? 1 : 0
             if info is Annotation and info.binding_index >= 0 and initializer < node.children.len():
                 let value = node.children.get(initializer)
+                let name = `{module_name}:{info.binding_index}`
                 let collection_literal = value.kind in ['ListLiteral', 'MapLiteral', 'SetLiteral', 'ArrayLiteral']
                 if collection_literal or (info.inferred.starts_with('list[') and self.fresh_list_source(value, module_name, {}, {})):
-                    self.fresh_literals.add(`{module_name}:{info.binding_index}`)
+                    self.fresh_literals.add(name)
+                else if value.kind == 'Identifier':
+                    let original = self.info(value, module_name)
+                    if original is Annotation and original.binding_index >= 0:
+                        self.collection_aliases.set(name, `{module_name}:{original.binding_index}`)
         else if node.kind == 'AssignmentExpression':
             let target = node.children.get(0)
             if target.kind == 'Identifier':
@@ -203,7 +215,14 @@ class LocalPurity:
 
     fn local_collection(self, index: int64, module_name: string) -> bool:
         let name = `{module_name}:{index}`
-        return (self.fresh_literals.contains(name) or self.owned_parameters.contains(name)) and not self.assigned.contains(name)
+        loop not self.assigned.contains(name):
+            if self.fresh_literals.contains(name) or self.owned_parameters.contains(name):
+                return true
+            let original = self.collection_aliases.get(name)
+            if original is not string:
+                return false
+            name := original
+        return false
 
     pub fn prove(self, signature: Signature, module_name: string, owner: string) -> Option[PurityFailure]:
         if signature.class_callable and owner == '':
