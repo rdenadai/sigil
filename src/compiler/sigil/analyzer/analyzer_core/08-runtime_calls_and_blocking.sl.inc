@@ -160,10 +160,6 @@
         let binding = self.lookup(node.value)
         let routine = self.local_functions.get(binding)
         if routine is Signature:
-            for argument in node.children:
-                if argument.kind in ['NamedArgument', 'SpreadExpression']:
-                    self.skip(argument.token)
-                    return ''
             self.track_blocking_call(node, routine)
             let result = self.call_signature(node, routine, expected_result)
             self.annotate(node, result, binding_index=binding)

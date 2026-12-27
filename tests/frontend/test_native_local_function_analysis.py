@@ -66,3 +66,19 @@ def test_native_does_not_inherit_the_enclosing_loop_in_a_local_function(native_f
     )
     assert diagnostic["code"] == "E0370"
     assert diagnostic["message"] == "break outside loop"
+
+
+def test_native_checks_local_defaults_and_named_arguments(native_frontend: None, tmp_path: Path) -> None:
+    diagnostics = check_local_functions(
+        tmp_path,
+        """fn main():
+    let base = 6
+    fn add(first: int32 = base, second: int32 = first) -> int32:
+        return first + second
+    fn use(base: int32) -> int32:
+        return add(second=base)
+    print(add())
+    print(use(9))
+""",
+    )
+    assert diagnostics == []

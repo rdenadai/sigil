@@ -17,13 +17,13 @@
                 self.skip(node.token)
                 return
         if (self.scope == '' or self.constructor or first_yield(block.children) is not None or
-            self.lambda_capture_problem(block, parameters) != ''):
+            self.lambda_capture_problem(node, parameters) != ''):
             self.skip(node.token)
             return
         let types: list[string] = []
         let names: set[string] = {}
         for parameter in parameters:
-            if parameter.children.len() != 1 or parameter.value == '_':
+            if parameter.children.len() == 0 or parameter.children.len() > 2 or parameter.value == '_':
                 self.skip(parameter.token)
                 return
             if not names.add(parameter.value):
@@ -73,16 +73,27 @@
         self.effect_coverage := []
         self.narrowed := {}
         self.local_function_floor := self.bindings.len()
+        let before = self.errors.len()
         for index in 0..signature.parameters.len():
             let parameter = signature.parameters.get(index)
             let kind = signature.parameter_types.get(index)
+            if parameter.children.len() > 1:
+                let default = parameter.children.get(1)
+                let checking = self.checking_default
+                self.checking_default := true
+                let actual = self.expression_type(default, kind)
+                self.checking_default := checking
+                if kind == 'int8' and actual != '' and not self.fits_narrow_literal(kind, default):
+                    break
+                if actual != '' and not self.can_store(kind, actual, default):
+                    self.error(default.token, 'E0300', `Default for parameter '{parameter.value}' expects {kind}, got {actual}`)
+                    break
             let binding = self.bindings.len()
             self.local_names.set(parameter.value, binding)
             self.bindings.append(Binding { name: parameter.value, type_name: kind, scope: self.scope,
                                            token: parameter.token, mutable: true, parameter: true })
             self.annotate(parameter, kind, binding_index=binding)
-        let before = self.errors.len()
-        let exits = self.statements(signature.body)
+        let exits = self.errors.len() != before or self.statements(signature.body)
         if signature.return_type != 'none' and not exits and self.errors.len() == before and self.unsupported is None:
             self.error(signature.token, 'E0369', `Function '{signature.name}' must return {signature.return_type} on all paths`)
         self.leave_scope()
