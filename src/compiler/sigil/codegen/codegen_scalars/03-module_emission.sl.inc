@@ -250,7 +250,7 @@ fn emit_unit(unit: CompileUnit, functions: map[string, Signature], constants: ma
         for line in lowered:
             sections.append(line)
     for layout in unit.analysis.records.ordered:
-        if layout.invariants.len() != 0:
+        if layout.invariants.len() != 0 and layout.generics.names.len() == 0:
             let name = qualified(unit.analysis.module_name, `.record.invariant.{layout.name}`)
             let invariant = functions.get(name)
             if invariant is not Signature:

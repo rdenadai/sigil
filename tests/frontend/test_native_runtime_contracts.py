@@ -126,6 +126,36 @@ fn main() -> None:
 
 
 @pytest.mark.e2e
+@pytest.mark.parametrize("optimize", [False, True])
+def test_native_specializes_generic_record_invariants(
+    standalone_linker: tuple[Path, dict[str, str]], tmp_path: Path, optimize: bool
+) -> None:
+    source = tmp_path / "main.sl"
+    source.write_text(
+        """record Box[T]:
+    items: list[T]
+    invariant items.len() < 3
+
+fn main() -> None:
+    let integers = Box { items: [1, 2] }
+    let strings = Box { items: ['ok'] }
+    print(integers.items)
+    print(strings.items)
+    let rejected = Box { items: [1, 2, 3] }
+    print(rejected.items)
+""",
+        encoding="utf-8",
+    )
+    flags = ["--optimize"] if optimize else []
+    result = invoke(standalone_linker, source, "run", *flags, str(source))
+    assert result.returncode != 0
+    assert result.stdout == "[1, 2]\n[ok]\n"
+    assert "contract violated: invariant items.len() < 3" in result.stderr
+    assert "main.sl:3:5" in result.stderr
+    assert "main.sl:10:20" in result.stderr
+
+
+@pytest.mark.e2e
 def test_native_range_checks_invariants_before_the_last_loop_test(
     standalone_linker: tuple[Path, dict[str, str]], tmp_path: Path
 ) -> None:

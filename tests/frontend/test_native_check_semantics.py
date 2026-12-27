@@ -134,6 +134,33 @@ fn main():
     assert diagnostic["help"] == "A contract only reads values, so do this work outside of it"
 
 
+def test_native_generic_record_invariant_rejects_an_impure_call(native_check_binary: Path, tmp_path: Path) -> None:
+    (tmp_path / "main.sl").write_text(
+        """fn emits_output() -> bool:
+    print('impure')
+    return true
+
+record Box[T]:
+    items: list[T]
+    invariant items.len() < 3 and emits_output()
+
+fn main():
+    let box = Box { items: [1] }
+    print(box.items)
+""",
+        encoding="utf-8",
+    )
+    checked = run_check(native_check_binary, tmp_path, "--format=json", "main.sl")
+    assert (checked.returncode, checked.stderr) == (0, "")
+    [diagnostic] = json.loads(checked.stdout)["diagnostics"]
+    assert (diagnostic["code"], diagnostic["line"], diagnostic["column"]) == ("E0390", 7, 35)
+    assert (
+        diagnostic["message"] == "The `invariant` clause of 'Box' must be pure but calls 'emits_output', which prints"
+    )
+    assert diagnostic["note"] == "'emits_output' prints at line 2"
+    assert diagnostic["help"] == "A contract only reads values, so do this work outside of it"
+
+
 def test_static_precondition_uses_the_imported_contract_source(native_check_binary: Path, tmp_path: Path) -> None:
     (tmp_path / "bounds.sl").write_text(
         """module bounds

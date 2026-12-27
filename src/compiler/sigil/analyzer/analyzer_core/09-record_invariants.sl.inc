@@ -2,18 +2,14 @@
         for layout in self.records.ordered:
             if layout.invariants.len() == 0:
                 continue
-            if layout.generics.names.len() != 0:
-                self.skip(layout.invariants.get(0).token)
-                continue
             let parameters: list[Node] = []
             let kinds: list[string] = []
             for field in layout.fields:
                 parameters.append(Node('Parameter', field.name, layout.token, []))
                 kinds.append(field.kind)
             let name = `.record.invariant.{layout.name}`
-            let checker = Signature(name, layout.token, parameters, kinds, 'none', layout.invariants, self.empty_generics)
+            let checker = Signature(name, layout.token, parameters, kinds, 'none', layout.invariants, layout.generics)
             checker.module_name := self.module_name
-            checker.pure := true
             self.signatures.append(checker)
             self.function_body(checker)
 
@@ -26,6 +22,11 @@
         if kind != '' and not self.records.accepts('bool', kind):
             let tick = '`'
             self.error(expression.token, 'E0300', `{tick}invariant{tick} takes a bool, not {kind}`)
+        else if kind != '':
+            # A contract can read borrowed fields without proving their types are structural.
+            let owner = self.scope.slice('.record.invariant.'.len(), self.scope.len())
+            let layout = self.records.get(owner)
+            self.defer_contract_proof(node, layout is RecordLayout ? layout.source_name : owner)
 
     fn mutates_condition(self, node: Node) -> bool:
         if node.kind == 'AssignmentExpression' or node.kind == 'UnaryExpression' and node.token.kind in ['++', '--']:

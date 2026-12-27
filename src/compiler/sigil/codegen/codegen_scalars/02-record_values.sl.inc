@@ -42,11 +42,25 @@
             self.lines.append(`    store {ty} {aggregate}, ptr {storage}`)
         if layout.has_invariants:
             let arguments: list[string] = []
+            let kinds: list[string] = []
             for index in 0..layout.fields.len():
                 let field = layout.fields.get(index)
                 let value = self.output(`extractvalue {ty} {aggregate}, {index}`)
                 arguments.append(`{self.layouts.payload_type(field.kind)} {value}`)
-            let checker = symbol(layout.scope, `.record.invariant.{layout.name}`)
+                kinds.append(field.kind)
+            let template = layout.name.slice(0, layout.name.find('[') ?? layout.name.len())
+            let name = `.record.invariant.{template}`
+            let checker = symbol(layout.scope, name)
+            if template != layout.name:
+                let declared = self.signatures.get(qualified(layout.scope, name))
+                if declared is not Signature:
+                    return Err(unsupported(node))
+                let bindings = self.layouts.record_specialization_types(kind, declared.generics.names)
+                let signature = Signature(name, declared.token, declared.parameters, kinds, 'none', declared.body, declared.generics)
+                signature.module_name := declared.module_name
+                signature.pure := declared.pure
+                checker := `{checker}.types.{encoding.hex(encoding.utf8(kind))}`
+                self.layouts.register_specialization(FunctionSpecialization(checker, signature, bindings))
             self.mark_contract_call(node)
             self.lines.append(`    call void {checker}({', '.join(arguments)})`)
         let _ = self.managed_slots.pop()
