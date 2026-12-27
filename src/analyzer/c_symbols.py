@@ -21,7 +21,7 @@ COMPILER_C_FUNCTIONS: dict[str, tuple[tuple[str, ...], str]] = {
 RUNTIME_C_SYMBOLS = frozenset(
     {
         "abort", "aligned_alloc", "atexit", "exit", "calloc", "chmod", "clearerr", "clock_gettime", "close", "closedir", "dup2",
-        "environ", "fchmod", "fchown", "fclose", "fcntl", "fdopen", "fdopendir", "feof", "ferror", "fflush", "fileno",
+        "environ", "fchmod", "fchown", "fclose", "fcntl", "fdopen", "fdopendir", "fegetround", "feof", "ferror", "fflush", "fileno",
         "fprintf", "fputc", "fputs", "fread", "free", "fseeko", "fstat", "fsync", "ftello", "ftruncate",
         "ftrylockfile", "fwrite",
         "getauxval", "getcwd", "getdelim", "getenv", "getpid", "getrlimit", "htons", "lstat", "malloc", "memchr", "memcmp", "memcpy", "memmove",
