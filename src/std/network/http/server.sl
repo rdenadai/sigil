@@ -244,17 +244,19 @@ async fn read_request(connection: Connection, client: Address, max_body: int64) 
     return Ok(Incoming(request, reader, is_new and not has_token(head.headers, 'connection', 'close'), is_new))
 
 fn url_of(scheme: string, target: string, host: string) -> Result[Url, HttpError]:
+    let host_delimiters = encoding.utf8('/?#@\\')
     for letter in encoding.utf8(host):
-        if encoding.utf8('/?#@\\').contains(letter):
+        if host_delimiters.contains(letter):
             return Err(refused('the host is wrong'))
     # No client sends a fragment, a user in front of the host is a trap for the reader, and bytes that are not UTF-8
     # have been replaced here, so two addresses would become one.
     if target.contains('#') or target.contains('\u{FFFD}') or target.starts_with(`{scheme}://`) and target.split('?').get(0).split('/').get(2).contains('@'):
         return Err(refused('the address of the request is wrong'))
     let plain: list[byte] = []
+    let target_delimiters = encoding.utf8('"<>[\\]^`{|}')
     for letter in encoding.utf8(target):
         # Browsers send these as they are.
-        if int32(letter) >= 128 or encoding.utf8('"<>[\\]^`{|}').contains(letter):
+        if int32(letter) >= 128 or target_delimiters.contains(letter):
             append_all(plain, encoding.utf8(`%{encoding.hex([letter])}`))
         else:
             plain.append(letter)
