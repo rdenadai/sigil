@@ -23,6 +23,7 @@ extern 'C' fn free(memory: ptr[byte]) -> None
 extern 'C' fn snprintf(buffer: ptr[byte], size: int64, format: string, ...) -> int32
 extern 'C' fn mkdtemp(pattern: ptr[byte]) -> cstring
 extern 'C' fn rename(source: string, destination: string) -> int32
+extern 'C' fn link(source: string, destination: string) -> int32
 extern 'C' fn unlink(filename: string) -> int32
 extern 'C' fn rmdir(directory: string) -> int32
 extern 'C' fn dprintf(descriptor: int32, format: string, ...) -> int32
@@ -404,12 +405,15 @@ export async fn finish_build(plan: BuildPlan) -> int32:
             break
     if status == 0:
         if plan.run:
-            let program = plan.artifacts.get(0).staged
+            let artifact = plan.artifacts.get(0)
+            let program = artifact.staged
             if plan.legacy_run:
-                let result = await time.timeout(invoke(program, plan.program_args), time.seconds(10.0))
-                status := match result:
-                    Ok(code) => code
-                    Err(_) => legacy_timeout(program, plan.program_args)
+                status := await publish_legacy_program(artifact)
+                if status == 0:
+                    let result = await time.timeout(invoke(program, plan.program_args), time.seconds(10.0))
+                    status := match result:
+                        Ok(code) => code
+                        Err(_) => legacy_timeout(program, plan.program_args)
             else:
                 status := await invoke(program, plan.program_args)
         else:
@@ -419,6 +423,19 @@ export async fn finish_build(plan: BuildPlan) -> int32:
                     break
     cleanup(plan)
     return status
+
+async fn publish_legacy_program(artifact: BuildArtifact) -> int32:
+    let staged = `{artifact.staged}.public`
+    # Keep the private executable so a concurrent build can publish to the
+    # same destination without changing the program this invocation runs.
+    let linked = false
+    unsafe:
+        linked := link(artifact.staged, staged) == 0
+    if not linked:
+        let status = await invoke('cp', ['-p', '--', artifact.staged, staged])
+        if status != 0:
+            return status
+    return publish(BuildArtifact { ...artifact, staged: staged })
 
 fn legacy_timeout(program: string, args: list[string]) -> int32:
     let command = ' '.join([program, ...args])
