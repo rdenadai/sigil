@@ -54,7 +54,7 @@ export fn minimum_integer_magnitude(text: string) -> bool:
         limit := '1000000000000000000000'
     else if digits.starts_with('0b'):
         digits := digits.slice(2, digits.len())
-        limit := '1' + '0'.repeat(63)
+        limit := '1000000000000000000000000000000000000000000000000000000000000000'
     let start: int64 = 0
     loop start < digits.len() and digits.slice(start, start + 1) == '0':
         start += 1
