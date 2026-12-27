@@ -37,7 +37,8 @@
                           self.bindings.get(matrix_receiver).type_name : expected) : ''
         let hint = matrix_hint != '' ? matrix_hint : widen or wide_choice ? '@wide-float' : right_index >= 0 ? self.optional_comparison_hint(self.bindings.get(right_index).type_name, lhs) : ''
         let presence_test = operator in ['==', '!=', 'IS'] and (lhs.kind == 'NoneLiteral' or rhs.kind == 'NoneLiteral')
-        let left = presence_test ? self.option_storage_type(lhs) : self.expression_type(lhs, hint)
+        let defer_left = compare and self.needs_collection_context(lhs, direct=true) and not self.needs_collection_context(rhs, direct=true)
+        let left = defer_left ? '' : presence_test ? self.option_storage_type(lhs) : self.expression_type(lhs, hint)
         let left_open = self.open_result_issue(lhs, left)
         if left_open is AnalysisIssue:
             self.errors.append(left_open)
@@ -47,9 +48,13 @@
         if short_circuit:
             self.apply_condition_facts(lhs, operator == 'AND')
         let right_matrix = rhs.kind == 'MatrixLiteral' and self.records.base(left) == 'Matrix'
-        let right_hint = (right_matrix ? left : widen ? '@wide-float' : compare ? self.optional_comparison_hint(left, rhs) :
+        let right_collection = compare and self.needs_collection_context(rhs, direct=true) ? self.collection_context(left) : ''
+        let right_hint = (right_matrix ? left : widen ? '@wide-float' : right_collection != '' ? right_collection :
+                          compare ? self.optional_comparison_hint(left, rhs) :
                           left == 'float64' and (self.literal_arithmetic(rhs) or self.is_numeric_choice(rhs, left)) ? '@wide-float' : '')
         let right = presence_test ? self.option_storage_type(rhs) : self.expression_type(rhs, right_hint)
+        if defer_left and right != '':
+            left := self.expression_type(lhs, self.collection_context(right))
         if short_circuit:
             self.narrowed := self.common_narrowing([previous, self.narrowed])
         let right_open = self.open_result_issue(rhs, right)
