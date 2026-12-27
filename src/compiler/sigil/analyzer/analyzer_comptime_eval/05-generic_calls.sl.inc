@@ -67,6 +67,8 @@
         if signature.native_intrinsic == 'sigil_enum_variant_at':
             self.records.import_type(result_kind, target)
             return self.constant_enum_variant_at(node, result_kind, values.get(0).number)
+        if signature.native_intrinsic == 'sigil_string_decode_part' and defining_module == 'std.formats.csv':
+            return self.constant_utf8_part(values.get(0), values.get(1).number, values.get(2).number)
         let execution = try self.constant_call_body(signature, locals, depth, result_kind, defining_module)
         let result = execution.value
         if execution.kind == 'return' and result is ConstantValue:
