@@ -8,6 +8,7 @@ from formatter_command import replace_source
 from lexer_core import source_lines
 from lint_fix import finding_position, fix_imports
 from lint_names import name_findings
+from lint_purity import pure_findings
 from lint_safety import safety_findings
 from lint_structure import structure_findings
 from parser_ast import Node
@@ -136,6 +137,9 @@ fn lint_file(run: LintRun, filename: string) -> Result[None, Error]:
         findings.append(item)
     for item in safety_findings(nodes, entry.analysis):
         findings.append(item)
+    if config.levels.get('pure-candidate', 'allow') != 'allow':
+        for item in pure_findings(nodes, entry.analysis):
+            findings.append(item)
     let filtered = apply_config(filename, entry.source, findings, config)
     if original is string:
         let fixed = fix_source(filename, original, info.mode, nodes, filtered)

@@ -382,9 +382,21 @@
         self.exports.proof_bindings := self.bindings
         self.exports.proof_annotations := self.annotations
 
+    fn initial_purity(self, signature: Signature, scope: string, fields: map[string, string]) -> Option[PurityFailure]:
+        return prove_pure(signature, scope, fields, self.signatures, self.functions, self.bindings,
+                          self.records, self.module_name, self.text_evaluations)
+
+    pub fn can_mark_pure(self, signature: Signature, scope: string, fields: map[string, string]) -> bool:
+        if (signature.pure or signature.asynchronous or signature.blocking or signature.effects.len() != 0 or
+            signature.generator_element != '' or signature.native_intrinsic != '' or signature.finish_parameter != ''):
+            return false
+        let proof = self.initial_purity(signature, scope, fields)
+        if proof is not PurityFailure:
+            return true
+        return proof.description == '' and prove_local_purity(signature, self.module_name, self.exports, self.modules) is None
+
     fn check_purity(self, signature: Signature, scope: string, fields: map[string, string]) -> None:
-        let original = prove_pure(signature, scope, fields, self.signatures, self.functions, self.bindings,
-                                  self.records, self.module_name, self.text_evaluations)
+        let original = self.initial_purity(signature, scope, fields)
         if original is not PurityFailure:
             return
         let failure = original.description == '' ? prove_local_purity(signature, self.module_name, self.exports, self.modules) : original
