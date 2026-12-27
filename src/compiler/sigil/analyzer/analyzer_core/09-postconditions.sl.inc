@@ -1,9 +1,9 @@
     fn check_postcondition(self, node: Node) -> None:
         let signature = self.current_signature
-        if signature is not Signature or self.current_class != '' or signature.effects.len() != 0:
+        if signature is not Signature or signature.effects.len() != 0:
             self.skip(node.token)
             return
-        if signature.name == 'main':
+        if signature.name == 'main' and self.current_class == '':
             self.error(node.token, 'E0400', '`main` has no caller, so it takes no contract')
             return
         let tick = '`'

@@ -1,4 +1,4 @@
-    fn function_body(self, signature: Signature, method_scope: string = '', instance: bool = false) -> None:
+    fn function_body(self, signature: Signature, method_scope: string = '', instance: bool = false, clauses_only: bool = false) -> None:
         self.local_names := {}
         self.known_integers := {}
         self.current_signature := signature
@@ -41,7 +41,7 @@
             index += 1
         if self.errors.len() == initial_errors:
             let returns = self.statements(signature.body)
-            if not self.constructor and signature.generator_element == '' and signature.name != 'main' and returned != 'none' and not returns and self.errors.len() == initial_errors:
+            if not clauses_only and not self.constructor and signature.generator_element == '' and signature.name != 'main' and returned != 'none' and not returns and self.errors.len() == initial_errors:
                 self.error(signature.token, 'E0369', `Function '{signature.name}' must return {returned} on all paths`)
         self.scope := ''
         self.current_signature := None
@@ -352,7 +352,8 @@
                     self.error(part.token, 'E0400', 'A constructor takes only `requires`: a class has no invariant',
                                help='Use a record with an `invariant`, or a function that builds the object and has the `ensures`')
                     return
-                if part.value != 'requires' or asynchronous or effects.children.len() != 0:
+                if (part.value not in ['requires', 'ensures'] or effects.children.len() != 0 or
+                    asynchronous and part.value == 'requires' or part.value == 'ensures' and method_types.names.len() != 0):
                     self.skip(part.token)
                     return
         let finishing = member.children.len() > 2 and member.children.get(2).kind == 'FinishingReceiver'
@@ -495,6 +496,7 @@
         if not self.consistent_class_bases(layout):
             return
         self.validate_virtual_preconditions(layout)
+        self.validate_inherited_postconditions(layout)
         self.validate_static_names(layout)
         self.validate_inherited_members(layout)
         let constructor = layout.methods.get('new')

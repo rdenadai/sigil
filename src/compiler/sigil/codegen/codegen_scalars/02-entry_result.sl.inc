@@ -58,7 +58,7 @@
         return self.emit_control_exit(ControlExit { payload: owned })
 
     fn emit_immediate_return(self, value: Operand) -> Result[None, CodegenError]:
-        if self.postconditions.len() != 0:
+        if self.postconditions.len() != 0 or self.inherited_postconditions.len() != 0:
             try self.check_postconditions(value)
         if self.entry and self.returns.starts_with('Result['):
             let status = try self.main_result_status(value)

@@ -37,17 +37,17 @@
         let method = required.methods.get(name)
         return method is ClassMethod ? self.member_signature(receiver, required, method) : None
 
-    fn analyze_abstract_preconditions(self, layout: ClassLayout, method: ClassMethod) -> None:
+    fn analyze_abstract_contracts(self, layout: ClassLayout, method: ClassMethod) -> None:
         let declared = method.signature
         let clauses: list[Node] = []
         for part in declared.body:
             if part.kind != 'ContractClause':
                 break
-            if part.value == 'requires':
-                clauses.append(part)
+            clauses.append(part)
         if clauses.len() == 0:
             return
-        let check = Signature(declared.name, declared.token, declared.parameters, declared.parameter_types, 'none', clauses, declared.generics)
+        let check = Signature(declared.name, declared.token, declared.parameters, declared.parameter_types, declared.return_type, clauses, declared.generics)
         check.class_callable := true
         check.module_name := declared.module_name
-        self.function_body(check, `{layout.node.value}.{declared.name}`, not method.is_static)
+        check.asynchronous := declared.asynchronous
+        self.function_body(check, `{layout.node.value}.{declared.name}`, not method.is_static, clauses_only=true)

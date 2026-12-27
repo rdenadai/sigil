@@ -68,6 +68,14 @@ export fn first_method_precondition(signature: Signature) -> Option[Node]:
             return part
     return None
 
+export fn has_method_postcondition(signature: Signature) -> bool:
+    for part in signature.body:
+        if part.kind != 'ContractClause':
+            break
+        if part.value == 'ensures':
+            return true
+    return false
+
 export class StaticTarget:
     pub layout: ClassLayout
     pub member: Node

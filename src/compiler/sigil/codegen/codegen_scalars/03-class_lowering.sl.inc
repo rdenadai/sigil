@@ -248,6 +248,10 @@
             parameters.append('ptr %signal')
         for parameter in self.bind_parameters(signature):
             parameters.append(parameter)
+        if not self.constructing:
+            if not method.is_static:
+                self.prepare_inherited_postconditions(layout, signature)
+            self.prepare_postconditions(signature, instance=not method.is_static)
         let statements = signature.body
         let first: int64 = 0
         if self.constructing and self.has_precondition(signature):
@@ -261,7 +265,7 @@
             let required = layout.source.precondition_owners.get(signature.name)
             if required is string:
                 try self.run_virtual_preconditions(layout, signature, parameters, required, specialization)
-                loop first < statements.len() and statements.get(first).kind == 'ContractClause' and statements.get(first).value == 'requires':
+                loop first < statements.len() and statements.get(first).kind == 'ContractClause':
                     first += 1
         if self.constructing and layout.parent_constructor != '':
             let head = first == statements.len() ? None : statements.get(first)
@@ -276,8 +280,7 @@
         let returned = try self.block(body, scoped=false)
         if not returned:
             if self.returns == 'none':
-                self.release_function_values()
-                self.lines.append('    ret void')
+                try self.emit_return_value(Operand { kind: 'none', value: '0' })
             else:
                 return Err(unsupported(method.node))
         return Ok(self.defined_function(`{self.layouts.llvm_type(self.returns)} {name}({', '.join(parameters)})`, self.lines))

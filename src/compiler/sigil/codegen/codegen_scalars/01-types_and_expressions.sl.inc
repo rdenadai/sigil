@@ -2,7 +2,7 @@ from analyzer_comptime_eval import constant_site
 from analyzer_comptime_math import ConstantValue
 import std.files.path as path
 import std.formats.encoding as encoding
-from analyzer_classes import ClassField, ClassLayout, ClassMethod
+from analyzer_classes import ClassField, ClassLayout, ClassMethod, has_method_postcondition
 from analyzer_collections import SortArguments, collection_argument, collection_get_fallback, priority_queue_ranked, sort_arguments
 from analyzer_effects import EffectOperations, callable_effects, single_shot_clause
 from analyzer_ffi import is_c_pointer
@@ -183,6 +183,8 @@ class ScalarFunction:
     effect_signal: string = 'null'
     postconditions: list[Node] = []
     postcondition_values: map[string, StorageSlot] = {}
+    inherited_postconditions: list[string] = []
+    original_method_parameters: list[StorageSlot] = []
     measure_group: string = ''
     current_measure: string = ''
     effect_returns: bool = false

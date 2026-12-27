@@ -209,6 +209,10 @@ fn emit_class(unit: CompileUnit, layout: LoweredClass, functions: map[string, Si
             let checks = ScalarFunction(unit, functions, constants, layouts, element_types, native_declarations, globals)
             for line in try checks.lower_virtual_precondition(layout, method):
                 sections.append(line)
+        if not method.is_static and has_method_postcondition(method.signature):
+            let checks = ScalarFunction(unit, functions, constants, layouts, element_types, native_declarations, globals)
+            for line in try checks.lower_virtual_postcondition(layout, method):
+                sections.append(line)
         if method.is_abstract or method.signature.generics.names.len() != 0:
             continue
         if not supported_method_signature(method.signature, layouts):

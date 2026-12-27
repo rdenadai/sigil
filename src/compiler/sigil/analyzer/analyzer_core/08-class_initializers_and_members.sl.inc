@@ -107,7 +107,7 @@
             else if member.kind == 'ClassMethod':
                 let method = layout.methods.get(member.value)
                 if method is ClassMethod and method.is_abstract:
-                    self.analyze_abstract_preconditions(layout, method)
+                    self.analyze_abstract_contracts(layout, method)
                 else if method is ClassMethod:
                     self.constructor := member.value == 'new'
                     let initial_errors = self.errors.len()

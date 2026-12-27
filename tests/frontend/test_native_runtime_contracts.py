@@ -54,6 +54,47 @@ fn main() -> None:
 
 
 @pytest.mark.e2e
+@pytest.mark.parametrize("body, valid", [("value + 1", True), ("value", False)])
+def test_native_override_keeps_base_postcondition_on_original_arguments(
+    standalone_linker: tuple[Path, dict[str, str]], tmp_path: Path, body: str, valid: bool
+) -> None:
+    (tmp_path / "base.sl").write_text(
+        """export abstract class Base:
+    pub fn offset(self) -> int32:
+        return 2
+
+    pub fn adjust(self, value: int32) -> int32:
+        ensures result == value + self.offset(), 'base offset'
+        pass
+""",
+        encoding="utf-8",
+    )
+    source = tmp_path / "main.sl"
+    source.write_text(
+        f"""from base import Base
+
+class Child(Base):
+    pub override fn adjust(self, value: int32) -> int32:
+        ensures result > value
+        value += 1
+        return {body}
+
+fn main() -> None:
+    let child: Base = Child()
+    print(child.adjust(4))
+""",
+        encoding="utf-8",
+    )
+    result = invoke(standalone_linker, source, "run", "--optimize", str(source))
+    if valid:
+        assert (result.returncode, result.stdout, result.stderr) == (0, "6\n", "")
+    else:
+        assert result.returncode != 0
+        assert "contract violated: ensures result == value + self.offset(): base offset" in result.stderr
+        assert "base.sl:6:9" in result.stderr
+
+
+@pytest.mark.e2e
 def test_native_checks_an_imported_record_invariant_after_a_spread(
     standalone_linker: tuple[Path, dict[str, str]], tmp_path: Path
 ) -> None:
