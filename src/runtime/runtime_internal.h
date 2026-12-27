@@ -109,6 +109,18 @@ typedef struct {
 int sigil_float_digits(char digits[SIGIL_FLOAT_DIGITS], double value, int is_float32, int *exponent);
 int sigil_float_text(char *out, double value, int is_float32);
 int sigil_complex_text(char *out, double real, double imag);
+sigil_string *sigil_float_fixed(double value, int64_t decimals);
+sigil_string *sigil_format_i32(int32_t value);
+sigil_string *sigil_format_i64(int64_t value);
+sigil_string *sigil_format_f32(float value);
+sigil_string *sigil_format_f64(double value);
+sigil_string *sigil_format_complex(double real, double imag);
+sigil_string *sigil_format_bool(int value);
+int32_t sigil_parse_i32_value(const sigil_string *input, const char *file, sigil_place place);
+int64_t sigil_parse_i64_value(const sigil_string *input, const char *file, sigil_place place);
+float sigil_parse_f32_value(const sigil_string *input, const char *file, sigil_place place);
+double sigil_parse_f64_value(const sigil_string *input, const char *file, sigil_place place);
+int sigil_parse_bool_value(const sigil_string *input, const char *file, sigil_place place);
 sigil_string *sigil_string_new(const uint8_t *bytes, uint64_t byte_length, uint64_t scalar_length);
 sigil_string *sigil_string_measured(const uint8_t *bytes, uint64_t byte_length);
 sigil_string *sigil_string_unwritten(uint64_t byte_length, uint64_t scalar_length);
