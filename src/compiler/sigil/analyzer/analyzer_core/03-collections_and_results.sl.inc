@@ -619,14 +619,19 @@
         return given.get(0)
 
     fn safe_member_expression(self, node: Node) -> string:
-        let receiver = self.expression_type(node.children.get(0))
+        let receiver = self.option_storage_type(node.children.get(0))
         if receiver == '':
             return ''
         if self.records.base(receiver) != 'Option':
             self.error(node.token, 'E0300', 'Receiver of ?. must be Option')
             return ''
         let selector = node.children.get(1)
-        let value = self.record_member(self.records.arguments(receiver).get(0), selector, selector.token)
+        let inner = self.records.arguments(receiver).get(0)
+        let layout = self.classes.get(self.records.base(inner))
+        self.conditional_value_depth += 1
+        let value = layout is ClassLayout ? self.class_member(node, layout, selector, -1, receiver_kind=inner) :
+                    self.record_member(inner, selector, selector.token)
+        self.conditional_value_depth -= 1
         if value == '' or self.records.base(value) == 'Option':
             return value
         return self.records.apply_type('Option', [value])

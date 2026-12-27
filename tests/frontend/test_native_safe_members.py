@@ -39,3 +39,39 @@ fn main():
         "missing\nused index\nready\nalias\nmissing\n",
         "",
     )
+
+
+@pytest.mark.e2e
+def test_native_codegen_dispatches_optional_class_members(native_codegen: Path, tmp_path: Path) -> None:
+    (tmp_path / "main.sl").write_text(
+        """class Base:
+    pub alias: Option[string] = 'alias'
+    pub fn combine(self, suffix: string) -> Option[string]:
+        return None
+
+class Label(Base):
+    pub override fn combine(self, suffix: string) -> Option[string]:
+        return `label-{suffix}`
+
+fn suffix() -> string:
+    print('used suffix')
+    return 'selected'.upper()
+
+fn present() -> Option[Base]:
+    return Label()
+
+fn main():
+    let absent: Option[Base] = None
+    print(absent?.combine(suffix()) ?? 'missing')
+    print(present()?.combine(suffix()) ?? 'missing')
+    let maybe = present()
+    if maybe is not None:
+        print(maybe?.alias ?? 'missing')
+"""
+    )
+    result = build_and_run(native_codegen, tmp_path)
+    assert (result.returncode, result.stdout, result.stderr) == (
+        0,
+        "missing\nused suffix\nlabel-SELECTED\nalias\n",
+        "",
+    )
