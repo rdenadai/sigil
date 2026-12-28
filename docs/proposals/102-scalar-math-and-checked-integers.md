@@ -5,6 +5,9 @@ proposed: 2026-12-27
 approved:
 implemented:
 superseded-by:
+categories: [numerical-computing]
+depends-on: [018, 059]
+related: [087, 089]
 ---
 
 # Scalar and Matrix Math

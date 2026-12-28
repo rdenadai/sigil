@@ -5,6 +5,9 @@ proposed: 2026-12-27
 approved:
 implemented:
 superseded-by:
+categories: [system, toolchain]
+depends-on: [016, 018, 057, 058]
+related: [051, 063, 075]
 ---
 
 # Typed Command-Line Options

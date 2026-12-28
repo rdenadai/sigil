@@ -5,6 +5,9 @@ proposed: 2026-12-27
 approved:
 implemented:
 superseded-by:
+categories: [networking]
+depends-on: [018, 028]
+related: [064, 081]
 ---
 
 # IP Addresses and CIDR Networks

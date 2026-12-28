@@ -5,6 +5,9 @@ proposed: 2026-12-27
 approved:
 implemented:
 superseded-by:
+categories: [numerical-computing, testing]
+depends-on: [060]
+related: [054, 102]
 ---
 
 # Seeded Random Distributions

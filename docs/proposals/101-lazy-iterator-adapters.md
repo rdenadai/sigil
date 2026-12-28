@@ -5,6 +5,9 @@ proposed: 2026-12-27
 approved:
 implemented:
 superseded-by:
+categories: [collections, errors]
+depends-on: [028, 029, 058]
+related: [018, 041]
 ---
 
 # Lazy Iterator Adapters
