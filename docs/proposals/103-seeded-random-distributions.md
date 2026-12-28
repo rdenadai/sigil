@@ -134,6 +134,36 @@ Record exact thresholds, constants, uniform consumption and rounding rules
 in the V1 fixtures before acceptance. Test that retry paths progress for
 extreme parameters. Preserve the current secure entropy interface separately.
 
+### Required prototype before accepting V1
+
+Keep the design proposed until a standalone Sigil prototype exercises
+all eleven methods. The prototype lives under `tests/benchmarks/` and
+uses an instrumented copy of the current generator in test code only.
+Compare its raw stream with the production generator first. Do not
+publish `DistributionVersion.V1` until the following evidence is reviewed.
+
+1. For each method record the algorithm and reference, exact constants,
+   integer widths, branch predicates, endpoint conventions and rounding
+   order. Include the exact switch points for inversion and rejection,
+   the small-shape path for gamma and the composition order for beta.
+2. For each vector record the seed, revision, ordered calls, argument and
+   result bit patterns or typed error, raw draw count per call and next
+   raw word. Include words discarded by rejection. Pin zero-draw cases,
+   retries, both sides of every switch and the switch itself. A scripted
+   test stream can force endpoint and rejection cases alongside seeded runs.
+3. Replay under both optimization modes, compare all fields on the same
+   target and run the same inputs on the supported architectures. Publish
+   the target, math library and observed differences. Distinguish numerical
+   drift from a different number of draws, which affects every later call.
+4. Check independent statistical references and declared error tolerances
+   as well as replay. A repeatable biased distribution still fails. Measure
+   retry tails and rule out non-progress for supported extreme parameters.
+   Narrow a parameter range explicitly before freezing if evidence requires it.
+
+Keep reviewed vectors under version control. A change to a frozen algorithm
+requires a new revision, preserving the old vectors and implementation.
+Routine test runs must never regenerate their own expected outputs.
+
 ## Performance and memory
 
 Target constant scratch and expected constant work per draw in the large

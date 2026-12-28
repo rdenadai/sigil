@@ -121,8 +121,10 @@ all retained cursors, including on early return.
 
 Implement state transitions in Sigil wherever the cursor protocol allows.
 Reuse the current pipeline failure channel and shared cursor lifetime.
-Verify whether generated cursors can carry typed failures before choosing
-any compiler hook. Keep direct and piped calls on the same specialization
+The analyzer forbids application code from constructing `PipelineError`
+directly. Route the new codes through the same trusted producer as the
+existing pipeline stages. Extend [SEP-018](018-result-and-try.md) and
+test sticky failures through every alias before shipping the new codes. Keep direct and piped calls on the same specialization
 path. The imported-stage bug in [#728](https://git.rdenadai.dev/rdenadai/sigil/issues/728)
 was fixed by [#753](https://git.rdenadai.dev/rdenadai/sigil/pulls/753).
 Use that regression as the minimum check for both compilers.
@@ -139,6 +141,39 @@ An infinite source can make `cycle` retain unbounded data. Prefer
 `cycle(take(source, n))` to cap it. A `distinct` pull may itself never
 finish on an infinite stream of previously seen items. Put an input bound
 before that stage when termination matters.
+
+### Bounding the source and the consumer
+
+```sigil
+import std.data.iter as it
+
+fn main() -> Result[None, PipelineError]:
+    let short = take(it.repeat(7), 3)
+    print(try to_list(take(it.cycle(short), 5)))
+    let bounded = take(it.repeat(7), 100)
+    print(try to_list(it.distinct(bounded)))
+    return Ok(None)
+```
+
+The first result is five sevens. The cache holds at most three items.
+The second result is `[7]` after at most 100 input items. Moving `take`
+outside `distinct` changes the guarantee. For instance,
+`take(it.distinct(it.repeat(7)), 2)` never obtains a second distinct key.
+A source cap placed after a stage that can already stall cannot fix that
+stage. A bound on items also says nothing about the size of each item.
+
+### Lint candidates
+
+Start with a conservative linter prototype for an eager terminal draining
+a provably infinite input, such as `to_list(it.cycle(it.repeat(7)))`.
+Also diagnose a request for two distinct items from indefinite repetition
+of one immutable integer literal. Require resolved stdlib symbols and a
+proof over the complete pipeline, including aliases only when their
+identity and intervening uses are known. Do not flag unknown generators,
+finite counts, empty cycles or `take(it.cycle(it.repeat(7)), 5)`.
+Report the unlimited stage, its consumer and the relevant placement of
+`take`. Do not rewrite a pipeline or insert a hidden limit. Warnings
+do not alter typing or the runtime failure contract.
 
 ## Alternatives considered and decisions
 

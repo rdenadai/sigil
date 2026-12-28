@@ -108,14 +108,47 @@ captures zero or more remaining positionals and must be last among them.
 
 Convert ASCII snake_case fields to kebab-case and command variants from
 PascalCase to kebab-case, splitting before an uppercase letter following a
-lowercase letter or digit. A single-letter named field accepts its single
-dash form too. For other fields reserve the first letter as a short alias
-only when unique among named fields and other than `h`. An explicit
-single-letter field wins. Always accept the long spelling. Help shows the
-resolved aliases. Adding another field can remove an inferred short alias.
-Treat that as a CLI compatibility change and compare generated help in
-release tests. Reserve `-h` and `--help`. Diagnose collisions including
-generated negative spellings at analysis time.
+lowercase letter or digit. Always accept the long spelling. Reject duplicate
+long names, including generated negative spellings, at analysis time.
+
+### Short names without field annotations
+
+Within each command, visit named fields once in declaration order. Start
+with `h` reserved for help. The first named field starting with an available
+lowercase ASCII letter claims it. Later fields with that initial keep
+their long spelling only. A single-letter field obeys the same rule.
+Neither positionals nor generated negative spellings claim a letter.
+Reject a field whose long spelling would be `--help`. The parser and help
+renderer use the same generated table.
+
+```sigil
+import std.system.cli as cli
+
+record Server:
+    port: int32 = 8080
+    profile: string = 'local'
+
+fn main() -> Result[None, cli.CliError]:
+    match try cli.parse[Server](['-p', '9000', '--profile', 'dev']):
+        Help { text } => print(text)
+        Values { args } => print(`{args.port} {args.profile}`)
+    return Ok(None)
+```
+
+The program prints `9000 dev`. Appending `profile` leaves `-p` bound to
+`port`. Report a lint warning at the later field with the owning field
+and the usable spelling, for example `-p belongs to port, use --profile`.
+Never silently pick a different letter. The lookup is independent of
+argument order, which fields have values and whether defaults are used.
+
+Appending named fields preserves all previous aliases. Inserting before
+an owner, reordering, renaming or deleting it can transfer a letter. A
+stateless derivation cannot recover an earlier schema from the new one.
+Treat the order of owners as public CLI surface. Pin generated help and
+representative old command lines in compatibility tests. No build history,
+sidecar file or field metadata is required.
+
+### Reading values
 
 Accept `--port 80`, `--port=80` and `-p 80`. A signed numeric value can
 start with a minus. A following option or `--` cannot supply a missing
@@ -178,6 +211,10 @@ handles. Select only the declarative interface. Allow explicit argument
 lists for deterministic tests. Subcommands, defaults, repeated arguments
 and opt-in environment fallback belong in the first contract. Defer shell
 completion, option clusters and application-defined spelling attributes.
+Dropping all aliases on a collision breaks existing scripts after a simple
+append. Explicit annotations could preserve arbitrary aliases even across
+reordering, but introduce field syntax for a need covered here by ordered
+inference and compatibility tests.
 
 ## Validation
 
@@ -186,3 +223,9 @@ empty inputs, Unicode, negative numbers, aliases, missing values, terminators,
 help precedence, invalid environment values and invariant failures. Compare
 both compilers on the same argv fixtures. Verify the library writes nothing
 and a caller can independently select stdout, stderr and exit status.
+
+Check a schema before and after appending a colliding option. Both
+versions must accept the original short form, the new field has only its
+long form, and the new help must show exactly one owner. Include `-h`,
+single-letter collisions, independent commands and an intentional reorder
+that a compatibility snapshot must flag.
