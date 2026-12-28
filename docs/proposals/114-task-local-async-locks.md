@@ -7,7 +7,7 @@ implemented:
 superseded-by:
 ---
 
-# Task-Local Asynchronous Locks
+# Synchronization Within an Executor
 
 > **Status:** proposed. Answers [#743](https://git.rdenadai.dev/rdenadai/sigil/issues/743).
 

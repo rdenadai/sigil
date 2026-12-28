@@ -7,7 +7,7 @@ implemented:
 superseded-by:
 ---
 
-# Asynchronous UDP Datagrams
+# Synchronous and Asynchronous UDP Datagrams
 
 > **Status:** proposed. Answers [#741](https://git.rdenadai.dev/rdenadai/sigil/issues/741).
 
