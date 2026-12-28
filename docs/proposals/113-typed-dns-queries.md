@@ -24,7 +24,7 @@ all answers as strings would force every application to parse them again.
 
 ## Proposed interfaces
 
-Add `std.network.dns`. The only operation is
+Add `std.network.dns`. The general operation is
 `lookup(name: string, kind: Kind) -> Task[Result[list[DnsRecord], DnsError]]`.
 Each returned record owns `owner: string`, `ttl_seconds: int64` and
 `data: Payload`. Each `Kind` selects one variant of the same name in
@@ -50,7 +50,23 @@ Land that type before implementing these payloads. Preserve unsigned
 `int64`. SOA mailbox stays a DNS name. Preserve CAA flags, including
 unrecognized bits. Never assume TXT or CAA data is UTF-8.
 
-## Complete example
+### Convenience functions
+
+Each helper performs one `lookup` and projects its successful payloads
+in response order. Preserve duplicates, empty results, error reasons,
+cancellation and executor limits. Use `lookup` for owner names and TTLs.
+
+- `dns.ipv4(name: string) -> Task[Result[list[IpAddress], DnsError]]`
+  selects A records.
+- `dns.ipv6(name: string) -> Task[Result[list[IpAddress], DnsError]]`
+  selects AAAA records.
+- `dns.reverse(address: IpAddress) -> Task[Result[list[string], DnsError]]`
+  returns all absolute PTR targets. Reverse the four IPv4 octets under
+  `in-addr.arpa.` or all 32 IPv6 hexadecimal digits under `ip6.arpa.`.
+  Preserve mapped IPv6 addresses unless the caller explicitly uses
+  `unmap()`.
+
+## Complete examples
 
 In a local test zone, configure `example.test.` with a single MX record of
 preference 10, target `mail.example.test.` and TTL 60. A fresh, uncached
@@ -65,6 +81,22 @@ async fn main() -> Result[None, dns.DnsError]:
         print(answer.owner)
         print(answer.ttl_seconds)
         print(answer.data)
+    return Ok(None)
+```
+
+With an A record for 192.0.2.42 and its corresponding PTR, the following
+program prints the address and the absolute name `example.test.`.
+
+```sigil
+import std.network.dns as dns
+
+async fn main() -> Result[None, dns.DnsError]:
+    let addresses = try await dns.ipv4('example.test.')
+    for address in addresses:
+        print(address.to_string())
+        let names = try await dns.reverse(address)
+        for name in names:
+            print(name)
     return Ok(None)
 ```
 
@@ -125,6 +157,24 @@ Check c-ares only for programs using DNS under
 in 1.28.0) and the accessors needed for all ten types, including multipart
 TXT. Pin the lowest verified release after compatibility testing. A partial
 installation must produce a build diagnostic naming the missing capability.
+
+### Backend acceptance
+
+Record a build-and-run matrix in #742 for the proposed minimum release,
+its predecessor and a current supported release. The query entry point's
+version alone cannot establish complete record support. Compile and link
+all required accessors, then run deterministic local responses for each
+of the ten kinds. Check that a TXT answer with three parts, including
+an empty middle part and binary octets, round-trips without concatenation.
+Compare each helper with a projection of the matching fixture and count
+one application query per call. Include mapped addresses and IPv6 PTR.
+
+Publish finite per-executor limits for in-flight queries and retained
+response bytes after measuring the prototype. Test both boundaries and
+one request beyond capacity. Run cancellation and shutdown with pending
+callbacks under sanitizers, including a callback delivered after withdrawal.
+Require zero leaked state, no second delivery and successful reuse of the
+released capacity. Keep these tests independent of public DNS.
 
 ## Decisions and alternatives considered
 

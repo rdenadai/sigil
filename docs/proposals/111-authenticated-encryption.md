@@ -98,8 +98,24 @@ opening. Arbitrary key lookup from an untrusted message is never implicit.
 
 ### Persistence, ownership and rotation
 
+Require an established protected key store for persistent use. Configure
+one adapter, namespace and service identity in trusted deployment settings
+before first use. Freeze the selection for that process. Reject ambiguous
+settings. Key names select entries only within that namespace. Grant create,
+seal and open permissions independently. Never accept credentials in CLI
+arguments, messages or key names. In-memory generation needs no store.
+
+A missing or unavailable store fails with `ProviderUnavailable`. Report
+`KeyUnavailable` for an absent or inaccessible entry and `UnsafeKeyState`
+when the adapter cannot establish continuity. Refuse persistence on
+unsupported platforms. Never create a replacement implicitly after a
+failed load. A restart must reopen the same version or fail. Rotate by
+creating a new version under a distinct name, retiring the old version
+for sealing across all handles and preserving authorized reads.
+
 A sealing key has one authority for nonce issuance and usage limits across
-all aliases and processes. Reserve each use durably before encryption.
+all aliases and processes. Reserve each persistent use durably before
+encryption. In-memory keys coordinate reservations within their process.
 A crash can waste a reservation. Reopening, renaming or importing the same
 key cannot reset its state. Reject stale snapshots, uncoordinated replicas,
 inherited in-memory sealing handles after fork and external keys whose
@@ -142,6 +158,15 @@ message, byte and per-key budgets with the nonce policy against
 [NIST SP 800-38D](https://csrc.nist.gov/pubs/sp/800/38/d/final). Require
 evidence for restart, concurrent writers, rollback and exhausted budgets.
 A backend unable to satisfy these requirements cannot offer managed sealing.
+
+Require a security review independent of the implementer before acceptance.
+Publish a support matrix with tested provider versions, supported operating
+systems, deployment settings, authentication and recovery procedures.
+Review the lifecycle against [NIST SP 800-57 Part 1](https://csrc.nist.gov/pubs/sp/800/57/pt1/r5/final).
+Exercise denied access, revocation on a live handle, store outages before
+and after a reservation, restore from backup and read-only access to retired
+versions. Record the evidence and unresolved risks in #739. Selecting a
+provider and approving its operational limits remain explicit review gates.
 
 ## Alternatives considered
 

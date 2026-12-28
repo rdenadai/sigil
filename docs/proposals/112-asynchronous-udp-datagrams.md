@@ -53,9 +53,23 @@ In the table, `T` means the success type. Async operations return
 enables IPv4 broadcast sends. `receive_buffer: int64 = 0` and
 `send_buffer: int64 = 0` request kernel buffer sizes in bytes. Zero keeps
 the system default. Positive requests can be rounded by the kernel.
-`timeout: Option[Duration] = None` bounds each send or receive independently.
-A supplied duration must be positive. Validate settings before binding.
+Each module owns its own options type. Validate settings before binding.
 Configuration failures close any partially initialized handle.
+
+### Deadlines
+
+Only `udp_sync.Options` accepts `timeout: Option[Duration] = None`.
+A positive duration bounds each blocking send or receive independently.
+An absent timeout permits an indefinite wait. Reject a nonpositive
+duration with `InvalidArgument`. Expiration returns `NetReason.TimedOut`.
+Use one monotonic deadline across retries.
+
+For async calls use [SEP-068](068-time-limits.md) `time.timeout`.
+For example, a bounded receive returns
+`Result[Result[Datagram, net.NetError], TimeoutError]` after awaiting.
+The outer error identifies the caller's deadline and the inner error
+identifies a transport failure. Neither deadline closes the socket.
+Once submitted, a packet may still arrive after a timeout in either mode.
 
 ## Complete examples
 
@@ -68,30 +82,32 @@ import std.network.net as net
 import std.network.udp as udp
 import std.chrono.time as time
 
-async fn main() -> Result[None, net.NetError]:
+async fn main() -> Result[None, Error]:
     let endpoint = net.Address { host: '127.0.0.1', port: 0 }
-    let options = udp.Options(timeout=Some(time.seconds(1)))
-    let server = try await udp.bind(endpoint, options)
-    let client = try await udp.connect(try udp.local_address(server), options)
+    let server = try await udp.bind(endpoint)
+    let client = try await udp.connect(try udp.local_address(server))
     let empty: list[byte] = []
     try await udp.send(client, empty)
-    let packet = try await udp.recv_from(server, limit=128)
+    let received = try await time.timeout(udp.recv_from(server, limit=128), time.seconds(1))
+    let packet = try received
     print(packet.data.len())  # 0
     try await udp.close(client)
     return await udp.close(server)
 ```
 
-A blocking client can change only the import and omit `await` for the same
-operations. This sender submits a single discovery message.
+The blocking client sets a per-operation timeout when opening its socket.
+This sender submits a single discovery message.
 
 ```sigil
 import std.network.udp_sync as udp
+import std.chrono.time as time
 import std.network.net as net
 
 fn main() -> Result[None, net.NetError]:
     let endpoint = net.Address { host: '0.0.0.0', port: 0 }
     let target = net.Address { host: '255.255.255.255', port: 7000 }
-    let socket = try udp.bind(endpoint, udp.Options(broadcast=true))
+    let options = udp.Options(broadcast=true, timeout=Some(time.seconds(1)))
+    let socket = try udp.bind(endpoint, options)
     let query: list[byte] = [byte(1)]
     try udp.send_to(socket, target, query)
     return udp.close(socket)
@@ -131,8 +147,9 @@ monotonic deadlines with the same validation and error mapping. It never
 drives a nested executor. Require libuv only on paths that need it under
 [SEP-094](094-native-dependencies.md).
 
-Serialize readiness, timeout, cancellation and close on the owning executor.
-A completed operation wins over its deadline. A timeout detaches the waiter.
+Serialize async readiness, cancellation and close on the owning executor.
+Leave deadline arbitration to `time.timeout`. Cancelling an outstanding
+receive removes its waiter before another receive can take the slot.
 Task cancellation follows [SEP-068](068-time-limits.md) and never closes
 the socket implicitly. A submitted send may still arrive. Hold the send slot
 and its bytes until native completion. Close settles pending callers with
@@ -157,4 +174,7 @@ under saturation. Count successful receives independently of sends.
 Test IPv4 and IPv6, exact limits and one byte over, competing callers, peer
 filtering, timeouts, cancellation races and port release. Use controlled
 network interfaces for broadcast and multicast tests. Inject unsupported
-options, late callbacks and failed joins. Check both modes under sanitizers.
+options, late callbacks and failed joins. Reject `udp.Options(timeout=...)`
+in analysis. Test that a caller deadline, a transport error before the
+deadline and a blocking timeout yield their respective error types. Reuse
+the socket after each timeout. Check both modes under sanitizers.

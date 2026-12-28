@@ -112,11 +112,21 @@ async fn main() -> Result[None, sync.SyncError]:
     try ready.set()
     try await ready.wait()
     try ready.clear()
-    match await time.timeout(ready.wait(), time.milliseconds(10)):
-        Ok(_) => print('signalled')
-        Err(_) => print('timeout')  # no second signal
+    return match await time.timeout(ready.wait(), time.milliseconds(10)):
+        Ok(Ok(_)) => report('signalled')
+        Ok(Err(problem)) => Err(problem)
+        Err(_) => report('timeout')  # no second signal
+
+fn report(message: string) -> Result[None, sync.SyncError]:
+    print(message)
     return Ok(None)
 ```
+
+After `await`, the value is `Result[Result[None, sync.SyncError], TimeoutError]`.
+The outer success says that the wait completed before its deadline. Only
+the inner success means the event was signalled. A failed wait propagates
+its original `SyncError`. The example prints `timeout` because no task sets
+the event a second time. This follows [SEP-068](068-time-limits.md).
 
 ## Semantics and errors
 
@@ -178,4 +188,5 @@ Test cancellation before registration, during grant, inside the callback
 and while reacquiring a condition. Check business errors, nested children,
 reentry, mixed readers and writers, permit conservation, repeated set/clear,
 notification with no waiters, barrier reuse after withdrawal and executor
-shutdown. Require sanitizer runs showing no leaked waiters or stale wakeups.
+shutdown. Exercise all three branches of the deadline example. A failed
+wait must print neither success nor timeout. Require sanitizer runs showing no leaked waiters or stale wakeups.
