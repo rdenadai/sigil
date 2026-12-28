@@ -5,6 +5,9 @@ proposed: 2026-09-11
 approved: 
 implemented: 
 superseded-by:
+categories: [toolchain]
+depends-on: [002, 007]
+related: [013]
 ---
 # Hot Reload
 

@@ -5,6 +5,9 @@ proposed: 2026-12-19
 approved: 2026-12-23
 implemented: 2026-12-23
 superseded-by:
+categories: [verification, type-system]
+depends-on: [022]
+related: [047, 051, 055]
 ---
 
 # Pure Functions

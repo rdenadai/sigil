@@ -5,6 +5,9 @@ proposed: 2026-09-11
 approved: 2026-09-23
 implemented: 2026-10-03
 superseded-by:
+categories: [metaprogramming]
+depends-on: [007, 012]
+related: [027, 058]
 ---
 # Decorators
 

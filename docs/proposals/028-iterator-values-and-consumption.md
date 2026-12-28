@@ -1,11 +1,13 @@
 ---
 sep: 028
-title: Iterator Values and Consumption
 status: implemented
 proposed: 2026-09-21
 approved: 2026-09-22
 implemented: 2026-09-29
 superseded-by:
+categories: [collections, errors]
+depends-on: [006, 009, 018]
+related: [029, 041]
 ---
 # Iterator Values and Consumption
 

@@ -5,6 +5,9 @@ proposed: 2026-12-16
 approved: 2026-12-17
 implemented: 2026-12-18
 superseded-by:
+categories: [fundamentals, toolchain]
+depends-on: [013]
+related: [039]
 ---
 # Standard Library Modules
 

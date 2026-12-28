@@ -5,6 +5,9 @@ proposed: 2026-09-11
 approved: 2026-10-08
 implemented: 2026-12-17
 superseded-by:
+categories: [type-system, verification]
+depends-on: [007]
+related: [023, 046]
 ---
 # Algebraic Effects
 

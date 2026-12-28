@@ -5,6 +5,9 @@ proposed: 2026-09-22
 approved: 2026-12-18
 implemented: 2026-12-18
 superseded-by:
+categories: [testing, toolchain]
+depends-on: [007]
+related: [039, 054]
 ---
 # Built-in Test Runner
 

@@ -5,6 +5,9 @@ proposed: 2026-09-11
 approved: 2026-09-11
 implemented: 2026-09-18
 superseded-by:
+categories: [type-system]
+depends-on: [007]
+related: [012, 021, 058]
 ---
 # Protocols
 

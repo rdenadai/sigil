@@ -5,6 +5,9 @@ proposed: 2026-12-25
 approved: 2026-12-25
 implemented: 2026-12-25
 superseded-by:
+categories: [serialization]
+depends-on: [009, 018]
+related: [056, 062]
 ---
 
 # Binary Data

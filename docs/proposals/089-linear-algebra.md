@@ -5,6 +5,9 @@ proposed: 2026-12-25
 approved: 2026-12-25
 implemented: 2026-12-25
 superseded-by:
+categories: [numerical-computing]
+depends-on: [059]
+related: [097, 098]
 ---
 
 # Linear Algebra

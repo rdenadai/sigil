@@ -5,6 +5,9 @@ proposed: 2026-12-25
 approved: 2026-12-25
 implemented: 2026-12-25
 superseded-by:
+categories: [databases]
+depends-on: [061]
+related: [063, 094]
 ---
 
 # SQLite

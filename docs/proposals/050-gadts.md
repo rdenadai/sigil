@@ -5,6 +5,9 @@ proposed: 2026-12-19
 approved: 2026-12-23
 implemented: 2026-12-24
 superseded-by:
+categories: [type-system]
+depends-on: [021, 049]
+related: [043, 048]
 ---
 
 # GADTs

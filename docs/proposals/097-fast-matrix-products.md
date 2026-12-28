@@ -1,15 +1,18 @@
 ---
 sep: 097
-status: proposed
+status: accepted
 proposed: 2026-12-26
-approved:
+approved: 2026-12-26
 implemented:
 superseded-by:
+categories: [numerical-computing, toolchain]
+depends-on: [059]
+related: [096, 098]
 ---
 
 # A Faster Matrix Product, Written in Sigil
 
-> **Status:** proposed. Answers [#666](https://git.rdenadai.dev/rdenadai/sigil/issues/666). Changes how
+> **Status:** accepted. Answers [#666](https://git.rdenadai.dev/rdenadai/sigil/issues/666). Changes how
 > `matmul` of [SEP-059](059-numeric-matrices.md) works, and nothing that a program sees.
 
 ## Motivation
@@ -150,16 +153,11 @@ fn main() -> None:
 
 ## Decisions
 
-| Question | Recommendation |
+| Question | Decision |
 |---|---|
 | Does `matmul` keep its digits? | yes |
 | Threads | none: workers exist for that |
 | Kernels in packages of users | no. A package has `--optimize` like every program |
-
-## Decisions for review
-
-| Question | Recommendation |
-|---|---|
 | Numeric code of the standard library is always optimized, and built once like the C runtime? | yes |
 | Integers in Sigil too? | later, if at all: they work, and the error message would need extra work |
 

@@ -5,6 +5,9 @@ proposed: 2026-10-08
 approved: 2026-12-18
 implemented: 2026-12-22
 superseded-by:
+categories: [concurrency, system]
+depends-on: [023]
+related: [044, 056, 064, 093]
 ---
 # Concurrent Executor and Async I/O
 

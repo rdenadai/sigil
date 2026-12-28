@@ -5,6 +5,9 @@ proposed: 2026-09-14
 approved: 2026-09-14
 implemented: 2026-09-23
 superseded-by:
+categories: [fundamentals]
+depends-on: [003]
+related: [007, 058]
 ---
 # Built-in Functions
 

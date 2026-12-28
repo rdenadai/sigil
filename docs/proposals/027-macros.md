@@ -5,6 +5,9 @@ proposed: 2026-09-11
 approved:
 implemented:
 superseded-by:
+categories: [metaprogramming]
+depends-on: [013]
+related: [014, 051]
 ---
 # Hygienic Macros
 

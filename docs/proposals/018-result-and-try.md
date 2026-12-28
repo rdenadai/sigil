@@ -5,6 +5,9 @@ proposed: 2026-09-11
 approved: 2026-09-12
 implemented: 2026-09-24
 superseded-by:
+categories: [errors, fundamentals]
+depends-on: [007]
+related: [028, 061]
 ---
 # Result and Try
 

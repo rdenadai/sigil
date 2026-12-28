@@ -5,6 +5,9 @@ proposed: 2026-09-11
 approved: 2026-09-11
 implemented: 2026-09-20
 superseded-by:
+categories: [fundamentals]
+depends-on: [003]
+related: [032, 059]
 ---
 # Operators and Assignment
 

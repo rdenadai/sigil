@@ -5,6 +5,9 @@ proposed: 2026-09-11
 approved: 2026-09-12
 implemented: 2026-09-22
 superseded-by:
+categories: [fundamentals]
+depends-on: [006]
+related: [043, 049]
 ---
 # Match
 

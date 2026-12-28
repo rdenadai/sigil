@@ -5,6 +5,9 @@ proposed: 2026-09-15
 approved: 2026-09-15
 implemented: 2026-09-22
 superseded-by:
+categories: [type-system]
+depends-on: [007]
+related: [012, 017, 050]
 ---
 # Generics
 

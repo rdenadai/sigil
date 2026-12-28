@@ -1,15 +1,18 @@
 ---
 sep: 098
-status: proposed
+status: accepted
 proposed: 2026-12-26
-approved:
+approved: 2026-12-26
 implemented:
 superseded-by:
+categories: [numerical-computing]
+depends-on: [089, 097]
+related: [095]
 ---
 
 # Decompositions
 
-> **Status:** proposed. Answers [#667](https://git.rdenadai.dev/rdenadai/sigil/issues/667). Extends
+> **Status:** accepted. Answers [#667](https://git.rdenadai.dev/rdenadai/sigil/issues/667). Extends
 > [SEP-089](089-linear-algebra.md). Needs the kernels of SEP-097
 > ([#666](https://git.rdenadai.dev/rdenadai/sigil/issues/666)).
 

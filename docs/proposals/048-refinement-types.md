@@ -5,6 +5,9 @@ proposed: 2026-12-19
 approved: 2026-12-23
 implemented: 2026-12-24
 superseded-by:
+categories: [type-system, verification]
+depends-on: [046]
+related: [047, 055]
 ---
 
 # Refinement Types and Type Aliases

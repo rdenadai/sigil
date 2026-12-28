@@ -5,6 +5,9 @@ proposed: 2026-09-11
 approved: 2026-09-11
 implemented: 2026-09-18
 superseded-by:
+categories: [fundamentals]
+depends-on: []
+related: [021, 022, 086]
 ---
 # Functions and Lambdas
 

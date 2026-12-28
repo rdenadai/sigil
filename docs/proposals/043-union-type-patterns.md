@@ -5,6 +5,9 @@ proposed: 2026-12-17
 approved: 2026-12-17
 implemented: 2026-12-17
 superseded-by:
+categories: [type-system]
+depends-on: [015]
+related: [049, 050]
 ---
 # Union Type Patterns
 

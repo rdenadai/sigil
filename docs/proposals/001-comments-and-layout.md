@@ -5,6 +5,9 @@ proposed: 2026-09-11
 approved: 2026-09-11
 implemented: 2026-09-11
 superseded-by:
+categories: [fundamentals]
+depends-on: []
+related: [035]
 ---
 # Comments and Layout
 

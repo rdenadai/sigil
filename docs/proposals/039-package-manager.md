@@ -5,6 +5,9 @@ proposed: 2026-09-22
 approved: 2026-12-18
 implemented: 2026-12-23
 superseded-by:
+categories: [toolchain]
+depends-on: [013]
+related: [035, 036, 037]
 ---
 # Package Manager and Single-File Scripts
 

@@ -5,6 +5,9 @@ proposed: 2026-12-18
 approved: 2026-12-18
 implemented: 2026-12-23
 superseded-by:
+categories: [concurrency, memory]
+depends-on: [040]
+related: [044, 070]
 ---
 # Workers and Isolates
 

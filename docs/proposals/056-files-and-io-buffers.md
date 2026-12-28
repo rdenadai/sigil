@@ -5,6 +5,9 @@ proposed: 2026-12-19
 approved: 2026-12-19
 implemented: 2026-12-20
 superseded-by:
+categories: [filesystem, system]
+depends-on: [018, 040]
+related: [028, 061, 085]
 ---
 # Files, Paths, and I/O Buffers
 

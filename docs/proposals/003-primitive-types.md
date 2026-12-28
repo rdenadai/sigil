@@ -5,6 +5,9 @@ proposed: 2026-09-11
 approved: 2026-09-11
 implemented: 2026-09-23
 superseded-by:
+categories: [fundamentals, type-system]
+depends-on: []
+related: [004, 020]
 ---
 # Primitive Types
 

@@ -5,6 +5,9 @@ proposed: 2026-12-25
 approved: 2026-12-25
 implemented: 2026-12-25
 superseded-by:
+categories: [collections]
+depends-on: [009]
+related: [063, 080]
 ---
 
 # One Rule for `get` and `remove`

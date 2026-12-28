@@ -5,6 +5,9 @@ proposed: 2026-12-25
 approved: 2026-12-25
 implemented: 2026-12-25
 superseded-by:
+categories: [concurrency, system]
+depends-on: [040]
+related: [044, 064, 093]
 ---
 
 # Stopping a Service

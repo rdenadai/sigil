@@ -5,6 +5,9 @@ proposed: 2026-09-11
 approved: 2026-10-06
 implemented: 2026-10-22
 superseded-by:
+categories: [fundamentals, collections]
+depends-on: [004]
+related: [009, 022]
 ---
 # Junctions
 

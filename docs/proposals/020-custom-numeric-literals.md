@@ -5,6 +5,9 @@ proposed: 2026-09-11
 approved: 2026-10-07
 implemented: 2026-10-07
 superseded-by:
+categories: [fundamentals, numerical-computing]
+depends-on: [003, 013]
+related: [031]
 ---
 # Custom Numeric Literals
 

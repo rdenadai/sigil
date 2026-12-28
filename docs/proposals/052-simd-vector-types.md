@@ -5,6 +5,9 @@ proposed: 2026-12-19
 approved:
 implemented:
 superseded-by:
+categories: [numerical-computing, type-system]
+depends-on: [003, 004]
+related: [051, 059]
 ---
 
 # SIMD and Vector Types

@@ -5,6 +5,9 @@ proposed: 2026-12-19
 approved: 2026-12-23
 implemented: 2026-12-24
 superseded-by:
+categories: [testing, verification]
+depends-on: [037]
+related: [055, 060]
 ---
 
 # Property-Based Testing

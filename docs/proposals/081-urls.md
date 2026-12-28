@@ -5,6 +5,9 @@ proposed: 2026-12-25
 approved: 2026-12-25
 implemented: 2026-12-25
 superseded-by:
+categories: [networking, text]
+depends-on: [005, 080]
+related: [082]
 ---
 
 # URLs

@@ -5,6 +5,9 @@ proposed: 2026-09-22
 approved: 2026-10-05
 implemented: 2026-10-05
 superseded-by:
+categories: [fundamentals]
+depends-on: [004]
+related: [047]
 ---
 # Chained Comparisons
 

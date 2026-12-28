@@ -5,6 +5,9 @@ proposed: 2026-12-19
 approved: 2026-12-23
 implemented: 2026-12-24
 superseded-by:
+categories: [metaprogramming, toolchain]
+depends-on: [046]
+related: [027, 055]
 ---
 
 # Compile-Time Execution

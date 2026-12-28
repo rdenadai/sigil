@@ -5,6 +5,9 @@ proposed: 2026-09-11
 approved: 2026-09-11
 implemented: 2026-09-14
 superseded-by:
+categories: [fundamentals, collections]
+depends-on: [003]
+related: [006, 028]
 ---
 # Ranges
 

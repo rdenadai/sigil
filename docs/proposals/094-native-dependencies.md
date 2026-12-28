@@ -5,6 +5,9 @@ proposed: 2026-12-26
 approved: 2026-12-26
 implemented:
 superseded-by:
+categories: [toolchain, system]
+depends-on: []
+related: [038, 072, 078, 084]
 ---
 
 # External Native Dependencies

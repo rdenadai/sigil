@@ -5,6 +5,9 @@ proposed: 2026-09-22
 approved: 2026-09-23
 implemented: 2026-09-28
 superseded-by:
+categories: [fundamentals]
+depends-on: [003]
+related: [020]
 ---
 # Numeric Literal Separators
 

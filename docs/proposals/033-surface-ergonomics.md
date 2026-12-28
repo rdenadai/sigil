@@ -5,6 +5,9 @@ proposed: 2026-09-22
 approved: 2026-11-04
 implemented: 2026-12-17
 superseded-by:
+categories: [fundamentals]
+depends-on: [004, 009]
+related: [015, 043]
 ---
 # Surface Ergonomics
 

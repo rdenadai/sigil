@@ -5,6 +5,9 @@ proposed: 2026-09-11
 approved: 2026-09-21
 implemented: 2026-09-22
 superseded-by:
+categories: [fundamentals, text]
+depends-on: [003]
+related: [071]
 ---
 # Strings and Bytes
 

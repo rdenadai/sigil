@@ -5,6 +5,9 @@ proposed: 2026-09-11
 approved: 2026-10-08
 implemented: 2026-12-22
 superseded-by:
+categories: [concurrency]
+depends-on: [007]
+related: [022, 040, 093]
 ---
 # Async and Await
 

@@ -5,6 +5,9 @@ proposed: 2026-10-08
 approved: 2026-12-18
 implemented: 2026-12-18
 superseded-by:
+categories: [collections, concurrency]
+depends-on: [028]
+related: [022, 040]
 ---
 # Generators and Yield
 

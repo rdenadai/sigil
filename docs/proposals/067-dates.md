@@ -5,6 +5,9 @@ proposed: 2026-12-24
 approved: 2026-12-24
 implemented: 2026-12-25
 superseded-by:
+categories: [system, serialization]
+depends-on: [060]
+related: [063, 065]
 ---
 
 # Dates

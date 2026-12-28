@@ -5,6 +5,9 @@ proposed: 2026-09-11
 approved: 2026-09-11
 implemented: 2026-09-29
 superseded-by:
+categories: [fundamentals, toolchain]
+depends-on: []
+related: [039, 042]
 ---
 # Modules and Imports
 

@@ -5,6 +5,9 @@ proposed: 2026-09-11
 approved: 2026-12-23
 implemented: 2026-12-23
 superseded-by:
+categories: [memory, type-system]
+depends-on: [002]
+related: [024, 038]
 ---
 # Linear and Affine Values
 

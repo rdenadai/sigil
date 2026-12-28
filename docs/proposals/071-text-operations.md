@@ -5,6 +5,9 @@ proposed: 2026-12-25
 approved: 2026-12-25
 implemented: 2026-12-25
 superseded-by:
+categories: [text]
+depends-on: [005]
+related: [073]
 ---
 
 # Text Operations

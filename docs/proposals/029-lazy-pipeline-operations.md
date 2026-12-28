@@ -1,11 +1,13 @@
 ---
 sep: 029
-title: Lazy Pipeline Operations
 status: implemented
 proposed: 2026-09-21
 approved: 2026-09-22
 implemented: 2026-09-29
 superseded-by:
+categories: [collections, errors]
+depends-on: [011, 028]
+related: [022, 041]
 ---
 # Lazy Pipeline Operations
 

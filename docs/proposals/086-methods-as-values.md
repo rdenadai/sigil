@@ -5,6 +5,9 @@ proposed: 2026-12-25
 approved: 2026-12-25
 implemented: 2026-12-25
 superseded-by:
+categories: [type-system]
+depends-on: [007, 012]
+related: [017, 021]
 ---
 
 # Methods as Values

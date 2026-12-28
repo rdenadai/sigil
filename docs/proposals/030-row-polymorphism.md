@@ -5,6 +5,9 @@ proposed: 2026-09-21
 approved: 2026-12-18
 implemented: 2026-12-18
 superseded-by:
+categories: [type-system]
+depends-on: [016]
+related: [017, 038]
 ---
 # Row Polymorphism
 

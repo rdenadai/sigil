@@ -5,6 +5,9 @@ proposed: 2026-12-25
 approved: 2026-12-25
 implemented: 2026-12-25
 superseded-by:
+categories: [concurrency, errors]
+depends-on: [040, 060]
+related: [064, 093]
 ---
 
 # Time Limits for Tasks

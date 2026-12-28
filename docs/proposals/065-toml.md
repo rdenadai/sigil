@@ -5,6 +5,9 @@ proposed: 2026-12-24
 approved: 2026-12-24
 implemented: 2026-12-24
 superseded-by:
+categories: [serialization]
+depends-on: [063]
+related: [039, 067]
 ---
 
 # TOML

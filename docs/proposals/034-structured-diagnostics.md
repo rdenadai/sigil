@@ -5,6 +5,9 @@ proposed: 2026-09-22
 approved: 2026-09-23
 implemented: 2026-12-17
 superseded-by:
+categories: [toolchain, errors]
+depends-on: []
+related: [035, 036]
 ---
 # Structured Type Diagnostics
 

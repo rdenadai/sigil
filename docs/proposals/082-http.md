@@ -5,6 +5,9 @@ proposed: 2026-12-25
 approved: 2026-12-25
 implemented: 2026-12-25
 superseded-by:
+categories: [networking, concurrency]
+depends-on: [064, 068, 072, 076, 081]
+related: [069, 070]
 ---
 
 # HTTP

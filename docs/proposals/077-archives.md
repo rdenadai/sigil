@@ -5,6 +5,9 @@ proposed: 2026-12-25
 approved: 2026-12-25
 implemented: 2026-12-25
 superseded-by:
+categories: [filesystem, serialization]
+depends-on: [056, 076]
+related: []
 ---
 
 # ZIP and TAR Archives

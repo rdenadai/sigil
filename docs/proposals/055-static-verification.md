@@ -5,6 +5,9 @@ proposed: 2026-12-19
 approved: 2026-12-23
 implemented: 2026-12-24
 superseded-by:
+categories: [verification, toolchain]
+depends-on: [046, 047]
+related: [048, 054]
 ---
 
 # Static Verification

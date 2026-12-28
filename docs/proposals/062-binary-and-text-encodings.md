@@ -5,6 +5,9 @@ proposed: 2026-12-24
 approved: 2026-12-24
 implemented: 2026-12-24
 superseded-by:
+categories: [serialization, text]
+depends-on: [005, 061]
+related: [085]
 ---
 
 # Binary and Text Encodings

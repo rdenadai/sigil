@@ -5,6 +5,9 @@ proposed: 2026-12-23
 approved: 2026-12-23
 implemented: 2026-12-24
 superseded-by:
+categories: [numerical-computing]
+depends-on: [003, 009, 021]
+related: [052, 087, 089]
 ---
 
 # Numeric Arrays and Matrices

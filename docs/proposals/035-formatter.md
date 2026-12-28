@@ -5,6 +5,9 @@ proposed: 2026-09-22
 approved: 2026-12-18
 implemented: 2026-12-18
 superseded-by:
+categories: [toolchain]
+depends-on: [001]
+related: [036, 039]
 ---
 # Built-in Formatter
 

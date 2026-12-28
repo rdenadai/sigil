@@ -5,6 +5,9 @@ proposed: 2026-12-24
 approved: 2026-12-24
 implemented: 2026-12-24
 superseded-by:
+categories: [errors]
+depends-on: [018, 049]
+related: [056, 063]
 ---
 
 # Errors of the Standard Library

@@ -5,6 +5,9 @@ proposed: 2026-09-11
 approved: 2026-09-11
 implemented: 2026-09-22
 superseded-by:
+categories: [collections, fundamentals]
+depends-on: [003]
+related: [028, 053, 080]
 ---
 # Collections and Generic Types
 

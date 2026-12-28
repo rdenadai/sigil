@@ -5,6 +5,9 @@ proposed: 2026-09-11
 approved: 
 implemented: 
 superseded-by:
+categories: [memory]
+depends-on: []
+related: [025]
 ---
 # Regions and Cleanup
 

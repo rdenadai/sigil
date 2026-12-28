@@ -5,6 +5,9 @@ proposed: 2026-12-24
 approved: 2026-12-24
 implemented: 2026-12-24
 superseded-by:
+categories: [networking, concurrency]
+depends-on: [040, 061]
+related: [068, 072, 082]
 ---
 
 # TCP Servers

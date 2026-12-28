@@ -5,6 +5,9 @@ proposed: 2026-09-11
 approved: 2026-09-11
 implemented: 2026-09-22
 superseded-by:
+categories: [fundamentals]
+depends-on: []
+related: [015, 028]
 ---
 # Control Flow
 
