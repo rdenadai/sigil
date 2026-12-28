@@ -142,3 +142,12 @@ color overrides, unsupported devices, control byte output and query silence.
 Inject split UTF-8, Escape timeouts, short writes, EOF, competing sessions,
 callback failures, cancellation and restore failures. Compare terminal
 flags before and after each run and check for leaked listeners.
+
+## Revision history
+
+### Update — 2026-12-28
+
+- Expanded terminal queries to include styled output, cursor control, scoped raw input
+  and resize events. Specified restoration on ordinary exits.
+- Indexed the proposal under `system`, `text` and recorded prerequisites for
+  implementation planning.

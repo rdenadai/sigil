@@ -186,3 +186,14 @@ Use independent high-precision fixtures for large offsets. Benchmark tall
 and wide inputs, sorted and shuffled ranks, strided axes and increasing
 bin products in `tests/benchmarks/`. Record throughput and peak memory in
 both build modes, including scratch reuse against separate slice calls.
+
+## Revision history
+
+### Update — 2026-12-28
+
+- Added axis statistics, correlation matrices, linear regression and multidimensional
+  histograms.
+- Consolidated automatic and explicit bin counts under `Bins`, including fallback
+  rules for small samples and tied quartiles.
+- Indexed the proposal under `numerical-computing` and recorded prerequisites for
+  implementation planning.

@@ -121,3 +121,12 @@ in both build modes. Compare against explicit typed Sigil loops in
 `tests/benchmarks/` for small matrices and million-element arrays. Report
 time per element, allocation count, peak memory and binary size for each
 method. Include a dtype-changing callback and a non-inlined callback.
+
+## Revision history
+
+### Update — 2026-12-28
+
+- Kept `map` pure and added `imap` and broadcast `zip`. Fallible callbacks still need
+  explicit propagation because matrices cannot store Result elements.
+- Indexed the proposal under `numerical-computing`, `type-system` and recorded
+  prerequisites for implementation planning.

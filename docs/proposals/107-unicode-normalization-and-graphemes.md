@@ -152,3 +152,13 @@ and the final return must produce E0369. Benchmark ASCII, multilingual
 text and adversarial long clusters in `tests/benchmarks/`, including early
 exit after one cluster. Report bytes per second, peak memory, cold startup
 and linked size for each operation alone and for all three together.
+
+## Revision history
+
+### Update — 2026-12-28
+
+- Selected generated Unicode 17.0.0 tables shared with tokenization, with no runtime
+  provider.
+- Corrected the grapheme loop to propagate `PipelineError` as required by SEP-028.
+- Indexed the proposal under `text` and recorded prerequisites for implementation
+  planning.

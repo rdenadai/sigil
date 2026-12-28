@@ -131,3 +131,12 @@ parents, final link substitution, special modes and unsupported platforms.
 Use synthetic filesystem counts for overflow and reserved blocks. Exercise
 cross-mount errors where available. Verify that failed operations leave
 both source and destination unchanged.
+
+## Revision history
+
+### Update — 2026-12-28
+
+- Added hard links and typed permission changes. Specified final-link handling and the
+  limitations of portable permission bits.
+- Indexed the proposal under `filesystem`, `system` and recorded prerequisites for
+  implementation planning.

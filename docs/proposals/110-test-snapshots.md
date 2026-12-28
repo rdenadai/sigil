@@ -184,3 +184,13 @@ runners on the overlapping paths above, both absent and existing. Request
 two destinations in opposite orders. Check contention, stale comparisons
 after a competing commit, independent directories, crash recovery and
 release of all locks after a failed replacement.
+
+## Revision history
+
+### Update — 2026-12-28
+
+- Added explicit snapshot updates with read-only defaults and CI protection.
+- Replaced per-test-directory locking with ordered destination locks so overlapping
+  fixture trees cannot publish competing updates.
+- Indexed the proposal under `testing`, `filesystem` and recorded prerequisites for
+  implementation planning.
