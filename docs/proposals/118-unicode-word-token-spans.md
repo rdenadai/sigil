@@ -5,6 +5,9 @@ proposed: 2026-12-27
 approved:
 implemented:
 superseded-by:
+categories: [text, collections]
+depends-on: [028, 071]
+related: [005, 062]
 ---
 
 # Unicode Word and Sentence Spans
@@ -76,6 +79,7 @@ prints 0, 0, 7, 7 on separate lines.
 
 Apply default word and sentence boundaries from Unicode 17.0.0 UAX #29,
 using the version shared with [SEP-107](https://git.rdenadai.dev/rdenadai/sigil/pulls/750).
+Record SEP-107 in `depends-on` once its file joins this branch.
 Compute boundaries before filtering. A word segment qualifies if any scalar
 has general category L or N, including decimal and other numbers. Keep
 joining punctuation and combining marks inside the original segment.

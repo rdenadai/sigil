@@ -5,6 +5,9 @@ proposed: 2026-12-27
 approved:
 implemented:
 superseded-by:
+categories: [media, serialization, numerical-computing]
+depends-on: [056, 059, 061, 094]
+related: [085, 116]
 ---
 
 # Image Codecs and Pixel Transforms

@@ -5,6 +5,9 @@ proposed: 2026-12-27
 approved:
 implemented:
 superseded-by:
+categories: [numerical-computing, media]
+depends-on: [059, 095, 096]
+related: [088, 116]
 ---
 
 # Signal Processing and Audio Analysis

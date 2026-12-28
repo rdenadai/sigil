@@ -5,6 +5,9 @@ proposed: 2026-12-27
 approved:
 implemented:
 superseded-by:
+categories: [media, serialization]
+depends-on: [059, 085, 115]
+related: [061, 117]
 ---
 
 # WAV Audio Files
