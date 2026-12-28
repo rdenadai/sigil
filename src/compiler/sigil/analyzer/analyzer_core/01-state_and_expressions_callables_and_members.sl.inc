@@ -181,6 +181,10 @@
         # A callable that names a function knows the defaults of the arguments the call leaves out.
         let needed = required >= 0 ? required : count
         if node.children.len() < needed:
+            if required < 0:
+                # Without a function behind the callable, no argument can be left out.
+                self.error(node.token, 'E0306', `'{node.value}' expects {count} arguments, got {node.children.len()}`)
+                return ''
             self.skip(node.token)
             return ''
         if node.children.len() > count:
