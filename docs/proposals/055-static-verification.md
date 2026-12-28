@@ -662,3 +662,10 @@ defined by SEP-047 and SEP-048.
 - [Property-Based Testing](054-property-based-testing.md)
 - [Language reference](../lang/README.md)
 - [SEP index](README.md#sep-index)
+
+## Revision history
+
+### Update — 2026-12-28
+
+- Recorded purity and contracts as prerequisites and linked refinements and
+  property-based tests.

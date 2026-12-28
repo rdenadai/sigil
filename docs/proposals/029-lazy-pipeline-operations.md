@@ -234,3 +234,10 @@ runtime failures, not pipeline errors.
 - [Result and Try](018-result-and-try.md)
 - [Language guide](../lang/README.md)
 - [SEP index](README.md#sep-index)
+
+## Revision history
+
+### Update — 2026-12-28
+
+- Recorded pipe forwarding and iterator consumption as the basis for lazy stages.
+- Removed the redundant frontmatter title so the index uses the document heading.

@@ -533,3 +533,10 @@ runs end to end.
 - [Modules and Imports](013-modules.md)
 - [Result and Try](018-result-and-try.md)
 - [Generators and Yield](041-generators-and-yield.md)
+
+## Revision history
+
+### Update — 2026-12-28
+
+- Linked the executor to async functions and its users in processes, files, networking
+  and task groups.

@@ -564,3 +564,10 @@ that is not at the top of its repository.
 - [Built-in Test Runner](037-test-runner.md)
 - [Language reference](../lang/README.md)
 - [SEP index](README.md#sep-index)
+
+## Revision history
+
+### Update — 2026-12-28
+
+- Recorded the module dependency and linked the formatter, linter and test runner used
+  in package workflows.

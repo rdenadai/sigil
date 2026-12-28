@@ -212,3 +212,10 @@ A measurement shows that programs without `Weak` do not get slower.
 - [Workers and Isolates](045-workers-and-isolates.md), for what can be sent
 - [Core Protocols](058-core-protocols.md), for `clone`, equality and text
 - [SEP index](README.md)
+
+## Revision history
+
+### Update — 2026-12-28
+
+- Classified weak references under memory management and linked classes, linear values
+  and linting.

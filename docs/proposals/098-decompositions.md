@@ -264,3 +264,11 @@ The maintainer approved these design decisions on 2026-12-26.
 - Eigenvalues of a matrix that is not symmetric: they are complex numbers.
 - LU as parts, and the matrix that undoes one with several answers (the pseudoinverse).
 - Matrices with more than two dimensions as many tables at once. Use a loop.
+
+## Revision history
+
+### Update — 2026-12-28
+
+- Recorded the accepted decomposition design and its linear algebra and matrix product
+  prerequisites.
+- Set the approval milestone to 2026-12-26. The implementation remains pending.

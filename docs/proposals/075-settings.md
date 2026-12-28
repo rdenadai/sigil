@@ -149,3 +149,9 @@ TEXT="two\nlines"
 
 - Records inside records, other formats (`std.formats.toml` reads them), and settings that change while
   the program runs.
+
+## Revision history
+
+### Update — 2026-12-28
+
+- Connected settings to environment access and JSON record decoding.

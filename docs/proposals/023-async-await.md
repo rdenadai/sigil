@@ -305,3 +305,10 @@ Future work, outside the Linux implementation:
 - [Concurrent Executor and Async I/O](040-concurrent-executor-and-async-io.md)
 - [Generators and Yield](041-generators-and-yield.md)
 - [Standard Library Modules](042-standard-library-modules.md)
+
+## Revision history
+
+### Update — 2026-12-28
+
+- Connected async functions to the executor and task groups while keeping their design
+  boundaries visible.

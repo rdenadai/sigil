@@ -396,3 +396,9 @@ Sharing of nodes relies on lists that hold objects themselves, not copies
 - [Workers and Isolates](045-workers-and-isolates.md)
 - [Language reference](../lang/README.md)
 - [SEP index](README.md#sep-index)
+
+## Revision history
+
+### Update — 2026-12-28
+
+- Linked persistent collections to collection types, generics and worker isolation.

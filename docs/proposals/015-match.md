@@ -72,3 +72,9 @@ block.
 ## See also
 
 - [Result and try](018-result-and-try.md)
+
+## Revision history
+
+### Update — 2026-12-28
+
+- Linked pattern matching to control flow, union patterns and sum types.

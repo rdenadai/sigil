@@ -62,3 +62,9 @@ not implemented. `live` is a storage modifier for `let` or `const`, and
 - [Variables](002-variables.md)
 - [Functions](007-functions.md)
 - [Collections](009-collections.md)
+
+## Revision history
+
+### Update — 2026-12-28
+
+- Classified the reserved reload design as tooling and linked the module model.

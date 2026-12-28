@@ -268,3 +268,10 @@ The coverage program is [`18-junctions.sl`](../examples/03-advanced/18-junctions
 - [Operators](004-operators.md) for the math alias table.
 - [Collections](009-collections.md)
 - [Match expressions](015-match.md)
+
+## Revision history
+
+### Update — 2026-12-28
+
+- Linked junction evaluation to operator rules and the related collection and effect
+  contracts.

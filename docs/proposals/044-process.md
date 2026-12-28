@@ -695,3 +695,10 @@ Windows.
 - [Workers and Isolates](045-workers-and-isolates.md)
 - [Result and Try](018-result-and-try.md)
 - [SEP index](README.md#sep-index)
+
+## Revision history
+
+### Update — 2026-12-28
+
+- Recorded error propagation and executor requirements for child processes. Linked
+  workers and environment access.

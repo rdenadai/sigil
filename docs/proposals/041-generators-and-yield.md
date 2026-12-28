@@ -185,3 +185,10 @@ all fiber code.
 - [Algebraic Effects](022-effects.md)
 - [Concurrent Executor and Async I/O](040-concurrent-executor-and-async-io.md)
 - [Generators in the language guide](../lang/04-expert/08-generators.md)
+
+## Revision history
+
+### Update — 2026-12-28
+
+- Recorded the iterator protocol as the basis for generators and linked executor and
+  effect semantics.

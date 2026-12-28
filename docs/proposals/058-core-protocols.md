@@ -1097,3 +1097,9 @@ Implemented. See [Current state](#current-state).
 - [Records](016-records.md)
 - [Collections](009-collections.md)
 - [SEP index](README.md#sep-index)
+
+## Revision history
+
+### Update — 2026-12-28
+
+- Recorded protocols and generics as the foundations for the core protocol catalog.

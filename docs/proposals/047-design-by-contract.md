@@ -336,3 +336,9 @@ for constant values.
 - [Built-in Test Runner](037-test-runner.md)
 - [Language reference](../lang/README.md)
 - [SEP index](README.md#sep-index)
+
+## Revision history
+
+### Update — 2026-12-28
+
+- Linked contract expressions to purity, refinement types and static verification.

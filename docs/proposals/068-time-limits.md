@@ -113,3 +113,10 @@ does ([SEP-093](093-groups-of-tasks.md)).
 - [SEP-023: Async and Await](023-async-await.md)
 - [SEP-060: Time and Random Numbers](060-time-and-random.md)
 - [SEP-093: Groups of Tasks](093-groups-of-tasks.md)
+
+## Revision history
+
+### Update — 2026-12-28
+
+- Recorded executor and clock requirements for deadlines. Linked TCP and task group
+  cancellation.

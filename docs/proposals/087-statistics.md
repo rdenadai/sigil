@@ -91,3 +91,9 @@ of the mean.
 ## Not included
 
 - Tests of hypotheses and distributions, and distances between texts.
+
+## Revision history
+
+### Update — 2026-12-28
+
+- Connected statistics to matrices, measurement series and clustering.

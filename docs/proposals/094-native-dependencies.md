@@ -133,3 +133,9 @@ commercial. Its SEP says what that means for a program that uses it.
 - [SEP-059: Numeric Matrices](059-numeric-matrices.md)
 - [SEP-089: Linear Algebra](089-linear-algebra.md)
 - [SEP index](README.md)
+
+## Revision history
+
+### Update — 2026-12-28
+
+- Linked native dependency discovery to the FFI, TLS, SQLite and security modules.

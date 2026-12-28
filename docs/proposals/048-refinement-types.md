@@ -376,3 +376,9 @@ Tests: `tests/analyzer/test_type_aliases.py`, `tests/analyzer/test_refinements.p
 - [Result and Try](018-result-and-try.md)
 - [Language reference](../lang/README.md)
 - [SEP index](README.md#sep-index)
+
+## Revision history
+
+### Update — 2026-12-28
+
+- Linked refinements to pure predicates, contracts and verification.

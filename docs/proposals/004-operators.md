@@ -207,3 +207,10 @@ total++
 - [Ranges](010-ranges.md) for `..` and `..=`.
 - [Pipe operator](011-pipe.md) for `|>`.
 - [Variables](002-variables.md) for declaration and assignment forms.
+
+## Revision history
+
+### Update — 2026-12-28
+
+- Recorded primitive types as the basis for operators and linked chained comparisons
+  and matrix arithmetic.

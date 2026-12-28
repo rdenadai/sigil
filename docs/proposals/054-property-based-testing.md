@@ -380,3 +380,10 @@ decided above; a test names its own.
 - [Static Verification](055-static-verification.md)
 - [Language reference](../lang/README.md)
 - [SEP index](README.md#sep-index)
+
+## Revision history
+
+### Update — 2026-12-28
+
+- Connected property tests to the test runner, deterministic randomness and
+  verification.

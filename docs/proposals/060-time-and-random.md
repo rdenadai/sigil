@@ -229,3 +229,10 @@ async fn main() -> Result[None, RandomError]:
 - [SEP-042: Standard Library Modules](042-standard-library-modules.md)
 - [SEP-054: Property-Based Testing](054-property-based-testing.md)
 - [SEP-058: Core Protocols](058-core-protocols.md)
+
+## Revision history
+
+### Update — 2026-12-28
+
+- Indexed time and randomness under system and numerical APIs and linked consumers of
+  clocks and seeded streams.

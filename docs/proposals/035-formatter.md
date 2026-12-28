@@ -178,3 +178,9 @@ aligned with extra spaces; they are left for a separate change.
 - [Package Manager and Single-File Scripts](039-package-manager.md)
 - [Formatting guide](../lang/tools/formatting.md)
 - [SEP index](README.md#sep-index)
+
+## Revision history
+
+### Update — 2026-12-28
+
+- Linked formatting rules to source layout and related command-line tools.

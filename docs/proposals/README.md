@@ -39,6 +39,22 @@ and its delivery status. For features you can use today, see the
    the active stage and revisit any changed decisions. Keep historical
    dates when superseding a feature.
 
+### Recording updates
+
+For every change after initial submission, update the current text and append
+a note to the proposal in the same commit. Keep one final `## Revision history`
+section after the references. Append a `### Update — YYYY-MM-DD` heading
+for a new edit date. For another change on the same day, append a bullet
+to the existing heading. Keep earlier entries intact and in chronological
+order. Explain the change, motivation and impact on callers, with a link
+to the decision or evidence when available.
+
+Use the date of the edit, even when documenting an older approval. Keep
+`proposed`, `approved` and `implemented` for their original milestones.
+The history starts with the first recorded revision. Older proposals may
+also include earlier amendments verified against the repository history.
+The [template](TEMPLATE.md#revision-history) shows the format.
+
 ### Acceptance checklist
 
 - [ ] State the problem, intended users, scope and alternatives.

@@ -163,3 +163,9 @@ A wrong upper case letter in a reserved word, such as `If`, is an error. `Match`
 - `replace` with a function for each place.
 - `\p{...}` for scripts, such as Greek, and the class `[[:alpha:]]`.
 - A search in a file that does not fit in memory. Search each line of `file.lines()`.
+
+## Revision history
+
+### Update — 2026-12-28
+
+- Recorded the underlying string dependency and linked general text operations.

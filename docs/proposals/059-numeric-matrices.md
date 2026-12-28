@@ -770,3 +770,20 @@ specified arithmetic, error, and ownership behavior.
 - [SEP-016 — Records](016-records.md)
 - [SEP-021 — Generics](021-generics.md)
 - [SEP-052 — SIMD and Vector Types](052-simd-vector-types.md)
+
+## Revision history
+
+### Update — 2026-12-23
+
+- Accepted [checked conversions](#conversions-with-sigil-collections) between
+  lists, fixed arrays and matrices. Conversions copy elements explicitly.
+
+### Update — 2026-12-25
+
+- Added matrix median and quantile methods alongside the statistical functions
+  in [SEP-087](087-statistics.md).
+
+### Update — 2026-12-28
+
+- Linked matrix types to their scalar, collection and generic prerequisites and to
+  statistics and linear algebra.

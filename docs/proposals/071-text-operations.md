@@ -99,3 +99,9 @@ Without `decimals`, `to_string` stays as it is.
   large tables, and few programs need them.
 - The rules of one language, such as the Turkish `i`.
 - Groups of thousands. They depend on the country.
+
+## Revision history
+
+### Update — 2026-12-28
+
+- Linked text operations to the underlying string contract and regular expressions.

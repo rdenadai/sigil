@@ -527,3 +527,9 @@ are frozen recursively. See [Collections](009-collections.md).
   for an abstract class with a virtual generic method.
 - [C3 next-method resolution](../examples/02-intermediate/11d-c3-next-method-resolution.sl)
   for `super` skipping an intermediate base without the override.
+
+## Revision history
+
+### Update — 2026-12-28
+
+- Recorded the function dependency for methods and linked protocols and method values.

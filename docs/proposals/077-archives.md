@@ -134,3 +134,9 @@ It has a `message` and a `reason`: `NotAnArchive`, `Damaged`, `Unsafe`, `TooLarg
 
 - Changing an archive in place, archives from the network without a file, and `.7z`, `.rar`,
   `.zst`.
+
+## Revision history
+
+### Update — 2026-12-28
+
+- Recorded file I/O and gzip as prerequisites for archive operations.

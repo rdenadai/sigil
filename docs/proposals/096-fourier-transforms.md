@@ -224,3 +224,11 @@ fn main() -> None:
 - `rfftn` and `irfftn`: `rfft` along one axis and `fftn` along the others give the same.
 - An order with frequency 0 in the middle, windows, spectrograms, filters, and cosine transforms.
 - `float32` results.
+
+## Revision history
+
+### Update — 2026-12-28
+
+- Recorded the accepted Fourier interface and distinguished the complex element
+  prerequisite from the matrix optimization work.
+- Set the approval milestone to 2026-12-26. The implementation remains pending.

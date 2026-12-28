@@ -92,3 +92,15 @@ available behavior and gaps. Add guide and example links directly below
 the status block as described in the [lifecycle](README.md#lifecycle).
 Use the [implementation checklist](README.md#implementation-checklist)
 before recording completion. Regenerate the [index](README.md#updating-the-index).
+
+## Revision history
+
+<!-- Omit this section on first submission. When revising the proposal,
+keep it last, replace the placeholders and preserve previous entries.
+Append one heading per edit date and one bullet per change, oldest first.
+Use the edit date here, keeping the original milestones in frontmatter. -->
+
+### Update — YYYY-MM-DD
+
+- Describe the change and its reason. State any impact on existing callers
+  and link the decision, issue or verification when available.

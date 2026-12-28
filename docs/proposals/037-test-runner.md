@@ -281,3 +281,10 @@ tests, and coverage.
 - [Regions and Cleanup](024-regions.md)
 - [Language reference](../lang/README.md)
 - [SEP index](README.md#sep-index)
+
+## Revision history
+
+### Update — 2026-12-28
+
+- Linked the test runner to function declarations, package tooling and property-based
+  testing.

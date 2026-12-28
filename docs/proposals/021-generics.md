@@ -221,3 +221,9 @@ paths.
 A name in brackets always binds an associated type, so it belongs to a protocol. The
 type parameters of a function, a class, a record or an enum are given by position:
 `make[T=string](1)` parses, and is `E0372`.
+
+## Revision history
+
+### Update — 2026-12-28
+
+- Linked generic declarations to functions, classes, protocols and GADTs.

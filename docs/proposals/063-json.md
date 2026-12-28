@@ -320,3 +320,10 @@ generics need no rule of their own.
 
 - [SEP-058: Core Protocols](058-core-protocols.md)
 - [SEP-061: Errors of the Standard Library](061-errors-of-the-standard-library.md)
+
+## Revision history
+
+### Update — 2026-12-28
+
+- Recorded collection and error prerequisites and linked TOML, settings and
+  compile-time decoding.

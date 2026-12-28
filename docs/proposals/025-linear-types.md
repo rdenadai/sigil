@@ -499,3 +499,10 @@ A test compares the check with a model that runs every path of random programs.
 - [Variables](002-variables.md)
 - [Functions](007-functions.md)
 - [FFI](038-ffi.md)
+
+## Revision history
+
+### Update — 2026-12-28
+
+- Recorded the dependency on bindings and linked regions and foreign calls for
+  ownership review.

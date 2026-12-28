@@ -417,3 +417,11 @@ fn main() -> Result[None, Error]:
 | `z / 0` ends the program today, and for floats it is an infinity. Which one for `complex`? | an infinity or a NaN, for one number and for a matrix: one wrong element should not end a program with a million good ones |
 | `complex` cannot be a key, but `hash(z)` works today and `complex` counts as `Hashable`. Keep that? | no: it is not `Hashable`, and `hash(z)` is an error. Then one rule explains all of it |
 | May a `Matrix[float64]` meet complex values without `convert`? SEP-059 asks for equal element types | yes: nothing is lost, and most formulas with complex numbers have real ones too |
+
+## Revision history
+
+### Update — 2026-12-28
+
+- Recorded the accepted complex element design and its dependencies on primitives,
+  collections and matrices. Linked decompositions directly.
+- Set the approval milestone to 2026-12-26. The implementation remains pending.

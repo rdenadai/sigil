@@ -619,3 +619,10 @@ shows these rules.
 - [Ranges](010-ranges.md) for iterable range values.
 - [Iterator Values and Consumption](028-iterator-values-and-consumption.md)
 - [Lazy Pipeline Operations](029-lazy-pipeline-operations.md)
+
+## Revision history
+
+### Update — 2026-12-28
+
+- Indexed collections under both fundamentals and collections. Linked iterators,
+  persistent collections and additional containers.

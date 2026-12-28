@@ -334,3 +334,9 @@ Implemented in the parser, the formatter, the analyzer, and code generation;
 - [Static Verification](055-static-verification.md)
 - [Language reference](../lang/README.md)
 - [SEP index](README.md#sep-index)
+
+## Revision history
+
+### Update — 2026-12-28
+
+- Connected GADTs to generics and sum types and linked the related refinement rules.

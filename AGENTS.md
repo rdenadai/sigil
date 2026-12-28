@@ -213,6 +213,22 @@ and `tools/build/sep_index` at the repository root. Commit the refreshed
 README with the proposal. Verify with `tools/build/sep_index --check` and
 `uv run pytest tests/test_guide_status.py -q`.
 
+### Dated updates to existing SEPs
+
+Every edit to an existing numbered SEP, including metadata or status changes,
+must append a dated update to that file in the same commit. Keep one
+`## Revision history` section at the very end, after references. Use
+`### Update — YYYY-MM-DD` with the actual edit date. Append a separate bullet
+for each change under that day's heading, oldest first. Preserve earlier
+entries. State what changed and why, identify any compatibility impact and
+link the decision, issue or evidence when available.
+
+Keep the body and frontmatter accurate. A history entry cannot substitute
+for updating the current contract. Preserve original milestone dates unless
+correcting a documented error. Initial submission uses `proposed` and needs
+no update entry. The generated index and template are outside this rule.
+Follow the [revision history convention](docs/proposals/README.md#recording-updates).
+
 ## Known state (do not fix opportunistically)
 
 Raw mypy still reports existing typing issues in `src/`, especially across

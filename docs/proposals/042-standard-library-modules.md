@@ -586,3 +586,9 @@ None.
 - [Modules](013-modules.md)
 - [Foreign Function Interface](038-ffi.md)
 - [Concurrent Executor and Async I/O](040-concurrent-executor-and-async-io.md)
+
+## Revision history
+
+### Update — 2026-12-28
+
+- Connected the standard library layout to imports and package management.

@@ -127,3 +127,10 @@ class Service:
 Implemented across parser, analyzer, codegen, and native execution for
 single-file programs and imported modules. Runnable coverage program:
 [`13-decorators.sl`](../examples/02-intermediate/13-decorators.sl).
+
+## Revision history
+
+### Update — 2026-12-28
+
+- Recorded functions and classes as decorator prerequisites and linked the related
+  metaprogramming designs.

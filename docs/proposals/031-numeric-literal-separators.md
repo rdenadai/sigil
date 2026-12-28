@@ -111,3 +111,9 @@ numeric values. Invalid placement uses the existing lexer syntax error.
 - [Custom Numeric Literals](020-custom-numeric-literals.md)
 - [Language reference](../lang/README.md)
 - [SEP index](README.md#sep-index)
+
+## Revision history
+
+### Update — 2026-12-28
+
+- Linked numeric separators to primitive literals and custom numeric syntax.

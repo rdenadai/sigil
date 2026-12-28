@@ -234,3 +234,10 @@ let read = try await time.timeout(net.read(client, 4096), time.seconds(10))
 
 - [SEP-023: Async and Await](023-async-await.md)
 - [SEP-040: Concurrent Executor and Async I/O](040-concurrent-executor-and-async-io.md)
+
+## Revision history
+
+### Update — 2026-12-28
+
+- Linked TCP to the executor and standard errors. Added navigation to deadlines, TLS
+  and HTTP.

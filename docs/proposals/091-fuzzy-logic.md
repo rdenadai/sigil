@@ -102,3 +102,9 @@ each place, and the center of the area is the answer.
 ## Not included
 
 - The method of Sugeno, and fuzzy groups.
+
+## Revision history
+
+### Update — 2026-12-28
+
+- Connected fuzzy logic to matrix operations and related statistical functions.

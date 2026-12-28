@@ -268,3 +268,9 @@ tuple or option members, and `name := match ...` in an effectful function.
 - [Linear and Affine Values](025-linear-types.md)
 - [Language reference](../lang/README.md)
 - [SEP index](README.md#sep-index)
+
+## Revision history
+
+### Update — 2026-12-28
+
+- Recorded operator and collection prerequisites and linked related pattern syntax.

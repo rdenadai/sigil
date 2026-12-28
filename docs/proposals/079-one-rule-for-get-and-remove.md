@@ -100,3 +100,10 @@ documentation, so a call that wrote `default=` changes. Nothing else changes for
 | Question | Decision |
 |---|---|
 | `list.get(index, fallback)`, or leave lists as they are? | add it: it is what `map.get` does |
+
+## Revision history
+
+### Update — 2026-12-28
+
+- Linked lookup and removal behavior to the original collection contract and later
+  container APIs.

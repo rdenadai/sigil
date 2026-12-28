@@ -350,3 +350,10 @@ Known limits:
 - [Static Verification](055-static-verification.md)
 - [Language reference](../lang/README.md)
 - [SEP index](README.md#sep-index)
+
+## Revision history
+
+### Update — 2026-12-28
+
+- Recorded pattern matching as a prerequisite and related sum types to records, unions
+  and GADTs.

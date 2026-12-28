@@ -189,3 +189,10 @@ the list. A descending sort keeps the order of equal items too. `search` needs a
 ## Not included
 
 - Versions that never change of the new types, and collections that several workers share.
+
+## Revision history
+
+### Update — 2026-12-28
+
+- Recorded the shared lookup and removal rules and linked persistent collections and
+  URLs.

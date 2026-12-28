@@ -88,3 +88,9 @@ fn main() -> None:
 ## Not included
 
 - Curves instead of lines, filters, and the Fourier transform.
+
+## Revision history
+
+### Update — 2026-12-28
+
+- Linked measurement series to matrices, statistical summaries and Fourier transforms.

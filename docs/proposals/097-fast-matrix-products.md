@@ -164,3 +164,11 @@ fn main() -> None:
 ## Not included
 
 - Products that use a graphics card, and matrices that are mostly zeros.
+
+## Revision history
+
+### Update — 2026-12-28
+
+- Consolidated the approved optimization decisions and recorded the matrix
+  prerequisite. The public matmul contract stays unchanged.
+- Set the approval milestone to 2026-12-26. The implementation remains pending.

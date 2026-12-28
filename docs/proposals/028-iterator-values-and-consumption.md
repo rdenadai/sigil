@@ -232,3 +232,11 @@ single-pass cursor contract.
 - [Lazy Pipeline Operations](029-lazy-pipeline-operations.md)
 - [Language guide](../lang/README.md)
 - [SEP index](README.md#sep-index)
+
+## Revision history
+
+### Update — 2026-12-28
+
+- Recorded control flow, collections and Result propagation as prerequisites for
+  iterator consumption.
+- Removed the redundant frontmatter title so the index uses the document heading.

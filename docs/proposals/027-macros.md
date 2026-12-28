@@ -273,3 +273,10 @@ quote, splice, and use forms. No compiler stage implements them.
 - [Compile-Time Execution](051-compile-time-execution.md)
 - [Functions](007-functions.md)
 - [SEP index](README.md#sep-index)
+
+## Revision history
+
+### Update — 2026-12-28
+
+- Linked macros to modules and neighboring metaprogramming proposals. The design
+  remains under review.

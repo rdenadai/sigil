@@ -266,3 +266,10 @@ fn main() -> None:
 - [Collections](009-collections.md) for the
   collection methods (`append`, `len`, `get`) that live on the
   collection values rather than as standalone builtins.
+
+## Revision history
+
+### Update — 2026-12-28
+
+- Recorded the primitive types used by built-ins and linked the core protocol
+  definitions.

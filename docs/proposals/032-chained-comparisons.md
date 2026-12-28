@@ -116,3 +116,9 @@ non-chainable operators. Equality, membership, and identity remain binary.
 - [Control Flow](006-control-flow.md)
 - [Language reference](../lang/README.md)
 - [SEP index](README.md#sep-index)
+
+## Revision history
+
+### Update — 2026-12-28
+
+- Linked chained comparisons to operator evaluation and contract expressions.

@@ -260,3 +260,9 @@ ends.
 - [Variables](002-variables.md) for bindings that store lambdas.
 - [Primitive types](003-primitive-types.md) for parameter and return annotations.
 - [Operators](004-operators.md) for expression precedence.
+
+## Revision history
+
+### Update — 2026-12-28
+
+- Linked function signatures to generics, effects and bound methods.

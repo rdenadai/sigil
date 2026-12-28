@@ -110,3 +110,9 @@ a C program that links it `args()` is empty. `get` and `vars` work there.
 - SEP-039: `sigil run` and the `sigil` command.
 - SEP-042: standard library modules.
 - SEP-044: child processes, which take an environment of their own.
+
+## Revision history
+
+### Update — 2026-12-28
+
+- Connected process arguments and environment access to child processes and settings.

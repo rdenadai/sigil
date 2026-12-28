@@ -104,3 +104,10 @@ try unzip.finish()                     # an error if the end is missing
 
 - Archives with several files, such as `.zip` and `.tar`.
 - Whether HTTP unpacks an answer by itself. The HTTP proposal decides it (#207).
+
+## Revision history
+
+### Update — 2026-12-28
+
+- Linked gzip to file I/O and the archive and HTTP interfaces that consume compressed
+  data.

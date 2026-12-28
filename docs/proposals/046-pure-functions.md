@@ -520,3 +520,10 @@ change generated code.
 - [Effects guide](../lang/04-expert/01-effects.md)
 - [Language reference](../lang/README.md)
 - [SEP index](README.md#sep-index)
+
+## Revision history
+
+### Update — 2026-12-28
+
+- Recorded effect checking as the basis for purity and linked contracts, compile-time
+  execution and verification.

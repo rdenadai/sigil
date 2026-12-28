@@ -318,3 +318,10 @@ blocks.
 - HTTP/2 and HTTP/3, WebSocket, proxies, and cookies that a client remembers. Each can be added
   without a change to what is here.
 - Routes, middleware, sessions, templates, and login.
+
+## Revision history
+
+### Update — 2026-12-28
+
+- Recorded TCP, deadlines, TLS, gzip and URL prerequisites. Linked shutdown and worker
+  pools.
