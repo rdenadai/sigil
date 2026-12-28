@@ -135,7 +135,11 @@ If any resized pixel has nonopaque alpha, conversion fails before writing.
 ```sigil
 import std.numbers.image as pixel
 
-fn main() -> Result[None, pixel.ImageError]:
+fn main() -> Result[None, Error]:
+    try rotate_gray()
+    return Ok(None)
+
+fn rotate_gray() -> Result[None, pixel.ImageError]:
     let row: Matrix[int32] = m![[[255, 0, 0], [0, 128, 255]]]
     let gray = try pixel.convert(row, pixel.Color.Gray)
     print(try pixel.rotate(gray))  # [[[76]], [[104]]]
@@ -298,3 +302,5 @@ Animation, color management, arbitrary drawing and computer vision models.
   application launch starts with independent defaults.
 - Indexed the proposal under `media`, `serialization`, `numerical-computing` and
   recorded prerequisites for implementation planning.
+- Kept domain errors in example helpers and propagated them through
+  `Result[None, Error]` in `main` to use a supported entry point.

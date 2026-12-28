@@ -69,7 +69,11 @@ frame count tells inversion how many padded samples to discard.
 import std.numbers.audio as audio
 import std.numbers.signal as signal
 
-fn main() -> Result[None, signal.SignalError]:
+fn main() -> Result[None, Error]:
+    try analyze_tone()
+    return Ok(None)
+
+fn analyze_tone() -> Result[None, signal.SignalError]:
     let samples = m![[0.0, 1.0, 0.0, -1.0]]
     let spectrum = try signal.stft(samples, fft_size=4, hop=2, window=signal.Window.Rectangular, center=false)
     print(try audio.frequencies(8000, 4))  # [0, 2000, 4000]
@@ -81,7 +85,11 @@ fn main() -> Result[None, signal.SignalError]:
 ```sigil
 import std.numbers.signal as signal
 
-fn main() -> Result[None, signal.SignalError]:
+fn main() -> Result[None, Error]:
+    try analyze_trace()
+    return Ok(None)
+
+fn analyze_trace() -> Result[None, signal.SignalError]:
     let trace = m![[0.0, 2.0, 0.0, 1.0, 0.0]]
     let spectrum = try signal.stft(trace, fft_size=4, hop=2, window=signal.Window.Hann)
     print(try signal.istft(spectrum))         # about [[0, 2, 0, 1, 0]]
@@ -207,3 +215,5 @@ Playback, real-time scheduling, editable spectra and learned features.
   sample. Inversion still checks for uncovered positions.
 - Indexed the proposal under `numerical-computing`, `media` and recorded prerequisites
   for implementation planning.
+- Kept domain errors in example helpers and propagated them through
+  `Result[None, Error]` in `main` to use a supported entry point.
