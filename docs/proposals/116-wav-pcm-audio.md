@@ -180,3 +180,14 @@ Live devices, lossy formats, mixer policy and streaming RF64.
 - [RIFF structure](https://learn.microsoft.com/en-us/windows/win32/xaudio2/resource-interchange-file-format--riff-)
 - [WAVE formats and example files](https://www.mmsp.ece.mcgill.ca/Documents/AudioFormats/WAVE/WAVE.html)
 - [SEP-117, Signal Processing and Audio Analysis](117-sampled-audio-analysis.md)
+
+## Revision history
+
+### Update — 2026-12-28
+
+- Expanded WAV to multichannel PCM and IEEE floating-point samples with explicit
+  conversions.
+- Replaced per-call limits with the shared application policy in SEP-115. WAV enforces
+  the frame and expanded-byte limits automatically.
+- Indexed the proposal under `media`, `serialization` and recorded prerequisites for
+  implementation planning.

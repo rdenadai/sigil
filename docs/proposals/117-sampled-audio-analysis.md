@@ -196,3 +196,14 @@ Playback, real-time scheduling, editable spectra and learned features.
 
 - [SciPy polyphase resampling](https://docs.scipy.org/doc/scipy/reference/generated/scipy.signal.resample_poly.html)
 - [SEP decision reconciliation, #681](https://git.rdenadai.dev/rdenadai/sigil/issues/681)
+
+## Revision history
+
+### Update — 2026-12-28
+
+- Separated general signal processing from audio units and reused the public FFT
+  interface.
+- Made centering the default for STFT so overlapping Hann windows can cover the first
+  sample. Inversion still checks for uncovered positions.
+- Indexed the proposal under `numerical-computing`, `media` and recorded prerequisites
+  for implementation planning.

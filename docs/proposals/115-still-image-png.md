@@ -286,3 +286,15 @@ Animation, color management, arbitrary drawing and computer vision models.
 - [PNG specification](https://www.w3.org/TR/png-3/)
 - [Netpbm PPM](https://netpbm.sourceforge.net/doc/ppm.html)
 - [WebP container](https://developers.google.com/speed/webp/docs/riff_container)
+
+## Revision history
+
+### Update — 2026-12-28
+
+- Expanded the image API to multiple formats and independent pixel operations.
+- Made unavailable optional codecs a build warning and a typed runtime error for the
+  requested format.
+- Replaced per-call limits with one application policy shared with WAV. A fresh
+  application launch starts with independent defaults.
+- Indexed the proposal under `media`, `serialization`, `numerical-computing` and
+  recorded prerequisites for implementation planning.

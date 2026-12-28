@@ -164,3 +164,13 @@ belong in external packages.
 
 - [Unicode Text Segmentation, revision 47](https://www.unicode.org/reports/tr29/tr29-47.html)
 - [Unicode 17.0.0 boundary properties and tests](https://www.unicode.org/Public/17.0.0/ucd/auxiliary/)
+
+## Revision history
+
+### Update — 2026-12-28
+
+- Added sentence segmentation alongside words and retained offsets in the original
+  Unicode text.
+- Updated both iterator loops to propagate `PipelineError` under SEP-028.
+- Indexed the proposal under `text`, `collections` and recorded prerequisites for
+  implementation planning.
