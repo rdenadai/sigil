@@ -5,6 +5,9 @@ proposed: 2026-12-27
 approved:
 implemented:
 superseded-by:
+categories: [numerical-computing]
+depends-on: [059, 087]
+related: [088, 089]
 ---
 
 # Statistics, Regression and Histograms

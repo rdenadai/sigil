@@ -5,6 +5,9 @@ proposed: 2026-12-27
 approved:
 implemented:
 superseded-by:
+categories: [numerical-computing, type-system]
+depends-on: [046, 059]
+related: [021, 095]
 ---
 
 # Scalar Mapping over Matrices

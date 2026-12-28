@@ -5,6 +5,9 @@ proposed: 2026-12-27
 approved:
 implemented:
 superseded-by:
+categories: [text]
+depends-on: [028, 071]
+related: [005, 062]
 ---
 
 # Unicode Normalization and Graphemes

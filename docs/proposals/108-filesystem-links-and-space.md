@@ -5,6 +5,9 @@ proposed: 2026-12-27
 approved:
 implemented:
 superseded-by:
+categories: [filesystem, system]
+depends-on: [056, 061]
+related: [044]
 ---
 
 # Filesystem Links, Permissions and Space

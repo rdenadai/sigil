@@ -5,6 +5,9 @@ proposed: 2026-12-27
 approved:
 implemented:
 superseded-by:
+categories: [testing, filesystem]
+depends-on: [037, 056]
+related: [054, 061]
 ---
 
 # Test Snapshots
