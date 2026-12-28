@@ -113,7 +113,7 @@ implicitly convert an integer array to a real array.
 
 ## Error handling
 
-`IntegerMathError` carries `operation: string`, `reason: IntegerMathReason`
+`IntegerMathError` carries `operation: string`, `reason: IntegerMathReason`,
 a `message: string` and `index: Option[list[int64]]`. Scalars omit the index. Return
 `OutsideDomain` for negative n or k in factorial, selections and integer
 square root as applicable. For nonnegative k greater than n the selection

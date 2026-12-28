@@ -25,9 +25,9 @@ compiler discovers the schema at the call site, as it does for typed
 decoding in [SEP-063](063-json.md). No parser builder or runtime registry
 is involved.
 
-- `cli.parse[T](args: list[string], prefix: string = '') -> Result[Parsed[T], CliError]`
-  reads arguments after the executable name. Supply `env.args()` in production
-  or a list in a test. A nonempty prefix opts into environment lookup.
+- `cli.parse[T](args: list[string] = env.args(), prefix: string = '') -> Result[Parsed[T], CliError]`
+  reads arguments after the executable name. Omit the list to read `env.args()`
+  or pass a list for a test. A nonempty prefix opts into environment lookup.
 - `Parsed[T]` has `Values { args: T }` and `Help { text: string }`.
   The caller chooses the output stream and exit code. Neither branch prints.
 - `cli.help[T]() -> string` generates the same top-level usage as `--help`.
@@ -41,7 +41,6 @@ is involved.
 
 ```sigil
 import std.system.cli as cli
-import std.system.env as env
 
 record Options:
     port: int32 = 8080
@@ -49,7 +48,7 @@ record Options:
     tag: list[string] = []
 
 fn main() -> Result[None, cli.CliError]:
-    match try cli.parse[Options](env.args(), prefix='APP_'):
+    match try cli.parse[Options](prefix='APP_'):
         Help { text } => print(text)
         Values { args } => print(`{args.port} {args.debug} {args.tag}`)
     return Ok(None)
@@ -58,6 +57,16 @@ fn main() -> Result[None, cli.CliError]:
 With `APP_PORT=8000`, `server --debug --tag a --tag b` selects port 8000,
 sets debug and keeps both tags in order. Adding `--port=9000` selects 9000.
 Running `server --help` works even with an invalid `APP_PORT`.
+
+The generated usage for this record is independent of the executable path.
+
+```text
+Usage: [OPTIONS]
+  -p, --port <int32>
+  -d, --debug / --no-debug
+  -t, --tag <string>   repeatable
+  -h, --help
+```
 
 ### Commands and positional arguments
 
@@ -93,9 +102,8 @@ The example prints `main.sl`. Each command accepts only its own options.
 A scalar without a default is a required positional. Positionals follow
 field order. A default makes a scalar a named option. Use `Option[T]`
 for a named value that can be absent, `bool = false` for a switch and
-`list[T] = []` for repeated options. A default of true also permits
-`--no-debug` for a field named `debug`. Support both positive and
-negative spellings for every switch. A positional list without a default
+`list[T] = []` for repeated options. Allow `--debug` and `--no-debug`
+for the same switch regardless of its default. A positional list without a default
 captures zero or more remaining positionals and must be last among them.
 
 Convert ASCII snake_case fields to kebab-case and command variants from
@@ -104,7 +112,9 @@ lowercase letter or digit. A single-letter named field accepts its single
 dash form too. For other fields reserve the first letter as a short alias
 only when unique among named fields and other than `h`. An explicit
 single-letter field wins. Always accept the long spelling. Help shows the
-resolved aliases. Reserve `-h` and `--help`. Diagnose collisions including
+resolved aliases. Adding another field can remove an inferred short alias.
+Treat that as a CLI compatibility change and compare generated help in
+release tests. Reserve `-h` and `--help`. Diagnose collisions including
 generated negative spellings at analysis time.
 
 Accept `--port 80`, `--port=80` and `-p 80`. A signed numeric value can
@@ -134,7 +144,7 @@ Reading a file remains the job of [settings](075-settings.md).
 
 Reject unsupported schema types and ambiguous field names at their
 declarations, with the instantiation site as context. Initially require
-pure conversions and defaults. A command has either no fields or one
+pure conversions and defaults. An enum variant has either no fields or one
 `options` record. Nested commands are outside this design.
 
 At runtime distinguish `UnknownCommand`, `UnknownOption`, `MissingValue`,
@@ -164,7 +174,7 @@ Double the tag count to catch quadratic list construction.
 ## Alternatives considered and decisions
 
 A builder would duplicate the schema and make applications retain typed
-handles. Select only the declarative interface. Prefer explicit argument
+handles. Select only the declarative interface. Allow explicit argument
 lists for deterministic tests. Subcommands, defaults, repeated arguments
 and opt-in environment fallback belong in the first contract. Defer shell
 completion, option clusters and application-defined spelling attributes.
