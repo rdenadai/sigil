@@ -120,18 +120,45 @@ updates. Restrict update destinations to a `snapshots/` subtree under
 the declaring test to prevent accidental replacement of source files.
 Read-only comparisons accept any permitted relative fixture.
 
-Serialize updates by holding an exclusive operating-system lock for the
-declaring test directory from selection through commit. Reject competing
-updates. Fail closed on platforms lacking safe traversal or locking.
-Stage temporary files in their destination directories, verify the
-originals have not changed since comparison and rename in stable relative
-path order. Clean uncommitted files after failure. Atomicity is per file.
-Parallel readers may see different generations of different files.
+### Exclusive update destinations
+
+A test in `tests/` can request `snapshots/nested/snapshots/a.txt` while
+a test in `tests/snapshots/nested/` requests `snapshots/a.txt`. Both
+target the same directory entry. Locking each declaring directory would
+let both writers proceed.
+
+1. During comparison retain the open parent directory, its stable filesystem
+   identity, the destination name under filesystem equality rules and the
+   observed state, including absence. This identifies a destination before
+   creation and across atomic replacement. Coalesce identical candidates
+   for one destination and reject differing bytes before writing.
+2. Once all candidates are known, sort distinct destination keys by parent
+   identity then normalized name. Acquire a nonblocking exclusive OS lock
+   for each in that order. Both runners use the same lock domain. A backend
+   may lock each distinct destination parent once instead, serializing sibling
+   updates too. Never lock only the file being replaced. On contention,
+   release all acquired locks and fail the run before publishing anything.
+3. Under all locks, repeat the anchored no-follow traversal and verify
+   parent identities, file identities, regular-file and link-count checks,
+   and the original bytes or absence for every candidate. A changed
+   destination, including a file that appeared after comparison, aborts
+   the entire batch before replacement. Include unchanged candidates.
+4. Stage changed files in their respective destination directories. Rename
+   in key order through the verified handles. Hold locks through completion
+   or cleanup of uncommitted files. Release them on every exit.
+
+Fail closed if identity, alias detection, safe traversal or locking cannot
+be guaranteed. These locks coordinate participating runners. An external
+writer ignoring the locks can still race a replacement. Atomicity is per
+file. Parallel readers may observe different generations of different files.
+
+### Cost
 
 Compare existing fixtures in chunks with bounded scratch beyond the
 caller's bytes. Update mode may spool owned data to private temporary
 storage. Account for O(total candidate bytes) storage and O(paths)
-metadata. Benchmark first-byte, final-byte and equal comparisons on small
+metadata plus retained parent handles. Ordering p paths costs O(p log p).
+Benchmark first-byte, final-byte and equal comparisons on small
 fixtures and large binary files in `tests/benchmarks/`. Report throughput,
 peak memory and temporary disk usage for ordinary and update runs.
 
@@ -149,4 +176,8 @@ arbitrary bytes, Unicode, length-only mismatches and bounded diagnostics.
 Check filtered selections, conflicting updates, aliases, symbolic links,
 concurrent runs, parent traversal, read-only media, inherited CI settings
 and interruption during replacement. Verify that normal runs perform no
-writes and unrelated failures preserve all original fixtures.
+writes and unrelated failures preserve all original fixtures. Race the two
+runners on the overlapping paths above, both absent and existing. Request
+two destinations in opposite orders. Check contention, stale comparisons
+after a competing commit, independent directories, crash recovery and
+release of all locks after a failed replacement.

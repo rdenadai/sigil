@@ -63,7 +63,7 @@ fn key(value: string) -> string:
     let decomposed = text.normalize(value, text.Normalization.NFD)
     return text.normalize(text.casefold(decomposed))
 
-fn main():
+fn main() -> Result[None, PipelineError]:
     let name = 'Cafe\u{301}'
     print(key(name) == key('CAFÉ'))  # true
     print(key('Straße'))             # strasse
@@ -71,7 +71,16 @@ fn main():
         print(part.start)
         print(part.end)
         print(name.slice(part.start, part.end))
+    return Ok(None)
 ```
+
+The loop propagates `PipelineError` under
+[SEP-028](028-iterator-values-and-consumption.md#for-consumption).
+Even for immutable input the public cursor type is `Iterator[Grapheme]`.
+It distinguishes exhaustion from failure and preserves errors through
+aliases and pipeline adapters. A loop over that type must propagate
+failure to the caller, including when the particular source cannot fail
+during decoding.
 
 The four original spans are [0, 1), [1, 2), [2, 3) and [3, 5).
 The last contains two scalars. A normalized copy has its own offsets.
@@ -134,7 +143,9 @@ Run NormalizationTest, CaseFolding mappings and GraphemeBreakTest for the
 pinned version. Verify normalization idempotence, cluster reconstruction
 and offset round trips. Cover empty input, decomposed accents, emoji with
 joiners, flags, Hangul, Indic conjuncts and long combining runs. Drop the
-cursor before inspecting a retained cluster. Benchmark ASCII, multilingual
+cursor before inspecting a retained cluster. Check the example with a
+typed iterator stub before the scanner exists. Removing the result type
+and the final return must produce E0369. Benchmark ASCII, multilingual
 text and adversarial long clusters in `tests/benchmarks/`, including early
 exit after one cluster. Report bytes per second, peak memory, cold startup
 and linked size for each operation alone and for all three together.

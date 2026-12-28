@@ -65,11 +65,10 @@ weights. Each slice is independent. For shape [3, 2], axis 0 produces
 - `histogram(values: Numbers, edges: list[float64]) -> Result[Histogram, HistogramError]`
   uses explicit boundaries. Histogram contains copied `edges` and
   `counts: list[int64]`.
-- `auto_histogram(values: Numbers, bins: int64 = 0)` returns the same
-  result type. Zero selects ceil(sqrt(n)) equal-width bins. A positive
-  count requests that many bins. Use the observed minimum and maximum.
-  For a constant c, use [c - 0.5, c + 0.5] and a single automatic bin.
-  A positive explicit count still applies to that interval.
+- `auto_histogram(values: Numbers, method: Bins = Bins.Auto) -> Result[Histogram, HistogramError]`
+  chooses equal-width bins over the observed range. One optional argument
+  selects a strategy or a fixed count. The result includes the actual edges
+  so a later sample can reuse them with `histogram`.
 - `histogram_axis(x: M, edges: list[float64], axis: int64) -> Result[Matrix[int64], HistogramError]`
   replaces that axis with the bin count. Explicit shared edges make
   neighboring slices comparable.
@@ -77,10 +76,34 @@ weights. Each slice is independent. For shape [3, 2], axis 0 produces
   takes one point per row, one edge list per column. Result dimension i
   has length `edges[i].len() - 1`. Require at least one column.
 
+### Choosing a bin count
+
+For n finite observations spanning a positive range R, use the following
+variants of `Bins`. Compute quartiles by the same linear interpolation as
+`stats.quantile` in SEP-087.
+
+| Method | Number of bins |
+| --- | --- |
+| `Auto` | Larger of the Sturges and Freedman–Diaconis counts |
+| `Sqrt` | ceil(√n) |
+| `Sturges` | 1 + ceil(log₂ n) |
+| `FreedmanDiaconis` | ceil(R × ∛n / (2 × IQR)), at least one |
+| `Count { value: int64 }` | Exactly the given positive count |
+
+For fewer than four observations or zero IQR, use Sturges in place of
+Freedman–Diaconis, including in Auto. For a constant c, even a singleton,
+use [c − 0.5, c + 0.5] and one bin unless an explicit Count is supplied.
+A nonpositive Count gives `InvalidBins`. Compute the range and quartile
+differences with common scaling to avoid intermediate overflow. Return
+`Overflow` before allocation if the requested or estimated count, the
+extra edge or either storage size cannot be represented. Pin both outer
+edges to the chosen endpoints and reject collapsed or nonfinite edges.
+
 ## Complete example
 
 ```sigil
 import std.numbers.stats as stats
+from std.numbers.stats import Bins
 
 fn main() -> Result[None, stats.HistogramError]:
     let x = [1.0, 2.0, 3.0]
@@ -92,6 +115,12 @@ fn main() -> Result[None, stats.HistogramError]:
     print(stats.percentile_axis(rows, 50.0, axis=0))  # [[2, 5]]
     let bins = try stats.histogram(x, [1.0, 2.0, 3.0])
     print(bins.counts)                   # [1, 2]
+    let automatic = try stats.auto_histogram(x)
+    print(automatic.counts)              # [1, 1, 1]
+    let simple = try stats.auto_histogram(x, method=Bins.Sqrt)
+    print(simple.counts)                 # [1, 2]
+    let fixed = try stats.auto_histogram(x, method=Bins.Count { value: 1 })
+    print(fixed.counts)                  # [3]
     return Ok(None)
 ```
 
@@ -107,8 +136,10 @@ varying x and constant y the slope is zero and R squared is NaN. Otherwise
 R squared is the square of the Pearson correlation.
 
 Histograms use typed errors for externally supplied data. Check shape and
-configuration, then edges from left to right, then observations in logical
-row-major order. Require at least two finite strictly increasing edges.
+configuration first. For explicit edges check them from left to right,
+then observations in logical row-major order. For generated edges validate
+the observations in that order before estimating the count. Require at least
+two finite strictly increasing edges.
 Use half-open bins except for a closed rightmost boundary. Empty input
 with explicit edges yields zero counts. Automatic range selection requires
 finite, nonempty input. Report `InvalidShape`, `InvalidBins`, `InvalidEdges`,
@@ -127,13 +158,17 @@ Moment summaries and linear fitting need linear work and constant scratch
 per slice. Ranking and sorted percentiles need O(n log n) work and O(n)
 scratch. Reuse scratch between slices. Pairwise Pearson over d columns
 takes O(n × d²) work plus the square output. Locate bins with binary
-search. Dense multidimensional counts require the product of all bin counts.
+search. Auto and Freedman–Diaconis share one sorted copy for both
+quartiles when needed. Sqrt, Sturges and Count require only a linear scan
+and constant scratch for selecting the range and count, plus output.
+Dense multidimensional counts require the product of all bin counts.
 
 ## Decisions and alternatives considered
 
 Explicit axis functions keep return types predictable. Separate automatic
-bin selection keeps a fixed-edge empty histogram useful. A square-root rule
-is inexpensive and deterministic. Adaptive density estimators, hypothesis
+bin selection keeps a fixed-edge empty histogram useful. Auto adapts to the data
+spread while Sqrt remains a cheap alternative. A single enum prevents
+conflicting count and method arguments. Adaptive density estimators, hypothesis
 tests, sparse histograms and multivariate regression remain separate work.
 
 ## Validation
@@ -142,6 +177,8 @@ Check ties, translated and rescaled data, constant slices, invalid weights,
 empty axes, singleton samples, every bin edge, adjacent floating values,
 allocation overflow and counted overflow via a test hook. Compare slices
 against scalar calls and verify counts sum to the number of observations.
+Verify the small-sample fallback, tied quartiles with nonconstant data,
+outliers, fixed counts over a constant range and estimated count overflow.
 Use independent high-precision fixtures for large offsets. Benchmark tall
 and wide inputs, sorted and shuffled ranks, strided axes and increasing
 bin products in `tests/benchmarks/`. Record throughput and peak memory in
