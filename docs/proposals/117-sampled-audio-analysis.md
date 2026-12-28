@@ -33,7 +33,7 @@ hertz are `int32`. All calls are synchronous numerical operations.
 |---|---|
 | `rms(samples: Samples)` | `Samples` with one column of root-mean-square levels |
 | `window(kind: Window, size: int64, beta: float64 = 8.6)` | `list[float64]` of symmetric weights. Beta controls Kaiser only. |
-| `stft(samples: Samples, fft_size: int64, hop: int64, window: Window = Window.Sine)` | Opaque `Spectrum` holding complex bins and reconstruction metadata |
+| `stft(samples: Samples, fft_size: int64, hop: int64, window: Window = Window.Sine, center: bool = true)` | Opaque `Spectrum` holding complex bins and reconstruction metadata |
 | `istft(spectrum: Spectrum)` | `Samples` truncated to the original frame count |
 | `spectrogram(spectrum: Spectrum)` | `Matrix[float64]` of magnitudes with the same axes as bins |
 | `power(spectrum: Spectrum)` | `Matrix[float64]` of squared magnitudes, unnormalized |
@@ -45,7 +45,7 @@ hertz are `int32`. All calls are synchronous numerical operations.
 | `resample(samples: Samples, source_rate: int32, target_rate: int32)` | `Samples` sampled at the requested rate |
 
 `Spectrum` exposes `bins() -> Matrix[complex]`, `fft_size() -> int64`,
-`hop() -> int64`, `window() -> Window` and `frames() -> int64`. Bins
+`hop() -> int64`, `window() -> Window`, `center() -> bool` and `frames() -> int64`. Bins
 returned to the caller cannot mutate the stored values. The original
 frame count tells inversion how many padded samples to discard.
 
@@ -68,7 +68,7 @@ import std.numbers.signal as signal
 
 fn main() -> Result[None, signal.SignalError]:
     let samples = m![[0.0, 1.0, 0.0, -1.0]]
-    let spectrum = try signal.stft(samples, fft_size=4, hop=2, window=signal.Window.Rectangular)
+    let spectrum = try signal.stft(samples, fft_size=4, hop=2, window=signal.Window.Rectangular, center=false)
     print(try audio.frequencies(8000, 4))  # [0, 2000, 4000]
     print(try signal.power(spectrum))      # about [[[0, 4, 0]]]
     print(try signal.istft(spectrum))      # about [[0, 1, 0, -1]]
@@ -80,6 +80,8 @@ import std.numbers.signal as signal
 
 fn main() -> Result[None, signal.SignalError]:
     let trace = m![[0.0, 2.0, 0.0, 1.0, 0.0]]
+    let spectrum = try signal.stft(trace, fft_size=4, hop=2, window=signal.Window.Hann)
+    print(try signal.istft(spectrum))         # about [[0, 2, 0, 1, 0]]
     print(try signal.peaks(trace))            # [[1, 3]]
     print(try signal.fir(trace, [0.5, 0.5]))  # [[0, 1, 1, 0.5, 0.5]]
     return Ok(None)
@@ -87,14 +89,23 @@ fn main() -> Result[None, signal.SignalError]:
 
 ## Semantics
 
-For N = fft_size ≥ 2 and 1 ≤ hop ≤ N, window k starts at k times hop.
-Append zeros to the right to cover T frames in
-`1 + ceil(max(0,T−N)/hop)` windows. Bins have shape
+For N = fft_size ≥ 2 and 1 ≤ hop ≤ N, let P be floor(N/2) when
+`center=true` and zero otherwise. Extend the T original frames with P
+zeros at both ends. Window k starts at original coordinate `k * hop - P`.
+With centering, index P is the sample at original coordinate `k * hop`.
+Use `1 + ceil(max(0,T + 2P − N)/hop)` windows and append just enough
+additional zeros on the right to complete the last window. Validate
+the padded length and all shape products with checked arithmetic.
+With T = 5, N = 4 and hop = 2, centered starts are −2, 0, 2 and 4.
+Without centering the starts are 0 and 2. No left padding is then used.
+Bins have shape
 `[channels, windows, floor(N/2)+1]`. Frequency b is b times sample_rate/N.
 Use [SEP-096](096-fourier-transforms.md) `rfft` on exactly N weighted
 values and `irfft(length=N)` on their spectrum. Forward sums are unscaled.
 Inversion weights each reconstructed window again, adds overlapping values
-and divides each original position by its sum of squared weights. Do not
+and divides each original position by its sum of squared weights. Retain
+only padded indices [P, P + T), using the stored centering choice. Never
+require coverage of discarded padding. Do not
 clip output to the PCM range.
 
 `Window.Rectangular` gives ones and `Sine` gives sin(π(i+0.5)/N).
@@ -103,8 +114,10 @@ For θ = 2πi/(N−1), `Hann` gives 0.5−0.5 cos θ, `Hamming` gives
 `Kaiser` uses I₀(β√(1−x²))/I₀(β) with x = 2i/(N−1)−1 and finite β ≥ 0.
 Pin mathematical zero endpoints exactly. Analysis permits zero endpoints.
 Inversion returns `UncoveredSample` if any source position has zero squared
-weight, including the first sample of an unpadded Hann analysis. Use Sine
-for reconstruction. This check applies even if the original value was zero.
+weight, including the first sample of an unpadded Hann analysis.
+Centering permits Hann reconstruction with even N ≥ 4 and half overlap.
+It cannot fix an interior gap at hop N. This check applies even if the
+original value was zero. Use Sine when all hop sizes must be invertible.
 
 Convolution uses zero extension. For IIR compute the weighted sum of current
 and past inputs minus the weighted sum of past outputs starting at a[1],
@@ -164,7 +177,10 @@ with reference measurements. Keep power distinct from spectral density.
 
 Compare against direct DFT sums, impulse responses and hand-computed lag
 products. For unit-scale signals up to N = 1024 and Sine with half overlap,
-target absolute reconstruction error ≤ 1e−10. Include silence, odd sizes,
+target absolute reconstruction error ≤ 1e−10. Repeat with centered Hann
+and Blackman at even N ≥ 4 and half overlap. Verify the first and last
+impulses and exact output length in both modes. Require `UncoveredSample`
+for uncentered Hann and centered Hann with interior gaps. Include silence, odd sizes,
 short signals, zero-weight boundaries, large finite RMS, unstable filters,
 plateaus and strided views. Measure alias rejection with a tone above the
 new Nyquist frequency and test impulse alignment after rate conversion.

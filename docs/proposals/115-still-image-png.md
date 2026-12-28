@@ -26,14 +26,14 @@ Samples range from 0 through 255. One channel means grayscale, three RGB,
 four straight-alpha RGBA. Pixel (0, 0) is at the upper left. Coordinates
 are `int64` with x along the width and y along the height.
 
-- `image.read(path: string, max_pixels: int64 = 16_777_216) -> Result[Pixels, ImageError]`
+- `image.read(path: string, config: media.Config = media.config()) -> Result[Pixels, ImageError]`
   recognizes the format from the data even if the filename is misleading.
-- `image.write(path: string, pixels: Pixels, quality: Option[int32] = None) -> Result[None, ImageError]`
+- `image.write(path: string, pixels: Pixels, quality: Option[int32] = None, config: media.Config = media.config()) -> Result[None, ImageError]`
   selects the format by case-insensitive extension. Encode before attempting
-  atomic replacement using `fs.write_bytes`. Both path calls use blocking I/O.
-- `image.decode(data: list[byte], max_pixels: int64 = 16_777_216) -> Result[Pixels, ImageError]`
+  atomic replacement using `fs.write_bytes(path, data, atomic=true)`. Both path calls use blocking I/O.
+- `image.decode(data: list[byte], config: media.Config = media.config()) -> Result[Pixels, ImageError]`
   applies the same content detection without file I/O.
-- `image.encode(pixels: Pixels, format: Format, quality: Option[int32] = None) -> Result[list[byte], ImageError]`
+- `image.encode(pixels: Pixels, format: Format, quality: Option[int32] = None, config: media.Config = media.config()) -> Result[list[byte], ImageError]`
   requires an explicit destination format. JPEG defaults to 90. A supplied
   quality must be in 1 through 100 and the format must be JPEG.
 
@@ -45,7 +45,7 @@ Sigil module with no codec dependency.
 | Call after the pixels argument | Meaning |
 |---|---|
 | `crop(x, y, width, height)` | Copy the rectangle with exclusive right and lower bounds. Reject any overrun. |
-| `resize(width, height, method: Method = Method.Bilinear, max_pixels: int64 = 16_777_216)` | Resample with `Nearest`, `Bilinear` or `Bicubic`. |
+| `resize(width, height, method: Method = Method.Bilinear, config: media.Config = media.config())` | Resample with `Nearest`, `Bilinear` or `Bicubic`. |
 | `rotate(turns: int32 = 1)` | Rotate clockwise in quarter turns modulo four. |
 | `flip(axis: Axis)` | `Horizontal` reverses columns, `Vertical` reverses rows. |
 | `convert(color: Color)` | Produce `Gray`, `Rgb` or `Rgba`. |
@@ -54,14 +54,34 @@ Sigil module with no codec dependency.
 | `sharpen()` | Use 5 at the center, −1 at four axial neighbors and zero elsewhere. |
 | `normalize()` | Return `Result[Matrix[float64], ImageError]` by dividing every channel by 255. |
 
+### Shared limits
+
+Import `std.formats.media` for a single optional configuration value shared
+with [WAV](116-wav-pcm-audio.md). This small module has no codec dependency.
+
+- `media.config(max_bytes: int64 = 268_435_456, max_pixels: int64 = 16_777_216, max_frames: int64 = 16_777_216) -> Config`
+  creates an immutable value. Only supplying a named override changes a
+  default. Passing it to a call changes no other call, Task or process.
+- Each operation accepting a config validates all three limits as positive
+  before I/O or allocation. Image operations ignore the frame bound after
+  validation. Require both `width * height <= max_pixels` and
+  `width * height * channels * 4 <= max_bytes` for the logical image being
+  decoded or encoded, or the output of resize. Equality is allowed.
+- The byte limit covers the expanded numeric payload. Input bytes, encoded
+  output and codec scratch have independent limits. This is no guarantee
+  about peak process memory. Raising a limit never bypasses checked arithmetic,
+  platform allocation limits or format constraints.
+
 ## Complete examples
 
 ```sigil
 import std.formats.image as image
+import std.formats.media as media
 import std.numbers.image as pixel
 
 fn main() -> Result[None, image.ImageError]:
-    let source = try image.read('photo.png')
+    let limits = media.config(max_pixels=32_000_000, max_bytes=536_870_912)
+    let source = try image.read('photo.png', config=limits)
     let preview = try pixel.resize(source, width=320, height=180)
     let rgb = try pixel.convert(preview, pixel.Color.Rgb)
     return image.write('small.jpg', rgb, quality=Some(85))
@@ -121,14 +141,52 @@ A pixel limit bounds the two spatial axes. Impose separate documented budgets
 on compressed input, output and codec scratch storage before accepting each
 backend. Reject oversized metadata without decompressing it.
 
+### Optional codecs and diagnostics
+
+Propose a narrow exception to [SEP-094](094-native-dependencies.md) for
+dynamically loaded image codecs. Keep one generic interface. A build that
+uses image file or byte operations checks available codec providers and
+warns once per missing or incompatible provider. Use SEP-094 discovery
+and installation hints. The warning does not change a successful exit
+status. An unused import, transforms alone, WAV alone and `--check` never
+probe these providers. Required native dependencies retain SEP-094 errors.
+
+```text
+Warning: std.formats.image cannot find libpng for PNG.
+PNG operations may fail at run time. Other available formats still work.
+```
+
+The runtime recognizes the signature, requested format or extension in
+Sigil before resolving that provider. Unknown formats return `Unsupported`.
+For a recognized format whose provider is absent, incompatible or fails
+to load, return `Err(ImageError)` with `reason = CodecUnavailable`, the
+operation and a typed detail carrying `format: Format`, `provider: string`
+and `cause: CodecFailure` (`Missing`, `Incompatible` or `LoadFailed`).
+Supply an actionable message. For example, decoding a PNG without libpng
+should produce the following message when the caller prints the error.
+
+```text
+image.decode could not load the PNG codec (libpng).
+Install a compatible PNG provider on this machine and retry.
+```
+
+The library prints nothing on failure. Preserve file errors before format
+recognition. Once recognized, resolve the codec before parsing its payload.
+Malformed data with an available provider remains `Malformed`. A failed
+write leaves the destination untouched. Never silently change formats.
+
 ## Implementation notes
 
-Keep dispatch, transforms and simple BMP and portable map readers in Sigil.
-Prototype libpng, libjpeg-turbo and libwebp behind small isolated bindings
-using [SEP-094](094-native-dependencies.md). Release scratch buffers on
-every failure. A dynamic detector requires all supported codecs. A program
-using only numerical transforms requires none. Test which dependencies the
-compiler retains for a constant format before promising narrower linking.
+Keep dispatch, transforms and BMP and portable map codecs in Sigil.
+Prototype isolated runtime adapters for libpng, libjpeg-turbo and libwebp.
+Build the executable without mandatory links to these providers, including
+transitive startup links. The adapter boundary must build even without the
+provider development files. Package separately built adapters where ABI
+headers are necessary. Resolve only trusted installed adapters by fixed
+provider identity, independent of user filenames. Check ABI and required
+symbols before dispatch. Synchronize first use and retain loaded handles
+through active calls. Release scratch buffers on every exit. A build-time
+probe is advisory since the program can run on another host.
 
 ## Performance and memory
 
@@ -158,6 +216,14 @@ measure JPEG error against fixed fixtures. Include one-pixel axes, strided
 views, asymmetric kernels, half-pixel ties, transparent borders, corrupt
 checksums, oversized headers, truncated rows and missing libraries. Ensure a
 failed encode leaves an existing file intact.
+
+Build with and without each optional provider. Check warning counts and
+run both binaries on hosts with the opposite availability. Verify success
+after installing a missing provider without rebuilding. Inject an ABI
+mismatch, a missing symbol and concurrent first use. Check typed errors,
+absence of library stderr and continued success of unrelated formats.
+Exercise both config bounds exactly and one unit over, concurrent callers
+with different limits, nonpositive limits and overflow with raised limits.
 
 ## Not included
 

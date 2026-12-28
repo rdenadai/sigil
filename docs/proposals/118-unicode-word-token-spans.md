@@ -39,10 +39,11 @@ retain every scalar, including CR and LF.
 ```sigil
 import std.formats.tokens as tokens
 
-fn main():
+fn main() -> Result[None, PipelineError]:
     let value = 'Olá, café e cafe\u{301}.'
     for token in tokens.words(value):
         print(value.slice(token.start, token.end))
+    return Ok(None)
 ```
 
 | Text | Start | End |
@@ -58,12 +59,13 @@ before tokenization would invalidate the stored offsets.
 ```sigil
 import std.formats.tokens as tokens
 
-fn main():
+fn main() -> Result[None, PipelineError]:
     let value = 'Ready? Go!'
     for sentence in tokens.sentences(value):
         print(sentence.start)
         for word in tokens.words(sentence.text):
             print(sentence.start + word.start)
+    return Ok(None)
 ```
 
 The spans are `[0, 7)` for `Ready? ` and `[7, 10)` for `Go!`. Word
@@ -92,6 +94,11 @@ author intent. Case folding and normalization apply explicitly to the output
 text. Neither changes the meaning of offsets into the original source.
 
 ## Error handling and ownership
+
+Both examples propagate `PipelineError` because a `for` loop over any
+`Iterator[T]` must distinguish failure from normal exhaustion under
+[SEP-028](028-iterator-values-and-consumption.md). Immutable text needs
+no exception to the shared cursor contract.
 
 Valid strings require no decoding error or fallible constructor. Decode
 external bytes before calling these functions. Iterators obey ordinary

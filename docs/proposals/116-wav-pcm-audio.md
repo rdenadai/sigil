@@ -25,18 +25,24 @@ Add `std.formats.wav`. `Sound` is a record containing
 Each column is one frame. Mono has shape `[1, frames]`. The samples for
 each channel occupy a row in original interleaving order.
 
-- `wav.decode(data: list[byte], max_frames: int64 = 16_777_216) -> Result[Sound, WavError]`
+- `wav.decode(data: list[byte], config: media.Config = media.config()) -> Result[Sound, WavError]`
   reads a single little-endian RIFF/WAVE container.
-- `wav.encode(sound: Sound, format: Format = Format.Pcm16, max_frames: int64 = 16_777_216) -> Result[list[byte], WavError]`
+- `wav.encode(sound: Sound, format: Format = Format.Pcm16, config: media.Config = media.config()) -> Result[list[byte], WavError]`
   returns an independent byte buffer ready for `fs.write_bytes`. Choose
   the destination format explicitly when preserving precision matters.
 - `Format` has `Pcm8`, `Pcm16`, `Pcm24`, `Pcm32`, `Ieee32` and `Ieee64`.
   Encoded PCM width counts bits per sample, independent of channel count.
 
+Use the immutable [shared limits](115-still-image-png.md#shared-limits)
+from `std.formats.media`. Pass a value per operation to raise or lower
+the expanded-byte or frame ceiling. Defaults apply independently on every
+omitted argument. No mutable process configuration is involved.
+
 ## Complete examples
 
 ```sigil
 import std.formats.wav as wav
+import std.formats.media as media
 
 fn main() -> Result[None, wav.WavError]:
     let sound = wav.Sound {
@@ -44,7 +50,8 @@ fn main() -> Result[None, wav.WavError]:
         sample_rate: 48000
     }
     let data = try wav.encode(sound, format=wav.Format.Pcm24)
-    let copy = try wav.decode(data)
+    let limits = media.config(max_bytes=536_870_912, max_frames=32_000_000)
+    let copy = try wav.decode(data, config=limits)
     print(copy.samples.shape())  # [2, 2]
     print(copy.sample_rate)      # 48000
     return Ok(None)
@@ -107,9 +114,13 @@ frame count against `data`. Write zero padding outside chunk payloads.
   output lengths. Check field widths including the 16-bit block alignment
   and 32-bit byte rate and RIFF size before reserving output.
 
-A frame limit alone cannot bound a multichannel matrix. Also cap the
-expanded samples at 33,554,432 values (256 MiB) per call. Verify this
-product before allocating, including when the caller raises `max_frames`.
+Validate all config limits as positive before processing. Ignore the pixel
+bound thereafter. On both encode and decode require `frames <= max_frames`
+and `channels * frames * 8 <= max_bytes` with checked products. Defaults
+allow 16,777,216 frames and 256 MiB of expanded samples. For eight channels
+the byte cap therefore limits a default call to 4,194,304 frames. Exceeding
+either bound returns `LimitExceeded` before allocating the result. Raising
+a bound still leaves RIFF, platform and checked arithmetic limits in force.
 
 ## Implementation notes
 
@@ -136,7 +147,7 @@ would require a separate metadata preservation contract.
 ## Decisions for review
 
 All six formats and multichannel audio are in scope. Confirm the proposed
-memory ceiling, default PCM16 output and loss of speaker labels before
+default byte budget, default PCM16 output and loss of speaker labels before
 acceptance. Channel layout metadata would require extending `Sound`.
 
 ## Validation
@@ -146,7 +157,9 @@ Cross-read independent files, including extensible float and PCM. Exhaust
 ties for wider widths. Include odd-byte mono data, unknown padded chunks,
 empty signals, multichannel impulses, wrong masks, duplicate chunks, invalid
 rates and lengths near unsigned overflow. Compare the samples and order
-independently of header layout.
+independently of header layout. Test exact and one-over frame and byte
+boundaries, plus parallel reads of the same file with different limits.
+A failed low-limit call must leave the higher-limit call and defaults intact.
 
 ## Not included
 
