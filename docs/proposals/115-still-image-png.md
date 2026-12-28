@@ -7,90 +7,164 @@ implemented:
 superseded-by:
 ---
 
-# PNG Images and Pixel Transforms
+# Image Codecs and Pixel Transforms
 
 > **Status:** proposed. Addresses [#744](https://git.rdenadai.dev/rdenadai/sigil/issues/744).
 
 ## Motivation
 
-Programs often need a small, inspectable pixel buffer for previews and data
-processing. [SEP-059](059-numeric-matrices.md) supplies that representation. Separate
-file encoding from numerical operations so callers can crop a matrix without
-linking a codec or reading a file.
+A thumbnail service accepts images from users, crops them and writes previews.
+A numerical program might already have pixels in memory. Both need the same
+shape and sample rules. A service also needs bounded decoding, a way to
+choose a file format and a clear failure when a conversion would lose alpha.
 
 ## Proposed interfaces
 
-Use `Matrix[int32]` with shape `[height, width, channels]`. Each channel is in
-`0..255`. One channel denotes grayscale, three denote RGB, and four denote
-RGBA with straight alpha. The origin is the top-left corner.
+Import `std.formats.image` for files and bytes. In these signatures `Pixels`
+stands for `Matrix[int32]`. The dimensions are `[height, width, channels]`.
+Samples range from 0 through 255. One channel means grayscale, three RGB,
+four straight-alpha RGBA. Pixel (0, 0) is at the upper left. Coordinates
+are `int64` with x along the width and y along the height.
 
-- `png.decode(data: bytes, max_pixels: int64 = 16_777_216) -> Result[Matrix[int32], PngError]`
-  decodes one image. The limit counts pixels across the two spatial axes.
-- `png.encode(pixels: Matrix[int32], max_pixels: int64 = 16_777_216) -> Result[bytes, PngError]`
-  emits an 8-bit PNG in the model implied by the channel count.
-- `image.crop(pixels: Matrix[int32], x: int64, y: int64, width: int64, height: int64) -> Result[Matrix[int32], ImageError]`
-  extracts a rectangle with a top-left origin and an exclusive right and bottom edge.
-- `image.resize_nearest(pixels: Matrix[int32], width: int64, height: int64, max_pixels: int64 = 16_777_216) -> Result[Matrix[int32], ImageError]`
-  resizes spatial axes and preserves channels.
-- `image.grayscale(pixels: Matrix[int32]) -> Result[Matrix[int32], ImageError]`
-  maps grayscale, RGB, or opaque RGBA to one channel.
+- `image.read(path: string, max_pixels: int64 = 16_777_216) -> Result[Pixels, ImageError]`
+  recognizes the format from the data even if the filename is misleading.
+- `image.write(path: string, pixels: Pixels, quality: Option[int32] = None) -> Result[None, ImageError]`
+  selects the format by case-insensitive extension. Encode before attempting
+  atomic replacement using `fs.write_bytes`. Both path calls use blocking I/O.
+- `image.decode(data: list[byte], max_pixels: int64 = 16_777_216) -> Result[Pixels, ImageError]`
+  applies the same content detection without file I/O.
+- `image.encode(pixels: Pixels, format: Format, quality: Option[int32] = None) -> Result[list[byte], ImageError]`
+  requires an explicit destination format. JPEG defaults to 90. A supplied
+  quality must be in 1 through 100 and the format must be JPEG.
 
-Place the codec in `std.formats.png` and the transforms in
-`std.numbers.image`. Byte interfaces compose with existing file I/O. This
-first version proposes one codec and one resizing method.
+Use `std.numbers.image` for transforms, imported below as `pixel`. Each call
+takes `pixels: Pixels` first and returns `Result[Pixels, ImageError]` unless
+specified otherwise. The modules re-export the same error type from a shared
+Sigil module with no codec dependency.
+
+| Call after the pixels argument | Meaning |
+|---|---|
+| `crop(x, y, width, height)` | Copy the rectangle with exclusive right and lower bounds. Reject any overrun. |
+| `resize(width, height, method: Method = Method.Bilinear, max_pixels: int64 = 16_777_216)` | Resample with `Nearest`, `Bilinear` or `Bicubic`. |
+| `rotate(turns: int32 = 1)` | Rotate clockwise in quarter turns modulo four. |
+| `flip(axis: Axis)` | `Horizontal` reverses columns, `Vertical` reverses rows. |
+| `convert(color: Color)` | Produce `Gray`, `Rgb` or `Rgba`. |
+| `convolve(kernel: Matrix[float64])` | Apply a finite, nonempty, odd-by-odd kernel to each color channel. |
+| `blur()` | Apply the outer product of [1,2,1] with itself divided by 16. |
+| `sharpen()` | Use 5 at the center, −1 at four axial neighbors and zero elsewhere. |
+| `normalize()` | Return `Result[Matrix[float64], ImageError]` by dividing every channel by 255. |
+
+## Complete examples
 
 ```sigil
-import std.formats.png as png
-import std.numbers.image as image
+import std.formats.image as image
+import std.numbers.image as pixel
 
-fn main():
-    let pixels: Matrix[int32] = m![[[255, 0, 0], [0, 128, 255]]]
-    match image.resize_nearest(pixels, width=4, height=2):
-        Ok(preview) => print(png.encode(preview))
-        Err(problem) => print(problem)
+fn main() -> Result[None, image.ImageError]:
+    let source = try image.read('photo.png')
+    let preview = try pixel.resize(source, width=320, height=180)
+    let rgb = try pixel.convert(preview, pixel.Color.Rgb)
+    return image.write('small.jpg', rgb, quality=Some(85))
+```
+
+The destination is 320 by 180 even if this changes the aspect ratio.
+If any resized pixel has nonopaque alpha, conversion fails before writing.
+
+```sigil
+import std.numbers.image as pixel
+
+fn main() -> Result[None, pixel.ImageError]:
+    let row: Matrix[int32] = m![[[255, 0, 0], [0, 128, 255]]]
+    let gray = try pixel.convert(row, pixel.Color.Gray)
+    print(try pixel.rotate(gray))  # [[[76]], [[104]]]
+    return Ok(None)
 ```
 
 ## Semantics
 
-Decode non-interlaced grayscale, RGB, and RGBA PNGs with exactly eight bits
-per channel. Report `Malformed`, `Unsupported`, or `LimitExceeded` for bad
-input, out-of-scope formats, and excessive image size, respectively.
-Reject palette images, grayscale with alpha, `tRNS`, and animated PNG in
-this version so transparency and frame selection stay explicit. Validate
-required structure and CRCs. The returned values are stored sample values.
-Ignore optional color-profile and orientation metadata and preserve file
-row order. Encoding accepts only valid shape and sample range and uses the
-same logical row order for contiguous matrices and strided views.
+The first delivery includes PNG and JPEG. The following rows define the
+remaining scope of the same proposal. Unsupported modes return an error.
 
-Before allocating, check positive dimensions, checked products for pixels,
-row bytes and the expanded matrix, and the product against platform size
-limits. Require a positive `max_pixels`. Configure the codec to bound
-ancillary allocations as well as the decoded raster. A supported native
-codec such as libpng follows [SEP-094](094-native-dependencies.md) and
-needs standard build diagnostics and dependency documentation. The
-numerical module must build independently.
+| Format and extensions | Supported subset |
+|---|---|
+| `Png` .png | Non-interlaced 8-bit gray, RGB and RGBA. Check chunk structure and CRCs. Reject palettes, color keys, gray-alpha and animation. |
+| `Jpeg` .jpg .jpeg | 8-bit baseline gray or three-component color converted to RGB. Reject CMYK and alpha. Encoding is lossy. |
+| `Webp` .webp | One lossless RGB or RGBA image. Preserve transparent pixel colors. |
+| `Bmp` .bmp | Uncompressed 24-bit BGR, normalize scanline orientation and row padding. |
+| `Ppm` .ppm and `Pgm` .pgm | Binary P6 RGB and P5 gray, maximum value 255. |
 
-Transforms accept positive dimensions and report `InvalidShape`,
-`InvalidSample`, `OutOfBounds`, or `LimitExceeded` as applicable. They return
-independent matrices in logical row-major order. Crop rejects rectangles
-outside the source. Nearest sampling maps each destination coordinate
-`i` to `floor(i * input_size / output_size)` independently per axis using
-overflow-safe arithmetic. Grayscale computes
-`floor((299*R + 587*G + 114*B + 500) / 1000)` over stored samples.
-RGBA conversion reports `UnsupportedAlpha` if any alpha differs from
-255 so callers explicitly choose how to composite transparent pixels.
+Ignore optional profiles and orientation tags. Operate on stored values with
+no automatic gamma correction. Require a supported channel count on encode.
+Converting gray to RGB duplicates the sample. Adding alpha sets it to 255.
+Dropping alpha requires all alpha values to equal 255. Gray conversion
+uses `floor((299*R + 587*G + 114*B + 500) / 1000)`.
 
-## Validation and scope
+Resize maps destination coordinate i to `(i + 0.5) * source / target - 0.5`.
+Nearest rounds ties toward the larger index. Linear interpolation is separable.
+Bicubic uses Keys cubic convolution with a = −0.5. Clamp edge coordinates.
+Interpolate RGBA with premultiplied colors, then unpremultiply, using black
+at zero alpha. Nearest copies all channels verbatim. Convolution reverses
+both kernel axes, replicates border samples and leaves alpha unchanged.
+Round computed colors to nearest with even ties and saturate to 0 through 255.
+Every result owns independent storage in logical row-major order, including
+identity operations on views.
 
-Use independently generated PNGs for each color model, exact pixel
-round trips, dimensions of one and odd sizes, alpha preservation,
-noncontiguous matrices, and crop or resize edge cases. Test malformed
-headers and CRCs, unsupported variants, oversized dimensions, and
-missing native dependencies. Measure throughput and peak decoded memory
-for the same fixtures. JPEG and additional formats, color management,
-interpolation, drawing, and computer vision need separate review.
+## Error handling
+
+`ImageError` carries a stable reason, operation and message, retaining the
+original `IoError` on file failures. Distinguish `InvalidShape`, `InvalidSample`,
+`InvalidOption`, `OutOfBounds`, `UnsupportedAlpha`, `Malformed`, `Unsupported`,
+`LimitExceeded`, `NumericalFailure` and `Io`. Validate options first, then
+headers or shape, then samples. Reject nonpositive dimensions or limits.
+Check products for pixels, expanded bytes and row strides before allocation.
+A pixel limit bounds the two spatial axes. Impose separate documented budgets
+on compressed input, output and codec scratch storage before accepting each
+backend. Reject oversized metadata without decompressing it.
+
+## Implementation notes
+
+Keep dispatch, transforms and simple BMP and portable map readers in Sigil.
+Prototype libpng, libjpeg-turbo and libwebp behind small isolated bindings
+using [SEP-094](094-native-dependencies.md). Release scratch buffers on
+every failure. A dynamic detector requires all supported codecs. A program
+using only numerical transforms requires none. Test which dependencies the
+compiler retains for a constant format before promising narrower linking.
+
+## Performance and memory
+
+For P pixels and C channels, direct transforms use O(PC) time and output.
+An H by W kernel costs O(PCHW). A 4096 by 4096 RGBA int32 output alone
+uses 256 MiB. Measure peak RSS including source, destination and codec copies.
+Compare 256², 1080p and 4K inputs in normal and optimized builds under
+`tests/benchmarks/`. Report megapixels per second and encoded byte counts
+separately for decoding, resizing and writing.
+
+## Alternatives considered
+
+Per-codec public functions duplicate the common path and error rules.
+A packed native image would require an explicit copy before matrix arithmetic.
+Keeping [SEP-059](059-numeric-matrices.md) storage makes that cost visible.
+
+## Decisions for review
+
+The requested scope covers multiple codecs and general transforms. Confirm
+the proposed format subsets, quality policy, right-angle rotation and
+resource budgets against real files before acceptance.
+
+## Validation
+
+Use independent readers and writers. Compare lossless samples exactly and
+measure JPEG error against fixed fixtures. Include one-pixel axes, strided
+views, asymmetric kernels, half-pixel ties, transparent borders, corrupt
+checksums, oversized headers, truncated rows and missing libraries. Ensure a
+failed encode leaves an existing file intact.
+
+## Not included
+
+Animation, color management, arbitrary drawing and computer vision models.
 
 ## References
 
 - [PNG specification](https://www.w3.org/TR/png-3/)
-- [Matrix callbacks, #732](https://git.rdenadai.dev/rdenadai/sigil/issues/732) may help subsequent transforms. The core interfaces here have no callback dependency.
+- [Netpbm PPM](https://netpbm.sourceforge.net/doc/ppm.html)
+- [WebP container](https://developers.google.com/speed/webp/docs/riff_container)

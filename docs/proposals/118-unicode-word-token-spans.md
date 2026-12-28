@@ -7,27 +7,34 @@ implemented:
 superseded-by:
 ---
 
-# Unicode Word Token Spans
+# Unicode Word and Sentence Spans
 
 > **Status:** proposed. Addresses [#747](https://git.rdenadai.dev/rdenadai/sigil/issues/747).
 
 ## Motivation
 
-Search, indexing and basic word statistics benefit from a common
-Unicode token stream. Applications highlighting matches also need
-positions from the original string, including across accents and
-multi-byte characters.
+A search result needs offsets into the user's original text. A reading
+application needs complete sentences, including the punctuation that ends
+them. Splitting at spaces loses information about both. Use one cursor
+contract for these tasks and share the language's Unicode tables.
 
 ## Proposed interfaces
 
 Add `std.formats.tokens`.
 
-- `tokens.words(value: string) -> Iterator[Token]` traverses word tokens
-  lazily in source order.
-- `Token` has `text: string`, `start: int64`, and `end: int64`.
-  Offsets are zero-based Unicode scalar positions, with an inclusive
-  start and an exclusive end. For each token,
-  `value.slice(token.start, token.end) == token.text`.
+- `tokens.words(value: string) -> Iterator[Token]` yields word segments
+  containing at least one letter or number, in source order.
+- `tokens.sentences(value: string) -> Iterator[Token]` yields every nonempty
+  sentence segment in source order, including punctuation and spacing.
+- `Token` is a record with `text: string`, `start: int64` and `end: int64`.
+  These zero-based Unicode scalar positions include the start and exclude
+  the end. Each token satisfies `value.slice(token.start, token.end) == token.text`.
+
+For physical lines use the existing `value.lines()` of
+[SEP-071](071-text-operations.md). It removes line endings. Sentence spans
+retain every scalar, including CR and LF.
+
+## Complete examples
 
 ```sigil
 import std.formats.tokens as tokens
@@ -38,48 +45,111 @@ fn main():
         print(value.slice(token.start, token.end))
 ```
 
+| Text | Start | End |
+|---|---|---|
+| `Olá` | 0 | 3 |
+| `café` | 5 | 9 |
+| `e` | 10 | 11 |
+| `cafe\u{301}` | 12 | 17 |
+
+The last accent occupies its own scalar position. Normalizing the source
+before tokenization would invalidate the stored offsets.
+
+```sigil
+import std.formats.tokens as tokens
+
+fn main():
+    let value = 'Ready? Go!'
+    for sentence in tokens.sentences(value):
+        print(sentence.start)
+        for word in tokens.words(sentence.text):
+            print(sentence.start + word.start)
+```
+
+The spans are `[0, 7)` for `Ready? ` and `[7, 10)` for `Go!`. Word
+positions inside a sentence are relative to its own string. The example
+prints 0, 0, 7, 7 on separate lines.
+
 ## Semantics
 
-Use Unicode UAX #29 default word boundaries with the same pinned Unicode
-version proposed for graphemes in [SEP-107's draft](https://git.rdenadai.dev/rdenadai/sigil/pulls/750).
-Compute the boundaries over the original input. Emit each resulting
-segment containing a letter (general category `L`) or a number
-(general category `N`). Skip standalone punctuation, whitespace, and
-symbol-only segments. Keep joining punctuation and combining marks
-inside the segment selected by the boundary rules. For example,
-`can't` and `3.14` each yield one token, and `Olá` and
-`cafe\u{301}` retain the original accent representation. An empty
-input yields no tokens.
+Apply default word and sentence boundaries from Unicode 17.0.0 UAX #29,
+using the version shared with [SEP-107](https://git.rdenadai.dev/rdenadai/sigil/pulls/750).
+Compute boundaries before filtering. A word segment qualifies if any scalar
+has general category L or N, including decimal and other numbers. Keep
+joining punctuation and combining marks inside the original segment.
+For example `can't` and `3.14` each yield one word. Standalone punctuation,
+symbol-only segments and isolated combining marks yield no words.
 
-Default boundaries apply to CJK and other scripts without any
-dictionary tailoring. Applications needing language-specific word
-segmentation may use a package. Normalization and case folding are
-explicit operations on token text. Such transformations may change
-length, and stored spans remain positions in the original input.
+Sentence segmentation has no category filter. Adjacent spans meet exactly.
+Concatenating the returned text reconstructs the source even when it is
+only whitespace. Trailing whitespace belongs to the segment chosen by the
+boundary rules. Never trim individual spans. Empty input yields no tokens
+from either iterator.
 
-The iterator retains its source while live and produces owned token
-strings. This ensures token text remains usable if the caller drops
-the cursor. Traversal keeps the cursor and current segment state
-without building a token list or a table of byte offsets. Valid Sigil
-strings need no additional decode error. Offset semantics follow
-[SEP-071](071-text-operations.md).
+Apply the defaults across scripts, including CJK. These rules offer no
+dictionary tailoring, locale-specific abbreviation handling or inference of
+author intent. Case folding and normalization apply explicitly to the output
+text. Neither changes the meaning of offsets into the original source.
 
-## Validation and scope
+## Error handling and ownership
 
-Run the pinned Unicode `WordBreakTest` fixtures on the boundary engine,
-then test the letter/number filter separately. Check original-source
-slices for diacritics, apostrophes, decimal numbers, CJK characters,
-standalone combining marks, pure emoji, and supplementary-plane
-letters. Check prefix traversal and document retention for a large
-source. Benchmark output-equivalent token streams in time and peak
-memory.
+Valid strings require no decoding error or fallible constructor. Decode
+external bytes before calling these functions. Iterators obey ordinary
+cursor aliasing, exhaustion and downstream error behavior. Each cursor
+retains the source while needed. Returned strings own their text and remain
+valid after the cursor is dropped. Releasing the last cursor must release
+the source when no other references exist.
 
-A later extension can use this stream for n-grams or frequency counts
-after defining stable ordering. Sentence splitting deserves its own
-rules and fixtures. Stemming, tagging, named entities and statistical
-models belong in packages.
+## Implementation notes
+
+Implement both scanners in Sigil with generated word, sentence and general
+category tables shared with SEP-107. Record source files, checksums,
+generator version and Unicode license. No external segmentation dependency
+or runtime download is required. Advance byte and scalar positions together.
+Store candidate boundaries and enough context to handle ignored characters,
+lookahead and regional indicator parity. Copy the selected byte range once
+when yielding. A repeated scalar slice from the beginning of the source
+would risk quadratic cost.
+
+## Performance and memory
+
+Target O(n) traversal for n input scalars plus the cost of copied output.
+Keep bounded scanner state, the retained input and current result. A single
+sentence can span the entire source. Lazy traversal cannot guarantee a
+constant first-token latency. Benchmark first-token latency, full traversal,
+peak RSS and generated table size in `tests/benchmarks/` with ASCII,
+combining runs, mixed scripts and long punctuation-free passages.
+Compare normal and optimized builds on equivalent output. Double the input
+size to detect repeated scans and measure early cursor disposal separately.
+
+## Alternatives considered
+
+Whitespace splitting breaks contractions and punctuation handling. A borrowed
+substring could keep an entire book alive after the caller saves one token.
+Owned text gives predictable retention. Byte offsets would need conversion
+before calling the existing scalar-based slice API.
+
+## Decisions for review
+
+Use default Unicode boundaries for both operations and share one pinned
+data release. When changing that release, publish changed boundaries for
+a representative corpus so users can rebuild stored indexes deliberately.
+
+## Validation
+
+Run `WordBreakTest.txt` and `SentenceBreakTest.txt` on the underlying
+boundary engine before filtering. Test the word filter independently.
+Check the slice identity, monotonic nonoverlap, sentence reconstruction and
+exact exhaustion. Cover Arabic numerals, apostrophes, decimal points,
+Hangul, CJK, supplementary-plane letters, emoji sequences, CRLF, isolated
+marks and empty input. Compare each saved token after dropping the cursor.
+
+## Not included
+
+BPE, WordPiece, language-specific dictionaries, stemming and classification
+belong in external packages.
 
 ## References
 
-- [Unicode Text Segmentation](https://www.unicode.org/reports/tr29/)
-- [#735, Unicode boundaries](https://git.rdenadai.dev/rdenadai/sigil/issues/735)
+- [Unicode Text Segmentation, revision 47](https://www.unicode.org/reports/tr29/tr29-47.html)
+- [Unicode 17.0.0 boundary properties and tests](https://www.unicode.org/Public/17.0.0/ucd/auxiliary/)

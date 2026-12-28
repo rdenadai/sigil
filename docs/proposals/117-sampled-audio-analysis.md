@@ -7,93 +7,173 @@ implemented:
 superseded-by:
 ---
 
-# Sampled Audio Analysis
+# Signal Processing and Audio Analysis
 
 > **Status:** proposed. Addresses [#746](https://git.rdenadai.dev/rdenadai/sigil/issues/746).
 
 ## Motivation
 
-Audio programs need channel-wise levels and short-time spectra from
-sample matrices. Build these operations over the public
-[Fourier transform API](096-fourier-transforms.md) and
-[complex matrices](095-complex-numbers-as-elements.md). The WAV codec is
-independent. Samples from any source may use the same shape convention.
+A sensor trace and a sound recording both need filters, spectra and peak
+locations. Put the shared numerical work in `std.numbers.signal` and the
+sample-rate-aware conveniences in `std.numbers.audio`. Inputs need no
+file header or playback device. [SEP-116](116-wav-pcm-audio.md) supplies
+compatible samples.
 
 ## Proposed interfaces
 
-Add `std.numbers.audio`. Inputs have shape `[channels, frames]`,
-with time on axis 1, including for a mono signal.
+In these signatures `Samples` means `Matrix[float64]` with nonempty shape
+`[channels, frames]`, including one row for mono. Process channels independently.
+Each function returns `Result[T, SignalError]` with T listed below. Both
+modules export the same error. Lengths and positions are `int64`, rates in
+hertz are `int32`. All calls are synchronous numerical operations.
 
-- `audio.rms(samples: Matrix[float64]) -> Result[Matrix[float64], AudioError]`
-  computes one root-mean-square value per channel and returns
-  `[channels, 1]`. It takes neither a sample rate nor an FFT dependency.
-- `audio.stft(samples: Matrix[float64], sample_rate: int32, fft_size: int64, hop: int64, window: Window = Window.Sine) -> Result[Spectrum, AudioError]`
-  computes a one-sided short-time Fourier transform per channel.
-  `Window` has `Sine` and `Rectangular` values.
-- `audio.istft(spectrum: Spectrum) -> Result[Matrix[float64], AudioError]`
-  reconstructs the original frame count per channel.
-- `Spectrum` is an opaque value with read-only accessors
-  `bins() -> Matrix[complex]`, `sample_rate() -> int32`,
-  `fft_size() -> int64`, `hop() -> int64`, and
-  `frames() -> int64`. Here `frames()` is the original sample
-  count per channel. An accessed matrix must not allow mutating
-  the internal bins.
+### Shared signal processing
+
+| Call in `signal` | Success value |
+|---|---|
+| `rms(samples: Samples)` | `Samples` with one column of root-mean-square levels |
+| `window(kind: Window, size: int64, beta: float64 = 8.6)` | `list[float64]` of symmetric weights. Beta controls Kaiser only. |
+| `stft(samples: Samples, fft_size: int64, hop: int64, window: Window = Window.Sine)` | Opaque `Spectrum` holding complex bins and reconstruction metadata |
+| `istft(spectrum: Spectrum)` | `Samples` truncated to the original frame count |
+| `spectrogram(spectrum: Spectrum)` | `Matrix[float64]` of magnitudes with the same axes as bins |
+| `power(spectrum: Spectrum)` | `Matrix[float64]` of squared magnitudes, unnormalized |
+| `convolve(samples: Samples, kernel: list[float64])` | Full linear convolution with T + K − 1 columns |
+| `fir(samples: Samples, taps: list[float64])` | First T columns of convolution, with zero initial state |
+| `iir(samples: Samples, b: list[float64], a: list[float64])` | T output columns using numerator b and denominator a |
+| `autocorrelation(samples: Samples, max_lag: int64)` | One row per channel with lags 0 through max_lag |
+| `peaks(samples: Samples, minimum: Option[float64] = None)` | `list[list[int64]]` of ascending frame indices per channel |
+| `resample(samples: Samples, source_rate: int32, target_rate: int32)` | `Samples` sampled at the requested rate |
+
+`Spectrum` exposes `bins() -> Matrix[complex]`, `fft_size() -> int64`,
+`hop() -> int64`, `window() -> Window` and `frames() -> int64`. Bins
+returned to the caller cannot mutate the stored values. The original
+frame count tells inversion how many padded samples to discard.
+
+### Audio units
+
+- `audio.frequencies(sample_rate: int32, fft_size: int64)` returns
+  `list[float64]` of one-sided bin centers in hertz.
+- `audio.db(amplitude: float64, reference: float64 = 1.0)` returns
+  `float64` equal to 20 log10(amplitude/reference). Require nonnegative
+  amplitude and positive reference. Silence gives negative infinity.
+- `audio.amplitude(db: float64, reference: float64 = 1.0)` returns
+  `float64` equal to reference times 10 raised to db/20. Negative infinity
+  maps to zero. Reject other nonfinite values and nonpositive references.
+
+## Complete examples
 
 ```sigil
 import std.numbers.audio as audio
+import std.numbers.signal as signal
 
-fn main():
-    let samples = m![[0.0, 1.0, 0.0, -1.0, 0.0]]
-    print(audio.rms(samples))
-    match audio.stft(samples, sample_rate=8000, fft_size=4, hop=2):
-        Ok(spectrum) => print(audio.istft(spectrum))
-        Err(problem) => print(problem)
+fn main() -> Result[None, signal.SignalError]:
+    let samples = m![[0.0, 1.0, 0.0, -1.0]]
+    let spectrum = try signal.stft(samples, fft_size=4, hop=2, window=signal.Window.Rectangular)
+    print(try audio.frequencies(8000, 4))  # [0, 2000, 4000]
+    print(try signal.power(spectrum))      # about [[[0, 4, 0]]]
+    print(try signal.istft(spectrum))      # about [[0, 1, 0, -1]]
+    return Ok(None)
+```
+
+```sigil
+import std.numbers.signal as signal
+
+fn main() -> Result[None, signal.SignalError]:
+    let trace = m![[0.0, 2.0, 0.0, 1.0, 0.0]]
+    print(try signal.peaks(trace))            # [[1, 3]]
+    print(try signal.fir(trace, [0.5, 0.5]))  # [[0, 1, 1, 0.5, 0.5]]
+    return Ok(None)
 ```
 
 ## Semantics
 
-RMS uses scaled accumulation so finite inputs near the limits of
-float64 do not overflow or underflow merely because a squared
-intermediate would. All-zero channels return zero. All operations use
-logical axis order for noncontiguous views. RMS and STFT reject empty
-channels or a zero-frame signal and non-finite samples. Analysis
-accepts finite samples regardless of the PCM range and retains their
-scale. A non-finite computed result reports `NumericalFailure`.
+For N = fft_size ≥ 2 and 1 ≤ hop ≤ N, window k starts at k times hop.
+Append zeros to the right to cover T frames in
+`1 + ceil(max(0,T−N)/hop)` windows. Bins have shape
+`[channels, windows, floor(N/2)+1]`. Frequency b is b times sample_rate/N.
+Use [SEP-096](096-fourier-transforms.md) `rfft` on exactly N weighted
+values and `irfft(length=N)` on their spectrum. Forward sums are unscaled.
+Inversion weights each reconstructed window again, adds overlapping values
+and divides each original position by its sum of squared weights. Do not
+clip output to the PCM range.
 
-STFT requires a positive sample rate, `fft_size >= 2`, and
-`1 <= hop <= fft_size`. For `T` original samples, create
-`1 + ceil(max(0, T - fft_size) / hop)` windows. Window `k` starts at
-`k * hop` and always covers `fft_size` positions. Positions after
-the source are zero-padded. The rectangular window has weight 1.
-The sine window has weight `sin(pi * (i + 0.5) / fft_size)` at
-position `i`. Both have nonzero end weights, including for short
-signals. The result shape is `[channels, windows, floor(fft_size / 2) + 1]`.
-Bin `b` is at `b * sample_rate / fft_size` hertz.
+`Window.Rectangular` gives ones and `Sine` gives sin(π(i+0.5)/N).
+For θ = 2πi/(N−1), `Hann` gives 0.5−0.5 cos θ, `Hamming` gives
+0.54−0.46 cos θ, and `Blackman` gives 0.42−0.5 cos θ+0.08 cos 2θ.
+`Kaiser` uses I₀(β√(1−x²))/I₀(β) with x = 2i/(N−1)−1 and finite β ≥ 0.
+Pin mathematical zero endpoints exactly. Analysis permits zero endpoints.
+Inversion returns `UncoveredSample` if any source position has zero squared
+weight, including the first sample of an unpadded Hann analysis. Use Sine
+for reconstruction. This check applies even if the original value was zero.
 
-Use the public `fft.rfft` and `fft.irfft` with the FFT size specified
-even for odd sizes. For inversion multiply each time-domain window
-by the same weights, overlap-add contributions, and divide position
-by position by the sum of squared weights. Trim to the original
-frame count. The reconstructed output stays in float64 without
-PCM conversion or clipping. Check the output and intermediate shape
-products before allocation. `AudioError` distinguishes `InvalidShape`,
-`InvalidSample`, `InvalidConfig`, `LimitExceeded`, and
-`NumericalFailure`. A missing FFT dependency uses the compiler's
-[external dependency diagnostics](094-native-dependencies.md).
-Splitting FFT entry points from RMS must let an RMS-only application
-build without a spectral backend.
+Convolution uses zero extension. For IIR compute the weighted sum of current
+and past inputs minus the weighted sum of past outputs starting at a[1],
+then divide by nonzero a[0]. Coefficients must be finite and nonempty.
+Past values initially equal zero. Autocorrelation at lag k sums x[i]x[i+k]
+over valid pairs, without centering or scaling. Require 0 ≤ max_lag < T.
+Peaks have strictly lower immediate neighbors on both sides. For a plateau
+choose its lower middle index. Exclude boundary runs. Minimum is inclusive.
 
-## Validation and scope
+Resampling uses positive rates and `ceil(T * target_rate / source_rate)`
+frames. Align sample zero, extend with zeros, filter before decimation and
+compensate the filter delay. Equal rates copy the input. Return independent
+matrices in logical order for all transforms.
 
-Use synthetic silence, impulses and bin-aligned sinusoids. Check
-scaling and bins against an independent direct transform, then compare
-reconstructions for short inputs, odd and even sizes, non-overlapped
-and overlapping windows, and multichannel signals. Include a declared
-float64 tolerance and record peak memory. Expose magnitude via the
-existing complex matrix operations. Review editable spectra,
-resampling, filters, Mel/MFCC, playback and realtime work separately.
+## Error handling
+
+Report `InvalidShape` for invalid axes or empty samples, `InvalidSample`
+for nonfinite inputs, `InvalidConfig` for invalid parameters, `LimitExceeded`
+for shape or index arithmetic overflow, and `NumericalFailure` for unexpected
+nonfinite results. Include operation and offending channel or position when
+available. Validate shapes and window configuration before invoking FFT.
+Ordinary allocation failure follows the matrix runtime.
+
+## Implementation notes
+
+Implement the kernels in Sigil. Use scaled accumulation for RMS and a
+polyphase low-pass FIR for rate conversion after reducing the rate ratio.
+Prototype a symmetric Kaiser filter with β = 8.6 and 20 times the larger
+reduced factor plus one taps. Bound work for extreme ratios before
+committing to this design. Reuse the public FFT and
+[complex matrix](095-complex-numbers-as-elements.md) contracts. This SEP
+selects no external FFT library. RMS and filters need no spectral backend.
+
+## Performance and memory
+
+For C channels and W windows, target O(CWN log N) transform time with
+O(N) reused scratch plus output, excluding any FFT workspace. Direct
+filtering costs O(CTK) for K coefficients. Compare direct and FFT
+convolution across kernel lengths before selecting a crossover. In
+`tests/benchmarks/` measure frames per second, maximum RSS, and error
+separately for mono and eight-channel data, odd and even lengths and
+44.1 ↔ 48 kHz conversion, with and without optimization.
+
+## Alternatives considered
+
+An audio-only namespace forces sensor applications to adopt audio units.
+An editable spectrum allows inconsistent dimensions and reconstruction
+metadata. Start with immutable spectra and independent bin copies.
+
+## Decisions for review
+
+The requested scope includes filtering, peaks, spectra and conversion.
+Confirm the resampling filter's passband, attenuation and resource cap
+with reference measurements. Keep power distinct from spectral density.
+
+## Validation
+
+Compare against direct DFT sums, impulse responses and hand-computed lag
+products. For unit-scale signals up to N = 1024 and Sine with half overlap,
+target absolute reconstruction error ≤ 1e−10. Include silence, odd sizes,
+short signals, zero-weight boundaries, large finite RMS, unstable filters,
+plateaus and strided views. Measure alias rejection with a tone above the
+new Nyquist frequency and test impulse alignment after rate conversion.
+
+## Not included
+
+Playback, real-time scheduling, editable spectra and learned features.
 
 ## References
 
-- [SEP-116, WAV PCM Audio Files](116-wav-pcm-audio.md) defines the same sample axes.
-- [#681, SEP decision reconciliation](https://git.rdenadai.dev/rdenadai/sigil/issues/681) tracks the status of the Fourier and complex-number contracts. This proposal leaves backend selection to the Fourier implementation.
+- [SciPy polyphase resampling](https://docs.scipy.org/doc/scipy/reference/generated/scipy.signal.resample_poly.html)
+- [SEP decision reconciliation, #681](https://git.rdenadai.dev/rdenadai/sigil/issues/681)
