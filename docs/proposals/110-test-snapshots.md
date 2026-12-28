@@ -17,12 +17,12 @@ superseded-by:
 text or serialized bytes currently requires each project to define its own
 fixture paths, difference reports and update rules.
 
-## Proposed interface
+## Proposed interfaces
 
-Add a helper to `std.language.testing`. The candidate interface is
+Add a helper to `std.language.testing`. The interface is
 `testing.golden(path: string, actual: Union[string, list[byte]]) -> Result[None, SnapshotError]`.
 Use an explicit fixture path relative to the file declaring the test. The test
-runner resolves it inside that directory; reject absolute paths, directory
+runner resolves it inside that directory and rejects absolute paths, directory
 escapes and paths through symbolic links. A path names exactly one fixture file.
 
 ```sigil
@@ -50,26 +50,103 @@ fixture. Capture order must not affect the results of independent tests.
 
 ## Updates
 
-Evaluate an explicit `sigil test <file> --update-snapshots` mode for a later
-step of the same design. Default runs use read-only comparison, including in
-CI. The runner owns writes; it records candidate updates while executing and
+Enable explicit updates with `sigil test <file> --update-snapshots`.
+Default runs use read-only comparison, including in
+CI. The runner records candidate updates while executing and
 starts applying them only after the selected tests finish without unrelated
 failures. Snapshot differences or missing files in update mode are candidate
 updates. Conflicting candidates for one path fail before writes begin.
 Each file uses atomic replacement in its own directory. If a write fails,
 stop and report what was committed and what was pending.
 
-Start with an existing fixture directory, a user-selected test file and one
-process writing that directory. Normal parallel test execution remains
-read-only. A second update invocation targeting the same fixtures must be
-rejected or serialized. Approve the update workflow and its locking before
-enabling writes. The comparison helper can be reviewed independently.
+The same option works on `sigilc --test`. Require one explicit test file
+and existing fixture directories. Reject updates with a directory selector
+or when CI is nonempty, including under a filter. The project CI must set
+CI explicitly. Keep ordinary runs read-only regardless of environment.
+An update with zero selected tests fails without creating files.
+
+## Complete example
+
+For a test declared in `tests/render_test.sl`, create the directory
+`tests/snapshots/` and run the following locally.
+
+```sh
+sigil test tests/render_test.sl --update-snapshots
+sigil test tests/render_test.sl
+```
+
+The first run creates `tests/snapshots/greeting.txt` containing seven
+bytes including the newline. The second run passes without writing.
+Change the expected fixture from `Hello!` to `Hello?`, preserving its
+newline. A normal run now reports the first mismatch and exits nonzero.
+
+```text
+renders a greeting
+snapshots/greeting.txt  Mismatch at byte 5
+expected 0x3f
+actual   0x21
+```
+
+Run the update command again to accept the new output. Review the fixture
+diff in version control. Unselected tests and abandoned fixtures are never
+deleted. An unchanged fixture keeps its modification time.
+
+## Error and update contract
+
+`SnapshotError` contains `reason`, relative `path`, `message` and
+`offset: Option[int64]`. Reasons are Missing, Mismatch, InvalidPath,
+NoTest, PropertyTest and Io. A length-only mismatch uses the shorter
+length as the zero-based byte offset. Indicate EOF on that side. Bound
+each excerpt to 64 bytes before escaping control characters. Preserve
+the existing runner's JSON envelope and encode the same diagnostic data
+without ANSI sequences.
+
+During update a valid differing or missing fixture queues its complete
+owned bytes and returns `Ok(None)` so the surrounding assertion can
+continue. Invalid paths and I/O errors remain errors. Register the value
+of every call, including matching fixtures, to detect differing candidates
+for the same path independently of call order. Identical values coalesce.
+Conflicts, crashes, failed tests and cancellation before commit abort all
+queued changes and fail the run. Report counts of created, replaced and
+unchanged files only after applying updates.
+
+## Implementation notes and performance
+
+Resolve paths from the declaring test even through imported helpers.
+Disallow empty paths, absolute and drive-relative names, NUL, dot and
+parent components. Anchor traversal to open directories and refuse links
+at every step. Require regular files and reject multiple hard links for
+updates. Restrict update destinations to a `snapshots/` subtree under
+the declaring test to prevent accidental replacement of source files.
+Read-only comparisons accept any permitted relative fixture.
+
+Serialize updates by holding an exclusive operating-system lock for the
+declaring test directory from selection through commit. Reject competing
+updates. Fail closed on platforms lacking safe traversal or locking.
+Stage temporary files in their destination directories, verify the
+originals have not changed since comparison and rename in stable relative
+path order. Clean uncommitted files after failure. Atomicity is per file.
+Parallel readers may see different generations of different files.
+
+Compare existing fixtures in chunks with bounded scratch beyond the
+caller's bytes. Update mode may spool owned data to private temporary
+storage. Account for O(total candidate bytes) storage and O(paths)
+metadata. Benchmark first-byte, final-byte and equal comparisons on small
+fixtures and large binary files in `tests/benchmarks/`. Report throughput,
+peak memory and temporary disk usage for ordinary and update runs.
+
+## Decisions and alternatives considered
+
+Explicit paths survive test renames. Automatic rewriting on ordinary runs
+would hide regressions. Delayed commit allows a later unrelated assertion
+to veto the batch. Keep property-based fixtures, automatic pruning and
+cross-file transactions outside this design.
 
 ## Validation
 
-Test missing files, a one-byte difference, changed line endings, arbitrary
-bytes, Unicode and bounded reporting for large values. Verify that normal
-runs never write, that conflicting updates fail before writes, and that
-an unrelated failing assertion leaves fixtures unchanged. Validate outputs
-and failures in the reference and native runners. Keep generated benchmark
-data under #701 and test doubles on the existing effects or callable APIs.
+Test both runners for missing files, a one-byte difference, line endings,
+arbitrary bytes, Unicode, length-only mismatches and bounded diagnostics.
+Check filtered selections, conflicting updates, aliases, symbolic links,
+concurrent runs, parent traversal, read-only media, inherited CI settings
+and interruption during replacement. Verify that normal runs perform no
+writes and unrelated failures preserve all original fixtures.

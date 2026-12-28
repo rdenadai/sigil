@@ -7,7 +7,7 @@ implemented:
 superseded-by:
 ---
 
-# Matrix Axis Statistics and Histograms
+# Statistics, Regression and Histograms
 
 > **Status:** proposed. Answers [#733](https://git.rdenadai.dev/rdenadai/sigil/issues/733).
 
@@ -21,47 +21,128 @@ definition.
 
 ## Proposed interfaces
 
-- `stats.correlation_axis(a: Matrix[float64], b: Matrix[float64], axis: int64) -> Matrix[float64]`
-  applies the existing Pearson correlation slice by slice.
-- `stats.covariance_axis(a: Matrix[float64], b: Matrix[float64], axis: int64, sample: bool = false) -> Matrix[float64]`
-  does the same for covariance, preserving the existing sample option.
-- `stats.histogram(values: Numbers, edges: list[float64]) -> Result[Histogram, HistogramError]`
-  counts finite observations in explicit bins. `Numbers` denotes the existing
-  numeric input family of SEP-087. The result contains `counts: list[int64]`
-  and a copy of `edges`.
+Extend `std.numbers.stats`. Keep the existing scalar functions and matrix
+methods. `Numbers` means the public input family of SEP-087. Its matrix
+subset covers int8, int32, float32 and float64. Use explicit conversions
+where a wider integer might lose precision. In the following signatures
+`M` abbreviates `Matrix[float64]`. All scalar summaries return `float64`
+except the regression record.
+
+- `weighted_mean(x: Numbers, weights: Numbers)` uses nonnegative weights
+  of the same shape with a strictly positive total.
+- `percentile(x: Numbers, p: float64)` evaluates the existing quantile at
+  `p / 100`, for `0 <= p <= 100`. `iqr(x: Numbers)` is P75 minus P25.
+- `skewness(x: Numbers)` and `kurtosis(x: Numbers)` return population
+  standardized moments of order three and four. Kurtosis subtracts three
+  so a normal population has excess kurtosis zero.
+- `spearman(x: Numbers, y: Numbers)` computes Pearson correlation of the
+  average ranks, including ties. Existing `correlation(x, y)` stays Pearson.
+- `linear_fit(x: Numbers, y: Numbers) -> Line` returns `slope`,
+  `intercept` and `r_squared` as float64 fields. Fit y from x with a
+  free intercept by ordinary least squares.
+- `correlation_matrix(x: M, method: Method = Method.Pearson) -> M` and
+  `covariance_matrix(x: M, sample: bool = false) -> M` take rank-two
+  observations in rows and variables in columns. The result has one row
+  and column per variable. `Method` supports Pearson and Spearman.
+
+### Per-axis operations
+
+Each of `weighted_mean`, `percentile`, `iqr`, `skewness`, `kurtosis`,
+`spearman` and `correlation` has a corresponding `_axis` function taking
+M inputs and a final `axis: int64` after any required parameters. For
+example, `percentile_axis(x: M, p: float64, axis: int64) -> M`.
+`covariance_axis(x: M, y: M, axis: int64, sample: bool = false) -> M`
+keeps the optional sample switch last. `linear_fit_axis(x: M, y: M,
+axis: int64) -> Lines` has the same three fields as Line, each an M.
+
+All axis outputs preserve rank with the selected extent replaced by one.
+Apply SEP-059 axis checks. Paired inputs must have equal shapes, including
+weights. Each slice is independent. For shape [3, 2], axis 0 produces
+[1, 2]. A matrix of correlations over the same data produces [2, 2].
+
+### Histograms
+
+- `histogram(values: Numbers, edges: list[float64]) -> Result[Histogram, HistogramError]`
+  uses explicit boundaries. Histogram contains copied `edges` and
+  `counts: list[int64]`.
+- `auto_histogram(values: Numbers, bins: int64 = 0)` returns the same
+  result type. Zero selects ceil(sqrt(n)) equal-width bins. A positive
+  count requests that many bins. Use the observed minimum and maximum.
+  For a constant c, use [c - 0.5, c + 0.5] and a single automatic bin.
+  A positive explicit count still applies to that interval.
+- `histogram_axis(x: M, edges: list[float64], axis: int64) -> Result[Matrix[int64], HistogramError]`
+  replaces that axis with the bin count. Explicit shared edges make
+  neighboring slices comparable.
+- `histogram_nd(points: M, edges: list[list[float64]]) -> Result[Matrix[int64], HistogramError]`
+  takes one point per row, one edge list per column. Result dimension i
+  has length `edges[i].len() - 1`. Require at least one column.
+
+## Complete example
 
 ```sigil
 import std.numbers.stats as stats
 
-fn main():
-    let values = m![[1.0, 10.0], [2.0, 20.0], [3.0, 40.0]]
-    print(values.mean(axis=0))
-    print(stats.correlation_axis(values, values, axis=0))
-    print(stats.histogram([0.0, 0.5, 1.0], [0.0, 0.5, 1.0]))
+fn main() -> Result[None, stats.HistogramError]:
+    let x = [1.0, 2.0, 3.0]
+    let y = [3.0, 5.0, 7.0]
+    let line = stats.linear_fit(x, y)
+    print(line.slope)                    # 2
+    print(stats.spearman(x, y))          # 1
+    let rows = m![[1.0, 3.0], [2.0, 5.0], [3.0, 7.0]]
+    print(stats.percentile_axis(rows, 50.0, axis=0))  # [[2, 5]]
+    let bins = try stats.histogram(x, [1.0, 2.0, 3.0])
+    print(bins.counts)                   # [1, 2]
+    return Ok(None)
 ```
 
-## Semantics
+## Semantics and errors
 
-An explicit axis retains rank and replaces the reduced extent with one,
-including for a rank-one input. Require the two input shapes to match and use
-the axis validation of SEP-059. A constant or otherwise degenerate slice follows
-the corresponding scalar statistic, even when neighboring slices have valid
-results. Keep the existing scalar functions and existing one-matrix methods.
+Follow SEP-087 for empty reductions, incompatible lengths, invalid sample
+sizes and invalid parameters. Invalid weights, including nonfinite weights,
+and percentile bounds are precondition failures. Nonfinite observations in
+the new moment, fit and rank operations give NaN for the affected slice.
+A constant slice has undefined correlation, skewness and kurtosis. A fit
+requires at least two points. With constant x all fields are NaN. With
+varying x and constant y the slope is zero and R squared is NaN. Otherwise
+R squared is the square of the Pearson correlation.
 
-Histogram edges must be finite, strictly increasing, with at least two
-elements. Count `[left, right)` in every bin except the last, which includes
-the rightmost edge. Values outside the edges produce `OutsideRange`; nonfinite
-observations produce `NonfiniteValue`. Empty input returns zero counts.
-Report checked count overflow. Define one deterministic order for validation:
-edges first, then input in traversal order. Accept explicit edges initially so
-constant and empty input need no inferred interval policy.
+Histograms use typed errors for externally supplied data. Check shape and
+configuration, then edges from left to right, then observations in logical
+row-major order. Require at least two finite strictly increasing edges.
+Use half-open bins except for a closed rightmost boundary. Empty input
+with explicit edges yields zero counts. Automatic range selection requires
+finite, nonempty input. Report `InvalidShape`, `InvalidBins`, `InvalidEdges`,
+`EmptyInput`, `NonfiniteValue`, `OutsideRange` or `Overflow` as appropriate,
+with the first offending logical position when available. Return
+`InvalidEdges` when rounding would collapse adjacent generated boundaries.
+Check shape and byte products before allocation and additions before
+incrementing bins. Discard partial counts on error.
+
+## Implementation notes and performance
+
+Implement in Sigil using SEP-087 scaling and compensated sums. Center
+observations before computing products. Rescale weights by the maximum
+before accumulation. Rank by sorting original positions once per variable.
+Moment summaries and linear fitting need linear work and constant scratch
+per slice. Ranking and sorted percentiles need O(n log n) work and O(n)
+scratch. Reuse scratch between slices. Pairwise Pearson over d columns
+takes O(n × d²) work plus the square output. Locate bins with binary
+search. Dense multidimensional counts require the product of all bin counts.
+
+## Decisions and alternatives considered
+
+Explicit axis functions keep return types predictable. Separate automatic
+bin selection keeps a fixed-edge empty histogram useful. A square-root rule
+is inexpensive and deterministic. Adaptive density estimators, hypothesis
+tests, sparse histograms and multivariate regression remain separate work.
 
 ## Validation
 
-Compare joint reductions to calls on the individual slices of rank-two and
-rank-N fixtures. Cover invalid axes, shape mismatches, empty and constant
-slices, and insufficient sample size. For histograms, test every edge, adjacent
-floating-point values, repeated inputs, nonfinite values and count overflow
-through a controlled test hook. Coordinate shared sorting and measurement with
-#691. Defer inferred bin edges, histogram axes, Spearman and regression until
-these result shapes and edge rules settle.
+Check ties, translated and rescaled data, constant slices, invalid weights,
+empty axes, singleton samples, every bin edge, adjacent floating values,
+allocation overflow and counted overflow via a test hook. Compare slices
+against scalar calls and verify counts sum to the number of observations.
+Use independent high-precision fixtures for large offsets. Benchmark tall
+and wide inputs, sorted and shuffled ranks, strided axes and increasing
+bin products in `tests/benchmarks/`. Record throughput and peak memory in
+both build modes, including scratch reuse against separate slice calls.
