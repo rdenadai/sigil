@@ -200,3 +200,12 @@ of overlap and the endpoints for /30 through /32 and /126 through /128.
 Test the final all-ones address and early abandonment of huge iterators.
 Defer route selection, public reachability, interface enumeration and
 scoped literals to separate designs.
+
+## Revision history
+
+### Update — 2026-12-28
+
+- Added address classification, explicit masking and unmapping, network overlap and
+  lazy subnet and host traversal. Kept parsing strict about nonzero host bits.
+- Indexed the proposal under `networking` and recorded prerequisites for
+  implementation planning.

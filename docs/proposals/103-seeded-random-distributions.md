@@ -191,3 +191,13 @@ variance where finite and mass at boundaries. Verify count frequencies
 against independent small exact distributions. Cover rare events, tail
 overflow, extreme shapes and the switch between algorithms. No probabilistic
 test should pick a seed at run time.
+
+## Revision history
+
+### Update — 2026-12-28
+
+- Expanded the design to eleven distributions and versioned replay.
+- Required prototype measurements and deterministic fixtures before freezing V1 so a
+  sampler change cannot silently alter later draws.
+- Indexed the proposal under `numerical-computing`, `testing` and recorded
+  prerequisites for implementation planning.

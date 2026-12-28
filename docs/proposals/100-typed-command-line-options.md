@@ -232,3 +232,14 @@ versions must accept the original short form, the new field has only its
 long form, and the new help must show exactly one owner. Include `-h`,
 single-letter collisions, independent commands and an intentional reorder
 that a compatibility snapshot must flag.
+
+## Revision history
+
+### Update — 2026-12-28
+
+- Replaced the parser builder with a declarative record or command enum. Added
+  defaults, repeatable options and opt-in environment lookup.
+- Preserved the first declared short alias when adding a colliding field. Later owners
+  use the long spelling and receive a lint warning.
+- Indexed the proposal under `system`, `toolchain` and recorded prerequisites for
+  implementation planning.

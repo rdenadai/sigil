@@ -164,3 +164,12 @@ noncontiguous failing inputs. Under `tests/benchmarks/` measure time per
 element, allocations and peak RSS against explicit scalar loops in both
 build modes for contiguous, broadcast and transposed operands. Include
 early and late failure to check disposal of partial arrays.
+
+## Revision history
+
+### Update — 2026-12-28
+
+- Paired every proposed scalar operation with a matrix form. Specified broadcasting,
+  precision and the first failing coordinate for checked integer operations.
+- Indexed the proposal under `numerical-computing` and recorded prerequisites for
+  implementation planning.

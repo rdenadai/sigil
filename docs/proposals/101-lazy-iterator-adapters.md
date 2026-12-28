@@ -195,3 +195,14 @@ In `tests/benchmarks/` compare handwritten loops and pipelines at increasing
 input sizes in both build modes. Measure time, allocations and peak RSS.
 Bounded stages should plateau for fixed windows and a discarding consumer.
 For distinct and cycle, plot retained bytes against unique and cached counts.
+
+## Revision history
+
+### Update — 2026-12-28
+
+- Added `flatten`, `enumerate`, `distinct`, `cycle` and `repeat` to the six original
+  adapters.
+- Documented input bounds and candidate lint warnings for unbounded consumption,
+  including a distinct pull that cannot finish.
+- Indexed the proposal under `collections`, `errors` and recorded prerequisites for
+  implementation planning.

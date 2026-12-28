@@ -80,3 +80,15 @@ Name adjacent work that belongs elsewhere and any deferred features.
 Link the tracking issue, related SEPs and primary specifications. When the
 status becomes partial or implemented, add the guide and example links below
 the status line as required by the [lifecycle](README.md#lifecycle).
+
+## Revision history
+
+<!-- Omit this section on first submission. When revising the proposal,
+keep it last, replace the placeholders and preserve previous entries.
+Append one heading per edit date and one bullet per change, oldest first.
+Use the edit date here, keeping the original milestones in frontmatter. -->
+
+### Update — YYYY-MM-DD
+
+- Describe the change and its reason. State any impact on existing callers
+  and link the decision, issue or verification when available.
