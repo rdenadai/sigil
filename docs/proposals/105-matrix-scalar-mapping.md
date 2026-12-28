@@ -46,7 +46,7 @@ fn select_signal(value: float64) -> bool & {}:
     return value >= 0.5
 
 fn diagonal(index: list[int64], value: float64) -> float64 & {}:
-    return index[0] == index[1] ? value : 0.0
+    return index.get(0) == index.get(1) ? value : 0.0
 
 fn clip(value: float64, limit: float64) -> float64 & {}:
     return value > limit ? limit : value
@@ -130,3 +130,5 @@ method. Include a dtype-changing callback and a non-inlined callback.
   explicit propagation because matrices cannot store Result elements.
 - Indexed the proposal under `numerical-computing`, `type-system` and recorded
   prerequisites for implementation planning.
+- Used `list.get` for diagonal coordinates because bracket indexing on a
+  list fails with E0381. The callback still expects a rank-two matrix.

@@ -16,9 +16,11 @@ related: [044]
 
 ## Motivation
 
-[SEP-056](056-files-and-io-buffers.md) and `std.files.fs` already describe file
-copy, rename, removal and metadata. A tool that needs the literal target of
-a symbolic link or the available space at a directory lacks a stdlib query.
+[SEP-056](056-files-and-io-buffers.md) already provides
+`fs.read_link(path: string) -> Result[string, IoError]`. It returns the stored
+target of the final symbolic link, preserving relative components even when
+the target is missing. Tools still need to create links, manage permissions
+and check available disk space.
 
 ## Proposed interfaces
 
@@ -26,8 +28,6 @@ Extend `std.files.fs` with synchronous blocking operations using
 `IoError` from `std.files.io`. Each path is a string. Existing `info`
 and its `follow` switch keep their meaning.
 
-- `fs.read_link(path: string) -> Result[string, IoError]` returns the
-  stored target of the final link, preserving relative components.
 - `fs.symlink(target: string, path: string) -> Result[None, IoError]`
   creates a symbolic link at path. The target may be absent.
 - `fs.hard_link(target: string, path: string) -> Result[None, IoError]`
@@ -102,8 +102,8 @@ arithmetic. A result is a point-in-time observation, never a reservation.
 ## Implementation notes and performance
 
 Keep validation, conversion and records in Sigil. Reuse the file runtime
-for platform calls and native error conversion. Use a growing buffer to
-read a link until the entire target fits. Protect permission writes
+for platform calls and native error conversion. Reuse the existing link reader
+for round-trip tests. Protect permission writes
 against a final link substitution using a stable object handle and
 a supported no-follow operation. If a backend cannot enforce the
 required identity and link rules, fail before modifying anything.
@@ -140,3 +140,5 @@ both source and destination unchanged.
   limitations of portable permission bits.
 - Indexed the proposal under `filesystem`, `system` and recorded prerequisites for
   implementation planning.
+- Moved `fs.read_link` to the existing SEP-056 behavior. Relative and
+  dangling link reads already work and remain regression cases.

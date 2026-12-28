@@ -108,7 +108,11 @@ edges to the chosen endpoints and reject collapsed or nonfinite edges.
 import std.numbers.stats as stats
 from std.numbers.stats import Bins
 
-fn main() -> Result[None, stats.HistogramError]:
+fn main() -> Result[None, Error]:
+    try summarize()
+    return Ok(None)
+
+fn summarize() -> Result[None, stats.HistogramError]:
     let x = [1.0, 2.0, 3.0]
     let y = [3.0, 5.0, 7.0]
     let line = stats.linear_fit(x, y)
@@ -197,3 +201,5 @@ both build modes, including scratch reuse against separate slice calls.
   rules for small samples and tied quartiles.
 - Indexed the proposal under `numerical-computing` and recorded prerequisites for
   implementation planning.
+- Kept domain errors in example helpers and propagated them through
+  `Result[None, Error]` in `main` to use a supported entry point.
