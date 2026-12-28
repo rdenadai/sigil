@@ -106,7 +106,11 @@ import std.network.udp_sync as udp
 import std.chrono.time as time
 import std.network.net as net
 
-fn main() -> Result[None, net.NetError]:
+fn main() -> Result[None, Error]:
+    try broadcast_query()
+    return Ok(None)
+
+fn broadcast_query() -> Result[None, net.NetError]:
     let endpoint = net.Address { host: '0.0.0.0', port: 0 }
     let target = net.Address { host: '255.255.255.255', port: 7000 }
     let options = udp.Options(broadcast=true, timeout=Some(time.seconds(1)))
@@ -192,3 +196,5 @@ the socket after each timeout. Check both modes under sanitizers.
   distinguish deadlines from transport errors.
 - Indexed the proposal under `networking`, `concurrency` and recorded prerequisites
   for implementation planning.
+- Kept domain errors in example helpers and propagated them through
+  `Result[None, Error]` in `main` to use a supported entry point.

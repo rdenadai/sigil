@@ -110,7 +110,11 @@ wait uses a separate deadline after clearing the event.
 import std.concurrent.sync as sync
 import std.chrono.time as time
 
-async fn main() -> Result[None, sync.SyncError]:
+async fn main() -> Result[None, Error]:
+    try await wait_for_signal()
+    return Ok(None)
+
+async fn wait_for_signal() -> Result[None, sync.SyncError]:
     let ready = sync.event()
     try ready.set()
     try await ready.wait()
@@ -203,3 +207,5 @@ wait must print neither success nor timeout. Require sanitizer runs showing no l
   successful signal.
 - Indexed the proposal under `concurrency` and recorded prerequisites for
   implementation planning.
+- Kept domain errors in example helpers and propagated them through
+  `Result[None, Error]` in `main` to use a supported entry point.

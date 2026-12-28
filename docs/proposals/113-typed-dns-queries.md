@@ -79,7 +79,11 @@ answer prints its owner, lifetime and typed payload.
 ```sigil
 import std.network.dns as dns
 
-async fn main() -> Result[None, dns.DnsError]:
+async fn main() -> Result[None, Error]:
+    try await lookup_mail()
+    return Ok(None)
+
+async fn lookup_mail() -> Result[None, dns.DnsError]:
     let records = try await dns.lookup('example.test.', dns.Kind.Mx)
     for answer in records:
         print(answer.owner)
@@ -94,7 +98,11 @@ program prints the address and the absolute name `example.test.`.
 ```sigil
 import std.network.dns as dns
 
-async fn main() -> Result[None, dns.DnsError]:
+async fn main() -> Result[None, Error]:
+    try await lookup_names()
+    return Ok(None)
+
+async fn lookup_names() -> Result[None, dns.DnsError]:
     let addresses = try await dns.ipv4('example.test.')
     for address in addresses:
         print(address.to_string())
@@ -211,3 +219,5 @@ that applications using only `net.resolve` still build without c-ares.
   including cancellation and multipart TXT records.
 - Indexed the proposal under `networking`, `concurrency` and recorded prerequisites
   for implementation planning.
+- Kept domain errors in example helpers and propagated them through
+  `Result[None, Error]` in `main` to use a supported entry point.

@@ -66,7 +66,11 @@ fn read(data: list[byte], id: list[byte]) -> Result[list[byte], aead.AeadError]:
     let message = try aead.decode(data)
     return aead.open(key, message, associated_data=id)
 
-fn main() -> Result[None, aead.AeadError]:
+fn main() -> Result[None, Error]:
+    try round_trip()
+    return Ok(None)
+
+fn round_trip() -> Result[None, aead.AeadError]:
     let data: list[byte] = [byte(1), byte(2), byte(3)]
     let id: list[byte] = [byte(42)]
     let stored = try save(data, id)
@@ -197,3 +201,5 @@ Test cleanup under sanitizers and check that diagnostics contain no secrets.
   accepting persistent sealing.
 - Indexed the proposal under `security`, `serialization` and recorded prerequisites
   for implementation planning.
+- Kept domain errors in example helpers and propagated them through
+  `Result[None, Error]` in `main` to use a supported entry point.
