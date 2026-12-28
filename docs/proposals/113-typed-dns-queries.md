@@ -18,65 +18,132 @@ A program that explicitly queries DNS records also needs the record type, TTL
 and a way to tell an absent name from an existing name with no answers of
 the requested type.
 
+Mail routing needs MX priorities. Service discovery needs SRV weights and
+ports. An administrator may need TXT bytes exactly as published. Returning
+all answers as strings would force every application to parse them again.
+
 ## Proposed interfaces
 
-Add `std.network.dns` with
-`dns.lookup(name: string, kind: Kind) -> Task[Result[list[DnsRecord], DnsError]]`.
-Start with three `Kind` values and corresponding typed payloads.
+Add `std.network.dns`. The only operation is
+`lookup(name: string, kind: Kind) -> Task[Result[list[DnsRecord], DnsError]]`.
+Each returned record owns `owner: string`, `ttl_seconds: int64` and
+`data: Payload`. Each `Kind` selects one variant of the same name in
+`Payload`. The variant determines which fields exist.
 
-| Kind | Payload |
-| --- | --- |
-| `Kind.A` | IPv4 address |
-| `Kind.Aaaa` | IPv6 address |
-| `Kind.Cname` | Canonical DNS name |
+| Kind | Fields of the payload |
+|---|---|
+| `A` | `address: IpAddress` of family IPv4 |
+| `Aaaa` | `address: IpAddress` of family IPv6 |
+| `Cname` | `target: string` canonical name |
+| `Mx` | `preference: int32`, `exchange: string` |
+| `Txt` | `parts: list[list[byte]]` in wire order, including empty parts |
+| `Ns` | `server: string` |
+| `Ptr` | `target: string` for the queried owner |
+| `Srv` | `priority: int32`, `weight: int32`, `port: int32`, `target: string` |
+| `Soa` | `primary: string`, `mailbox: string` and `serial`, `refresh`, `retry`, `expire`, `minimum` as `int64` |
+| `Caa` | `flags: int32`, `tag: string`, `value: list[byte]` |
 
-Each `DnsRecord` has an owner name, a typed payload, and
-`ttl_seconds: Option[int64]` for the nonnegative TTL available from the backend.
-The production prototype should demonstrate that the backend exposes this value
-for answer records rather than manufacturing a TTL. Validate address payloads
-against the address rules of
-[proposed SEP-104](https://git.rdenadai.dev/rdenadai/sigil/pulls/749). Use an
-address value type if that proposal is accepted; otherwise return canonical
-address text in distinct IPv4 and IPv6 variants. This does not alter socket
-addresses.
+Use the address type of
+[proposed SEP-104](https://git.rdenadai.dev/rdenadai/sigil/pulls/749).
+Land that type before implementing these payloads. Preserve unsigned
+16-bit fields as nonnegative `int32` and 32-bit fields as nonnegative
+`int64`. SOA mailbox stays a DNS name. Preserve CAA flags, including
+unrecognized bits. Never assume TXT or CAA data is UTF-8.
+
+## Complete example
+
+In a local test zone, configure `example.test.` with a single MX record of
+preference 10, target `mail.example.test.` and TTL 60. A fresh, uncached
+answer prints its owner, lifetime and typed payload.
 
 ```sigil
 import std.network.dns as dns
 
-async fn aliases() -> Result[list[dns.DnsRecord], dns.DnsError]:
-    return await dns.lookup('www.example.test.', dns.Kind.Cname)
+async fn main() -> Result[None, dns.DnsError]:
+    let records = try await dns.lookup('example.test.', dns.Kind.Mx)
+    for answer in records:
+        print(answer.owner)
+        print(answer.ttl_seconds)
+        print(answer.data)
+    return Ok(None)
 ```
+
+For reverse DNS, query `dns.lookup('42.2.0.192.in-addr.arpa.', dns.Kind.Ptr)`
+for 192.0.2.42. For service discovery, use
+`dns.lookup('_chat._tcp.example.test.', dns.Kind.Srv)`. The caller decides
+how to select a service from its weighted answers.
 
 ## Semantics
 
-Query the supplied name as absolute irrespective of the final dot.
-Do not apply search suffixes. First accept ASCII DNS names, including their
-already encoded international labels. Validate names and record kinds before
-scheduling work. A lookup uses the configured resolver and does not change
-how `net.resolve` handles local hosts or search configuration.
+Use the system-configured recursive resolver through c-ares. Always query
+the absolute name in the Internet class, irrespective of a final dot.
+No search suffixes or hosts-file lookup apply. Keep `net.resolve` unchanged.
+Accept root `.` and ASCII labels with letters, digits, underscores or hyphens,
+including pre-encoded internationalized labels. Check 1–63 bytes per label
+and at most 255 encoded bytes including length octets and root. Reject
+embedded NUL, whitespace, additional empty labels and unencoded Unicode
+before scheduling work. Return absolute names with a final dot. Preserve
+root targets such as `.` in service records. Escape non-presentation octets
+in returned labels as a backslash and three decimal digits.
 
-Return only matching records from the answer to the selected question,
-preserving backend order. Do not launch further application-level queries to
-expand aliases or synthesize addresses. A successful empty answer is
-`Ok([])`. Name absence, timeout, refusal or failure, malformed response
-and cancellation remain distinguishable. Prototype whether the provider can
-report those outcomes without conflating them and document when a reported
-TTL reflects resolver caching. Do not expose an implicit application cache
-in the first interface.
+Select only matching records in the answer section for the question or
+owners reachable along its answer's alias chain. Preserve response order
+and multiplicity. Ignore unrelated owners, authority and additional records.
+Bound chain traversal by the answer count and reject cycles. Never issue
+a second application lookup to expand aliases. Report each record's TTL
+as delivered, including zero or a remaining lifetime after resolver caching.
+There is no extra Sigil cache and no promise of an authoritative original TTL.
 
-Compare a maintained async resolver against the current executor hooks. The
-[c-ares query API](https://c-ares.org/docs/ares_query.html) is one candidate:
-it distinguishes no-answer and no-name outcomes and documents immediate and
-deferred completion. Keep callback results alive until copied, keep callbacks
-short, and integrate resolver dependencies through
-[SEP-094](094-native-dependencies.md). Cancellation stops delivery to the
-cancelled task and releases its resources even if the backend must finish
-a shared operation.
+## Errors and cancellation
 
-## Validation
+`Ok([])` means a successful response without matching data, including
+`ARES_ENODATA`. Map `ARES_ENOTFOUND` to `NameNotFound`. Other
+`DnsError.reason` values include `InvalidName`, `TimedOut`, `Refused`,
+`ServerFailure`, `MalformedResponse`, `Backpressure` and
+`ResolverFailure`. Preserve distinctions the backend supplies. An
+undifferentiated provider failure cannot establish absence. Reject malformed
+matching payloads as a whole, including a missing TTL.
 
-Use a controlled local zone rather than relying on live Internet results.
-Cover A, AAAA, CNAME, distinct TTLs, multiple answers, no-answer versus
-no-name outcomes, timeout, cancellation and malformed records. Prove that
-the existing `net.resolve` path still behaves the same. Consider MX, TXT and
-NS after this answer contract is accepted.
+Use [SEP-068](068-time-limits.md) for a caller deadline. Its timeout
+wraps the lookup result separately from provider timeout. Task cancellation
+withdraws the delivery target immediately. A callback that arrives later
+only releases retained resources. Never cancel a shared channel to stop
+one lookup.
+
+## Implementation notes
+
+Use the [c-ares query API](https://c-ares.org/docs/ares_query.html)
+and [typed record accessors](https://c-ares.org/docs/ares_dns_rr.html).
+Integrate channel sockets and timers with the existing executor. Register
+state before submission because callbacks can complete inline. Copy
+provider-owned data during the callback and defer conversion and wakeup to
+the executor, outside the channel lock. Shutdown must drain callbacks and
+timers before freeing their state.
+
+Check c-ares only for programs using DNS under
+[SEP-094](094-native-dependencies.md). Probe `ares_query_dnsrec` (introduced
+in 1.28.0) and the accessors needed for all ten types, including multipart
+TXT. Pin the lowest verified release after compatibility testing. A partial
+installation must produce a build diagnostic naming the missing capability.
+
+## Decisions and alternatives considered
+
+Use c-ares for all ten kinds. A host lookup cannot represent SOA or MX
+data. Implementing a separate DNS transport in Sigil would duplicate retry
+handling and platform integration. Keep resolver overrides, DNSSEC validation
+and application cache policy out of the first contract.
+
+## Performance and validation
+
+Index answers by owner once, then walk aliases and filter in original order.
+Target linear time and memory in expanded answer bytes. Bound per-query
+storage and concurrent requests, including cancelled requests awaiting
+callbacks. Return `Backpressure` before exceeding the executor budget.
+Measure throughput, tail latency, RSS and event-loop delay at different
+concurrency levels against direct c-ares with the same local resolver.
+
+Use a deterministic local zone covering every variant, binary TXT parts,
+TTL zero, unsigned maxima, empty answers, absent names, malformed replies,
+refusals, multiple owners and alias cycles. Simulate inline completion,
+timeout, cancellation with a sibling query and shutdown. Verify separately
+that applications using only `net.resolve` still build without c-ares.

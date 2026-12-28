@@ -20,58 +20,162 @@ connection that supports one outstanding transaction. A worker isolated under
 coordinator can order transactions, but gives the coordinator responsibility
 for designing the request and response lifetime.
 
-## Proposed interface
+A lock covers one owner. Other tasks need different coordination. A pool
+admits a fixed number of users, a service signals readiness to many observers
+and a simulation advances only when every participant reaches a checkpoint.
+All must let unrelated Tasks progress on the same executor.
 
-Prototype one scoped operation in `std.concurrent.sync`.
+## Proposed interfaces
 
-- `sync.lock() -> Lock` creates a lock tied to the current executor.
-- `sync.with_lock[T](lock: Lock, work: Callable[Task[T]]) -> Task[Result[T, LockError]]`
-  waits without blocking the executor, runs `work` once with exclusive access,
-  and releases the lock when the task settles.
-- Business errors remain part of `T`. For `T = Result[Value, ServiceError]`,
-  the outer error describes acquiring or using the synchronization scope.
-  This proposal does not flatten the two results.
+Add `std.concurrent.sync`. All handles belong to the current executor.
+Constructors are immediate. Positive counts must fit the implementation's
+checked counter range. Invalid counts return `InvalidCount` before allocating.
+
+| Constructor | Return type | Purpose |
+|---|---|---|
+| `lock()` | `Lock` | One exclusive owner |
+| `rw_lock()` | `RwLock` | Several readers or one writer |
+| `semaphore(permits: int64)` | `Result[Semaphore, SyncError]` | At most the supplied number of owners |
+| `event()` | `Event` | Initially unset manual-reset signal |
+| `condition(lock: Lock)` | `Condition` | Associate a wait queue with one exclusive lock |
+| `barrier(parties: int64)` | `Result[Barrier, SyncError]` | Reusable rendezvous of a fixed size |
+
+### Scoped access
+
+Each function takes a zero-argument `work: Callable[Task[T]]` and
+returns `Task[Result[T, SyncError]]`.
+
+- `with_lock(gate: Lock, work)` grants exclusive access.
+- `read(gate: RwLock, work)` admits one reader.
+- `write(gate: RwLock, work)` admits one writer.
+- `with_permit(pool: Semaphore, work)` consumes exactly one permit for
+  the callback's lifetime.
+
+Invoke the callback exactly once after successful acquisition. A callback
+must create fresh work inside the scope. Passing an already running Task
+would start the operation too early. If `T` is `Result[Value, ServiceError]`,
+the caller receives a nested result. Only the outer error belongs to
+synchronization. Release on ordinary return, business error and cancellation
+after cleanup. Process-ending traps retain the executor's normal behavior.
+
+### Signalling
+
+Each handle has `wait() -> Task[Result[None, SyncError]]` where applicable.
+
+- `Event.wait()` completes immediately while set. `set()` wakes all
+  registered waiters and stays set. `clear()` affects future waits only.
+  Both immediate operations return `Result[None, SyncError]` and are
+  idempotent. Repeated sets do not count messages.
+- `Condition.wait()` requires ownership of its associated lock. Register
+  and release that lock atomically. On wake, reacquire before returning
+  to the callback. `notify()` selects one waiter in order. `notify_all()`
+  selects all current waiters. Both require ownership and immediately
+  return `Result[None, SyncError]`. Notifications are never saved. Always
+  recheck the shared predicate under the lock after waking.
+- `Barrier.wait()` joins the current generation. The last arrival opens
+  it and starts the next generation. With one participant the operation
+  completes immediately. Withdrawal before opening breaks that generation
+  and gives remaining participants `BrokenBarrier`. New arrivals use a
+  fresh generation. A cancellation after opening cannot revoke peer success.
+
+## Complete examples
+
+Two sessions share a single connection. The second registered session waits
+while the first callback sleeps. Each prints a complete pair of lines.
 
 ```sigil
 import std.concurrent.sync as sync
 import std.chrono.time as time
 
-async fn wait_while_holding_lock() -> None:
+async fn transaction() -> None:
+    print('begin')
     await time.sleep(time.milliseconds(1))
+    print('end')
 
-async fn operation() -> Result[None, sync.LockError]:
+async fn main():
     let gate = sync.lock()
-    return await sync.with_lock(gate, wait_while_holding_lock)
+    let first = spawn(sync.with_lock(gate, transaction))
+    let second = spawn(sync.with_lock(gate, transaction))
+    print(await first)
+    print(await second)
 ```
 
-## Semantics
+An event also works when the signal precedes registration. The second
+wait uses a separate deadline after clearing the event.
 
-Notify eligible waiters in registration order. Publish the fairness contract
-only after a prototype verifies withdrawal of cancelled waiters and handoff
-while another task is becoming ready. A waiter cancelled before acquisition
-never runs the callback. Once a task owns the scope, cancellation must await
-the callback's cleanup before handing the lock to another waiter. Release on
-success and on ordinary error paths. Process-ending traps follow the executor's
-existing rules.
+```sigil
+import std.concurrent.sync as sync
+import std.chrono.time as time
 
-The lock is non-reentrant. Detect attempts to reacquire from its owning
-scope, including direct nested work, and report a typed error. If reliable
-scope identity cannot be implemented with the current Task model, the design
-must be narrowed or revised before approval. Tasks that can outlive the scope
-cannot use its exclusivity; document this or reject such unstructured work in
-the prototype. Coordinate with [SEP-093](093-groups-of-tasks.md) on child
-lifetime and cancellation order.
+async fn main() -> Result[None, sync.SyncError]:
+    let ready = sync.event()
+    try ready.set()
+    try await ready.wait()
+    try ready.clear()
+    match await time.timeout(ready.wait(), time.milliseconds(10)):
+        Ok(_) => print('signalled')
+        Err(_) => print('timeout')  # no second signal
+    return Ok(None)
+```
 
-The handle and protected state stay in one executor. This interface gives no
-new permission to send closures, arbitrary captured state or locks between
-workers. Raw acquire/release pairs, cross-worker atomics and condition
-variables remain separate proposals.
+## Semantics and errors
 
-## Validation
+Queue waiters in registration order. Grant a contiguous prefix of readers
+together, stopping at the first writer. A later reader cannot bypass that
+writer. A semaphore grants in order while permits remain. Scheduling order
+after wakeup is the executor's responsibility.
 
-Demonstrate a real resource use case with a cancellation test, then compare it
-with a channel-backed coordinator using the same work. Check that timers and
-unrelated tasks progress under contention. Test cancellation while waiting and
-holding, handoff after callback failure, reentry, and cleanup when a waiter is
-dropped. Measure general overhead and fairness separately before approving a
-public lock.
+Use `SyncError` with a message and a reason per [SEP-061](061-errors-of-the-standard-library.md).
+Beyond `InvalidCount` and `BrokenBarrier`, report `NotOwner` on condition
+misuse, `WrongExecutor` for a foreign handle and `Reentrant` for recursive
+entry on the same scoped primitive. This includes read-to-write upgrades,
+nested reads and requesting a second permit from the same scope. Use
+separate tasks for independent permits. The library cannot detect all cycles
+involving different locks. Acquire multiple resources in a consistent order.
+
+On cancellation before grant, remove the waiter without running its callback.
+If a grant is reserved but work has yet to start, return it once and wake the
+next eligible waiter. During execution, cancel and join scoped work before
+handoff under [SEP-093](093-groups-of-tasks.md). A cancelled condition
+wait must reacquire its lock before callback cleanup. This can delay
+[timeouts](068-time-limits.md). Ensure a cancelled handoff cannot lose a
+notification owed to another eligible waiter. Cancellation follows normal
+Task rules and cannot be caught as an ordinary synchronization error.
+
+## Implementation notes
+
+Track a scope identity across suspension and structured children. Forbid
+escaped work from retaining ownership. A child cannot independently release
+a parent's lock or wait on its condition. Reject unstructured escapes where
+the compiler can identify them. Require prototype evidence of reliable scope
+identity and cleanup before stabilizing this API.
+
+Keep queue policy and typed outcomes in Sigil. Use executor hooks for
+atomic registration, cancellation and notification without yielding in
+the middle of a state transition. Use a removable waiter node per request,
+with one transition from queued to granted or withdrawn. Keep handles live
+through pending waits. Unlink nodes on cancellation and break references
+on completion. No new platform library is required.
+
+## Decisions and alternatives considered
+
+Provide six executor-local primitives and scoped ownership. Raw release calls
+would permit double releases on error paths. Channels remain useful for
+passing data. Neither locks nor permits grant permission to move captured
+data across workers. Thread synchronization and interprocess synchronization
+require separate proposals covering memory visibility, ownership and failure
+recovery under [SEP-045](045-workers-and-isolates.md).
+
+## Performance and validation
+
+Target O(1) insertion, withdrawal and single grant, O(k) for waking k
+waiters and O(active owners + waiters) storage. Measure uncontended cost,
+throughput, peak RSS, longest wait and unrelated timer delay under contention.
+Compare the same transaction with a channel coordinator in normal and
+optimized builds. Use deterministic executor traces for fairness.
+
+Test cancellation before registration, during grant, inside the callback
+and while reacquiring a condition. Check business errors, nested children,
+reentry, mixed readers and writers, permit conservation, repeated set/clear,
+notification with no waiters, barrier reuse after withdrawal and executor
+shutdown. Require sanitizer runs showing no leaked waiters or stale wakeups.

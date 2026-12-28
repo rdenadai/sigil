@@ -18,65 +18,143 @@ executor. UDP applications exchange individually framed datagrams. Reading
 from them needs distinct rules for an empty message, packet boundaries,
 truncation and missing traffic.
 
+A discovery client may broadcast a query and receive several unrelated
+replies. A telemetry sender may use only one destination for its lifetime.
+Both need explicit message boundaries, time limits and predictable memory
+under load. The same operations should work in a blocking command-line tool.
+
 ## Proposed interfaces
 
-Add `std.network.udp`, with one opaque `Socket` type and `Datagram` records
-holding `peer: net.Address` and `data: list[byte]`.
+Import `std.network.udp` for Tasks or `std.network.udp_sync` for blocking
+calls, following the split in [SEP-082](082-http.md). Both use
+`net.Address { host: string, port: int32 }` and `net.NetError`. A
+`Datagram` owns `peer: net.Address` and `data: list[byte]`. Each module
+has its own opaque `Socket`. Never pass a socket between the two.
 
-| Candidate function | Behavior |
-| --- | --- |
-| `udp.bind(local: net.Address) -> Task[Result[Socket, NetError]]` | Bind a literal IPv4 or IPv6 endpoint. A zero port requests an ephemeral port. |
-| `udp.local_address(socket: Socket) -> Result[net.Address, NetError]` | Read the bound endpoint, including an assigned port. |
-| `udp.send_to(socket: Socket, peer: net.Address, data: list[byte]) -> Task[Result[None, NetError]]` | Submit one datagram to the platform. |
-| `udp.recv_from(socket: Socket, limit: int64 = 65535) -> Task[Result[Datagram, NetError]]` | Receive one datagram, bounded by the caller's limit. |
-| `udp.close(socket: Socket) -> Task[Result[None, NetError]]` | Stop receives and release the socket. Repeated closes succeed. |
+In the table, `T` means the success type. Async operations return
+`Task[Result[T, net.NetError]]`. Blocking operations return
+`Result[T, net.NetError]` and carry the `Blocking` effect.
+`local_address` is an immediate `Result` on both handles.
 
-Use the existing host/port shape with literal addresses and preserve the
-current `net.Address` contract. [#740](https://git.rdenadai.dev/rdenadai/sigil/issues/740)
-proposes validated address primitives in
-[SEP-104](https://git.rdenadai.dev/rdenadai/sigil/pulls/749). Reuse those
-primitives if accepted without making UDP depend on that proposal for its
-public address type.
+| Operation | T | Behavior |
+|---|---|---|
+| `bind(endpoint: net.Address, options: Options = Options())` | `Socket` | Bind one local endpoint. Port zero requests an ephemeral port. |
+| `connect(peer: net.Address, options: Options = Options())` | `Socket` | Create a connected socket with a system-selected local address. |
+| `local_address(socket: Socket)` | `net.Address` | Return the actual bound endpoint. |
+| `send_to(socket: Socket, peer: net.Address, data: list[byte])` | `None` | Submit one packet on an unconnected socket. |
+| `recv_from(socket: Socket, limit: int64 = 65535)` | `Datagram` | Receive a packet and its source. |
+| `send(socket: Socket, data: list[byte])` | `None` | Submit one packet to a connected peer. |
+| `recv(socket: Socket, limit: int64 = 65535)` | `list[byte]` | Receive from the connected peer only. |
+| `join(socket: Socket, group: string, interface: string = '')` | `None` | Join a multicast group on an unconnected socket. |
+| `leave(socket: Socket, group: string, interface: string = '')` | `None` | Drop that exact membership. |
+| `close(socket: Socket)` | `None` | Release memberships and the endpoint. Repeated closes succeed. |
+
+`Options` accepts named constructor arguments. `broadcast: bool = false`
+enables IPv4 broadcast sends. `receive_buffer: int64 = 0` and
+`send_buffer: int64 = 0` request kernel buffer sizes in bytes. Zero keeps
+the system default. Positive requests can be rounded by the kernel.
+`timeout: Option[Duration] = None` bounds each send or receive independently.
+A supplied duration must be positive. Validate settings before binding.
+Configuration failures close any partially initialized handle.
+
+## Complete examples
+
+The loopback example lets the OS choose a port, sends an empty message and
+receives it without an external service. Final handle release also closes
+resources on an early return.
 
 ```sigil
 import std.network.net as net
 import std.network.udp as udp
+import std.chrono.time as time
 
-async fn listen_once() -> Result[udp.Datagram, net.NetError]:
-    let endpoint = net.Address { host: '127.0.0.1', port: 7000 }
-    let socket = try await udp.bind(endpoint)
-    let packet = await udp.recv_from(socket, limit=4096)
-    try await udp.close(socket)
-    return packet
+async fn main() -> Result[None, net.NetError]:
+    let endpoint = net.Address { host: '127.0.0.1', port: 0 }
+    let options = udp.Options(timeout=Some(time.seconds(1)))
+    let server = try await udp.bind(endpoint, options)
+    let client = try await udp.connect(try udp.local_address(server), options)
+    let empty: list[byte] = []
+    try await udp.send(client, empty)
+    let packet = try await udp.recv_from(server, limit=128)
+    print(packet.data.len())  # 0
+    try await udp.close(client)
+    return await udp.close(server)
 ```
 
-## Semantics
+A blocking client can change only the import and omit `await` for the same
+operations. This sender submits a single discovery message.
 
-One receive returns one complete datagram. Empty payloads are valid.
-A truncated datagram is consumed and reports a typed truncation error.
-A send result reports local submission, with no guarantee of delivery or
-ordering. Retain stable ownership of data until the platform has finished
-using the send buffer. Enforce a finite payload and receive-limit contract
-before allocating. A limit of zero, if supported by the prototype, must
-distinguish an empty datagram from a larger one.
+```sigil
+import std.network.udp_sync as udp
+import std.network.net as net
 
-Start with one active receive per socket. Another waiter receives `Busy`
-instead of allocating an application queue. Let the operating system buffer
-packets while no receive is pending. If concurrent sends are accepted, the
-runtime must bound their pending count or reject excess work. IPv4 and IPv6
-sockets bind their own families; require an explicit later design for dual
-stack and port reuse. Multicast and connected UDP are separate follow-ups.
+fn main() -> Result[None, net.NetError]:
+    let endpoint = net.Address { host: '0.0.0.0', port: 0 }
+    let target = net.Address { host: '255.255.255.255', port: 7000 }
+    let socket = try udp.bind(endpoint, udp.Options(broadcast=true))
+    let query: list[byte] = [byte(1)]
+    try udp.send_to(socket, target, query)
+    return udp.close(socket)
+```
 
-Cancelling a pending receive detaches it without closing the socket. Closing
-wakes pending operations with the runtime's documented closed or cancelled
-outcome and releases the handle exactly once. A send that has already reached
-the platform cannot be recalled. Sockets stay in the owning executor, like
-the existing TCP handles.
+## Semantics and errors
 
-## Validation
+- Require literal IPv4 or IPv6 addresses, same-family peers and ports
+  1 through 65535 for destinations. Reuse the validation rules of
+  [proposed SEP-104](https://git.rdenadai.dev/rdenadai/sigil/pulls/749).
+  Bind IPv6 separately. A connected peer filters traffic without a handshake
+  or a guarantee of delivery, ordering or identity.
+- Require receive limits in 1 through 65535 and reject payloads above
+  65535 bytes before allocating. Actual platform and protocol limits can
+  be lower. Consume a truncated packet and return an error without a prefix.
+  Never split a send or concatenate receives.
+- Join by literal multicast address and local interface address of the same
+  family. Empty interface selects the system default. Reject duplicate joins,
+  absent memberships, invalid modes and negative buffer sizes as
+  `InvalidArgument`. Sending to a multicast address requires no subscription.
+- Permit one pending receive and one pending send per socket. Return
+  existing `Backpressure` on a competing call. Snapshot send data before
+  submission. The OS can drop traffic while no receive is pending.
+- Extend `NetReason` with `Truncated` and `MessageTooLarge` for receive
+  truncation and excessive send size. Audit existing exhaustive matches
+  and document the required migration before release. Reuse `TimedOut`,
+  `Closed`, `PermissionDenied` and the other existing transport reasons.
 
-Reuse the libuv integration, explicitly handling the
-[UDP receive callback's empty and truncated datagram cases](https://docs.libuv.org/en/v1.x/udp.html#c.uv_udp_recv_cb).
-Use IPv4 and IPv6 loopback fixtures to measure allocations per datagram and
-verify boundaries, empty payloads, limits, cancellation, competing receives
-and port release. Test drop cleanup and a race between closing and a callback.
+## Implementation notes
+
+Keep validation and mode checks in Sigil. Use the existing
+[libuv UDP callbacks](https://docs.libuv.org/en/v1.x/udp.html) on the
+owning executor. Zero bytes with a sender means an empty message. Zero
+bytes without a sender produce no user event. Check `UV_UDP_PARTIAL`
+before delivering. The blocking adapter uses platform socket calls and
+monotonic deadlines with the same validation and error mapping. It never
+drives a nested executor. Require libuv only on paths that need it under
+[SEP-094](094-native-dependencies.md).
+
+Serialize readiness, timeout, cancellation and close on the owning executor.
+A completed operation wins over its deadline. A timeout detaches the waiter.
+Task cancellation follows [SEP-068](068-time-limits.md) and never closes
+the socket implicitly. A submitted send may still arrive. Hold the send slot
+and its bytes until native completion. Close settles pending callers with
+`Closed`, discards late callbacks and releases the native handle exactly once.
+
+## Decisions and alternatives considered
+
+Support both interfaces, both families, connected and unconnected sockets,
+broadcast, multicast, buffer sizing and timeouts. Separate imports make
+blocking calls visible. A stream facade loses the boundary of an empty
+packet. An unbounded application queue hides overload and consumes memory.
+Leave dual-stack binding, port sharing and reliable delivery outside this API.
+
+## Performance and validation
+
+Expect O(payload) copying and O(receive limit + active send bytes + membership
+count) storage per socket outside kernel buffers. Compare sync and async
+loopback with native baselines at 0, 64, 1200 and 8192 bytes. Report latency
+percentiles, loss, throughput, CPU, peak RSS and outstanding allocations
+under saturation. Count successful receives independently of sends.
+
+Test IPv4 and IPv6, exact limits and one byte over, competing callers, peer
+filtering, timeouts, cancellation races and port release. Use controlled
+network interfaces for broadcast and multicast tests. Inject unsupported
+options, late callbacks and failed joins. Check both modes under sanitizers.
