@@ -159,10 +159,10 @@ The page title is the H1; do not duplicate it in frontmatter.
 | [096](096-fourier-transforms.md) | Fourier Transforms | proposed | 2026-12-26 | | | |
 | [097](097-fast-matrix-products.md) | A Faster Matrix Product, Written in Sigil | proposed | 2026-12-26 | | | |
 | [098](098-decompositions.md) | Decompositions | proposed | 2026-12-26 | | | |
-| [115](115-still-image-png.md) | PNG Images and Pixel Transforms | proposed | 2026-12-27 | | | |
-| [116](116-wav-pcm-audio.md) | WAV PCM Audio Files | proposed | 2026-12-27 | | | |
-| [117](117-sampled-audio-analysis.md) | Sampled Audio Analysis | proposed | 2026-12-27 | | | |
-| [118](118-unicode-word-token-spans.md) | Unicode Word Token Spans | proposed | 2026-12-27 | | | |
+| [115](115-still-image-png.md) | Image Codecs and Pixel Transforms | proposed | 2026-12-27 | | | |
+| [116](116-wav-pcm-audio.md) | WAV Audio Files | proposed | 2026-12-27 | | | |
+| [117](117-sampled-audio-analysis.md) | Signal Processing and Audio Analysis | proposed | 2026-12-27 | | | |
+| [118](118-unicode-word-token-spans.md) | Unicode Word and Sentence Spans | proposed | 2026-12-27 | | | |
 
 ## Platforms
 
