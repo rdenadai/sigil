@@ -302,6 +302,14 @@
         if not target.mutable:
             self.error(left.token, 'E0366', `Cannot assign to constant variable '{left.value}'`)
             return ''
+        self.note_local_write(index)
+        if self.callable_written(target.type_name) and actual != '':
+            let required: int64 = -1
+            let target_signature = self.written_callable_target(value)
+            if target_signature is Signature:
+                required := self.required_arguments(target_signature.parameters)
+            let stored = self.bindings.get(index)
+            self.bindings.set(index, Binding { ...stored, callable_kind: actual, callable_required: required })
         if left.value == 'self':
             let owner = self.classes.get(self.current_class)
             let active = self.current_signature

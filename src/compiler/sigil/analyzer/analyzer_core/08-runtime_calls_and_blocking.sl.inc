@@ -220,6 +220,15 @@
             let layout = self.classes.get(self.records.class_types.get(node.value, ''))
             if layout is ClassLayout:
                 return self.construct_class(node, layout, expected_result)
+        if index < 0 and binding < 0:
+            let value = self.imported_values.get(node.value)
+            if value is Binding:
+                let kind = value.callable_kind != '' ? value.callable_kind : value.type_name
+                if self.records.is_callable_kind(kind):
+                    let result = self.check_callable_arguments(node, kind, value.callable_required)
+                    if result != '' and value.mutable and node.children.len() < self.records.arguments(kind).len() - 1:
+                        self.note_callable_default(node.token, -1, value.module_name, value.name)
+                    return result
         if index < 0 and self.lookup(node.value) < 0:
             let imported = self.imported_functions.get(node.value)
             if imported is Signature:

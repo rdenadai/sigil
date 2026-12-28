@@ -57,6 +57,8 @@
             self.imported_functions.set(alias, fn_symbol)
         else if binding is Binding:
             self.records.import_type(binding.type_name, exported.layouts)
+            if binding.callable_kind != '':
+                self.records.import_type(binding.callable_kind, exported.layouts)
             self.imported_values.set(alias, binding)
         else if definition is EffectOperations:
             self.effect_catalog.set(alias, definition)
@@ -206,6 +208,8 @@
                     if self.records.is_callable_kind(kind):
                         self.records.import_type(kind, exported.layouts)
                         let result = self.check_callable_arguments(member, kind, value.callable_required)
+                        if result != '' and value.mutable and member.children.len() < self.records.arguments(kind).len() - 1:
+                            self.note_callable_default(member.token, -1, address, member.value)
                         self.annotate(member, result, value.module_name, value.name)
                         self.annotate(node, result, value.module_name, value.name)
                         return result
@@ -257,16 +261,28 @@
             self.error(node.token, 'E0367', `Cannot initialize an initialized variable with '='`)
             return ''
         self.records.import_type(binding.type_name, exported.layouts)
+        if binding.callable_kind != '':
+            self.records.import_type(binding.callable_kind, exported.layouts)
         self.note_module_write(address, name)
         if node.token.kind in ['++', '--']:
             self.annotate(member, binding.type_name, binding.module_name, binding.name)
             return binding.type_name
         let value = node.children.get(1)
-        let actual = self.expression_type(value, binding.type_name)
-        if actual != '' and not compatible(binding.type_name, actual):
-            self.error(value.token, 'E0300', `Cannot assign {self.records.shown(actual)} to {self.records.shown(binding.type_name)}`)
+        let expected = binding.callable_kind != '' ? binding.callable_kind : binding.type_name
+        let actual = self.expression_type(value, expected)
+        # Two callables are the same when their effects and their arguments match, whatever function they name.
+        let fits = actual == '' or (self.records.is_callable_kind(expected) and self.records.is_callable_kind(actual) ?
+                                    self.records.same_callable_type(expected, actual) : compatible(expected, actual))
+        if not fits:
+            self.error(value.token, 'E0300', `Cannot assign {self.records.shown(actual)} to {self.records.shown(expected)}`)
             return binding.type_name
         self.annotate(member, binding.type_name, binding.module_name, binding.name)
+        if self.callable_written(binding.type_name) and actual != '':
+            let required: int64 = -1
+            let target_signature = self.written_callable_target(value)
+            if target_signature is Signature:
+                required := self.required_arguments(target_signature.parameters)
+            exported.values.set(name, Binding { ...binding, callable_kind: actual, callable_required: required })
         return binding.type_name
 
     fn publish_pattern(self, pattern: Node) -> None:

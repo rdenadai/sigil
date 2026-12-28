@@ -29,7 +29,7 @@ from analyzer_standard_math import math_intrinsics
 
 const SETTINGS_TYPE = 'sigil_module_3_std_6_system_8_settings___Settings'
 const SETTINGS_MODULE = 'std.system.settings'
-from analyzer_symbols import AnalysisIssue, Annotation, Binding, CallPlacement, CollectionCheck, LargeFloat, SpecializedCall, GenericParameters, LexicalScope, OpenVariant, ProtocolWitness, Signature
+from analyzer_symbols import AnalysisIssue, Annotation, Binding, CallPlacement, CallableDefaultCheck, CollectionCheck, LargeFloat, SpecializedCall, GenericParameters, LexicalScope, OpenVariant, ProtocolWitness, Signature
 
 const REFINEMENT_ISSUE = '.refinement.Error'
 const PROPERTY_DRAW = 'std.language.testing.Draw'
@@ -139,6 +139,8 @@ export class ScalarAnalysis:
     c_records: set[string] = {}
     derived_names: map[string, list[Node]] = {}
     module_writes: map[string, set[string]] = {}
+    written_locals: set[int64] = {}
+    pending_callable_defaults: list[CallableDefaultCheck] = []
     scope: string = ''
     expected_return: string = ''
     handler_operation_result: string = ''
@@ -161,6 +163,50 @@ export class ScalarAnalysis:
     fn skip(self, token: Token) -> None:
         if self.unsupported is None:
             self.unsupported := token
+
+    fn written_callable_target(self, value: Node) -> Option[Signature]:
+        # The function a written value names, so the callable keeps the defaults of the new one.
+        if value.kind == 'Identifier':
+            let position = self.functions.get(value.value, -1)
+            if position >= 0:
+                return self.signatures.get(position)
+            return self.imported_functions.get(value.value)
+        if value.kind == 'ClassMemberAccess' and value.children.len() == 1:
+            let exported = self.modules.get(self.module_paths.get(value.value, ''))
+            if exported is ModuleExports:
+                return exported.functions.get(value.children.get(0).value)
+        return None
+
+    fn note_local_write(self, index: int64) -> None:
+        self.written_locals.add(index)
+
+    fn note_callable_default(self, token: Token, binding: int64, address: string, name: string) -> None:
+        self.pending_callable_defaults.append(CallableDefaultCheck { token: token, binding: binding, address: address, name: name })
+
+    fn report_stale_callable_defaults(self) -> None:
+        # A write to a callable invalidates the defaults that a call leaves out.
+        if self.module_name != '':
+            for name in self.module_names.keys():
+                let index = self.module_names.get(name, -1)
+                if index >= 0 and self.written_locals.contains(index):
+                    self.exports.written_values.add(name)
+            let own = self.module_writes.get(self.module_name)
+            if own is set[string]:
+                for name in own:
+                    self.exports.written_values.add(name)
+        for check in self.pending_callable_defaults:
+            let stale = false
+            if check.binding >= 0:
+                stale := self.written_locals.contains(check.binding)
+            else:
+                let own = self.module_writes.get(check.address)
+                if own is set[string] and own.contains(check.name):
+                    stale := true
+                let exported = self.modules.get(check.address)
+                if exported is ModuleExports and exported.written_values.contains(check.name):
+                    stale := true
+            if stale:
+                self.error(check.token, 'E0381', 'Omitted defaults on a mutable callable are not supported; provide the argument explicitly')
 
     fn note_module_write(self, address: string, name: string) -> None:
         # A write to a member of an imported module. A default that captured it is stale after this.

@@ -24,6 +24,13 @@ export record Binding:
     # The applied type of a callable, which the written type is not.
     callable_kind: string = ''
 
+# A call that leaves out a default of a callable, kept until the module knows the writes.
+export record CallableDefaultCheck:
+    token: Token
+    binding: int64
+    address: string
+    name: string
+
 export record Annotation:
     kind: string
     token: Token

@@ -3,7 +3,7 @@
         return (family in ['Callable', 'PureCallable', 'Lambda'] or family.starts_with('fn:') or
                 family.starts_with('Callable!'))
 
-    fn same_callable_type(self, left: string, right: string) -> bool:
+    pub fn same_callable_type(self, left: string, right: string) -> bool:
         if left == right:
             return true
         if not (self.is_callable_kind(left) and self.is_callable_kind(right)):

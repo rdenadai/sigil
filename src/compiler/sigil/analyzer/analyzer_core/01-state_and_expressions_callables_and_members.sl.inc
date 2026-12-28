@@ -162,6 +162,9 @@
         let applied = self.bindings.get(index).callable_kind
         let effective = applied != '' ? applied : kind
         let result = self.check_callable_arguments(node, effective, self.bindings.get(index).callable_required)
+        # A call that leaves out a default of a mutable callable has to wait for the writes.
+        if result != '' and self.bindings.get(index).mutable and node.children.len() < self.records.arguments(effective).len() - 1:
+            self.note_callable_default(node.token, index, '', '')
         let route = narrowed ? '@narrowed-callable' : ''
         self.annotate(node, result, route, narrowed ? kind : '', binding_index=index)
         return result
@@ -170,6 +173,9 @@
         if not self.require_call_effects(callable_effects(kind), node.token):
             return ''
         let types = self.records.arguments(kind)
+        if types.len() == 0:
+            self.skip(node.token)
+            return ''
         let count = types.len() - 1
         let result = types.get(count)
         # A callable that names a function knows the defaults of the arguments the call leaves out.
