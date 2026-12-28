@@ -26,14 +26,14 @@ Samples range from 0 through 255. One channel means grayscale, three RGB,
 four straight-alpha RGBA. Pixel (0, 0) is at the upper left. Coordinates
 are `int64` with x along the width and y along the height.
 
-- `image.read(path: string, config: media.Config = media.config()) -> Result[Pixels, ImageError]`
+- `image.read(path: string) -> Result[Pixels, ImageError]`
   recognizes the format from the data even if the filename is misleading.
-- `image.write(path: string, pixels: Pixels, quality: Option[int32] = None, config: media.Config = media.config()) -> Result[None, ImageError]`
+- `image.write(path: string, pixels: Pixels, quality: Option[int32] = None) -> Result[None, ImageError]`
   selects the format by case-insensitive extension. Encode before attempting
   atomic replacement using `fs.write_bytes(path, data, atomic=true)`. Both path calls use blocking I/O.
-- `image.decode(data: list[byte], config: media.Config = media.config()) -> Result[Pixels, ImageError]`
+- `image.decode(data: list[byte]) -> Result[Pixels, ImageError]`
   applies the same content detection without file I/O.
-- `image.encode(pixels: Pixels, format: Format, quality: Option[int32] = None, config: media.Config = media.config()) -> Result[list[byte], ImageError]`
+- `image.encode(pixels: Pixels, format: Format, quality: Option[int32] = None) -> Result[list[byte], ImageError]`
   requires an explicit destination format. JPEG defaults to 90. A supplied
   quality must be in 1 through 100 and the format must be JPEG.
 
@@ -45,7 +45,7 @@ Sigil module with no codec dependency.
 | Call after the pixels argument | Meaning |
 |---|---|
 | `crop(x, y, width, height)` | Copy the rectangle with exclusive right and lower bounds. Reject any overrun. |
-| `resize(width, height, method: Method = Method.Bilinear, config: media.Config = media.config())` | Resample with `Nearest`, `Bilinear` or `Bicubic`. |
+| `resize(width, height, method: Method = Method.Bilinear)` | Resample with `Nearest`, `Bilinear` or `Bicubic`. |
 | `rotate(turns: int32 = 1)` | Rotate clockwise in quarter turns modulo four. |
 | `flip(axis: Axis)` | `Horizontal` reverses columns, `Vertical` reverses rows. |
 | `convert(color: Color)` | Produce `Gray`, `Rgb` or `Rgba`. |
@@ -56,21 +56,58 @@ Sigil module with no codec dependency.
 
 ### Shared limits
 
-Import `std.formats.media` for a single optional configuration value shared
-with [WAV](116-wav-pcm-audio.md). This small module has no codec dependency.
+The compiled application owns a single media policy for each run. Import
+`std.formats.media` only where the application sets the policy. All image
+and [WAV](116-wav-pcm-audio.md) operations use it automatically, including
+calls inside imported packages. There is no configuration argument on
+individual operations. This module has no codec dependency.
 
-- `media.config(max_bytes: int64 = 268_435_456, max_pixels: int64 = 16_777_216, max_frames: int64 = 16_777_216) -> Config`
-  creates an immutable value. Only supplying a named override changes a
-  default. Passing it to a call changes no other call, Task or process.
-- Each operation accepting a config validates all three limits as positive
-  before I/O or allocation. Image operations ignore the frame bound after
-  validation. Require both `width * height <= max_pixels` and
-  `width * height * channels * 4 <= max_bytes` for the logical image being
-  decoded or encoded, or the output of resize. Equality is allowed.
-- The byte limit covers the expanded numeric payload. Input bytes, encoded
-  output and codec scratch have independent limits. This is no guarantee
-  about peak process memory. Raising a limit never bypasses checked arithmetic,
-  platform allocation limits or format constraints.
+- `media.config(max_bytes: int64 = 268_435_456, max_pixels: int64 = 16_777_216, max_frames: int64 = 16_777_216) -> Result[None, ConfigError]`
+  sets the application limits once. Call it at the start of `main`, before
+  media work or starting workers. Omitted parameters keep their defaults.
+  Applications happy with the defaults need no setup.
+- `max_bytes` limits the expanded numeric payload of each image or sound.
+  At the default, two simultaneous operations can each use up to 256 MiB
+  for their own result. This is neither a shared allocation pool nor a
+  bound on peak process memory. Input bytes, encoded output and codec
+  scratch have independent limits.
+- `max_pixels` applies to images and `max_frames` to WAV. For an image
+  being read, decoded, written, encoded or produced by resize require both
+  `width * height <= max_pixels` and
+  `width * height * channels * 4 <= max_bytes`. Apply the same bounds to
+  other pixel transform results using their actual element width, including
+  eight bytes for normalized float64 samples. These limits do not change
+  general matrix arithmetic. All products remain checked.
+
+### Lifetime and isolation
+
+The entry point in the main runtime owns initialization. A successful
+configuration freezes all three limits together. If no call was made,
+the first image or WAV operation freezes the defaults before any work,
+even if that operation subsequently fails. Importing a module alone
+does not freeze anything. Libraries should leave initialization to the
+application. Calling `config` changes runtime state and is unavailable
+in pure functions and at compile time.
+
+`ConfigError` has a typed reason and a message. A worker attempting to
+configure returns `NotOwner`. A second or late call by the owner returns
+`AlreadyConfigured`, even with identical arguments. Before publication,
+a nonpositive value returns `InvalidLimit` naming the parameter and
+leaves the policy unset so the application can retry.
+
+Tasks, threads and [worker isolates](045-workers-and-isolates.md) of the
+same application observe the same policy. Coordinate initialization
+and first use as one atomic decision in the application runtime. If a
+worker uses media first, it may freeze the defaults. Readers see either
+the complete defaults or the complete configured values. Copy three
+integers into each isolate as needed after publication. Never share
+a Sigil heap object across isolates or cache defaults per module.
+
+Each fresh launch starts unset, including another instance of the same
+executable. A separately launched child program initializes its own
+policy. No user profile, registry, configuration file, machine-wide
+service or compiler setting is modified. The policy ends with the
+application. There is no public reset or per-call override.
 
 ## Complete examples
 
@@ -79,14 +116,16 @@ import std.formats.image as image
 import std.formats.media as media
 import std.numbers.image as pixel
 
-fn main() -> Result[None, image.ImageError]:
-    let limits = media.config(max_pixels=32_000_000, max_bytes=536_870_912)
-    let source = try image.read('photo.png', config=limits)
+fn main() -> Result[None, Error]:
+    try media.config(max_pixels=32_000_000, max_bytes=536_870_912)
+    let source = try image.read('photo.png')
     let preview = try pixel.resize(source, width=320, height=180)
     let rgb = try pixel.convert(preview, pixel.Color.Rgb)
     return image.write('small.jpg', rgb, quality=Some(85))
 ```
 
+This run allows 512 MiB per expanded image or sound. WAV keeps the
+default frame ceiling, including in modules that never import media.
 The destination is 320 by 180 even if this changes the aspect ratio.
 If any resized pixel has nonopaque alpha, conversion fails before writing.
 
@@ -136,7 +175,7 @@ original `IoError` on file failures. Distinguish `InvalidShape`, `InvalidSample`
 `InvalidOption`, `OutOfBounds`, `UnsupportedAlpha`, `Malformed`, `Unsupported`,
 `LimitExceeded`, `CodecUnavailable`, `NumericalFailure` and `Io`.
 Validate options first, then
-headers or shape, then samples. Reject nonpositive dimensions or limits.
+headers or shape, then samples. Reject nonpositive dimensions. Configuration errors belong to `media.config`.
 Check products for pixels, expanded bytes and row strides before allocation.
 A pixel limit bounds the two spatial axes. Impose separate documented budgets
 on compressed input, output and codec scratch storage before accepting each
@@ -200,6 +239,10 @@ separately for decoding, resizing and writing.
 
 ## Alternatives considered
 
+Passing a config through each layer would let packages accidentally ignore
+the application policy. Freezing once gives concurrent callers stable limits
+without requiring global state outside the running application.
+
 Per-codec public functions duplicate the common path and error rules.
 A packed native image would require an explicit copy before matrix arithmetic.
 Keeping [SEP-059](059-numeric-matrices.md) storage makes that cost visible.
@@ -223,8 +266,13 @@ run both binaries on hosts with the opposite availability. Verify success
 after installing a missing provider without rebuilding. Inject an ABI
 mismatch, a missing symbol and concurrent first use. Check typed errors,
 absence of library stderr and continued success of unrelated formats.
-Exercise both config bounds exactly and one unit over, concurrent callers
-with different limits, nonpositive limits and overflow with raised limits.
+Exercise both bounds exactly and one unit over, invalid setup followed by
+a valid retry, late and repeated configuration, and overflow with raised
+limits. Configure once in the entry point and check the same boundaries
+through an imported image helper, WAV, Tasks and workers. Race publication
+against first use and reject mixed policies. Launch the same executable
+twice concurrently with different policies, then launch it again without
+configuration and verify that only the defaults apply.
 
 ## Not included
 

@@ -25,18 +25,20 @@ Add `std.formats.wav`. `Sound` is a record containing
 Each column is one frame. Mono has shape `[1, frames]`. The samples for
 each channel occupy a row in original interleaving order.
 
-- `wav.decode(data: list[byte], config: media.Config = media.config()) -> Result[Sound, WavError]`
+- `wav.decode(data: list[byte]) -> Result[Sound, WavError]`
   reads a single little-endian RIFF/WAVE container.
-- `wav.encode(sound: Sound, format: Format = Format.Pcm16, config: media.Config = media.config()) -> Result[list[byte], WavError]`
+- `wav.encode(sound: Sound, format: Format = Format.Pcm16) -> Result[list[byte], WavError]`
   returns an independent byte buffer ready for `fs.write_bytes`. Choose
   the destination format explicitly when preserving precision matters.
 - `Format` has `Pcm8`, `Pcm16`, `Pcm24`, `Pcm32`, `Ieee32` and `Ieee64`.
   Encoded PCM width counts bits per sample, independent of channel count.
 
-Use the immutable [shared limits](115-still-image-png.md#shared-limits)
-from `std.formats.media`. Pass a value per operation to raise or lower
-the expanded-byte or frame ceiling. Defaults apply independently on every
-omitted argument. No mutable process configuration is involved.
+WAV automatically reads the application's [shared limits](115-still-image-png.md#shared-limits).
+Call `media.config` at most once, before the first image or WAV operation.
+If image code already initialized the policy, WAV uses the same byte and
+frame limits everywhere, including in imported modules and worker isolates.
+The pixel limit has no effect on WAV. A new program execution starts with
+the defaults available, independently of any other application.
 
 ## Complete examples
 
@@ -44,19 +46,21 @@ omitted argument. No mutable process configuration is involved.
 import std.formats.wav as wav
 import std.formats.media as media
 
-fn main() -> Result[None, wav.WavError]:
+fn main() -> Result[None, Error]:
+    try media.config(max_bytes=536_870_912, max_frames=32_000_000)
     let sound = wav.Sound {
         samples: m![[0.0, -1.0], [0.5, 0.25]],
         sample_rate: 48000
     }
     let data = try wav.encode(sound, format=wav.Format.Pcm24)
-    let limits = media.config(max_bytes=536_870_912, max_frames=32_000_000)
-    let copy = try wav.decode(data, config=limits)
+    let copy = try wav.decode(data)
     print(copy.samples.shape())  # [2, 2]
     print(copy.sample_rate)      # 48000
     return Ok(None)
 ```
 
+This is a standalone application. When composing the two examples, keep
+one configuration call in the entry point with all desired overrides.
 Frame zero stores left 0 and right 4194304. Frame one stores left
 −8388608 and right 2097152. All four samples round-trip exactly.
 
@@ -108,14 +112,14 @@ frame count against `data`. Write zero padding outside chunk payloads.
   impossible rates and duplicate required chunks.
 - `Unsupported` covers other recognized encodings, packed valid bits and
   containers such as RF64.
-- `InvalidSound` covers an invalid caller shape, rate or nonpositive limit.
+- `InvalidSound` covers an invalid caller shape or sample rate.
 - `InvalidSample` identifies the first bad sample in frame then channel order.
 - `LimitExceeded` covers the frame cap, arithmetic overflow and impossible
   output lengths. Check field widths including the 16-bit block alignment
   and 32-bit byte rate and RIFF size before reserving output.
 
-Validate all config limits as positive before processing. Ignore the pixel
-bound thereafter. On both encode and decode require `frames <= max_frames`
+Configuration errors come from `media.config` before publication. On
+both encode and decode require `frames <= max_frames`
 and `channels * frames * 8 <= max_bytes` with checked products. Defaults
 allow 16,777,216 frames and 256 MiB of expanded samples. For eight channels
 the byte cap therefore limits a default call to 4,194,304 frames. Exceeding
@@ -158,8 +162,11 @@ ties for wider widths. Include odd-byte mono data, unknown padded chunks,
 empty signals, multichannel impulses, wrong masks, duplicate chunks, invalid
 rates and lengths near unsigned overflow. Compare the samples and order
 independently of header layout. Test exact and one-over frame and byte
-boundaries, plus parallel reads of the same file with different limits.
-A failed low-limit call must leave the higher-limit call and defaults intact.
+boundaries. Parallel readers in the same application must agree on the
+limits even after an error. Verify that configuring before image use
+also affects WAV and that WAV first use prevents late reconfiguration.
+Run the same fixture in separate application instances with different
+limits and verify independent outcomes.
 
 ## Not included
 
