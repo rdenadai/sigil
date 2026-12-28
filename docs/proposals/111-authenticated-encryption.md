@@ -187,3 +187,13 @@ optimized builds with an EVP harness using identical inputs. Verify published
 vectors, independent decoding, wrong context, unknown versions, denied access,
 rotation, concurrent aliases, interrupted writes and provider failures.
 Test cleanup under sanitizers and check that diagnostics contain no secrets.
+
+## Revision history
+
+### Update — 2026-12-28
+
+- Specified OpenSSL, versioned envelopes and managed persistent keys.
+- Required a protected storage provider, lifecycle tests and independent review before
+  accepting persistent sealing.
+- Indexed the proposal under `security`, `serialization` and recorded prerequisites
+  for implementation planning.

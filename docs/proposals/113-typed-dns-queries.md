@@ -201,3 +201,13 @@ TTL zero, unsigned maxima, empty answers, absent names, malformed replies,
 refusals, multiple owners and alias cycles. Simulate inline completion,
 timeout, cancellation with a sibling query and shutdown. Verify separately
 that applications using only `net.resolve` still build without c-ares.
+
+## Revision history
+
+### Update — 2026-12-28
+
+- Expanded c-ares lookup to ten record types.
+- Added IPv4, IPv6 and reverse helpers and a provider compatibility test plan
+  including cancellation and multipart TXT records.
+- Indexed the proposal under `networking`, `concurrency` and recorded prerequisites
+  for implementation planning.

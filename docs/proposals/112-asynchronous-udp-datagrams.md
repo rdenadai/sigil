@@ -181,3 +181,14 @@ options, late callbacks and failed joins. Reject `udp.Options(timeout=...)`
 in analysis. Test that a caller deadline, a transport error before the
 deadline and a blocking timeout yield their respective error types. Reuse
 the socket after each timeout. Check both modes under sanitizers.
+
+## Revision history
+
+### Update — 2026-12-28
+
+- Expanded UDP to include blocking and asynchronous sockets, connected peers,
+  multicast and broadcast.
+- Kept timeout options on blocking sockets only. Asynchronous callers use SEP-068 to
+  distinguish deadlines from transport errors.
+- Indexed the proposal under `networking`, `concurrency` and recorded prerequisites
+  for implementation planning.

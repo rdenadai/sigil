@@ -193,3 +193,13 @@ reentry, mixed readers and writers, permit conservation, repeated set/clear,
 notification with no waiters, barrier reuse after withdrawal and executor
 shutdown. Exercise all three branches of the deadline example. A failed
 wait must print neither success nor timeout. Require sanitizer runs showing no leaked waiters or stale wakeups.
+
+## Revision history
+
+### Update — 2026-12-28
+
+- Expanded executor-local synchronization to six primitives with scoped cleanup.
+- Fixed the deadline example to propagate an inner wait failure instead of reporting a
+  successful signal.
+- Indexed the proposal under `concurrency` and recorded prerequisites for
+  implementation planning.
