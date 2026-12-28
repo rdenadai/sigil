@@ -199,6 +199,16 @@
                     self.annotate(member, result, signature.module_name, signature.name)
                     self.annotate(node, result, signature.module_name, signature.name)
                     return result
+                # A callable kept in a module member is called like a function.
+                let value = exported.values.get(member.value)
+                if value is Binding:
+                    let kind = value.callable_kind != '' ? value.callable_kind : value.type_name
+                    if self.records.is_callable_kind(kind):
+                        self.records.import_type(kind, exported.layouts)
+                        let result = self.check_callable_arguments(member, kind, value.callable_required)
+                        self.annotate(member, result, value.module_name, value.name)
+                        self.annotate(node, result, value.module_name, value.name)
+                        return result
             else if member.kind == 'ClassMemberAccess' and member.children.len() == 0:
                 let binding = exported.values.get(member.value)
                 if binding is Binding:

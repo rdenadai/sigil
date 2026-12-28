@@ -153,25 +153,34 @@
         self.annotate(node, kind, candidate.module_name, candidate.name)
         return kind
 
+    fn callable_written(self, kind: string) -> bool:
+        # The written form of a callable type is not applied, so its name is read from the text.
+        let name = kind.split('[').get(0)
+        return name in ['Callable', 'PureCallable', 'Lambda'] or name.starts_with('fn:') or name.starts_with('Callable!')
+
     fn callable_value(self, node: Node, index: int64, kind: string, narrowed: bool) -> string:
-        let result = self.check_callable_arguments(node, kind)
+        let applied = self.bindings.get(index).callable_kind
+        let effective = applied != '' ? applied : kind
+        let result = self.check_callable_arguments(node, effective, self.bindings.get(index).callable_required)
         let route = narrowed ? '@narrowed-callable' : ''
         self.annotate(node, result, route, narrowed ? kind : '', binding_index=index)
         return result
 
-    fn check_callable_arguments(self, node: Node, kind: string) -> string:
+    fn check_callable_arguments(self, node: Node, kind: string, required: int64 = -1) -> string:
         if not self.require_call_effects(callable_effects(kind), node.token):
             return ''
         let types = self.records.arguments(kind)
         let count = types.len() - 1
         let result = types.get(count)
-        if node.children.len() < count:
+        # A callable that names a function knows the defaults of the arguments the call leaves out.
+        let needed = required >= 0 ? required : count
+        if node.children.len() < needed:
             self.skip(node.token)
             return ''
         if node.children.len() > count:
             self.error(node.token, 'E0306', `'{node.value}' expects {count} arguments, got {node.children.len()}`)
             return ''
-        for position in 0..count:
+        for position in 0..node.children.len():
             let argument = node.children.get(position)
             if argument.kind in ['NamedArgument', 'SpreadExpression', 'TypeArguments']:
                 self.skip(argument.token)

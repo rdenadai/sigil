@@ -353,10 +353,13 @@
                 self.skip(first.token)
             return
         let initializer = annotated ? node.children.get(1) : first
-        if initializer.kind == 'Identifier' and self.records.is_callable_kind(written) and self.lookup(initializer.value) < 0:
+        let callable_required: int64 = -1
+        let callable_kind: string = ''
+        if initializer.kind == 'Identifier' and self.callable_written(written) and self.lookup(initializer.value) < 0:
             let position = self.functions.get(initializer.value, -1)
             if position >= 0:
                 let candidate = self.signatures.get(position)
+                callable_required := self.required_arguments(candidate.parameters)
                 let allowed = callable_effects(written)
                 let missing = false
                 for requested in candidate.effects:
@@ -382,6 +385,8 @@
         let open_result_start = self.open_results.len()
         let diagnostics = self.errors.len()
         let actual = self.expression_type(initializer, written)
+        if actual != '' and self.callable_written(written):
+            callable_kind := actual
         if (not self.records.c_memory_kind(actual) and self.records.stores_c_pointer(actual) or
             not self.records.c_memory_kind(written) and self.records.stores_c_pointer(written)):
             self.stored_pointer_error('A value', written == '' ? actual : written, node.token)
@@ -432,10 +437,18 @@
             self.error(node.token, 'E0300', `Cannot assign {self.records.shown(actual)} to {self.records.shown(declared)}`)
         else if declared != actual and self.records.base(declared) == 'Iterator' and self.records.base(actual) == 'Iterator':
             self.annotate(initializer, declared, '@iterator-conversion', actual)
-        self.bind_declaration(node, declared, number)
+        self.bind_declaration(node, declared, number, callable_required=callable_required, callable_kind=callable_kind)
         self.track_receiver_alias(self.bindings.len() - 1, declared, initializer)
 
-    fn bind_declaration(self, node: Node, declared: string, number: Option[int64], immutable_pattern: bool = false, binding_name: string = '') -> None:
+    fn required_arguments(self, parameters: list[Node]) -> int64:
+        # The parameters without a default are the ones a call must give.
+        let required: int64 = 0
+        for parameter in parameters:
+            if parameter.children.len() < 2:
+                required += 1
+        return required
+
+    fn bind_declaration(self, node: Node, declared: string, number: Option[int64], immutable_pattern: bool = false, binding_name: string = '', callable_required: int64 = -1, callable_kind: string = '') -> None:
         let name = binding_name == '' ? node.value : binding_name
         let scope = self.scope != '' ? self.scope : 'module'
         let index = self.bindings.len()
@@ -457,6 +470,8 @@
             mutable: not immutable,
             integer_value: immutable ? number : None,
             module_name: scoped ? '' : self.module_name,
-            local_name: local_name
+            local_name: local_name,
+            callable_required: callable_required,
+            callable_kind: callable_kind
         })
         self.annotate(node, declared, binding_index=index)

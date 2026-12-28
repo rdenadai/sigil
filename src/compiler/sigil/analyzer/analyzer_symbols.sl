@@ -19,6 +19,10 @@ export record Binding:
     pattern_name: bool = false
     module_name: string = ''
     local_name: string = ''
+    # The arguments a callable needs, when it names a function that has defaults. -1 means the type knows them.
+    callable_required: int64 = -1
+    # The applied type of a callable, which the written type is not.
+    callable_kind: string = ''
 
 export record Annotation:
     kind: string
