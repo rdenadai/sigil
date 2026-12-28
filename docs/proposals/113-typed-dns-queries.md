@@ -5,6 +5,9 @@ proposed: 2026-12-27
 approved:
 implemented:
 superseded-by:
+categories: [networking, concurrency]
+depends-on: [040, 064, 068, 094]
+related: [061, 112]
 ---
 
 # Typed DNS Queries
@@ -45,7 +48,8 @@ Each returned record owns `owner: string`, `ttl_seconds: int64` and
 
 Use the address type of
 [proposed SEP-104](https://git.rdenadai.dev/rdenadai/sigil/pulls/749).
-Land that type before implementing these payloads. Preserve unsigned
+Land that type before implementing these payloads. Add SEP-104 to
+`depends-on` when its file joins this branch. Preserve unsigned
 16-bit fields as nonnegative `int32` and 32-bit fields as nonnegative
 `int64`. SOA mailbox stays a DNS name. Preserve CAA flags, including
 unrecognized bits. Never assume TXT or CAA data is UTF-8.

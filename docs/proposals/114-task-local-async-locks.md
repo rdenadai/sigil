@@ -5,6 +5,9 @@ proposed: 2026-12-27
 approved:
 implemented:
 superseded-by:
+categories: [concurrency]
+depends-on: [040, 068, 093]
+related: [045, 061]
 ---
 
 # Synchronization Within an Executor

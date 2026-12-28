@@ -5,6 +5,9 @@ proposed: 2026-12-27
 approved:
 implemented:
 superseded-by:
+categories: [networking, concurrency]
+depends-on: [040, 064, 068, 094]
+related: [061, 082]
 ---
 
 # Synchronous and Asynchronous UDP Datagrams

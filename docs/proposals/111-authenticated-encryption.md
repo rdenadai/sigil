@@ -5,6 +5,9 @@ proposed: 2026-12-27
 approved:
 implemented:
 superseded-by:
+categories: [security, serialization]
+depends-on: [061, 094]
+related: [072, 084]
 ---
 
 # Authenticated Encryption
