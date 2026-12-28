@@ -134,7 +134,8 @@ identity operations on views.
 `ImageError` carries a stable reason, operation and message, retaining the
 original `IoError` on file failures. Distinguish `InvalidShape`, `InvalidSample`,
 `InvalidOption`, `OutOfBounds`, `UnsupportedAlpha`, `Malformed`, `Unsupported`,
-`LimitExceeded`, `NumericalFailure` and `Io`. Validate options first, then
+`LimitExceeded`, `CodecUnavailable`, `NumericalFailure` and `Io`.
+Validate options first, then
 headers or shape, then samples. Reject nonpositive dimensions or limits.
 Check products for pixels, expanded bytes and row strides before allocation.
 A pixel limit bounds the two spatial axes. Impose separate documented budgets
