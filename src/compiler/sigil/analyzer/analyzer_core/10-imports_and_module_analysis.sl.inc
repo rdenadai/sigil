@@ -222,6 +222,43 @@
         self.skip(member.token)
         return ''
 
+    fn module_member_assignment(self, node: Node, left: Node) -> string:
+        # A write to a member of an imported module, such as `state.VALUE := 7`.
+        let member = left.children.get(0)
+        if member.children.len() != 0:
+            self.skip(node.token)
+            return ''
+        let address = self.module_paths.get(left.value, '')
+        let exported = self.modules.get(address)
+        if exported is not ModuleExports:
+            self.skip(node.token)
+            return ''
+        let name = member.value
+        let binding = exported.values.get(name)
+        if binding is not Binding:
+            self.error(left.token, 'E0365', `Cannot assign to non-variable module member '{name}'`)
+            return ''
+        if not binding.mutable:
+            let postfix = node.token.kind in ['++', '--']
+            let detail = postfix ? 'Postfix increment requires mutable target' : `Cannot assign to constant module member '{name}'`
+            self.error(postfix ? node.token : left.token, 'E0366', detail)
+            return ''
+        if node.token.kind == '=':
+            self.error(node.token, 'E0367', `Cannot initialize an initialized variable with '='`)
+            return ''
+        self.records.import_type(binding.type_name, exported.layouts)
+        self.note_module_write(address, name)
+        if node.token.kind in ['++', '--']:
+            self.annotate(member, binding.type_name, binding.module_name, binding.name)
+            return binding.type_name
+        let value = node.children.get(1)
+        let actual = self.expression_type(value, binding.type_name)
+        if actual != '' and not compatible(binding.type_name, actual):
+            self.error(value.token, 'E0300', `Cannot assign {self.records.shown(actual)} to {self.records.shown(binding.type_name)}`)
+            return binding.type_name
+        self.annotate(member, binding.type_name, binding.module_name, binding.name)
+        return binding.type_name
+
     fn publish_pattern(self, pattern: Node) -> None:
         if pattern.kind in ['IdentifierPattern', 'RestPattern', 'ShorthandPattern']:
             if pattern.value != '_':

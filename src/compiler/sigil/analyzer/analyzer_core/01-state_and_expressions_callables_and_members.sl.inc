@@ -378,6 +378,8 @@
                 return self.static_assignment(node, operand, target)
             if operand.kind == 'Identifier':
                 return self.postfix_scalar(node, operand)
+            if operand.kind == 'ClassMemberAccess' and self.module_paths.get(operand.value) is not None:
+                return self.module_member_assignment(node, operand)
         let kind = refinement_storage(self.expression_type(node.children.get(0), expected))
         if kind == '':
             return ''

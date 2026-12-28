@@ -339,6 +339,11 @@ class Loud(Counter):
             None,
             ["analyzer"],
         ),
+        (
+            "import helper\nfn main() -> None:\n    helper.VALUE := 7\n",
+            "export const VALUE: int32 = 1\n",
+            ["analyzer"],
+        ),
     ],
 )
 def test_standalone_check_matches_reference_json(

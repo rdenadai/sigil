@@ -268,6 +268,8 @@
                     let layout = self.classes.get(self.records.base(receiver))
                     if layout is ClassLayout:
                         return self.class_assignment(node, left, layout, origin, receiver)
+                if self.module_paths.get(left.value) is not None:
+                    return self.module_member_assignment(node, left)
                 if origin >= 0 and self.records.contains(self.bindings.get(origin).type_name):
                     let member = left.children.get(0)
                     if member.children.len() == 0:

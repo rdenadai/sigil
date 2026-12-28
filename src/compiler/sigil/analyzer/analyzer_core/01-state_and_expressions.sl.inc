@@ -138,6 +138,7 @@ export class ScalarAnalysis:
     defined_protocols: set[string] = {}
     c_records: set[string] = {}
     derived_names: map[string, list[Node]] = {}
+    module_writes: map[string, set[string]] = {}
     scope: string = ''
     expected_return: string = ''
     handler_operation_result: string = ''
@@ -160,6 +161,15 @@ export class ScalarAnalysis:
     fn skip(self, token: Token) -> None:
         if self.unsupported is None:
             self.unsupported := token
+
+    fn note_module_write(self, address: string, name: string) -> None:
+        # A write to a member of an imported module. A default that captured it is stale after this.
+        let written: set[string] = {}
+        let known = self.module_writes.get(address)
+        if known is set[string]:
+            written := known
+        written.add(name)
+        self.module_writes.set(address, written)
 
     fn error(self, token: Token, code: string, message: string, note: string = '', help: string = '') -> None:
         self.errors.append(AnalysisIssue { token: token, code: code, message: describe_record_type(message), note: note, help: help })
