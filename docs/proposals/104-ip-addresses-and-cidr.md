@@ -38,7 +38,11 @@ validated prefix length. The initial constructors are the parse functions.
 ```sigil
 import std.network.ip as ip
 
-fn main() -> Result[None, ip.IpError]:
+fn main() -> Result[None, Error]:
+    try check_address()
+    return Ok(None)
+
+fn check_address() -> Result[None, ip.IpError]:
     let network = try ip.parse_cidr('192.0.2.0/24')
     let address = try ip.parse('192.0.2.42')
     print(network.contains(address))  # true
@@ -115,7 +119,11 @@ alone make no claim about reachability or permission to connect.
 ```sigil
 import std.network.ip as ip
 
-fn main() -> Result[None, ip.IpError]:
+fn main() -> Result[None, Error]:
+    try compare_networks()
+    return Ok(None)
+
+fn compare_networks() -> Result[None, ip.IpError]:
     let device = try ip.parse('192.168.10.7')
     let lan = try device.network(prefix=24)
     let other = try ip.parse_cidr('192.168.10.128/25')
@@ -209,3 +217,5 @@ scoped literals to separate designs.
   lazy subnet and host traversal. Kept parsing strict about nonzero host bits.
 - Indexed the proposal under `networking` and recorded prerequisites for
   implementation planning.
+- Kept domain errors in example helpers and propagated them through
+  `Result[None, Error]` in `main` to use a supported entry point.

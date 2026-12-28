@@ -81,7 +81,11 @@ The error type belongs to `std.numbers.math` and is shared by both modules.
 import std.numbers.math as math
 import std.numbers.matrix as matrix
 
-fn main() -> Result[None, math.IntegerMathError]:
+fn main() -> Result[None, Error]:
+    try compute()
+    return Ok(None)
+
+fn compute() -> Result[None, math.IntegerMathError]:
     let n: Matrix[int32] = m![[3, 4], [5, 6]]
     print(try math.comb(5, 2))
     print(try matrix.comb(n, 2))
@@ -173,3 +177,5 @@ early and late failure to check disposal of partial arrays.
   precision and the first failing coordinate for checked integer operations.
 - Indexed the proposal under `numerical-computing` and recorded prerequisites for
   implementation planning.
+- Kept domain errors in example helpers and propagated them through
+  `Result[None, Error]` in `main` to use a supported entry point.

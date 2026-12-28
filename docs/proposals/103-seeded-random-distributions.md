@@ -47,7 +47,11 @@ the table gives the exact public argument order and defaults.
 ```sigil
 import std.numbers.random as random
 
-fn main() -> Result[None, random.DistributionError]:
+fn main() -> Result[None, Error]:
+    try replay_samples()
+    return Ok(None)
+
+fn replay_samples() -> Result[None, random.DistributionError]:
     let arrivals = random.seeded(42)
     let replay = random.seeded(42)
     let requests = try arrivals.poisson(rate=12.0)
@@ -201,3 +205,5 @@ test should pick a seed at run time.
   sampler change cannot silently alter later draws.
 - Indexed the proposal under `numerical-computing`, `testing` and recorded
   prerequisites for implementation planning.
+- Kept domain errors in example helpers and propagated them through
+  `Result[None, Error]` in `main` to use a supported entry point.

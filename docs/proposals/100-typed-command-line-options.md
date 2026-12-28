@@ -50,7 +50,11 @@ record Options:
     debug: bool = false
     tag: list[string] = []
 
-fn main() -> Result[None, cli.CliError]:
+fn main() -> Result[None, Error]:
+    try show_options()
+    return Ok(None)
+
+fn show_options() -> Result[None, cli.CliError]:
     match try cli.parse[Options](prefix='APP_'):
         Help { text } => print(text)
         Values { args } => print(`{args.port} {args.debug} {args.tag}`)
@@ -87,7 +91,11 @@ enum Command:
     Build { options: BuildOptions }
     Test { options: TestOptions }
 
-fn main() -> Result[None, cli.CliError]:
+fn main() -> Result[None, Error]:
+    try dispatch()
+    return Ok(None)
+
+fn dispatch() -> Result[None, cli.CliError]:
     match try cli.parse[Command](['build', 'main.sl', '--optimize']):
         Help { text } => print(text)
         Values { args } => match args:
@@ -131,7 +139,11 @@ record Server:
     port: int32 = 8080
     profile: string = 'local'
 
-fn main() -> Result[None, cli.CliError]:
+fn main() -> Result[None, Error]:
+    try show_profile()
+    return Ok(None)
+
+fn show_profile() -> Result[None, cli.CliError]:
     match try cli.parse[Server](['-p', '9000', '--profile', 'dev']):
         Help { text } => print(text)
         Values { args } => print(`{args.port} {args.profile}`)
@@ -243,3 +255,5 @@ that a compatibility snapshot must flag.
   use the long spelling and receive a lint warning.
 - Indexed the proposal under `system`, `toolchain` and recorded prerequisites for
   implementation planning.
+- Kept domain errors in example helpers and propagated them through
+  `Result[None, Error]` in `main` to use a supported entry point.
