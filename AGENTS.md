@@ -194,18 +194,24 @@ Feature tests and strict xfail reasons must reference the corresponding
 Frontmatter schema (date fields are ISO `YYYY-MM-DD` or empty):
 
 - `sep`: 3-digit ID matching the filename prefix; globally stable
-- `status`: `proposed | accepted | partial | implemented | reserved | rejected | superseded`
+- `status`: `proposed | accepted | in-progress | partial | implemented | reserved | deferred | rejected | superseded`
 - `proposed`: when the proposal first landed
-- `approved`: when the design was accepted (status moved off `proposed`)
+- `approved`: when the design was explicitly accepted
 - `implemented`: when end-to-end pipeline coverage was reached
 - `superseded-by`: ID of the replacement SEP, when applicable
+- `categories`: nonempty inline list of topics from the SEP index
+- `depends-on`: inline list of direct prerequisite IDs, without cycles
+- `related`: inline list of related IDs without an ordering constraint
 
 The page title is the H1; do not duplicate it in frontmatter.
 
-When a proposal is accepted, keep it in `docs/proposals/`, fill `approved:`,
-and bump `status` from `accepted` to `partial` or `implemented` as the
-pipeline fills in. Add or update its `docs/proposals/README.md` entry. Promote
-end-to-end behavior into `docs/lang/` separately as user documentation.
+Start from [TEMPLATE.md](docs/proposals/TEMPLATE.md). Follow the
+[lifecycle](docs/proposals/README.md#lifecycle) for design approval,
+implementation and delivery. Approval and a documentation merge are
+separate decisions. After editing indexed metadata run `bin/sigilc tools/sep_index.sl`
+and `tools/build/sep_index` at the repository root. Commit the refreshed
+README with the proposal. Verify with `tools/build/sep_index --check` and
+`uv run pytest tests/test_guide_status.py -q`.
 
 ## Known state (do not fix opportunistically)
 
