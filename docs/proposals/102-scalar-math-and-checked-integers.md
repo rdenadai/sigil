@@ -7,7 +7,7 @@ implemented:
 superseded-by:
 ---
 
-# Scalar Math and Checked Integer Helpers
+# Scalar and Matrix Math
 
 > **Status:** proposed. Answers [#731](https://git.rdenadai.dev/rdenadai/sigil/issues/731).
 
@@ -21,48 +21,143 @@ set of checked exact-integer functions.
 
 ## Proposed interfaces
 
-| Candidate interface | Behavior |
-| --- | --- |
-| `math.log1p(x: float64) -> float64` | Compute the natural logarithm of one plus `x`, preserving accuracy near zero. |
-| `math.expm1(x: float64) -> float64` | Compute the exponential of `x` minus one, preserving accuracy near zero. |
-| `math.gcd(a: int64, b: int64) -> Result[int64, IntegerMathError]` | Return the nonnegative greatest common divisor. |
-| `math.lcm(a: int64, b: int64) -> Result[int64, IntegerMathError]` | Return the nonnegative least common multiple. |
-| `math.factorial(n: int64) -> Result[int64, IntegerMathError]` | Return the exact product for nonnegative `n`. |
+Every operation below has both a scalar and an elementwise form. Import
+`std.numbers.math` for numbers and `std.numbers.matrix` for array
+operations. Keep the existing [matrix conventions](059-numeric-matrices.md).
+Write `math.erf(x)` for a scalar, `xs.erf()` for a unary matrix operation
+and `matrix.hypot(xs, ys)` for two arrays. No implicit reduction occurs.
+
+### Real functions
+
+Each scalar argument and numeric return is `float64`. A unary method on
+`Matrix[F]` returns `Matrix[F]` for `F` equal to `float32` or `float64`.
+Binary functions broadcast under SEP-059, including scalar operands.
+Predicates return `bool` or a `Matrix[bool]` mask. Tolerances are scalar.
+
+| Scalar | Array counterpart | Meaning |
+| --- | --- | --- |
+| `math.log1p(x)`, `math.expm1(x)` | `xs.log1p()`, `xs.expm1()` | Natural log of one plus x and exponential minus one, accurate near zero |
+| `math.cbrt(x)` | `xs.cbrt()` | Real cube root, including negative inputs |
+| `math.hypot(x, y)` | `matrix.hypot(xs, ys)` | Euclidean length with scaled intermediates |
+| `math.erf(x)`, `math.erfc(x)` | `xs.erf()`, `xs.erfc()` | Error function and its complement, evaluated directly in the tails |
+| `math.gamma(x)`, `math.lgamma(x)` | `xs.gamma()`, `xs.lgamma()` | Gamma and natural log of its absolute value |
+| `math.nextafter(x, y)` | `matrix.nextafter(xs, ys)` | Next representable value toward y |
+| `math.ulp(x)` | `xs.ulp()` | Spacing at the magnitude of x |
+| `math.copysign(x, y)` | `matrix.copysign(xs, ys)` | Magnitude of x with the sign bit of y |
+| `math.sign(x)` | `xs.sign()` | Signed unit for nonzero values, signed zero for zero |
+| `math.isclose(a, b, rtol=1e-5, atol=1e-8)` | `matrix.isclose(a, b, rtol=1e-5, atol=1e-8)` | Symmetric comparison from SEP-059 |
+
+Scalar `cbrt` and `hypot` and matrix `log1p`, `expm1` and `isclose`
+already exist. Keep those implementations subject to the same tests.
+Complete the corresponding surface for existing scalar operations too.
+`xs.radians()` and `xs.degrees()` convert angle units and `xs.clip(low, high)`
+is the array spelling of `math.clamp(x, low, high)`. Retain the existing
+root, power, rounding, exponential, logarithmic, trigonometric, `atan2`,
+`is_nan` and `is_finite` interfaces. Constants remain scalars.
+
+### Checked integer functions
+
+All scalar parameters are `int64`. Each function returns
+`Result[int64, IntegerMathError]`. For matrix inputs accept integer
+dtypes only, widen losslessly to `int64` and return a single
+`Result[Matrix[int64], IntegerMathError]`. This includes rank zero.
+The error type belongs to `std.numbers.math` and is shared by both modules.
+
+| Scalar | Array counterpart | Exact result |
+| --- | --- | --- |
+| `math.gcd(a, b)` | `matrix.gcd(a, b)` | Nonnegative greatest common divisor, including zero for two zeros |
+| `math.lcm(a, b)` | `matrix.lcm(a, b)` | Nonnegative least common multiple, zero if either input is zero |
+| `math.factorial(n)` | `ns.factorial()` | Product from 1 to n, including 1 for zero |
+| `math.comb(n, k)` | `matrix.comb(ns, ks)` | Ways to choose k distinct items without ordering |
+| `math.perm(n, k)` | `matrix.perm(ns, ks)` | Ordered selections without replacement |
+| `math.isqrt(n)` | `ns.isqrt()` | Largest integer whose square is at most n |
+
+## Complete examples
 
 ```sigil
 import std.numbers.math as math
+import std.numbers.matrix as matrix
 
-fn main():
-    print(math.log1p(1e-16))
-    print(math.gcd(-54, 24))  # Ok(6)
-    print(math.lcm(12, 18))   # Ok(36)
-    print(math.factorial(21)) # Err(overflow)
+fn main() -> Result[None, math.IntegerMathError]:
+    let n: Matrix[int32] = m![[3, 4], [5, 6]]
+    print(try math.comb(5, 2))
+    print(try matrix.comb(n, 2))
+    print(try n.factorial())
+    print(matrix.hypot(m![[3.0], [0.0]], m![[4.0, 0.0]]))
+    print(math.isclose(math.expm1(math.log1p(0.25)), 0.25))
+    return Ok(None)
 ```
+
+Expect 10, then `[[3, 6], [10, 15]]` and `[[6, 24], [120, 720]]`.
+The two length vectors broadcast to `[[5, 3], [4, 0]]`. The comparison is true.
 
 ## Semantics
 
-For the float functions, keep the existing scalar treatment of NaN and
-infinity. Preserve signed zero. `log1p(-1.0)` is negative infinity and
-`log1p(x)` for `x < -1.0` is NaN. `expm1(-infinity)` is `-1.0`. Retain the
-same accuracy contract in default and optimized programs, with tolerances
-that allow platform variation.
+Use the same IEEE special-value behavior in both build modes.
+`log1p(-1)` gives negative infinity and smaller inputs give NaN.
+`expm1(-infinity)` is -1. Preserve negative zero in both functions, cube
+root, sign and erf. Sign of NaN is NaN. For gamma, negative integers
+produce NaN and signed zero gives the corresponding signed infinity.
+Log-gamma gives positive infinity at poles. At negative infinity gamma
+gives NaN and log-gamma gives positive infinity. An infinite magnitude
+dominates NaN in hypot. `isclose` follows the existing symmetric tolerance
+rule, including its rejection of NaN and negative tolerances.
 
-`gcd(0, 0)` and `lcm(a, 0)` are zero. Magnitude arithmetic must handle
-`INT64_MIN` without signed overflow. For example, `gcd(INT64_MIN, 2)` is
-representable and `gcd(INT64_MIN, 0)` is not. Divide by the gcd before
-multiplying in `lcm` and check the exact result. `factorial(0)` is one.
-A negative factorial input returns `OutsideDomain`. An exact result beyond
-`int64` returns `Overflow`. These cases are ordinary typed errors with a
-stable reason and operation name.
+Float32 normally computes through float64 with one final rounding.
+Spacing and bit operations (`nextafter`, `ulp` and `copysign`) operate
+directly in the result format. Equal operands in `nextafter` return the
+target, including its zero sign. At zero use the least positive subnormal
+for ulp, at the largest finite magnitude use the distance to its predecessor.
+Infinity has infinite ulp. NaN propagates in spacing operations. Do not
+implicitly convert an integer array to a real array.
 
-## Scope and validation
+## Error handling
 
-Keep vector operations on iterators and matrices on their established API.
-Defer a general `sign` function until signed zero and NaN semantics have an
-agreed caller use case. Review a named kernel's accuracy and error semantics
-before routing callers between scalar and matrix code.
+`IntegerMathError` carries `operation: string`, `reason: IntegerMathReason`
+a `message: string` and `index: Option[list[int64]]`. Scalars omit the index. Return
+`OutsideDomain` for negative n or k in factorial, selections and integer
+square root as applicable. For nonnegative k greater than n the selection
+count is zero. An exact result above the signed maximum gives `Overflow`.
+Signed inputs to gcd and lcm are valid, including the minimum integer.
+`gcd(INT64_MIN, 2)` gives 2 while `gcd(INT64_MIN, 0)` overflows.
 
-Validate near-zero accuracy, subnormals, special values and signed zeros in
-both compilation modes. Check exact range boundaries, including
-`factorial(20)` and `factorial(21)`, mixed signs and integer minima. Verify
-functional parity in the reference and native compilers.
+Validate broadcast shapes before evaluating entries, using the usual
+SEP-059 shape trap. Report the first failing logical row-major coordinate
+and discard partial output. For `[[5, 21], [-1, 0]]` factorial reports
+`Overflow` at `[0, 1]`. Empty axes preserve the broadcast shape and
+evaluate no elements.
+
+## Implementation notes and performance
+
+Write exact arithmetic and matrix traversal in Sigil. Use Euclid on safe
+magnitudes, divide before multiplying for lcm, cancel common factors before
+each product in combinations and use integer comparisons for square root.
+Reject factorial above 20 immediately. Keep selection loops proportional to
+`min(k, n-k)` for combinations and k for permutations, terminating on proven
+overflow. Avoid intermediate signed overflow even when the answer fits.
+
+Reuse the existing math lowering and platform math routines where needed
+for accuracy. Require a thread-safe log-gamma implementation without shared
+sign state. An extra native backend would require separate justification
+under [SEP-094](094-native-dependencies.md). Traverse strided views directly.
+Target one output allocation and scratch proportional to rank, with work
+linear in output elements times the scalar cost.
+
+## Alternatives considered and decisions
+
+Arrays of individual results cannot be represented by the matrix dtype
+contract. One checked result keeps the output numeric and gives a precise
+failure location. Keep accurate near-zero functions separate from naïve
+compositions. Defer arbitrary precision, complex extensions and reductions.
+
+## Validation
+
+Generate scalar and array cases from the same table. Check tiny magnitudes,
+signed zeros, poles, infinities and subnormals, including adjacent float32
+values. Compare finite results to high-precision fixtures with documented
+per-function error bounds. Test exact integer results against arbitrary
+precision fixtures, including 20! and 21!, k equal to zero and n, and
+noncontiguous failing inputs. Under `tests/benchmarks/` measure time per
+element, allocations and peak RSS against explicit scalar loops in both
+build modes for contiguous, broadcast and transposed operands. Include
+early and late failure to check disposal of partial arrays.

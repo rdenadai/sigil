@@ -64,14 +64,136 @@ masked-network constructor can be considered later. Include typed reasons
 for invalid addresses and prefixes. Equal values compare by family and bits;
 CIDRs also compare the prefix length. No cross-family ordering is required.
 
-## Scope and validation
+## Address and network operations
 
-Keep `net.Address` and existing TCP/HTTP interfaces. DNS resolution, sockets,
-route selection, network enumeration and security policy remain separate.
-Use pure Sigil parsing, formatting and masking without native dependencies.
+### Family and classification
 
-Test canonical round trips, malformed syntax, ambiguous IPv4, compressed IPv6,
-mapped addresses, mixed families, prefix bounds and zero/full-width masks.
-Add tests that generate valid addresses and compare containment to a
-bit-by-bit reference. If an implementation uses signed storage for groups or
-words, include boundary tests for the highest bit of each word.
+Each method returns `bool`. Test the family before examining prefix bits.
+These classifications are deliberately narrow so code can distinguish
+private addresses, link-local addresses and loopback without a global
+registry lookup.
+
+| Method on `IpAddress` | IPv4 | IPv6 |
+| --- | --- | --- |
+| `is_ipv4()`, `is_ipv6()` | true, false | false, true |
+| `is_unspecified()` | `0.0.0.0` | `::` |
+| `is_loopback()` | `127.0.0.0/8` | `::1` |
+| `is_private()` | `10.0.0.0/8`, `172.16.0.0/12`, `192.168.0.0/16` | `fc00::/7` |
+| `is_link_local()` | `169.254.0.0/16` | `fe80::/10` |
+| `is_multicast()` | `224.0.0.0/4` | `ff00::/8` |
+
+`address.unmap() -> IpAddress` explicitly converts an IPv4-mapped IPv6
+address to its IPv4 value and otherwise returns the same value. For
+`::ffff:127.0.0.1`, only the unmapped address is loopback. These tests
+alone make no claim about reachability or permission to connect.
+
+### Working with prefixes
+
+- `address.network(prefix: int32) -> Result[Cidr, IpError]` explicitly
+  clears host bits. Use this when starting with an interface address.
+- `network.address() -> IpAddress` gives the lowest address.
+  `network.prefix() -> int32` gives the number of fixed bits.
+- `network.overlaps(other: Cidr) -> bool` tests whether any address is in
+  both. Different families are disjoint. Within one family compare the
+  shorter prefix, including the case of two identical networks.
+- `network.subnets(prefix: int32) -> Result[Iterator[Cidr], IpError]`
+  partitions in increasing address order at an absolute prefix length.
+  An equal prefix yields one item. A shorter prefix or one wider than the
+  family returns `InvalidPrefix` before creating a cursor.
+- `network.hosts() -> Iterator[IpAddress]` visits usable host positions
+  in ascending order. For IPv4 omit the lowest and highest addresses
+  through /30. For IPv6 omit the subnet-router anycast position through
+  /126. Include both ends for /31 and /127, and the single address for
+  /32 and /128. These are enumeration conventions. `contains` always
+  considers every bit pattern in the network.
+
+## Complete examples
+
+```sigil
+import std.network.ip as ip
+
+fn main() -> Result[None, ip.IpError]:
+    let device = try ip.parse('192.168.10.7')
+    let lan = try device.network(prefix=24)
+    let other = try ip.parse_cidr('192.168.10.128/25')
+    print(lan.to_string())
+    print(lan.overlaps(other))
+    let mapped = try ip.parse('::ffff:192.168.10.7')
+    print(lan.contains(mapped))
+    print(lan.contains(mapped.unmap()))
+    return Ok(None)
+```
+
+This prints `192.168.10.0/24`, true, false and true. Parsing the original
+device with `ip.parse_cidr('192.168.10.7/24')` would report `HostBitsSet`.
+
+```sigil
+import std.network.ip as ip
+
+fn main() -> Result[None, Error]:
+    let pool = try ip.parse_cidr('2001:db8::/126')
+    let pairs = try pool.subnets(prefix=127)
+    for pair in pairs:
+        for host in pair.hosts():
+            print(host.to_string())
+    return Ok(None)
+```
+
+The two /127 networks visit four addresses, from `2001:db8::` through
+`2001:db8::3`. To inspect just the beginning of a large network, use
+`take(pool.hosts(), 3)`. Every call creates an independent cursor.
+
+## Error handling
+
+`IpError` conforms to the standard error protocol. It carries a stable
+`reason`, `message: string` and `offset: Option[int64]` measured in original
+Unicode scalars. Report `InvalidAddress` at the first malformed component,
+`InvalidPrefix` for a missing, signed, padded, repeated or out-of-range
+prefix and `HostBitsSet` only after syntax and prefix validation. Use
+no offset for a numeric prefix argument. Require ASCII digits for decimal
+components. Never resolve a failed literal as a hostname.
+
+## Implementation notes and performance
+
+Implement parsing, formatting and masking in Sigil using a family tag and
+fixed-width storage. Reuse the value for typed DNS payloads. Keep ports,
+scope identifiers and socket policy in the network modules. Pass
+`address.to_string()` as the host of an existing `net.Address` for
+unscoped literals. No resolver, native library or network access is needed.
+
+Parse in one pass with a bounded number of group slots. Prefix tests
+take fixed work. Carry the next address and the final boundary, then stop
+after yielding the last value. Counting `2^128` hosts in an integer or
+incrementing past the final IPv6 value is unnecessary. Iteration costs
+linear time in items actually pulled and constant extra memory.
+
+Benchmark canonical and malformed literals, mixed-family lookups and
+the first 1,000 hosts of `::/0` under `tests/benchmarks/`. Compare to a
+bit-by-bit reference for throughput and peak memory in both build modes.
+Doubling the prefix space with the same pull limit must not increase
+retained storage.
+
+## Alternatives considered and decisions
+
+- [Python ipaddress](https://docs.python.org/3/library/ipaddress.html)
+  provides the model for `hosts`, overlap and strict network parsing.
+  Accept an absolute child prefix to avoid confusion between a delta
+  and a final prefix. Define private ranges explicitly for Sigil.
+- [Go net/netip](https://pkg.go.dev/net/netip) informs compact values,
+  family-preserving membership and explicit unmapping. Distinguish
+  parsing a network from deriving one by masking an address.
+- [Rust IpAddr](https://doc.rust-lang.org/std/net/enum.IpAddr.html)
+  shows how one address type can expose short family and classification
+  methods. Keep both families in one API so callers can process mixed
+  DNS answers without separate collection types.
+
+## Validation and scope
+
+Test canonical round trips, malformed syntax, ambiguous IPv4, compressed
+IPv6, mapped addresses, mixed families and zero/full-width masks. Generate
+prefixes and compare containment to an independent bit-by-bit reference.
+Check sibling disjointness, complete coverage on small networks, symmetry
+of overlap and the endpoints for /30 through /32 and /126 through /128.
+Test the final all-ones address and early abandonment of huge iterators.
+Defer route selection, public reachability, interface enumeration and
+scoped literals to separate designs.

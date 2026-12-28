@@ -19,83 +19,160 @@ value, report errors and keep help text in sync with the parser.
 
 ## Proposed interfaces
 
-Add `std.system.cli`. A `Parser` owns the declarations. It returns handles for
-reading the parsed values. A handle keeps its value type through parsing, so
-an option of type `int32` has no second string-to-number conversion at the
-call site.
+A record is the entire option schema. Read its fields directly. A program
+that needs subcommands uses an enum with one variant per command. The
+compiler discovers the schema at the call site, as it does for typed
+decoding in [SEP-063](063-json.md). No parser builder or runtime registry
+is involved.
 
-| Candidate interface | Behavior |
-| --- | --- |
-| `cli.program(name, about='') -> Parser` | Start a declaration with a display name. |
-| `parser.flag(name, short='', help='') -> Result[Flag, CliError]` | Declare a switch whose absence means false. |
-| `parser.option[T: Parsable](name, short='', help='') -> Result[OptionKey[T], CliError]` | Declare an option taking one value. |
-| `parser.argument[T: Parsable](name, help='') -> Result[ArgumentKey[T], CliError]` | Declare a required positional argument. |
-| `parser.parse(args: list[string]) -> Result[Parsed, CliError]` | Return `Parsed.Values(Args)` or `Parsed.Help(string)`. |
-| `args.flag(key: Flag) -> Result[bool, CliError]` | Read a declared switch. |
-| `args.option[T](key: OptionKey[T]) -> Result[Option[T], CliError]` | Read an optional setting. |
-| `args.argument[T](key: ArgumentKey[T]) -> Result[T, CliError]` | Read a required positional. |
+- `cli.parse[T](args: list[string], prefix: string = '') -> Result[Parsed[T], CliError]`
+  reads arguments after the executable name. Supply `env.args()` in production
+  or a list in a test. A nonempty prefix opts into environment lookup.
+- `Parsed[T]` has `Values { args: T }` and `Help { text: string }`.
+  The caller chooses the output stream and exit code. Neither branch prints.
+- `cli.help[T]() -> string` generates the same top-level usage as `--help`.
+  List fields in declaration order with their types, required markers,
+  aliases and repeatability. Never evaluate defaults to print help.
+- `CliError` has `reason: CliReason`, `message: string`,
+  `index: Option[int64]` and `name: Option[string]`. Indices start at zero.
+  Names identify options, positional fields, subcommands or environment keys.
 
-`Parsable` is the protocol in [SEP-058](058-core-protocols.md). Start by
-testing `string`, `int32`, `int64` and `float64`. The prototype must prove that
-a parser can retain typed conversions through erased storage and recover the
-value without exposing a cast in application code. If it cannot, reduce the
-initial public surface to typed scalar declarations before asking for approval.
-
-### Example
+## Complete examples
 
 ```sigil
 import std.system.cli as cli
 import std.system.env as env
 
+record Options:
+    port: int32 = 8080
+    debug: bool = false
+    tag: list[string] = []
+
 fn main() -> Result[None, cli.CliError]:
-    let program = cli.program('greet', about='Greet someone')
-    let name = try program.argument[string]('name', help='Who to greet')
-    let count = try program.option[int32]('count', short='n', help='Number of greetings')
-    return match try program.parse(env.args()):
-        Help { text } => show_help(text)
-        Values { args } => greet(try args.argument(name), (try args.option(count)) ?? 1)
-
-fn show_help(text: string) -> Result[None, cli.CliError]:
-    print(text)
-    return Ok(None)
-
-fn greet(person: string, times: int32) -> Result[None, cli.CliError]:
-    for _ in 0..times:
-        print(`Hello, {person}`)
+    match try cli.parse[Options](env.args(), prefix='APP_'):
+        Help { text } => print(text)
+        Values { args } => print(`{args.port} {args.debug} {args.tag}`)
     return Ok(None)
 ```
 
+With `APP_PORT=8000`, `server --debug --tag a --tag b` selects port 8000,
+sets debug and keeps both tags in order. Adding `--port=9000` selects 9000.
+Running `server --help` works even with an invalid `APP_PORT`.
+
+### Commands and positional arguments
+
+```sigil
+import std.system.cli as cli
+
+record BuildOptions:
+    source: string
+    optimize: bool = false
+
+record TestOptions:
+    filter_text: Option[string] = None
+
+enum Command:
+    Build { options: BuildOptions }
+    Test { options: TestOptions }
+
+fn main() -> Result[None, cli.CliError]:
+    match try cli.parse[Command](['build', 'main.sl', '--optimize']):
+        Help { text } => print(text)
+        Values { args } => match args:
+            Build { options } => print(options.source)
+            Test { options } => print(options.filter_text)
+    return Ok(None)
+```
+
+The example prints `main.sl`. Each command accepts only its own options.
+`test --filter-text=lexer` selects `Test`. `build --help` describes
+`BuildOptions` without requiring a source. `--help` alone lists commands.
+
 ## Semantics
 
-Names omit the leading hyphens in declarations. Reserve `--help` and reject
-duplicate long names, short aliases and positional names during declaration.
-A parse consumes the provided list without modifying it. Positionals are read
-in declaration order. Accept `--count 2`, `--count=2` and `-n 2`. The terminator
-`--` makes the rest of the list positional. A numeric option can consume a
-negative number. An option that expects a value reports it missing when the next
-token is another declared option or the terminator. A literal beginning with
-hyphens can be passed using `--name=value`. Reject repeats initially, including
-one long and one short spelling of the same declared option.
+A scalar without a default is a required positional. Positionals follow
+field order. A default makes a scalar a named option. Use `Option[T]`
+for a named value that can be absent, `bool = false` for a switch and
+`list[T] = []` for repeated options. A default of true also permits
+`--no-debug` for a field named `debug`. Support both positive and
+negative spellings for every switch. A positional list without a default
+captures zero or more remaining positionals and must be last among them.
 
-Help is a successful outcome. Encountering `--help` in option position returns
-help without requiring remaining positionals. Earlier syntax and conversion
-errors still apply. Generate help in declaration order and keep it independent
-of terminal capabilities. The caller decides where to print it and how to exit.
+Convert ASCII snake_case fields to kebab-case and command variants from
+PascalCase to kebab-case, splitting before an uppercase letter following a
+lowercase letter or digit. A single-letter named field accepts its single
+dash form too. For other fields reserve the first letter as a short alias
+only when unique among named fields and other than `h`. An explicit
+single-letter field wins. Always accept the long spelling. Help shows the
+resolved aliases. Reserve `-h` and `--help`. Diagnose collisions including
+generated negative spellings at analysis time.
 
-`CliError` includes a stable reason, a message, and an optional argument index
-and spelling. Reasons distinguish invalid declarations, unknown options, missing
-values, conversion errors, repeats, unexpected positionals and foreign handles.
-Parsed values are independent of later changes to the parser. Reject handles from
-another parser or from declarations added after this parse.
+Accept `--port 80`, `--port=80` and `-p 80`. A signed numeric value can
+start with a minus. A following option or `--` cannot supply a missing
+value. Use the equals form for a string starting with a dash. After `--`
+every token is positional. A help request ends scanning at that position.
+Earlier syntax or conversion errors prevail. Reject repeated scalar options
+even across aliases or opposite switch spellings.
 
-## Initial scope
+Read each named field from the first available source.
 
-Defer subcommands, short-option clustering, generated environment settings and
-shell completions. Keep `env.args()` and the existing entry-point signatures.
+1. Command line, collecting all occurrences of a list.
+2. If opted in, the prefix followed by the uppercased field name.
+   For a command insert the uppercase command name and an underscore.
+   `APP_TEST_FILTER_TEXT` belongs to `test`. A list takes one literal
+   environment value, including an empty string. Never split on commas.
+3. The declared default, or `None` for an absent optional field.
+
+Only consult a lower-priority source for missing fields. Apply
+[SEP-058](058-core-protocols.md) `Parsable` conversion once to the selected
+scalar. Accept `true` or `false` for environment switches. Use the existing
+record construction rules for defaults and invariants. Environment reads
+follow [SEP-057](057-program-arguments-and-environment.md).
+Reading a file remains the job of [settings](075-settings.md).
+
+## Error handling
+
+Reject unsupported schema types and ambiguous field names at their
+declarations, with the instantiation site as context. Initially require
+pure conversions and defaults. A command has either no fields or one
+`options` record. Nested commands are outside this design.
+
+At runtime distinguish `UnknownCommand`, `UnknownOption`, `MissingValue`,
+`MissingArgument`, `UnexpectedArgument`, `RepeatedOption`, `InvalidValue`
+and `InvalidRecord`. For `['--port', 'abc']` report `InvalidValue` at
+index 1 with `--port expects int32`. For a missing argument or bad
+environment setting the index is absent. Never echo environment contents.
+No partly constructed record escapes.
+
+## Implementation notes
+
+Generate a typed decoder per concrete schema in Sigil using the field
+introspection available at compile time. Prototype enum dispatch and
+construction with omitted defaults first. Where reflection cannot express
+them, specify a narrow derivation hook before implementing it. Keep scanning
+and diagnostics shared between specializations. No grammar change to `main`.
+
+## Performance and memory
+
+Scan once with generated option dispatch. Target linear work in input bytes
+plus fields and returned list elements, with one presence bit per field
+and storage for selected values. Benchmark schema generation, binary size,
+parse time and peak RSS for 5 and 100 fields, 10,000 tags and early help
+against handwritten parsing under `tests/benchmarks/`, both build modes.
+Double the tag count to catch quadratic list construction.
+
+## Alternatives considered and decisions
+
+A builder would duplicate the schema and make applications retain typed
+handles. Select only the declarative interface. Prefer explicit argument
+lists for deterministic tests. Subcommands, defaults, repeated arguments
+and opt-in environment fallback belong in the first contract. Defer shell
+completion, option clusters and application-defined spelling attributes.
 
 ## Validation
 
-Check the public signatures with a compiled example for every supported scalar
-type. Test empty arguments, Unicode, signed values, repeats, help ordering,
-foreign handles and asynchronous entry points. Include a fixture checking stdout,
-stderr and exit status separately.
+Compile examples in synchronous and asynchronous entry points, exercise
+empty inputs, Unicode, negative numbers, aliases, missing values, terminators,
+help precedence, invalid environment values and invariant failures. Compare
+both compilers on the same argv fixtures. Verify the library writes nothing
+and a caller can independently select stdout, stderr and exit status.
