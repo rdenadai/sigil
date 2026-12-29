@@ -180,10 +180,9 @@
         if arguments.len() != arity:
             return Err(AnalysisIssue { token: node.token, code: 'E0372', message: `Generic type '{node.value}' expects {arity} argument(s), got {arguments.len()}` })
         for name in layout.associated_types:
-            let kind = associated.get(name)
-            if kind is not string:
-                return Err(AnalysisIssue { token: node.token, code: '', message: '' })
-            arguments.append(kind)
+            # An omitted associated type is resolved per implementation, not at
+            # the declaration site where the concrete class is still unknown.
+            arguments.append(associated.get(name, '.associated'))
         return Ok(self.apply_type(layout.name, arguments))
 
     pub fn annotation(self, node: Node, parameters: list[string] = [], aliases: map[string, string] = {},

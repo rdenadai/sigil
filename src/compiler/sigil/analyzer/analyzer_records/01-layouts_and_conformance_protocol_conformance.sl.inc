@@ -29,6 +29,31 @@
                 return None
         return enumeration
 
+    fn associated_conformance(self, actual: string, required: string, layout: RecordLayout,
+                              active: GenericParameters, visited: set[string]) -> string:
+        let substitutions = self.bindings(layout, required)
+        let omitted: list[string] = []
+        for name in layout.associated_types:
+            if substitutions.get(`${name}`, '') == '.associated':
+                omitted.append(name)
+                let _ = substitutions.remove(`${name}`)
+        let concrete = self.class_layouts.get(self.base(actual))
+        let inferred: map[string, string] = {}
+        # Only a class with no explicit associated bindings can infer them.
+        if concrete is ClassLayout and omitted.len() == layout.associated_types.len():
+            self.infer_class_members(layout, concrete, actual, substitutions, {}, inferred)
+        for name in omitted:
+            let kind = inferred.get(`${name}`)
+            if kind is not string:
+                return `Protocol '{layout.source_name}' requires explicit associated type binding '{name}'`
+            substitutions.set(`${name}`, kind)
+        let arguments: list[string] = []
+        for name in layout.generics.names:
+            arguments.append(substitutions.get(`${name}`, ''))
+        # Recheck every requirement with the same substitution, so that
+        # two implementations disagreeing on the same associated type fail.
+        return self.conformance(actual, self.apply_type(layout.name, arguments), active, visited)
+
     fn conformance(self, actual: string, required: string, active: GenericParameters, visited: set[string] = {}) -> string:
         if visited.contains(required):
             return ''
@@ -51,6 +76,8 @@
             return self.extends_protocol(actual, required) ? '' : bound_failure(self.shown(actual), protocol_name)
         let layout = self.get(actual)
         let required_layout = self.protocol_layout(required)
+        if required_layout is RecordLayout and required_layout.associated_types.len() > 0 and self.arguments(required).contains('.associated'):
+            return self.associated_conformance(actual, required, required_layout, active, visited)
         if self.is_callable_kind(actual):
             return bound_failure(self.shown(actual), protocol_name)
         let object_layout = self.class_layouts.get(self.base(actual))

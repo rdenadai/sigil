@@ -340,14 +340,19 @@ export class LoweredTypes:
         if bindings is not map[string, string]:
             return None
         let concrete = RecordLayout(kind, template.token, GenericParameters(), template.source_name)
+        # The interface can expose only members whose ABI is known at the use site.
         for field in template.fields:
-            concrete.add(RecordField { ...field, kind: records.substitute(field.kind, bindings) })
+            let placed = records.substitute(field.kind, bindings)
+            if not placed.contains('.associated'):
+                concrete.add(RecordField { ...field, kind: placed })
         for name, method in template.methods:
             let written = method.signature
             let parameters: list[string] = []
             for parameter in written.parameter_types:
                 parameters.append(records.substitute(parameter, bindings))
             let result = records.substitute(written.return_type, bindings)
+            if result.contains('.associated') or ','.join(parameters).contains('.associated'):
+                continue
             let signature = Signature(name, written.token, written.parameters, parameters, result, written.body, written.generics)
             signature.asynchronous := written.asynchronous
             signature.effects := written.effects

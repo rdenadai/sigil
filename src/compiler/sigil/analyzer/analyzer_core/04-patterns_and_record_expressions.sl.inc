@@ -443,6 +443,8 @@
             if member.kind != 'CallExpression':
                 self.skip(member.token)
                 return ''
+            if not self.associated_member_available(layout, bound, member):
+                return ''
             let signature = self.bound_method_signature(layout, bound, method, receiver)
             self.track_blocking_call(member, signature)
             let result = self.call_signature(member, signature, expected)
@@ -470,6 +472,8 @@
                     continue
                 if required.signature.pure and self.current_signature is Signature and (self.current_signature ?? required.signature).pure:
                     self.skip(member.token)
+                    return ''
+                if not self.associated_member_available(layout, bound, member):
                     return ''
                 let signature = self.bound_method_signature(layout, bound, required, receiver)
                 self.track_blocking_call(member, signature)

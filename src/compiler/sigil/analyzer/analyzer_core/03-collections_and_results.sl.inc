@@ -77,7 +77,34 @@
         self.annotate(node, kind, binding_index=binding)
         return kind
 
+    fn associated_member_available(self, layout: RecordLayout, bound: string, member: Node) -> bool:
+        if layout.associated_types.len() == 0 or not bound.contains('.associated'):
+            return true
+        let uses: list[string] = []
+        let method = layout.methods.get(member.value)
+        if method is ClassMethod:
+            uses.append(method.signature.return_type)
+            for parameter in method.signature.parameter_types:
+                uses.append(parameter)
+        let field = layout.field(member.value)
+        if field is RecordField:
+            uses.append(field.kind)
+        let bindings = self.records.bindings(layout, bound)
+        for name in layout.associated_types:
+            let key = `${name}`
+            if bindings.get(key, '') != '.associated':
+                continue
+            let missing: map[string, string] = {}
+            missing.set(key, '.associated')
+            for kind in uses:
+                if self.records.substitute(kind, missing).contains('.associated'):
+                    self.error(member.token, 'E0372', `Protocol '{layout.source_name}' requires an associated type binding for '{name}'`)
+                    return false
+        return true
+
     fn protocol_member(self, node: Node, receiver: string, member: Node, interface_layout: RecordLayout, binding: int64) -> string:
+        if not self.associated_member_available(interface_layout, receiver, member):
+            return ''
         if member.kind == 'CallExpression':
             let method = interface_layout.methods.get(member.value)
             if method is not ClassMethod:

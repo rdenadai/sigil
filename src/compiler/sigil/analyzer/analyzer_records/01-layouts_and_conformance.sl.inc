@@ -451,6 +451,27 @@ export class RecordLayouts:
             return
         let substitutions = self.bindings(required, kind)
         let found: map[string, string] = {}
+        self.infer_class_members(required, concrete, actual, substitutions, known, found)
+        for name in scope.names:
+            let key = `${name}`
+            let value = found.get(key, '')
+            if value != '' and known.get(key, '') == '':
+                known.set(key, value)
+
+    fn infer_class_members(self, required: RecordLayout, concrete: ClassLayout, actual: string,
+                           substitutions: map[string, string], known: map[string, string], found: map[string, string]) -> None:
+        for field in required.fields:
+            for ancestor in concrete.order:
+                let owner = self.class_layouts.get(ancestor)
+                if owner is not ClassLayout:
+                    continue
+                let given = owner.fields.get(field.name)
+                if given is ClassField:
+                    let arguments = self.class_bindings(self.class_as(actual, ancestor))
+                    let wanted = self.substitute(field.kind, substitutions)
+                    let provided = self.substitute(given.kind, arguments)
+                    let _ = self.infer(wanted, provided, known, found)
+                    break
         for name in required.methods.keys():
             let expected = required.methods.get(name)
             if expected is not ClassMethod or expected.is_static or expected.signature.generics.names.len() != 0:
@@ -477,11 +498,6 @@ export class RecordLayouts:
                 let provided = self.substitute(given.signature.return_type, arguments)
                 let _ = self.infer(wanted, provided, known, found)
                 break
-        for name in scope.names:
-            let key = `${name}`
-            let value = found.get(key, '')
-            if value != '' and known.get(key, '') == '':
-                known.set(key, value)
 
     pub fn bounded_field(self, kind: string, field: string, active: GenericParameters) -> string:
         let bounds = active.bounds.get(kind.slice(1, kind.len()))

@@ -1,5 +1,6 @@
 """Check that the Sigil backend preserves protocol dispatch and error ownership."""
 
+import json
 from pathlib import Path
 import signal
 import subprocess
@@ -558,3 +559,59 @@ fn main():
     assert result.returncode == 2
     assert "E0322" in result.stdout and diagnostic in result.stdout
     assert not output.exists()
+
+
+@pytest.mark.e2e
+def test_native_open_protocol_infers_associated_types_without_exposing_them(
+    native_codegen: Path, tmp_path: Path
+) -> None:
+    (tmp_path / "main.sl").write_text(
+        """protocol Producer:
+    type Item
+    fn get(self) -> Item:
+        ...
+    fn count(self) -> int32:
+        ...
+
+class Batch:
+    fn get(self) -> string:
+        return 'example'
+    fn count(self) -> int32:
+        return 1
+
+fn read(value: Producer) -> int32:
+    return value.count()
+
+fn main():
+    print(read(Batch()))
+""",
+        encoding="utf-8",
+    )
+    result = build_and_run(native_codegen, tmp_path)
+    assert (result.returncode, result.stdout, result.stderr) == (0, "1\n", "")
+
+
+def test_open_protocol_cannot_expose_unbound_method_result(native_codegen: Path, tmp_path: Path) -> None:
+    source = tmp_path / "main.sl"
+    source.write_text(
+        """protocol Producer:
+    type Item
+    fn get(self) -> Item:
+        ...
+
+fn read(value: Producer) -> int32:
+    return value.get()
+""",
+        encoding="utf-8",
+    )
+    checked = subprocess.run(
+        [native_codegen, "check", "--format=json", source],
+        check=True,
+        capture_output=True,
+        text=True,
+        timeout=20,
+    )
+    issues = json.loads(checked.stdout)["diagnostics"]
+    assert [(issue["code"], issue["message"]) for issue in issues] == [
+        ("E0372", "Protocol 'Producer' requires an associated type binding for 'Item'")
+    ]
