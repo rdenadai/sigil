@@ -176,3 +176,42 @@ fn main():
     )
     result = build_and_run(native_codegen, tmp_path, runtime=RuntimeParts(generators=True))
     assert (result.returncode, result.stdout, result.stderr) == (0, "3\n2\n0\ntea\n2\n1\n", "")
+
+
+@pytest.mark.e2e
+def test_native_refines_assignment_target_only_inside_the_matching_arm(native_codegen: Path, tmp_path: Path) -> None:
+    (tmp_path / "main.sl").write_text(
+        """enum Value[T]:
+    Number { n: int64 } -> Value[int64]
+    Other
+
+fn select[T](input_value: Value[T], fallback: T) -> T:
+    let total = fallback
+    match input_value:
+        Number { n } => total := n
+        Other => total := fallback
+    return total
+
+fn main():
+    print(select(Value.Number { n: 8 }, int64(1)))
+    print(select(Value[string].Other, 'fallback'))
+"""
+    )
+    result = build_and_run(native_codegen, tmp_path)
+    assert (result.returncode, result.stdout, result.stderr) == (0, "8\nfallback\n", "")
+
+
+@pytest.mark.e2e
+def test_native_uses_later_fields_to_infer_a_fieldless_enum_variant(native_codegen: Path, tmp_path: Path) -> None:
+    (tmp_path / "main.sl").write_text(
+        """enum Tree[T]:
+    Leaf
+    Node { left: Tree[T], value: T, right: Tree[T] }
+
+fn main():
+    let tree = Tree.Node { left: Tree.Leaf, value: 'x', right: Tree.Leaf }
+    print(tree)
+"""
+    )
+    result = build_and_run(native_codegen, tmp_path)
+    assert (result.returncode, result.stdout, result.stderr) == (0, "Node { left: Leaf, value: x, right: Leaf }\n", "")

@@ -229,6 +229,29 @@
             arguments.append(kind)
         return self.records.apply_type(layout.name, arguments)
 
+    # A fieldless variant such as Tree.Leaf contributes no type evidence.
+    # Check it after fields that can determine the enclosing element type.
+    # Only analysis changes order. Code generation visits the source fields.
+    fn record_inference_order(self, node: Node, count: int64, generic: bool) -> list[int64]:
+        let order = record_argument_order(node.children, count)
+        if not generic or count < 2:
+            return order
+        let early: list[int64] = []
+        let deferred: list[int64] = []
+        for index in order:
+            let value = node.children.get(index).children.get(0)
+            if value.kind == 'ClassMemberAccess' and value.children.len() == 1:
+                let owner = self.records.enum_type(value.value)
+                let member = value.children.get(0)
+                if (owner is EnumLayout and owner.generics.names.len() > 0 and member.children.len() == 0 and
+                    owner.records.contains(member.value) and not owner.variant_results.contains(member.value)):
+                    deferred.append(index)
+                    continue
+            early.append(index)
+        for index in deferred:
+            early.append(index)
+        return early
+
     fn construct_record(self, node: Node, layout: RecordLayout, expected: string) -> string:
         let count = node.children.len()
         let generic = layout.generics.names.len() > 0
@@ -252,7 +275,7 @@
                 return ''
         let supplied: set[string] = {}
         let field_types: map[int64, string] = {}
-        for index in record_argument_order(node.children, count):
+        for index in self.record_inference_order(node, count, generic):
             let argument = node.children.get(index)
             let value = argument.children.get(0)
             if argument.kind == 'SpreadExpression':

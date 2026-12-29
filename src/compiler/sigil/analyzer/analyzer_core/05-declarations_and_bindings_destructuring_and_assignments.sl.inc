@@ -357,7 +357,10 @@
         if self.captured_local(index):
             self.error(left.token, 'E0366', `Cannot assign to captured variable '{left.value}'`)
             return ''
-        let target = self.bindings.get(index)
+        let declared = self.bindings.get(index)
+        # A GADT arm refines the type of reads and writes alike. Keep the
+        # enclosing binding unchanged when leaving the arm.
+        let target = self.gadt_equalities.len() == 0 ? declared : Binding { ...declared, type_name: self.gadt_kind(declared.type_name) }
         self.annotate(left, target.type_name, binding_index=index)
         let value = node.children.get(1)
         let actual = self.expression_type(value, target.type_name)
