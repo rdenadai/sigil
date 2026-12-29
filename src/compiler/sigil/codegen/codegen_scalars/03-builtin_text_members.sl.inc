@@ -19,10 +19,14 @@
         self.release(receiver)
         return Ok(Operand { kind: 'int64', value: length })
 
-    fn lower_text_member(self, receiver: Operand, member: Node, token: Token) -> Result[Operand, CodegenError]:
-        let annotation = self.kinds.get(key(member.kind, member.token, member.value))
-        if annotation is not Annotation:
+    fn lower_text_member(self, receiver: Operand, member: Node, token: Token, projected: string = '') -> Result[Operand, CodegenError]:
+        let info = self.kinds.get(key(member.kind, member.token, member.value))
+        if info is not Annotation:
             return Err(unsupported(member))
+        # A callback emits one scalar, while the shared module annotation
+        # describes the whole lifted result. Do not change the shared index.
+        let annotation = (projected != '' and info.reference_module == '@junction-member' ?
+            Annotation { ...info, reference_module: '@text-member', inferred: projected } : info)
         if annotation.reference_module != '@text-member':
             return Err(unsupported(member))
         if receiver.kind == 'string':
