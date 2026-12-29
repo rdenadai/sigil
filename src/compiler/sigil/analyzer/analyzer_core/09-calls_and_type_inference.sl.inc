@@ -596,9 +596,9 @@
         if signature.generics.bounds.len() > 0:
             self.bound_checks.append(BoundUse(signature.generics, bindings, self.active_generics, node.token))
         let current = self.current_signature
-        let recursive_local = (self.local_function_floor >= 0 and current is Signature and
+        let same_declaration = (current is Signature and
                                current.token == signature.token and current.module_name == signature.module_name)
-        let recursive = (recursive_local or signature.module_name == self.module_name and signature.name == self.scope or
+        let recursive = (same_declaration or signature.module_name == self.module_name and signature.name == self.scope or
                         (signature.class_constructor and self.records.base(signature.return_type) == self.current_class))
         if recursive and self.records.grows_recursively(signature.generics.names, bindings):
             self.error(node.token, 'E0379', `Generic specialization of '{signature.name}' recursively expands type arguments`)
