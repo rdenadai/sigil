@@ -1,0 +1,356 @@
+    fn expression(self, node: Node) -> Result[Operand, CodegenError]:
+        # Peel left-associated integer expressions without reordering operands
+        # or losing individual overflow checks and proof locations.
+        if node.kind == 'BinaryExpression' and node.token.kind in ['+', '-', '*']:
+            let kind = self.node_kind(node)
+            if signed(kind):
+                let info = self.kinds.get(key(node.kind, node.token, node.value))
+                if info is Annotation and info.reference_module == '':
+                    return self.integer_chain(node, kind)
+        return self.general_expression(node)
+
+    fn integer_chain(self, node: Node, kind: string) -> Result[Operand, CodegenError]:
+        let pending = [node]
+        let left = node.children.get(0)
+        loop left.kind == 'BinaryExpression' and left.token.kind in ['+', '-', '*'] and self.node_kind(left) == kind:
+            let info = self.kinds.get(key(left.kind, left.token, left.value))
+            if info is not Annotation or info.reference_module != '':
+                break
+            pending.append(left)
+            left := left.children.get(0)
+        let result = try self.expression(left)
+        loop pending.len() > 0:
+            let operation = pending.pop() ?? node
+            let rhs = operation.children.get(1)
+            let first = try self.coerce(result, kind, operation.children.get(0))
+            let second = try self.coerce(try self.expression(rhs), kind, rhs)
+            result := try self.integer_binary(operation, kind, operation.token.kind, first, second)
+        return Ok(result)
+
+    fn general_expression(self, node: Node) -> Result[Operand, CodegenError]:
+        if node.kind == 'CallExpression' and self.replaced_call == node.token:
+            let value = self.forwarded_value
+            if value is Operand:
+                return Ok(value)
+        if node.kind == 'DecoratorValue':
+            let kind = self.node_kind(node)
+            if kind.starts_with('fn:'):
+                let reference = self.kinds.get(key(node.kind, node.token, node.value))
+                if reference is Annotation and reference.reference_name != '':
+                    return self.named_callable(node, kind)
+            return self.expression(node.children.get(1))
+        if node.kind == 'ClassValueExpression':
+            return Ok(self.class_value(self.node_kind(node)))
+        if node.kind == 'ClassDecoratorGuard':
+            let actual = try self.expression(node.children.get(0))
+            let expected = self.class_value(self.node_kind(node))
+            let different = self.output(`icmp ne ptr {actual.value}, {expected.value}`)
+            self.check_decorator_value(different, node, 'class_decorator_identity', 'a class decorator must return the same class')
+            return Ok(actual)
+        if (node.kind == 'CustomNumericLiteral' or node.kind == 'UnaryExpression' and node.token.kind == '-' and
+            node.children.get(0).kind == 'CustomNumericLiteral'):
+            let expanded = self.unit.analysis.numeric_expansions.get(constant_site(node))
+            if expanded is Node:
+                let conversion = expanded.children.get(0)
+                let value = try self.expression(conversion)
+                return self.convert(value, self.node_kind(node), conversion)
+        if node.kind == 'DerivedDefaultValue':
+            return self.default_operand(self.resolve_kind(node.value), node)
+        if node.kind == 'BooleanLiteral':
+            let kind = self.node_kind(node)
+            let value = Operand { kind: 'bool', value: node.value.lower() }
+            if kind.starts_with('.refined.'):
+                return self.cast_refinement_literal(node, kind)
+            return Ok(value)
+        if node.kind == 'NoneLiteral':
+            return Ok(Operand { kind: 'none', value: '0' })
+        if node.kind == 'VerifiedRefinement':
+            let value = try self.expression(node.children.get(0))
+            return Ok(Operand { ...value, kind: node.value })
+        if node.kind == 'ComptimeExpression':
+            let stored = self.unit.analysis.comptime_values.get(constant_site(node))
+            if stored is not ConstantValue:
+                return Err(unsupported(node))
+            let value = try self.comptime_operand(node, stored)
+            let info = self.kinds.get(key(node.kind, node.token, node.value))
+            if info is Annotation and info.reference_module == '@check-refinement-literal':
+                return self.check_refined_operand(node, self.node_kind(node), value)
+            if info is Annotation and info.reference_module == '@primitive-refinement':
+                return Ok(Operand { ...value, kind: self.node_kind(node) })
+            return Ok(value)
+        if node.kind == 'EmbeddedComptime':
+            let stored = self.comptime_slots.remove(node.value)
+            return stored is ConstantValue ? self.comptime_operand(node, stored) : Err(unsupported(node))
+        if node.kind == 'UnaryExpression' and node.token.kind == '-':
+            let child = node.children.get(0)
+            if child.kind == 'IntegerLiteral' and minimum_integer_magnitude(child.value):
+                return Ok(Operand { kind: 'int64', value: '-9223372036854775808' })
+        let kind = self.node_kind(node)
+        if node.kind == 'TryExpression':
+            return self.try_result(node)
+        if node.kind == 'AwaitExpression':
+            return self.await_task(node)
+        if node.kind == 'PipeExpression':
+            return self.pipe_expression(node)
+        if node.kind == 'HandleExpression':
+            return self.handle_effect(node, kind)
+        if node.kind == 'ResumeExpression':
+            return self.resume_effect_stage(node)
+        if node.kind == 'PerformExpression':
+            return self.perform_effect(node)
+        if node.kind == 'ImplicitFloat':
+            return Ok(Operand { kind: 'float64', value: '0.0' })
+        if kind != 'none' and not self.layouts.available(kind):
+            return Err(unsupported(node))
+        if node.value == 'super':
+            if node.kind == 'CallExpression':
+                return self.super_constructor_call(node)
+            if node.kind == 'ClassMemberAccess':
+                return self.super_method_call(node)
+        let object_call = self.kinds.get(key(node.kind, node.token, node.value))
+        if object_call is Annotation and object_call.reference_module == '@static-method-value':
+            return self.static_method_value(node, object_call, kind)
+        if object_call is Annotation and object_call.reference_module == '@local-function-reference':
+            let slot = self.local_callable_slot(node, object_call)
+            if slot is StorageSlot:
+                return Ok(self.load_slot(slot, kind))
+            return Err(unsupported(node))
+        if object_call is Annotation and object_call.reference_module in ['@ffi-callback', '@ffi-callback-lambda']:
+            return self.c_callback(node, kind, object_call)
+        if object_call is Annotation and object_call.reference_module == '@assert-comparison':
+            return self.assert_value_comparison(node, object_call.reference_name)
+        if node.kind == 'AssertMatchesCall':
+            return self.assert_matches(node)
+        if object_call is Annotation and object_call.reference_module in ['@new', '@static-receiver', '@bound-static', '@priority-queue']:
+            return self.object_call(node, object_call)
+        if object_call is Annotation and object_call.reference_module == '@primitive-method-value':
+            return self.primitive_method_value(node, object_call.reference_name, kind)
+        if object_call is Annotation and object_call.reference_module in ['@primitive-refinement', '@check-refinement-literal']:
+            return self.cast_refinement_literal(node, kind)
+        if object_call is Annotation and object_call.reference_module == '@refinement-literal':
+            return Ok(Operand { kind: kind, value: object_call.reference_name })
+        if object_call is Annotation and object_call.reference_module == '@junction-number' and object_call.reference_name != '':
+            return Ok(Operand { kind: kind, value: object_call.reference_name })
+        if object_call is Annotation and object_call.reference_module == '@check-refinement-number':
+            let value = Operand { kind: refinement_storage(kind), value: object_call.reference_name }
+            return self.check_refined_operand(node, kind, value)
+        if object_call is Annotation and object_call.reference_module in ['@refinement-real', '@check-refinement-real']:
+            let storage = refinement_storage(kind)
+            let decimal = float_constant(object_call.reference_name)
+            let real = storage == 'float32' ? self.output(`fptrunc double {decimal} to float`) : decimal
+            if object_call.reference_module == '@refinement-real':
+                return Ok(Operand { kind: kind, value: real })
+            return self.check_refined_operand(node, kind, Operand { kind: storage, value: real })
+        if object_call is Annotation and object_call.reference_module == '@refinement-cast':
+            return self.cast_refinement(node, kind)
+        if object_call is Annotation and object_call.reference_module == '@alias-cast':
+            return self.cast(node, kind)
+        if object_call is Annotation and object_call.reference_module == '@primitive-static':
+            return self.primitive_static_value(node, object_call.reference_name, kind)
+        if object_call is Annotation and object_call.reference_module == '@array-default':
+            return self.default_array(kind, node)
+        if object_call is Annotation and (object_call.reference_module in ['@class-arithmetic', '@record-arithmetic'] or
+            object_call.reference_module == '@generic-arithmetic' and
+            (self.layouts.object_layout(kind) is LoweredClass or self.layouts.record_layout(kind) is LoweredRecord)):
+            let start = self.managed_slots.len()
+            let receiver = self.hold_argument(try self.expression(node.children.get(0)))
+            let arguments: list[Operand] = []
+            if node.children.len() == 2:
+                arguments.append(self.hold_argument(try self.expression(node.children.get(1))))
+            let result = try self.lower_core_arithmetic(receiver, object_call.reference_name, arguments, node)
+            self.release_temporaries(start)
+            return Ok(result)
+        if node.kind in ['IntegerLiteral', 'ByteLiteral']:
+            let number = node.kind == 'ByteLiteral' ? byte_literal_value(node.value) : integer_literal(node.value)
+            if number is not int64:
+                return Err(unsupported(node))
+            let value = floating(kind) ? self.output(`sitofp i64 {number} to {self.layouts.llvm_type(kind)}`) : number.to_string()
+            return Ok(Operand { kind: kind, value: value })
+        if node.kind == 'StringLiteral' and kind != 'char':
+            return Ok(self.literal_text(try decode_text(node.value)))
+        if node.kind == 'CharLiteral' or node.kind == 'StringLiteral' and kind == 'char':
+            let codepoint = int32(char(try decode_text(node.value)))
+            return Ok(Operand { kind: 'char', value: codepoint.to_string() })
+        if node.kind == 'StringTemplate':
+            return self.template(node)
+        if node.kind == 'FloatLiteral':
+            let decimal = float_constant(node.value)
+            # Match the reference compiler's double rounding through float64.
+            let value = kind == 'float32' ? self.output(`fptrunc double {decimal} to float`) : decimal
+            return Ok(Operand { kind: kind, value: value })
+        if node.kind == 'ComplexLiteral':
+            let imag = float_constant(node.value.slice(0, node.value.len() - 1))
+            return Ok(Operand { kind: 'complex', value: self.pack_complex('0.0', imag) })
+        if node.kind == 'Parenthesized':
+            return self.expression(node.children.get(0))
+        if node.kind == 'TernaryExpression':
+            return self.ternary(node, kind)
+        if node.kind == 'MatchExpression':
+            return self.emit_match(node, kind)
+        if node.kind == 'CoalesceExpression':
+            return self.coalesce(node, kind)
+        if node.kind == 'SafeMemberExpression':
+            return self.safe_member(node, kind)
+        if node.kind == 'ChainedComparisonExpression':
+            return self.compare_chain(node)
+        if node.kind == 'AssignmentExpression' or node.kind == 'UnaryExpression' and node.token.kind in ['++', '--']:
+            let target = node.children.get(0)
+            let slot = self.assignment_slot(target)
+            if slot is StorageSlot:
+                let stored = try self.update_slot(node, slot)
+                return Ok(Operand { ...stored, value: self.retain(stored), owned: self.needs_storage(stored.kind) })
+            return self.assign_object_field(node)
+        if node.kind == 'LambdaExpression':
+            return self.lambda_value(node, kind)
+        if kind.starts_with('fn:') and node.kind in ['Identifier', 'ClassMemberAccess'] and self.local_or_global(node.value) is None:
+            return self.named_callable(node, kind)
+        if node.kind == 'Identifier':
+            let lexical = self.local_or_global(node.value)
+            let stored = lexical is StorageSlot ? lexical : self.referenced_global(node)
+            if stored is not StorageSlot:
+                return Err(unsupported(node))
+            return Ok(self.load_slot(stored, kind))
+        if node.kind == 'RecordLiteral':
+            if object_call is Annotation and object_call.variant != '' and self.layouts.enum_layout(kind) is EnumLayout:
+                return self.enum_record_expression(node, kind, object_call.variant)
+            return self.record_expression(node, kind)
+        if kind.starts_with('range[') and self.inline_range(node):
+            return self.range_value(node, kind)
+        if node.kind == 'JunctionLiteral':
+            return self.junction_literal(node, kind)
+        if node.kind == 'IndexExpression' and junction_kind(kind):
+            return self.junction_index(node)
+        if node.kind == 'ListLiteral':
+            return self.list_literal(node, kind)
+        if node.kind == 'ArrayLiteral':
+            return self.array_literal(node, kind)
+        if node.kind == 'MatrixLiteral':
+            return self.matrix_literal(node, kind)
+        if node.kind in ['MapLiteral', 'SetLiteral']:
+            return self.hashed_literal(node, kind)
+        if node.kind == 'TupleLiteral':
+            if variadic_tuple_element(kind) != '':
+                return self.variadic_tuple_literal(node, kind)
+            if fixed_tuple_kind(kind):
+                return self.tuple_literal(node, kind)
+        if node.kind == 'CallExpression' and node.value == 'len' and node.children.len() > 0:
+            let call_info = self.kinds.get(key(node.kind, node.token, node.value))
+            if call_info is Annotation and call_info.reference_module == '@bound-length':
+                let target = self.node_kind(node.children.get(0))
+                let method = self.layouts.object_layout(target) is LoweredClass or self.layouts.protocol_layout(target) is LoweredProtocol
+                return self.lower_builtin_length(node, method)
+            if call_info is Annotation and call_info.reference_module in ['', '@length-method']:
+                return self.lower_builtin_length(node, method=call_info.reference_module == '@length-method')
+        if node.kind == 'CallExpression' and node.value in ['iter', 'reversed', 'next', 'take', 'skip', 'to_list']:
+            if (object_call is Annotation and object_call.reference_module == '' and
+                self.signatures.get(qualified(self.scope, node.value)) is None and self.local_or_global(node.value) is None):
+                return self.iterator_builtin(node, kind)
+        if node.kind == 'CallExpression' and node.value in ['transform', 'filter', 'reduce', 'each']:
+            if (object_call is Annotation and object_call.reference_module in ['', '@builtin-spread'] and
+                self.signatures.get(qualified(self.scope, node.value)) is None and self.local_or_global(node.value) is None):
+                let arguments = self.iterator_arguments(node)
+                if node.value in ['reduce', 'each']:
+                    return self.iterator_terminal(node, kind, arguments)
+                return self.iterator_callback(node, kind, arguments)
+        if node.kind in ['CallExpression', 'IndexedCall'] and is_c_pointer(kind):
+            let info = self.kinds.get(key(node.kind, node.token, node.value))
+            if info is Annotation and info.reference_module == '@c-pointer-constructor':
+                if node.children.len() == 1:
+                    return Ok(Operand { kind: kind, value: 'null' })
+                let converted = try self.expression(node.children.get(0))
+                return Ok(Operand { kind: kind, value: converted.value })
+        if node.kind == 'ClassMemberAccess':
+            if object_call is Annotation and object_call.reference_module == '' and object_call.variant != '' and self.layouts.enum_layout(kind) is EnumLayout:
+                return Ok(Operand { kind: kind, value: enum_constant(kind, object_call.variant) })
+            if object_call is Annotation and object_call.reference_module == '@enum-projection':
+                let member = node.children.get(0)
+                loop member.kind == 'ClassMemberAccess' and member.children.len() == 1:
+                    let projection = self.kinds.get(key(member.kind, member.token, member.value))
+                    if projection is Annotation and projection.reference_module == '@enum-receiver':
+                        let receiver = self.resolve_kind(projection.inferred)
+                        if self.layouts.enum_layout(receiver) is EnumLayout:
+                            return self.member_access(Operand { kind: receiver, value: enum_constant(receiver, projection.variant) },
+                                                      member.children.get(0), node.token)
+                        break
+                    member := member.children.get(0)
+                return Err(unsupported(node))
+            let imported = self.referenced_global(node)
+            if imported is StorageSlot:
+                let located = self.load_slot(imported, kind)
+                if object_call is Annotation and object_call.reference_module == '@static-chain':
+                    let selector = self.static_selector(node)
+                    if selector is not Node:
+                        return Err(unsupported(node))
+                    return self.member_access(located, selector, node.token)
+                return Ok(located)
+            let stored = self.local_or_global(node.value)
+            if stored is StorageSlot:
+                let info = self.kinds.get(key(node.kind, node.token, node.value))
+                let receiver = info is Annotation and info.reference_module == '@narrowed' ? self.resolve_kind(info.variant) : stored.kind
+                if receiver == 'none' or self.layouts.available(receiver):
+                    if receiver.starts_with('map[') and self.local_counter_update(node, receiver):
+                        return self.increment_counter(self.load_slot(stored, receiver), node)
+                    return self.member_access(self.load_slot(stored, receiver), node.children.get(0), node.token)
+        if node.kind == 'ReceiverMember':
+            let receiver = try self.expression(node.children.get(0))
+            return self.member_access(receiver, node.children.get(1), node.token)
+        if node.kind == 'CallExpression' and node.value in ['Ok', 'Err'] and kind.starts_with('Result['):
+            return self.result_expression(node, kind)
+        if node.kind in ['CallExpression', 'IndexedCall', 'ClassMemberAccess']:
+            return self.call(node)
+        if node.kind == 'CastExpression':
+            return self.cast(node, kind)
+        if node.kind == 'UnaryExpression' and kind == 'complex' and node.token.kind in ['+', '-']:
+            return self.complex_unary(node)
+        if node.kind == 'UnaryExpression' and node.token.kind in ['+', '-'] and floating(kind):
+            let child = try self.expression(node.children.get(0))
+            let result = node.token.kind == '-' ? self.output(`fneg {self.layouts.llvm_type(kind)} {child.value}`) : child.value
+            return Ok(Operand { kind: kind, value: result })
+        if node.kind == 'UnaryExpression' and junction_kind(kind):
+            let value = try self.expression(node.children.get(0))
+            return self.distribute_unary(node, value, kind)
+        if node.kind == 'UnaryExpression' and node.token.kind in ['+', '-'] and signed(kind):
+            let number = signed_integer_literal(node)
+            if number is int64:
+                return Ok(Operand { kind: kind, value: number.to_string() })
+            let child = node.children.get(0)
+            let value = try self.coerce(try self.expression(child), kind, child)
+            if (node.token.kind == '-' and self.substitutions.len() == 0 and
+                self.unit.verified_arithmetic.contains(arithmetic_proof_site(node.token, kind, 'negate'))):
+                let result = self.output(`sub {self.layouts.llvm_type(kind)} 0, {value}`)
+                return Ok(Operand { kind: kind, value: result })
+            let result = node.token.kind == '-' ? self.checked('ssub', kind, '0', value, node.token) : value
+            return Ok(Operand { kind: kind, value: result })
+        if node.kind == 'UnaryExpression' and node.token.kind == '~' and signed(kind):
+            let child = node.children.get(0)
+            let value = try self.coerce(try self.expression(child), kind, child)
+            let ty = self.layouts.llvm_type(kind)
+            return Ok(Operand { kind: kind, value: self.output(`xor {ty} {value}, -1`) })
+        if node.kind == 'UnaryExpression' and node.token.kind == 'NOT' and kind == 'bool':
+            let child = try self.condition(node.children.get(0))
+            return Ok(Operand { kind: 'bool', value: self.output(`xor i1 {child}, true`) })
+        if node.token.kind == 'IS' and kind == 'bool':
+            let info = self.kinds.get(key(node.kind, node.token, node.value))
+            if info is Annotation and info.reference_module == '@type-test':
+                return self.emit_type_test(node, self.resolve_kind(info.reference_name))
+            return self.identity(node)
+        if node.token.kind == 'IN' or node.value == 'not in':
+            return self.membership(node)
+        if node.kind in ['BinaryExpression', 'LogicalExpression']:
+            if junction_kind(kind):
+                return self.junction_binary(node, kind)
+            if kind == 'bool':
+                let result = node.token.kind in ['AND', 'OR'] ? try self.logic(node) : try self.compare(node)
+                return Ok(Operand { kind: 'bool', value: result })
+            if floating(kind):
+                return self.float_operation(node, kind, node.token.kind)
+            if kind == 'complex':
+                let left = node.children.get(0)
+                let right = node.children.get(1)
+                let a = try self.coerce(try self.expression(left), kind, left)
+                let b = try self.coerce(try self.expression(right), kind, right)
+                return self.complex_binary(node, node.token.kind, a, b)
+            if matrix_element_kind(kind) != '':
+                return self.matrix_binary(node, kind)
+            return self.integer_operation(node, kind, node.token.kind)
+        return Err(unsupported(node))

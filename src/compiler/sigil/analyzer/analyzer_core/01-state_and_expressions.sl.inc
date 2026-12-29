@@ -288,6 +288,12 @@ export class ScalarAnalysis:
         return inferred
 
     fn infer_expression(self, node: Node, expected: string) -> string:
+        # Keep the large dispatch frame off the stack for long operator chains.
+        if node.kind == 'BinaryExpression' or node.kind == 'LogicalExpression':
+            return self.binary_type(node, expected)
+        return self.infer_nonbinary(node, expected)
+
+    fn infer_nonbinary(self, node: Node, expected: string) -> string:
         if node.kind == 'ClassValueExpression':
             let kind = self.records.class_types.get(node.value, '')
             if kind != '':
@@ -512,8 +518,6 @@ export class ScalarAnalysis:
             if candidate is None and self.unresolved_name(node.value):
                 self.error(node.token, 'E0361', `Undefined variable '{node.value}'`)
                 return ''
-        if node.kind == 'BinaryExpression' or node.kind == 'LogicalExpression':
-            return self.binary_type(node, expected)
         if node.kind == 'ChainedComparisonExpression':
             return self.chained_comparison(node)
         if node.kind == 'UnaryExpression':
