@@ -86,6 +86,8 @@
     fn collection_placement(self, target: string, actual: string, value: Node) -> string:
         if target == '':
             return refinement_storage(actual)
+        if target != actual and numeric_type(target) and self.records.accepts(target, actual):
+            return target
         if (target.contains('.refined.') or actual.contains('.refined.')) and self.records.accepts(target, actual):
             return target
         if self.records.base(target) == 'Option' and self.records.accepts(target, actual):

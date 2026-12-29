@@ -190,7 +190,7 @@
             let written_step = source.children.get(2)
             stride := try self.range_number(written_step)
             let zero = self.output(`icmp eq i64 {stride}, 0`)
-            self.guard(zero, '.zero_step', written_step.token)
+            self.guard(zero, '.zero_step', source.token)
         else if source.kind == 'RangeExpression':
             let descending = self.output(`icmp sgt i64 {start}, {stop}`)
             stride := self.output(`select i1 {descending}, i64 -1, i64 1`)

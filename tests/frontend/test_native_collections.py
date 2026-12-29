@@ -399,3 +399,17 @@ def test_native_list_search_and_captured_key_sort(native_codegen: Path, tmp_path
     )
     result = build_and_run(native_codegen, tmp_path)
     assert (result.returncode, result.stdout, result.stderr) == (0, "1\nNone\nNone\n[5, 4, 8, 2]\n", "")
+
+
+@pytest.mark.e2e
+def test_native_context_widens_each_numeric_list_element(native_codegen: Path, tmp_path: Path) -> None:
+    (tmp_path / "main.sl").write_text(
+        """fn positions(at: int32, high: int64) -> list[int64]:
+    return [at, 0, high, at + 1]
+
+fn main() -> None:
+    print(positions(-4, 4294967299))
+"""
+    )
+    result = build_and_run(native_codegen, tmp_path)
+    assert (result.returncode, result.stdout, result.stderr) == (0, "[-4, 0, 4294967299, -3]\n", "")

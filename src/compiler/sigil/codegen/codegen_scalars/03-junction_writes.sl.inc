@@ -72,7 +72,7 @@
                     return Err(unsupported(field))
                 let stored = (node.token.kind == ':=' ? try self.convert(value, entry.kind, node.children.get(1)) :
                               try self.junction_compound_value(node, entry.kind, value))
-                self.write_protocol_field(holder, interface_layout, field, node.token, stored)
+                self.write_protocol_field(holder, interface_layout, field, stored)
                 self.release(stored)
                 return Ok(None)
             let layout = self.layouts.object_layout(holder.kind)

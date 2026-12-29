@@ -132,19 +132,19 @@
             let previous = Operand { ...old, value: self.retain(old), owned: self.needs_storage(field.kind) }
             let updated = (junction_kind(field.kind) ? try self.distribute_unary(node, old, field.kind) :
                            try self.assignment_value(node, field.kind, before))
-            self.write_protocol_field(held, layout, member, node.token, updated)
+            self.write_protocol_field(held, layout, member, updated)
             self.release(updated)
             self.release_temporaries(start)
             return Ok(previous)
         let converted = try self.assignment_value(node, field.kind, before)
         let returned = Operand { ...converted, value: self.retain(converted), owned: self.needs_storage(field.kind) }
-        self.write_protocol_field(held, layout, member, node.token, returned)
+        self.write_protocol_field(held, layout, member, returned)
         self.release_temporaries(start)
         return Ok(returned)
 
-    fn write_protocol_field(self, held: Operand, layout: LoweredProtocol, member: Node, token: Token, returned: Operand) -> None:
+    fn write_protocol_field(self, held: Operand, layout: LoweredProtocol, member: Node, returned: Operand) -> None:
         let data = self.protocol_part(held, 0)
         let table = self.protocol_part(held, 1)
         let callee = self.protocol_slot(table, layout.slot(member.value) + 1)
-        let place = (token.line << 32) | token.column
-        self.lines.append(`    call void {callee}(ptr {data}, {self.layouts.llvm_type(returned.kind)} {returned.value}, ptr @{self.source_label}, i64 {place})`)
+        # A synthesized witness has no source location of its own.
+        self.lines.append(`    call void {callee}(ptr {data}, {self.layouts.llvm_type(returned.kind)} {returned.value}, ptr null, i64 0)`)
