@@ -315,7 +315,10 @@
                     return ''
                 let placed = generic ? self.record_numeric_literal(target, actual, value) : actual
                 if not self.can_store(target, placed, value):
-                    self.error(argument.token, 'E0303', `Cannot assign {placed} to {target}`)
+                    let noun = self.records.owner_of_variant(layout.name) is not None ? 'Variant' : 'Record'
+                    self.error(argument.token, 'E0303', `Cannot assign {placed} to {target}`,
+                               note=`{noun} field '{argument.value}' is declared as {target}`,
+                               help=`Pass a value of type {target}`)
                     return ''
         return result
 
@@ -424,7 +427,10 @@
                     if actual == '':
                         return
                     if written and not self.can_store(kind, actual, initializer):
-                        self.error(member.token, 'E0303', `Cannot assign {self.records.shown(actual)} to {self.records.shown(kind)}`)
+                        let noun = self.records.owner_of_variant(layout.name) is not None ? 'Variant' : 'Record'
+                        self.error(member.token, 'E0303', `Cannot assign {self.records.shown(actual)} to {self.records.shown(kind)}`,
+                                   note=`{noun} field '{member.value}' is declared as {self.records.shown(kind)}`,
+                                   help=`Provide a value of type {self.records.shown(kind)}`)
                         return
                     kind := written ? kind : actual
                 else:
