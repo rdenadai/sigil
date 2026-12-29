@@ -32,7 +32,7 @@ extern 'C' fn dprintf(descriptor: int32, format: string, ...) -> int32
 const BUILD_USAGE = 'usage: sigil build [--build-dir DIR] [--optimize] [--verbose] [--verify[=remove]] [--emit KIND] [--link-search DIR] [--link-lib NAME] [--link-arg ARG] file'
 const RUN_USAGE = 'usage: sigil run [--build-dir DIR] [--optimize] [--verbose] [--verify[=remove]] [--link-search DIR] [--link-lib NAME] [--link-arg ARG] file [program arguments]'
 
-const TEST_USAGE = 'usage: sigil test [--build-dir DIR] [--optimize] [--verify] [--filter TEXT] [--fail-fast] [--no-capture] [--format=text|json] [--cases N] [--seed S] [--max-shrinks N] [--sanitize=address] [--link-search DIR] [--link-lib NAME] [--link-arg ARG] path'
+const TEST_USAGE = 'usage: sigil test [--build-dir DIR] [--keep-intermediates] [--optimize] [--verify] [--filter TEXT] [--fail-fast] [--no-capture] [--format=text|json] [--cases N] [--seed S] [--max-shrinks N] [--sanitize=address] [--link-search DIR] [--link-lib NAME] [--link-arg ARG] path'
 
 class BuildOptions:
     pub source: string = ''
@@ -93,6 +93,7 @@ class TestCompilation:
         self.names = names
 
 record NativeTestCase:
+    index: int64
     name: string
     parameterized: bool
 
@@ -243,7 +244,7 @@ fn read_options(args: list[string]) -> Result[BuildOptions, CodegenError]:
         return Err(CodegenError { message: 'A Sigil source file is required' })
     if options.emits.len() == 0:
         options.emits.append('exe')
-    if options.keep_intermediates and (args.get(0) != 'build' or options.emits != ['exe']):
+    if options.keep_intermediates and (args.get(0) not in ['build', 'test'] or options.emits != ['exe']):
         return Err(CodegenError { message: '--keep-intermediates requires an executable build' })
     if options.emits.contains('exe') and (options.emits.contains('staticlib') or options.emits.contains('shared')):
         return Err(CodegenError { message: '--emit=exe and a library (staticlib, shared) need separate builds' })
@@ -315,7 +316,7 @@ fn make_plan(options: BuildOptions, tests: Option[TestCompilation] = None) -> Re
     if details.kind != 'directory':
         return Err(CodegenError { message: `Build directory must be a directory: '{directory}'` })
     let work = try temporary_directory(directory)
-    let name = path.stem(source)
+    let name = tests is TestCompilation ? `{path.stem(source)}.test` : path.stem(source)
     let plan = BuildPlan()
     plan.work := work
     plan.object_file := builds_object ? path.join(work, 'out.o') : ''
@@ -357,7 +358,7 @@ fn make_plan(options: BuildOptions, tests: Option[TestCompilation] = None) -> Re
         arguments.append(flag)
     plan.linker_args := arguments
     let cache_object = not options.keep_intermediates and options.emits == ['exe']
-    let compiled = (tests is TestCompilation ? compile_tests(tests.units, plan.object_file, tests.names, options.optimize, options.sanitize) :
+    let compiled = (tests is TestCompilation ? compile_tests(tests.units, plan.object_file, tests.names, options.optimize, options.sanitize, ir_files) :
                     make_artifacts(plan, source, archive, options, library, header_file, ir_files, cache_object))
     return match compiled:
         Ok(_) => Ok(plan)
@@ -547,10 +548,16 @@ fn collect_file(options: BuildOptions, suite: TestPlan) -> Result[None, Error]:
     let names: list[string] = []
     let cases: list[NativeTestCase] = []
     for declaration in entry.nodes:
-        if declaration.kind == 'TestDeclaration' and declaration.value.contains(options.test_filter):
+        if declaration.kind != 'TestDeclaration':
+            continue
+        # A retained test binary can replay every declaration by its source index,
+        # even when this invocation selects only some cases (or none).
+        let selected = declaration.value.contains(options.test_filter)
+        if selected:
             let parameters = declaration.children.get(0).children.get(0).children
+            cases.append(NativeTestCase { index: names.len(), name: declaration.value, parameterized: parameters.len() != 0 })
+        if selected or options.keep_intermediates:
             names.append(declaration.value)
-            cases.append(NativeTestCase { name: declaration.value, parameterized: parameters.len() != 0 })
     if names.len() > 0:
         let plan = try make_plan(options, tests=TestCompilation(units, names))
         let file = NativeTestFile(test_display(source), source, cases, plan)
@@ -650,9 +657,19 @@ async fn find_property_arguments(suite: TestPlan) -> bool:
 
 async fn link_test_files(files: list[NativeTestFile]) -> int32:
     for file in files:
-        let status = await link_artifact(file.build, file.build.artifacts.get(0))
+        let executable = file.build.artifacts.get(0)
+        let status = await link_artifact(file.build, executable)
         if status != 0:
             return status
+        if file.build.artifacts.len() > 1:
+            status := await publish_legacy_program(executable)
+            if status != 0:
+                return status
+            for artifact in file.build.artifacts:
+                if artifact.kind == 'intermediate':
+                    status := publish(artifact)
+                    if status != 0:
+                        return status
     return 0
 
 export async fn finish_tests(suite: TestPlan) -> int32:
@@ -691,10 +708,10 @@ export async fn finish_tests(suite: TestPlan) -> int32:
             let item = file.cases.get(index)
             let program = file.build.artifacts.get(0).staged
             let result = (item.parameterized ?
-                await run_property_case(program, file.filename, item.name, index, suite.capture, suite.properties,
+                await run_property_case(program, file.filename, item.name, item.index, suite.capture, suite.properties,
                                         property_failure_file(path.parent(file.build.work), file.source, item.name),
                                         file.suggestions.get(item.name, [])) :
-                await run_case(program, file.filename, item.name, index, suite.capture))
+                await run_case(program, file.filename, item.name, item.index, suite.capture))
             let succeeded = case_passed(result)
             if succeeded:
                 passed += 1

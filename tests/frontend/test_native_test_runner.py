@@ -622,3 +622,22 @@ fi
     assert (edge["status"], edge["property"]["solved"]) == ("fail", True)
     assert edge["property"]["counterexample"] == {"value": "7654321"}
     assert (recheck["status"], recheck["property"]["solved"], recheck["property"]["cases"]) == ("pass", False, 3)
+
+
+@pytest.mark.e2e
+def test_retained_test_binary_uses_source_indices_after_filtering(
+    standalone_linker: tuple[Path, dict[str, str]], tmp_path: Path
+) -> None:
+    source = tmp_path / "sample.sl"
+    source.write_text("test 'unselected':\n    assert false\n\ntest 'chosen':\n    assert true\n", encoding="utf-8")
+    directory = tmp_path / "artifacts"
+    flags = ("test", "--keep-intermediates", f"--build-dir={directory}")
+    result = invoke(standalone_linker, source, *flags, "--filter=chosen", str(source))
+    assert result.returncode == 0, result.stderr
+    assert "test chosen ... ok" in result.stdout
+    assert "unselected" not in result.stdout
+    assert {item.name for item in directory.iterdir()} == {"sample.test", "sample.test.ll", "sample.test.o"}
+    (directory / "sample.test").unlink()
+    empty = invoke(standalone_linker, source, *flags, "--filter=unknown", str(source))
+    assert empty.returncode == 0, empty.stderr
+    assert (directory / "sample.test").is_file()

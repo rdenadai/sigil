@@ -24,7 +24,7 @@ def compile_program(
     run = "--run" in flags
     flags = [flag for flag in flags if flag not in {"--test", "--run"}]
     executable = not any(flag.startswith("--emit") and flag != "--emit=exe" for flag in flags)
-    if not test and executable:
+    if executable and "--keep-intermediates" not in flags:
         flags.append("--keep-intermediates")
     command = [
         str(compiler.resolve()),
