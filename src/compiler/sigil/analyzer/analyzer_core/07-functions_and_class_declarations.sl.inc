@@ -471,7 +471,23 @@
             return
         let parents = layout.node.children.get(1).children
         for index in 0..layout.base_types.len():
-            let issue = self.records.type_bound_issue(layout.base_types.get(index), layout.generics, parents.get(index).token)
+            let parent_type = layout.base_types.get(index)
+            let parent = self.classes.get(self.records.base(parent_type))
+            if parent is ClassLayout and parent.generics.bounds.len() != 0:
+                let arguments = self.records.class_bindings(parent_type)
+                for name, bounds in parent.generics.bounds:
+                    let concrete = arguments.get(`${name}`, '')
+                    if self.classes.get(concrete) is not ClassLayout:
+                        continue
+                    for requirement in bounds:
+                        let bound = self.records.substitute(requirement, arguments)
+                        let required = self.records.protocol_layout(bound)
+                        if required is RecordLayout:
+                            for method in required.methods.values():
+                                if method.signature.pure and not method.is_static:
+                                    self.pure_protocol_placements.append(ProtocolPlacement(concrete, bound, layout.generics, parents.get(index).token))
+                                    break
+            let issue = self.records.type_bound_issue(parent_type, layout.generics, parents.get(index).token)
             if issue is AnalysisIssue:
                 let _ = self.annotation_issue(issue)
                 return

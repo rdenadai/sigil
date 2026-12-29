@@ -515,11 +515,29 @@
 
     fn check_combined_methods(self, bounds: list[string], token: Token) -> None:
         let required: map[string, string] = {}
+        let fields: map[string, string] = {}
+        let origins: map[string, string] = {}
         for bound in bounds:
             let layout = self.records.protocol_layout(bound)
             if layout is not RecordLayout:
                 continue
             let bindings = self.records.bindings(layout, bound)
+            for field in layout.fields:
+                let kind = self.records.substitute(field.kind, bindings)
+                let previous = fields.get(field.name)
+                if previous is string and previous != kind:
+                    let names: list[string] = []
+                    for constraint in bounds:
+                        names.append(self.records.shown(constraint, source_types=true))
+                    let origin = origins.get(field.name, '')
+                    let first = self.records.base(previous) == 'PureCallable' ? 'callable & {}' : self.records.shown(previous)
+                    let second = self.records.base(kind) == 'PureCallable' ? 'callable & {}' : self.records.shown(kind)
+                    let note = `'{origin}' has a field {field.name}: {first}, and '{layout.source_name}' has a field {field.name}: {second}`
+                    self.error(token, 'E0386', `Protocol '{' & '.join(names)}' gets two different requirements named '{field.name}'`,
+                               note=note, help='A type could never have both. Rename one of them')
+                    return
+                fields.set(field.name, kind)
+                origins.set(field.name, layout.source_name)
             for name in layout.methods.keys():
                 let method = layout.methods.get(name)
                 if method is not ClassMethod:
