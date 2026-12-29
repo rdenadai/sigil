@@ -46,7 +46,7 @@
             if called is not Signature or called.name == entry.name:
                 return Err(unsupported(clause))
             computation := called
-        let commands = self.expose_forwarded_requests(computation.body)
+        let commands = self.expose_forwarded_requests(computation.body, computation)
         let statements = commands
         let cleanup: list[Node] = []
         let wrapped: Option[Node] = None
@@ -607,6 +607,10 @@
         return Ok(None)
 
     fn first_effect_suspension(self, node: Node, saved: set[string]) -> Option[Node]:
+        if node.kind == 'ClassMemberAccess' and saved.contains(node.value) and node.children.len() == 1:
+            let member = node.children.get(0)
+            if member.kind == 'CallExpression' and member.children.len() != 0:
+                return self.first_effect_suspension(member.children.get(0), saved)
         if node.kind == 'PerformExpression':
             return node
         if node.kind in ['CallExpression', 'TupleLiteral', 'ListLiteral', 'CastExpression', 'CoalesceExpression'] and node.children.len() != 0:

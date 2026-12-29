@@ -166,7 +166,7 @@
     # A parameterless forwarding function with just one parameterless
     # request adds no live values to the continuation. Keep the original
     # binding and its destination type when exposing the operation.
-    fn expose_forwarded_requests(self, commands: list[Node]) -> list[Node]:
+    fn expose_forwarded_requests(self, commands: list[Node], routine: Signature) -> list[Node]:
         let body: list[Node] = []
         for statement in commands:
             if statement.kind not in ['VariableDeclaration', 'ConstantDeclaration', 'ReturnStatement'] or statement.children.len() == 0:
@@ -174,7 +174,7 @@
                 continue
             let last = statement.children.len() - 1
             let call = statement.children.get(last)
-            let request = self.forwarded_request(call)
+            let request = (call.kind == 'ClassMemberAccess' ? self.protocol_default_request(call, routine) : self.forwarded_request(call))
             if call.kind == 'CoalesceExpression':
                 let fallback = self.forwarded_request(call.children.get(1))
                 if fallback is Node:

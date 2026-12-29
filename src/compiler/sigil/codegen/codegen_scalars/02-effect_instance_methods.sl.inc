@@ -55,3 +55,28 @@
         for index in 0..values.len():
             self.save_suspension_value(frame, shape, index + 1, values.get(index))
         return Ok(None)
+
+    # A receiver already in the continuation frame can be read again without
+    # replaying any operation. Expose a direct zero-input default at the call
+    # site so each resume supplies its result to the original virtual call.
+    fn protocol_default_request(self, call: Node, routine: Signature) -> Option[Node]:
+        if call.kind != 'ClassMemberAccess' or call.children.len() != 1:
+            return None
+        let index = routine.parameter_index(call.value)
+        let member = call.children.get(0)
+        if index < 0 or member.kind != 'CallExpression' or member.children.len() != 0:
+            return None
+        let layout = self.layouts.protocol_layout(routine.parameter_types.get(index))
+        if layout is not LoweredProtocol:
+            return None
+        let method = layout.source.methods.get(member.value)
+        if method is not ClassMethod or method.signature.module_name != self.scope or method.signature.parameters.len() != 1:
+            return None
+        let parameter = method.signature.parameters.get(0)
+        if parameter.children.len() != 2:
+            return None
+        let request = parameter.children.get(1)
+        if request.kind != 'PerformExpression' or request.children.len() != 1:
+            return None
+        let explicit = Node(member.kind, member.value, member.token, [request])
+        return Node(call.kind, call.value, call.token, [explicit])
