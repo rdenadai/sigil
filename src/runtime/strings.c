@@ -248,8 +248,22 @@ uint8_t sigil_string_contains(const sigil_string *text, const sigil_string *need
     uint64_t size = sigil_string_byte_length(needle);
     if (size == 0) return 1;
     if (size > length) return 0;
-    for (uint64_t index = 0; index <= length - size; ++index) {
-        if (memcmp(text->bytes + index, needle->bytes, (size_t)size) == 0) return 1;
+    const uint8_t *bytes = text->bytes;
+    const uint8_t *target = needle->bytes;
+    if (size == 1) return memchr(bytes, target[0], (size_t)length) != NULL;
+    if (memcmp(bytes, target, (size_t)size) == 0) return 1;
+
+    /* Skip runs of the initial byte. For 'aaxaa' filter on 'x' so even a
+       long run of 'a' takes just one search. Scan only possible alignments. */
+    uint64_t offset = 1;
+    while (offset < size - 1 && target[offset] == target[0]) ++offset;
+    const uint8_t *hit = memchr(bytes + offset + 1, target[offset], (size_t)(length - size));
+    if (hit == NULL) return 0;
+
+    /* Adjacent candidates need only a byte check, not another memchr. */
+    for (uint64_t index = (uint64_t)(hit - bytes) - offset; index <= length - size; ++index) {
+        if (bytes[index] == target[0] && bytes[index + offset] == target[offset] &&
+            memcmp(bytes + index, target, (size_t)size) == 0) return 1;
     }
     return 0;
 }
