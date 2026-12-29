@@ -4,30 +4,6 @@
 #include <sys/resource.h>
 #include <time.h>
 
-/* A miss has value zero. Failure must leave the old count intact. */
-static uint8_t increment(sigil_map *map, const void *key, int64_t *old) {
-    sigil_map_hold(map);
-    uint8_t found;
-    uint64_t hash = sigil_index_hash(&map->key_ops, key);
-    uint64_t slot = sigil_map_slot(map, hash, key, &found);
-    uint8_t *value = found ? sigil_map_at(map->values, map->index[slot] - 1, &map->value_ops) : NULL;
-    if (found) memcpy(old, value, sizeof(*old));
-    else *old = 0;
-    sigil_map_drop(map);
-    if (*old == INT64_MAX || sigil_refuse_change(map->frozen, map->held, "map")) return 0;
-    int64_t next = *old + 1;
-    sigil_map_hold(map);
-    uint8_t ok = found ? sigil_map_replace(map, value, &next) : sigil_map_add(map, hash, slot, key, &next);
-    sigil_map_drop(map);
-    return ok;
-}
-
-#ifdef WORD_COUNT
-/* Only the first get/set pair of the word_count benchmark can call this. */
-uint8_t count_word(sigil_map *map, const void *key, int64_t *old) {
-    return increment(map, key, old);
-}
-#else
 static uint64_t hashes, comparisons, misses, allocations, collision_hash;
 static int collide;
 
@@ -60,11 +36,11 @@ static const sigil_type_ops keys = {.size = sizeof(void *), .alignment = _Aligno
     .retain = retain, .release = release, .equals = equal, .hash = hash};
 static const sigil_type_ops counts = {.size = sizeof(int64_t), .alignment = _Alignof(int64_t)};
 
-static uint8_t ordinary(sigil_map *map, const void *key, int64_t *old) {
-    *old = 0;
-    sigil_map_get(map, key, old);
-    if (*old == INT64_MAX) return 0;
-    int64_t next = *old + 1;
+static uint8_t ordinary(sigil_map *map, const void *key) {
+    int64_t old = 0;
+    sigil_map_get(map, key, &old);
+    if (old == INT64_MAX) return 2;
+    int64_t next = old + 1;
     return sigil_map_set(map, key, &next);
 }
 
@@ -107,8 +83,9 @@ int main(int argc, char **argv) {
             sigil_string *removed;
             if (sigil_map_remove(map, key, &removed, &old)) sigil_string_release(removed);
         }
-        if (!(single ? increment : ordinary)(map, key, &old)) abort();
-        misses += old == 0;
+        uint64_t before = sigil_map_len(map);
+        if ((single ? sigil_map_increment_i64 : ordinary)(map, key) != 1) abort();
+        misses += sigil_map_len(map) != before;
     }
     cpu = nanos(CLOCK_PROCESS_CPUTIME_ID) - cpu;
     wall = nanos(CLOCK_MONOTONIC) - wall;
@@ -130,23 +107,27 @@ int main(int argc, char **argv) {
         sigil_string_release(key);
     }
     sigil_string *key = sigil_string_new((const uint8_t *)"limit", 5, 5);
-    int64_t limit = INT64_MAX, old, check;
+    int64_t limit = INT64_MAX, check;
     assert(sigil_map_set(map, &key, &limit));
     uint64_t version = sigil_map_version(map);
-    assert(!(single ? increment : ordinary)(map, &key, &old) && old == limit);
+    assert((single ? sigil_map_increment_i64 : ordinary)(map, &key) == 2);
+    assert(sigil_map_get(map, &key, &check) && check == limit && sigil_map_version(map) == version);
+    /* Evaluation of the addition must fail before reporting a held map. */
+    sigil_map_hold(map);
+    assert((single ? sigil_map_increment_i64 : ordinary)(map, &key) == 2);
+    sigil_map_drop(map);
     assert(sigil_map_get(map, &key, &check) && check == limit && sigil_map_version(map) == version);
     if (collide) {
         int64_t zero = 0;
         assert(sigil_map_set(map, &key, &zero));
         version = sigil_map_version(map);
         sigil_map_hold(map);
-        assert(!(single ? increment : ordinary)(map, &key, &old));
+        assert((single ? sigil_map_increment_i64 : ordinary)(map, &key) == 0);
         sigil_map_drop(map);
         assert(sigil_map_freeze(map));
-        assert(!(single ? increment : ordinary)(map, &key, &old));
+        assert((single ? sigil_map_increment_i64 : ordinary)(map, &key) == 0);
         assert(sigil_map_get(map, &key, &check) && check == 0 && sigil_map_version(map) == version);
     }
     sigil_string_release(key);
     sigil_map_release(map);
 }
-#endif

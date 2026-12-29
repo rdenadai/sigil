@@ -1,8 +1,8 @@
 ---
 sep: 122
-status: proposed
+status: accepted
 proposed: 2026-12-29
-approved:
+approved: 2026-12-29
 implemented:
 superseded-by:
 categories: [testing, verification, toolchain]
@@ -12,7 +12,7 @@ related: [013, 014, 022, 024, 025, 039, 041, 047, 055, 110]
 
 # A Unified Test API
 
-> **Status:** proposed. The new syntax below is for review.
+> **Status:** accepted on 2026-12-29. Implementation is pending.
 
 ## Motivation
 
@@ -50,7 +50,7 @@ source location, expression, actual value `Ok(5)` and pattern `Ok(6)`.
 
 ### Shared setup, named cases and a property
 
-Save this proposed program as `cart_test.sl`.
+Save this example as `cart_test.sl`.
 
 ```sigil
 from std.language.testing import Draw
@@ -167,7 +167,7 @@ Each row fixes the divisor and tries three explicit numerators before
 arithmetic keeps the intermediate product representable for negative inputs.
 A failure shrinks only `n`. The divisor and row label remain fixed.
 
-## Proposed interfaces
+## Interfaces
 
 Extend [sigil.ebnf](../../src/parser/sigil.ebnf) with these top-level
 alternatives. Retain ordinary test declarations and typed parameters,
@@ -797,3 +797,4 @@ the migration, failure handling, coverage and runner checks pass.
 - Require confirmed cleanup before replaying a failed managed trial.
   Keep fresh discovery cursors and preserve observable map order in replay.
   Require safe publication of coverage artifacts under concurrent changes.
+- Accepted the design. [#771](https://git.rdenadai.dev/rdenadai/sigil/issues/771) tracks implementation.

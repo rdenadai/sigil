@@ -1,8 +1,8 @@
 ---
 sep: 104
-status: proposed
+status: accepted
 proposed: 2026-12-27
-approved:
+approved: 2026-12-29
 implemented:
 superseded-by:
 categories: [networking]
@@ -12,7 +12,7 @@ related: [064, 081]
 
 # IP Addresses and CIDR Networks
 
-> **Status:** proposed. Answers [#740](https://git.rdenadai.dev/rdenadai/sigil/issues/740).
+> **Status:** accepted on 2026-12-29. Implementation tracked in [#740](https://git.rdenadai.dev/rdenadai/sigil/issues/740).
 
 ## Motivation
 
@@ -21,7 +21,7 @@ addresses. Applications also need validated IP literals and a network
 containment check they can use without opening a socket or resolving a
 hostname.
 
-## Proposed interfaces
+## Interfaces
 
 Add `std.network.ip` with two validated value types, `IpAddress` and `Cidr`.
 Both use internal fixed-width address storage. A `Cidr` also stores a
@@ -219,3 +219,7 @@ scoped literals to separate designs.
   implementation planning.
 - Kept domain errors in example helpers and propagated them through
   `Result[None, Error]` in `main` to use a supported entry point.
+
+### Update — 2026-12-29
+
+- Accepted the IP and CIDR APIs. Existing network calls are unchanged.

@@ -1,8 +1,8 @@
 ---
 sep: 123
-status: proposed
+status: accepted
 proposed: 2026-12-29
-approved:
+approved: 2026-12-29
 implemented:
 superseded-by:
 categories: [fundamentals, type-system, errors, concurrency]
@@ -12,7 +12,7 @@ related: [014, 024, 028, 041, 046, 047, 082, 093, 120]
 
 # Dependency Injection and Managed Resources
 
-> **Status:** proposed. The examples specify future compiler behavior.
+> **Status:** accepted on 2026-12-29. Implementation is pending.
 
 ## Motivation
 
@@ -144,7 +144,7 @@ Expected output is `21` followed by `42`. Starting the consumer task runs
 acquisition. Creating a cold task alone opens nothing. Returning a scalar
 permits the caller to use that value after release.
 
-## Proposed interfaces
+## Interfaces
 
 Add `injected_function` as a top-level alternative in
 [sigil.ebnf](../../src/parser/sigil.ebnf). The companion SEP-122
@@ -527,9 +527,9 @@ injection runtime when unused. No performance results are claimed here.
   acquisition, failure and release rules. Ordinary providers already cover
   values that do not need cleanup.
 
-## Decisions for review
+## Design decisions
 
-| Question | Initial recommendation | Trade-off |
+| Question | Decision | Trade-off |
 | --- | --- | --- |
 | Can a named override replace a shared node transitively? | Replace the single edge only. | No ambient state, but callers must replace each desired root. |
 | How should two failures reach a caller? | Return the primary and report secondary errors separately. | Simpler signatures, limited programmatic recovery. |
@@ -576,9 +576,17 @@ lifetime extension are outside this proposal. The `@contextmanager`,
 
 ## Delivery and references
 
-Keep the proposal under review until the public signature, escape checks,
-secondary failure policy and cancellation model have prototype evidence.
+Before shipping, validate the public signature, escape checks, secondary
+failure policy and cancellation model with a prototype.
 Record delivered subsets separately. Integrate the test target through
 SEP-122 after the shared semantics exist. Keep [SEP-024](024-regions.md)
 independent. No general change to [SEP-028](028-iterator-values-and-consumption.md)
 or to user-written [SEP-047](047-design-by-contract.md) contracts is required.
+
+## Revision history
+
+### Update — 2026-12-29
+
+- Accepted the shared injection and resource lifetime design on 2026-12-29.
+  Existing generators keep their behavior. Prototype validation and delivery
+  remain open in [#770](https://git.rdenadai.dev/rdenadai/sigil/issues/770).

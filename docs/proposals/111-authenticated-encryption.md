@@ -1,8 +1,8 @@
 ---
 sep: 111
-status: proposed
+status: accepted
 proposed: 2026-12-27
-approved:
+approved: 2026-12-29
 implemented:
 superseded-by:
 categories: [security, serialization]
@@ -12,7 +12,7 @@ related: [072, 084]
 
 # Authenticated Encryption
 
-> **Status:** proposed. Answers [#739](https://git.rdenadai.dev/rdenadai/sigil/issues/739).
+> **Status:** accepted on 2026-12-29. Implementation tracked in [#739](https://git.rdenadai.dev/rdenadai/sigil/issues/739).
 
 ## Motivation
 
@@ -27,7 +27,7 @@ The caller supplies an application context, for example the account and file
 identifier, so a file copied to a different context fails authentication.
 The caller remains responsible for detecting replay of an earlier valid file.
 
-## Proposed interfaces
+## Interfaces
 
 Use `std.security.aead`. All operations below except `opening_key` and
 `encode` return `Result[T, AeadError]`, where `T` is the success type shown.
@@ -159,14 +159,16 @@ reservation service.
 ## Decisions and review gates
 
 OpenSSL, persistent keys, managed import and interoperable messages are in
-scope. Before acceptance, review the envelope against independent fixtures,
-choose the protected store adapter and its configuration, and specify enforced
+scope. Before accepting an implementation, review the envelope against
+independent fixtures, choose the protected store adapter and its
+configuration, and specify enforced
 message, byte and per-key budgets with the nonce policy against
 [NIST SP 800-38D](https://csrc.nist.gov/pubs/sp/800/38/d/final). Require
 evidence for restart, concurrent writers, rollback and exhausted budgets.
 A backend unable to satisfy these requirements cannot offer managed sealing.
 
-Require a security review independent of the implementer before acceptance.
+Require a security review independent of the implementer before accepting
+the implementation.
 Publish a support matrix with tested provider versions, supported operating
 systems, deployment settings, authentication and recovery procedures.
 Review the lifecycle against [NIST SP 800-57 Part 1](https://csrc.nist.gov/pubs/sp/800/57/pt1/r5/final).
@@ -209,3 +211,6 @@ Test cleanup under sanitizers and check that diagnostics contain no secrets.
 - The maintainer endorsed the design in [PR #751](https://git.rdenadai.dev/rdenadai/sigil/pulls/751).
   Formal acceptance still requires independent security review and evidence
   for the protected store, nonce policy and per-key limits in #739.
+- Accepted the design. Implementation approval still requires independent
+  security review and the evidence listed in #739. No provider or operating
+  limits have been approved by this decision.

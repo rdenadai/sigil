@@ -141,8 +141,8 @@ markers, then run the generator with all merged proposal files present.
 
 | Status | Count |
 | --- | ---: |
-| proposed | 17 |
-| accepted | 14 |
+| proposed | 3 |
+| accepted | 28 |
 | in-progress | 0 |
 | partial | 0 |
 | implemented | 89 |
@@ -279,18 +279,18 @@ markers, then run the generator with all merged proposal files present.
 | [097](097-fast-matrix-products.md) | A Faster Matrix Product, Written in Sigil | accepted | 2026-12-26 | 2026-12-26 |  |  |
 | [098](098-decompositions.md) | Decompositions | accepted | 2026-12-26 | 2026-12-26 |  |  |
 | [099](099-self-hosted-toolchain.md) | Self-hosted toolchain | proposed | 2026-12-27 |  |  |  |
-| [100](100-typed-command-line-options.md) | Typed Command-Line Options | proposed | 2026-12-27 |  |  |  |
-| [101](101-lazy-iterator-adapters.md) | Lazy Iterator Adapters | proposed | 2026-12-27 |  |  |  |
-| [102](102-scalar-math-and-checked-integers.md) | Scalar and Matrix Math | proposed | 2026-12-27 |  |  |  |
-| [103](103-seeded-random-distributions.md) | Seeded Random Distributions | proposed | 2026-12-27 |  |  |  |
-| [104](104-ip-addresses-and-cidr.md) | IP Addresses and CIDR Networks | proposed | 2026-12-27 |  |  |  |
-| [105](105-matrix-scalar-mapping.md) | Transforming Iterators and Matrices | proposed | 2026-12-27 |  |  |  |
-| [106](106-matrix-axis-statistics-and-histograms.md) | Statistics, Regression and Histograms | proposed | 2026-12-27 |  |  |  |
-| [107](107-unicode-normalization-and-graphemes.md) | Unicode Normalization and Graphemes | proposed | 2026-12-27 |  |  |  |
-| [108](108-filesystem-links-and-space.md) | Filesystem Links, Permissions and Space | proposed | 2026-12-27 |  |  |  |
-| [109](109-terminal-capabilities.md) | Terminal Input, Output and Events | proposed | 2026-12-27 |  |  |  |
-| [110](110-test-snapshots.md) | Test Snapshots | proposed | 2026-12-27 |  |  |  |
-| [111](111-authenticated-encryption.md) | Authenticated Encryption | proposed | 2026-12-27 |  |  |  |
+| [100](100-typed-command-line-options.md) | Typed Command-Line Options | accepted | 2026-12-27 | 2026-12-29 |  |  |
+| [101](101-lazy-iterator-adapters.md) | Lazy Iterator Adapters | accepted | 2026-12-27 | 2026-12-29 |  |  |
+| [102](102-scalar-math-and-checked-integers.md) | Scalar and Matrix Math | accepted | 2026-12-27 | 2026-12-29 |  |  |
+| [103](103-seeded-random-distributions.md) | Seeded Random Distributions | accepted | 2026-12-27 | 2026-12-29 |  |  |
+| [104](104-ip-addresses-and-cidr.md) | IP Addresses and CIDR Networks | accepted | 2026-12-27 | 2026-12-29 |  |  |
+| [105](105-matrix-scalar-mapping.md) | Transforming Iterators and Matrices | accepted | 2026-12-27 | 2026-12-29 |  |  |
+| [106](106-matrix-axis-statistics-and-histograms.md) | Statistics, Regression and Histograms | accepted | 2026-12-27 | 2026-12-29 |  |  |
+| [107](107-unicode-normalization-and-graphemes.md) | Unicode Normalization and Graphemes | accepted | 2026-12-27 | 2026-12-29 |  |  |
+| [108](108-filesystem-links-and-space.md) | Filesystem Links, Permissions and Space | accepted | 2026-12-27 | 2026-12-29 |  |  |
+| [109](109-terminal-capabilities.md) | Terminal Input, Output and Events | accepted | 2026-12-27 | 2026-12-29 |  |  |
+| [110](110-test-snapshots.md) | Test Snapshots | accepted | 2026-12-27 | 2026-12-29 |  |  |
+| [111](111-authenticated-encryption.md) | Authenticated Encryption | accepted | 2026-12-27 | 2026-12-29 |  |  |
 | [112](112-asynchronous-udp-datagrams.md) | Synchronous and Asynchronous UDP Datagrams | accepted | 2026-12-27 | 2026-12-29 |  |  |
 | [113](113-typed-dns-queries.md) | Typed DNS Queries | accepted | 2026-12-27 | 2026-12-29 |  |  |
 | [114](114-task-local-async-locks.md) | Synchronization Within an Executor | accepted | 2026-12-27 | 2026-12-29 |  |  |
@@ -300,8 +300,8 @@ markers, then run the generator with all merged proposal files present.
 | [118](118-unicode-word-token-spans.md) | Unicode Word and Sentence Spans | accepted | 2026-12-27 | 2026-12-29 |  |  |
 | [119](119-union-type-syntax.md) | Union Type Syntax | accepted | 2026-12-28 | 2026-12-29 |  |  |
 | [120](120-closed-error-sets.md) | Closed Error Sets | accepted | 2026-12-28 | 2026-12-29 |  |  |
-| [122](122-unified-test-api.md) | A Unified Test API | proposed | 2026-12-29 |  |  |  |
-| [123](123-dependency-injection-and-managed-resources.md) | Dependency Injection and Managed Resources | proposed | 2026-12-29 |  |  |  |
+| [122](122-unified-test-api.md) | A Unified Test API | accepted | 2026-12-29 | 2026-12-29 |  |  |
+| [123](123-dependency-injection-and-managed-resources.md) | Dependency Injection and Managed Resources | accepted | 2026-12-29 | 2026-12-29 |  |  |
 
 ## Dependencies and related proposals
 

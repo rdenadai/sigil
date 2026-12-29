@@ -434,6 +434,29 @@ uint8_t sigil_map_set(sigil_map *map, const void *key, const void *value) {
     return done;
 }
 
+/* Only for m.set(k, m.get(k, 0) + 1) on map[string, int64]. A hit changes
+ * a plain integer without ownership callbacks. A miss uses the normal
+ * insertion path, including a second lookup before any resize. */
+uint8_t sigil_map_increment_i64(sigil_map *map, const void *key) {
+    if (map == NULL || key == NULL) return 0;
+    sigil_map_hold(map);
+    int64_t index = sigil_map_find(map, key);
+    sigil_map_drop(map);
+    int64_t count = 1;
+    if (index < 0) return sigil_map_set(map, key, &count);
+
+    /* No user code can run between the lookup and this write. Evaluate
+     * the checked addition before reporting a forbidden mutation. */
+    uint8_t *value = sigil_map_at(map->values, (uint64_t)index, &map->value_ops);
+    memcpy(&count, value, sizeof count);
+    if (count == INT64_MAX) return 2;
+    if (sigil_refuse_change(map->frozen, map->held, "map")) return 0;
+    ++count;
+    memcpy(value, &count, sizeof count);
+    ++map->mutation_version;
+    return 1;
+}
+
 uint8_t sigil_map_freeze(sigil_map *map) {
     if (map == NULL || map->frozen) return map != NULL;
     sigil_map_close(map);
