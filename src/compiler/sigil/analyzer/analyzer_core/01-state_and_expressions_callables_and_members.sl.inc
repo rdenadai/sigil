@@ -226,10 +226,8 @@
                 if node.children.len() != count:
                     self.skip(argument.token)
                     return ''
-                for requirement in callable_effects(kind):
-                    if requirement != 'Blocking':
-                        self.error(node.token, 'E0431', `A junction cannot call a function with effects for each member: it performs {requirement}`)
-                        return ''
+                if not self.junction_effects_allowed(node.token, callable_effects(kind)):
+                    return ''
                 distributed.append(actual)
                 indices.append(string(position + 1))
             else if actual != '' and not self.can_store(wanted, actual, argument):

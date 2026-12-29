@@ -89,7 +89,23 @@
             if self.records.base(kind) != mode:
                 routed.set(index, self.records.apply_type(mode, [kind]))
 
+    # A request in the callee would suspend each distributed invocation.
+    # Omitted arguments run once before the product and may still suspend.
+    fn junction_effects_allowed(self, token: Token, requirements: list[string]) -> bool:
+        let effects: list[string] = []
+        for requirement in requirements:
+            if requirement != 'Blocking':
+                effects.append(requirement)
+        if effects.len() == 0:
+            return true
+        effects.sort()
+        self.error(token, 'E0431', `A junction cannot call a function with effects for each member: it performs {', '.join(effects)}`,
+                   help='Handle the effect inside the function, or keep the values in a list and loop over it')
+        return false
+
     fn junction_method_defaults(self, node: Node, signature: Signature, bound: list[int64], receiver: bool) -> bool:
+        if not self.junction_effects_allowed(node.token, signature.effects):
+            return false
         let names: list[string] = []
         for parameter in signature.parameters:
             names.append(parameter.value)
@@ -361,14 +377,7 @@
                 return ''
             if self.records.base(returns) == 'Task':
                 return self.junction_task_error(node.token)
-            let effects: list[string] = []
-            for requirement in callable_effects(member):
-                if requirement != 'Blocking':
-                    effects.append(requirement)
-            if effects.len() != 0:
-                effects.sort()
-                self.error(node.token, 'E0431', `A junction cannot call a function with effects for each member: it performs {', '.join(effects)}`,
-                           help='Handle the effect inside the function, or keep the values in a list and loop over it')
+            if not self.junction_effects_allowed(node.token, callable_effects(member)):
                 return ''
             if not self.require_call_effects(callable_effects(member), node.token):
                 return ''

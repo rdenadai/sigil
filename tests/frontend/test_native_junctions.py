@@ -321,3 +321,42 @@ fn main() -> None:
             "The default of int32 breaks its condition: Port requires value > 0",
         ),
     ]
+
+
+@pytest.mark.parametrize(
+    "call",
+    ["read(numbers)", "read(any(1, 2))", "receivers.read(1)", "receiver.read(numbers)", "Reader(numbers).number"],
+)
+def test_effects_cannot_suspend_distributed_invocations(native_frontend: None, tmp_path: Path, call: str) -> None:
+    source = tmp_path / "main.sl"
+    text = """effect Ask:
+    fn next(k: int32) -> int32:
+        ...
+class Reader:
+    pub number: int32
+    fn new(k: int32) -> Self & {Ask}:
+        self.number = perform Ask.next(k)
+    fn read(self, k: int32) -> int32 & {Ask}:
+        return perform Ask.next(k)
+fn read(k: int32) -> int32 & {Ask}:
+    return perform Ask.next(k)
+fn plain(k: int32, by: int32 = perform Ask.next(1)) -> int32:
+    return k + by
+fn body(numbers: any[int32], receivers: any[Reader], receiver: Reader) -> None & {Ask}:
+    print(plain(numbers))
+    print(CALL)
+""".replace("CALL", call)
+    source.write_text(text, encoding="utf-8")
+    frontend = NativeFrontend.configured()
+    assert frontend is not None
+    checked = frontend.run("check", ["--format=json", str(source)], b"", str(source))
+    diagnostics = json.loads(checked.stdout)["diagnostics"]
+    name = "Reader" if call.startswith("Reader") else "read"
+    assert [(item["code"], item["line"], item["column"], item["message"]) for item in diagnostics] == [
+        (
+            "E0431",
+            16,
+            text.splitlines()[-1].index(name) + 1,
+            "A junction cannot call a function with effects for each member: it performs Ask",
+        ),
+    ]
