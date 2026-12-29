@@ -14,6 +14,7 @@ before running word.py. The C probe only needs to run once.
 set -eu
 bench=tests/benchmarks/map_updates
 out=$(mktemp -d)
+before=/absolute/path/to/checkout-at-5da31351
 cc --version
 bash "$bench/build.sh" "$out"
 taskset -c 4 uv run python "$bench/measure.py" "$out" --size 300000 --pairs 10 > "$out/loops.jsonl"
@@ -21,13 +22,13 @@ for v in 20 21; do (
     export PATH="/usr/lib/llvm-$v/bin:$PATH"
     opt --version
     llc --version | head -1
-    taskset -c 3 uv run python "$bench/word.py" --size 300000 --pairs 10 > "$out/word$v.json"
+    taskset -c 3 uv run python "$bench/word.py" --before "$before" --size 300000 --pairs 48 > "$out/word$v.jsonl"
 ); done
 ```
 
-Each case has one warm-up per variant and ten shuffled pairs. The
+Each case has one warm-up per variant followed by shuffled pairs. The
 reported speedup is the median of paired CPU ratios. In loops.jsonl the
-first series is get/set and the second uses one lookup. Each process
+first series is get/set and the second uses one lookup on hits. Each process
 draws a fresh hash secret. Compare distributions, since equal inputs do
 not guarantee equal probe sequences.
 
@@ -36,8 +37,8 @@ not guarantee equal probe sequences.
 - **Prebuilt words.** The C probe uses the word_count generator and
   precomputes the sequence of string handles. It times only the update
   loop including growth and any requested removals. The control calls
-  the public C get and set. The candidate includes maps.c to reuse its
-  private lookup, add and replace. Both paths check overflow before
+  the public C get and set. The candidate calls the runtime helper sigil_map_increment_i64.
+  Changes in map length count misses for both variants. Both paths check overflow before
   writing, including in a separate INT64_MAX check. The driver compares
   every final entry, insertion order, missed updates and mutation
   version to Python. It releases the input handles before iteration.
@@ -55,53 +56,61 @@ not guarantee equal probe sequences.
   growth, removals and reinsertion. It checks refusal diagnostics and
   unchanged state for held and frozen maps. This test hash is confined
   to the probe.
-- **End to end.** word.py compiles the existing word_count.sl at
-  `--optimize`. It checks the source digest and the exact IR calls,
-  then sends a specialized copy to llc through stdin. Only the count
-  update changes. The private call returns the old value and the write
-  status. Its guard prevents writing on overflow and the generated
-  overflow and allocation error branches remain. Both objects link
-  against the same runtime. Every sample checks the existing Python
-  word_count model. Timings include launch, formatting, grouping,
-  sorting and output. Review the specialization if the source or IR
-  changes.
+- **End to end.** word.py compiles the same word_count.sl and histogram.sl
+  in each checkout with `--optimize`. Every sample checks the existing
+  Python model. Timings include launch, formatting, grouping, sorting
+  and output. The histogram uses integer keys and must stay on the
+  ordinary get/set path.
 
-## Sample at 078afecb
+## Production implementation
 
-Shared i7-8750H, GCC 15.2, llvmlite 0.45.1, 300,000 updates. Times are
-medians in milliseconds. Other builds ran on this host, so wall times
-in particular are noisy.
+The compiler recognizes a local map[string, int64] and a string key
+when both occurrences of each resolve to the same binding and the
+default and step are the integer literals zero and one. It falls back
+for different bindings, other element types and computed arguments.
+A hit increments the plain value and advances the mutation version.
+A miss takes the usual set path, including its second lookup. The
+helper checks overflow before mutation eligibility. An overflow
+reports the source position of the addition. No slot is
+held across a user callback. This does not change the map layout.
+
+### Runtime probe
+
+At 300,000 updates, ten pairs on a shared i7-8750H with GCC 15.2.
+Times are median milliseconds. The ratio is the median across pairs.
 
 | Workload | CPU get/set → single | Wall get/set → single | Paired speedup |
 | --- | --- | --- | --- |
-| 5,000 reused words | 94.23 → 60.13 | 145.01 → 103.99 | 1.60× |
-| Equal strings from two pools | 119.21 → 77.81 | 180.59 → 133.56 | 1.52× |
-| Same with 96-byte prefix | 179.15 → 125.31 | 299.42 → 241.48 | 1.44× |
-| 2,900 keys / 8,192 slots | 90.41 → 56.54 | 159.51 → 113.01 | 1.64× |
-| 5,700 keys / 8,192 slots | 136.72 → 90.62 | 257.88 → 163.82 | 1.54× |
-| Remove before every third update | 210.12 → 152.71 | 326.19 → 253.95 | 1.32× |
-| Growth, 189,519 misses | 319.14 → 263.39 | 625.54 → 547.54 | 1.16× |
-| Full word_count LLVM 20.1.8 | 175.08 → 133.28 | 271.62 → 201.55 | 1.31× |
-| Full word_count LLVM 21.1.8 | 185.06 → 142.73 | 316.02 → 193.15 | 1.31× |
+| 5,000 reused words | 31.42 → 18.49 | 31.42 → 18.50 | 1.71× |
+| Equal strings from two pools | 35.45 → 20.62 | 35.45 → 20.62 | 1.71× |
+| Same with 96-byte prefix | 50.07 → 29.53 | 50.08 → 29.53 | 1.70× |
+| 2,900 keys / 8,192 slots | 28.49 → 15.96 | 28.50 → 15.97 | 1.78× |
+| 5,700 keys / 8,192 slots | 38.35 → 22.69 | 38.36 → 22.69 | 1.68× |
+| Remove every third update | 65.14 → 52.76 | 65.14 → 52.76 | 1.22× |
+| Growth | 123.15 → 113.98 | 123.18 → 113.99 | 1.09× |
 
-For 5,000 reused words the counts were 605,724 → 305,724 hashes,
-1,078,824 → 502,308 occupied probes, 5,035 allocations and 196,920
-retained table bytes in both versions. Peak RSS medians matched within
-each pair of series, 18,832 KiB for this loop and 31.11/31.18 MiB for
-the full runs on LLVM 20/21 respectively.
+With 5,000 reused words the probe counted 605,724 → 310,724 hashes
+and 1,057,964 → 534,627 occupied probes. Each run used 5,035
+allocations and 196,920 retained table bytes. Peak RSS was 19,064
+KiB in both. A stored hash was not evaluated. This change removes
+a lookup without extra per-entry memory.
 
-## Decision
+### Full programs
 
-Investigate a narrowly proven compiler specialization. No slot may survive
-a user callback or any operation that could move entries. These programs
-only use local maps, built-in strings, plain int64 counts and a constant
-increment. General expressions, overloaded equality, mutable aliases,
-different defaults and callbacks require independent proofs or the
-original path. Test those fallback paths and ordinary map performance
-before shipping. The benchmark itself has no production dispatch.
+48 pairs per workload and toolchain at 300,000 updates against 5da31351
+with llvmlite 0.45.1. Times are median milliseconds. The peak includes
+launcher overhead and matched across both builds in each row.
 
-The measurements show redundant work but do not isolate unequal
-comparisons as the dominant cost. A fingerprint could only skip unequal
-comparisons and would still need equality on a match. A stored uint64
-per entry would add 65,536 bytes at capacity 8,192, plus maintenance on
-compaction and resize. No stored-hash variant was measured here.
+| LLVM | Program | CPU before → after | Wall before → after | Peak KiB | Paired speedup |
+| --- | --- | --- | --- | --- | --- |
+| 20.1.8 | word_count | 52.11 → 38.47 | 52.21 → 38.58 | 17284 | 1.36× |
+| 21.1.8 | word_count | 52.20 → 38.56 | 52.30 → 38.66 | 17308 | 1.36× |
+| 20.1.8 | histogram | 38.75 → 39.09 | 38.85 → 39.24 | 17284 | 0.99× |
+| 21.1.8 | histogram | 39.54 → 39.76 | 39.65 → 39.89 | 17308 | 0.99× |
+
+An earlier candidate shared both the generic insertion and replacement
+helpers. GCC changed how it inlined them in ordinary maps and histogram
+lost 3–5% on this host even with identical Sigil object files. Checking
+only hits and delegating misses to set restored byte-identical histogram
+executables versus the baseline on both toolchains. The small remaining
+variation in this control measures run-to-run noise.
