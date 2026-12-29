@@ -80,7 +80,21 @@
                 let applied = self.variant_storage(enumeration, name, kind)
                 if applied == '':
                     continue
-                if not self.stringable_value(applied, active, seen):
+                let permitted = seen
+                let result = enumeration.variant_results.get(name)
+                if result is string and kind.contains('$') and self.variant_arguments(enumeration, name, kind) is None:
+                    # A bound on Expr[T] with T = list[U] proves that list[U]
+                    # has text in this arm. It says nothing about a class's U.
+                    permitted := {}
+                    for proof in seen:
+                        let _ = permitted.add(proof)
+                    let declared = self.arguments(kind)
+                    let actual = self.arguments(result)
+                    for index in 0..min(declared.len(), actual.len()):
+                        let parameter = declared.get(index)
+                        if self.covers(parameter, 'Stringable', active) or self.covers(parameter, CORE_STRINGABLE, active):
+                            let _ = permitted.add(actual.get(index))
+                if not self.stringable_value(applied, active, permitted):
                     return false
             return true
         let layout = self.get(kind)
