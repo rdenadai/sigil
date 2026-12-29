@@ -202,7 +202,7 @@
             return self.assign_object_field(node)
         if node.kind == 'LambdaExpression':
             return self.lambda_value(node, kind)
-        if kind.starts_with('fn:') and node.kind in ['Identifier', 'ClassMemberAccess'] and self.local_or_global(node.value) is None:
+        if kind.starts_with('fn:') and node.kind in ['Identifier', 'ClassMemberAccess', 'IndexExpression'] and self.local_or_global(node.value) is None:
             return self.named_callable(node, kind)
         if node.kind == 'Identifier':
             let lexical = self.local_or_global(node.value)

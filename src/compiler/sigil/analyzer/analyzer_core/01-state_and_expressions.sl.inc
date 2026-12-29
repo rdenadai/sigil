@@ -549,14 +549,31 @@ export class ScalarAnalysis:
         if node.kind == 'IndexExpression':
             let receiver = node.children.get(0)
             let index = node.children.get(1)
-            if receiver.kind == 'Identifier' and receiver.children.len() == 0 and index.kind == 'Identifier' and index.children.len() == 0:
-                let binding = self.lookup(receiver.value)
-                let routine = self.local_functions.get(binding)
-                if routine is Signature and routine.generics.names.len() != 0:
-                    let written = Node('TypeAnnotation', index.value, index.token, [])
-                    let arguments = Node('TypeArguments', '', node.token, [written])
+            # A single named type argument parses as an index. Resolve the
+            # callable before treating a name as a type, to preserve a[i].
+            if index.kind == 'Identifier' and index.children.len() == 0:
+                let written = Node('TypeAnnotation', index.value, index.token, [])
+                let arguments = Node('TypeArguments', '', node.token, [written])
+                if receiver.kind == 'Identifier' and receiver.children.len() == 0:
+                    let binding = self.lookup(receiver.value)
+                    let routine = self.local_functions.get(binding)
                     let reference = Node('Identifier', receiver.value, receiver.token, [arguments])
-                    return self.local_function_reference(reference, binding, routine, origin=node)
+                    if routine is Signature and routine.generics.names.len() != 0:
+                        return self.local_function_reference(reference, binding, routine, origin=node)
+                    if binding < 0:
+                        let position = self.functions.get(receiver.value, -1)
+                        let candidate = position < 0 ? self.imported_functions.get(receiver.value) : self.signatures.get(position)
+                        if candidate is Signature and candidate.generics.names.len() != 0 and candidate.native_intrinsic == '':
+                            return self.specialized_function_reference(reference, candidate, node, expected=expected)
+                if receiver.kind == 'ClassMemberAccess' and receiver.children.len() == 1:
+                    let provider = self.modules.get(self.module_paths.get(receiver.value, ''))
+                    let member = receiver.children.get(0)
+                    if provider is ModuleExports and member.kind == 'ClassMemberAccess' and member.children.len() == 0:
+                        let candidate = provider.functions.get(member.value)
+                        if candidate is Signature and candidate.generics.names.len() != 0 and candidate.native_intrinsic == '':
+                            self.import_signature_types(candidate, provider.layouts)
+                            let reference = Node(member.kind, member.value, member.token, [arguments])
+                            return self.specialized_function_reference(reference, candidate, node, expected=expected)
             let source = self.expression_type(receiver)
             if self.records.junction(source):
                 let index = self.expression_type(node.children.get(1))
