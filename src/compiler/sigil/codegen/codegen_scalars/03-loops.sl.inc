@@ -164,6 +164,22 @@
         return self.output(`phi i1 [ {same}, %absent_range{label} ], [ {equal}, %compare_ranges{label} ]`)
 
     fn range_bounds(self, source: Node) -> Result[RangeBounds, CodegenError]:
+        for argument in source.children:
+            if argument.kind == 'SpreadExpression':
+                let first = self.managed_slots.len()
+                let values = try self.builtin_operands(source)
+                let count = values.len()
+                if count < 1 or count > 3:
+                    return Err(unsupported(source))
+                let start = count == 1 ? '0' : try self.coerce(values.get(0), 'int64', source)
+                let stop = try self.coerce(values.get(count == 1 ? 0 : 1), 'int64', source)
+                let stride = count == 3 ? try self.coerce(values.get(2), 'int64', source) : '1'
+                self.release_temporaries(first)
+                if count == 3:
+                    let zero = self.output(`icmp eq i64 {stride}, 0`)
+                    self.guard(zero, '.zero_step', source.children.get(source.children.len() - 1).token)
+                let forward = self.output(`icmp sgt i64 {stride}, 0`)
+                return Ok(RangeBounds { start: start, stop: stop, stride: stride, forward: forward, inclusive: 'false' })
         let count = source.children.len()
         if count < 1 or count > 3:
             return Err(unsupported(source))

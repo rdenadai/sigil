@@ -131,6 +131,17 @@
             element := list_element(sum_parts(kind).get(0))
         if element == '' or not self.layouts.available(element):
             return Err(unsupported(node))
+        if node.value in ['take', 'skip']:
+            for child in node.children:
+                if child.kind == 'SpreadExpression':
+                    let start = self.managed_slots.len()
+                    let values = try self.builtin_operands(node)
+                    if values.len() != 2:
+                        return Err(unsupported(node))
+                    let iterator = try self.iterator_operand(values.get(0), element, source)
+                    self.hold_temporary(iterator)
+                    let count = try self.coerce(values.get(1), 'int64', node)
+                    return Ok(self.limited_iterator_adapter(node, iterator, element, kind, count, start))
         let spread = node.value in ['iter', 'next', 'to_list'] and (node.children.len() > 1 or source.kind == 'SpreadExpression')
         let iterator = (spread ? try self.iterator_operand(try self.unary_operand(node), element, node) :
                         try self.source_iterator(source, element))
@@ -149,11 +160,15 @@
         self.hold_temporary(iterator)
         let argument = node.children.get(1)
         let count = try self.coerce(try self.expression(argument), 'int64', argument)
+        return Ok(self.limited_iterator_adapter(node, iterator, element, kind, count, start))
+
+    fn limited_iterator_adapter(self, node: Node, iterator: Operand, element: string, kind: string, count: string, start: int64) -> Operand:
+        self.element_types.add(element)
         let callee = `sigil_{node.value}_iterator_new`
         self.native_declarations.set(callee, `declare ptr @{callee}(ptr, ptr, i64)`)
         let result = self.output(`call ptr @{callee}(ptr {iterator.value}, ptr @{element_operations(element)}, i64 {count})`)
         self.release_temporaries(start)
-        return Ok(Operand { kind: kind, value: result, owned: true })
+        return Operand { kind: kind, value: result, owned: true }
 
     fn iterator_for(self, node: Node, source: Node, element: string, delegate: bool = false,
                     supplied: Option[Operand] = None, split_entry: bool = false) -> Result[bool, CodegenError]:

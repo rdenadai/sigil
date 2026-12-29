@@ -252,11 +252,8 @@
             return self.reversed_call(node)
         if index < 0 and binding < 0 and node.value in ['iter', 'next', 'take', 'skip', 'to_list']:
             let arguments: list[Node] = []
-            if node.value in ['iter', 'next', 'to_list']:
-                if not self.callable_operands(node, arguments):
-                    return ''
-            else:
-                arguments := node.children
+            if not self.callable_operands(node, arguments):
+                return ''
             for argument in arguments:
                 if argument.kind in ['TypeArguments', 'NamedArgument', 'SpreadExpression']:
                     self.skip(argument.token)

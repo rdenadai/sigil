@@ -1,15 +1,18 @@
     fn builtin_range(self, node: Node) -> string:
-        for argument in node.children:
+        let arguments: list[Node] = []
+        if not self.callable_operands(node, arguments):
+            return ''
+        for argument in arguments:
             if argument.kind in ['NamedArgument', 'SpreadExpression', 'TypeArguments']:
                 self.skip(argument.token)
                 return ''
-        let count = node.children.len()
+        let count = arguments.len()
         if count < 1 or count > 3:
             self.error(node.token, 'E0306', `range expects 1, 2, or 3 arguments, got {count}`)
             return ''
         let result = 'int32'
         for index in 0..count:
-            let argument = node.children.get(index)
+            let argument = arguments.get(index)
             let kind = refinement_storage(self.expression_type(argument))
             if kind == '':
                 return ''
