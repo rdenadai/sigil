@@ -87,6 +87,7 @@
             used.add(parameter.value)
         let request_node: Option[Node] = None
         let fallback_slot: int64 = -1
+        let optional_call = false
         let resumed_call: Option[Node] = None
         let prefix_performs = false
         for statement in statements:
@@ -141,16 +142,16 @@
                             request_node := nested
                             break
                     break
-            if statement.kind in ['CallExpression', 'DestructuringDeclaration', 'DestructuringAssignment']:
-                let source = statement.kind == 'CallExpression' ? statement : statement.children.get(0)
-                request_node := self.first_effect_suspension(source, used)
+            if statement.kind == 'CallExpression':
+                request_node := self.first_effect_suspension(statement, used)
                 break
-            if statement.kind not in ['ReturnStatement', 'VariableDeclaration', 'ConstantDeclaration'] or statement.children.len() == 0:
+            let source = self.suspended_statement_value(statement, used)
+            if source is not Node:
                 return Err(unsupported(clause))
-            let value = statement.children.get(statement.children.len() - 1)
+            let value = source
             let request = self.first_effect_suspension(value, used)
             if request is None and forwarding is None and wrapped is None:
-                let fallback = self.suspension_fallback(value)
+                let fallback = self.suspension_fallback(value, used)
                 if fallback is Node:
                     let name = fallback.children.get(0).value
                     fallback_slot := computation.parameter_index(name)
@@ -159,6 +160,9 @@
                             fallback_slot := computation.parameters.len() + index
                     if fallback_slot >= 0 and option_part(frame_kinds.get(fallback_slot)) != '':
                         request_node := fallback.children.get(1)
+                        optional_call := fallback.kind == 'SafeMemberExpression'
+                        if optional_call:
+                            resumed_call := self.capture_optional_arguments(statement, fallback, saved, frame_kinds)
                         break
                     fallback_slot := -1
             let prefix_perform = self.suspension_prefix_perform(value, prefix_operations)
@@ -166,7 +170,8 @@
                 request_node := request
                 break
             let stored = self.node_kind(statement)
-            if (statement.kind == 'ReturnStatement' or statement.value == '_' or not self.suspension_type(stored) or
+            if (statement.kind not in ['VariableDeclaration', 'ConstantDeclaration'] or statement.value == '_' or
+                not self.suspension_type(stored) or
                 (not prefix_perform and not self.suspension_prefix_expression(value)) or used.contains(statement.value) or
                 self.global_slots.get(qualified(self.scope, statement.value)) is not None or
                 self.signatures.get(qualified(self.scope, statement.value)) is not None):
@@ -197,7 +202,7 @@
                     return Err(unsupported(request))
         let suspension = EffectSuspension(computation, operation, request, cleanup, prefix, saved, outer_bindings,
                                           remainder, frame_kinds, forwarding, prefix_performs=prefix_performs)
-        return self.emit_suspension(node, clause, kind, suspension, fallback_slot=fallback_slot)
+        return self.emit_suspension(node, clause, kind, suspension, fallback_slot=fallback_slot, optional_call=optional_call)
 
     fn suspension_prefix_perform(self, node: Node, operations: set[string]) -> bool:
         if node.kind != 'PerformExpression' or operations.len() == 0:
@@ -281,7 +286,7 @@
         return self.emit_suspension(node, clause, kind, suspension)
 
     fn emit_suspension(self, node: Node, clause: Node, kind: string, suspension: EffectSuspension,
-                          fallback_slot: int64 = -1) -> Result[Operand, CodegenError]:
+                          fallback_slot: int64 = -1, optional_call: bool = false) -> Result[Operand, CodegenError]:
         let operation = suspension.operation
         if operation.return_type != 'none' and not self.suspension_type(operation.return_type):
             return Err(unsupported(clause))
@@ -346,7 +351,7 @@
             try self.emit_suspended_effect(resumption, discard, suspension)
         let selected = fallback_slot < 0 ? '' : self.entry_slot(ty)
         if fallback_slot >= 0:
-            self.emit_present_option(suspension, fallback_slot, resumption, selected, id)
+            self.emit_option_guard(suspension, fallback_slot, resumption, selected, id, optional_call)
         let result = try self.emit_split_clause(label, clause, resumption, outer, operation, arguments, staged=staged)
         self.emit_split_discard(id, original_used, discard, frame)
         let returned = result.value
@@ -391,14 +396,18 @@
             return false
         if node.kind == 'CallExpression':
             let reference = self.kinds.get(key(node.kind, node.token, node.value))
-            if reference is Annotation and reference.reference_module != '' and reference.reference_module != self.scope:
-                return false
-            let target = self.signatures.get(qualified(self.scope, node.value))
-            if target is Signature:
-                if user_effects(target) or target.asynchronous:
+            if reference is Annotation and reference.reference_module == '@new':
+                if not self.suspension_constructor_input(node, reference.reference_name):
                     return false
-            else if node.value not in ['print', 'complex', 'Ok', 'Err', 'int32', 'len']:
-                return false
+            else:
+                if reference is Annotation and reference.reference_module != '' and reference.reference_module != self.scope:
+                    return false
+                let target = self.signatures.get(qualified(self.scope, node.value))
+                if target is Signature:
+                    if user_effects(target) or target.asynchronous:
+                        return false
+                else if node.value not in ['print', 'complex', 'Ok', 'Err', 'int32', 'len']:
+                    return false
         for child in node.children:
             if not self.suspension_input_call(child):
                 return false
@@ -560,11 +569,8 @@
         for index in 0..suspension.bindings.len():
             let declaration = suspension.bindings.get(index)
             if declaration.kind == 'SuspensionInput':
-                let input = declaration.children.get(0)
                 let expected = suspension.frame_kinds.get(prefix_start + index)
-                let argument = try emitter.convert(try emitter.expression(input), expected, input)
-                emitter.save_suspension_value('%frame', frame_shape, prefix_start + index,
-                    Operand { ...argument, value: emitter.retain(argument) })
+                try emitter.capture_suspension_input(declaration, expected, frame_shape, prefix_start + index)
                 continue
             let slot = emitter.values.get(declaration.value)
             if slot is not StorageSlot:

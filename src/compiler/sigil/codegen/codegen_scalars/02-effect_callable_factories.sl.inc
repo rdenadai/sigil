@@ -175,6 +175,10 @@
             let last = statement.children.len() - 1
             let call = statement.children.get(last)
             let request = self.forwarded_request(call)
+            if call.kind == 'CoalesceExpression':
+                let fallback = self.forwarded_request(call.children.get(1))
+                if fallback is Node:
+                    request := Node(call.kind, call.value, call.token, [call.children.get(0), fallback])
             if request is Node:
                 let children: list[Node] = [...statement.children]
                 children.set(last, request)

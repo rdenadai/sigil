@@ -308,3 +308,60 @@ test 'a factory can replace its callback before the caller resumes it twice':
             let second = resume 2
             return first + second
     assert_eq(result, 9)
+
+class OptionalLabel:
+    pub fn label(self, prefix: string, name: string) -> string:
+        return `{prefix}-{name}`
+
+fn ask_optional(target: Option[OptionalLabel], events: list[string]) -> string & {MissingName}:
+    return target?.label(note_prefix(events), perform MissingName.ask()) ?? 'absent'
+
+fn run_optional(target: Option[OptionalLabel], events: list[string]) -> string:
+    return handle ask_optional(target, events):
+        effect MissingName.ask():
+            events.append('request')
+            let first = resume 'Alice'
+            let second = resume 'Carol'
+            return `{first}/{second}`
+
+test 'an optional receiver guards both captured arguments and the request':
+    let events: list[string] = []
+    assert_eq(run_optional(None, events), 'absent')
+    assert_eq(events.len(), 0)
+    assert_eq(run_optional(OptionalLabel(), events), 'prefix-Alice/prefix-Carol')
+    assert_eq(events, ['prefix', 'request'])
+
+fn fallback_label() -> string & {MissingName}:
+    return perform MissingName.ask()
+
+fn assign_label(value: Option[string]) -> string & {MissingName}:
+    let label = 'original'
+    label := value ?? perform MissingName.ask()
+    return label
+
+fn forwarded_label(value: Option[string]) -> string & {MissingName}:
+    return value ?? fallback_label()
+
+test 'a coalescing assignment restores the original slot for each resumed value':
+    let result = handle assign_label(None):
+        effect MissingName.ask():
+            let first = resume 'one'
+            let second = resume 'two'
+            return `{first}/{second}`
+    assert_eq(result, 'one/two')
+    let present = handle forwarded_label('kept'):
+        effect MissingName.ask():
+            let first = resume 'wrong'
+            let second = resume 'wrong'
+            return `{first}/{second}`
+    assert_eq(present, 'kept')
+
+test 'direct construction produces a retained receiver in the suspended frame':
+    let events: list[string] = []
+    let result = handle ask_optional(OptionalLabel(), events):
+        effect MissingName.ask():
+            let first = resume 'A'
+            let second = resume 'B'
+            return `{first}/{second}`
+    assert_eq(result, 'prefix-A/prefix-B')
+    assert_eq(events, ['prefix'])

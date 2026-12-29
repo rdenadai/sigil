@@ -95,26 +95,116 @@
             arguments.append(Node('Identifier', name, argument.token, []))
         return None
 
-    # A fallback with no payload can be skipped without evaluating any
-    # operation arguments. The option itself already lives in the frame.
-    fn suspension_fallback(self, value: Node) -> Option[Node]:
-        let node = value
-        loop node.kind in ['CallExpression', 'Parenthesized', 'CastExpression'] and node.children.len() > 0:
-            node := node.children.get(0)
-        if node.kind == 'CoalesceExpression' and node.children.get(0).kind == 'Identifier':
-            let fallback = node.children.get(1)
-            if fallback.kind == 'PerformExpression' and fallback.children.len() == 1:
-                return node
+    # A store occurs in the resumed suffix. Its target must already
+    # exist in the saved frame and have no evaluation effects of its own.
+    fn suspended_statement_value(self, statement: Node, used: set[string]) -> Option[Node]:
+        if statement.children.len() == 0:
+            return None
+        if statement.kind in ['ReturnStatement', 'VariableDeclaration', 'ConstantDeclaration']:
+            return statement.children.get(statement.children.len() - 1)
+        if statement.kind in ['DestructuringDeclaration', 'DestructuringAssignment']:
+            return statement.children.get(0)
+        if statement.kind == 'AssignmentExpression' and statement.token.value == ':=':
+            let target = statement.children.get(0)
+            if not used.contains(target.value):
+                return None
+            if target.kind == 'Identifier':
+                return statement.children.get(1)
+            if target.kind == 'ClassMemberAccess' and target.children.len() == 1:
+                let field = target.children.get(0)
+                if field.kind == 'ClassMemberAccess' and field.children.len() == 0:
+                    return statement.children.get(1)
         return None
 
-    fn emit_present_option(self, suspension: EffectSuspension, index: int64, resumption: EffectResumption,
-                           slot: string, id: string) -> None:
+    # Only constructor calls with a complete, non-suspending declaration
+    # may be evaluated as arguments before the handler is active.
+    fn suspension_constructor_input(self, node: Node, identity: string) -> bool:
+        let layout = self.layouts.object_layout(self.node_kind(node))
+        if layout is not LoweredClass or layout.source.name != identity or layout.source.bases.len() != 0:
+            return false
+        let constructor = layout.source.methods.get('new')
+        return constructor is not ClassMethod or not user_effects(constructor.signature)
+
+    # A zero-argument operation cannot trigger other effects while evaluating
+    # its payload. Only walk unconditional first operands of enclosing nodes.
+    fn suspension_fallback(self, value: Node, used: set[string]) -> Option[Node]:
+        let node = value
+        loop node.children.len() > 0:
+            if node.kind == 'CoalesceExpression' and node.children.get(0).kind == 'Identifier':
+                let fallback = node.children.get(1)
+                if fallback.kind == 'PerformExpression' and fallback.children.len() == 1:
+                    return node
+            if node.kind == 'SafeMemberExpression' and node.children.get(0).kind == 'Identifier':
+                let call = node.children.get(1)
+                if call.kind != 'CallExpression':
+                    return None
+                for argument in call.children:
+                    let input = argument.kind == 'SpreadExpression' ? argument.children.get(0) : argument
+                    let request = self.first_effect_suspension(input, used)
+                    if request is Node and request.children.len() == 1:
+                        return Node(node.kind, node.value, node.token, [node.children.get(0), request, call, argument])
+                    if (input.kind in ['NamedArgument', 'TypeArguments'] or
+                        not self.suspension_input_call(input) or not self.suspension_type(self.node_kind(input))):
+                        return None
+                return None
+            if node.kind not in ['CallExpression', 'Parenthesized', 'CastExpression', 'BinaryExpression', 'CoalesceExpression']:
+                break
+            node := node.children.get(0)
+        return None
+
+    # A method argument to the left of a request is evaluated only once,
+    # and only if the receiver is present. Preserve spread tuple ownership.
+    fn capture_optional_arguments(self, node: Node, fallback: Node, saved: list[Node],
+                                  frame_kinds: list[string]) -> Node:
+        let parts: list[Node] = [...node.children]
+        if node is fallback.children.get(2):
+            for index in 0..parts.len():
+                let item = parts.get(index)
+                if item is fallback.children.get(3):
+                    break
+                let spread = item.kind == 'SpreadExpression'
+                let input = spread ? item.children.get(0) : item
+                let name = `@suspended.optional.{index}`
+                saved.append(Node('SuspensionInput', name, input.token, [input, fallback.children.get(0)]))
+                frame_kinds.append(self.node_kind(input))
+                let placeholder = Node('Identifier', name, input.token, [])
+                parts.set(index, spread ? Node(item.kind, item.value, item.token, [placeholder]) : placeholder)
+        else:
+            let index: int64 = 0
+            if node.kind in ['VariableDeclaration', 'ConstantDeclaration', 'SafeMemberExpression', 'AssignmentExpression']:
+                index := parts.len() - 1
+            parts.set(index, self.capture_optional_arguments(parts.get(index), fallback, saved, frame_kinds))
+        return Node(node.kind, node.value, node.token, parts)
+
+    fn capture_suspension_input(self, binding: Node, expected: string, shape: string,
+                                index: int64) -> Result[None, CodegenError]:
+        let input = binding.children.get(0)
+        let guarded = binding.children.len() > 1
+        let id = self.next_label()
+        if guarded:
+            let receiver = self.values.get(binding.children.get(1).value)
+            if receiver is not StorageSlot:
+                return Err(unsupported(binding))
+            let present = self.output(`load i1, ptr {receiver.address}`)
+            self.save_suspension_value('%frame', shape, index, Operand { kind: expected, value: 'zeroinitializer' })
+            self.lines.append(`    br i1 {present}, label %arg_present{id}, label %arg_done{id}`)
+            self.lines.append(`arg_present{id}:`)
+        let argument = try self.convert(try self.expression(input), expected, input)
+        self.save_suspension_value('%frame', shape, index, Operand { ...argument, value: self.retain(argument) })
+        if guarded:
+            self.lines.append(`    br label %arg_done{id}`)
+            self.lines.append(`arg_done{id}:`)
+        return Ok(None)
+
+    fn emit_option_guard(self, suspension: EffectSuspension, index: int64, resumption: EffectResumption,
+                         slot: string, id: string, optional_call: bool) -> None:
         let shape = self.effect_storage_type(suspension.frame_kinds)
         let address = self.output(`getelementptr inbounds {shape}, ptr {resumption.frame}, i32 0, i32 {index}`)
         let present = self.output(`load i1, ptr {address}`)
-        self.lines.append(`    br i1 {present}, label %effect_present{id}, label %effect_fallback{id}`)
-        self.lines.append(`effect_present{id}:`)
-        # The original coalesce reads the same immutable option before
+        let skip = optional_call ? self.output(`xor i1 {present}, true`) : present
+        self.lines.append(`    br i1 {skip}, label %effect_skip{id}, label %effect_fallback{id}`)
+        self.lines.append(`effect_skip{id}:`)
+        # The original expression reads the same immutable option before
         # reaching the operation, so its unused answer is never observed.
         let ty = self.layouts.llvm_type(resumption.returned)
         let arg = self.layouts.payload_type(resumption.argument)
