@@ -413,7 +413,7 @@
         else if node.kind == 'HandlerTailMatch':
             let _ = self.match_value(node, '')
             return true
-        else if (node.kind in ['CallExpression', 'AssertMatchesCall', 'IndexedCall', 'MatchStatement', 'ClassMemberAccess',
+        else if (node.kind in ['Identifier', 'RecordLiteral', 'CallExpression', 'AssertMatchesCall', 'IndexedCall', 'MatchStatement', 'ClassMemberAccess',
                               'ReceiverMember', 'SafeMemberExpression', 'AwaitExpression', 'PerformExpression', 'PipeExpression', 'TryExpression',
                               'CoalesceExpression', 'TernaryExpression', 'CastExpression', 'StringTemplate'] or
                  node.kind == 'UnaryExpression' and node.token.kind in ['++', '--']):

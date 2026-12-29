@@ -192,7 +192,7 @@
             else:
                 self.release(try self.assign_object_field(node))
             return Ok(false)
-        if node.kind in ['CallExpression', 'IndexedCall', 'AssertMatchesCall', 'ClassMemberAccess', 'ReceiverMember',
+        if node.kind in ['Identifier', 'RecordLiteral', 'CallExpression', 'IndexedCall', 'AssertMatchesCall', 'ClassMemberAccess', 'ReceiverMember',
                          'SafeMemberExpression', 'AwaitExpression', 'TryExpression', 'PipeExpression', 'HandleExpression', 'PerformExpression',
                          'ResumeExpression', 'CoalesceExpression', 'CastExpression', 'StringTemplate']:
             self.release(try self.expression(node))
