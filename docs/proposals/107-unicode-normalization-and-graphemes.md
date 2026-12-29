@@ -1,8 +1,8 @@
 ---
 sep: 107
-status: proposed
+status: accepted
 proposed: 2026-12-27
-approved:
+approved: 2026-12-29
 implemented:
 superseded-by:
 categories: [text]
@@ -12,7 +12,7 @@ related: [005, 062]
 
 # Unicode Normalization and Graphemes
 
-> **Status:** proposed. Answers [#735](https://git.rdenadai.dev/rdenadai/sigil/issues/735).
+> **Status:** accepted on 2026-12-29. Implementation tracked in [#735](https://git.rdenadai.dev/rdenadai/sigil/issues/735).
 
 ## Motivation
 
@@ -21,7 +21,7 @@ conversion and line operations. Comparing canonically equivalent text, matching
 text without case, and selecting what readers perceive as one character need
 different operations.
 
-## Proposed interfaces
+## Interfaces
 
 Add `std.formats.text`.
 
@@ -162,3 +162,7 @@ and linked size for each operation alone and for all three together.
 - Corrected the grapheme loop to propagate `PipelineError` as required by SEP-028.
 - Indexed the proposal under `text` and recorded prerequisites for implementation
   planning.
+
+### Update — 2026-12-29
+
+- Accepted the Unicode APIs. Existing string operations are unchanged.

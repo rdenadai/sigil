@@ -1,8 +1,8 @@
 ---
 sep: 110
-status: proposed
+status: accepted
 proposed: 2026-12-27
-approved:
+approved: 2026-12-29
 implemented:
 superseded-by:
 categories: [testing, filesystem]
@@ -12,7 +12,7 @@ related: [054, 061]
 
 # Test Snapshots
 
-> **Status:** proposed. Answers [#738](https://git.rdenadai.dev/rdenadai/sigil/issues/738).
+> **Status:** accepted on 2026-12-29. Implementation tracked in [#738](https://git.rdenadai.dev/rdenadai/sigil/issues/738).
 
 ## Motivation
 
@@ -20,7 +20,7 @@ related: [054, 061]
 text or serialized bytes currently requires each project to define its own
 fixture paths, difference reports and update rules.
 
-## Proposed interfaces
+## Interfaces
 
 Add a helper to `std.language.testing`. The interface is
 `testing.golden(path: string, actual: Union[string, list[byte]]) -> Result[None, SnapshotError]`.
@@ -194,3 +194,7 @@ release of all locks after a failed replacement.
   fixture trees cannot publish competing updates.
 - Indexed the proposal under `testing`, `filesystem` and recorded prerequisites for
   implementation planning.
+
+### Update — 2026-12-29
+
+- Accepted opt-in snapshots. Existing test runs never update fixtures.

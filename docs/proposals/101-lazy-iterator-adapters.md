@@ -1,8 +1,8 @@
 ---
 sep: 101
-status: proposed
+status: accepted
 proposed: 2026-12-27
-approved:
+approved: 2026-12-29
 implemented:
 superseded-by:
 categories: [collections, errors]
@@ -12,7 +12,7 @@ related: [018, 041]
 
 # Lazy Iterator Adapters
 
-> **Status:** proposed. Answers [#730](https://git.rdenadai.dev/rdenadai/sigil/issues/730).
+> **Status:** accepted on 2026-12-29. Implementation tracked in [#730](https://git.rdenadai.dev/rdenadai/sigil/issues/730).
 
 ## Motivation
 
@@ -22,7 +22,7 @@ Applications can transform, filter, skip and consume a cursor. Fixed-size
 chunks and sliding windows still need manual pulling and
 error propagation.
 
-## Proposed interfaces
+## Interfaces
 
 Add source-first functions to `std.data.iter`, imported as `it` in the examples.
 Use an explicit cursor for a stream and the existing `iter` conversion for a collection.
@@ -212,3 +212,4 @@ For distinct and cycle, plot retained bytes against unique and cached counts.
 
 - Moved pairing to the proposed SEP-029 builtin so collections and
   iterators share one public name with the matrix overload.
+- Accepted the lazy adapters. Iterator consumption still follows SEP-028.

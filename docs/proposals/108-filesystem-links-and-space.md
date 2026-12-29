@@ -1,8 +1,8 @@
 ---
 sep: 108
-status: proposed
+status: accepted
 proposed: 2026-12-27
-approved:
+approved: 2026-12-29
 implemented:
 superseded-by:
 categories: [filesystem, system]
@@ -12,7 +12,7 @@ related: [044]
 
 # Filesystem Links, Permissions and Space
 
-> **Status:** proposed. Answers [#736](https://git.rdenadai.dev/rdenadai/sigil/issues/736).
+> **Status:** accepted on 2026-12-29. Implementation tracked in [#736](https://git.rdenadai.dev/rdenadai/sigil/issues/736).
 
 ## Motivation
 
@@ -22,7 +22,7 @@ target of the final symbolic link, preserving relative components even when
 the target is missing. Tools still need to create links, manage permissions
 and check available disk space.
 
-## Proposed interfaces
+## Interfaces
 
 Extend `std.files.fs` with synchronous blocking operations using
 `IoError` from `std.files.io`. Each path is a string. Existing `info`
@@ -142,3 +142,7 @@ both source and destination unchanged.
   implementation planning.
 - Moved `fs.read_link` to the existing SEP-056 behavior. Relative and
   dangling link reads already work and remain regression cases.
+
+### Update — 2026-12-29
+
+- Accepted the filesystem extensions. Existing link reads remain supported.

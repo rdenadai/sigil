@@ -1,8 +1,8 @@
 ---
 sep: 105
-status: proposed
+status: accepted
 proposed: 2026-12-27
-approved:
+approved: 2026-12-29
 implemented:
 superseded-by:
 categories: [numerical-computing, type-system]
@@ -12,7 +12,7 @@ related: [018, 021]
 
 # Transforming Iterators and Matrices
 
-> **Status:** proposed. Answers [#732](https://git.rdenadai.dev/rdenadai/sigil/issues/732).
+> **Status:** accepted on 2026-12-29. Implementation tracked in [#732](https://git.rdenadai.dev/rdenadai/sigil/issues/732).
 
 ## Motivation
 
@@ -20,7 +20,7 @@ related: [018, 021]
 custom elementwise rule still needs a loop over indices, explicit output
 allocation and a separate traversal for each rank or shape.
 
-## Proposed interfaces
+## Interfaces
 
 Extend the existing `transform` builtin from [SEP-029](029-lazy-pipeline-operations.md)
 and add `itransform` alongside the proposed `zip` builtin. The first argument determines the execution
@@ -53,7 +53,7 @@ including its treatment of a returned Result as ordinary data.
   stage. After filtering, count only accepted items. After emitting
   `INT64_MAX`, pull once on the next request. Propagate exhaustion or a
   source error normally. An extra item is consumed and raises the sticky
-  `PipelineError` with code `index_overflow` proposed for SEP-101
+  `PipelineError` with code `index_overflow` specified for SEP-101
   enumeration. Do not call the callback for that item.
 - `zip(xs, ys)` yields `Iterator[tuple[T, V]]`. Both forms follow the
   [SEP-029 pull rules](029-lazy-pipeline-operations.md#proposed-builtin-extension),
@@ -237,3 +237,4 @@ builtin. Include a dtype-changing callback and a non-inlined callback.
   preserve both components unless the callback explicitly projects them.
 - Aligned `zip` with SEP-029. Only lazy sources can omit the callback
   because matrices cannot store pairs.
+- Accepted the mapping APIs. Existing iterator transforms retain their behavior.
