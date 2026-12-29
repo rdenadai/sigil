@@ -22,6 +22,21 @@
         if not self.destructured_leaves(pattern, kind, leaves, names):
             return
         let replacing = node.kind == 'DestructuringAssignment'
+        if replacing:
+            let written: set[string] = {}
+            for leaf in leaves:
+                let target = leaf.pattern
+                if self.lookup(target.value) < 0:
+                    let imported = self.imported_values.get(target.value)
+                    if imported is Binding:
+                        let key = `{imported.module_name}:{imported.name}`
+                        if written.contains(key):
+                            self.error(target.token, 'E0360', `Assignment target '{target.value}' refers to the same binding twice`)
+                            return
+                        written.add(key)
+                        if not imported.mutable:
+                            self.error(target.token, 'E0366', `Cannot assign to constant variable '{target.value}'`)
+                            return
         let integers: map[string, int64] = {}
         if not replacing and node.value == 'const' and value.kind == 'ComptimeExpression':
             let computed = self.comptime_values.get(constant_site(value))
@@ -285,6 +300,10 @@
             return ''
         let index = self.lookup(left.value)
         if index < 0:
+            let imported = self.imported_values.get(left.value)
+            if imported is Binding and not imported.mutable:
+                self.error(left.token, 'E0366', `Cannot assign to constant variable '{left.value}'`)
+                return ''
             self.skip(left.token)
             return ''
         if self.captured_local(index):
