@@ -255,7 +255,7 @@
         let protocol_operation = method != '' and (target.starts_with('$') or
                                   self.records.record_arithmetic(target, method) is Signature or
                                   self.records.has_core_method(target, method, allow_user_effects=true))
-        if not matrix and not protocol_operation and (not numeric_type(target) or not numeric_type(actual)):
+        if not matrix and not protocol_operation and (not numeric_type(target) or not numeric_type(refinement_storage(actual))):
             self.skip(node.token)
             return ''
         let token = Token { ...node.token, kind: operation, value: operation }
@@ -264,7 +264,7 @@
         if result == '':
             return ''
         let truncates = operation == '/' and integer_type(target) and floating_type(result)
-        let byte_update = target == 'byte' and integer_type(actual) and integer_type(result)
+        let byte_update = target == 'byte' and integer_type(refinement_storage(actual)) and integer_type(result)
         if not truncates and not byte_update and not self.records.accepts(target, result):
             self.error(node.token, 'E0300', `Cannot assign {result} to {target}`)
             return ''
