@@ -49,6 +49,13 @@
             let emitter = ScalarFunction(self.unit, self.signatures, self.constants, self.layouts,
                                          self.element_types, self.native_declarations, self.global_slots)
             let input = Operand { kind: source, value: emitter.load_element('%operand', source) }
+            # The selector stores the lifted type in the caller. Inside the
+            # callback the text operation returns just one member.
+            if node.kind == 'CallExpression' and refinement_storage(source) in ['string', 'char']:
+                let selector = key(node.kind, node.token, node.value)
+                let lifted = emitter.kinds.get(selector)
+                if lifted is Annotation and lifted.reference_module == '@junction-member':
+                    emitter.kinds.set(selector, Annotation { ...lifted, reference_module: '@text-member', inferred: kind })
             let result = (junction_kind(source) ? try emitter.distribute_unary(node, input, kind) :
                 node.kind == 'PrimitiveParse' ? try emitter.parse_primitive(input, node.value, kind, node) :
                 node.kind == 'RefinementCast' ? try emitter.check_refined_operand(node, kind,

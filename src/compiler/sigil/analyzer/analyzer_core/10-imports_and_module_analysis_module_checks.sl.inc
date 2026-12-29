@@ -536,12 +536,13 @@
             else:
                 scanned := self.track_module_numbers(node, nodes, invoked, scanned)
         self.signature_phase := false
+        # Numeric suffix templates can call the generated refinement cast.
+        self.bind_refinement_functions(nodes)
         for node in nodes:
             if node.kind == 'LiteralDeclaration' and not self.numeric_needs_values(node.children.get(1)):
                 self.declare_numeric_literal(node)
         self.bind_record_derives(nodes)
         self.bind_record_initializers()
-        self.bind_refinement_functions(nodes)
         self.check_derived_ordering(nodes)
         if self.errors.len() != 0 or self.unsupported is not None:
             return
