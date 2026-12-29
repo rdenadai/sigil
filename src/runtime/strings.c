@@ -412,28 +412,43 @@ sigil_string *sigil_string_replace(const sigil_string *value, const sigil_string
     return string_handle(result, total, scalars, SIGIL_BYTES_APART);
 }
 
-static sigil_string *trimmed(const sigil_string *value, int from_start, int from_end) {
+static sigil_string *trimmed(sigil_string *value, int from_start, int from_end) {
     uint64_t start = 0;
     uint64_t end = value->byte_length;
     uint32_t scalar;
+    uint64_t removed = 0;
     while (from_start && start < end) {
-        uint64_t next = sigil_string_next_scalar(value, start, &scalar);
-        if (!sigil_char_is_space(scalar)) break;
-        start = next;
+        if (value->bytes[start] == ' ') {
+            ++start;
+        } else {
+            uint64_t next = sigil_string_next_scalar(value, start, &scalar);
+            if (!sigil_char_is_space(scalar)) break;
+            start = next;
+        }
+        ++removed;
     }
     while (from_end && end > start) {
-        uint64_t previous = sigil_string_previous_scalar(value, end, &scalar);
-        if (!sigil_char_is_space(scalar)) break;
-        end = previous;
+        if (value->bytes[end - 1] == ' ') {
+            --end;
+        } else {
+            uint64_t previous = sigil_string_previous_scalar(value, end, &scalar);
+            if (!sigil_char_is_space(scalar)) break;
+            end = previous;
+        }
+        ++removed;
     }
-    return end > start ? sigil_string_measured(value->bytes + start, end - start) : sigil_string_new(NULL, 0, 0);
+    if (removed == 0) {
+        sigil_string_retain(value);
+        return value;
+    }
+    return sigil_string_new(value->bytes + start, end - start, value->scalar_length - removed);
 }
 
-sigil_string *sigil_string_trim(const sigil_string *value) { return trimmed(value, 1, 1); }
+sigil_string *sigil_string_trim(sigil_string *value) { return trimmed(value, 1, 1); }
 
-sigil_string *sigil_string_trim_start(const sigil_string *value) { return trimmed(value, 1, 0); }
+sigil_string *sigil_string_trim_start(sigil_string *value) { return trimmed(value, 1, 0); }
 
-sigil_string *sigil_string_trim_end(const sigil_string *value) { return trimmed(value, 0, 1); }
+sigil_string *sigil_string_trim_end(sigil_string *value) { return trimmed(value, 0, 1); }
 
 sigil_string *sigil_string_join(const sigil_string *separator, const sigil_list *parts) {
     uint64_t length = sigil_list_len(parts);
