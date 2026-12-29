@@ -400,6 +400,8 @@
                 for argument in node.children:
                     kinds.append(try self.annotation(argument, parameters, aliases, self_type))
                 return Ok(self.apply_type(layout.name, kinds))
+            if node.token.kind == 'IDENTIFIER' and node.children.len() == 0:
+                return Err(AnalysisIssue { token: node.token, code: 'E0361', message: `Unknown type '{name}'` })
         return Err(AnalysisIssue { token: node.token, code: '', message: '' })
 
     pub fn bindings(self, layout: RecordLayout, kind: string, concrete_only: bool = false) -> map[string, string]:
