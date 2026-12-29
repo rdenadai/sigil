@@ -500,7 +500,7 @@
                 self.track_blocking_call(member, signature)
                 let checked = self.call_signature(member, signature, '')
                 let dispatch = self.records.is_equality_requirement(required) ? '@bound-equality' : '@bound-method'
-                self.annotate(member, checked, dispatch, layout.name, variant=self.records.apply_type('tuple', signature.parameter_types))
+                self.annotate(member, checked, dispatch, bound, variant=self.records.apply_type('tuple', signature.parameter_types))
                 return checked
             if member.value == 'compare' and bounds.contains('Comparable'):
                 return self.provided_compare(member, receiver)

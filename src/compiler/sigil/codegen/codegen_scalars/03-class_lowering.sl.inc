@@ -47,7 +47,23 @@
                 for parameter in signature.parameters:
                     if parameter.children.len() > 1:
                         return Err(unsupported(member))
-            let values = try self.call_arguments(invocation, signature, owner.module_name, callee_name, instance,
+            let arguments = signature
+            let scope = owner.module_name
+            if info is Annotation and info.reference_module == '@bound-method':
+                let bound = self.layouts.protocol_layout(self.resolve_kind(info.reference_name))
+                if bound is LoweredProtocol:
+                    let required = bound.source.methods.get(invocation.value)
+                    if required is ClassMethod:
+                        # Bind names and defaults against the protocol the caller
+                        # sees. Dispatch still uses the concrete implementation.
+                        let written = required.signature
+                        arguments := Signature(written.name, written.token, written.parameters, signature.parameter_types,
+                                               signature.return_type, [], written.generics)
+                        arguments.default_effects := written.default_effects
+                        scope := written.module_name
+                        callee_name := class_symbol(owner.name, `bound.{bound.name}.{invocation.value}`)
+                        bindings := written.class_bindings
+            let values = try self.call_arguments(invocation, arguments, scope, callee_name, instance,
                                                  bindings=bindings, distributed=distributed)
             if distributed.len() != 0 or junction_kind(held.kind):
                 if (target != '' or user_effects(signature) or signature.asynchronous or

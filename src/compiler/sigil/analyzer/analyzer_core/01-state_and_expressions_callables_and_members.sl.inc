@@ -380,7 +380,9 @@
                 if self.errors.len() != 0 or self.unsupported is not None:
                     return
             return
-        if self.records.protocol_layout(concrete) is not None:
+        # Type parameters have no concrete witness until specialization.
+        # Check their declared bounds here and box the specialized argument later.
+        if concrete.starts_with('$') or self.records.protocol_layout(concrete) is not None:
             let failure = self.records.value_conformance(concrete, target, self.active_generics)
             if failure != '':
                 self.error(anchor, 'E0305', failure)

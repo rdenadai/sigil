@@ -253,7 +253,7 @@
         return self.in_handler_clause() ? self.handler_computation_result : self.expected_return
 
     fn try_statement(self, node: Node) -> bool:
-        if self.constructor or self.finally_depth != 0:
+        if self.finally_depth != 0:
             self.skip(node.token)
             return false
         let catches = false
