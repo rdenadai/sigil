@@ -502,3 +502,62 @@ test 'a short circuit skips both the optional call and its argument':
             return first or second
     assert_eq(result, false)
     assert_eq(events.len(), 0)
+
+fn fixed_choice(callback: Callable[int32] & {RepeatedChoice}) -> (Callable[int32] & {RepeatedChoice}):
+    let selected: Callable[int32] & {RepeatedChoice} = callback
+    selected := next_choice
+    return selected
+
+fn choices_from(callback: Callable[int32] & {RepeatedChoice}) -> int32 & {RepeatedChoice}:
+    let first = callback()
+    let second = callback()
+    return first + second
+
+test 'a fixed callback can perform independently at two call sites':
+    let selected = fixed_choice(next_choice)
+    let total = handle choices_from(selected):
+        effect RepeatedChoice.pick():
+            let a = resume 1
+            let b = resume 2
+            return a + b
+    assert_eq(total, 12)
+
+fn append_answer(label: string, answer: int32, suffix: string) -> string:
+    return `{label}{answer}{suffix}`
+
+fn note_suffix(events: list[string]) -> string:
+    events.append('suffix')
+    return '!'
+
+fn label_choice(events: list[string]) -> string & {Choice}:
+    return append_answer(note_prefix(events), perform Choice.pick(1), note_suffix(events))
+
+test 'only arguments after a suspended operand are evaluated on every resume':
+    let events: list[string] = []
+    let text = handle label_choice(events):
+        effect Choice.pick(value):
+            let first = resume 1
+            let second = resume 2
+            return `{first}/{second}`
+    assert_eq(text, 'prefix1!/prefix2!')
+    assert_eq(events, ['prefix', 'suffix', 'suffix'])
+
+fn mark_offset(events: list[string]) -> int32:
+    events.append('before')
+    return 10
+
+fn offset_choice(events: list[string]) -> int32 & {Choice}:
+    try:
+        return (mark_offset(events) + perform Choice.pick(0)) * 2
+    finally:
+        events.append('closed')
+
+test 'a suspended operand stays inside the cleanup scope after replacement':
+    let events: list[string] = []
+    let total = handle offset_choice(events):
+        effect Choice.pick(value):
+            let first = resume 1
+            let second = resume 2
+            return first + second
+    assert_eq(total, 46)
+    assert_eq(events, ['before', 'closed', 'closed', 'closed'])

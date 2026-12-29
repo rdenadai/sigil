@@ -255,3 +255,79 @@
         self.lines.append(`    store {ty} {result}, ptr {slot}`)
         self.lines.append(`    br label %effect_coalesced{id}`)
         self.lines.append(`effect_fallback{id}:`)
+
+    fn suspension_prefix_perform(self, node: Node, operations: set[string]) -> bool:
+        if node.kind != 'PerformExpression' or operations.len() == 0:
+            return false
+        let count = node.children.len() - 1
+        if not operations.contains(self.effect_key(node.children.get(count))):
+            return false
+        for index in 0..count:
+            if not self.suspension_input_call(node.children.get(index)):
+                return false
+        return true
+
+    fn suspension_remainder(self, wrapped: Option[Node], statements: list[Node], consumed: int64,
+                            replacement: Option[Node] = None) -> list[Node]:
+        let remaining: list[Node] = []
+        for index in consumed..statements.len():
+            remaining.append(statements.get(index))
+        if replacement is Node:
+            remaining.set(0, replacement)
+        if wrapped is Node:
+            let body = wrapped.children.get(0)
+            let resumed = Node(body.kind, body.value, body.token, remaining)
+            return [Node(wrapped.kind, wrapped.value, wrapped.token, [resumed, wrapped.children.get(1)])]
+        return remaining
+
+    # Build the operand path before changing the frame. In particular an
+    # unsupported path must not leave partially captured arguments behind.
+    fn capture_expression_prefix(self, statement: Node, value: Node, saved: list[Node],
+                                 kinds: list[string]) -> Option[EffectAppendStage]:
+        if statement.kind not in ['ReturnStatement', 'VariableDeclaration', 'ConstantDeclaration']:
+            return None
+        let captures: list[Node] = []
+        let split = self.split_eager_operand(value, captures)
+        if split is not EffectAppendStage:
+            return None
+        let parts: list[Node] = [...statement.children]
+        parts.set(parts.len() - 1, split.statement)
+        for input in captures:
+            saved.append(input)
+            kinds.append(self.node_kind(input.children.get(0)))
+        return EffectAppendStage(Node(statement.kind, statement.value, statement.token, parts), split.request)
+
+    # Evaluate all operands to the left of the suspension once. The resumed
+    # expression still computes later operands and executes the call itself.
+    fn split_eager_operand(self, node: Node, captures: list[Node]) -> Option[EffectAppendStage]:
+        if node.kind == 'PerformExpression':
+            return EffectAppendStage(node, node)
+        if node.kind == 'CallExpression':
+            let target = self.signatures.get(qualified(self.scope, node.value))
+            let info = self.kinds.get(key(node.kind, node.token, node.value))
+            if (target is not Signature or info is not Annotation or info.reference_module != self.scope or
+                info.reference_name != node.value or target.generics.names.len() != 0 or target.asynchronous or
+                target.parameters.len() != node.children.len()):
+                return None
+        else if node.kind == 'LogicalExpression':
+            if node.token.value not in ['<', '>', '==', '!=', '<=', '>=']:
+                return None
+        else if node.kind not in ['BinaryExpression', 'Parenthesized', 'CastExpression']:
+            return None
+        let parts: list[Node] = [...node.children]
+        for index in 0..node.children.len():
+            let part = node.children.get(index)
+            if part.kind in ['NamedArgument', 'SpreadExpression', 'TypeArguments', 'TypeAnnotation']:
+                return None
+            if not self.suspension_input_call(part):
+                let nested = self.split_eager_operand(part, captures)
+                if nested is not EffectAppendStage:
+                    return None
+                parts.set(index, nested.statement)
+                return EffectAppendStage(Node(node.kind, node.value, node.token, parts), nested.request)
+            if not self.suspension_type(self.node_kind(part)):
+                return None
+            let name = `@suspended.operand.{captures.len()}`
+            captures.append(Node('SuspensionInput', name, part.token, [part]))
+            parts.set(index, Node('Identifier', name, part.token, []))
+        return None

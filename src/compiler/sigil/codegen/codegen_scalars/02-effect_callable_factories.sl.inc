@@ -166,7 +166,7 @@
     # A parameterless forwarding function with just one parameterless
     # request adds no live values to the continuation. Keep the original
     # binding and its destination type when exposing the operation.
-    fn expose_forwarded_requests(self, commands: list[Node], routine: Signature) -> list[Node]:
+    fn expose_forwarded_requests(self, commands: list[Node], routine: Signature, callbacks: map[string, Node] = {}) -> list[Node]:
         let body: list[Node] = []
         for statement in commands:
             if statement.kind not in ['VariableDeclaration', 'ConstantDeclaration', 'ReturnStatement'] or statement.children.len() == 0:
@@ -174,7 +174,9 @@
                 continue
             let last = statement.children.len() - 1
             let call = statement.children.get(last)
-            let request = (call.kind == 'ClassMemberAccess' ? self.protocol_default_request(call, routine) : self.forwarded_request(call))
+            let request = call.kind == 'ClassMemberAccess' ? self.protocol_default_request(call, routine) : self.forwarded_operand(call)
+            if call.kind == 'CallExpression' and call.children.len() == 0 and callbacks.get(call.value) is Node:
+                request := callbacks.get(call.value)
             if call.kind == 'CoalesceExpression':
                 let fallback = self.forwarded_request(call.children.get(1))
                 if fallback is Node:
@@ -194,6 +196,9 @@
         if info is not Annotation or info.reference_module != self.scope or info.reference_name != call.value:
             return None
         let target = self.signatures.get(qualified(self.scope, call.value))
+        return self.forwarded_target_request(target)
+
+    fn forwarded_target_request(self, target: Option[Signature]) -> Option[Node]:
         if (target is not Signature or target.asynchronous or not user_effects(target) or
             target.parameters.len() != 0 or target.generics.names.len() != 0 or target.body.len() != 1):
             return None
@@ -323,3 +328,60 @@
         let remainder = provider.suspension_remainder(wrapped, statements, saved.len())
         let frame = EffectSuspension(entry, contract, request, cleanup, saved, saved, 0, remainder, kinds, None)
         return self.emit_suspension(node, clause, kind, frame, provider=provider)
+
+    # Resolve an immutable parameter for this particular handle call, not
+    # for all invocations of the callee. A reassigned or shadowed parameter
+    # must keep ordinary dynamic dispatch.
+    fn confirmed_callback_requests(self, entry: Signature, subject: Node) -> map[string, Node]:
+        let requests: map[string, Node] = {}
+        if entry.parameters.len() != subject.children.len():
+            return requests
+        for argument in subject.children:
+            if argument.kind in ['NamedArgument', 'SpreadExpression', 'TypeArguments']:
+                return requests
+        for index in 0..entry.parameters.len():
+            let kind = entry.parameter_types.get(index)
+            let argument = subject.children.get(index)
+            if argument.kind != 'Identifier' or not has_callable_user_effects(kind):
+                continue
+            let name = entry.parameters.get(index).value
+            if self.handler_parameter_shadowed(entry.body, name) or self.effect_factory_binding_written(entry.body, name):
+                continue
+            let target: Option[Signature] = None
+            let slot = self.local_or_global(argument.value)
+            if slot is StorageSlot:
+                let known = self.effect_lambdas.get(slot.address)
+                if known is Signature and known.name != '':
+                    target := known
+            else:
+                let info = self.kinds.get(key(argument.kind, argument.token, argument.value))
+                if info is Annotation and info.reference_module == self.scope and info.reference_name == argument.value:
+                    target := self.signatures.get(qualified(self.scope, argument.value))
+            let candidate = target
+            if candidate is not Signature or callable_parts(kind) != [candidate.return_type]:
+                continue
+            let request = self.forwarded_target_request(candidate)
+            if request is Node:
+                requests.set(name, request)
+        return requests
+
+    # Wrapper calls in an eager argument or operand are transparent only
+    # when their entire body is the request and they take no arguments.
+    fn forwarded_operand(self, node: Node) -> Option[Node]:
+        let direct = self.forwarded_request(node)
+        if direct is Node:
+            return direct
+        if node.kind not in ['BinaryExpression', 'LogicalExpression', 'CallExpression', 'Parenthesized', 'CastExpression']:
+            return None
+        let changed = false
+        let parts: list[Node] = []
+        for child in node.children:
+            let replacement = self.forwarded_operand(child)
+            if replacement is Node:
+                changed := true
+                parts.append(replacement)
+            else:
+                parts.append(child)
+        if changed:
+            return Node(node.kind, node.value, node.token, parts)
+        return None

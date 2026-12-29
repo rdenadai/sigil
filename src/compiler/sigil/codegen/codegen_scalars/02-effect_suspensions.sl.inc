@@ -46,7 +46,10 @@
             if called is not Signature or called.name == entry.name:
                 return Err(unsupported(clause))
             computation := called
-        let commands = self.expose_forwarded_requests(computation.body, computation)
+        let callbacks: map[string, Node] = {}
+        if forwarding is None and not instance:
+            callbacks := self.confirmed_callback_requests(computation, subject)
+        let commands = self.expose_forwarded_requests(computation.body, computation, callbacks=callbacks)
         let statements = commands
         let cleanup: list[Node] = []
         let wrapped: Option[Node] = None
@@ -166,6 +169,12 @@
                             resumed_call := self.capture_optional_arguments(statement, fallback, saved, frame_kinds)
                         break
                     fallback_slot := -1
+            if request is None and forwarding is None:
+                let split = self.capture_expression_prefix(statement, value, saved, frame_kinds)
+                if split is EffectAppendStage:
+                    request_node := split.request
+                    resumed_call := split.statement
+                    break
             let prefix_perform = self.suspension_prefix_perform(value, prefix_operations)
             if request is Node and not prefix_perform:
                 request_node := request
@@ -187,9 +196,7 @@
         let request = request_node
         if request is not Node or prefix.len() < outer_prefix_count:
             return Err(unsupported(clause))
-        let remainder = self.suspension_remainder(wrapped, statements, prefix.len())
-        if resumed_call is Node:
-            remainder.set(0, resumed_call)
+        let remainder = self.suspension_remainder(wrapped, statements, prefix.len(), replacement=resumed_call)
         if self.effect_key(request.children.get(request.children.len() - 1)) != operation_key:
             return Err(unsupported(clause))
         let operation = try self.effect_operation(reference)
@@ -210,17 +217,6 @@
                 not self.plan_binding_stages(suspension, operation_key, count_requests, used)):
                 return Err(unsupported(clause))
         return self.emit_suspension(node, clause, kind, suspension, fallback_slot=fallback_slot, optional_call=optional_call, condition=condition)
-
-    fn suspension_prefix_perform(self, node: Node, operations: set[string]) -> bool:
-        if node.kind != 'PerformExpression' or operations.len() == 0:
-            return false
-        let count = node.children.len() - 1
-        if not operations.contains(self.effect_key(node.children.get(count))):
-            return false
-        for index in 0..count:
-            if not self.suspension_input_call(node.children.get(index)):
-                return false
-        return true
 
     fn effect_lambda_signature(self, node: Node, kind: string) -> Option[Signature]:
         if node.kind != 'LambdaExpression' or not has_callable_user_effects(kind) or self.substitutions.len() != 0:
@@ -470,16 +466,6 @@
             if not self.suspension_prefix_expression(part):
                 return false
         return true
-
-    fn suspension_remainder(self, wrapped: Option[Node], statements: list[Node], consumed: int64) -> list[Node]:
-        let remaining: list[Node] = []
-        for index in consumed..statements.len():
-            remaining.append(statements.get(index))
-        if wrapped is Node:
-            let body = wrapped.children.get(0)
-            let resumed = Node(body.kind, body.value, body.token, remaining)
-            return [Node(wrapped.kind, wrapped.value, wrapped.token, [resumed, wrapped.children.get(1)])]
-        return remaining
 
     fn keep_suspension_prefix(self, frame: string, suspension: EffectSuspension) -> None:
         let shape = self.effect_storage_type(suspension.frame_kinds)
