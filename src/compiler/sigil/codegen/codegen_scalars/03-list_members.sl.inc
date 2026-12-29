@@ -124,6 +124,14 @@
     fn sequence_operation(self, receiver: Operand, member: Node, element: string, token: Token, family: string) -> Result[Operand, CodegenError]:
         let sequence = receiver.value
         let name = member.value
+        let supplied: Option[list[Operand]] = None
+        let count = member.children.len()
+        for child in member.children:
+            if child.kind == 'SpreadExpression':
+                let expanded = try self.builtin_operands(member)
+                count := expanded.len()
+                supplied := expanded
+                break
         if name == 'len':
             return Ok(Operand { kind: 'int64', value: self.collection_length(receiver) })
         if name == 'sort':
@@ -139,7 +147,8 @@
         let slot = self.entry_slot(self.layouts.element_storage_type(element))
         if name in ['append', 'contains']:
             let argument = member.children.get(0)
-            let value = try self.convert(try self.expression(argument), element, argument)
+            let raw = supplied is list[Operand] ? supplied.get(0) : try self.expression(argument)
+            let value = try self.convert(raw, element, argument)
             self.store_element(slot, element, value.value)
             let status = self.output(`call i8 @sigil_{family}_{name}(ptr {sequence}, ptr {slot})`)
             self.release(value)
@@ -150,22 +159,25 @@
         if name not in ['get', 'remove', 'set', 'insert']:
             return Err(unsupported(member))
         let first = member.children.get(0)
-        let index = try self.coerce(try self.expression(first), 'int64', first)
+        let position = supplied is list[Operand] ? supplied.get(0) : try self.expression(first)
+        let index = try self.coerce(position, 'int64', first)
         let arguments = `ptr {sequence}, i64 {index}, ptr {slot}`
-        if family == 'array' and name == 'get' and member.children.len() == 1 and not self.needs_storage(element):
+        if family == 'array' and name == 'get' and count == 1 and not self.needs_storage(element):
             self.check_index(receiver, index, name, token)
             return Ok(self.read_array_element(receiver, index, element))
-        if name == 'get' and member.children.len() == 2:
-            let fallback = member.children.get(1)
-            let value = try self.convert(try self.expression(fallback), element, fallback)
+        if name == 'get' and count == 2:
+            let fallback = supplied is list[Operand] ? member : member.children.get(1)
+            let raw = supplied is list[Operand] ? supplied.get(1) : try self.expression(fallback)
+            let value = try self.convert(raw, element, fallback)
             self.store_element(slot, element, self.retain(value))
             let access = list_access_name(element, 'get')
             let get_or = family == 'array' ? 'sigil_array_get_or' : access == 'sigil_list_get' ? 'sigil_list_get_or' : access
             let _ = self.output(`call i8 @{get_or}({arguments})`)
             return Ok(Operand { kind: element, value: self.load_element(slot, element), owned: self.needs_storage(element) })
         if name in ['set', 'insert']:
-            let item = member.children.get(1)
-            let value = try self.convert(try self.expression(item), element, item)
+            let item = supplied is list[Operand] ? member : member.children.get(1)
+            let raw = supplied is list[Operand] ? supplied.get(1) : try self.expression(item)
+            let value = try self.convert(raw, element, item)
             self.store_element(slot, element, value.value)
             let access = family == 'array' ? 'sigil_array_set' : name == 'set' ? list_access_name(element, 'set') : 'sigil_list_insert'
             let status = self.output(`call i8 @{access}({arguments})`)

@@ -254,6 +254,13 @@
         let map_contains = family == 'map' and member.value == 'contains'
         let mode = 'key'
         let arguments = member.children
+        if family in ['list', 'array']:
+            for argument in member.children:
+                if argument.kind == 'SpreadExpression':
+                    arguments := []
+                    if not self.callable_operands(member, arguments):
+                        return ''
+                    break
         if map_contains and arguments.len() == 2:
             let mode_argument = arguments.get(1)
             if mode_argument.kind == 'NamedArgument' and mode_argument.value != 'by':
