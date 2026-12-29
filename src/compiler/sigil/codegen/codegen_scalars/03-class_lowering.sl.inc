@@ -41,7 +41,24 @@
                 bindings := specialization.bindings
                 target := self.method_dispatch_label(layout.source.name, signature, specialization.arguments, from_super=false)
             let instance = Operand { ...held, kind: owner.name }
-            let values = try self.call_arguments(invocation, signature, owner.module_name, callee_name, instance, bindings=bindings)
+            let result_kind = self.node_kind(member)
+            let distributed: set[int64] = junction_kind(result_kind) ? self.junction_parameters(invocation, signature) : {}
+            let values = try self.call_arguments(invocation, signature, owner.module_name, callee_name, instance,
+                                                 bindings=bindings, distributed=distributed)
+            if distributed.len() != 0:
+                if (target != '' or user_effects(signature) or signature.asynchronous or
+                    layout.source.precondition_owners.get(invocation.value) is not None):
+                    return Err(unsupported(member))
+                # The receiver is evaluated once and retained alongside the scalar arguments.
+                let inputs: list[Operand] = [held]
+                let routed: set[int64] = {}
+                for index in 0..values.len():
+                    if distributed.contains(index):
+                        routed.add(index + 1)
+                    inputs.append(values.get(index))
+                let output = try self.distribute_call(member, result_kind, signature, '', inputs, routed)
+                self.release_temporaries(start)
+                return Ok(output)
             if target == '':
                 target := (user_effects(signature) ? self.method_dispatch_label(layout.source.name, signature, [], from_super=false) :
                            self.object_dispatch(held.value, layout.method_slot(invocation.value), invocation.value))

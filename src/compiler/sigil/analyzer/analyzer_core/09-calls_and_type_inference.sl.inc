@@ -197,7 +197,8 @@
             if self.records.junction(actual) and not self.records.junction(wanted) and wanted != 'bool':
                 if self.records.base(signature.return_type) == 'Task':
                     return self.junction_task_error(node.token)
-                if (parent_call or parent_pool or signature.class_callable or signature.name != node.value or
+                if (parent_call or parent_pool or signature.class_constructor or signature.name != node.value or
+                        signature.class_callable and obligation_anchor is None or
                         not self.junction_argument_fits(wanted, actual, 0)):
                     self.skip(value.token)
                     return ''

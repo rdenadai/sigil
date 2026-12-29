@@ -115,10 +115,23 @@
                 result := try emitter.distribute_call(node, kind, signature, callee, values, nested)
             else if signature is Signature:
                 let placed: list[Operand] = []
-                for index in 0..values.len():
-                    let value = try emitter.convert(values.get(index), signature.parameter_types.get(index), node)
+                let target = callee
+                let receiver = ''
+                let offset: int64 = 0
+                if callee == '':
+                    let instance = values.get(0)
+                    let layout = self.layouts.object_layout(instance.kind)
+                    if layout is not LoweredClass:
+                        return Err(unsupported(node))
+                    receiver := instance.value
+                    target := emitter.object_dispatch(receiver, layout.method_slot(node.value), node.value)
+                    offset := 1
+                if signature.parameter_types.len() + offset != values.len():
+                    return Err(unsupported(node))
+                for index in offset..values.len():
+                    let value = try emitter.convert(values.get(index), signature.parameter_types.get(index - offset), node)
                     placed.append(value)
-                result := emitter.object_invoke(callee, signature.return_type, placed)
+                result := emitter.object_invoke(target, signature.return_type, placed, receiver)
                 if result.kind == 'none':
                     result := Operand { kind: 'none', value: '0' }
                 for value in placed:
