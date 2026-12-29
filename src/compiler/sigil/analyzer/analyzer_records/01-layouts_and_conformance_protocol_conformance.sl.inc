@@ -411,7 +411,7 @@
             return true
         return refinement_storage(kind) in ['none', 'bool', 'byte', 'char', 'complex', 'float32', 'float64', 'int8', 'int32', 'int64', 'string']
 
-    pub fn junction_retype(self, kind: string, place: string) -> bool:
+    pub fn junction_retype(self, kind: string, place: string, lifted: bool = true) -> bool:
         if kind == place or refinement_storage(kind) == place:
             return true
         if self.protocol_layout(place) is RecordLayout:
@@ -442,7 +442,17 @@
             if source.len() != dest.len():
                 return false
             for index in 0..source.len():
-                if not self.junction_retype(source.get(index), dest.get(index)):
+                let actual = source.get(index)
+                let target = dest.get(index)
+                # Tuple slots and Result errors preserve witness identity in
+                # lifted conversions. A fresh non-junction value may box them.
+                if lifted and actual != target and (family == 'tuple' or family == 'Result' and index == 1):
+                    let payload = target
+                    loop self.base(payload) == 'Option':
+                        payload := self.arguments(payload).get(0)
+                    if self.protocol_layout(payload) is RecordLayout:
+                        return false
+                if not self.junction_retype(actual, target, lifted):
                     return false
             return true
         return kind == 'none' and self.base(place) == 'Option'

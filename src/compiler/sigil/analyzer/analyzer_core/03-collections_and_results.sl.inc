@@ -165,7 +165,10 @@
                 self.annotate(member, projected, '@junction-chain')
                 return self.value_member(node, projected, member.children.get(0), binding, expected)
             if member.kind == 'CallExpression':
-                let common = self.junction_receiver_class(receiver, member)
+                let before = self.errors.len()
+                let common = self.junction_receiver_class(receiver, member, node.token)
+                if self.errors.len() > before:
+                    return ''
                 let layout = self.classes.get(self.records.base(common))
                 if layout is ClassLayout:
                     let owner = self.find_class_owner(layout, member.value, true)

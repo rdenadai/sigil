@@ -335,7 +335,7 @@
     fn place_container_protocols(self, node: Node, source: string, target: string, anchor: Token) -> bool:
         if source == target or self.records.base(target) != self.records.base(source):
             return false
-        if not self.contains_protocol_element(target) or not self.records.junction_retype(source, target):
+        if not self.contains_protocol_element(target) or not self.records.junction_retype(source, target, lifted=false):
             return false
         # Validate the entire shape before registering any nested witnesses.
         self.place_junction_members(node, source, target, anchor)
@@ -479,6 +479,26 @@
         let kind = refinement_storage(self.expression_type(node.children.get(0), expected))
         if kind == '':
             return ''
+        if node.token.kind in ['++', '--'] and self.records.junction(kind):
+            let access = node.children.get(0)
+            if access.kind == 'ClassMemberAccess' and access.children.len() == 1:
+                let index = self.lookup(access.value)
+                if index >= 0:
+                    let receiver = self.bindings.get(index).type_name
+                    let name = access.children.get(0).value
+                    let owner = self.classes.get(self.records.base(receiver))
+                    if owner is ClassLayout:
+                        let layout = self.find_class_owner(owner, name, false)
+                        let field = layout is ClassLayout ? layout.fields.get(name) : None
+                        if field is ClassField and field.constant:
+                            self.error(node.token, 'E0365', 'Postfix increment requires mutable junction field')
+                            return ''
+                    let interface_layout = self.records.protocol_layout(receiver)
+                    if interface_layout is RecordLayout:
+                        let field = interface_layout.field(name)
+                        if field is RecordField and not field.mutable:
+                            self.error(node.token, 'E0365', 'Postfix increment requires mutable junction field')
+                            return ''
         if node.token.kind == '-' and self.records.record_arithmetic(kind, 'negate') is Signature:
             self.annotate(node, kind, '@record-arithmetic', 'negate')
             return kind

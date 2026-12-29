@@ -17,7 +17,7 @@
                 return false
         return true
 
-    fn junction_receiver_class(self, receiver: string, member: Node) -> string:
+    fn junction_receiver_class(self, receiver: string, member: Node, anchor: Token) -> string:
         let classes: list[string] = []
         if not self.junction_classes(receiver, classes, 0) or classes.len() == 0:
             return ''
@@ -42,6 +42,7 @@
                 let first = signatures.get(0)
                 if (signature.parameter_types != first.parameter_types or signature.return_type != first.return_type or
                     signature.effects != first.effects or signature.asynchronous != first.asynchronous):
+                    self.error(anchor, 'E0382', 'Junction methods require compatible signatures')
                     return ''
             signatures.append(signature)
         let first = signatures.get(0)
