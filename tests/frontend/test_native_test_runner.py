@@ -641,3 +641,44 @@ def test_retained_test_binary_uses_source_indices_after_filtering(
     empty = invoke(standalone_linker, source, *flags, "--filter=unknown", str(source))
     assert empty.returncode == 0, empty.stderr
     assert (directory / "sample.test").is_file()
+
+
+@pytest.mark.e2e
+def test_async_properties_wait_for_each_case_and_propagate_failures(
+    standalone_linker: tuple[Path, dict[str, str]], tmp_path: Path
+) -> None:
+    source = tmp_path / "asyncprop.sl"
+    source.write_text(
+        """import std.chrono.time as time
+
+async fn echo(items: list[int32]) -> list[int32]:
+    await time.sleep(time.milliseconds(0))
+    return items
+
+test 'works'(items: list[int32]):
+    let copied = await echo(items)
+    assert copied == items
+
+test 'cancelled'(items: list[int32]):
+    let task = echo(items)
+    cancel(task)
+    let copied = await task
+    assert copied != items
+
+test 'failing'(items: list[int32]):
+    let copied = await echo(items)
+    assert copied != items
+""",
+        encoding="utf-8",
+    )
+    result = invoke(
+        standalone_linker, source, "test", "--format=json", "--cases=2", "--seed=4", "--max-shrinks=0", str(source)
+    )
+    assert result.returncode == 1, result.stderr
+    report = json.loads(result.stdout)
+    assert not report["diagnostics"]
+    passed, cancelled, failed = report["results"]
+    assert (passed["status"], passed["property"]["cases"]) == ("pass", 2)
+    assert (cancelled["status"], cancelled["exit"], cancelled["stderr"]) == ("fail", 1, "cancelled\n")
+    assert (failed["status"], failed["exit"]) == ("fail", -6)
+    assert "assertion failed: assert copied != items" in failed["stderr"]

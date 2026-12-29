@@ -6,6 +6,7 @@ from codegen_literals import float_constant
 from codegen_types import LoweredTypes, function_symbol, tuple_parts, variadic_tuple_element
 from parser_ast import Node
 from source_unit import CompileUnit
+import std.files.path as path
 import std.numbers.math as math
 
 class PropertyDomain:
@@ -189,7 +190,7 @@ fn property_refinement(layouts: LoweredTypes, kind: string) -> Option[Refinement
     return None
 
 export fn add_refinement(lines: list[string], names: map[string, string], prefix: string, kind: string,
-                         layouts: LoweredTypes) -> Result[string, CodegenError]:
+                         layouts: LoweredTypes, declarations: map[string, string]) -> Result[string, CodegenError]:
     if not kind.starts_with('.refined.'):
         return Ok('null')
     let layout = property_refinement(layouts, kind)
@@ -219,11 +220,24 @@ export fn add_refinement(lines: list[string], names: map[string, string], prefix
         if predicate is not Signature:
             return Err(CodegenError { message: `Missing property refinement predicate for '{check.source_name}'` })
         let owner = layouts.modules.get(predicate.module_name)
-        if owner is CompileUnit:
-            add_limits(domain, check.node.children.get(1).children.get(0), owner, storage)
+        if owner is not CompileUnit:
+            return Err(CodegenError { message: `Missing module of property refinement '{check.source_name}'` })
+        let clause = check.node.children.get(1)
+        add_limits(domain, clause.children.get(0), owner, storage)
+        let entry = layouts.modules.get('$entry')
+        let filename = owner.filename
+        if entry is CompileUnit and not filename.starts_with('<std>/'):
+            filename := path.relative(filename, path.parent(entry.filename)) ?? filename
+        let place = `{filename}:{clause.token.line}:{clause.token.column}`
+        let report = `{prefix}.predicate.{index}`
+        names.set(report, `{check.source_name} requires {check.clause}\n  --> {place}`)
+        declarations.set('sigil_contract_enter', 'declare ptr @sigil_contract_enter(ptr)')
+        declarations.set('sigil_contract_leave', 'declare void @sigil_contract_leave(ptr)')
         conditions.append(check.clause)
         let callee = function_symbol(predicate.module_name, predicate.name)
+        lines.append(`    %outer{index} = call ptr @sigil_contract_enter(ptr @{report})`)
         lines.append(`    %holds{index} = call i1 {callee}({ty} %value)`)
+        lines.append(`    call void @sigil_contract_leave(ptr %outer{index})`)
         lines.append(`    br i1 %holds{index}, label %accepted{index}, label %rejected`)
         lines.append(`accepted{index}:`)
     lines.append('    ret i8 1')

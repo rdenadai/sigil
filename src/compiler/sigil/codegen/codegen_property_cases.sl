@@ -73,7 +73,7 @@ export fn property_type_supported(kind: string, depth: int64 = 0) -> bool:
     return true
 
 fn add_shape(lines: list[string], names: map[string, string], prefix: string, kind: string,
-             layouts: LoweredTypes, elements: set[string], seen: map[string, string]) -> Result[string, CodegenError]:
+             layouts: LoweredTypes, elements: set[string], seen: map[string, string], declarations: map[string, string]) -> Result[string, CodegenError]:
     let earlier = seen.get(kind)
     if earlier is string:
         return Ok(earlier)
@@ -103,7 +103,7 @@ fn add_shape(lines: list[string], names: map[string, string], prefix: string, ki
     let offsets: list[string] = []
     for index in 0..parts_kind.len():
         let part = parts_kind.get(index)
-        let child = try add_shape(lines, names, `{prefix}.part{index}`, part, layouts, elements, seen)
+        let child = try add_shape(lines, names, `{prefix}.part{index}`, part, layouts, elements, seen, declarations)
         parts.append(`ptr {child}`)
         if number in [SHAPE_TUPLE, SHAPE_OPTION, SHAPE_RESULT, SHAPE_NATIVE_UNION, SHAPE_RECORD]:
             let field = index + (number in [SHAPE_TUPLE, SHAPE_RECORD] ? 0 : 1)
@@ -118,7 +118,7 @@ fn add_shape(lines: list[string], names: map[string, string], prefix: string, ki
         lines.append(`{positions} = private constant [{offsets.len()} x i64] [{', '.join(offsets)}]`)
     if fields.len() > 0:
         lines.append(`{labels} = private constant [{fields.len()} x ptr] [{', '.join(fields)}]`)
-    let limit = try add_refinement(lines, names, prefix, kind, layouts)
+    let limit = try add_refinement(lines, names, prefix, kind, layouts, declarations)
     let layout = '{ i64, ptr, ptr, i64, i64, ptr, ptr, ptr, ptr }'
     lines.append(`{shape} = private constant {layout} \{ i64 {number}, ptr {ops}, ptr @{prefix}.type, i64 {shape_kind.length}, i64 {parts.len()}, ptr {children}, ptr {positions}, ptr {labels}, ptr {limit} \}`)
     return Ok(shape)
@@ -136,7 +136,7 @@ export fn property_wrapper(label: string, case_index: int64, signature: Signatur
         let parameter = signature.parameters.get(index).value
         let prefix = `.sigil.property.{case_index}.{index}`
         constants.set(`{prefix}.name`, parameter)
-        shapes.append(try add_shape(lines, constants, prefix, kind, layouts, elements, seen))
+        shapes.append(try add_shape(lines, constants, prefix, kind, layouts, elements, seen, declarations))
     lines.append(`define internal void {label}.case() \{`)
     lines.append('entry:')
     let arguments: list[string] = []
@@ -156,12 +156,32 @@ export fn property_wrapper(label: string, case_index: int64, signature: Signatur
         lines.append(`    call void @sigil_property_argument(ptr @.sigil.property.{case_index}.{index}.name, ptr {shape}, ptr %slot{index})`)
         lines.append(`    %argument{index} = load {llvm_type}, ptr %slot{index}`)
         arguments.append(`{llvm_type} %argument{index}`)
-    lines.append(`    call void {label}({', '.join(arguments)})`)
+    if signature.asynchronous:
+        # The property runner invokes this callback once for each generated case.
+        # Keep the arguments live until the root task and its children are done.
+        declarations.set('sigil_task_run_main', 'declare i8 @sigil_task_run_main(ptr, ptr)')
+        declarations.set('sigil_task_release', 'declare void @sigil_task_release(ptr)')
+        declarations.set('sigil_task_exit_status', 'declare i32 @sigil_task_exit_status(i32)')
+        lines.append(`    %task = call ptr {label}({', '.join(arguments)})`)
+        lines.append('    %result = alloca ptr')
+        lines.append('    %outcome = call i8 @sigil_task_run_main(ptr %task, ptr %result)')
+        lines.append('    call void @sigil_task_release(ptr %task)')
+        lines.append('    %status = zext i8 %outcome to i32')
+        lines.append('    %exit = call i32 @sigil_task_exit_status(i32 %status)')
+    else:
+        lines.append(`    call void {label}({', '.join(arguments)})`)
     for index in 0..signature.parameters.len():
         let kind = signature.parameter_types.get(index)
         if (layouts.reference_family(kind) != '' or property_shape(kind).number >= SHAPE_LIST or callable_kind(kind) or
             layouts.protocol_layout(kind) is LoweredProtocol or layouts.record_layout(kind) is LoweredRecord):
             lines.append(`    call void @{element_operations(kind)}.release(ptr %slot{index})`)
+    if signature.asynchronous:
+        lines.append('    %failed = icmp ne i32 %exit, 0')
+        lines.append('    br i1 %failed, label %stop, label %complete')
+        lines.append('stop:')
+        lines.append('    call void @sigil_stop(i32 %exit)')
+        lines.append('    unreachable')
+        lines.append('complete:')
     lines.append('    ret void')
     lines.append('}')
     return Ok(lines)

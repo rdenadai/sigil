@@ -203,7 +203,7 @@
         if result == '':
             return ''
         if node.value == 'property-generator' and result != expected:
-            let explicit_literal = subject.kind in ['IntegerLiteral', 'FloatLiteral', 'CharLiteral', 'ByteLiteral']
+            let explicit_literal = subject.kind in ['IntegerLiteral', 'FloatLiteral', 'CharLiteral', 'ByteLiteral', 'NoneLiteral']
             if not explicit_literal or not self.can_store(expected, result, subject):
                 self.error(subject.token, 'E0300', `The generator gives {self.records.shown(result)}, not {self.records.shown(expected)}`)
                 return ''

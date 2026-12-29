@@ -72,6 +72,8 @@ export async fn run_property_case(program: string, filename: string, name: strin
     let finished = property.process
     if finished is process.ProcessResult:
         let outcome = finished_outcome(filename, name, finished)
+        if property.report.value_failed:
+            return TestOutcome { ...outcome, property: property.report, message: 'could not generate valid values' }
         let message = (outcome.message == '' and not property.report.complete ?
                        'property ended before completing its cases' : outcome.message)
         return TestOutcome { ...outcome, property: property.report, message: message }
@@ -99,7 +101,10 @@ export fn report_case_failure(result: TestOutcome) -> None:
     write_report(1, `\n---- {result.name} ({result.source}) ----\n`)
     let property = result.property
     if property is PropertyReport:
-        if property.saved:
+        if property.value_failed:
+            write_report(1, `could not generate valid values for case {property.cases}\n`)
+            write_report(1, 'give the parameter a generator, as in `port: Port from ports()`\n')
+        else if property.saved:
             write_report(1, 'property failed on the counterexample saved by an earlier run\n')
         else if property.solved:
             write_report(1, 'property failed on a counterexample of the solver\n')
