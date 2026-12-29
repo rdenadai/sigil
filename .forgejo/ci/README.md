@@ -33,3 +33,20 @@ After fixing typing errors or deliberately changing mypy versions, run
 `uv run python .forgejo/ci/check-mypy.py --write-baseline` and review the
 diff before committing. Remove resolved entries so they cannot recur
 unnoticed.
+
+## SEP catalog
+
+The separate [catalog workflow](../workflows/sep-index.yml) includes Markdown-only
+proposal PRs. It uses the same pinned compiler toolchain and action revisions
+as the main workflow. Update those pins together. Run the following from
+the repository root to reproduce its checks.
+
+```sh
+bin/sigilc tools/sep_index.sl
+tools/build/sep_index --check
+bash tests/sep_index.sh
+uv run pytest tests/test_guide_status.py -q
+```
+
+If the index is stale, regenerate it with `tools/build/sep_index`. The checker
+never edits the checkout. Its regression fixtures use a temporary directory.

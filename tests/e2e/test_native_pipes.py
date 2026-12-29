@@ -94,6 +94,26 @@ fn main() -> None:
     assert result.stdout == "3\n2\n2.23606797749979\n18\n"
 
 
+@pytest.mark.parametrize(
+    ("imports", "expression"),
+    [
+        ("import helper as h", "42 |> h.identity |> h.identity()"),
+        ("from helper import identity", "42 |> identity |> identity()"),
+    ],
+    ids=["qualified", "unqualified"],
+)
+def test_pipe_requests_imported_generic_specializations(tmp_path: Path, imports: str, expression: str) -> None:
+    (tmp_path / "helper.sl").write_text("export fn identity[T](value: T) -> T:\n    return value\n", encoding="utf-8")
+    result = run_program(
+        tmp_path,
+        f"{imports}\n\nfn main():\n    print({expression})\n",
+        capture_native_output=True,
+    )
+
+    assert result.returncode == 0, result.stderr
+    assert result.stdout == "42\n"
+
+
 # Coverage program: docs/examples/02-intermediate/11-classes.sl
 def test_qualified_stage_calls_method_on_value(tmp_path: Path) -> None:
     result = run_program(

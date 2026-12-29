@@ -5,6 +5,9 @@ proposed: 2026-12-25
 approved: 2026-12-25
 implemented: 2026-12-25
 superseded-by:
+categories: [system]
+depends-on: [042]
+related: [057, 075]
 ---
 
 # Logging
@@ -100,3 +103,9 @@ JSON object for each line, for tools that collect them:
 
 - Files that change by size or date, and sending lines over the network. Tools of the system do
   both.
+
+## Revision history
+
+### Update — 2026-12-28
+
+- Linked logging configuration to environment access and typed settings.
