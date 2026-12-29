@@ -59,7 +59,19 @@
 
     fn emit_immediate_return(self, value: Operand) -> Result[None, CodegenError]:
         if self.postconditions.len() != 0 or self.inherited_postconditions.len() != 0:
-            try self.check_postconditions(value)
+            if self.effect_returns and self.effect_signal != 'null':
+                # Propagating an abort returns a dummy value through the ABI.
+                # Only a completed return has a result to check.
+                let signal = self.output(`load ptr, ptr {self.effect_signal}`)
+                let completed = self.output(`icmp eq ptr {signal}, null`)
+                let label = self.next_label()
+                self.lines.append(`    br i1 {completed}, label %check_result{label}, label %return_value{label}`)
+                self.lines.append(`check_result{label}:`)
+                try self.check_postconditions(value)
+                self.lines.append(`    br label %return_value{label}`)
+                self.lines.append(`return_value{label}:`)
+            else:
+                try self.check_postconditions(value)
         if self.entry and self.returns.starts_with('Result['):
             let status = try self.main_result_status(value)
             self.release(value)

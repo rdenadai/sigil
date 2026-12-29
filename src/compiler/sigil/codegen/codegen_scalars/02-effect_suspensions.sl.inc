@@ -95,6 +95,11 @@
         let resumed_call: Option[Node] = None
         let prefix_performs = false
         for statement in statements:
+            if statement.kind == 'ContractClause':
+                # Keep the prefix count aligned with the body. Check requires
+                # once here, and ensures on each completed continuation.
+                prefix.append(statement)
+                continue
             if wrapped is Node and forwarding is None and prefix.len() == outer_prefix_count and node.children.len() == 2:
                 let stages = self.effect_append_stages(statements, outer_prefix_count, used, operation_key)
                 if stages.len() != 0:
@@ -495,6 +500,8 @@
         let arguments = try self.call_arguments(subject, signature, signature.module_name, label)
         for index in 0..arguments.len():
             self.save_suspension_value(frame, frame_type, index, arguments.get(index))
+        if self.has_precondition(signature):
+            self.mark_contract_call(subject)
         return Ok(frame)
 
     fn save_lambda_frame(self, subject: Node, closure: StorageSlot, frame: string, signature: Signature,
@@ -558,6 +565,8 @@
                 emitter.save_suspension_value('%frame', frame_shape, offset + index, held)
             emitter.values := {}
         emitter.bind_suspension_values('%frame', frame_shape, suspension.frame_kinds, suspension.computation.parameters, offset=offset)
+        if emitter.has_precondition(suspension.computation):
+            emitter.contract_caller := emitter.take_contract_caller()
         if try emitter.block(suspension.prefix, scoped=false):
             return Err(unsupported(suspension.request))
         let prefix_start = offset + suspension.computation.parameters.len()
@@ -656,6 +665,7 @@
         continuation.replaced_perform := request.token
         continuation.performed_value := resumption.argument
         continuation.bind_suspension_values('%frame', frame_shape, suspension.frame_kinds, routine.parameters, offset=offset)
+        continuation.prepare_postconditions(routine)
         continuation.bind_suspension_values('%frame', frame_shape, suspension.frame_kinds, suspension.bindings, offset=offset + routine.parameters.len())
         # Synthetic names are private to this callback. Its annotation map
         # is shared by the whole module, so remove entries after emission.

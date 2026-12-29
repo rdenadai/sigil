@@ -481,3 +481,23 @@ fn main() -> None:
 """
     expected = report("requires n > 0", "2:5", "caller: program.sl:7:17", "blame: caller")
     check_failure(tmp_path, source, "", expected)
+
+
+def test_an_abort_does_not_check_a_dummy_return_value(tmp_path: Path) -> None:
+    source = """\
+effect Ask:
+    fn read() -> int32:
+        ...
+
+fn positive() -> int32 & {Ask}:
+    ensures result > 0
+    return perform Ask.read()
+
+fn main() -> None:
+    let stopped: int32 = handle positive():
+        effect Ask.read() => abort 42
+    print(stopped)
+"""
+    result = run_program(tmp_path, source, capture_native_output=True)
+    assert result.returncode == 0, result.stderr
+    assert result.stdout == "42\n"

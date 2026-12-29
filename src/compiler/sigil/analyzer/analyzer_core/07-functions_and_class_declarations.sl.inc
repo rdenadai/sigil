@@ -354,7 +354,7 @@
                     self.error(part.token, 'E0400', 'A constructor takes only `requires`: a class has no invariant',
                                help='Use a record with an `invariant`, or a function that builds the object and has the `ensures`')
                     return
-                if (part.value not in ['requires', 'ensures'] or not constructor and effects.children.len() != 0 or
+                if (part.value not in ['requires', 'ensures'] or
                     asynchronous and part.value == 'requires' or part.value == 'ensures' and method_types.names.len() != 0):
                     self.skip(part.token)
                     return

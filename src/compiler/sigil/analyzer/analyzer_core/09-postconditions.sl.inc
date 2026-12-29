@@ -1,6 +1,6 @@
     fn check_postcondition(self, node: Node) -> None:
         let signature = self.current_signature
-        if signature is not Signature or signature.effects.len() != 0:
+        if signature is not Signature:
             self.skip(node.token)
             return
         if signature.name == 'main' and self.current_class == '':
