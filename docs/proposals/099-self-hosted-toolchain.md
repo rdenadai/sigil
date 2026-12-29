@@ -69,7 +69,7 @@ source pipeline.
    timestamp and deterministic archive settings. Under the same platform and
    pinned toolchain, repeated packaging must produce the same digest. Install the
    verified bundle and test it from a fresh directory.
-5. Run the supported build, install, test, CI and release workflows without
+5. Run the supported build, install, test, native CI and release workflows without
    Python, uv, pytest or llvmlite. The platform toolchain provides LLVM and the
    linker. Optional libraries follow [SEP-094](094-native-dependencies.md).
 
@@ -85,7 +85,7 @@ and use its seed for the next reconstruction.
 | --- | --- |
 | Compiler | Compare tokens, ASTs, semantic results and diagnostics, including spans. Match successful program output, return status and relevant runtime guarantees, including ASan tests for ownership and effects. Cover verification, compile-time evaluation, FFI and all implemented language features. |
 | CLI and packages | Exercise build, run, check, format, lint, test and every shipped package command. Test locked, unlocked and offline resolution, malformed inputs, local, Git and registry sources, cache integrity and clean installs. |
-| Tests and benchmarks | Run the maintained regression suite in Sigil, including negative cases. Keep timing opt-in. Compare both compilers with the same pinned corpus, inputs, toolchain and worker counts. Record passing, failing, skipped and unsupported cases, time by phase and peak RSS. |
+| Tests and benchmarks | Run the maintained regression corpus against the standalone compiler, including negative cases. Keep timing opt-in. Compare both compilers with the same pinned corpus, inputs, toolchain and worker counts. Record passing, failing, skipped and unsupported cases, time by phase and peak RSS. |
 | Bootstrap | Verify that the published seed builds a compiler that can build itself. Compare native-stage objects and repeated release packages for each supported platform. Run the downstream smoke checks from a fresh directory using the installed bundle. |
 | CI and rollout | Make the Python-free workflows ordinary required jobs. Record exact revisions and CI results. Change the default only after the other gates pass and the published artifact passes installation checks. |
 
@@ -93,6 +93,22 @@ Cold and warm builds use identified cache states. Compare process startup,
 compilation, LLVM emission, linking and the generated programs separately.
 Performance claims must name the measured corpus, platform, optimization mode and
 sample count. Retain the data so later releases can repeat the comparison.
+
+## Migration of the test suite
+
+Promote the compiler and its distribution independently of the language used
+to orchestrate comparison tests. The installed commands, including `sigil test`,
+and the native release workflow must run without Python. Keep a separate
+comparison job that drives both the pinned reference and the native compiler
+from the same fixtures. This job may use pytest. A native failure must remain
+a failure, with no retry through the reference compiler.
+
+After [SEP-122](122-unified-test-api.md) and
+[SEP-123](123-dependency-injection-and-managed-resources.md) provide the
+test facilities, port the regression suite in batches. Preserve negative
+diagnostics, fixtures, property seeds and coverage. Retire each previous
+test only after proving equivalent coverage. Keep the pinned historical
+reference available for repeatable comparisons.
 
 ## Alternatives considered
 
@@ -131,3 +147,11 @@ latest evidence and rollout work in [issue #466](https://git.rdenadai.dev/rdenad
 - [Native compiler development](../development/native-frontend.md)
 - [Native bootstrap and validation](../../src/compiler/bootstrap/README.md)
 - [SEP index](README.md#sep-index)
+
+## Revision history
+
+### Update — 2026-12-29
+
+- Separate compiler promotion from the regression suite rewrite so the
+  existing tests can measure parity until the new testing API ships.
+  The installed compiler and release pipeline remain Python-free.
