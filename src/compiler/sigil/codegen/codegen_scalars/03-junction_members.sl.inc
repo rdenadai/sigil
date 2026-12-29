@@ -46,6 +46,7 @@
                                          self.element_types, self.native_declarations, self.global_slots)
             let input = Operand { kind: source, value: emitter.load_element('%operand', source) }
             let result = (junction_kind(source) ? try emitter.distribute_unary(node, input, kind) :
+                node.kind == 'PrimitiveParse' ? try emitter.parse_primitive(input, node.value, kind, node) :
                 node.kind == 'RefinementCast' ? try emitter.check_refined_operand(node, kind,
                     try emitter.convert(input, refinement_storage(kind), node)) :
                 node.kind == 'UnaryExpression' ? try emitter.junction_unary_member(node, kind, input) :

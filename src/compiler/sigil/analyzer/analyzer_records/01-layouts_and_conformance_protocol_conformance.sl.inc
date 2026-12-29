@@ -86,6 +86,12 @@
             return ''
         if protocol_name == CORE_PARSABLE and (self.has_primitive_static(actual) or self.refinements.get(actual) is not None):
             return ''
+        if (self.has_primitive_static(actual) and required_layout is RecordLayout and required_layout.methods.len() == 1
+            and required_layout.fields.len() == 0 and required_layout.associated_types.len() == 0):
+            let parse = required_layout.methods.get('parse')
+            if (parse is ClassMethod and parse.is_static and not parse.signature.asynchronous and
+                parse.signature.parameter_types == ['string'] and parse.signature.return_type == 'Result[$Self, string]'):
+                return ''
         if protocol_name == CORE_BOUNDED and self.has_primitive_static(actual) and actual not in ['bool', 'string']:
             return ''
         if protocol_name == CORE_ITERABLE and object_layout is not ClassLayout:

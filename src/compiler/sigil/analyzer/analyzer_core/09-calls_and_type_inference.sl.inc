@@ -279,6 +279,9 @@
                 if not self.junction_argument_fits(target, member, argument, depth + 1):
                     return false
             return true
+        let payload = self.records.base(target) == 'Option' ? self.records.arguments(target).get(0) : target
+        if source.starts_with('$') and self.records.protocol_layout(payload) is RecordLayout:
+            return self.records.covers(source, payload, self.active_generics)
         if self.records.protocol_layout(target) is RecordLayout:
             return self.can_store(target, source, argument)
         if self.records.accepts(target, source):

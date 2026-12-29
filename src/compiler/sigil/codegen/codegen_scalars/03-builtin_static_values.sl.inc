@@ -2,7 +2,10 @@
         let member = node.children.get(0)
         if member.value == 'parse':
             let argument = collection_argument(member.children.get(0))
-            return self.parse_primitive(try self.expression(argument), kind, result, member)
+            let input = try self.expression(argument)
+            if junction_kind(result):
+                return self.distribute_unary(Node('PrimitiveParse', kind, member.token, []), input, result)
+            return self.parse_primitive(input, kind, result, member)
         if member.value == 'default':
             if kind == 'string':
                 return Ok(self.literal_text(''))

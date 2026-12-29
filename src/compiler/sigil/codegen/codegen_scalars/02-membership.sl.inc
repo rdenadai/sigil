@@ -2,6 +2,8 @@
         let lhs = node.children.get(0)
         let rhs = node.children.get(1)
         let kind = self.node_kind(rhs)
+        if junction_kind(self.node_kind(node)):
+            return self.junction_binary(node, self.node_kind(node))
         let annotation = self.kinds.get(key(node.kind, node.token, node.value))
         let found = ''
         if annotation is Annotation and annotation.reference_module == '@tuple-membership':

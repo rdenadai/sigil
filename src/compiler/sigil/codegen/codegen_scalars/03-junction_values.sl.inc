@@ -178,6 +178,23 @@
     fn junction_binary_member(self, node: Node, kind: string, left: Operand, right: Operand) -> Result[Operand, CodegenError]:
         if junction_kind(kind):
             return self.distribute_binary(node, kind, left, right)
+        if node.token.kind == 'IN' or node.value == 'not in':
+            let family = self.layouts.reference_family(right.kind)
+            let element = match family:
+                'list' => list_element(right.kind)
+                'array' => array_parts(right.kind).get(0)
+                'set' => set_element(right.kind)
+                'map' => map_parts(right.kind).get(0)
+                _ => ''
+            if element == '':
+                return Err(unsupported(node))
+            let item = try self.convert(left, refinement_storage(element), node)
+            let slot = self.entry_slot(self.layouts.element_storage_type(element))
+            self.store_element(slot, element, item.value)
+            let status = self.output(`call i8 @sigil_{family}_contains(ptr {right.value}, ptr {slot})`)
+            self.release(item)
+            let predicate = node.value == 'not in' ? 'eq' : 'ne'
+            return Ok(Operand { kind: 'bool', value: self.output(`icmp {predicate} i8 {status}, 0`) })
         if node.kind == 'CallExpression' and node.value in ['compare', 'equals', 'contains']:
             return self.junction_builtin_member(node, left, right)
         let source_left = node.children.get(0)

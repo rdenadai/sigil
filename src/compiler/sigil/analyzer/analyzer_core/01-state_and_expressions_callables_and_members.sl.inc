@@ -621,6 +621,11 @@
             actual := self.expression_type(needle, element)
         if actual == '':
             return ''
+        if (family in ['list', 'array', 'map', 'set'] and self.records.junction(actual) and
+            not self.records.junction(element) and self.junction_argument_fits(element, actual, needle, 0)):
+            if not self.require_equality(element, node.token):
+                return ''
+            return self.junction_call_result([actual], 'bool', 0)
         if family == 'map' or family == 'set':
             if not self.check_key_conversion(element, actual, needle):
                 return ''
