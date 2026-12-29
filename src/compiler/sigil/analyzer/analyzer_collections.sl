@@ -20,6 +20,23 @@ export fn collection_get_fallback(call: Node) -> Node:
         arguments.append(arguments.get(0).kind == 'NamedArgument' ? Node('NamedArgument', 'fallback', call.token, [absent]) : absent)
     return Node(call.kind, 'get_or', call.token, arguments)
 
+# An apparent type argument on a junction field denotes a name or a
+# projection. Rebuild the same expression for analysis and evaluation.
+export fn junction_field_index(index: Node) -> Node:
+    let parts = index.value.split('.')
+    if parts.len() == 1:
+        return Node('Identifier', index.value, index.token, [])
+    let children: list[Node] = []
+    let position = parts.len()
+    let stop = index.token.column + index.value.len()
+    loop position > 0:
+        position -= 1
+        let name = parts.get(position)
+        let token = Token { ...index.token, value: name, column: stop - name.len(), end_column: stop }
+        children := [Node('ClassMemberAccess', name, token, children)]
+        stop -= name.len() + 1
+    return children.get(0)
+
 # PriorityQueue chooses a concrete Ranked class from the caller's key type.
 # Both analyzer and codegen use the same synthetic call for argument placement.
 export fn priority_queue_ranked(call: Node) -> Node:

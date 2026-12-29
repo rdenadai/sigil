@@ -182,7 +182,7 @@
             if actual == '':
                 return ''
             if self.records.junction(actual) and not self.records.junction(wanted) and wanted != 'bool':
-                if not self.junction_argument_fits(wanted, actual, 0):
+                if not self.junction_argument_fits(wanted, actual, argument, 0):
                     self.skip(argument.token)
                     return ''
                 distributed.append(actual)
@@ -263,7 +263,7 @@
         if index.kind != 'TypeAnnotation' or index.children.len() != 0:
             self.skip(index.token)
             return ''
-        let position = self.expression_type(Node('Identifier', index.value, index.token, []))
+        let position = self.expression_type(junction_field_index(index))
         if position == '':
             return ''
         if not integer_type(position):

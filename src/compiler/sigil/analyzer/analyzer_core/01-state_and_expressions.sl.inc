@@ -8,7 +8,7 @@ from parser_core import Parser
 from analyzer_classes import ClassDispatch, ClassField, ClassLayout, ClassMethod, StaticInitialization, StaticRoot, StaticTarget, class_modifier, eager_static_value, first_method_precondition, has_method_postcondition, mentions_array_type, merge_class_orders
 from analyzer_text import text_method, text_scalar
 from analyzer_text_literals import string_escape_problem, byte_literal_value, char_escape_problem, single_string_scalar
-from analyzer_collections import SortArguments, collection_argument, collection_get_fallback, priority_queue_ranked, collection_method, collection_only_key, mutates_collection, sort_arguments
+from analyzer_collections import SortArguments, collection_argument, collection_get_fallback, junction_field_index, priority_queue_ranked, collection_method, collection_only_key, mutates_collection, sort_arguments
 from analyzer_comptime_eval import ConstantEvaluator, constant_site
 from analyzer_comptime_math import ConstantProblem, ConstantValue, constant_binary, constant_cast, constant_text
 from analyzer_blocking import BlockingEdge, BoundUse, CheckedMethodUse, ClassTextUse, FunctionReference, ProtocolPlacement, infer_blocking

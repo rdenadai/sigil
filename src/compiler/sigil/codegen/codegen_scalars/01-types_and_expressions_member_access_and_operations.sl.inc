@@ -17,7 +17,7 @@
             let source = self.hold_argument(try self.member_access(receiver, field, token))
             let types = member.children.get(member.children.len() - 1)
             let index = types.children.get(0)
-            let variable = Node('Identifier', index.value, index.token, [])
+            let variable = junction_field_index(index)
             let position = try self.convert(try self.expression(variable), 'int64', variable)
             let selected = self.junction_at(source.value, position.value, index.token)
             self.release_temporaries(start)

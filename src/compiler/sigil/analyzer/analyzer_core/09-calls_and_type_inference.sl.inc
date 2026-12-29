@@ -206,7 +206,7 @@
                 if (parent_call or parent_pool or signature.class_constructor or
                         signature.name != node.value and self.imported_functions.get(node.value) is None or
                         signature.class_callable and obligation_anchor is None or
-                        not self.junction_argument_fits(wanted, actual, 0)):
+                        not self.junction_argument_fits(wanted, actual, value, 0)):
                     self.skip(value.token)
                     return ''
                 distributed.append(part)
@@ -252,14 +252,16 @@
                    help='Keep the values in a list, and loop over it with one Task for each value')
         return ''
 
-    fn junction_argument_fits(self, target: string, source: string, depth: int64) -> bool:
+    fn junction_argument_fits(self, target: string, source: string, argument: Node, depth: int64) -> bool:
         if depth >= 32:
             return false
         if self.records.junction(source):
             for member in self.records.arguments(source):
-                if not self.junction_argument_fits(target, member, depth + 1):
+                if not self.junction_argument_fits(target, member, argument, depth + 1):
                     return false
             return true
+        if self.records.protocol_layout(target) is RecordLayout:
+            return self.can_store(target, source, argument)
         return self.records.accepts(target, source)
 
     fn junction_call_result(self, arguments: list[string], returns: string, depth: int64) -> string:
@@ -652,7 +654,7 @@
                 continue
             if (not infer_remaining and not signature.class_callable and signature.native_intrinsic == '' and
                 self.records.junction(actual) and not self.records.junction(wanted) and wanted != 'bool' and
-                self.junction_argument_fits(wanted, actual, 0)):
+                self.junction_argument_fits(wanted, actual, value, 0)):
                 if self.records.holds_task(result):
                     return self.junction_task_error(node.token)
                 routed.append(actual)

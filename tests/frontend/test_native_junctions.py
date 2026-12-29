@@ -179,3 +179,28 @@ fn main():
     )
     result = build_and_run(native_codegen, tmp_path)
     assert (result.returncode, result.stdout, result.stderr) == (0, "any(3)\n2\n", "")
+
+
+@pytest.mark.e2e
+def test_protocol_junction_conversion_owns_fresh_values(native_codegen: Path, tmp_path: Path) -> None:
+    (tmp_path / "main.sl").write_text(
+        """protocol HasCount:
+    count: int32
+
+class Batch:
+    pub count: int32 = 3
+
+fn count(value: HasCount) -> int32:
+    return value.count
+
+fn main():
+    let source = any(Batch())
+    let projected: any[HasCount] = source
+    projected.count := 7
+    print(count(source))
+    print(projected.count)
+""",
+        encoding="utf-8",
+    )
+    result = build_and_run(native_codegen, tmp_path)
+    assert (result.returncode, result.stdout, result.stderr) == (0, "any(3)\nany(7)\n", "")

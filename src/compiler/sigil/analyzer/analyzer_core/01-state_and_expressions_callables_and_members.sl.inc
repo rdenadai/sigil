@@ -219,7 +219,7 @@
             if self.records.base(result) == 'Task' and self.records.junction(actual) and not self.records.junction(wanted) and wanted != 'bool':
                 return self.junction_task_error(node.token)
             if (indices is list[string] and self.records.junction(actual) and not self.records.junction(wanted) and
-                wanted != 'bool' and self.junction_argument_fits(wanted, actual, 0)):
+                wanted != 'bool' and self.junction_argument_fits(wanted, actual, argument, 0)):
                 if node.children.len() != count:
                     self.skip(argument.token)
                     return ''
@@ -329,6 +329,16 @@
         if interface_layout is RecordLayout and interface_layout.name == self.records.base(needed):
             if needed != actual:
                 self.place_protocol(value, actual, needed, interface_layout, placement ?? value.token)
+            return true
+        if (target != actual and self.records.junction(target) and self.records.base(target) == self.records.base(actual) and
+            self.records.junction_retype(actual, target)):
+            for member in self.records.arguments(actual):
+                for destination in self.records.arguments(target):
+                    if (member != 'none' or destination == 'none') and self.records.junction_retype(member, destination):
+                        let layout = self.records.protocol_layout(destination)
+                        if layout is RecordLayout and member != destination:
+                            self.place_protocol(value, member, destination, layout, placement ?? value.token)
+                        break
             return true
         if self.defer_pure_callback(needed, actual, value):
             return true

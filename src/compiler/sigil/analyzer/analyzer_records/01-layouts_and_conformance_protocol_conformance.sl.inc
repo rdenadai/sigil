@@ -394,6 +394,8 @@
     pub fn junction_retype(self, kind: string, place: string) -> bool:
         if kind == place:
             return true
+        if self.protocol_layout(place) is RecordLayout:
+            return self.value_conformance(kind, place, GenericParameters()) == ''
         if self.is_callable_kind(kind) and self.is_callable_kind(place):
             return self.accepts(place, kind)
         if numeric_type(kind) and numeric_type(place):
