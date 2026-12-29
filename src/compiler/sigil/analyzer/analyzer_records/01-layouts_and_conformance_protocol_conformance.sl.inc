@@ -422,6 +422,9 @@
         if family == self.base(place) and family in ['list', 'set', 'map', 'Option', 'Result', 'tuple', 'array', 'Iterator']:
             let source = self.arguments(kind)
             let dest = self.arguments(place)
+            # Iterator adapters cannot construct a complex payload from a real scalar.
+            if family == 'Iterator' and dest.get(0) == 'complex':
+                return false
             if source.len() != dest.len():
                 return false
             for index in 0..source.len():
