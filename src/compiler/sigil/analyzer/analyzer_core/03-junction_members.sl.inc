@@ -95,7 +95,8 @@
         let effects: list[string] = []
         for requirement in requirements:
             if requirement != 'Blocking':
-                effects.append(requirement)
+                let catalog = self.exports.effect_catalog.get(requirement)
+                effects.append(catalog is EffectOperations ? catalog.name : requirement)
         if effects.len() == 0:
             return true
         effects.sort()
