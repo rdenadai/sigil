@@ -3,22 +3,23 @@
     # also runs its cleanup.
     fn handle_single_suspension(self, node: Node, clause: Node, kind: string) -> Result[Operand, CodegenError]:
         let subject = node.children.get(0)
-        if subject.kind != 'CallExpression':
+        let instance = subject.kind == 'ClassMemberAccess'
+        if subject.kind != 'CallExpression' and not instance:
             return Err(unsupported(clause))
         let binding = self.local_or_global(subject.value)
-        if binding is StorageSlot:
+        if not instance and binding is StorageSlot:
             let fixed = self.fixed_handler_callback(subject, binding)
             if fixed is Signature:
                 let parts: list[Node] = [...node.children]
                 parts.set(0, Node(subject.kind, fixed.name, subject.token, []))
                 return self.handle_single_suspension(Node(node.kind, node.value, node.token, parts), clause, kind)
             return self.handle_lambda_suspension(node, clause, kind, binding)
-        let entry = self.suspension_routine(subject, kind)
+        let entry = instance ? self.suspension_method(subject, kind) : self.suspension_routine(subject, kind)
         if entry is not Signature:
             return Err(unsupported(clause))
         let target = clause.children.get(clause.children.len() - 2)
         let early: list[Node] = []
-        if node.children.len() == 2 and self.closed_nested_request(entry, target, early):
+        if not instance and node.children.len() == 2 and self.closed_nested_request(entry, target, early):
             let operation = try self.effect_operation(target)
             return self.nested_request(node, clause, entry, operation, target, early)
         let branches = self.recursive_return_branches(entry, subject, entry.body)
@@ -472,6 +473,9 @@
         if suspension.prefix_performs:
             # The payload callback may abort before it saves any prefix bindings.
             self.lines.append(`    store {frame_type} zeroinitializer, ptr {frame}`)
+        if subject.kind == 'ClassMemberAccess':
+            try self.save_method_frame(subject, frame, frame_type)
+            return Ok(frame)
         let closure = suspension.closure
         if closure is StorageSlot:
             try self.save_lambda_frame(subject, closure, frame, signature, frame_type)
