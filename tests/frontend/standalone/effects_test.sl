@@ -561,3 +561,16 @@ test 'a suspended operand stays inside the cleanup scope after replacement':
             return first + second
     assert_eq(total, 46)
     assert_eq(events, ['before', 'closed', 'closed', 'closed'])
+
+fn forwarded_value[T](value: T) -> T & {Choice}:
+    let result: T = saved_value[T](value)
+    return result
+
+test 'generic wrappers preserve optional managed results on every resume':
+    let initial: Option[string] = 'hello'
+    let result = handle forwarded_value[Option[string]](initial):
+        effect Choice.pick(value):
+            let first = resume 1
+            let second = resume value
+            return first
+    assert_eq(result ?? 'missing', 'hello')

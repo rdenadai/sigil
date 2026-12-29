@@ -265,6 +265,10 @@
             let instance = try self.specialize_function(declared, subject, kind, symbol(declared.module_name, declared.name))
             entry := instance.signature
             provider.substitutions := instance.bindings
+            let forwarded = try provider.forwarded_specialization(entry)
+            if forwarded is FunctionSpecialization:
+                entry := forwarded.signature
+                provider.substitutions := forwarded.bindings
         if entry.return_type != kind:
             return Err(unsupported(clause))
         let supplied: int64 = 0
@@ -385,3 +389,44 @@
         if changed:
             return Node(node.kind, node.value, node.token, parts)
         return None
+
+    # A transparent generic wrapper has no live locals of its own. Resolve
+    # the inner type arguments in the wrapper's substitutions, then bind
+    # the original arguments directly to the inner parameters.
+    fn forwarded_specialization(self, entry: Signature) -> Result[Option[FunctionSpecialization], CodegenError]:
+        if entry.body.len() not in [1, 2]:
+            return Ok(None)
+        let first = entry.body.get(0)
+        let tail = entry.body.get(entry.body.len() - 1)
+        if tail.kind != 'ReturnStatement' or tail.children.len() != 1 or first.children.len() == 0:
+            return Ok(None)
+        if entry.body.len() == 2:
+            let result = tail.children.get(0)
+            if (first.kind not in ['VariableDeclaration', 'ConstantDeclaration'] or self.node_kind(first) != entry.return_type or
+                result.kind != 'Identifier' or result.value != first.value):
+                return Ok(None)
+        let call = first.children.get(first.children.len() - 1)
+        if call.kind not in ['CallExpression', 'IndexedCall'] or self.node_kind(call) != entry.return_type:
+            return Ok(None)
+        let info = self.kinds.get(key(call.kind, call.token, call.value))
+        if info is not Annotation or info.reference_module != self.scope or info.reference_name == entry.name:
+            return Ok(None)
+        let target = self.signatures.get(qualified(self.scope, info.reference_name))
+        if (target is not Signature or target.generics.names.len() == 0 or not user_effects(target) or target.asynchronous or
+            target.body.len() == 0 or target.measure_group != '' or target.parameters.len() != entry.parameters.len()):
+            return Ok(None)
+        let position: int64 = 0
+        for index in 0..call.children.len():
+            let input = call.children.get(index)
+            if input.kind == 'TypeArguments' or (call.kind == 'IndexedCall' and index == call.children.len() - 1):
+                continue
+            if (position >= entry.parameters.len() or input.kind != 'Identifier' or
+                input.value != entry.parameters.get(position).value):
+                return Ok(None)
+            position += 1
+        if position != entry.parameters.len():
+            return Ok(None)
+        let instance = try self.specialize_function(target, call, entry.return_type, symbol(target.module_name, target.name))
+        if instance.signature.parameter_types != entry.parameter_types:
+            return Ok(None)
+        return Ok(instance)
