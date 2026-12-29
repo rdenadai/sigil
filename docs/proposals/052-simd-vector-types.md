@@ -5,6 +5,9 @@ proposed: 2026-12-19
 approved:
 implemented:
 superseded-by:
+categories: [numerical-computing, type-system]
+depends-on: [003, 004]
+related: [051, 059]
 ---
 
 # SIMD and Vector Types
@@ -195,3 +198,10 @@ Proposed. No compiler stage implements vector types.
 - [Static Verification](055-static-verification.md)
 - [Language reference](../lang/README.md)
 - [SEP index](README.md#sep-index)
+
+## Revision history
+
+### Update — 2026-12-28
+
+- Classified the SIMD proposal under numerical computing and the type system. Linked
+  existing matrix operations.

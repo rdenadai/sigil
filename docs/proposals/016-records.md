@@ -5,6 +5,9 @@ proposed: 2026-09-11
 approved: 2026-09-18
 implemented: 2026-09-18
 superseded-by:
+categories: [type-system]
+depends-on: []
+related: [030, 049]
 ---
 # Records
 
@@ -114,3 +117,10 @@ protocol witnesses with methods, and recursive layouts remain deferred.
 - [Generic records as protocol values](../examples/03-advanced/15b-generic-records-as-protocol-values.sl)
 - [Hashable record keys](../examples/03-advanced/15c-hashable-record-keys.sl)
 - [Record collection immutability](../examples/03-advanced/15d-record-collection-immutability.sl)
+
+## Revision history
+
+### Update — 2026-12-28
+
+- Added links to row polymorphism and sum types to distinguish those designs from
+  basic records.

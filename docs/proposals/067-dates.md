@@ -5,6 +5,9 @@ proposed: 2026-12-24
 approved: 2026-12-24
 implemented: 2026-12-25
 superseded-by:
+categories: [system, serialization]
+depends-on: [060]
+related: [063, 065]
 ---
 
 # Dates
@@ -218,3 +221,9 @@ the same with its dates.
 
 - [SEP-060: Time and Random Numbers](060-time-and-random.md)
 - [SEP-063: JSON](063-json.md)
+
+## Revision history
+
+### Update — 2026-12-28
+
+- Linked dates to timekeeping and to JSON and TOML serialization.

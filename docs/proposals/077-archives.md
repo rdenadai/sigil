@@ -5,6 +5,9 @@ proposed: 2026-12-25
 approved: 2026-12-25
 implemented: 2026-12-25
 superseded-by:
+categories: [filesystem, serialization]
+depends-on: [056, 076]
+related: []
 ---
 
 # ZIP and TAR Archives
@@ -131,3 +134,9 @@ It has a `message` and a `reason`: `NotAnArchive`, `Damaged`, `Unsafe`, `TooLarg
 
 - Changing an archive in place, archives from the network without a file, and `.7z`, `.rar`,
   `.zst`.
+
+## Revision history
+
+### Update — 2026-12-28
+
+- Recorded file I/O and gzip as prerequisites for archive operations.

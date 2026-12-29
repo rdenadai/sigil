@@ -5,6 +5,9 @@ proposed: 2026-12-19
 approved: 2026-12-23
 implemented: 2026-12-24
 superseded-by:
+categories: [type-system]
+depends-on: [021, 049]
+related: [043, 048]
 ---
 
 # GADTs
@@ -331,3 +334,9 @@ Implemented in the parser, the formatter, the analyzer, and code generation;
 - [Static Verification](055-static-verification.md)
 - [Language reference](../lang/README.md)
 - [SEP index](README.md#sep-index)
+
+## Revision history
+
+### Update — 2026-12-28
+
+- Connected GADTs to generics and sum types and linked the related refinement rules.

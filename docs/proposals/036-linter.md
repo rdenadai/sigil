@@ -5,6 +5,9 @@ proposed: 2026-09-22
 approved: 2026-12-18
 implemented: 2026-12-18
 superseded-by:
+categories: [toolchain]
+depends-on: []
+related: [034, 035, 046]
 ---
 # Built-in Linter
 
@@ -279,3 +282,9 @@ comments, text and JSON output, and the `unused-import` fix. Tests live in
 - [Modules and Imports](013-modules.md)
 - [Language reference](../lang/README.md)
 - [SEP index](README.md#sep-index)
+
+## Revision history
+
+### Update — 2026-12-28
+
+- Connected lint diagnostics to the formatter, structured errors and purity analysis.

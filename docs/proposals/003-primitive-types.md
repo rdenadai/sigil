@@ -5,6 +5,9 @@ proposed: 2026-09-11
 approved: 2026-09-11
 implemented: 2026-09-23
 superseded-by:
+categories: [fundamentals, type-system]
+depends-on: []
+related: [004, 020]
 ---
 # Primitive Types
 
@@ -160,3 +163,10 @@ let bytes: byte = byte(255)
 - [Variables](002-variables.md) for annotation and inference positions.
 - [Functions](007-functions.md) for parameter and return annotations.
 - [Strings](005-strings.md) for string literal details.
+
+## Revision history
+
+### Update — 2026-12-28
+
+- Indexed primitive types under both language fundamentals and the type system. Linked
+  operators and custom literals.

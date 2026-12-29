@@ -5,6 +5,9 @@ proposed: 2026-12-25
 approved: 2026-12-25
 implemented: 2026-12-25
 superseded-by:
+categories: [serialization]
+depends-on: [009, 018]
+related: [056, 062]
 ---
 
 # Binary Data
@@ -101,3 +104,10 @@ the place of a file.
 ## Not included
 
 - Single bits, and records that are read as a whole.
+
+## Revision history
+
+### Update — 2026-12-28
+
+- Linked binary data operations to collections, Result propagation, file buffers and
+  encodings.

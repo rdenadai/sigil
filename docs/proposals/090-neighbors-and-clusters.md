@@ -5,6 +5,9 @@ proposed: 2026-12-25
 approved: 2026-12-25
 implemented: 2026-12-25
 superseded-by:
+categories: [numerical-computing]
+depends-on: [087]
+related: [059]
 ---
 
 # Neighbors and Clusters
@@ -88,3 +91,9 @@ A row is one thing, and a column one property of it.
 ## Not included
 
 - An index for many points, groups by density (DBSCAN), and learning from labels.
+
+## Revision history
+
+### Update — 2026-12-28
+
+- Linked neighbors and clusters to statistics and numeric matrices.

@@ -5,6 +5,9 @@ proposed: 2026-12-19
 approved: 2026-12-23
 implemented: 2026-12-24
 superseded-by:
+categories: [metaprogramming, toolchain]
+depends-on: [046]
+related: [027, 055]
 ---
 
 # Compile-Time Execution
@@ -465,3 +468,10 @@ optimized build evaluates no call.
 - [Static Verification](055-static-verification.md)
 - [Language reference](../lang/README.md)
 - [SEP index](README.md#sep-index)
+
+## Revision history
+
+### Update — 2026-12-28
+
+- Recorded purity as a prerequisite for compile-time evaluation and linked macros and
+  static verification.
