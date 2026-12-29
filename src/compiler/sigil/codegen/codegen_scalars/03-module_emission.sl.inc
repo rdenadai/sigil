@@ -564,7 +564,7 @@ export fn emit_scalar_ir(units: list[CompileUnit], library: bool = false, test_c
         for name in ['sigil_process_wait_for_stop', 'sigil_process_finish_within']:
             if external.get(name) is string:
                 let method = name.slice('sigil_process_'.len(), name.len())
-                return Err(CodegenError { message: `A library for C cannot call process.{method}: the signals and the end belong to the C program` })
+                return Err(CodegenError { message: `a library for C cannot call process.{method}: the signals and the end belong to the C program.` })
         internalize_library(sections)
     if exports.len() != 0:
         try emit_export_initializer(sections, initializers, external)

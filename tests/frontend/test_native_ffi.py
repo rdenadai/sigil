@@ -10,6 +10,7 @@ import pytest
 from src import main as compiler
 from src.cli.command import main
 from src.cli.toolchain import LinkOptions
+from tests.frontend.native_linker import invoke
 
 
 @pytest.fixture
@@ -196,3 +197,19 @@ fn main():
     assert result.returncode == 2
     assert "E0350: A C callback must name a top-level function or be a lambda that captures nothing" in result.stdout
     assert not output.exists()
+
+
+@pytest.mark.e2e
+@pytest.mark.parametrize("call", ["wait_for_stop()", "finish_within(time.seconds(1))"])
+def test_native_library_leaves_signals_to_the_host(
+    standalone_linker: tuple[Path, dict[str, str]], tmp_path: Path, call: str
+) -> None:
+    source = tmp_path / "lib.sl"
+    source.write_text(
+        "import std.system.process as process\nimport std.chrono.time as time\n\n"
+        f"extern 'C' fn begin() -> None:\n    let _ = process.{call}\n"
+    )
+    built = invoke(standalone_linker, source, "build", "--emit=staticlib", str(source))
+    assert built.returncode == 1
+    assert f"a library for C cannot call process.{call.split('(')[0]}: the signals" in built.stderr
+    assert not (tmp_path / "build/liblib.a").exists()
