@@ -334,8 +334,8 @@ def test_effects_cannot_suspend_distributed_invocations(native_frontend: None, t
         ...
 class Reader:
     pub number: int32
-    fn new(k: int32) -> Self & {Ask}:
-        self.number = perform Ask.next(k)
+    fn new(number: int32) -> Self & {Ask}:
+        self.number = perform Ask.next(number)
     fn read(self, k: int32) -> int32 & {Ask}:
         return perform Ask.next(k)
 fn read(k: int32) -> int32 & {Ask}:
