@@ -1,8 +1,8 @@
 ---
 sep: 103
-status: proposed
+status: accepted
 proposed: 2026-12-27
-approved:
+approved: 2026-12-29
 implemented:
 superseded-by:
 categories: [numerical-computing, testing]
@@ -12,7 +12,7 @@ related: [054, 102]
 
 # Seeded Random Distributions
 
-> **Status:** proposed. Answers [#734](https://git.rdenadai.dev/rdenadai/sigil/issues/734).
+> **Status:** accepted on 2026-12-29. Implementation tracked in [#734](https://git.rdenadai.dev/rdenadai/sigil/issues/734).
 
 ## Motivation
 
@@ -21,7 +21,7 @@ bounded integers, and supports choice, shuffle and sampling. Simulations and
 randomized fixtures need nonuniform values without selecting a second source
 of random state or writing custom sampling arithmetic.
 
-## Proposed interfaces
+## Interfaces
 
 Extend `Rng` in `std.numbers.random`. Each method below returns
 `Result[T, DistributionError]`. Parameters are `float64` except for
@@ -138,14 +138,14 @@ choices are candidates for numerical validation before freezing fixtures.
   to avoid dividing two values that have both rounded to zero.
 
 Record exact thresholds, constants, uniform consumption and rounding rules
-in the V1 fixtures before acceptance. Test that retry paths progress for
+in the V1 fixtures before freezing V1. Test that retry paths progress for
 extreme parameters. Preserve the current secure entropy interface separately.
 
 ### Required prototype before accepting V1
 
-Keep the design proposed until a standalone Sigil prototype exercises
-all eleven methods. The prototype lives under `tests/benchmarks/` and
-uses an instrumented copy of the current generator in test code only.
+Before freezing V1, exercise all eleven methods in a standalone Sigil
+prototype under `tests/benchmarks/`. Use an instrumented copy of the
+current generator in test code only.
 Compare its raw stream with the production generator first. Do not
 publish `DistributionVersion.V1` until the following evidence is reviewed.
 
@@ -207,3 +207,8 @@ test should pick a seed at run time.
   prerequisites for implementation planning.
 - Kept domain errors in example helpers and propagated them through
   `Result[None, Error]` in `main` to use a supported entry point.
+
+### Update — 2026-12-29
+
+- Accepted the distribution API. The prototype and reviewed vectors
+  remain prerequisites for freezing and publishing V1 under #734.

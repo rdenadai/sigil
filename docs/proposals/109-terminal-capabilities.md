@@ -1,8 +1,8 @@
 ---
 sep: 109
-status: proposed
+status: accepted
 proposed: 2026-12-27
-approved:
+approved: 2026-12-29
 implemented:
 superseded-by:
 categories: [system, text]
@@ -12,7 +12,7 @@ related: [057, 071]
 
 # Terminal Input, Output and Events
 
-> **Status:** proposed. Answers [#737](https://git.rdenadai.dev/rdenadai/sigil/issues/737).
+> **Status:** accepted on 2026-12-29. Implementation tracked in [#737](https://git.rdenadai.dev/rdenadai/sigil/issues/737).
 
 ## Motivation
 
@@ -20,7 +20,7 @@ related: [057, 071]
 whether a file handle is a terminal. Interactive tools need the dimensions of
 a particular terminal and a predictable policy for when to display color.
 
-## Proposed interfaces
+## Interfaces
 
 Add `std.system.terminal`. Reuse `File`, `File.is_terminal()` and `IoError`
 from `std.files.io`. Take explicit handles so stdout can carry machine
@@ -151,3 +151,7 @@ flags before and after each run and check for leaked listeners.
   and resize events. Specified restoration on ordinary exits.
 - Indexed the proposal under `system`, `text` and recorded prerequisites for
   implementation planning.
+
+### Update — 2026-12-29
+
+- Accepted the terminal APIs. Existing console I/O is unchanged.

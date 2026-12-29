@@ -1,8 +1,8 @@
 ---
 sep: 106
-status: proposed
+status: accepted
 proposed: 2026-12-27
-approved:
+approved: 2026-12-29
 implemented:
 superseded-by:
 categories: [numerical-computing]
@@ -12,7 +12,7 @@ related: [088, 089]
 
 # Statistics, Regression and Histograms
 
-> **Status:** proposed. Answers [#733](https://git.rdenadai.dev/rdenadai/sigil/issues/733).
+> **Status:** accepted on 2026-12-29. Implementation tracked in [#733](https://git.rdenadai.dev/rdenadai/sigil/issues/733).
 
 ## Motivation
 
@@ -22,7 +22,7 @@ for mean, median, quantile and variance. Joint summaries still need an explicit
 axis contract, and callers in statistics, image and audio need one histogram
 definition.
 
-## Proposed interfaces
+## Interfaces
 
 Extend `std.numbers.stats`. Keep the existing scalar functions and matrix
 methods. `Numbers` means the public input family of SEP-087. Its matrix
@@ -203,3 +203,7 @@ both build modes, including scratch reuse against separate slice calls.
   implementation planning.
 - Kept domain errors in example helpers and propagated them through
   `Result[None, Error]` in `main` to use a supported entry point.
+
+### Update — 2026-12-29
+
+- Accepted the statistics and histogram APIs. Existing calculations are unchanged.

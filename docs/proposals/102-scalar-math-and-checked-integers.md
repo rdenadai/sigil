@@ -1,8 +1,8 @@
 ---
 sep: 102
-status: proposed
+status: accepted
 proposed: 2026-12-27
-approved:
+approved: 2026-12-29
 implemented:
 superseded-by:
 categories: [numerical-computing]
@@ -12,7 +12,7 @@ related: [087, 089]
 
 # Scalar and Matrix Math
 
-> **Status:** proposed. Answers [#731](https://git.rdenadai.dev/rdenadai/sigil/issues/731).
+> **Status:** accepted on 2026-12-29. Implementation tracked in [#731](https://git.rdenadai.dev/rdenadai/sigil/issues/731).
 
 ## Motivation
 
@@ -22,7 +22,7 @@ operations via [compiler declarations](../../src/analyzer/standard/numbers.py).
 Scalar callers need their accurate near-zero forms, and applications lack a small
 set of checked exact-integer functions.
 
-## Proposed interfaces
+## Interfaces
 
 Every operation below has both a scalar and an elementwise form. Import
 `std.numbers.math` for numbers and `std.numbers.matrix` for array
@@ -179,3 +179,7 @@ early and late failure to check disposal of partial arrays.
   implementation planning.
 - Kept domain errors in example helpers and propagated them through
   `Result[None, Error]` in `main` to use a supported entry point.
+
+### Update — 2026-12-29
+
+- Accepted the scalar and matrix APIs. Checked operations await implementation.
