@@ -395,6 +395,12 @@
         if receiver.slice(0, 1) == '$':
             return self.generic_member(receiver, member, anchor)
         let layout = self.records.get(receiver)
+        if layout is RecordLayout and member.kind == 'CallExpression':
+            let entry = layout.field(member.value)
+            if entry is RecordField:
+                let kind = self.records.substitute(entry.kind, self.records.bindings(layout, receiver))
+                if self.records.junction(kind):
+                    return self.indexed_junction_field(member, kind)
         if layout is RecordLayout and member.kind == 'ClassMemberAccess':
             let entry = layout.field(member.value)
             if entry is None:

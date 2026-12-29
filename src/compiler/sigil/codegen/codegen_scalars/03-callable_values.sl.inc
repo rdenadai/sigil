@@ -71,8 +71,24 @@
             return Err(unsupported(node))
         let arguments = [`ptr {environment}`, `ptr {self.effect_handlers}`, `ptr {self.effect_signal}`]
         if declared is LocalCallable:
+            let produced = self.node_kind(node)
+            let distributed: set[int64] = junction_kind(produced) ? self.junction_parameters(node, declared.signature) : {}
+            if distributed.len() != 0 and effectful:
+                return Err(unsupported(node))
+            if distributed.len() > 1:
+                for argument in node.children:
+                    if argument.kind == 'NamedArgument':
+                        return Err(unsupported(argument))
             let supplied = try self.call_arguments(node, declared.signature, self.scope, declared.label,
-                                                    closure_environment=environment)
+                                                    closure_environment=environment, distributed=distributed)
+            if distributed.len() != 0:
+                # The callback takes the captured closure before the user arguments.
+                let indices: set[int64] = {}
+                for index in distributed:
+                    indices.add(index + 1)
+                let result = try self.distribute_call(node, produced, None, '', [closure, ...supplied], indices)
+                self.release_temporaries(start)
+                return Ok(result)
             for value in supplied:
                 arguments.append(`{self.layouts.payload_type(value.kind)} {value.value}`)
         else:

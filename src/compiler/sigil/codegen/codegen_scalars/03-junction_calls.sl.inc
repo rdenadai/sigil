@@ -144,10 +144,9 @@
             self.native_declarations.set(name, '\n'.join(emitter.defined_function(header, emitter.lines)))
         return Ok(`@{name}`)
 
-    fn call_junction_value(self, node: Node, slot: StorageSlot, info: Annotation) -> Result[Operand, CodegenError]:
+    fn call_junction_value(self, node: Node, receiver: Operand, info: Annotation) -> Result[Operand, CodegenError]:
         let start = self.managed_slots.len()
-        let receiver = self.resolve_kind(info.reference_name)
-        let values = [self.hold_argument(self.load_slot(slot, receiver))]
+        let values = [self.hold_argument(receiver)]
         for argument in (try self.builtin_operands(node)):
             values.append(argument)
         let distributed: set[int64] = {}

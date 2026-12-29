@@ -11,6 +11,17 @@
                 not self.simple_junction_selector(member)):
                 return Err(unsupported(member))
             return self.distribute_unary(member, receiver, self.resolve_kind(method_value.inferred))
+        if method_value is Annotation and method_value.reference_module == '@junction-callable':
+            let field = Node('ClassMemberAccess', member.value, member.token, [])
+            let start = self.managed_slots.len()
+            let source = self.hold_argument(try self.member_access(receiver, field, token))
+            let types = member.children.get(member.children.len() - 1)
+            let index = types.children.get(0)
+            let variable = Node('Identifier', index.value, index.token, [])
+            let position = try self.convert(try self.expression(variable), 'int64', variable)
+            let selected = self.junction_at(source.value, position.value, index.token)
+            self.release_temporaries(start)
+            return self.call_junction_value(member, Operand { kind: source.kind, value: selected, owned: true }, method_value)
         if method_value is Annotation and method_value.reference_module == '@bound-method-value':
             return self.bound_method_value(receiver, member, self.resolve_kind(method_value.inferred))
         if method_value is Annotation and method_value.reference_module == '@bound-builtin-method-value':
@@ -347,11 +358,17 @@
 
     fn call(self, node: Node) -> Result[Operand, CodegenError]:
         let info = self.kinds.get(key(node.kind, node.token, node.value))
+        if node.kind == 'IndexedCall' and info is Annotation and info.reference_module == '@junction-callable':
+            let args: list[Node] = []
+            for index in 0..(node.children.len() - 1):
+                args.append(node.children.get(index))
+            let receiver = try self.expression(node.children.get(node.children.len() - 1))
+            return self.call_junction_value(Node(node.kind, node.value, node.token, args), receiver, info)
         if node.kind == 'CallExpression' or (node.kind == 'IndexedCall' and info is Annotation and info.reference_module == '@local-function'):
             let slot = self.local_callable_slot(node, info)
             if slot is StorageSlot:
                 if info is Annotation and info.reference_module == '@junction-callable':
-                    return self.call_junction_value(node, slot, info)
+                    return self.call_junction_value(node, self.load_slot(slot, self.resolve_kind(info.reference_name)), info)
                 let kind = info is Annotation and info.reference_module == '@narrowed-callable' ? self.resolve_kind(info.reference_name) : slot.kind
                 if callable_kind(kind):
                     return self.call_value(node, slot, kind)

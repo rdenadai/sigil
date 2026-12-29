@@ -194,3 +194,81 @@
             self.skip(node.token)
         self.annotate(node, result, '@junction-callable', kind, binding_index=binding, variant=','.join(indices))
         return result
+
+    fn indexed_call(self, node: Node, expected: string) -> string:
+        let target = node.children.get(node.children.len() - 1)
+        if target.kind != 'IndexExpression':
+            self.skip(node.token)
+            return ''
+        let callee = target.children.get(0)
+        let index = target.children.get(1)
+        let lexical = callee.kind == 'Identifier' ? self.lookup(callee.value) : -1
+        let routine = self.local_functions.get(lexical)
+        let arguments: list[Node] = []
+        for position in 0..(node.children.len() - 1):
+            arguments.append(node.children.get(position))
+        if (callee.kind != 'Identifier' or index.kind != 'Identifier' or index.children.len() != 0 or
+                lexical >= 0 and routine is not Signature):
+            let kind = self.expression_type(target)
+            if kind == '':
+                return ''
+            if self.records.junction(kind):
+                return self.junction_callable(Node(node.kind, node.value, node.token, arguments), kind, -1)
+            self.skip(node.token)
+            return ''
+        let index_in_module = lexical >= 0 ? -1 : self.functions.get(callee.value, -1)
+        let signature = routine is Signature ? routine :
+            index_in_module < 0 ? self.imported_functions.get(callee.value) : self.signatures.get(index_in_module)
+        let pointer = lexical < 0 and callee.value == 'ptr' and self.builtin_pointer_name()
+        let class_name = signature is None ? self.records.class_types.get(callee.value, '') : ''
+        let layout = self.classes.get(class_name)
+        if (not pointer and (signature is not Signature or signature.generics.names.len() == 0) and
+            (layout is not ClassLayout or layout.generics.names.len() == 0)):
+            self.skip(node.token)
+            return ''
+        # A bare bracket name was kept as an index by the parser. The callee
+        # symbol tells us that this name belongs to the type namespace.
+        let written = Node('TypeAnnotation', index.value, index.token, [])
+        arguments.append(Node('TypeArguments', '', callee.token, [written]))
+        if pointer:
+            return self.pointer_constructor(Node('CallExpression', callee.value, node.token, arguments), origin=node)
+        let call = Node('CallExpression', callee.value, callee.token, arguments)
+        if layout is ClassLayout:
+            return self.construct_class(call, layout, expected, origin=node)
+        if signature is Signature:
+            self.track_blocking_call(node, signature)
+            if index_in_module >= 0:
+                self.statics.depend(`function:{signature.name}`)
+            let inferred = self.call_signature(call, signature, expected, origin=node)
+            if routine is Signature:
+                self.annotate(node, inferred, '@local-function', binding_index=lexical, variant=self.local_generic_owner)
+            else:
+                self.annotate(node, inferred, signature.module_name, signature.name)
+            return inferred
+        return ''
+
+    fn indexed_junction_field(self, member: Node, kind: string) -> string:
+        # The parser keeps receiver.field[index](...) as an apparent generic
+        # method call when the subscript is a single identifier.
+        if member.children.len() == 0:
+            self.skip(member.token)
+            return ''
+        let last = member.children.len() - 1
+        let types = member.children.get(last)
+        if types.kind != 'TypeArguments' or types.children.len() != 1:
+            self.skip(member.token)
+            return ''
+        let index = types.children.get(0)
+        if index.kind != 'TypeAnnotation' or index.children.len() != 0:
+            self.skip(index.token)
+            return ''
+        let position = self.expression_type(Node('Identifier', index.value, index.token, []))
+        if position == '':
+            return ''
+        if not integer_type(position):
+            self.error(index.token, 'E0300', 'Junction index must be an integer')
+            return ''
+        let arguments: list[Node] = []
+        for i in 0..last:
+            arguments.append(member.children.get(i))
+        return self.junction_callable(Node(member.kind, member.value, member.token, arguments), kind, -1)

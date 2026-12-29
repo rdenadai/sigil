@@ -134,3 +134,23 @@ fn main() -> None:
     )
     result = build_and_run(native_codegen, tmp_path)
     assert (result.returncode, result.stdout, result.stderr) == (0, "empty\nany(5, 7)\nempty\nany(2, 3)\n", "")
+
+
+@pytest.mark.e2e
+def test_indexed_junction_calls_and_local_capture_distribution(native_codegen: Path, tmp_path: Path) -> None:
+    (tmp_path / "main.sl").write_text(
+        """fn double(value: int32) -> int32:
+    return value * 2
+
+fn main():
+    let offset: list[int32] = [3]
+    fn add(value: int32) -> int32:
+        return value + offset.get(0)
+    let actions: any[Callable[int32, int32]] = any(double)
+    print(actions[0](7))
+    print(add(any(1, 2)))
+""",
+        encoding="utf-8",
+    )
+    result = build_and_run(native_codegen, tmp_path)
+    assert (result.returncode, result.stdout, result.stderr) == (0, "any(14)\nany(4, 5)\n", "")

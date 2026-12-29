@@ -394,6 +394,8 @@
     pub fn junction_retype(self, kind: string, place: string) -> bool:
         if kind == place:
             return true
+        if self.is_callable_kind(kind) and self.is_callable_kind(place):
+            return self.accepts(place, kind)
         if numeric_type(kind) and numeric_type(place):
             return self.accepts(place, kind)
         let family = self.base(kind)

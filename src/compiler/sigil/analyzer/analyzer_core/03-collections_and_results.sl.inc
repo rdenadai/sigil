@@ -108,6 +108,13 @@
         if member.kind == 'CallExpression':
             let method = interface_layout.methods.get(member.value)
             if method is not ClassMethod:
+                let field = interface_layout.field(member.value)
+                if field is RecordField:
+                    let kind = self.records.substitute(field.kind, self.records.bindings(interface_layout, receiver))
+                    if self.records.junction(kind):
+                        let selected = self.indexed_junction_field(member, kind)
+                        self.annotate(node, selected, binding_index=binding)
+                        return selected
                 if member.value in ['equals', 'hash'] and interface_layout.field(member.value) is None:
                     let result = self.equality_member(member, receiver)
                     self.annotate(node, result, binding_index=binding)
