@@ -608,6 +608,7 @@
                     let kind = self.records.substitute(check.signature.hash_uses.get(index), check.bindings)
                     if not self.check_hashed_value(kind, check.token):
                         break
+            self.check_initializer_cycles()
             self.check_omitted_effects()
             self.validate_blocking_calls()
             for callback in self.c_callback_references:

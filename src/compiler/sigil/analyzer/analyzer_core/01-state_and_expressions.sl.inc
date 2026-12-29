@@ -112,6 +112,7 @@ export class ScalarAnalysis:
     receiver_aliases: set[int64] = {}
     receiver_values: set[int64] = {}
     current_signature: Option[Signature] = None
+    initializer_dependencies: map[string, list[string]] = {}
     current_statement: Option[Node] = None
     lemma_arguments: list[LemmaArgument] = []
     pub erased_lemma_statements: set[string] = {}

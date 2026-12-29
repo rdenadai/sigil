@@ -321,6 +321,7 @@
                     let initializer = layout.default_routines.get(entry.name)
                     if initializer is Signature:
                         self.track_blocking_call(node, initializer)
+                        self.record_initializer_use(initializer)
         let result = generic ? self.finish_specialization(layout, node, found) : layout.name
         if result == '':
             return ''
@@ -509,3 +510,38 @@
                 let index = self.functions.get(name, -1)
                 if index >= 0:
                     layout.default_routines.set(field.name, self.signatures.get(index))
+
+    # A dependency exists only when a literal actually omits the field.
+    # A spread or an explicitly supplied value must not create an edge.
+    fn record_initializer_use(self, initializer: Signature) -> None:
+        let caller = self.current_signature
+        if caller is not Signature or not caller.name.starts_with('.record.') or not caller.name.contains('.field_default.'):
+            return
+        if initializer.module_name != self.module_name:
+            return
+        let dependencies = self.initializer_dependencies.get(caller.name, [])
+        dependencies.append(initializer.name)
+        self.initializer_dependencies.set(caller.name, dependencies)
+
+    fn check_initializer_cycles(self) -> None:
+        if self.initializer_dependencies.len() == 0:
+            return
+        for layout in self.records.ordered:
+            for field in layout.fields:
+                let initial = layout.default_routines.get(field.name)
+                if initial is not Signature or initial.module_name != self.module_name:
+                    continue
+                let work = self.initializer_dependencies.get(initial.name, []).clone()
+                let seen: set[string] = {}
+                loop work.len() > 0:
+                    let next = work.get(work.len() - 1)
+                    let _ = work.pop()
+                    if next == initial.name:
+                        let owner = layout.source_name
+                        self.error(initial.token, 'E0379', `The default of field '{field.name}' of '{owner}' needs itself`,
+                                   note='A record or variant built without the field evaluates its default again, without an end',
+                                   help=`Use a default that does not build '{owner}', or remove it`)
+                        return
+                    if seen.add(next):
+                        for dependency in self.initializer_dependencies.get(next, []):
+                            work.append(dependency)

@@ -243,3 +243,39 @@ fn main():
     result = run_check(native_codegen, tmp_path, "--format=json", "main.sl")
     errors = json.loads(result.stdout)["diagnostics"]
     assert [(item["code"], item["line"], item["column"]) for item in errors] == ([] if argument else [("E0374", 5, 12)])
+
+
+@pytest.mark.e2e
+@pytest.mark.parametrize("other", ["R {}", "S {}"])
+def test_native_rejects_recursive_field_defaults(native_codegen: Path, tmp_path: Path, other: str) -> None:
+    source = f"""fn count[T](r: T) -> int32:
+    return 1
+record R:
+    k: int32 = count({other})
+record S:
+    n: int32 = count(R {{}})
+"""
+    (tmp_path / "main.sl").write_text(source)
+    result = run_check(native_codegen, tmp_path, "--format=json", "main.sl")
+    (error,) = json.loads(result.stdout)["diagnostics"]
+    assert (error["code"], error["line"], error["message"]) == (
+        "E0379",
+        4,
+        "The default of field 'k' of 'R' needs itself",
+    )
+
+
+@pytest.mark.e2e
+def test_native_supplied_field_breaks_default_cycle(native_codegen: Path, tmp_path: Path) -> None:
+    (tmp_path / "main.sl").write_text(
+        """fn count(r: R) -> int32:
+    return r.k
+record R:
+    k: int32 = count(R { k: 42 })
+fn main() -> None:
+    let item = R {}
+    print(item.k)
+"""
+    )
+    result = build_and_run(native_codegen, tmp_path)
+    assert (result.returncode, result.stdout, result.stderr) == (0, "42\n", "")
