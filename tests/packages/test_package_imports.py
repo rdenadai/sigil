@@ -3,6 +3,9 @@
 from __future__ import annotations
 
 import json
+import os
+import shutil
+import subprocess
 from pathlib import Path
 
 import pytest
@@ -209,6 +212,35 @@ def test_project_manifest_is_read_once(
 ) -> None:
     entry = project(tmp_path, 'greet = { path = "../greet" }\n', USE_GREET)
     manifest = tmp_path / "app/sigil.toml"
+    binary = os.environ.get("SIGIL_STANDALONE_PACKAGES")
+    if binary is not None:
+        tracer = shutil.which("strace")
+        if tracer is None:
+            pytest.skip("native manifest open counting requires strace")
+        report = tmp_path / "opens.log"
+        observed = subprocess.run(
+            [
+                tracer,
+                "-f",
+                "-o",
+                report,
+                "-e",
+                "trace=open,openat,openat2",
+                "-P",
+                manifest,
+                binary,
+                "check",
+                "--format=json",
+                entry,
+            ],
+            capture_output=True,
+            text=True,
+            timeout=30,
+        )
+        assert observed.returncode == 0, observed.stderr
+        assert json.loads(observed.stdout)["diagnostics"] == []
+        assert sum("O_RDONLY" in line and " = -1" not in line for line in report.read_text().splitlines()) == 1
+        return
     reads: list[Path] = []
     read_bytes = Path.read_bytes
 
