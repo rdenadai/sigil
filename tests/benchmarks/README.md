@@ -189,3 +189,8 @@ results              0.58 better     not visible      1.24 worse
 sort_search          0.70 better     not visible      1.28 worse
 text_parse           0.67 better      1.00 noise      1.14 worse
 ```
+
+### Tail recursion
+
+[Compare explicit loops with direct and checked tail calls](tail_recursion/README.md)
+in both build modes, including stack displacement under a reduced stack limit.
