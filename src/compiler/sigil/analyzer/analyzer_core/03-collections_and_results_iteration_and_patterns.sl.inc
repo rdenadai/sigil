@@ -156,11 +156,16 @@
         let source = kinds.get(0)
         if source == '':
             return ''
-        if builtin == 'iter':
-            let layout = self.classes.get(self.records.base(source))
-            if layout is ClassLayout:
-                return self.class_iterator(node, source, layout, 'iter', 'iter expects an iterable source', 'E0307')
+        let layout = self.classes.get(self.records.base(source))
+        if builtin != 'next' and layout is ClassLayout:
+            let message = builtin == 'iter' ? 'iter requires a variadic tuple, list, set, array, range, or string' :
+                          `{builtin} expects an iterable source`
+            source := self.class_iterator(arguments.get(0), source, layout, 'iter', message, 'E0307')
+            if source == '':
+                return ''
         let element = self.iterator_element(source)
+        if builtin != 'next' and source.starts_with('$'):
+            element := self.records.iteration_bound_element(source, CORE_ITERABLE, self.active_generics)
         if builtin == 'next':
             if self.records.base(source) != 'Iterator':
                 self.error(node.token, 'E0307', 'next expects Iterator')
@@ -207,8 +212,16 @@
             return self.check_iteration_element(element, node.token) ? self.records.apply_type('Iterator', [element]) : ''
         let layout = self.classes.get(family)
         if layout is ClassLayout:
-            return self.class_iterator(node, kind, layout, 'reversed', `reversed does not support {self.records.shown(kind)}`, 'E0307')
-        if kind.starts_with('$') or self.records.protocol_layout(kind) is RecordLayout:
+            return self.class_iterator(node, kind, layout, 'reversed', `reversed does not support {self.records.shown(kind, source_types=true)}`, 'E0307')
+        if kind.starts_with('$'):
+            let bound = self.records.iteration_bound_element(kind, CORE_REVERSIBLE, self.active_generics)
+            if bound != '':
+                return self.check_iteration_element(bound, node.token) ? self.records.apply_type('Iterator', [bound]) : ''
+            let name = self.records.shown(kind)
+            self.error(node.token, 'E0307', `reversed does not support {name}`,
+                       help=`Give '{name}' a bound such as [{name}: Reversible[int32]]`)
+            return ''
+        if self.records.protocol_layout(kind) is RecordLayout:
             self.skip(node.token)
             return ''
         let help = family == 'Matrix' ? 'Use `to_flat_list()` for its elements, or `to_rows()` for its rows' :

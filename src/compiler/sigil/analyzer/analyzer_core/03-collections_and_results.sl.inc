@@ -253,7 +253,7 @@
 
         let family = self.records.base(receiver)
         if (member.kind == 'CallExpression' and member.value in ['iter', 'reversed'] and
-            (family in ['list', 'array', 'tuple...'] or family in ['map', 'set'] and member.value == 'iter')):
+            (family in ['list', 'array', 'tuple...', 'string', 'range'] or family in ['map', 'set', 'Iterator'] and member.value == 'iter')):
             if member.children.len() != 0:
                 self.error(member.token, 'E0306', `{member.value} expects no arguments`)
                 return ''
@@ -460,7 +460,7 @@
             return ''
         let layout = self.classes.get(self.records.base(source))
         if layout is ClassLayout:
-            source := self.class_iterator(expression, source, layout, 'iter', 'List spread requires a list source')
+            source := self.class_iterator(expression, source, layout, 'iter', 'List spread requires a list or an iterable source')
             if source == '':
                 return ''
         let family = self.records.base(source)
@@ -494,6 +494,14 @@
         return ''
 
     fn class_membership_type(self, node: Node, needle: Node, held: string) -> string:
+        if held.starts_with('$'):
+            let actual = self.expression_type(needle)
+            if actual != '':
+                let name = self.records.shown(held)
+                let item = self.records.shown(actual, source_types=true)
+                self.error(node.token, 'E0300', `Cannot check membership of {item} in {name}`,
+                           help=`Give '{name}' a bound such as [{name}: Container[{item}]]`)
+            return ''
         let layout = self.classes.get(self.records.base(held))
         if layout is not ClassLayout or self.constructor and not self.allow_constructor_dispatch(node.token):
             self.skip(node.token)

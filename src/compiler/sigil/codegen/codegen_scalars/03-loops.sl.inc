@@ -228,13 +228,16 @@
         let value = try self.expression(source)
         if not value.kind.starts_with('range['):
             return Err(unsupported(source))
+        return Ok(self.range_operand_bounds(value))
+
+    fn range_operand_bounds(self, value: Operand) -> RangeBounds:
         let start = self.read_range_bound(value, 0)
         let stop = self.read_range_bound(value, 1)
         let stride = self.read_range_bound(value, 2)
         let inclusive = self.read_range_bound(value, 3)
         self.release(value)
         let forward = self.output(`icmp sgt i64 {stride}, 0`)
-        return Ok(RangeBounds { start: start, stop: stop, stride: stride, forward: forward, inclusive: inclusive })
+        return RangeBounds { start: start, stop: stop, stride: stride, forward: forward, inclusive: inclusive }
 
     fn range_before_stop(self, bounds: RangeBounds, item: string) -> string:
         let increasing = self.output(`icmp slt i64 {item}, {bounds.stop}`)

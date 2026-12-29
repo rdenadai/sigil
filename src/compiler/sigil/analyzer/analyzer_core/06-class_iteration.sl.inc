@@ -13,7 +13,7 @@
             return ''
         let signature = self.member_signature(kind, owner, method)
         if method.is_static or signature.parameters.len() != 0 or self.records.base(signature.return_type) != 'Iterator':
-            let shown = self.records.shown(kind)
+            let shown = self.records.shown(kind, source_types=true)
             self.error(source.token, code, message,
                        note=`'{shown}.{name}' does not have the signature that the built-in operation calls`,
                        help=''.join(['Declare it as `', declaration, '`, or give the method another name']))

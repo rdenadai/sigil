@@ -525,7 +525,9 @@
     # Bound inference and conformance must select exactly the same element.
     # A map iterates entries but tests keys. A string iterates characters but
     # tests substrings. Neither has a single Collection element type.
-    fn builtin_collection_bound(self, kind: string, protocol_name: string) -> string:
+    pub fn builtin_collection_bound(self, kind: string, protocol_name: string) -> string:
+        if self.base(kind) == 'tuple...' and self.contains_complex(kind):
+            return ''
         if protocol_name == CORE_CONTAINER:
             return self.builtin_container_member(kind)
         if protocol_name not in [CORE_ITERABLE, CORE_REVERSIBLE, CORE_INDEXABLE, CORE_COLLECTION, CORE_SEQUENCE]:
@@ -537,8 +539,6 @@
         if protocol_name == CORE_REVERSIBLE and not indexed and family != 'range' and refinement_storage(kind) != 'string':
             return ''
         let element = self.builtin_iteration_member(kind)
-        if family == 'tuple...' and element == 'complex':
-            return ''
         if protocol_name in [CORE_COLLECTION, CORE_SEQUENCE] and self.builtin_container_member(kind) != element:
             return ''
         return element

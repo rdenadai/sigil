@@ -32,6 +32,10 @@
                     return self.unboxed_protocol_issue(name, protocol_name, token)
                 return AnalysisIssue { token: token, code: 'E0305', message: `Type '{name}' does not conform to protocol '{protocol_name}'`,
                                        help: `Provide a type that satisfies protocol '{protocol_name}'` }
+        let element = self.records.builtin_collection_bound(concrete, self.records.base(target))
+        if element != '' and self.records.arguments(target) == [element]:
+            return self.unboxed_protocol_issue(self.records.shown(concrete, source_types=true),
+                                               self.records.shown(target, source_types=true), token)
         let failure = self.records.value_conformance(concrete, target, generics)
         if failure != '':
             return AnalysisIssue { token: token, code: 'E0305', message: failure }

@@ -1,16 +1,18 @@
     fn range_iterator(self, source: Node, element: string) -> Result[string, CodegenError]:
-        let bounds = try self.range_source(source)
+        return Ok(self.range_cursor(try self.range_source(source), element))
+
+    fn range_cursor(self, bounds: RangeBounds, element: string) -> string:
         let inclusive = self.output(`zext i1 {bounds.inclusive} to i8`)
         if element == 'int64':
             self.native_declarations.set('sigil_range_iterator_new_i64', 'declare ptr @sigil_range_iterator_new_i64(i64, i64, i64, i8)')
-            return Ok(self.output(`call ptr @sigil_range_iterator_new_i64(i64 {bounds.start}, i64 {bounds.stop}, i64 {bounds.stride}, i8 {inclusive})`))
+            return self.output(`call ptr @sigil_range_iterator_new_i64(i64 {bounds.start}, i64 {bounds.stop}, i64 {bounds.stride}, i8 {inclusive})`)
         let suffix = element == 'byte' ? '_byte' : (element == 'int8' ? '_i8' : '')
         let callee = `sigil_range_iterator_new{suffix}`
         self.native_declarations.set(callee, `declare ptr @{callee}(i32, i32, i32, i8)`)
         let start = self.output(`trunc i64 {bounds.start} to i32`)
         let stop = self.output(`trunc i64 {bounds.stop} to i32`)
         let stride = self.output(`trunc i64 {bounds.stride} to i32`)
-        return Ok(self.output(`call ptr @{callee}(i32 {start}, i32 {stop}, i32 {stride}, i8 {inclusive})`))
+        return self.output(`call ptr @{callee}(i32 {start}, i32 {stop}, i32 {stride}, i8 {inclusive})`)
 
     fn source_iterator(self, source: Node, element: string) -> Result[Operand, CodegenError]:
         let kind = `Iterator[{element}]`
@@ -24,6 +26,9 @@
     fn iterator_operand(self, value: Operand, element: string, source: Node) -> Result[Operand, CodegenError]:
         let kind = `Iterator[{element}]`
         let family = self.layouts.reference_family(value.kind)
+        if value.kind.starts_with('range['):
+            let cursor = self.range_cursor(self.range_operand_bounds(value), element)
+            return Ok(Operand { kind: kind, value: cursor, owned: true })
         if family == 'iterator':
             return Ok(Operand { ...value, value: self.retain(value), owned: true })
         if family == 'map' and element.starts_with('Entry['):
