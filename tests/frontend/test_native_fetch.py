@@ -264,9 +264,10 @@ def test_native_fetch_materializes_pinned_git_subtree(
     )
     assert lock.read_bytes() == expected
     assert list((cache / "sigil" / "src").glob(".fetch-*")) == []
+    assert list((cache / "sigil" / "tmp").glob(".fetch-*")) == []
     if scenario == "checksum":
         assert result.returncode == 1
-        assert "checksum changed" in result.stderr
+        assert "checksum of package 'words' changed" in result.stderr
         assert list((cache / "sigil" / "src").iterdir()) == []
     else:
         assert (result.returncode, result.stdout, result.stderr) == (0, "", "")
@@ -538,7 +539,7 @@ def test_native_fetch_rejects_link_that_leaves_package(
         timeout=30,
     )
     assert result.returncode == 1
-    assert "symlink 'link' leaves the package" in result.stderr
+    assert "cannot extract 'link': its link '../outside' leaves the package" in result.stderr
     assert not (root / "sigil.lock").exists()
     assert list((cache / "sigil" / "src").iterdir()) == []
 

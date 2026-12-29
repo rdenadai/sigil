@@ -114,3 +114,10 @@ export fn diagnostic_text(filename: string, failure: SourceFailure) -> string:
             rows.append(`   = help: {issue.help}`)
     rows.append('')
     return '\n'.join(rows)
+
+export fn report_failure(issue: Error) -> int32:
+    if issue is SourceFailure and issue.entries.len() != 0:
+        write_report(2, diagnostic_text(issue.filename, issue))
+    else:
+        write_report(2, `Error: {issue.message}\n`)
+    return 1

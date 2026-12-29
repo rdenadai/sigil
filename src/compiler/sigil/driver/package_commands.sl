@@ -1,3 +1,4 @@
+from compiler_diagnostics import report_failure
 import std.files.fs as fs
 import std.files.io as io
 import std.files.path as path
@@ -62,7 +63,7 @@ fn new_command(args: list[string]) -> int32:
         return usage_error(NEW_USAGE)
     return match new_package(target):
         Ok(_) => 0
-        Err(issue) => command_error(issue.message)
+        Err(issue) => report_failure(issue)
 
 fn tree_dependencies(sync: PackageSync, manifest: ProjectManifest, prefix: string,
                      shown: set[string], lines: list[string]) -> None:
@@ -116,7 +117,7 @@ fn tree_command(args: list[string]) -> int32:
             target := arg
     return match tree(target == '' ? '.' : target):
         Ok(status) => status
-        Err(issue) => command_error(issue.message)
+        Err(issue) => report_failure(issue)
 
 fn update(target: string, names: list[string]) -> Result[int32, Error]:
     let project = try package_target(target)
@@ -153,7 +154,7 @@ fn update_command(args: list[string]) -> int32:
             names.append(arg)
     return match update(target, names):
         Ok(status) => status
-        Err(issue) => command_error(issue.message)
+        Err(issue) => report_failure(issue)
 
 export fn is_package_command(name: string) -> bool:
     return name in ['new', 'fetch', 'tree', 'update', 'add', 'remove', 'publish']

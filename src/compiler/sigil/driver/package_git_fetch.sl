@@ -47,6 +47,9 @@ export record GitRequest:
     ranges: list[string] = []
     repository: string = ''
     version: string = ''
+    index_url: string = ''
+    manifest: string = 'sigil.lock'
+    line: int64 = 0
 
 record CommitChoice:
     commit: string
@@ -186,8 +189,10 @@ fn mirror_path(source: GitRequest, url: string) -> Result[string, Error]:
     if cache is not string:
         return Err(git_error(source, 'cannot name the Git mirror cache'))
     let parent = path.join(cache, 'sigil/git')
-    try fs.make_dir(parent, parents=true)
-    return Ok(path.join(parent, try package_sha256(url)))
+    let digest = try package_sha256(url)
+    return match fs.make_dir(parent, parents=true):
+        Ok(_) => Ok(path.join(parent, digest))
+        Err(problem) => Err(git_error(source, problem.message))
 
 fn close_new_lock(file: File, filename: string) -> Result[None, IoError]:
     let restricted = fs.set_mode(filename, 384)
@@ -325,7 +330,7 @@ fn build_links(source: GitRequest, stage: string, links: list[TreeLink]) -> Resu
         names.add(entry.name)
     for entry in links:
         if not safe_link(entry, names):
-            return Err(git_error(source, `symlink '{entry.name}' leaves the package or traverses another symlink`))
+            return Err(git_error(source, `cannot extract '{entry.name}': its link '{entry.target}' leaves the package or traverses another symlink`))
         let filename = path.join(stage, entry.name)
         try fs.make_dir(path.parent(filename), parents=true)
         try fs.make_link(entry.target, filename)
@@ -365,6 +370,9 @@ fn highest_release(source: GitRequest, work: string, mirror: string) -> Result[s
                 selected := version
     if selected == '':
         let constraints = ', '.join(source.ranges)
+        if source.ranges.len() > 1:
+            let message = `version conflict for package '{source.name}': no vX.Y.Z tag matches '{constraints}'`
+            return Err(manifest_failure(source.manifest, message, line=source.line, code='E0340'))
         return Err(git_error(source, `no vX.Y.Z tag matches '{constraints}'`))
     return Ok(selected)
 
@@ -401,9 +409,14 @@ fn export_tree(source: GitRequest, repo: Repository, work: string, stage: string
     let commit = chosen.commit
     let ref = repo.subtree == '' ? commit : `{commit}:{repo.subtree}`
     if repo.subtree != '':
-        let kind = try git(source, work, 'cat-file', ['--git-dir', mirror, 'cat-file', '-t', ref])
-        if encoding.from_utf8_lossy(kind).trim() != 'tree':
-            return Err(git_error(source, 'the requested folder is not a Git tree'))
+        # Batch lookup distinguishes a missing path from a Git process failure.
+        let answer = try git(source, work, 'cat-file', ['--git-dir', mirror, 'cat-file', '--batch-check=%(objecttype)'],
+                             input=encoding.utf8(`{ref}\n`))
+        let kind = encoding.from_utf8_lossy(answer).trim()
+        if kind.ends_with(' missing'):
+            return Err(git_error(source, `the repository has no folder '{repo.subtree}' at commit {commit}`))
+        if kind != 'tree':
+            return Err(git_error(source, `'{repo.subtree}' is a file or a symbolic link in the repository, not a folder`))
     let listing = try git(source, work, 'ls-tree',
                                ['--git-dir', mirror, 'ls-tree', '-r', '-z', '--full-tree', '--end-of-options', ref])
     let blobs = try entries(source, listing)
@@ -418,7 +431,10 @@ fn export_tree(source: GitRequest, repo: Repository, work: string, stage: string
 fn publish_tree(source: GitRequest, stage: string, parent: string) -> Result[string, Error]:
     let actual = try git_tree_checksum(stage)
     if source.checksum != '' and not source.checksum.starts_with(OLD_CHECKSUM) and actual != source.checksum:
-        let message = `checksum changed: sigil.lock has {source.checksum}, the fetched files have {actual}`
+        if source.index_url != '':
+            let problem = `checksum of package '{source.name}' does not match: the index {source.index_url} has {source.checksum}, the fetched files have {actual}`
+            return Err(git_error(source, problem))
+        let message = `checksum of package '{source.name}' changed: sigil.lock has {source.checksum}, the fetched files have {actual}`
         return Err(git_error(source, message))
     let leaf = cache_leaf(actual)
     if leaf is not string:
@@ -456,7 +472,9 @@ export fn materialize(source: GitRequest) -> Result[FetchedGit, Error]:
     let parent = path.join(cache, 'sigil/src')
     let mirror = try mirror_path(source, repo.url)
     try fs.make_dir(parent, parents=true)
-    let work = try temporary_folder(parent, source)
+    let staging = path.join(cache, 'sigil/tmp')
+    try fs.make_dir(staging, parents=true)
+    let work = try temporary_folder(staging, source)
     let result = fetch_tree_under_lock(source, repo, work, parent, mirror)
     let _ = fs.remove_dir(work, recursive=true)
     return result

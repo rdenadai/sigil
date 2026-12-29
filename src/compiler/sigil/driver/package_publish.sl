@@ -2,7 +2,7 @@ import std.files.fs as fs
 import std.files.io as io
 import std.files.path as path
 from check_command import check_command
-from compiler_diagnostics import SourceFailure
+from compiler_diagnostics import report_failure, SourceFailure
 from package_fetch import install_project_text, prepare_packages_for_build
 from package_git_fetch import GitRequest, materialize, package_git_command, run_native_publish_tests
 from package_git_source import GitUrlProblem, git_url_problem, is_local_git, quoted_folder
@@ -320,14 +320,14 @@ fn finish_publish(plan: PublishPlan) -> int32:
     else if status == 0:
         done := match add_release(project, entry, plan.index):
             Ok(_) => 0
-            Err(issue) => diagnostic(issue.message)
+            Err(issue) => report_failure(issue)
     cleanup(plan.work)
     return done
 
 fn prepare(options: PublishOptions) -> int32:
     return match plan(options):
         Ok(prepared) => finish_publish(prepared)
-        Err(issue) => diagnostic(issue.message)
+        Err(issue) => report_failure(issue)
 
 fn bad_usage(message: string) -> int32:
     let _ = io.stderr().write_line(message)

@@ -1,6 +1,6 @@
 import std.files.io as io
 import std.files.path as path
-from compiler_diagnostics import SourceFailure
+from compiler_diagnostics import report_failure, SourceFailure
 from package_fetch import ManifestEdit, sync_packages
 from project_lock import quote_toml
 from project_paths import canonical_path
@@ -19,10 +19,6 @@ record DependencySection:
     end: int64
     entry: int64
     last: int64
-
-fn command_error(message: string) -> int32:
-    let _ = io.stderr().write_line(`Error: {message}`)
-    return 1
 
 fn parse_options(args: list[string], add: bool) -> Result[EditOptions, SourceFailure]:
     let flags = add ? ['--path', '--git', '--registry', '--tag', '--rev', '--version', '--folder'] : []
@@ -47,7 +43,11 @@ fn parse_options(args: list[string], add: bool) -> Result[EditOptions, SourceFai
             if equals is int64:
                 value := arg.slice(equals + 1, arg.len())
             else:
-                if index >= args.len() or args.get(index).starts_with('-'):
+                if index >= args.len():
+                    return Err(manifest_failure('sigil.toml', usage))
+                # Keep unrecognized Git values in the manifest validation path.
+                let next = args.get(index)
+                if next.starts_with('-') and (key != '--git' or next in flags or next in ['--', '-h', '--help']):
                     return Err(manifest_failure('sigil.toml', usage))
                 value := args.get(index)
                 index += 1
@@ -197,7 +197,7 @@ fn apply_edit(settings: EditOptions, add: bool) -> int32:
         return 0
     return match edit(settings, add):
         Ok(_) => 0
-        Err(issue) => command_error(issue.message)
+        Err(issue) => report_failure(issue)
 
 fn edit_usage(issue: SourceFailure) -> int32:
     let _ = io.stderr().write_line(issue.message)

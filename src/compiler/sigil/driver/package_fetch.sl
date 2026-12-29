@@ -3,7 +3,7 @@ import std.files.io as io
 import std.files.path as path
 import std.formats.encoding as encoding
 from std.files.io import IoError
-from compiler_diagnostics import SourceFailure
+from compiler_diagnostics import report_failure, SourceFailure
 from lexer_core import source_lines
 from package_git_fetch import GitRequest, materialize, read_git_index
 from package_versions import release_after, version_matches
@@ -118,12 +118,13 @@ fn workspace_roots(project: ProjectManifest, replacement: Option[ProjectManifest
 fn describe(entry: LockEntry) -> string:
     return entry.version == '' ? entry.source : `{entry.version} from {entry.source}`
 
-fn lock_changes(old: map[string, LockEntry], entries: map[string, LockEntry]) -> list[string]:
-    let changes: list[string] = []
+fn lock_changes(old: map[string, LockEntry], entries: map[string, LockEntry], stale: list[string]) -> list[string]:
+    let changes = stale.clone()
     let removed = old.keys()
     removed.sort()
     for name in removed:
-        if not entries.contains(name):
+        # Missing packages can have dependencies that we cannot yet enumerate.
+        if stale.len() == 0 and not entries.contains(name):
             changes.append(`nothing requires '{name}'`)
     let names = entries.keys()
     names.sort()
@@ -160,7 +161,9 @@ fn choose_registry_version(request: GitRequest, versions: list[RegistryVersion],
         return Ok(selected)
     if yanked.len() != 0:
         let listed = ', '.join(yanked)
-        return Err(index_failure(request, index, `every matching version is yanked: {listed}`))
+        let ranges = ', '.join(request.ranges)
+        let message = `every version of '{request.name}' from the index {index} that matches '{ranges}' is yanked: {listed}`
+        return Err(manifest_failure(request.manifest, message, line=request.line, code='E0340'))
     let constraints = ', '.join(request.ranges)
     return Err(index_failure(request, index, `no version matches '{constraints}'`))
 
@@ -195,7 +198,7 @@ fn fetch_registry(request: GitRequest) -> Result[LockEntry, Error]:
     let entries = try parse_registry_index(file.content, request.name, index)
     let chosen = locked ? try verify_registry_version(request, entries, index) : try choose_registry_version(request, entries, index)
     if cache_folder(chosen.checksum) is None:
-        let git = GitRequest { name: request.name, source: `git+{chosen.repository}`, checksum: chosen.checksum }
+        let git = GitRequest { name: request.name, source: `git+{chosen.repository}`, checksum: chosen.checksum, index_url: index }
         let _ = try materialize(git)
     return Ok(LockEntry { source: `{source}#{file.commit}`, version: chosen.version,
                           repository: chosen.repository, checksum: chosen.checksum })
@@ -271,10 +274,11 @@ export fn sync_packages(selected_project: ProjectManifest, locked: bool = false,
     let old = try read_lock(folder, display)
     let replacement: Option[ProjectManifest] = edit is ManifestEdit ? selected_project : None
     let roots = try workspace_roots(project, replacement)
+    let hint = 'run `sigil fetch` and commit it'
     if locked and prior is not string:
         for member in roots:
             if member.dependencies.len() != 0:
-                return Err(manifest_failure(display, `no {display}; run 'sigil fetch' and commit it`, code='E0343'))
+                return Err(manifest_failure(display, `no {display}; {hint}`, code='E0343'))
     let selected: map[string, LockEntry] = {}
     for name in old.keys():
         let entry = old.get(name)
@@ -298,6 +302,8 @@ export fn sync_packages(selected_project: ProjectManifest, locked: bool = false,
             else:
                 verified.add(key)
             resolution := try resolve_fetch_roots(project, roots, selected, verified, locked, verify_registry=verify_registry, replacement=replacement)
+    for warning in resolution.warnings:
+        let _ = io.stderr().write_line(warning)
     for member in roots:
         if member.root != folder:
             let own_lock = path.join(member.root, 'sigil.lock')
@@ -306,10 +312,10 @@ export fn sync_packages(selected_project: ProjectManifest, locked: bool = false,
     let synced = PackageSync { roots: roots, resolution: resolution }
     let entries = resolution.entries
     if locked:
-        let changes = lock_changes(old, entries)
+        let changes = lock_changes(old, entries, resolution.stale)
         if changes.len() != 0:
             let detail = '\n  '.join(changes)
-            return Err(manifest_failure(display, `{display} does not match the manifest; run 'sigil fetch' and commit it:\n  {detail}`, code='E0343'))
+            return Err(manifest_failure(display, `{display} does not match the manifest; {hint}:\n  {detail}`, code='E0343'))
         return Ok(synced)
     let rewritten = render_lock(entries)
     if (entries.len() == 0 and prior is not string) or prior == rewritten:
@@ -355,11 +361,7 @@ export fn fetch_command(args: list[string]) -> int32:
             target := arg
     return match fetch(target == '' ? '.' : target, locked):
         Ok(_) => 0
-        Err(issue) => fetch_error(issue.message)
-
-fn fetch_error(message: string) -> int32:
-    let _ = io.stderr().write_line(`Error: {message}`)
-    return 1
+        Err(issue) => report_failure(issue)
 
 export fn prepare_packages_for_build(target: string) -> Result[None, Error]:
     let project = try fetch_manifest(target)

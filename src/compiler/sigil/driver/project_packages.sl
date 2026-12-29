@@ -19,6 +19,8 @@ export class PackageResolution:
     pub remote: map[string, LockEntry] = {}
     pub missing_remote: Option[GitRequest] = None
     pub ranges: map[string, list[string]] = {}
+    pub warnings: set[string] = {}
+    pub stale: map[string, string] = {}
     pub default_index: Option[string] = None
 
 fn dependency_error(origin: ProjectManifest, item: ProjectDependency, message: string, code: string) -> SourceFailure:
@@ -43,6 +45,8 @@ fn choose_path(resolved: PackageResolution, project: ProjectManifest, origin: Pr
     let lexical = path.normalize(path.join(origin.root, item.local_path))
     let folder = canonical_path(lexical) ?? lexical
     let relative = from_folder(base, folder)
+    if folder != lexical:
+        resolved.warnings.add(`warning: path dependency '{item.name}' follows a symlink to '{relative}'`)
     let remote = resolved.remote.get(item.name)
     if remote is LockEntry:
         return Err(source_conflict(origin, item, `path+{relative}`, locked_label(remote)))
@@ -163,7 +167,7 @@ fn choose_remote(resolved: PackageResolution, project: ProjectManifest, origin: 
         if not accepts_selection(existing, item, resolved.pending.contains(item.name)):
             if allow_unlocked and item.version_range != '' and pinned_source(existing.source) == item.source:
                 let ranges = resolved.ranges.get(item.name, [])
-                resolved.missing_remote := GitRequest { name: item.name, source: item.source, checksum: '', ranges: ranges }
+                resolved.missing_remote := GitRequest { name: item.name, source: item.source, checksum: '', ranges: ranges, manifest: origin.filename, line: item.line }
                 return Ok(None)
             return Err(source_conflict(origin, item, wanted, locked_label(existing)))
         return Ok(None)
@@ -183,9 +187,16 @@ fn choose_remote(resolved: PackageResolution, project: ProjectManifest, origin: 
     if entry is not LockEntry or not locked_requirement(entry, item):
         if allow_unlocked:
             let ranges = resolved.ranges.get(item.name, [])
-            resolved.missing_remote := GitRequest { name: item.name, source: item.source, checksum: '', ranges: ranges }
+            resolved.missing_remote := GitRequest { name: item.name, source: item.source, checksum: '', ranges: ranges, manifest: origin.filename, line: item.line }
             return Ok(None)
         resolved.remote.set(item.name, LockEntry { source: item.source, checksum: '', version: '', repository: '' })
+        if verify_cached:
+            let change = `'{item.name}' is not locked`
+            if entry is LockEntry:
+                let requested = item.version_range == '' ? item.source : `{item.version_range} from {item.source}`
+                let manifest = path.is_absolute(origin.filename) ? from_folder(project.root, origin.filename) : origin.filename
+                change := `'{item.name}' is locked as {locked_label(entry)}, but {manifest} requires {requested}`
+            resolved.stale.set(item.name, change)
         resolved.pending.set(item.name, `package '{item.name}' has no matching lock entry; {FETCH_HINT}`)
         return Ok(None)
     if entry.checksum.starts_with(OLD_CHECKSUM):
@@ -255,6 +266,8 @@ fn visit_dependencies(resolved: PackageResolution, project: ProjectManifest, roo
                                        verify_registry=verify_registry, allow_unlocked=allow_unlocked))
                 if resolved.missing_remote is not None:
                     return Ok(None)
+                if resolved.stale.contains(name):
+                    continue
                 if fetch and resolved.pending.contains(name):
                     let pinned = resolved.remote.get(name)
                     if pinned is LockEntry and cache_leaf(pinned.checksum) is not None:
@@ -279,6 +292,8 @@ export record FetchResolution:
     entries: map[string, LockEntry]
     manifests: map[string, ProjectManifest]
     missing: Option[GitRequest]
+    stale: list[string]
+    warnings: set[string]
 
 export fn resolve_fetch_roots(project: ProjectManifest, roots: list[ProjectManifest],
                               lock: map[string, LockEntry], verified: set[string], locked: bool, verify_registry: bool = true,
@@ -292,6 +307,6 @@ export fn resolve_fetch_roots(project: ProjectManifest, roots: list[ProjectManif
                            replacement=replacement)
     for name in resolved.remote.keys():
         let entry = resolved.remote.get(name)
-        if entry is LockEntry:
+        if entry is LockEntry and not resolved.stale.contains(name):
             resolved.local.set(name, entry)
-    return Ok(FetchResolution { entries: resolved.local, manifests: resolved.available, missing: resolved.missing_remote })
+    return Ok(FetchResolution { entries: resolved.local, manifests: resolved.available, missing: resolved.missing_remote, stale: resolved.stale.values(), warnings: resolved.warnings })

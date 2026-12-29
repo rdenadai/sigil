@@ -132,6 +132,16 @@ fn package_details(filename: string, text: string, tables: map[string, Json]) ->
             return Err(package_field_failure(filename, text, 'version', '[package] version must be a string'))
     return Err(package_field_failure(filename, text, 'name', '[package] name must be an identifier'))
 
+fn visible_member(text: string) -> string:
+    let parts: list[string] = []
+    for scalar in text:
+        let point = int64(scalar)
+        if point < 32 or point == 127:
+            parts.append(''.join(['\\x', encoding.hex([byte(point)])]))
+        else:
+            parts.append(`{scalar}`)
+    return ''.join(parts)
+
 fn workspace_members(filename: string, text: string, section: Json) -> Result[list[string], SourceFailure]:
     let line = section_lines(text, 'workspace').get('members', 0)
     if section is map[string, Json] and section.len() == 1:
@@ -143,7 +153,10 @@ fn workspace_members(filename: string, text: string, section: Json) -> Result[li
             for item in members:
                 if item is not string or item == '':
                     return Err(manifest_failure(filename, '[workspace] every member is the path of a folder', text, line=line, code='E0343'))
-                if path.is_absolute(item) or item == '.' or '..' in path.parts(item) or path.normalize(item) != item or item.contains('\\') or item.contains('\0'):
+                for scalar in item:
+                    if int64(scalar) < 32 or int64(scalar) == 127:
+                        return Err(manifest_failure(filename, `[workspace] member '{visible_member(item)}' has a control character`, text, line=line, code='E0343'))
+                if path.is_absolute(item) or item == '.' or '..' in path.parts(item) or path.normalize(item) != item or item.contains('\\'):
                     return Err(manifest_failure(filename, `[workspace] member '{item}' must be a plain relative path such as 'libs/text'`, text, line=line, code='E0343'))
                 if item.contains('*') or item.contains('?') or item.contains('['):
                     return Err(manifest_failure(filename, `[workspace] member '{item}' cannot have a pattern; list each folder`, text, line=line, code='E0343'))
