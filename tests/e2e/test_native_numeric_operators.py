@@ -5,7 +5,8 @@ import subprocess
 
 import pytest
 
-from tests.e2e.native_harness import E2E_SKIP, run_asan, run_program
+from tests.e2e.native_harness import E2E_SKIP, compile_program, run_asan, run_program
+from tests.verification.solver import needs_z3
 
 
 pytestmark = [pytest.mark.e2e, E2E_SKIP]
@@ -16,6 +17,47 @@ def optimize(request):
     if request.param and shutil.which("opt") is None:
         pytest.skip("LLVM opt is required")
     return request.param
+
+
+@pytest.mark.parametrize("bits", [8, 32, 64])
+@pytest.mark.parametrize("verify", [False, pytest.param(True, marks=needs_z3)])
+def test_constant_floor_division_and_remainder(tmp_path, optimize, bits, verify):
+    kind = f"int{bits}"
+    limit = 1 << (bits - 1)
+    values = range(-128, 128) if bits == 8 else [-limit, 1 - limit, -9, -8, -1, 0, 1, 8, 9, limit - 1]
+    divisors = [1, 2, 8, limit // 2, 3, -8]
+    functions = []
+    calls = []
+    for index, divisor in enumerate(divisors):
+        functions.append(f"""fn check_{index}(x: {kind}) -> None:
+    let q = x
+    let r = x
+    q //= {divisor}
+    r %= {divisor}
+    assert q == x // {divisor}
+    assert r == x % {divisor}
+    assert q == x // {kind}({divisor})
+    assert r == x % {kind}({divisor})
+    print(`{{q}} {{r}}`)
+""")
+        calls.append(f"        check_{index}({kind}(text))")
+    program = tmp_path / "program.sl"
+    program.write_text(
+        "\n".join(functions)
+        + f"""
+fn main() -> None:
+    for text in '{" ".join(map(str, values))}'.split(' '):
+{"\n".join(calls)}
+"""
+    )
+    options = ["--optimize"] if optimize else []
+    if verify:
+        options.append("--verify=remove")
+    built = compile_program(program, tmp_path, *options)
+    assert built.returncode == 0, built.stderr
+    result = subprocess.run([tmp_path / "program"], capture_output=True, text=True, timeout=60)
+    assert result.returncode == 0, result.stderr
+    assert result.stdout.splitlines() == [f"{x // d} {x % d}" for x in values for d in divisors]
 
 
 @pytest.mark.parametrize("kind", ["int8", "int32", "int64"])
@@ -185,6 +227,8 @@ def test_byte_compound_division_and_shifts(tmp_path, optimize):
     let remainder = byte(255)
     let truncated = byte(255)
     let divisor = byte(2)
+    assert quotient // 2 == 127
+    assert remainder % 2 == 1
     assert quotient // divisor == 127
     assert remainder % divisor == 1
     assert truncated / divisor == 127.5
