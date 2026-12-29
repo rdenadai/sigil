@@ -27,6 +27,14 @@
         self.records.import_type(signature.return_type, owner)
         for kind in signature.parameter_types:
             self.records.import_type(kind, owner)
+        # Specialization must be able to substitute types used only in the
+        # callee's body, even after an intermediate module reexports it.
+        for kind in signature.type_uses:
+            self.records.import_type(kind, owner)
+        for kind in signature.hash_uses:
+            self.records.import_type(kind, owner)
+        for kind in signature.iteration_uses:
+            self.records.import_type(kind, owner)
         for requirements in signature.generics.bounds.values():
             for bound in requirements:
                 self.records.import_type(bound, owner)
@@ -133,10 +141,7 @@
             for name in layout.methods.keys():
                 let method = layout.methods.get(name)
                 if method is ClassMethod:
-                    let signature = method.signature
-                    self.records.import_type(signature.return_type, exported.layouts)
-                    for kind in signature.parameter_types:
-                        self.records.import_type(kind, exported.layouts)
+                    self.import_signature_types(method.signature, exported.layouts)
 
     fn import_module(self, node: Node) -> None:
         let address = node.value
