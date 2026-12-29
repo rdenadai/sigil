@@ -7,7 +7,7 @@ implemented: 2026-12-18
 superseded-by:
 categories: [toolchain]
 depends-on: []
-related: [034, 035, 046]
+related: [034, 035, 046, 124]
 ---
 # Built-in Linter
 
@@ -88,6 +88,7 @@ suppression comments; the `L` code is the diagnostic code.
 | `L0401` | `comptime-candidate` | warning | yes |
 | `L0501` | `sql-template` | warning | no |
 | `L0502` | `reference-cycle` | warning | no |
+| `L0503` | `unconditional-recursion` | warning | no |
 
 Common to the name rules: a name that starts with `_`, including `_` itself,
 is never reported. Function, method, lambda, and effect handler parameters are
@@ -151,6 +152,9 @@ not checked, and neither are names declared with `export` or re-exported with
   is reported when the writes are in different branches, when a variable got another object between
   them, or when the function gives the field another value later. See
   [SEP-092](092-weak-references.md#finding-cycles).
+- **`unconditional-recursion` (L0503).** Every modeled path in a synchronous
+  module function reaches a direct self call before it can return.
+  See [SEP-124](124-automatic-tail-recursion-elimination.md#diagnostics).
 
 ### Levels and exit status
 
@@ -288,3 +292,8 @@ comments, text and JSON output, and the `unused-import` fix. Tests live in
 ### Update — 2026-12-28
 
 - Connected lint diagnostics to the formatter, structured errors and purity analysis.
+
+### Update — 2026-12-29
+
+- Added `unconditional-recursion` to warn about missing base cases independently
+  of stack use under [SEP-124](124-automatic-tail-recursion-elimination.md).
