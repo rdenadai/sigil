@@ -32,31 +32,27 @@
         return Ok(self.hold_argument(try self.convert(other, kind, argument)))
 
     fn numeric_builtin(self, node: Node) -> Result[Operand, CodegenError]:
-        let nodes: list[Node] = []
-        for child in node.children:
-            if child.kind == 'SpreadExpression' and child.children.get(0).kind == 'TupleLiteral':
-                for item in child.children.get(0).children:
-                    nodes.append(item)
-            else:
-                nodes.append(child)
         let kind = self.node_kind(node)
         let ty = self.layouts.llvm_type(kind)
         let name = node.value
         let count: int64 = name == 'abs' ? 1 : 2
-        if nodes.len() != count or name == 'abs' and not scalar(kind):
-            return Err(unsupported(node))
         let start = self.managed_slots.len()
+        let operands = try self.builtin_operands(node)
+        if operands.len() != count or name == 'abs' and not scalar(kind):
+            return Err(unsupported(node))
         let values: list[string] = []
-        for child in nodes:
-            let argument = try self.convert(try self.expression(child), kind, child)
+        for operand in operands:
+            let argument = try self.convert(operand, kind, node)
             values.append(self.hold_argument(argument).value)
         let left = values.get(0)
         if name == 'abs':
             let value = try self.absolute_value(node, kind, left)
+            self.release_temporaries(start)
             return Ok(Operand { kind: kind, value: value })
         let right = values.get(1)
         let take_min = name == 'min'
         if floating(kind):
+            self.release_temporaries(start)
             let suffix = kind == 'float32' ? 'f32' : 'f64'
             let operation = take_min ? 'minnum' : 'maxnum'
             let callee = `llvm.{operation}.{suffix}`

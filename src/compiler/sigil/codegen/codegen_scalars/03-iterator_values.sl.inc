@@ -19,7 +19,10 @@
             return Ok(Operand { kind: kind, value: try self.range_iterator(source, element), owned: true })
         if self.layouts.object_layout(source_kind) is LoweredClass:
             return self.class_iterator_value(source, 'iter', source.token)
-        let value = try self.expression(source)
+        return self.iterator_operand(try self.expression(source), element, source)
+
+    fn iterator_operand(self, value: Operand, element: string, source: Node) -> Result[Operand, CodegenError]:
+        let kind = `Iterator[{element}]`
         let family = self.layouts.reference_family(value.kind)
         if family == 'iterator':
             return Ok(Operand { ...value, value: self.retain(value), owned: true })
@@ -128,7 +131,9 @@
             element := list_element(sum_parts(kind).get(0))
         if element == '' or not self.layouts.available(element):
             return Err(unsupported(node))
-        let iterator = try self.source_iterator(source, element)
+        let spread = node.value in ['iter', 'next', 'to_list'] and (node.children.len() > 1 or source.kind == 'SpreadExpression')
+        let iterator = (spread ? try self.iterator_operand(try self.unary_operand(node), element, node) :
+                        try self.source_iterator(source, element))
         if node.value == 'iter':
             return Ok(iterator)
         if node.value == 'reversed':

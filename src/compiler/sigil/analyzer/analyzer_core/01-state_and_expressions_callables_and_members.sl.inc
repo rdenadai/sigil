@@ -161,15 +161,34 @@
     fn callable_value(self, node: Node, index: int64, kind: string, narrowed: bool) -> string:
         let applied = self.bindings.get(index).callable_kind
         let effective = applied != '' ? applied : kind
-        let result = self.check_callable_arguments(node, effective, self.bindings.get(index).callable_required)
+        let arguments: list[Node] = []
+        if not self.callable_operands(node, arguments):
+            return ''
+        let expanded = Node(node.kind, node.value, node.token, arguments)
+        let indices: list[string] = []
+        let result = self.check_callable_arguments(expanded, effective, self.bindings.get(index).callable_required, indices)
+        if indices.len() > 0:
+            self.annotate(node, result, '@junction-callable', effective, binding_index=index, variant=','.join(indices))
+            return result
         # A call that leaves out a default of a mutable callable has to wait for the writes.
-        if result != '' and self.bindings.get(index).mutable and node.children.len() < self.records.arguments(effective).len() - 1:
+        if result != '' and self.bindings.get(index).mutable and arguments.len() < self.records.arguments(effective).len() - 1:
             self.note_callable_default(node.token, index, '', '')
         let route = narrowed ? '@narrowed-callable' : ''
         self.annotate(node, result, route, narrowed ? kind : '', binding_index=index)
         return result
 
-    fn check_callable_arguments(self, node: Node, kind: string, required: int64 = -1) -> string:
+    fn callable_operands(self, node: Node, arguments: list[Node]) -> bool:
+        for child in node.children:
+            if child.kind == 'SpreadExpression':
+                if not self.expand_spread(child, arguments):
+                    return false
+            else:
+                arguments.append(child)
+        return true
+
+    fn check_callable_arguments(self, node: Node, kind: string, required: int64 = -1,
+                               indices: Option[list[string]] = None) -> string:
+        let distributed: list[string] = []
         if not self.require_call_effects(callable_effects(kind), node.token):
             return ''
         let types = self.records.arguments(kind)
@@ -199,9 +218,20 @@
             let actual = self.expression_type(argument, wanted)
             if self.records.base(result) == 'Task' and self.records.junction(actual) and not self.records.junction(wanted) and wanted != 'bool':
                 return self.junction_task_error(node.token)
-            if actual != '' and not self.can_store(wanted, actual, argument):
+            if (indices is list[string] and self.records.junction(actual) and not self.records.junction(wanted) and
+                wanted != 'bool' and self.junction_argument_fits(wanted, actual, 0)):
+                if node.children.len() != count:
+                    self.skip(argument.token)
+                    return ''
+                for requirement in callable_effects(kind):
+                    if requirement != 'Blocking':
+                        self.error(node.token, 'E0431', `A junction cannot call a function with effects for each member: it performs {requirement}`)
+                        return ''
+                distributed.append(actual)
+                indices.append(string(position + 1))
+            else if actual != '' and not self.can_store(wanted, actual, argument):
                 self.error(argument.token, 'E0307', `Argument {position + 1} expects {wanted}, got {actual}`)
-        return result
+        return distributed.len() == 0 ? result : self.junction_call_result(distributed, result, 0)
 
     fn cast_expression(self, node: Node) -> string:
         let target = type_name(node.value)

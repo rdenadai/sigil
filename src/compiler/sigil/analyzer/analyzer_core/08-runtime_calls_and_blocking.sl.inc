@@ -251,11 +251,17 @@
         if index < 0 and binding < 0 and node.value == 'reversed':
             return self.reversed_call(node)
         if index < 0 and binding < 0 and node.value in ['iter', 'next', 'take', 'skip', 'to_list']:
-            for argument in node.children:
+            let arguments: list[Node] = []
+            if node.value in ['iter', 'next', 'to_list']:
+                if not self.callable_operands(node, arguments):
+                    return ''
+            else:
+                arguments := node.children
+            for argument in arguments:
                 if argument.kind in ['TypeArguments', 'NamedArgument', 'SpreadExpression']:
                     self.skip(argument.token)
                     return ''
-            return self.iterator_call(node)
+            return self.iterator_call(Node(node.kind, node.value, node.token, arguments))
         if index < 0 and binding < 0 and node.value in ['abs', 'min', 'max']:
             return self.numeric_builtin(node)
         if index < 0 and binding < 0 and node.value == 'clone':
@@ -356,20 +362,11 @@
                 return ''
             if argument.kind == 'SpreadExpression':
                 spread := true
-                let value = argument.children.get(0)
-                if value.kind != 'TupleLiteral':
-                    self.skip(argument.token)
+                let before = arguments.len()
+                if not self.expand_spread(argument, arguments, name == 'abs' and node.children.len() == 1 ? name : ''):
                     return ''
-                if name == 'abs' and node.children.len() == 1 and value.children.len() != 1:
-                    self.error(argument.token, 'E0300', 'abs spread requires a one-element tuple')
-                    return ''
-                let tuple_kind = self.expression_type(value)
-                if tuple_kind == '':
-                    return ''
-                let parts = self.records.arguments(tuple_kind)
-                for index in 0..parts.len():
-                    arguments.append(value.children.get(index))
-                    kinds.append(parts.get(index))
+                for index in before..arguments.len():
+                    kinds.append(self.expression_type(arguments.get(index)))
             else:
                 arguments.append(argument)
                 kinds.append(self.expression_type(argument))

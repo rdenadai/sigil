@@ -137,13 +137,16 @@
                 return ''
             if not self.require_call_effects(callable_effects(member), node.token):
                 return ''
-        if node.children.len() != count:
-            self.error(node.token, 'E0306', `'{node.value}' expects {count} arguments, got {node.children.len()}`)
+        let arguments: list[Node] = []
+        if not self.callable_operands(node, arguments):
+            return ''
+        if arguments.len() != count:
+            self.error(node.token, 'E0306', `'{node.value}' expects {count} arguments, got {arguments.len()}`)
             return ''
         let distributed = [kind]
         let indices = ['0']
         for index in 0..count:
-            let argument = node.children.get(index)
+            let argument = arguments.get(index)
             if argument.kind in ['NamedArgument', 'SpreadExpression', 'TypeArguments']:
                 self.skip(argument.token)
                 return ''

@@ -57,8 +57,6 @@
     fn call_value(self, node: Node, slot: StorageSlot, closure_kind: string) -> Result[Operand, CodegenError]:
         let parts = callable_parts(closure_kind)
         let declared = self.local_callables.get(slot.address)
-        if declared is None and parts.len() != node.children.len() + 1:
-            return Err(unsupported(node))
         let start = self.managed_slots.len()
         let closure = self.hold_argument(self.load_slot(slot, closure_kind))
         let target = self.output(`extractvalue {CALLABLE_VALUE} {closure.value}, 0`)
@@ -78,9 +76,11 @@
             for value in supplied:
                 arguments.append(`{self.layouts.payload_type(value.kind)} {value.value}`)
         else:
-            for index in 0..node.children.len():
-                let argument = node.children.get(index)
-                let value = self.hold_argument(try self.convert(try self.expression(argument), parts.get(index), argument))
+            let supplied = try self.builtin_operands(node)
+            if parts.len() != supplied.len() + 1:
+                return Err(unsupported(node))
+            for index in 0..supplied.len():
+                let value = self.hold_argument(try self.convert(supplied.get(index), parts.get(index), node))
                 arguments.append(`{self.layouts.payload_type(value.kind)} {value.value}`)
         let kind = parts.get(parts.len() - 1)
         let call = `call {self.layouts.llvm_type(kind)} {target}({', '.join(arguments)})`

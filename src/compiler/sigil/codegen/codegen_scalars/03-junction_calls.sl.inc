@@ -135,8 +135,8 @@
         let start = self.managed_slots.len()
         let receiver = self.resolve_kind(info.reference_name)
         let values = [self.hold_argument(self.load_slot(slot, receiver))]
-        for argument in node.children:
-            values.append(self.hold_argument(try self.expression(argument)))
+        for argument in (try self.builtin_operands(node)):
+            values.append(argument)
         let distributed: set[int64] = {}
         for index in info.variant.split(','):
             distributed.add(int64(index))
@@ -154,7 +154,7 @@
         let arguments = [`ptr {environment}`, 'ptr null', 'ptr null']
         let start = self.managed_slots.len()
         for index in 1..values.len():
-            let value = self.hold_argument(try self.convert(values.get(index), parts.get(index - 1), node.children.get(index - 1)))
+            let value = self.hold_argument(try self.convert(values.get(index), parts.get(index - 1), node))
             arguments.append(`{self.layouts.payload_type(value.kind)} {value.value}`)
         let result = parts.get(parts.len() - 1)
         let call = `call {self.layouts.llvm_type(result)} {callee}({', '.join(arguments)})`
