@@ -98,6 +98,8 @@
                 return target
             self.error(value.token, 'E0300', `Cannot assign {self.records.shown(actual)} to {self.records.shown(target)}`)
             return ''
+        if self.is_numeric_choice(value, target):
+            return self.adapt_junction_operand(value, actual, target)
         return self.fit_generic_argument(target, actual, value)
 
     fn collection_literal_member(self, node: Node, kind: string) -> bool:

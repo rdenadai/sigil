@@ -501,7 +501,7 @@
         let item = operand
         loop item.kind == 'Parenthesized' or item.kind == 'UnaryExpression' and item.token.kind in ['+', '-']:
             item := item.children.get(0)
-        return item.kind in ['IntegerLiteral', 'FloatLiteral']
+        return item.kind in ['IntegerLiteral', 'FloatLiteral'] or self.is_numeric_choice(item, 'float64')
 
     fn chained_comparison(self, node: Node) -> string:
         let operators = node.children.get(0).children

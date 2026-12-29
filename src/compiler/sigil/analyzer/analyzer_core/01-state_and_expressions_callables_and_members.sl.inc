@@ -298,6 +298,9 @@
             let rhs = self.integer_constant(node.children.get(1))
             let a = lhs ?? 0
             let b = rhs ?? 0
+            # Unlike the quotient, a remainder always fits its dividend's width.
+            if node.token.kind == '%' and lhs is not None and b != 0:
+                return b == -1 ? 0 : a % b
             if lhs is None or rhs is None or not fits_int32(a) or not fits_int32(b):
                 return None
             return match node.token.kind:
@@ -305,7 +308,6 @@
                 '-' => a - b
                 '*' => a * b
                 '//' => b == 0 ? None : a // b
-                '%' => b == 0 ? None : a % b
                 _ => None
         return None
 
@@ -530,7 +532,7 @@
             let element = self.records.arguments(kind).get(0)
             if numeric_type(element) and element not in ['byte', 'complex']:
                 for value in operand.children:
-                    if signed_integer_literal(value) is None and not (floating_type(element) and value.kind == 'FloatLiteral'):
+                    if not self.is_number_operand(value, element):
                         return ''
                 return kind
         if self.records.base(kind) == 'Result' and operand.kind == 'CallExpression' and operand.value in ['Ok', 'Err']:
