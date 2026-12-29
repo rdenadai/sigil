@@ -186,3 +186,12 @@ test 'a present option skips a fallback which resumes twice':
     assert_eq(requests.len(), int64(0))
     assert_eq(pick_name(None, requests), 'one/two')
     assert_eq(requests.len(), int64(1))
+
+test 'an optional Result supplies both branches to Ok and Err':
+    let present: Option[Result[complex, string]] = Ok(complex(1.0, 2.0))
+    let failed: Option[Result[complex, string]] = Err('missing')
+    let fallback: Result[complex, string] = Err('empty')
+    let expected: Result[complex, string] = Ok(complex(1.0, 2.0))
+    let error: Result[complex, string] = Err('missing')
+    assert_eq(present ?? fallback, expected)
+    assert_eq(failed ?? fallback, error)

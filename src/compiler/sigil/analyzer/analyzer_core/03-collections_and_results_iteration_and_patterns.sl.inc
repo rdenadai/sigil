@@ -324,8 +324,11 @@
             self.error(node.token, 'E0306', `{node.value} expects one argument`)
             return ''
         let ok = node.value == 'Ok'
-        let typed = self.records.base(expected) == 'Result'
-        let kinds = typed ? self.records.arguments(expected) : []
+        # The surrounding conversion wraps the constructed result in Option.
+        # Both variants still need the full result type to infer the other arm.
+        let result = self.records.base(expected) == 'Option' ? self.records.arguments(expected).get(0) : expected
+        let typed = self.records.base(result) == 'Result'
+        let kinds = typed ? self.records.arguments(result) : []
         let value = arguments.get(0)
         let required = typed ? kinds.get(ok ? 0 : 1) : ''
         let actual = self.expression_type(value, required)
@@ -337,7 +340,7 @@
             if issue is AnalysisIssue:
                 self.open_results.append(issue)
             return kind
-        return self.check_result_payload(node.value, value, actual, required) ? expected : ''
+        return self.check_result_payload(node.value, value, actual, required) ? result : ''
 
     fn contextual_match(self, node: Node) -> bool:
         let expression = node
