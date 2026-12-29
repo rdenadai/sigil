@@ -5,6 +5,9 @@ proposed: 2026-09-11
 approved: 2026-09-11
 implemented: 2026-09-22
 superseded-by:
+categories: [fundamentals]
+depends-on: []
+related: [015, 028]
 ---
 # Control Flow
 
@@ -202,3 +205,9 @@ handler clauses.
 - [Iterator Values and Consumption](028-iterator-values-and-consumption.md)
 - [Result and Try](018-result-and-try.md) for fallible Iterator loops.
 - [Operators](004-operators.md) for conditions and assignment expressions.
+
+## Revision history
+
+### Update — 2026-12-28
+
+- Added navigation from control flow to pattern matching and iterator loops.

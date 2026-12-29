@@ -5,6 +5,9 @@ proposed: 2026-12-25
 approved: 2026-12-25
 implemented: 2026-12-25
 superseded-by:
+categories: [numerical-computing]
+depends-on: [059]
+related: [087]
 ---
 
 # Fuzzy Logic
@@ -99,3 +102,9 @@ each place, and the center of the area is the answer.
 ## Not included
 
 - The method of Sugeno, and fuzzy groups.
+
+## Revision history
+
+### Update — 2026-12-28
+
+- Connected fuzzy logic to matrix operations and related statistical functions.

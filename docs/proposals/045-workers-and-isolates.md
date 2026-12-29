@@ -5,6 +5,9 @@ proposed: 2026-12-18
 approved: 2026-12-18
 implemented: 2026-12-23
 superseded-by:
+categories: [concurrency, memory]
+depends-on: [040]
+related: [044, 070]
 ---
 # Workers and Isolates
 
@@ -715,3 +718,9 @@ cross-worker deadlock detection, `io.read_line` in workers, Windows.
 - [Standard Library Modules](042-standard-library-modules.md)
 - [Structured Type Diagnostics](034-structured-diagnostics.md)
 - [SEP index](README.md#sep-index)
+
+## Revision history
+
+### Update — 2026-12-28
+
+- Linked worker isolation to the executor, child processes and worker pools.

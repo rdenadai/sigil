@@ -5,6 +5,9 @@ proposed: 2026-12-19
 approved: 2026-12-23
 implemented: 2026-12-24
 superseded-by:
+categories: [verification]
+depends-on: [046]
+related: [048, 055]
 ---
 
 # Design by Contract
@@ -333,3 +336,9 @@ for constant values.
 - [Built-in Test Runner](037-test-runner.md)
 - [Language reference](../lang/README.md)
 - [SEP index](README.md#sep-index)
+
+## Revision history
+
+### Update — 2026-12-28
+
+- Linked contract expressions to purity, refinement types and static verification.

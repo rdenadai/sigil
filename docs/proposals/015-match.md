@@ -5,6 +5,9 @@ proposed: 2026-09-11
 approved: 2026-09-12
 implemented: 2026-09-22
 superseded-by:
+categories: [fundamentals]
+depends-on: [006]
+related: [043, 049]
 ---
 # Match
 
@@ -69,3 +72,9 @@ block.
 ## See also
 
 - [Result and try](018-result-and-try.md)
+
+## Revision history
+
+### Update — 2026-12-28
+
+- Linked pattern matching to control flow, union patterns and sum types.
