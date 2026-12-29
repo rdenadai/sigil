@@ -440,6 +440,28 @@
             return ''
         let written = self.applications.get(template)
         let obtained = self.applications.get(actual)
+        if written is AppliedRecord and written.base in ['any', 'all'] and obtained is AppliedRecord and written.base == obtained.base:
+            # A junction can repeat an alternative and need not follow the
+            # declaration's order. Match concrete alternatives first.
+            let seen: set[string] = {}
+            let unbound: list[string] = []
+            for pattern in written.arguments:
+                if pattern.starts_with('$') and fixed.get(pattern) is None and found.get(pattern) is None and not unbound.contains(pattern):
+                    unbound.append(pattern)
+            let position: int64 = 0
+            for member in obtained.arguments:
+                if not seen.add(member):
+                    continue
+                let matches = false
+                for pattern in written.arguments:
+                    let expected = fixed.get(pattern, found.get(pattern, pattern))
+                    if self.accepts(expected, member):
+                        matches := true
+                        break
+                if not matches and position < unbound.len():
+                    found.set(unbound.get(position), member)
+                    position += 1
+            return ''
         if written is AppliedRecord and written.base == 'tuple...' and obtained is AppliedRecord and obtained.base in ['tuple', 'tuple...', 'Entry']:
             for kind in obtained.arguments:
                 let mismatch = self.infer(written.arguments.get(0), kind, fixed, found)

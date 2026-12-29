@@ -154,6 +154,10 @@
                 let fallback = try self.implicit_parent_argument(implicit_parent, parameter, receiver, kind)
                 values.set(index, self.hold_argument(fallback))
                 continue
+            if (callee == '' and parameter.children.len() == 2 and parameter.children.get(1).kind == 'NoneLiteral'
+                and option_part(kind) != ''):
+                values.set(index, Operand { kind: kind, value: 'zeroinitializer' })
+                continue
             if parameter.children.len() < 2 or callee == '':
                 return Err(unsupported(node))
             if closure_environment != '':

@@ -479,7 +479,7 @@
 
     fn specialize_call(self, node: Node, signature: Signature, arguments: list[Node], positions: list[int64], type_arguments: list[Node], expected: string, exact_arity: bool, origin: Node, inherited_precondition: Option[Signature]) -> string:
         for kind in signature.parameter_types:
-            if self.records.contains_junction(kind):
+            if self.records.contains_junction(kind) and not self.records.junction(kind):
                 self.skip(node.token)
                 return ''
         let bindings: map[string, string] = {}
@@ -521,6 +521,7 @@
                             self.records.covers(written, TO_JSON, signature.generics) and
                             self.json_literal_tree(value))
                 if infer_remaining and (value.kind == 'LambdaExpression' or
+                    value.kind == 'JunctionLiteral' and value.children.len() == 0 and self.records.junction(written) or
                     not json and written.contains('$') and (self.needs_collection_context(value) or self.contextual_match(value))):
                     dependent.append(index)
                     actual_types.append('')

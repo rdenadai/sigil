@@ -4,6 +4,10 @@
         if member.kind != 'CallExpression':
             return false
         for argument in member.children:
+            if argument.kind == 'TypeArguments':
+                continue
+            if argument.kind == 'CastExpression' and argument.children.len() == 1 and argument.children.get(0).kind == 'IntegerLiteral':
+                continue
             if argument.kind not in ['IntegerLiteral', 'FloatLiteral', 'StringLiteral', 'CharLiteral', 'ByteLiteral', 'BooleanLiteral', 'NoneLiteral']:
                 return false
         return true
