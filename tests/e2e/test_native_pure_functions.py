@@ -281,3 +281,26 @@ fn main() -> None:
     else:
         assert result.returncode != 0
         assert "E0393" in result.stderr
+
+
+@pytest.mark.parametrize("origin", ["Cell()", "borrowed"])
+def test_pure_scalar_write_needs_a_fresh_receiver(tmp_path: Path, origin: str) -> None:
+    source = f"""\
+class Cell:
+    pub value: int32 = 0
+
+pure fn copy_value(borrowed: Cell) -> int32:
+    let result = {origin}
+    result.value := borrowed.value + 1
+    return result.value
+
+fn main() -> None:
+    print(copy_value(Cell()))
+"""
+    result = run_program(tmp_path, source, capture_native_output=True)
+    if origin == "Cell()":
+        assert result.returncode == 0, result.stderr
+        assert result.stdout == "1\n"
+    else:
+        assert result.returncode != 0
+        assert "E0391" in result.stderr

@@ -24,7 +24,14 @@
             let field = self.borrowed_class_field_type(unit, receiver, node.value)
             if field != '':
                 if writing:
+                    if owned_collection and node.children.len() == 0 and text_scalar(refinement_storage(field)):
+                        return None
                     if owner == '' or owner != self.constructor_owner:
+                        if parameter is BorrowedParameter:
+                            let description = `changes its parameter '{parameter.name}'`
+                            let action = `assigns the field '{node.value}'`
+                            return PurityFailure { token: parameter.token, code: 'E0391', description: description,
+                                                   reason: description, action: action, note: `The function {action}` }
                         return impurity_at(node, `changes the field '{node.value}' of a borrowed object`)
                 else:
                     if node.children.len() == 0:
@@ -94,7 +101,7 @@
                     return unit.layouts.substitute(field.kind, unit.layouts.class_bindings(projected))
         return ''
 
-    fn member(self, node: Node, module_name: string, owner: string, writing: bool = false) -> Option[PurityFailure]:
+    fn member(self, node: Node, module_name: string, owner: string, writing: bool = false, assignment: Option[Token] = None) -> Option[PurityFailure]:
         let info = self.info(node, module_name)
         if info is not Annotation:
             return PurityFailure { token: node.token }
@@ -148,6 +155,11 @@
             return failure
         let parameter: Option[BorrowedParameter] = None
         let selection = node.children.get(0)
+        if writing and assignment is Token and owner == '' and self.borrowed_classes:
+            let root = `{module_name}:{info.binding_index}`
+            let name = subject.parameter ? subject.name : self.input_names.get(root, '')
+            if name != '' and not self.assigned.contains(root):
+                parameter := BorrowedParameter { token: assignment, name: name }
         if (self.contract_mode and self.active.len() == 0 and subject.parameter
             and selection.kind == 'CallExpression' and mutates_collection(selection.value)):
             # Record invariants borrow the enclosing record as a whole.
@@ -303,7 +315,7 @@
                 return PurityFailure { token: node.token, description: 'changes `self`', code: 'E0391',
                                        note: `The function assigns the field '{field}'` }
             let failure = target.kind == 'Identifier' ? self.identifier(target, module_name, true) :
-                self.member(target, module_name, owner, true)
+                self.member(target, module_name, owner, true, node.token)
             if failure is PurityFailure or node.children.len() == 1:
                 return failure
             return self.node(node.children.get(1), module_name, owner)

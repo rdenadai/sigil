@@ -30,6 +30,7 @@ class LocalPurity:
     allocated: set[string] = {}
     fresh_literals: set[string] = {}
     collection_aliases: map[string, string] = {}
+    input_names: map[string, string] = {}
     owned_parameters: set[string] = {}
     assigned: set[string] = {}
     borrowed_inputs: bool = false
@@ -164,12 +165,20 @@ class LocalPurity:
                 let value = node.children.get(initializer)
                 let name = `{module_name}:{info.binding_index}`
                 let collection_literal = value.kind in ['ListLiteral', 'MapLiteral', 'SetLiteral', 'ArrayLiteral']
-                if collection_literal or (info.inferred.starts_with('list[') and self.fresh_list_source(value, module_name, {}, {})):
+                let invocation = value.kind == 'CallExpression' ? self.info(value, module_name) : None
+                let instance = invocation is Annotation and invocation.reference_module == '@new'
+                if instance or collection_literal or (info.inferred.starts_with('list[') and self.fresh_list_source(value, module_name, {}, {})):
                     self.fresh_literals.add(name)
                 else if value.kind == 'Identifier':
                     let original = self.info(value, module_name)
                     if original is Annotation and original.binding_index >= 0:
-                        self.collection_aliases.set(name, `{module_name}:{original.binding_index}`)
+                        let source = `{module_name}:{original.binding_index}`
+                        self.collection_aliases.set(name, source)
+                        let initial = self.binding(original.binding_index, module_name)
+                        if initial is Binding:
+                            let parameter = initial.parameter ? initial.name : self.input_names.get(source, '')
+                            if parameter != '':
+                                self.input_names.set(name, parameter)
         else if node.kind == 'DestructuringAssignment':
             # An assigned local can now alias a borrowed collection.
             let pending = [node.children.get(1)]
