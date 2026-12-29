@@ -181,7 +181,7 @@
         return true
 
     fn destructured_class(self, pattern: Node, kind: string, layout: ClassLayout,
-                         leaves: list[DestructuredLeaf], names: set[string]) -> bool:
+                         leaves: list[DestructuredLeaf], names: set[string], matching: Option[PatternBindings] = None) -> bool:
         if self.records.class_as(kind, layout.name) == '':
             self.error(pattern.token, 'E0376', 'Class pattern does not match subject')
             return false
@@ -200,7 +200,11 @@
             let member = owner.fields.get(field.value)
             if member is not ClassField or not self.can_access_class_member(owner, member.public, field, 'attribute'):
                 return false
-            if not self.destructured_leaves(field.children.get(0), self.projected_field(kind, owner, member), leaves, names):
+            let projected = self.projected_field(kind, owner, member)
+            if matching is PatternBindings:
+                if not self.check_pattern(field.children.get(0), projected, matching):
+                    return false
+            else if not self.destructured_leaves(field.children.get(0), projected, leaves, names):
                 return false
         return true
 

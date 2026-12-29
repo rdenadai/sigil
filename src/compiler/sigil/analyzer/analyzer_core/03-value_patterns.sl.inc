@@ -63,7 +63,14 @@
 
     fn record_pattern(self, pattern: Node, subject: string, names: PatternBindings) -> bool:
         let layout = self.records.get(subject)
-        let written = self.records.get(self.pattern_nominal_kind(pattern))
+        let nominal = self.pattern_nominal_kind(pattern)
+        let requested = self.classes.get(self.records.base(nominal))
+        if requested is ClassLayout:
+            if not self.destructured_class(pattern, subject, requested, [], {}, matching=names):
+                return false
+            self.annotate(pattern, subject)
+            return true
+        let written = self.records.get(nominal)
         if layout is RecordLayout and written is RecordLayout and layout.name == written.name:
             return self.record_pattern_fields(pattern, subject, layout, names)
         self.skip(pattern.token)
