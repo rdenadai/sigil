@@ -71,3 +71,23 @@ let seen: set[Expr[{kind}]] = {{}}
         (error,) = errors
         subject = "Expr[bool]" if kind == "bool" else "list[string]"
         assert (error["code"], error["message"]) == ("E0305", f"Set element type '{subject}' is not hashable")
+
+
+@pytest.mark.e2e
+def test_named_type_before_variant_keeps_indexed_projection(native_codegen: Path, tmp_path: Path) -> None:
+    (tmp_path / "main.sl").write_text(
+        """record Point:
+    x: int32
+enum Box[T]:
+    Full { item: T }
+fn main() -> None:
+    let points = any(Point { x: 7 }, Point { x: 8 })
+    let i = 0
+    let box = Box[Point].Full { item: Point { x: 7 } }
+    print(points[i].x)
+    print(box)
+"""
+    )
+    result = run_check(native_codegen, tmp_path, "--format=json", "main.sl")
+    assert result.returncode == 0, result.stdout
+    assert json.loads(result.stdout)["diagnostics"] == []

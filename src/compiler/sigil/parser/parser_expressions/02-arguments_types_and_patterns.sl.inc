@@ -7,6 +7,14 @@
         let _ = try self.take(']')
         return Ok(arguments)
 
+    fn record_follows(self, start: int64) -> bool:
+        # A qualified literal can place type arguments before the variant.
+        # Keep ordinary xs[i].field as an index followed by a projection.
+        let cursor = start
+        loop self.tokens.get(cursor).kind == '.' and self.tokens.get(cursor + 1).kind == 'IDENTIFIER':
+            cursor += 2
+        return self.tokens.get(cursor).kind == '{'
+
     fn may_apply_types(self, opening: int64) -> bool:
         # A first argument that is not a name has its own disambiguation rule.
         let first = self.tokens.get(opening + 1).kind
@@ -15,7 +23,7 @@
         let second = self.tokens.get(opening + 2).kind
         if second == ']':
             let following = self.tokens.get(opening + 3).kind
-            return following == '(' or following == '{'
+            return following == '(' or self.record_follows(opening + 3)
         if second != '[' and second != '.' and second != ',' and second != '=':
             return false
         let cached = self.type_argument_brackets.get(opening)
@@ -38,7 +46,7 @@
                 # An array type can run the expression parser for its length.
                 # Keep its original speculation even when the final result
                 # would be rewound.
-                let maybe = pair.separated or latest_array > pair.opening or following == '(' or following == '{'
+                let maybe = pair.separated or latest_array > pair.opening or following == '(' or self.record_follows(cursor + 1)
                 self.type_argument_brackets.set(pair.opening, maybe)
             else if kind == ',' or kind == '=':
                 let last = brackets.len() - 1
@@ -64,7 +72,7 @@
             let next = self.peek().kind
             let explicit = first.kind != 'IDENTIFIER' or candidates.len() > 1 or candidates.get(0).kind == 'TypeNamedArgument'
             let nested = self.tokens.get(saved + 2).kind == '['
-            if next == '(' and (single_named or nested or explicit) or next == '{' or explicit:
+            if next == '(' and (single_named or nested or explicit) or self.record_follows(self.position) or explicit:
                 return Node('TypeArguments', '', anchor, candidates)
         self.position := saved
         self.layout_depth := depth
