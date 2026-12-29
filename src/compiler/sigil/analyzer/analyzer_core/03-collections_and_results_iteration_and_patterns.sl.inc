@@ -41,13 +41,10 @@
         let spread = false
         for argument in node.children:
             if argument.kind == 'SpreadExpression':
-                let value = argument.children.get(0)
-                if value.kind != 'TupleLiteral':
-                    self.skip(argument.token)
+                if not self.expand_spread(argument, arguments):
                     return ''
                 spread := true
-                for item in value.children:
-                    arguments.append(item)
+                loop anchors.len() < arguments.len():
                     anchors.append(argument.token)
             else if argument.kind in ['NamedArgument', 'TypeArguments']:
                 self.skip(argument.token)

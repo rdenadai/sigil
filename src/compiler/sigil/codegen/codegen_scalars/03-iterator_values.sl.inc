@@ -135,11 +135,10 @@
             for child in node.children:
                 if child.kind == 'SpreadExpression':
                     let start = self.managed_slots.len()
-                    let values = try self.builtin_operands(node)
+                    let values = try self.builtin_operands(node, element)
                     if values.len() != 2:
                         return Err(unsupported(node))
-                    let iterator = try self.iterator_operand(values.get(0), element, source)
-                    self.hold_temporary(iterator)
+                    let iterator = values.get(0)
                     let count = try self.coerce(values.get(1), 'int64', node)
                     return Ok(self.limited_iterator_adapter(node, iterator, element, kind, count, start))
         let spread = node.value in ['iter', 'next', 'to_list'] and (node.children.len() > 1 or source.kind == 'SpreadExpression')
@@ -231,8 +230,13 @@
         let arguments: list[Node] = []
         for argument in node.children:
             if argument.kind == 'SpreadExpression':
-                for item in argument.children.get(0).children:
-                    arguments.append(item)
+                let source = argument.children.get(0)
+                if source.kind == 'TupleLiteral':
+                    for item in source.children:
+                        arguments.append(item)
+                else:
+                    for part in tuple_parts(self.node_kind(source)):
+                        arguments.append(Node('TupleCallPart', part, argument.token, []))
             else:
                 arguments.append(argument)
         return arguments
@@ -241,16 +245,18 @@
         if arguments.len() != 2:
             return Err(unsupported(node))
         let callback = arguments.get(1)
-        let parts = callable_parts(self.node_kind(callback))
+        let parts = callable_parts(callback.kind == 'TupleCallPart' ? callback.value : self.node_kind(callback))
         if parts.len() != 2 or parts.get(1) == 'none':
             return Err(unsupported(callback))
         let input = parts.get(0)
         let output_kind = iterator_element(kind)
         let filter_values = node.value == 'filter'
-        let iterator = try self.source_iterator(arguments.get(0), input)
         let start = self.managed_slots.len()
-        self.hold_temporary(iterator)
-        let closure = self.hold_argument(try self.expression(callback))
+        let values = try self.builtin_operands(node, input)
+        if values.len() != 2:
+            return Err(unsupported(node))
+        let iterator = values.get(0)
+        let closure = values.get(1)
         let target = self.output(`extractvalue {CALLABLE_VALUE} {closure.value}, 0`)
         let environment = self.output(`extractvalue {CALLABLE_VALUE} {closure.value}, 1`)
         self.element_types.add(input)

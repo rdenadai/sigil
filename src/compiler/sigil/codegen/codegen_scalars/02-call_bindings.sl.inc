@@ -26,18 +26,18 @@
 
     # Evaluate all sources, including empty tuples, before invoking a builtin.
     # Keep borrowed values alive across later mutations and early returns.
-    fn builtin_operands(self, node: Node) -> Result[list[Operand], CodegenError]:
+    fn builtin_operands(self, node: Node, iterate: string = '') -> Result[list[Operand], CodegenError]:
         let values: list[Operand] = []
         for child in node.children:
             if child.kind == 'TypeArguments':
                 continue
             if child.kind != 'SpreadExpression':
-                values.append(self.hold_argument(try self.expression(child)))
+                try self.push_builtin_operand(values, child, iterate)
                 continue
             let source = child.children.get(0)
             if source.kind == 'TupleLiteral':
                 for item in source.children:
-                    values.append(self.hold_argument(try self.expression(item)))
+                    try self.push_builtin_operand(values, item, iterate)
                 continue
             let aggregate = self.hold_argument(try self.expression(source))
             if not fixed_tuple_kind(aggregate.kind):
@@ -45,8 +45,19 @@
             let parts = tuple_parts(aggregate.kind)
             for index in 0..parts.len():
                 let value = self.output(`extractvalue {self.layouts.llvm_type(aggregate.kind)} {aggregate.value}, {index}`)
-                values.append(Operand { kind: parts.get(index), value: value })
+                let item = Operand { kind: parts.get(index), value: value }
+                if iterate != '' and values.len() == 0:
+                    values.append(self.hold_argument(try self.iterator_operand(item, iterate, source)))
+                else:
+                    values.append(item)
         return Ok(values)
+
+    # Capture a collection's iterator before the count or callback can mutate it.
+    fn push_builtin_operand(self, values: list[Operand], child: Node, iterate: string) -> Result[None, CodegenError]:
+        let value = (iterate != '' and values.len() == 0 ? try self.source_iterator(child, iterate) :
+                     try self.expression(child))
+        values.append(self.hold_argument(value))
+        return Ok(None)
 
     fn unary_operand(self, node: Node) -> Result[Operand, CodegenError]:
         if node.children.len() == 1 and node.children.get(0).kind != 'SpreadExpression':

@@ -4,7 +4,7 @@
         if arguments.len() != count:
             return Err(unsupported(node))
         let callback_node = arguments.get(count - 1)
-        let callback_kind = self.node_kind(callback_node)
+        let callback_kind = callback_node.kind == 'TupleCallPart' ? callback_node.value : self.node_kind(callback_node)
         let effectful = has_callable_user_effects(callback_kind)
         if effectful and self.effect_signal == 'null':
             return Err(unsupported(callback_node))
@@ -14,19 +14,22 @@
         let element = parts.get(count - 2)
         let carried = sum_parts(kind).get(0)
         let start = self.managed_slots.len()
-        let iterator = self.hold_argument(try self.source_iterator(arguments.get(0), element))
+        let values = try self.builtin_operands(node, element)
+        if values.len() != count:
+            return Err(unsupported(node))
+        let iterator = values.get(0)
         let accumulator = ''
         let ty = self.layouts.payload_type(carried)
         let managed = reducing and self.needs_storage(carried)
         if reducing:
             let seed = arguments.get(1)
-            let initial = try self.convert(try self.expression(seed), carried, seed)
+            let initial = try self.convert(values.get(1), carried, seed)
             let retained = self.retain(initial)
             accumulator := self.entry_slot(ty)
             self.lines.append(`    store {ty} {retained}, ptr {accumulator}`)
             if managed:
                 self.managed_slots.append(StorageSlot { kind: carried, address: accumulator })
-        let callback = self.hold_argument(try self.expression(callback_node))
+        let callback = values.get(count - 1)
         let callee = self.output(`extractvalue {CALLABLE_VALUE} {callback.value}, 0`)
         let environment = self.output(`extractvalue {CALLABLE_VALUE} {callback.value}, 1`)
         let place = self.entry_slot(self.layouts.element_storage_type(element))
