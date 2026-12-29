@@ -332,6 +332,8 @@
         if arguments.len() != shape.parameter_types.len() and shape.parameter_types.len() == 0:
             self.error(member.token, 'E0306', `{shape.name} expects no arguments`)
             return ''
+        if family in ['list', 'array'] and member.value == 'contains':
+            signature.name := member.value
         let inferred = self.call_signature(Node(member.kind, member.value, member.token, arguments), signature, '')
         let actual = implicit_absent and inferred != '' ? value : inferred
         let lowering = implicit_absent ? 'absent-fallback' : map_contains and member.children.len() == 2 ? `contains-{mode}` : ''

@@ -1,4 +1,11 @@
     fn provided_compare(self, receiver: Operand, member: Node) -> Result[Operand, CodegenError]:
+        if junction_kind(self.node_kind(member)):
+            let start = self.managed_slots.len()
+            let held = self.hold_argument(receiver)
+            let argument = try self.expression(collection_argument(member.children.get(0)))
+            let mapped = try self.distribute_binary(member, self.node_kind(member), held, argument)
+            self.release_temporaries(start)
+            return Ok(mapped)
         let start = self.managed_slots.len()
         let left = self.hold_argument(receiver)
         let operands = try self.provided_operands(receiver.kind, member, 1)
@@ -8,6 +15,13 @@
         return Ok(Operand { kind: 'int32', value: order })
 
     fn provided_equals(self, receiver: Operand, member: Node) -> Result[Operand, CodegenError]:
+        if junction_kind(self.node_kind(member)):
+            let start = self.managed_slots.len()
+            let held = self.hold_argument(receiver)
+            let argument = try self.expression(collection_argument(member.children.get(0)))
+            let mapped = try self.distribute_binary(member, self.node_kind(member), held, argument)
+            self.release_temporaries(start)
+            return Ok(mapped)
         let start = self.managed_slots.len()
         let left = self.hold_argument(receiver)
         let operands = try self.provided_operands(receiver.kind, member, 1)

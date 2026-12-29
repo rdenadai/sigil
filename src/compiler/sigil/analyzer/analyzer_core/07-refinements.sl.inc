@@ -257,7 +257,7 @@
             return ''
         return actual
 
-    fn refinement_cast(self, node: Node, layout: RefinementLayout) -> string:
+    fn refinement_cast(self, node: Node, layout: RefinementLayout, origin: Option[Node] = None) -> string:
         if node.children.len() != 1:
             self.error(node.token, 'E0306', `'{layout.source_name}' takes one value to check`)
             return ''
@@ -265,11 +265,16 @@
         if conversion is not Signature:
             self.skip(node.token)
             return ''
-        let actual = self.call_signature(node, conversion, '')
+        # A checked cast traps on failure. Its distributed result wraps
+        # the refined value, unlike .from which wraps a Result.
+        let cast = Signature(node.value, node.token, conversion.parameters, conversion.parameter_types,
+                             layout.kind, [], conversion.generics)
+        cast.module_name := conversion.module_name
+        let actual = self.call_signature(node, cast, '')
         if actual == '':
             return ''
-        self.annotate(node, layout.kind, '@refinement-cast')
-        return layout.kind
+        self.annotate(origin ?? node, actual, '@refinement-cast')
+        return actual
 
     fn refinement_assignment_error(self, kind: string, token: Token) -> string:
         let name = self.records.shown(kind, source_types=true)

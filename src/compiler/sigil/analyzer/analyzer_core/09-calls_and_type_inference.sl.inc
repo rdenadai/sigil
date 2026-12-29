@@ -211,7 +211,8 @@
                 if self.records.base(signature.return_type) == 'Task':
                     return self.junction_task_error(node.token)
                 if (parent_call or parent_pool or
-                        signature.name != node.value and self.imported_functions.get(node.value) is None or
+                        signature.name != node.value and self.imported_functions.get(node.value) is None and
+                        not signature.name.starts_with('.refinement.') or
                         signature.class_callable and not signature.class_constructor and obligation_anchor is None or
                         not self.junction_argument_fits(wanted, actual, value, 0)):
                     self.skip(value.token)
@@ -280,7 +281,20 @@
             return true
         if self.records.protocol_layout(target) is RecordLayout:
             return self.can_store(target, source, argument)
-        return self.records.accepts(target, source)
+        if self.records.accepts(target, source):
+            return true
+        let family = self.records.base(target)
+        if family in ['tuple', 'list', 'Result'] and self.records.base(source) == family:
+            let expected = self.records.arguments(target)
+            let given = self.records.arguments(source)
+            if given.len() != expected.len():
+                return false
+            for index in 0..expected.len():
+                if self.records.junction(given.get(index)) or not self.junction_argument_fits(
+                        expected.get(index), given.get(index), argument, depth + 1):
+                    return false
+            return true
+        return false
 
     fn junction_call_result(self, arguments: list[string], returns: string, depth: int64) -> string:
         if depth >= 32:

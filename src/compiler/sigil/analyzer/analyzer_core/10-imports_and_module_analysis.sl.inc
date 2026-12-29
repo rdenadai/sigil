@@ -219,6 +219,9 @@
         let exported = self.modules.get(address)
         if exported is ModuleExports:
             if member.kind == 'CallExpression':
+                let refinement = self.records.named_refinement(`{path}.{member.value}`)
+                if refinement is RefinementLayout:
+                    return self.refinement_cast(member, refinement, node)
                 let layout = self.classes.get(exported.class_names.get(member.value, ''))
                 if layout is ClassLayout:
                     if layout.module_name == 'std.data.collections.queues' and layout.node.value == 'PriorityQueue':

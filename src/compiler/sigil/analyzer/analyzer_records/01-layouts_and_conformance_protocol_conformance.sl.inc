@@ -389,7 +389,7 @@
                 if (family == 'tuple' and part == 'none') or not self.junction_printable(part):
                     return false
             return true
-        return kind in ['none', 'bool', 'byte', 'char', 'complex', 'float32', 'float64', 'int8', 'int32', 'int64', 'string']
+        return refinement_storage(kind) in ['none', 'bool', 'byte', 'char', 'complex', 'float32', 'float64', 'int8', 'int32', 'int64', 'string']
 
     pub fn junction_retype(self, kind: string, place: string) -> bool:
         if kind == place:

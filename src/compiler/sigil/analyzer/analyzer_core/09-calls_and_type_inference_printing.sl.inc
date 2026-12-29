@@ -87,7 +87,9 @@
             return ''
         if self.class_text_operand(value, kind):
             return 'none'
-        if (not self.records.junction(kind) and self.records.contains_junction(kind) or
+        let payload = self.records.base(kind) == 'Option' ? self.records.arguments(kind).get(0) : ''
+        let printable_option = self.records.junction(payload) and self.records.junction_printable(payload)
+        if (not printable_option and not self.records.junction(kind) and self.records.contains_junction(kind) or
                 is_c_pointer(kind) and not self.records.contains(kind) or
                 self.records.contains_callable(kind) or self.records.holds_task(kind) or self.holds_cursor(kind)):
             self.error(anchors.get(0), 'E0307', `print does not support argument type '{self.records.shown(kind)}'`)

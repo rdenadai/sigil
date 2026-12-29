@@ -61,7 +61,7 @@
         # Native complex values are inline pairs, so use their native text callback.
         if kind == 'complex':
             return self.text_printer(kind)
-        let suffix = match kind:
+        let suffix = match refinement_storage(kind):
             'none' => 'none'
             'bool' => 'bool'
             'byte' => 'byte'
@@ -178,6 +178,8 @@
     fn junction_binary_member(self, node: Node, kind: string, left: Operand, right: Operand) -> Result[Operand, CodegenError]:
         if junction_kind(kind):
             return self.distribute_binary(node, kind, left, right)
+        if node.kind == 'CallExpression' and node.value in ['compare', 'equals', 'contains']:
+            return self.junction_builtin_member(node, left, right)
         let source_left = node.children.get(0)
         let source_right = node.children.get(1)
         let operator = node.token.kind
@@ -196,6 +198,23 @@
         if kind == 'complex':
             return self.complex_binary(node, operator, a, b)
         return self.integer_binary(node, kind, operator, a, b)
+
+    fn junction_builtin_member(self, node: Node, left: Operand, right: Operand) -> Result[Operand, CodegenError]:
+        let family = self.layouts.reference_family(left.kind)
+        if node.value == 'contains' and family in ['list', 'array']:
+            let element = family == 'list' ? list_element(left.kind) : array_parts(left.kind).get(0)
+            let item = try self.convert(right, element, node)
+            let slot = self.entry_slot(self.layouts.element_storage_type(element))
+            self.store_element(slot, element, item.value)
+            let status = self.output(`call i8 @sigil_{family}_contains(ptr {left.value}, ptr {slot})`)
+            self.release(item)
+            return Ok(Operand { kind: 'bool', value: self.output(`icmp ne i8 {status}, 0`) })
+        let item = try self.convert(right, left.kind, node)
+        let result = (node.value == 'compare' ?
+            Operand { kind: 'int32', value: try self.derived_order(left, item, node) } :
+            Operand { kind: 'bool', value: self.equal_values(left.kind, left.value, item.value) })
+        self.release(item)
+        return Ok(result)
 
     fn junction_view_condition(self, node: Node) -> bool:
         if node.children.len() == 0 or node.children.len() > 2:

@@ -1,7 +1,14 @@
     fn cast_refinement(self, node: Node, kind: string) -> Result[Operand, CodegenError]:
-        let child = node.children.get(0)
+        let call = node
+        loop call.kind == 'ClassMemberAccess':
+            call := call.children.get(0)
+        let child = call.children.get(0)
         let argument = child.kind == 'NamedArgument' ? child.children.get(0) : child
-        let converted = try self.convert(try self.expression(argument), refinement_storage(kind), argument)
+        let raw = try self.expression(argument)
+        if junction_kind(kind):
+            let cast = Node('RefinementCast', call.value, call.token, [])
+            return self.distribute_unary(cast, raw, kind)
+        let converted = try self.convert(raw, refinement_storage(kind), argument)
         return self.check_refined_operand(node, kind, converted)
 
     fn cast_refinement_literal(self, node: Node, kind: string) -> Result[Operand, CodegenError]:

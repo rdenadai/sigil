@@ -148,6 +148,8 @@
         if name in ['append', 'contains']:
             let argument = member.children.get(0)
             let raw = supplied is list[Operand] ? supplied.get(0) : try self.expression(argument)
+            if name == 'contains' and junction_kind(self.node_kind(member)):
+                return self.distribute_binary(member, self.node_kind(member), receiver, raw)
             let value = try self.convert(raw, element, argument)
             self.store_element(slot, element, value.value)
             let status = self.output(`call i8 @sigil_{family}_{name}(ptr {sequence}, ptr {slot})`)

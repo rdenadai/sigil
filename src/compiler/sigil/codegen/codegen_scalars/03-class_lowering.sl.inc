@@ -148,7 +148,7 @@
         let layout = self.layouts.object_layout(kind == '' ? annotation.reference_name : kind)
         if layout is not LoweredClass:
             return Err(unsupported(node))
-        let invocation = node
+        let invocation = node.kind == 'ReceiverMember' ? node.children.get(1) : node
         loop invocation.kind == 'ClassMemberAccess' and invocation.children.len() > 0:
             invocation := invocation.children.get(0)
         if invocation.kind not in ['CallExpression', 'IndexedCall']:
