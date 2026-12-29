@@ -147,7 +147,7 @@
             return kind
         if family in ['map', 'set', 'list', 'Task'] or self.is_callable_kind(kind):
             return kind
-        if family in ['array', 'tuple', 'tuple...', 'Entry', 'Option', 'Result', 'Union']:
+        if family in ['array', 'tuple', 'tuple...', 'Entry', 'Option', 'Result', 'Union', 'any', 'all']:
             for argument in self.arguments(kind):
                 let failure = self.unhashable_part(argument, seen)
                 if failure != '':

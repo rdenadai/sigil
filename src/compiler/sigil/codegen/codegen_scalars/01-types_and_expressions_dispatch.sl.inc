@@ -283,7 +283,7 @@
                         return Err(unsupported(node))
                     return self.member_access(located, selector, node.token)
                 return Ok(located)
-            let stored = self.local_or_global(node.value)
+            let stored = self.receiver_slot(node)
             if stored is StorageSlot:
                 let info = self.kinds.get(key(node.kind, node.token, node.value))
                 let receiver = info is Annotation and info.reference_module == '@narrowed' ? self.resolve_kind(info.variant) : stored.kind

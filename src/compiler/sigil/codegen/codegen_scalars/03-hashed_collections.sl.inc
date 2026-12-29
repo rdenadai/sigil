@@ -101,7 +101,16 @@
         self.release_temporaries(start)
         return Ok(result)
 
-    fn hashed_operation(self, receiver: Operand, member: Node, token: Token) -> Result[Operand, CodegenError]:
+    fn junction_hashed_receiver(self, kind: string) -> bool:
+        if not junction_kind(kind):
+            return self.layouts.reference_family(kind) in ['map', 'set']
+        for member in junction_parts(kind):
+            if not self.junction_hashed_receiver(member):
+                return false
+        return true
+
+    fn hashed_operation(self, receiver: Operand, member: Node, token: Token, supplied: list[Operand] = [],
+                        returned: string = '') -> Result[Operand, CodegenError]:
         let family = self.layouts.reference_family(receiver.kind)
         let name = member.value
         let pointer = receiver.value
@@ -121,7 +130,8 @@
         let variant = self.kinds.get(key(member.kind, member.token, member.value))
         let by_value = variant is Annotation and variant.variant == 'contains-value'
         let key_kind = mapped ? mapping.get(by_value ? 1 : 0) : set_element(receiver.kind)
-        let needle = try self.element_argument(member.children.get(0), key_kind)
+        let needle = (supplied.len() > 1 ? try self.convert(supplied.get(1), key_kind, member) :
+                      try self.element_argument(member.children.get(0), key_kind))
         let key_slot = self.entry_slot(self.layouts.element_storage_type(key_kind))
         self.store_element(key_slot, key_kind, needle.value)
         let arguments = `ptr {pointer}, ptr {key_slot}`
@@ -141,11 +151,12 @@
         let start = self.managed_slots.len()
         if needle.owned:
             self.hold_temporary(needle)
-        let result = try self.map_operation(member, mapping.get(1), arguments, token)
+        let result = try self.map_operation(member, mapping.get(1), arguments, token, supplied, returned)
         self.release_temporaries(start)
         return Ok(result)
 
-    fn map_operation(self, member: Node, kind: string, arguments: string, token: Token) -> Result[Operand, CodegenError]:
+    fn map_operation(self, member: Node, kind: string, arguments: string, token: Token, supplied: list[Operand],
+                     returned: string) -> Result[Operand, CodegenError]:
         let name = member.value
         if name not in ['get', 'set', 'remove']:
             return Err(unsupported(member))
@@ -153,8 +164,9 @@
         let slot = self.entry_slot(storage)
         let filled = member.children.len() == 2
         if filled:
-            let value = try self.element_argument(member.children.get(1), kind)
-            self.store_element(slot, kind, value.value)
+            let value = (supplied.len() > 2 ? try self.convert(supplied.get(2), kind, member) :
+                         try self.element_argument(member.children.get(1), kind))
+            self.store_element(slot, kind, supplied.len() > 2 ? self.retain(value) : value.value)
             if name == 'set':
                 self.native_declarations.set('sigil_map_set', 'declare i8 @sigil_map_set(ptr, ptr, ptr)')
                 let status = self.output(`call i8 @sigil_map_set({arguments}, ptr {slot})`)
@@ -170,7 +182,7 @@
         if name == 'remove':
             self.check_status(status, token)
         let payload = self.load_element(slot, kind)
-        let result_kind = self.node_kind(member)
+        let result_kind = returned == '' ? self.node_kind(member) : returned
         if result_kind == kind:
             return Ok(Operand { kind: kind, value: payload, owned: self.needs_storage(kind) })
         let ty = self.layouts.llvm_type(result_kind)

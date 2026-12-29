@@ -213,7 +213,7 @@
         if target.kind not in ['ClassMemberAccess', 'ReceiverMember']:
             return Err(unsupported(node))
         let receiver_expression = target.kind == 'ReceiverMember'
-        let binding = self.local_or_global(target.value)
+        let binding = self.receiver_slot(target)
         let receiver = Operand { kind: '', value: '' }
         let member = target.children.get(receiver_expression ? 1 : 0)
         let info = self.kinds.get(key(target.kind, target.token, target.value))

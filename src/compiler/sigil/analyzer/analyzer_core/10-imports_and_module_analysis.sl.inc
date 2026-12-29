@@ -243,7 +243,12 @@
                     let kind = value.callable_kind != '' ? value.callable_kind : value.type_name
                     if self.records.is_callable_kind(kind):
                         self.records.import_type(kind, exported.layouts)
-                        let result = self.check_callable_arguments(member, kind, value.callable_required)
+                        let indices: list[string] = []
+                        let result = self.check_callable_arguments(member, kind, value.callable_required, indices)
+                        if result != '' and indices.len() != 0:
+                            self.annotate(member, result, value.module_name, value.name)
+                            self.annotate(node, result, '@module-junction-call', kind, variant=','.join(indices))
+                            return result
                         if result != '' and value.mutable and member.children.len() < self.records.arguments(kind).len() - 1:
                             self.note_callable_default(member.token, -1, address, member.value)
                         self.annotate(member, result, value.module_name, value.name)
@@ -319,7 +324,7 @@
         let actual = self.expression_type(value, expected)
         # Two callables are the same when their effects and their arguments match, whatever function they name.
         let fits = actual == '' or (self.records.is_callable_kind(expected) and self.records.is_callable_kind(actual) ?
-                                    self.records.same_callable_type(expected, actual) : compatible(expected, actual))
+                                    self.records.same_callable_type(expected, actual) : self.records.junction(expected) ? self.can_store(expected, actual, value) : compatible(expected, actual))
         if not fits:
             self.error(value.token, 'E0300', `Cannot assign {self.records.shown(actual)} to {self.records.shown(expected)}`)
             return binding.type_name

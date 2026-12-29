@@ -226,6 +226,8 @@
                     result := Operand { kind: 'none', value: '0' }
                 for value in placed:
                     emitter.release(value)
+            else if callee == '@hashed':
+                result := try emitter.hashed_operation(values.get(0), node, node.token, values, kind)
             else:
                 result := try emitter.invoke_junction_callable(node, values)
             emitter.store_element('%result', kind, emitter.retain(result))

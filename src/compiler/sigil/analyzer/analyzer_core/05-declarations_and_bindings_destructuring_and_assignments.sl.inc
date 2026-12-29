@@ -312,6 +312,8 @@
                 let receiver = self.expression_type(left.children.get(0))
                 if receiver == '':
                     return ''
+                if self.records.junction(receiver):
+                    return self.junction_field_assignment(node, left, receiver, -1)
                 let result = self.nested_field_assignment(node, left, -1, receiver, first=left.children.get(1))
                 if result != '':
                     self.annotate(left, result, '@field-target', receiver)
@@ -331,6 +333,10 @@
                     let layout = self.classes.get(self.records.base(receiver))
                     if layout is ClassLayout:
                         return self.class_assignment(node, left, layout, origin, receiver)
+                let imported = self.imported_values.get(left.value)
+                if origin < 0 and imported is Binding and self.records.junction(imported.type_name):
+                    self.annotate(Node('ImportedReceiver', left.value, left.token, []), imported.type_name, imported.module_name, imported.name)
+                    return self.junction_field_assignment(node, left, imported.type_name, -1)
                 if self.module_paths.get(left.value) is not None:
                     return self.module_member_assignment(node, left)
                 if origin >= 0 and self.records.contains(self.bindings.get(origin).type_name):

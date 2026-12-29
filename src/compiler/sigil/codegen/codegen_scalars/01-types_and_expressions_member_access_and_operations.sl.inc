@@ -11,6 +11,17 @@
                 if layout is not LoweredClass:
                     return Err(unsupported(member))
                 return self.object_member(receiver, member, token, layout)
+            if (method_value is Annotation and method_value.reference_module == '@junction-member' and
+                member.kind == 'CallExpression' and member.value in ['contains', 'get'] and self.junction_hashed_receiver(receiver.kind)):
+                let start = self.managed_slots.len()
+                let inputs = [self.hold_argument(receiver)]
+                for argument in member.children:
+                    if argument.kind != 'NamedArgument':
+                        inputs.append(self.hold_argument(try self.expression(argument)))
+                let indexes: set[int64] = {0}
+                let result = try self.distribute_call(member, self.resolve_kind(method_value.inferred), None, '@hashed', inputs, indexes)
+                self.release_temporaries(start)
+                return Ok(result)
             if (method_value is not Annotation or method_value.reference_module != '@junction-member' or
                 not self.simple_junction_selector(member)):
                 return Err(unsupported(member))
@@ -360,6 +371,14 @@
 
     fn call(self, node: Node) -> Result[Operand, CodegenError]:
         let info = self.kinds.get(key(node.kind, node.token, node.value))
+        if info is Annotation and info.reference_module == '@module-junction-call':
+            let invocation = node
+            loop invocation.kind == 'ClassMemberAccess':
+                invocation := invocation.children.get(0)
+            let slot = self.referenced_global(invocation)
+            if slot is not StorageSlot:
+                return Err(unsupported(invocation))
+            return self.call_junction_value(invocation, self.load_slot(slot, self.resolve_kind(info.reference_name)), info)
         if node.kind == 'IndexedCall' and info is Annotation and info.reference_module == '@junction-callable':
             let args: list[Node] = []
             for index in 0..(node.children.len() - 1):

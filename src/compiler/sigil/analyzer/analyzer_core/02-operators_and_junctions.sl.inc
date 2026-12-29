@@ -256,7 +256,8 @@
                 self.error(node.token, 'E0300',
                            `Cannot perform operation '{operator}' between {self.records.shown(left)} and {self.records.shown(right)}`)
                 return ''
-            self.annotate(node, left, '@record-arithmetic', method)
+            if not distributed:
+                self.annotate(node, left, '@record-arithmetic', method)
             return left
         if self.records.contains_class(left) or self.records.contains_class(right):
             let owner = self.records.root_method(left, method)
@@ -268,7 +269,8 @@
                         if not self.require_call_effects(signature.effects, node.token):
                             return ''
                         self.track_blocking_call(node, declared.signature)
-                        self.annotate(node, signature.return_type, '@class-arithmetic', method)
+                        if not distributed:
+                            self.annotate(node, signature.return_type, '@class-arithmetic', method)
                         return signature.return_type
             self.skip(node.token)
             return ''

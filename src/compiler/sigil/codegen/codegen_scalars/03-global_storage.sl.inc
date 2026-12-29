@@ -1,3 +1,9 @@
+    fn receiver_slot(self, node: Node) -> Option[StorageSlot]:
+        let slot = self.local_or_global(node.value)
+        if slot is StorageSlot:
+            return slot
+        return self.referenced_global(Node('ImportedReceiver', node.value, node.token, []))
+
     fn assignment_slot(self, target: Node) -> Option[StorageSlot]:
         if target.kind == 'Identifier':
             return self.local_or_global(target.value)

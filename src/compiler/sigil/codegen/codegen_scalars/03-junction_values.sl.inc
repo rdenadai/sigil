@@ -189,6 +189,10 @@
                 return Ok(Operand { kind: kind, value: self.output(`{operation} i1 {left.value}, {right.value}`) })
             let result = try self.compare_values(node, source_left, left, source_right, right)
             return Ok(Operand { kind: 'bool', value: result })
+        if self.layouts.object_layout(left.kind) is LoweredClass or self.layouts.record_layout(left.kind) is LoweredRecord:
+            let method = arithmetic_method(operator)
+            if method != '':
+                return self.lower_core_arithmetic(left, method, [right], node)
         if not (signed(kind) or floating(kind) or kind == 'complex'):
             return Err(unsupported(node))
         let a = try self.coerce(left, kind, source_left)
