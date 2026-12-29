@@ -273,3 +273,20 @@ test 'each outer answer starts a fresh cursor for the next request':
             let second = resume 'b'
             return `{first}/{second}`
     assert_eq(result, 'aa/ab/ba/bb')
+
+fn ask_until_full() -> string & {MissingName}:
+    return handle describe_prompt():
+        effect Prompt.size(text):
+            let answer = ''
+            loop len(answer) < 3:
+                let next = perform MissingName.ask()
+                answer := `{answer}{next}`
+            return answer
+
+test 'a loop continues from the complete sequence of earlier answers':
+    let result = handle ask_until_full():
+        effect MissingName.ask():
+            let first = resume 'a'
+            let second = resume 'b'
+            return `{first}/{second}`
+    assert_eq(result, 'aaa/aab/aba/abb/baa/bab/bba/bbb')

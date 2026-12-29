@@ -50,6 +50,8 @@
             return self.closed_request_pair(handler, target)
         if requests != 1:
             return false
+        if self.variable_request_count(handler):
+            return self.closed_clause_tree(handler, target, true)
         let first = handler.children.get(0)
         let argument = self.nested_prefix_argument(first)
         if argument is Node:
@@ -87,10 +89,13 @@
         else if node.kind == 'Identifier':
             if self.global_slots.get(qualified(self.scope, node.value)) is StorageSlot:
                 return false
+        else if node.kind == 'LoopStatement':
+            if not allow_request or self.count_effect_requests(node.children, target) != 1:
+                return false
         else if node.kind == 'ForStatement':
             if not self.single_request_range(node, target):
                 return false
-        else if node.kind not in ['ForBindings', 'RangeExpression', 'HandlerClause', 'OperationReference', 'OperationName', 'HandlerBindings', 'HandlerBinding',
+        else if node.kind not in ['Condition', 'ForBindings', 'RangeExpression', 'HandlerClause', 'OperationReference', 'OperationName', 'HandlerBindings', 'HandlerBinding',
                                   'ReturnStatement', 'ResumeExpression', 'AbortExpression', 'VariableDeclaration',
                                   'TypeAnnotation', 'IntegerLiteral', 'BooleanLiteral', 'StringLiteral', 'StringTemplate',
                                   'TemplateText', 'Parenthesized', 'TernaryExpression', 'MatchExpression', 'MatchArm',
@@ -107,7 +112,7 @@
             let alternate = (has_arm and child.kind == 'MatchArm' and child.children.len() == 2 and
                              self.count_effect_requests(child.children, target) == 0)
             if not self.closed_clause_tree(child, target, allow_request, terminal=finishes or alternate,
-                                           in_loop=in_loop or node.kind == 'ForStatement'):
+                                           in_loop=in_loop or node.kind in ['ForStatement', 'LoopStatement']):
                 return false
         return true
 
@@ -154,8 +159,8 @@
         resume_entry.effect_handlers := '%handlers'
         let supplied = resume_entry.entry_slot(payload)
         resume_entry.lines.append(`    store {payload} %answer, ptr {supplied}`)
-        if self.count_effect_requests(entry.body, key_value) == 2:
-            try self.nested_pair_resumption(resume_entry, label, entry, clause, operation, key_value, supplied)
+        if self.count_effect_requests(entry.body, key_value) == 2 or self.variable_request_count(entry.body.get(0)):
+            try self.nested_sequence(resume_entry, label, entry, clause, operation, key_value, supplied)
         else:
             let handlers = resume_entry.nested_request_frame(key_value, `@{label}.answer`, supplied)
             let response = resume_entry.output(`call {returned} {target}(ptr {handlers}, ptr %signal{resume_extra})`)
@@ -328,61 +333,74 @@
                 return false
         return self.closed_clause_tree(handler.children.get(2), target, true)
 
-    # Each branch owns a cursor. The first attempt stops if another
-    # request arrives. Its continuation borrows both answers until the
-    # resumed call returns, acquiring a fresh reference on every read.
-    fn nested_pair_resumption(self, first: ScalarFunction, label: string, entry: Signature, clause: Node,
-                               operation: Signature, key_value: string, supplied: string) -> Result[None, CodegenError]:
+    fn variable_request_count(self, node: Node) -> bool:
+        if node.kind == 'LoopStatement':
+            return true
+        for child in node.children:
+            if self.variable_request_count(child):
+                return true
+        return false
+
+    # Keep an immutable chain of answers owned by the active resume calls.
+    # The cursor lives in the newest frame only, so sibling branches always
+    # start at the first answer. All pointers are borrowed synchronously.
+    fn nested_sequence(self, emitter: ScalarFunction, label: string, entry: Signature, clause: Node,
+                       operation: Signature, key_value: string, supplied: string) -> Result[None, CodegenError]:
         let captures: set[string] = {}
         self.collect_lambda_captures(clause, {}, captures)
         if captures.len() != 0:
             return Err(unsupported(clause))
         let target = symbol(self.scope, entry.name)
-        let payload = self.layouts.payload_type(operation.return_type)
         let returned = self.layouts.llvm_type(entry.return_type)
-        let responder = `@{label}.pair`
+        let responder = `@{label}.sequence`
+        let shape = '{ ptr, ptr, ptr, i64, i64 }'
         self.native_declarations.set(responder, '\n'.join([
             `define internal void {responder}(ptr %env, ptr %args, ptr %result) \{`, 'entry:',
-            '    %cursor = load ptr, ptr %env',
-            '    %next = getelementptr inbounds ptr, ptr %cursor, i64 1',
-            '    store ptr %next, ptr %env',
-            '    %address = load ptr, ptr %cursor',
-            '    %available = icmp ne ptr %address, null',
-            '    br i1 %available, label %send, label %pause',
-            'send:', `    call void @{label}.answer(ptr %address, ptr %args, ptr %result)`, '    ret void',
-            'pause:', '    %signal = load ptr, ptr %next', '    store ptr %signal, ptr %signal', '    ret void', '}']))
-        let second = ScalarFunction(self.unit, self.signatures, self.constants, self.layouts,
-                                    self.element_types, self.native_declarations, self.global_slots)
-        second.effect_handlers := '%handlers'
-        let answer = second.entry_slot(payload)
-        second.lines.append(`    store {payload} %answer, ptr {answer}`)
-        let handlers = second.nested_pair_frame(key_value, responder, '%frame', answer)
-        let completed = second.output(`call {returned} {target}(ptr {handlers}, ptr %signal)`)
-        second.lines.append(`    ret {returned} {completed}`)
-        let callback = `@{label}.next`
-        let signature = `internal {returned} {callback}({payload} %answer, ptr %handlers, ptr %signal, ptr %frame)`
-        self.native_declarations.set(callback, '\n'.join(second.defined_function(signature, second.lines)))
-        let initial = first.nested_pair_frame(key_value, responder, supplied, 'null')
-        let response = first.output(`call {returned} {target}(ptr {initial}, ptr %signal)`)
-        let status = first.output('load ptr, ptr %signal')
-        let paused = first.output(`icmp eq ptr {status}, %signal`)
-        first.lines.append(`    br i1 {paused}, label %next, label %end`)
-        first.lines.append('end:')
-        first.lines.append(`    ret {returned} {response}`)
-        first.lines.append('next:')
-        first.lines.append('    store ptr null, ptr %signal')
-        let resumption = EffectResumption { callback: callback, argument: operation.return_type, returned: entry.return_type,
-            handlers: '%handlers', signal: '%signal', original_used: first.entry_slot('i1'), frame: supplied }
-        let result = try first.emit_split_clause(`{label}.step`, clause, resumption, '%handlers', operation, 'null')
-        first.lines.append(`    ret {returned} {result.value}`)
+            `    %size = getelementptr inbounds {shape}, ptr %env, i32 0, i32 3`,
+            `    %cursor = getelementptr inbounds {shape}, ptr %env, i32 0, i32 4`,
+            '    %count = load i64, ptr %size', '    %index = load i64, ptr %cursor',
+            '    %available = icmp ult i64 %index, %count',
+            '    br i1 %available, label %read, label %pause',
+            'read:', '    %next = add i64 %index, 1', '    store i64 %next, ptr %cursor',
+            '    %distance = sub i64 %count, %next', '    br label %seek',
+            'seek:', '    %frame = phi ptr [ %env, %read ], [ %previous, %step ]',
+            '    %left = phi i64 [ %distance, %read ], [ %decremented, %step ]',
+            '    %found = icmp eq i64 %left, 0', '    br i1 %found, label %send, label %step',
+            'step:', '    %previous = load ptr, ptr %frame', '    %decremented = sub i64 %left, 1',
+            '    br label %seek',
+            'send:', `    %slot = getelementptr inbounds {shape}, ptr %frame, i32 0, i32 1`,
+            '    %address = load ptr, ptr %slot',
+            `    call void @{label}.answer(ptr %address, ptr %args, ptr %result)`, '    ret void',
+            'pause:', `    %signal_slot = getelementptr inbounds {shape}, ptr %env, i32 0, i32 2`,
+            '    %signal = load ptr, ptr %signal_slot', '    store ptr %signal, ptr %signal', '    ret void', '}']))
+        emitter.lines.append('    call void @sigil_stack_watch()')
+        let frame = emitter.entry_slot(shape)
+        let parent = emitter.output('icmp ne ptr %frame, null')
+        emitter.lines.append(`    br i1 {parent}, label %inherit, label %initial`)
+        emitter.lines.append('inherit:')
+        let address = emitter.output(`getelementptr inbounds {shape}, ptr %frame, i32 0, i32 3`)
+        let previous = emitter.output(`load i64, ptr {address}`)
+        let next = emitter.output(`add i64 {previous}, 1`)
+        emitter.lines.append('    br label %prepare')
+        emitter.lines.append('initial:')
+        emitter.lines.append('    br label %prepare')
+        emitter.lines.append('prepare:')
+        let count = emitter.output(`phi i64 [ 1, %initial ], [ {next}, %inherit ]`)
+        let fields = ['ptr %frame', `ptr {supplied}`, 'ptr %signal', `i64 {count}`, 'i64 0']
+        for index in 0..fields.len():
+            let field = emitter.output(`getelementptr inbounds {shape}, ptr {frame}, i32 0, i32 {index}`)
+            emitter.lines.append(`    store {fields.get(index)}, ptr {field}`)
+        let handlers = emitter.nested_request_frame(key_value, responder, frame)
+        let response = emitter.output(`call {returned} {target}(ptr {handlers}, ptr %signal)`)
+        let status = emitter.output('load ptr, ptr %signal')
+        let paused = emitter.output(`icmp eq ptr {status}, %signal`)
+        emitter.lines.append(`    br i1 {paused}, label %next, label %end`)
+        emitter.lines.append('end:')
+        emitter.lines.append(`    ret {returned} {response}`)
+        emitter.lines.append('next:')
+        emitter.lines.append('    store ptr null, ptr %signal')
+        let used = emitter.entry_slot('i1')
+        let args = `ptr %handlers, ptr %handlers, ptr %signal, ptr {used}, ptr {frame}, ptr null`
+        let result = emitter.output(`call {returned} @{label}.clause({args})`)
+        emitter.lines.append(`    ret {returned} {result}`)
         return Ok(None)
-
-    fn nested_pair_frame(self, key_value: string, response: string, first: string, second: string) -> string:
-        let answers = self.entry_slot('[3 x ptr]')
-        let values = [first, second, '%signal']
-        for index in 0..values.len():
-            let address = self.output(`getelementptr inbounds [3 x ptr], ptr {answers}, i32 0, i32 {index}`)
-            self.lines.append(`    store ptr {values.get(index)}, ptr {address}`)
-        let cursor = self.entry_slot('ptr')
-        self.lines.append(`    store ptr {answers}, ptr {cursor}`)
-        return self.nested_request_frame(key_value, response, cursor)
