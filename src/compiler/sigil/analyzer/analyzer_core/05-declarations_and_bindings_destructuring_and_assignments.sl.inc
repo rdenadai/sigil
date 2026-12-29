@@ -42,6 +42,15 @@
                     return
                 for child in part.children:
                     pending.append(child)
+        # An unpacked prefix is passed directly to the bindings. Only a
+        # retained rest tuple takes a frozen snapshot of its elements.
+        let tuple_source = value
+        loop tuple_source.kind == 'Parenthesized':
+            tuple_source := tuple_source.children.get(0)
+        if pattern.kind == 'TuplePattern' and tuple_source.kind == 'TupleLiteral':
+            let count = pattern.children.len()
+            let rest = count > 0 and pattern.children.get(count - 1).kind == 'RestPattern'
+            self.unpacked_prefix.set(`{tuple_source.token.line}:{tuple_source.token.column}`, rest ? count - 1 : count)
         let kind = node.kind == 'DestructuringAssignment' ? self.assignment_source(value, pattern) : self.expression_type(value)
         if kind == '':
             return

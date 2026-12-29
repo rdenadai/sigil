@@ -89,6 +89,8 @@ export class Signature:
     pub class_bindings: map[string, string] = {}
     pub class_instantiation: string = ''
     pub type_uses: list[string] = []
+    pub tuple_copies: list[string] = []
+    pub stored_fields: list[string] = []
     pub hash_uses: list[string] = []
     pub print_uses: list[string] = []
     pub text_casts: list[string] = []
@@ -126,6 +128,20 @@ export class Signature:
             if self.parameters.get(index).value == name:
                 return index
         return -1
+
+export class CopyCall:
+    pub caller: Option[Signature]
+    pub target: Signature
+    pub bindings: map[string, string]
+    pub token: Token
+    pub tuples: int64 = 0
+    pub fields: int64 = 0
+
+    fn new(caller: Option[Signature], target: Signature, bindings: map[string, string], token: Token):
+        self.caller = caller
+        self.target = target
+        self.bindings = bindings
+        self.token = token
 
 export class CollectionCheck:
     pub signature: Signature

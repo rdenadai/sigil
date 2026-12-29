@@ -682,6 +682,8 @@
                     break
         if self.errors.len() == 0:
             self.check_type_flows()
+        if self.errors.len() == 0:
+            self.check_specialized_copies()
         self.report_stale_callable_defaults()
         if self.errors.len() == 0:
             for issue in self.open_results:

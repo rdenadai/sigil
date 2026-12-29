@@ -280,6 +280,18 @@
                 return ''
             types.append(kind)
         let written = self.records.apply_type('tuple', types)
+        let signature = self.current_signature
+        if signature is Signature and written.contains('$'):
+            let direct = self.unpacked_prefix.get(`{node.token.line}:{node.token.column}`, 0)
+            if direct < types.len():
+                let copied = written
+                if direct != 0:
+                    let rest: list[string] = []
+                    for index in direct..types.len():
+                        rest.append(types.get(index))
+                    copied := self.records.apply_type('tuple', rest)
+                if not signature.tuple_copies.contains(copied):
+                    signature.tuple_copies.append(copied)
         if family == 'tuple...' and self.records.accepts(expected, written):
             return expected
         return written

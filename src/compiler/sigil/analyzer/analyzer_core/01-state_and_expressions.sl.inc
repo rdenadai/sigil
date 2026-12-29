@@ -29,7 +29,7 @@ from analyzer_standard_math import math_intrinsics
 
 const SETTINGS_TYPE = 'sigil_module_3_std_6_system_8_settings___Settings'
 const SETTINGS_MODULE = 'std.system.settings'
-from analyzer_symbols import AnalysisIssue, Annotation, Binding, CallPlacement, CallableDefaultCheck, CollectionCheck, LargeFloat, SpecializedCall, GenericParameters, LexicalScope, OpenVariant, ProtocolWitness, Signature
+from analyzer_symbols import AnalysisIssue, Annotation, Binding, CallPlacement, CallableDefaultCheck, CollectionCheck, CopyCall, LargeFloat, SpecializedCall, GenericParameters, LexicalScope, OpenVariant, ProtocolWitness, Signature
 
 const REFINEMENT_ISSUE = '.refinement.Error'
 const PROPERTY_DRAW = 'std.language.testing.Draw'
@@ -90,6 +90,8 @@ export class ScalarAnalysis:
     blocking_calls: list[BlockingEdge] = []
     bound_checks: list[BoundUse] = []
     collection_checks: list[CollectionCheck] = []
+    copy_calls: list[CopyCall] = []
+    unpacked_prefix: map[string, int64] = {}
     checked_methods: list[CheckedMethodUse] = []
     class_text_uses: list[ClassTextUse] = []
     text_evaluations: map[string, string] = {}

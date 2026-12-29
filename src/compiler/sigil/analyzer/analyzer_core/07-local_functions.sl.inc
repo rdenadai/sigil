@@ -209,6 +209,7 @@
         for kind in signature.hash_uses:
             if not self.check_hashed_value(self.records.substitute(kind, substitutions), node.token):
                 return ''
+        self.copy_calls.append(CopyCall(self.current_signature, signature, substitutions, node.token))
         self.collection_checks.append(CollectionCheck(signature, substitutions, signature.type_uses.len(),
                                                        signature.hash_uses.len(), node.token))
         for kind in signature.iteration_uses:

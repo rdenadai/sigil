@@ -31,6 +31,10 @@
         # callee's body, even after an intermediate module reexports it.
         for kind in signature.type_uses:
             self.records.import_type(kind, owner)
+        for kind in signature.tuple_copies:
+            self.records.import_type(kind, owner)
+        for kind in signature.stored_fields:
+            self.records.import_type(kind, owner)
         for kind in signature.hash_uses:
             self.records.import_type(kind, owner)
         for kind in signature.iteration_uses:

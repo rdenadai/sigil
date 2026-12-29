@@ -229,6 +229,10 @@
                                   self.records.substitute(template.return_type, bound), template.body, method_types)
         signature.class_callable := true
         signature.module_name := owner.module_name
+        # Keep the underlying lists so a forward call sees copies discovered
+        # when the generic class body is visited later.
+        signature.tuple_copies := template.tuple_copies
+        signature.stored_fields := template.stored_fields
         signature.class_bindings := bound
         signature.class_instantiation := receiver
         signature.asynchronous := template.asynchronous

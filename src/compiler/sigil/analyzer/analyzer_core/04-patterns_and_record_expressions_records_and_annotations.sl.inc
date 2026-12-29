@@ -348,6 +348,13 @@
             let entry = layout.field(argument.value)
             if entry is RecordField:
                 let target = generic ? self.records.substitute(entry.kind, found) : entry.kind
+                if generic:
+                    let caller = self.current_signature
+                    if target.contains('$') and caller is Signature:
+                        if not caller.stored_fields.contains(target):
+                            caller.stored_fields.append(target)
+                    else if not self.check_record_storage(target, argument.token):
+                        return ''
                 let value = argument.children.get(0)
                 if target == 'int8' and not self.fits_narrow_literal(target, value):
                     return ''

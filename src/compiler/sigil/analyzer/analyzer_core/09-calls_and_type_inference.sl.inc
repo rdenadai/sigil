@@ -84,6 +84,8 @@
                 arguments.append(argument)
         let type_count = signature.generics.names.len()
         if type_count == 0:
+            if signature.class_bindings.len() > 0:
+                self.copy_calls.append(CopyCall(self.current_signature, signature, {}, node.token))
             for kind in signature.type_uses:
                 if self.checked_collection(kind, obligation_anchor ?? node.token) == '':
                     return ''
@@ -705,6 +707,7 @@
         for kind in signature.hash_uses:
             if not self.check_hashed_value(self.records.substitute(kind, bindings), node.token):
                 return ''
+        self.copy_calls.append(CopyCall(self.current_signature, signature, bindings, node.token))
         self.collection_checks.append(CollectionCheck(signature, bindings, signature.type_uses.len(),
                                                        signature.hash_uses.len(), node.token))
         for kind in signature.comparison_uses:
