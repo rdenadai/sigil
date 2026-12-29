@@ -189,7 +189,15 @@
         let enumeration = self.records.owner_of_variant(layout.name)
         let result = enumeration is EnumLayout ? enumeration.name : layout.name
         let contextual = self.records.base(hint) == result ? hint : result
+        let names = layout.source_name.split('.')
+        let variant = enumeration is EnumLayout ? names.get(names.len() - 1) : ''
+        # A variant returning E[list[T]] stores T, not the entire list.
         let arguments = self.records.arguments(contextual)
+        if enumeration is EnumLayout:
+            let matched = self.records.variant_arguments(enumeration, variant, contextual)
+            if matched is None:
+                return Err(unsupported(node))
+            arguments := matched ?? []
         if layout.generics.names.len() != arguments.len():
             return Err(unsupported(node))
         let bindings = self.records.bindings(layout, self.records.apply_type(layout.name, arguments))
@@ -222,8 +230,6 @@
                 let kind = self.records.substitute(field.kind, bindings)
                 let source = try self.evaluate(initializer, locals, depth + 1, kind)
                 items.append(try self.snapshot(try self.coerce_constant(kind, source, depth), depth))
-        let names = layout.source_name.split('.')
-        let variant = enumeration is EnumLayout ? names.get(names.len() - 1) : ''
         return Ok(ConstantValue(contextual, items=items, fields=fields, variant=variant))
 
     fn collection_value(self, value: ConstantValue, depth: int64) -> Result[ConstantValue, ConstantProblem]:
