@@ -183,7 +183,13 @@ export class ScalarAnalysis:
     fn note_callable_default(self, token: Token, binding: int64, address: string, name: string) -> None:
         self.pending_callable_defaults.append(CallableDefaultCheck { token: token, binding: binding, address: address, name: name })
 
-    fn report_stale_callable_defaults(self) -> None:
+    pub fn has_imported_defaults(self) -> bool:
+        for check in self.pending_callable_defaults:
+            if check.binding < 0:
+                return true
+        return false
+
+    pub fn report_stale_callable_defaults(self) -> None:
         # A write to a callable invalidates the defaults that a call leaves out.
         if self.module_name != '':
             for name in self.module_names.keys():
@@ -216,6 +222,10 @@ export class ScalarAnalysis:
             written := known
         written.add(name)
         self.module_writes.set(address, written)
+        # Sibling modules can read this export before or after a writer.
+        let exported = self.modules.get(address)
+        if exported is ModuleExports:
+            exported.written_values.add(name)
 
     fn error(self, token: Token, code: string, message: string, note: string = '', help: string = '') -> None:
         self.errors.append(AnalysisIssue { token: token, code: code, message: describe_record_type(message), note: note, help: help })

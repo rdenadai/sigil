@@ -243,6 +243,9 @@ export async fn analyze_graph(plan: string, in_memory: bool = false) -> Result[i
         prelude_exports.other_names.add(name)
     modules.set('std.core', prelude_exports)
     modules.set('std.language.core', prelude_exports)
+    # The wire protocol follows initialization order, even when a call
+    # depends on writes from a later module. Buffer only that suffix.
+    let pending: list[ScalarAnalysis] = []
     print('sigil-native-analysis/1')
     for index in 2..lines.len():
         let line = lines.get(index)
@@ -254,7 +257,12 @@ export async fn analyze_graph(plan: string, in_memory: bool = false) -> Result[i
             return Ok(2)
         let name = fields.get(0)
         if name in ['std.core', 'std.language.core']:
-            emit_module(name, ScalarAnalysis(), false)
+            if pending.len() == 0:
+                emit_module(name, ScalarAnalysis(), false)
+            else:
+                let core = ScalarAnalysis()
+                core.module_name := name
+                pending.append(core)
             continue
         let module_lines = source_lines(try await read_source(fields.get(1), in_memory))
         let nodes = try parse_tree(module_lines)
@@ -266,7 +274,10 @@ export async fn analyze_graph(plan: string, in_memory: bool = false) -> Result[i
         analysis.exports.contract_lines := module_lines
         analysis.analyze(nodes)
         analysis.exports.incomplete := analysis.unsupported is not None or analysis.errors.len() != 0
-        emit_module(name, analysis)
+        if pending.len() > 0 or analysis.has_imported_defaults():
+            pending.append(analysis)
+        else:
+            emit_module(name, analysis)
         let exports_contracts = false
         for signature in analysis.exports.functions.values():
             if signature.body.len() != 0 and signature.body.get(0).kind == 'ContractClause':
@@ -283,4 +294,8 @@ export async fn analyze_graph(plan: string, in_memory: bool = false) -> Result[i
         if not exports_contracts:
             analysis.exports.contract_lines := []
         modules.set(name, analysis.exports)
+    for reader in pending:
+        if reader.errors.len() == 0 and reader.has_imported_defaults():
+            reader.report_stale_callable_defaults()
+        emit_module(reader.module_name, reader, reader.module_name not in ['std.core', 'std.language.core'])
     return Ok(0)
