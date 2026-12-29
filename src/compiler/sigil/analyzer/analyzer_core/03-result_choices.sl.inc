@@ -13,6 +13,26 @@
             return false
         return true
 
+    fn needs_variant_context(self, node: Node) -> bool:
+        if node.kind != 'RecordLiteral' or not node.value.contains('.'):
+            return false
+        for field in node.children:
+            if field.kind == 'NamedArgument' and self.needs_collection_context(field.children.get(0)):
+                return true
+        return false
+
+    fn infer_call_argument(self, template: string, actual: string, fixed: map[string, string], bindings: map[string, string]) -> string:
+        let family = self.records.base(template)
+        if family == 'Option' and actual != 'none' and self.records.base(actual) != 'Option':
+            return self.records.infer(self.records.arguments(template).get(0), actual, fixed, bindings)
+        if family == 'Union':
+            # Substitution can reorder members. Compare the resolved union
+            # before pairing generic arguments by position.
+            let placed = self.records.substitute(template, bindings)
+            if not placed.contains('$') and self.records.accepts(placed, actual):
+                return ''
+        return self.records.infer(template, actual, fixed, bindings)
+
     fn unplaced_variant(self, value: Node) -> bool:
         if value.kind != 'ClassMemberAccess' or value.children.len() != 1:
             return false

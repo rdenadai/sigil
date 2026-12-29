@@ -568,7 +568,7 @@
                     continue
                 if infer_remaining and (value.kind == 'LambdaExpression' or
                     value.kind == 'JunctionLiteral' and value.children.len() == 0 and self.records.junction(written) or
-                    not json and written.contains('$') and (self.needs_collection_context(value) or self.contextual_match(value))):
+                    not json and written.contains('$') and (self.needs_collection_context(value) or self.contextual_match(value) or self.needs_variant_context(value))):
                     dependent.append(index)
                     actual_types.append('')
                     continue
@@ -599,7 +599,7 @@
                 if placed == '':
                     return ''
                 actual_types.set(index, placed)
-                let conflict = self.records.infer(written, placed, fixed, bindings)
+                let conflict = self.infer_call_argument(written, placed, fixed, bindings)
                 if conflict != '':
                     self.error(node.token, 'E0373', conflict)
                     return ''
@@ -623,7 +623,7 @@
                 if actual == '':
                     return ''
                 actual_types.set(index, actual)
-                let conflict = self.records.infer(template, actual, fixed, bindings)
+                let conflict = self.infer_call_argument(template, actual, fixed, bindings)
                 if conflict != '':
                     self.error(node.token, 'E0373', conflict)
                     return ''
