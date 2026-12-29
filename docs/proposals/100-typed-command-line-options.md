@@ -1,8 +1,8 @@
 ---
 sep: 100
-status: proposed
+status: accepted
 proposed: 2026-12-27
-approved:
+approved: 2026-12-29
 implemented:
 superseded-by:
 categories: [system, toolchain]
@@ -12,7 +12,7 @@ related: [051, 063, 075]
 
 # Typed Command-Line Options
 
-> **Status:** proposed. Answers [#729](https://git.rdenadai.dev/rdenadai/sigil/issues/729).
+> **Status:** accepted on 2026-12-29. Implementation tracked in [#729](https://git.rdenadai.dev/rdenadai/sigil/issues/729).
 
 ## Motivation
 
@@ -20,7 +20,7 @@ related: [051, 063, 075]
 argument list. Applications still have to interpret each option, parse its
 value, report errors and keep help text in sync with the parser.
 
-## Proposed interfaces
+## Interfaces
 
 A record is the entire option schema. Read its fields directly. A program
 that needs subcommands uses an enum with one variant per command. The
@@ -257,3 +257,7 @@ that a compatibility snapshot must flag.
   implementation planning.
 - Kept domain errors in example helpers and propagated them through
   `Result[None, Error]` in `main` to use a supported entry point.
+
+### Update — 2026-12-29
+
+- Accepted typed command-line options. Existing argument parsing is unchanged.

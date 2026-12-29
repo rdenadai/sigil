@@ -34,19 +34,27 @@ After fixing typing errors or deliberately changing mypy versions, run
 diff before committing. Remove resolved entries so they cannot recur
 unnoticed.
 
-## SEP catalog
+## Documentation checks
 
-The separate [catalog workflow](../workflows/sep-index.yml) includes Markdown-only
-proposal PRs. It uses the same pinned compiler toolchain and action revisions
-as the main workflow. Update those pins together. Run the following from
-the repository root to reproduce its checks.
+The [catalog workflow](../workflows/sep-index.yml) covers the root README,
+Markdown under `docs/`, proposals and catalog tooling on PRs to `main` or
+`docs/sep-*`. The [compiler workflow](../workflows/python-tests.yml) skips
+PRs containing only Markdown or the dedicated documentation workflow and
+helper. A source file, executable example or manifest in the same PR keeps
+the normal compiler checks on `main`. Scheduled and manual runs are unchanged.
+
+Run from the repository root with the actual PR target. Omit the target
+to exercise all documentation checks, as in a manual catalog run.
 
 ```sh
-bin/sigilc tools/sep_index.sl
-tools/build/sep_index --check
-bash tests/sep_index.sh
-uv run pytest tests/test_guide_status.py -q
+bash .forgejo/ci/check-docs.sh origin/main
 ```
+
+The helper checks guide status and links. Proposal or catalog changes add
+the generated index check and its regression fixtures. SEP-034 also checks
+the diagnostic table. The async guide runs its embedded networking example.
+Changes to the helper or its workflow exercise all these checks.
 
 If the index is stale, regenerate it with `tools/build/sep_index`. The checker
 never edits the checkout. Its regression fixtures use a temporary directory.
+Keep toolchain and action pins in sync across both workflows.
