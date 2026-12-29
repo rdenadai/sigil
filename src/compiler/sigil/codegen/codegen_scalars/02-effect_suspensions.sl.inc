@@ -3,6 +3,8 @@
     # also runs its cleanup.
     fn handle_single_suspension(self, node: Node, clause: Node, kind: string) -> Result[Operand, CodegenError]:
         let subject = node.children.get(0)
+        if subject.kind == 'EffectBranch':
+            return self.handle_match_suspension(node, clause, kind)
         let instance = subject.kind == 'ClassMemberAccess'
         if subject.kind != 'CallExpression' and not instance:
             return Err(unsupported(clause))
@@ -50,6 +52,15 @@
         if forwarding is None and not instance:
             callbacks := self.confirmed_callback_requests(computation, subject)
         let commands = self.expose_forwarded_requests(computation.body, computation, callbacks=callbacks)
+        # A literal argument can select a single branch before capturing
+        # its operands. Only fold branches that have no entry-side effects.
+        if branches.len() == 3 and branches.get(0).kind == 'Identifier' and forwarding is None and not instance:
+            let position = computation.parameter_index(branches.get(0).value)
+            if position >= 0 and subject.children.get(position).kind == 'BooleanLiteral':
+                let branch = branches.get(subject.children.get(position).value == 'true' ? 1 : 2)
+                let operation = self.effect_key(target)
+                if self.count_effect_requests([branch], operation) > 0:
+                    commands := [Node('ReturnStatement', 'RETURN', branch.token, [branch])]
         let statements = commands
         let cleanup: list[Node] = []
         let wrapped: Option[Node] = None
@@ -72,6 +83,14 @@
             return Err(unsupported(clause))
         let reference = clause.children.get(count - 2)
         let operation_key = self.effect_key(reference)
+        if node.children.len() == 2 and wrapped is None and forwarding is None and not instance:
+            if statements.len() == 3 and statements.get(1).kind == 'ForStatement' and computation.parameters.len() == 0:
+                let operation = try self.effect_operation(reference)
+                return self.handle_fold_stage(node, clause, kind, computation, operation, operation_key)
+            let feedback = self.feedback_stage(computation, statements, operation_key)
+            if feedback is EffectAppendStage:
+                let operation = try self.effect_operation(reference)
+                return self.handle_feedback_stage(node, clause, kind, computation, operation, feedback)
         let prefix_operations: set[string] = {}
         # An early abort through a prefix under a try must run that try's
         # cleanup. Use the existing entry path for wrapped computations.
@@ -216,6 +235,10 @@
         let suspension = EffectSuspension(computation, operation, request, cleanup, prefix, saved, outer_bindings,
                                           remainder, frame_kinds, forwarding, prefix_performs=prefix_performs)
         let count_requests = self.count_effect_requests(commands, operation_key)
+        if (node.children.len() == 2 and wrapped is None and forwarding is None and prefix.len() == 0 and
+            not instance and (self.wrap_suspended_match_arms(suspension, node, clause, operation_key) or
+            self.wrap_suspended_choices(suspension, node, clause, operation_key))):
+            count_requests := 1
         if count_requests != 1:
             if (count_requests == 0 or wrapped is Node or forwarding is EffectForward or optional_call or
                 node.children.len() != 2 or prefix_performs or
@@ -328,13 +351,7 @@
         let start = self.managed_slots.len()
         let frame = 'null'
         let shape = self.effect_argument_type(operation)
-        let arguments = self.entry_slot(shape)
-        for index in 0..operation.parameter_types.len():
-            let parameter = operation.parameter_types.get(index)
-            if self.needs_storage(parameter):
-                let address = self.output(`getelementptr inbounds {shape}, ptr {arguments}, i32 0, i32 {index}`)
-                self.lines.append(`    store {self.layouts.payload_type(parameter)} zeroinitializer, ptr {address}`)
-                self.managed_slots.append(StorageSlot { kind: parameter, address: address })
+        let arguments = self.suspended_payload(operation, shape)
         let accumulator = suspension.accumulator
         if subject.kind == 'PerformExpression':
             try self.save_operation_arguments(subject, operation, shape, arguments)
@@ -354,7 +371,9 @@
             returned: kind, handlers: self.effect_handlers, signal: self.effect_signal, original_used: original_used, frame: frame }
         let discard = `@{label}.discard`
         let staged = suspension.stages.len() != 0
-        if staged and suspension.stages.get(0).statement.kind == 'BindingStage':
+        if staged and suspension.stages.get(0).statement.kind == 'FeedbackStage':
+            resumption := try self.emit_feedback_stage(label, resumption, discard, suspension)
+        else if staged and suspension.stages.get(0).statement.kind == 'BindingStage':
             try self.emit_binding_stages(label, resumption, discard, suspension, provider)
         else if staged:
             try self.emit_append_suspensions(label, resumption, discard, suspension)
@@ -402,6 +421,12 @@
         return routine
 
     fn suspension_input_call(self, node: Node) -> bool:
+        if node.kind == 'ClassMemberAccess' and node.children.len() == 1:
+            let member = node.children.get(0)
+            if member.kind == 'CallExpression' and member.value == 'len' and member.children.len() == 0:
+                let receiver = self.values.get(node.value)
+                if receiver is StorageSlot and receiver.kind.starts_with('list['):
+                    return true
         if node.kind in ['PerformExpression', 'HandleExpression', 'ResumeExpression', 'AbortExpression', 'TryExpression',
                          'IndexedCall', 'ReceiverMember', 'ClassMemberAccess', 'LambdaExpression']:
             return false
@@ -446,46 +471,6 @@
         let forwarding = suspension.forwarding
         return forwarding is EffectForward ? forwarding.routine.parameters.len() : 0
 
-    fn suspension_value(self, kind: string) -> bool:
-        return scalar(kind) and kind != 'none' and not self.needs_storage(kind)
-
-    fn suspension_type(self, kind: string) -> bool:
-        # Payloads travel by value. The ordinary slot binder retains every
-        # managed component when the frame is entered by a continuation.
-        return kind != 'none' and self.layouts.available(kind)
-
-    fn suspension_prefix_expression(self, node: Node) -> bool:
-        if node.kind == 'RecordLiteral' and self.suspension_input_call(node):
-            return self.suspension_type(self.node_kind(node))
-        if node.kind in ['TemplateText', 'NoneLiteral']:
-            return true
-        if node.kind == 'CallExpression' and self.suspension_input_call(node):
-            return true
-        if node.kind not in ['Identifier', 'IntegerLiteral', 'BooleanLiteral', 'FloatLiteral', 'CharLiteral', 'ByteLiteral',
-                             'StringLiteral', 'StringTemplate', 'ListLiteral', 'TupleLiteral', 'CastExpression',
-                             'UnaryExpression', 'BinaryExpression', 'Parenthesized', 'LogicalExpression']:
-            return false
-        if not self.suspension_type(self.node_kind(node)):
-            return false
-        for part in node.children:
-            if not self.suspension_prefix_expression(part):
-                return false
-        return true
-
-    fn keep_suspension_prefix(self, frame: string, suspension: EffectSuspension) -> None:
-        let shape = self.effect_storage_type(suspension.frame_kinds)
-        let start = suspension.forwarding is None ? suspension.computation.parameters.len() : self.suspension_offset(suspension)
-        let end = suspension.frame_kinds.len()
-        if suspension.stages.len() > 0:
-            # Later stages borrow their additional slots from the synchronous
-            # caller. The original frame only owns the initial prefix.
-            end := start + suspension.bindings.len()
-        for index in start..end:
-            let kind = suspension.frame_kinds.get(index)
-            if self.needs_storage(kind):
-                let address = self.output(`getelementptr inbounds {shape}, ptr {frame}, i32 0, i32 {index}`)
-                self.managed_slots.append(StorageSlot { kind: kind, address: address })
-
     fn suspension_frame(self, suspension: EffectSuspension, subject: Node) -> Result[string, CodegenError]:
         let forwarding = suspension.forwarding
         let signature = forwarding is EffectForward ? forwarding.routine : suspension.computation
@@ -494,6 +479,9 @@
         if suspension.prefix_performs or suspension.stages.len() > 0:
             # A prefix can abort and later stages have not yet filled their slots.
             self.lines.append(`    store {frame_type} zeroinitializer, ptr {frame}`)
+        if subject.kind == 'EffectBranch':
+            try self.save_match_inputs(signature, frame, frame_type)
+            return Ok(frame)
         if subject.kind == 'ClassMemberAccess':
             try self.save_method_frame(subject, frame, frame_type)
             return Ok(frame)
@@ -618,6 +606,11 @@
             # Only descend into the first argument. Later arguments may
             # depend on side effects which must happen before suspension.
             return self.first_effect_suspension(node.children.get(0), saved)
+        if node.kind == 'TernaryExpression':
+            let condition = node.children.get(0)
+            if condition.kind == 'LogicalExpression':
+                return self.first_effect_suspension(condition.children.get(0), saved)
+            return self.first_effect_suspension(condition, saved)
         if node.kind in ['BinaryExpression', 'Parenthesized'] and node.children.len() != 0:
             let left = node.children.get(0)
             let first = self.first_effect_suspension(left, saved)

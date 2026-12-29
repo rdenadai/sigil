@@ -622,3 +622,45 @@ test 'an operand prefix is evaluated once before its own stage':
             return first + second
     assert_eq(result, 92)
     assert_eq(events, ['before', 'before', 'before'])
+
+effect Exchange:
+    fn change(previous: string) -> string:
+        ...
+
+fn alternate_words() -> string & {Exchange}:
+    let first = perform Exchange.change(`a{1}`)
+    let second = perform Exchange.change(first)
+    return `{first}{second}`
+
+test 'managed operation arguments are distinct on each continuation':
+    let result = handle alternate_words():
+        effect Exchange.change(previous):
+            let left = resume `{previous}b`
+            let right = resume previous
+            return `[{left}|{right}]`
+    assert_eq(result, '[[a1ba1bb|a1ba1b]|[a1a1b|a1a1]]')
+
+fn feed_word(value: string) -> string & {Exchange}:
+    let word = value
+    for i in range(3):
+        word := perform Exchange.change(word)
+    return word
+
+test 'a feedback loop continues from the branch answer without mutating the original countdown':
+    let result = handle feed_word(`a{1}`):
+        effect Exchange.change(previous):
+            let left = resume `{previous}b`
+            let right = resume previous
+            return `[{left}|{right}]`
+    assert_eq(result, '[[[a1bbb|a1bb]|[a1bb|a1b]]|[[a1bb|a1b]|[a1b|a1]]]')
+
+fn nested_choice() -> int32 & {RepeatedChoice}:
+    return perform RepeatedChoice.pick() == 1 ? perform RepeatedChoice.pick() : 5
+
+test 'the unselected arm does not resume a nested request':
+    let result = handle nested_choice():
+        effect RepeatedChoice.pick():
+            let left = resume 1
+            let right = resume 2
+            return left + right
+    assert_eq(result, 8)

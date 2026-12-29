@@ -349,3 +349,162 @@
         for id in placeholders:
             let _ = self.kinds.remove(id)
         return emitted
+
+    fn suspension_value(self, kind: string) -> bool:
+        return scalar(kind) and kind != 'none' and not self.needs_storage(kind)
+
+    fn suspension_type(self, kind: string) -> bool:
+        # Payloads travel by value. The ordinary slot binder retains every
+        # managed component when the frame is entered by a continuation.
+        return kind != 'none' and self.layouts.available(kind)
+
+    fn suspension_prefix_expression(self, node: Node) -> bool:
+        if node.kind == 'RecordLiteral' and self.suspension_input_call(node):
+            return self.suspension_type(self.node_kind(node))
+        if node.kind in ['TemplateText', 'NoneLiteral']:
+            return true
+        if node.kind == 'CallExpression' and self.suspension_input_call(node):
+            return true
+        if node.kind not in ['Identifier', 'IntegerLiteral', 'BooleanLiteral', 'FloatLiteral', 'CharLiteral', 'ByteLiteral',
+                             'StringLiteral', 'StringTemplate', 'ListLiteral', 'TupleLiteral', 'CastExpression',
+                             'UnaryExpression', 'BinaryExpression', 'Parenthesized', 'LogicalExpression']:
+            return false
+        if not self.suspension_type(self.node_kind(node)):
+            return false
+        for part in node.children:
+            if not self.suspension_prefix_expression(part):
+                return false
+        return true
+
+    fn keep_suspension_prefix(self, frame: string, suspension: EffectSuspension) -> None:
+        let shape = self.effect_storage_type(suspension.frame_kinds)
+        let start = suspension.forwarding is None ? suspension.computation.parameters.len() : self.suspension_offset(suspension)
+        let end = suspension.frame_kinds.len()
+        if suspension.stages.len() > 0:
+            # Later stages borrow their additional slots from the synchronous
+            # caller. The original frame only owns the initial prefix.
+            end := start + suspension.bindings.len()
+        for index in start..end:
+            let kind = suspension.frame_kinds.get(index)
+            if self.needs_storage(kind):
+                let address = self.output(`getelementptr inbounds {shape}, ptr {frame}, i32 0, i32 {index}`)
+                self.managed_slots.append(StorageSlot { kind: kind, address: address })
+
+    # A match selects a continuation only after the first answer arrives.
+    # Re-enter the handler on the selected arm, preserving its local pattern
+    # bindings. Do not move an enclosing capture across a function boundary.
+    fn wrap_suspended_match_arms(self, suspension: EffectSuspension, node: Node, clause: Node, operation: string) -> bool:
+        let statements = suspension.remainder
+        if statements.len() != 2 or self.substitutions.len() != 0:
+            return false
+        let first = statements.get(0)
+        let last = statements.get(1)
+        if (first.kind != 'VariableDeclaration' or first.children.get(first.children.len() - 1).kind != 'PerformExpression' or
+            last.kind != 'ReturnStatement' or last.children.len() != 1):
+            return false
+        let dispatch = last.children.get(0)
+        if dispatch.kind != 'MatchExpression' or dispatch.children.get(0).kind != 'Identifier':
+            return false
+        if not self.closed_branch_clause(clause):
+            return false
+        let parts = [dispatch.children.get(0)]
+        let changed = false
+        for index in 1..dispatch.children.len():
+            let arm = dispatch.children.get(index)
+            if arm.children.len() != 2:
+                return false
+            let body = arm.children.get(1)
+            let count = self.count_effect_requests([body], operation)
+            let subject = body
+            if count == 1:
+                subject := Node('EffectBranch', `@branch.{body.token.line}.{body.token.column}`, body.token, [body])
+            else if count == 0:
+                let target = self.signatures.get(qualified(self.scope, body.value))
+                if body.kind != 'CallExpression' or target is not Signature or not user_effects(target):
+                    parts.append(arm)
+                    continue
+                if (target.name == suspension.computation.name or target.body.len() != 2 or
+                    target.body.get(0).kind != 'VariableDeclaration' or target.body.get(1).kind != 'ReturnStatement' or
+                    self.count_effect_requests(target.body, operation) != 1 or not self.suspension_input_call(target.body.get(1))):
+                    return false
+            else:
+                return false
+            if self.node_kind(body) != suspension.computation.return_type:
+                return false
+            let handled = Node(node.kind, node.value, node.token, [subject, clause])
+            parts.append(Node(arm.kind, arm.value, arm.token, [arm.children.get(0), handled]))
+            changed := true
+        if changed:
+            let selection = Node(dispatch.kind, dispatch.value, dispatch.token, parts)
+            suspension.remainder := [first, Node(last.kind, last.value, last.token, [selection])]
+        return changed
+
+    fn handle_match_suspension(self, node: Node, clause: Node, kind: string) -> Result[Operand, CodegenError]:
+        let subject = node.children.get(0)
+        let body = subject.children.get(0)
+        let captures: set[string] = {}
+        self.collect_lambda_captures(body, {}, captures)
+        let parameters: list[Node] = []
+        let kinds: list[string] = []
+        for name in captures:
+            let slot = self.values.get(name)
+            if slot is not StorageSlot or not self.suspension_type(slot.kind):
+                return Err(unsupported(body))
+            parameters.append(Node('Identifier', name, body.token, []))
+            kinds.append(slot.kind)
+        let request = self.aggregate_stage_request(body, captures)
+        let reference = clause.children.get(clause.children.len() - 2)
+        if request is not Node or self.effect_key(request.children.get(request.children.len() - 1)) != self.effect_key(reference):
+            return Err(unsupported(body))
+        for index in 0..(request.children.len() - 1):
+            if not self.suspension_input_call(request.children.get(index)):
+                return Err(unsupported(request))
+        let operation = try self.effect_operation(reference)
+        let returned = Node('ReturnStatement', '', body.token, [body])
+        let routine = Signature(subject.value, body.token, parameters, kinds, kind, [returned], GenericParameters())
+        let suspension = EffectSuspension(routine, operation, request, [], [], [], 0, [returned], kinds, None)
+        return self.emit_suspension(node, clause, kind, suspension)
+
+    fn save_match_inputs(self, signature: Signature, frame: string, frame_type: string) -> Result[None, CodegenError]:
+        for index in 0..signature.parameters.len():
+            let parameter = signature.parameters.get(index)
+            let slot = self.values.get(parameter.value)
+            if slot is not StorageSlot:
+                return Err(unsupported(parameter))
+            let argument = self.hold_argument(self.load_slot(slot, slot.kind))
+            self.save_suspension_value(frame, frame_type, index, argument)
+        return Ok(None)
+
+    fn closed_branch_clause(self, clause: Node) -> bool:
+        let excluded: set[string] = {}
+        let captures: set[string] = {}
+        for binding in clause.children.get(clause.children.len() - 1).children:
+            excluded.add(binding.value)
+        for index in 0..(clause.children.len() - 2):
+            self.collect_lambda_captures(clause.children.get(index), excluded, captures)
+        return captures.len() == 0
+
+    fn wrap_suspended_choices(self, suspension: EffectSuspension, node: Node, clause: Node, operation: string) -> bool:
+        let statements = suspension.remainder
+        if statements.len() != 1 or self.substitutions.len() != 0 or statements.get(0).kind != 'ReturnStatement':
+            return false
+        let returned = statements.get(0)
+        let choice = returned.children.get(0)
+        if choice.kind != 'TernaryExpression' or self.count_effect_requests([choice.children.get(0)], operation) != 1:
+            return false
+        if not self.closed_branch_clause(clause):
+            return false
+        let parts = [choice.children.get(0)]
+        for index in 1..3:
+            let body = choice.children.get(index)
+            let count = self.count_effect_requests([body], operation)
+            if count == 0:
+                parts.append(body)
+            else if count == 1:
+                let subject = Node('EffectBranch', `@choice.{body.token.line}.{body.token.column}`, body.token, [body])
+                parts.append(Node(node.kind, node.value, node.token, [subject, clause]))
+            else:
+                return false
+        let result = Node(choice.kind, choice.value, choice.token, parts)
+        suspension.remainder := [Node(returned.kind, returned.value, returned.token, [result])]
+        return true
