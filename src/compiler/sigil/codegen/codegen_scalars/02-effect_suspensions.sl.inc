@@ -1,7 +1,8 @@
     # The first straight-line suspension saves its inputs and local bindings
     # once. Continuations get their own local slots; the unused original
     # also runs its cleanup.
-    fn handle_single_suspension(self, node: Node, clause: Node, kind: string) -> Result[Operand, CodegenError]:
+    fn handle_single_suspension(self, original: Node, clause: Node, kind: string) -> Result[Operand, CodegenError]:
+        let node = original
         let subject = node.children.get(0)
         if subject.kind == 'EffectBranch':
             return self.handle_match_suspension(node, clause, kind)
@@ -23,6 +24,14 @@
                 return self.handle_single_suspension(Node(node.kind, node.value, node.token, parts), clause, kind)
             return self.handle_lambda_suspension(node, clause, kind, binding)
         let entry = instance ? self.suspension_method(subject, kind) : self.suspension_routine(subject, kind)
+        if entry is Signature and not instance:
+            let collector = self.suspended_list_call(entry, subject)
+            if collector is EffectForward:
+                subject := collector.invocation
+                entry := collector.routine
+                let calls: list[Node] = [...original.children]
+                calls.set(0, subject)
+                node := Node(original.kind, original.value, original.token, calls)
         if entry is not Signature:
             return self.handle_provider_suspension(node, clause, kind)
         let target = clause.children.get(clause.children.len() - 2)
@@ -107,6 +116,12 @@
         let used: set[string] = {}
         for parameter in computation.parameters:
             used.add(parameter.value)
+        let constants: map[string, Node] = {}
+        if forwarding is None and not instance and computation.parameters.len() == subject.children.len():
+            for index in 0..subject.children.len():
+                let argument = subject.children.get(index)
+                if argument.kind in ['BooleanLiteral', 'IntegerLiteral']:
+                    constants.set(computation.parameters.get(index).value, argument)
         let request_node: Option[Node] = None
         let fallback_slot: int64 = -1
         let optional_call = false
@@ -153,6 +168,7 @@
                 request_node := statement
                 break
             if wrapped is None and forwarding is None and self.suspension_prefix_control(statement, saved):
+                constants := {}
                 prefix.append(statement)
                 continue
             if (wrapped is None and forwarding is None and statement.kind == 'ForStatement' and
@@ -160,6 +176,9 @@
                 prefix.append(statement)
                 prefix_performs := true
                 continue
+            if statement.kind in ['ConditionalStatement', 'MatchStatement'] and wrapped is None and forwarding is None:
+                request_node := self.branch_request(statement, constants, used)
+                break
             if statement.kind == 'CallExpression' and wrapped is None and forwarding is None:
                 let split = self.suspension_call_arguments(statement, used, saved, frame_kinds)
                 if split is Node:
@@ -178,6 +197,8 @@
                 return Err(unsupported(clause))
             let value = source
             let request = self.first_effect_suspension(value, used)
+            if request is None and forwarding is None and wrapped is None:
+                request := self.branch_request(value, constants, used)
             if request is None and forwarding is None and wrapped is None:
                 let fallback = self.suspension_fallback(value, used, routine=computation)
                 if fallback is Node:
@@ -211,6 +232,8 @@
                 self.signatures.get(qualified(self.scope, statement.value)) is not None):
                 return Err(unsupported(statement))
             used.add(statement.value)
+            if value.kind in ['BooleanLiteral', 'IntegerLiteral']:
+                constants.set(statement.value, value)
             if prefix.len() < outer_prefix_count:
                 outer_bindings += 1
             prefix_performs := prefix_performs or prefix_perform
@@ -241,8 +264,8 @@
             count_requests := 1
         if count_requests != 1:
             if (count_requests == 0 or wrapped is Node or forwarding is EffectForward or optional_call or
-                node.children.len() != 2 or prefix_performs or
-                not self.plan_binding_stages(suspension, operation_key, count_requests, used)):
+                prefix_operations.len() != node.children.len() - 2 or
+                not self.plan_binding_stages(suspension, operation_key, count_requests, used, direct=prefix_operations)):
                 return Err(unsupported(clause))
         return self.emit_suspension(node, clause, kind, suspension, fallback_slot=fallback_slot, optional_call=optional_call, condition=condition)
 
@@ -337,7 +360,7 @@
         let aborted = `effect_split_abort{id}`
         let done = `effect_split_done{id}`
         let identity = self.entry_slot('i8')
-        let ty = self.layouts.llvm_type(kind)
+        let ty = self.layouts.payload_type(kind)
         let result_slot = self.entry_slot(ty)
         let exit = EffectExit { key: identity, label: aborted, scope_start: self.managed_slots.len(),
                                try_depth: self.try_frames.len(), loop_depth: self.loops.len(),
@@ -379,10 +402,12 @@
             try self.emit_append_suspensions(label, resumption, discard, suspension)
         else:
             try self.emit_suspended_effect(resumption, discard, suspension, provider=provider)
+        let environment = staged ? (try self.clause_environment(clause, outer)) : ''
         let selected = fallback_slot < 0 ? '' : self.entry_slot(ty)
         if fallback_slot >= 0:
-            self.emit_option_guard(suspension, fallback_slot, resumption, selected, id, optional_call, condition=condition)
-        let result = try self.emit_split_clause(label, clause, resumption, outer, operation, arguments, staged=staged)
+            self.emit_option_guard(suspension, fallback_slot, resumption, selected, id, optional_call,
+                                   condition=condition, environment=environment)
+        let result = try self.emit_split_clause(label, clause, resumption, outer, operation, arguments, environment=environment)
         self.emit_split_discard(id, original_used, discard, frame)
         let returned = result.value
         if fallback_slot >= 0:
@@ -407,7 +432,7 @@
         let name = invocation.value
         let routine = self.signatures.get(qualified(self.scope, name))
         if (routine is not Signature or routine.generics.names.len() != 0 or routine.effects.len() == 0 or
-            routine.body.len() == 0 or routine.return_type != kind or not self.suspension_type(kind)):
+            routine.body.len() == 0 or routine.return_type != kind or (kind != 'none' and not self.suspension_type(kind))):
             return None
         let reference = self.kinds.get(key(invocation.kind, invocation.token, name))
         if reference is Annotation and reference.reference_module != '' and reference.reference_module != self.scope:
@@ -419,35 +444,6 @@
             if not self.suspension_type(parameter):
                 return None
         return routine
-
-    fn suspension_input_call(self, node: Node) -> bool:
-        if node.kind == 'ClassMemberAccess' and node.children.len() == 1:
-            let member = node.children.get(0)
-            if member.kind == 'CallExpression' and member.value == 'len' and member.children.len() == 0:
-                let receiver = self.values.get(node.value)
-                if receiver is StorageSlot and receiver.kind.starts_with('list['):
-                    return true
-        if node.kind in ['PerformExpression', 'HandleExpression', 'ResumeExpression', 'AbortExpression', 'TryExpression',
-                         'IndexedCall', 'ReceiverMember', 'ClassMemberAccess', 'LambdaExpression']:
-            return false
-        if node.kind == 'CallExpression':
-            let reference = self.kinds.get(key(node.kind, node.token, node.value))
-            if reference is Annotation and reference.reference_module == '@new':
-                if not self.suspension_constructor_input(node, reference.reference_name):
-                    return false
-            else:
-                if reference is Annotation and reference.reference_module != '' and reference.reference_module != self.scope:
-                    return false
-                let target = self.signatures.get(qualified(self.scope, node.value))
-                if target is Signature:
-                    if user_effects(target) or target.asynchronous:
-                        return false
-                else if node.value not in ['print', 'complex', 'Ok', 'Err', 'int32', 'len']:
-                    return false
-        for child in node.children:
-            if not self.suspension_input_call(child):
-                return false
-        return true
 
     fn suspension_forwarding(self, routine: Signature) -> Option[EffectForward]:
         let last = routine.body.get(routine.body.len() - 1)
@@ -635,7 +631,7 @@
         return count
 
     fn emit_suspended_effect(self, resumption: EffectResumption, discard: string, suspension: EffectSuspension,
-                              provider: Option[ScalarFunction] = None) -> Result[None, CodegenError]:
+                              provider: Option[ScalarFunction] = None, staged: bool = false) -> Result[None, CodegenError]:
         let accumulator = suspension.accumulator
         if accumulator is RecursiveAccumulator:
             return self.emit_recursive_accumulator(resumption, discard, accumulator)
@@ -672,7 +668,8 @@
         let forwarding = suspension.forwarding
         let callback = forwarding is EffectForward ? `{resumption.callback}.leaf` : resumption.callback
         let argument = self.layouts.payload_type(resumption.argument)
-        let header = `internal {self.layouts.llvm_type(resumption.returned)} {callback}({argument} %answer, ptr %handlers, ptr %signal, ptr %frame)`
+        let context = staged ? ', ptr %environment' : ''
+        let header = `internal {self.layouts.llvm_type(resumption.returned)} {callback}({argument} %answer, ptr %handlers, ptr %signal, ptr %frame{context})`
         self.native_declarations.set(callback, '\n'.join(continuation.defined_function(header, continuation.lines)))
         if forwarding is EffectForward:
             try self.emit_forwarded_resume(forwarding, suspension.frame_kinds, resumption, callback)
@@ -714,30 +711,21 @@
         return arguments
 
     fn emit_split_clause(self, label: string, clause: Node, resumption: EffectResumption, outer: string,
-                         operation: Signature, payload: string, staged: bool = false) -> Result[Operand, CodegenError]:
+                         operation: Signature, payload: string, environment: string = '') -> Result[Operand, CodegenError]:
+        let staged = environment != ''
         let written: list[Node] = []
-        let captures: set[string] = {}
-        let excluded: set[string] = {}
         let bindings = clause.children.get(clause.children.len() - 1).children
-        for binding in bindings:
-            excluded.add(binding.value)
         for index in 0..(clause.children.len() - 2):
-            let node = clause.children.get(index)
-            written.append(node)
-            self.collect_lambda_captures(node, excluded, captures)
-        if staged and captures.len() != 0:
-            return Err(unsupported(clause))
-        let names: list[string] = []
-        for name in captures:
-            names.append(name)
-        names.sort()
+            written.append(clause.children.get(index))
+        let names = self.clause_capture_names(clause)
         let emitter = ScalarFunction(self.unit, self.signatures, self.constants, self.layouts,
                                      self.element_types, self.native_declarations, self.global_slots)
         emitter.returns := resumption.returned
         emitter.consuming_resumes := last_resumes(written)
         emitter.substitutions := self.substitutions
         emitter.effect_returns := true
-        emitter.effect_handlers := '%outside'
+        let shape = `[{names.len() + 1} x ptr]`
+        emitter.effect_handlers := staged ? emitter.effect_capture(shape, 0) : '%outside'
         emitter.effect_signal := '%signal'
         let callback_argument = staged ? '%resume_at' : resumption.callback
         emitter.effect_resumption := EffectResumption { ...resumption, callback: callback_argument, handlers: '%handlers',
@@ -745,16 +733,20 @@
         emitter.bind_suspension_values('%arguments', self.effect_argument_type(operation), operation.parameter_types, bindings)
         let parameters = ['ptr %outside', 'ptr %handlers', 'ptr %signal', 'ptr %original_used', 'ptr %frame', 'ptr %arguments']
         if staged:
+            parameters.set(0, 'ptr %environment')
             parameters.append('ptr %resume_at')
-        let arguments = self.split_clause_arguments(resumption, outer, payload, staged)
+        let arguments = self.split_clause_arguments(resumption, staged ? environment : outer, payload, staged)
         for index in 0..names.len():
             let name = names.get(index)
             let slot = self.values.get(name)
             if slot is not StorageSlot:
                 return Err(unsupported(clause))
             let address = `%captured{index}`
-            parameters.append(`ptr {address}`)
-            arguments.append(`ptr {slot.address}`)
+            if staged:
+                address := emitter.effect_capture(shape, index + 1)
+            else:
+                parameters.append(`ptr {address}`)
+                arguments.append(`ptr {slot.address}`)
             emitter.values.set(name, StorageSlot { ...slot, address: address })
         if not (try emitter.block(written, scoped=false)):
             return Err(unsupported(clause))
@@ -762,7 +754,7 @@
         let callback = `@{label}.clause`
         let header = `internal {returned} {callback}({', '.join(parameters)})`
         self.native_declarations.set(callback, '\n'.join(emitter.defined_function(header, emitter.lines)))
-        let value = self.output(`call {returned} {callback}({', '.join(arguments)})`)
+        let value = self.invoke_split(returned, callback, ', '.join(arguments))
         return Ok(Operand { kind: resumption.returned, value: value, owned: self.needs_storage(resumption.returned) })
 
     fn resume_effect_stage(self, node: Node) -> Result[Operand, CodegenError]:
@@ -776,7 +768,9 @@
         let returned = self.layouts.llvm_type(resumption.returned)
         let supplied = self.layouts.payload_type(resumption.argument)
         let effect_state = `ptr {resumption.handlers}, ptr {resumption.signal}, ptr {resumption.frame}`
-        let produced = self.output(`call {returned} {resumption.callback}({supplied} {argument.value}, {effect_state})`)
+        if resumption.callback == '%resume_at':
+            effect_state := `{effect_state}, ptr %environment`
+        let produced = self.invoke_split(returned, resumption.callback, `{supplied} {argument.value}, {effect_state}`)
         self.release(argument)
         try self.check_effect_abort()
         return Ok(Operand { kind: resumption.returned, value: produced, owned: self.needs_storage(resumption.returned) })

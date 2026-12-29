@@ -664,3 +664,30 @@ test 'the unselected arm does not resume a nested request':
             let right = resume 2
             return left + right
     assert_eq(result, 8)
+
+fn both_words() -> None & {RepeatedChoice}:
+    let first = perform RepeatedChoice.pick()
+    let second = perform RepeatedChoice.pick()
+    assert_eq(first, 1)
+    assert_eq(second, 2)
+    return None
+
+test 'each stage reads the same lexical slot when the computation returns None':
+    let visits = 0
+    handle both_words():
+        effect RepeatedChoice.pick():
+            visits := visits + 1
+            resume visits
+            visits := visits + 10
+            return
+    assert_eq(visits, 22)
+
+test 'repeated handlers capture a string by reference across managed stages':
+    let trace: string = 'start'
+    let result = handle alternate_words():
+        effect Exchange.change(previous):
+            trace := `{trace}/{previous}`
+            let answer = resume `{previous}x`
+            return answer
+    assert_eq(trace, 'start/a1/a1x')
+    assert_eq(result, 'a1xa1xx')

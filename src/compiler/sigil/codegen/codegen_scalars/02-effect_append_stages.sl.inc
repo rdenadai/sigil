@@ -64,7 +64,7 @@
         let tail = EffectSuspension(suspension.computation, suspension.operation, final_stage.request, suspension.cleanup,
                                     suspension.prefix, suspension.bindings, suspension.outer_prefix_count, suspension.remainder,
                                     suspension.frame_kinds, None)
-        try self.emit_suspended_effect(final, discard, tail)
+        try self.emit_suspended_effect(final, discard, tail, staged=true)
         for index in 0..last:
             let current = suspension.stages.get(index)
             let next = suspension.stages.get(index + 1)
@@ -99,14 +99,14 @@
         continuation.lines.append(`    store i1 false, ptr {consumed}`)
         let resumption = EffectResumption { ...first, callback: callback, handlers: '%handlers', signal: '%signal',
                                             frame: '%frame', original_used: consumed }
-        let arguments = continuation.split_clause_arguments(resumption, '%handlers', payload, true)
+        let arguments = continuation.split_clause_arguments(resumption, '%environment', payload, true)
         let returned = self.layouts.llvm_type(first.returned)
-        let result = continuation.output(`call {returned} @{label}.clause({', '.join(arguments)})`)
+        let result = continuation.invoke_split(returned, `@{label}.clause`, ', '.join(arguments))
         continuation.emit_split_discard(continuation.next_label(), consumed, discard, '%frame')
         try continuation.check_effect_abort()
         try continuation.emit_return_value(Operand { kind: first.returned, value: result, owned: self.needs_storage(first.returned) })
         let argument = self.layouts.payload_type(first.argument)
-        let header = `internal {returned} {entry}({argument} %answer, ptr %handlers, ptr %signal, ptr %frame)`
+        let header = `internal {returned} {entry}({argument} %answer, ptr %handlers, ptr %signal, ptr %frame, ptr %environment)`
         self.native_declarations.set(entry, '\n'.join(continuation.defined_function(header, continuation.lines)))
         return Ok(None)
 
@@ -114,9 +114,9 @@
     # operation. Keep only completed answers in a private copy of the frame
     # per resume. Calls between two bindings then run once for each branch.
     fn plan_binding_stages(self, suspension: EffectSuspension, operation: string, count: int64,
-                           used: set[string]) -> bool:
+                           used: set[string], direct: set[string] = {}) -> bool:
         if (not self.suspension_type(suspension.operation.return_type)
-            or not self.suspension_type(suspension.computation.return_type)):
+            or (suspension.computation.return_type != 'none' and not self.suspension_type(suspension.computation.return_type))):
             return false
         let statements = suspension.remainder
         if statements.len() == 1 and statements.get(0).kind == 'ReturnStatement':
@@ -151,9 +151,6 @@
                     let split = self.capture_expression_prefix(binding, value, inputs, kinds)
                     if split is not EffectAppendStage:
                         return false
-                    for input in inputs:
-                        if not self.suspension_value(self.node_kind(input.children.get(0))):
-                            return false
                     binding := split.statement
                     request := split.request
             if (request.kind != 'PerformExpression' or request.children.len() != suspension.operation.parameter_types.len() + 1 or
@@ -185,7 +182,8 @@
                         return false
                     kinds.append(stored)
                     used.add(step.value)
-                else if step.kind != 'CallExpression' or not self.suspension_input_call(step):
+                else if (not self.suspension_prefix_perform(step, direct) and
+                         (step.kind != 'CallExpression' or not self.suspension_input_call(step))):
                     break
                 body.append(step)
                 cursor += 1
@@ -244,7 +242,7 @@
         let final = EffectResumption { ...first, callback: `{first.callback}.{last}` }
         let tail = EffectSuspension(suspension.computation, suspension.operation, suspension.stages.get(last).request,
                                    [], [], saved, 0, suspension.remainder, suspension.frame_kinds, None)
-        return self.emit_suspended_effect(final, discard, tail, provider=provider)
+        return self.emit_suspended_effect(final, discard, tail, provider=provider, staged=true)
 
     fn emit_binding_stage(self, label: string, entry: string, callback: string, first: EffectResumption,
                           suspension: EffectSuspension, current: EffectAppendStage, next: EffectAppendStage,
@@ -286,7 +284,7 @@
             position += 1
             let source = input.children.get(0)
             let operand = try continuation.convert(try continuation.expression(source), kinds.get(position), source)
-            continuation.save_suspension_value(frame, shape, position, operand)
+            continuation.save_suspension_value(frame, shape, position, continuation.hold_argument(operand))
         let consumed = continuation.entry_slot('i1')
         continuation.lines.append(`    store i1 false, ptr {consumed}`)
         let resumption = EffectResumption { ...first, callback: callback, handlers: '%handlers', signal: '%signal',
@@ -294,26 +292,27 @@
         let payload_shape = self.effect_argument_type(suspension.operation)
         let payload = continuation.suspended_payload(suspension.operation, payload_shape)
         try continuation.save_operation_arguments(next.request, suspension.operation, payload_shape, payload)
-        let arguments = continuation.split_clause_arguments(resumption, '%handlers', payload, true)
+        let arguments = continuation.split_clause_arguments(resumption, '%environment', payload, true)
         let returned = self.layouts.llvm_type(first.returned)
         let next_binding = next.statement.children.get(0).children.get(0)
         let source = next_binding.children.get(next_binding.children.len() - 1)
         let guard = source.kind == 'CoalesceExpression'
-        let selected = guard ? continuation.entry_slot(returned) : ''
+        let stored_type = self.layouts.payload_type(first.returned)
+        let selected = guard ? continuation.entry_slot(stored_type) : ''
         let id = continuation.next_label()
         if guard:
             let index = suspension.computation.parameter_index(source.children.get(0).value)
-            continuation.emit_option_guard(suspension, index, resumption, selected, id, false)
-        let result = continuation.output(`call {returned} @{label}.clause({', '.join(arguments)})`)
+            continuation.emit_option_guard(suspension, index, resumption, selected, id, false, environment='%environment')
+        let result = continuation.invoke_split(returned, `@{label}.clause`, ', '.join(arguments))
         if guard:
-            continuation.lines.append(`    store {returned} {result}, ptr {selected}`)
+            continuation.lines.append(`    store {stored_type} {result}, ptr {selected}`)
             continuation.lines.append(`    br label %effect_coalesced{id}`)
             continuation.lines.append(`effect_coalesced{id}:`)
-            result := continuation.output(`load {returned}, ptr {selected}`)
+            result := continuation.output(`load {stored_type}, ptr {selected}`)
         try continuation.check_effect_abort()
         try continuation.emit_return_value(Operand { kind: first.returned, value: result, owned: self.needs_storage(first.returned) })
         let argument = self.layouts.payload_type(first.argument)
-        let header = `internal {returned} {entry}({argument} %answer, ptr %handlers, ptr %signal, ptr %frame)`
+        let header = `internal {returned} {entry}({argument} %answer, ptr %handlers, ptr %signal, ptr %frame, ptr %environment)`
         self.native_declarations.set(entry, '\n'.join(continuation.defined_function(header, continuation.lines)))
         return Ok(None)
 
@@ -452,13 +451,13 @@
         let payload = continuation.entry_slot(shape)
         if not fold:
             continuation.save_suspension_value(payload, shape, 0, answer)
-        let arguments = continuation.split_clause_arguments(resumption, '%handlers', payload, true)
+        let arguments = continuation.split_clause_arguments(resumption, '%environment', payload, true)
         let ty = self.layouts.llvm_type(first.returned)
         let result = continuation.output(`call {ty} @{label}.clause({', '.join(arguments)})`)
         try continuation.check_effect_abort()
         try continuation.emit_return_value(Operand { kind: first.returned, value: result, owned: self.needs_storage(first.returned) })
         let arg = self.layouts.payload_type(first.argument)
-        let header = `internal {ty} {first.callback}({arg} %answer, ptr %handlers, ptr %signal, ptr %frame)`
+        let header = `internal {ty} {first.callback}({arg} %answer, ptr %handlers, ptr %signal, ptr %frame, ptr %environment)`
         self.native_declarations.set(first.callback, '\n'.join(continuation.defined_function(header, continuation.lines)))
         let discarded = self.suspension_emitter(None)
         discarded.returns := 'none'

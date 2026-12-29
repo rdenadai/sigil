@@ -233,7 +233,8 @@
         return Ok(None)
 
     fn emit_option_guard(self, suspension: EffectSuspension, index: int64, resumption: EffectResumption,
-                         slot: string, id: string, optional_call: bool, condition: Option[Node] = None) -> None:
+                         slot: string, id: string, optional_call: bool, condition: Option[Node] = None,
+                         environment: string = '') -> None:
         let shape = self.effect_storage_type(suspension.frame_kinds)
         let address = self.output(`getelementptr inbounds {shape}, ptr {resumption.frame}, i32 0, i32 {index}`)
         let present = self.output(`load i1, ptr {address}`)
@@ -251,8 +252,10 @@
         let ty = self.layouts.llvm_type(resumption.returned)
         let arg = self.layouts.payload_type(resumption.argument)
         let context = `ptr {resumption.handlers}, ptr {resumption.signal}, ptr {resumption.frame}`
-        let result = self.output(`call {ty} {resumption.callback}({arg} zeroinitializer, {context})`)
-        self.lines.append(`    store {ty} {result}, ptr {slot}`)
+        if environment != '':
+            context := `{context}, ptr {environment}`
+        let result = self.invoke_split(ty, resumption.callback, `{arg} zeroinitializer, {context}`)
+        self.lines.append(`    store {self.layouts.payload_type(resumption.returned)} {result}, ptr {slot}`)
         self.lines.append(`    br label %effect_coalesced{id}`)
         self.lines.append(`effect_fallback{id}:`)
 
@@ -312,24 +315,28 @@
         else if node.kind == 'LogicalExpression':
             if node.token.value not in ['<', '>', '==', '!=', '<=', '>=']:
                 return None
-        else if node.kind not in ['BinaryExpression', 'Parenthesized', 'CastExpression']:
+        else if node.kind not in ['BinaryExpression', 'Parenthesized', 'CastExpression', 'ListLiteral', 'RecordLiteral']:
             return None
         let parts: list[Node] = [...node.children]
         for index in 0..node.children.len():
-            let part = node.children.get(index)
+            let field = node.children.get(index)
+            let named = node.kind == 'RecordLiteral' and field.kind == 'NamedArgument' and field.children.len() == 1
+            let part = named ? field.children.get(0) : field
             if part.kind in ['NamedArgument', 'SpreadExpression', 'TypeArguments', 'TypeAnnotation']:
                 return None
             if not self.suspension_input_call(part):
                 let nested = self.split_eager_operand(part, captures)
                 if nested is not EffectAppendStage:
                     return None
-                parts.set(index, nested.statement)
+                let value = named ? Node(field.kind, field.value, field.token, [nested.statement]) : nested.statement
+                parts.set(index, value)
                 return EffectAppendStage(Node(node.kind, node.value, node.token, parts), nested.request)
             if not self.suspension_type(self.node_kind(part)):
                 return None
             let name = `@suspended.operand.{part.token.line}.{part.token.column}.{captures.len()}`
             captures.append(Node('SuspensionInput', name, part.token, [part]))
-            parts.set(index, Node('Identifier', name, part.token, []))
+            let placeholder = Node('Identifier', name, part.token, [])
+            parts.set(index, named ? Node(field.kind, field.value, field.token, [placeholder]) : placeholder)
         return None
 
     fn block_with_frame_inputs(self, body: list[Node], bindings: list[Node], kinds: list[string],
@@ -405,7 +412,7 @@
         let dispatch = last.children.get(0)
         if dispatch.kind != 'MatchExpression' or dispatch.children.get(0).kind != 'Identifier':
             return false
-        if not self.closed_branch_clause(clause):
+        if self.clause_capture_names(clause).len() != 0:
             return false
         let parts = [dispatch.children.get(0)]
         let changed = false
@@ -475,14 +482,21 @@
             self.save_suspension_value(frame, frame_type, index, argument)
         return Ok(None)
 
-    fn closed_branch_clause(self, clause: Node) -> bool:
+    fn clause_capture_names(self, clause: Node) -> list[string]:
         let excluded: set[string] = {}
         let captures: set[string] = {}
         for binding in clause.children.get(clause.children.len() - 1).children:
             excluded.add(binding.value)
         for index in 0..(clause.children.len() - 2):
-            self.collect_lambda_captures(clause.children.get(index), excluded, captures)
-        return captures.len() == 0
+            let statement = clause.children.get(index)
+            self.collect_lambda_captures(statement, excluded, captures)
+            if statement.kind in ['VariableDeclaration', 'ConstantDeclaration']:
+                excluded.add(statement.value)
+        let names: list[string] = []
+        for name in captures:
+            names.append(name)
+        names.sort()
+        return names
 
     fn wrap_suspended_choices(self, suspension: EffectSuspension, node: Node, clause: Node, operation: string) -> bool:
         let statements = suspension.remainder
@@ -492,7 +506,7 @@
         let choice = returned.children.get(0)
         if choice.kind != 'TernaryExpression' or self.count_effect_requests([choice.children.get(0)], operation) != 1:
             return false
-        if not self.closed_branch_clause(clause):
+        if self.clause_capture_names(clause).len() != 0:
             return false
         let parts = [choice.children.get(0)]
         for index in 1..3:
@@ -508,3 +522,141 @@
         let result = Node(choice.kind, choice.value, choice.token, parts)
         suspension.remainder := [Node(returned.kind, returned.value, returned.token, [result])]
         return true
+
+    fn suspension_input_call(self, node: Node) -> bool:
+        if node.kind == 'ClassMemberAccess' and node.children.len() == 1:
+            let info = self.kinds.get(key(node.kind, node.token, node.value))
+            if info is Annotation and info.reference_module == '' and info.variant != '' and self.layouts.enum_layout(self.node_kind(node)) is EnumLayout:
+                return true
+            let member = node.children.get(0)
+            if member.kind == 'CallExpression' and member.value == 'len' and member.children.len() == 0:
+                let receiver = self.values.get(node.value)
+                if receiver is StorageSlot and receiver.kind.starts_with('list['):
+                    return true
+        if node.kind in ['PerformExpression', 'HandleExpression', 'ResumeExpression', 'AbortExpression', 'TryExpression',
+                         'IndexedCall', 'ReceiverMember', 'ClassMemberAccess', 'LambdaExpression']:
+            return false
+        if node.kind == 'CallExpression':
+            let reference = self.kinds.get(key(node.kind, node.token, node.value))
+            if reference is Annotation and reference.reference_module == '@new':
+                if not self.suspension_constructor_input(node, reference.reference_name):
+                    return false
+            else:
+                if reference is Annotation and reference.reference_module != '' and reference.reference_module != self.scope:
+                    return false
+                let target = self.signatures.get(qualified(self.scope, node.value))
+                if target is Signature:
+                    if user_effects(target) or target.asynchronous:
+                        return false
+                else if node.value not in ['print', 'complex', 'Ok', 'Err', 'int32', 'len']:
+                    return false
+        for child in node.children:
+            if not self.suspension_input_call(child):
+                return false
+        return true
+
+    # A one-item list builder contributes no work before its call. Carry
+    # the list construction to the callee's final return so every branch
+    # resumes with the enclosing result type. Keep the signature immutable.
+    fn suspended_list_call(self, wrapper: Signature, invocation: Node) -> Option[EffectForward]:
+        if (wrapper.body.len() != 1 or wrapper.parameters.len() != 0 or invocation.children.len() != 0 or
+            not wrapper.return_type.starts_with('list[') or wrapper.asynchronous):
+            return None
+        let returned = wrapper.body.get(0)
+        if returned.kind != 'ReturnStatement' or returned.children.len() != 1:
+            return None
+        let result = returned.children.get(0)
+        if result.kind != 'ListLiteral' or result.children.len() != 1:
+            return None
+        let call = result.children.get(0)
+        if call.kind != 'CallExpression' or wrapper.return_type != `list[{self.node_kind(call)}]`:
+            return None
+        let callee = self.suspension_routine(call, self.node_kind(call))
+        if (callee is not Signature or callee.asynchronous or callee.parameters.len() != call.children.len() or
+            callee.name == wrapper.name or callee.measure_group != ''):
+            return None
+        let body: list[Node] = [...callee.body]
+        let last = body.get(body.len() - 1)
+        if last.kind != 'ReturnStatement' or last.children.len() != 1:
+            return None
+        for index in 0..(body.len() - 1):
+            if body.get(index).kind not in ['PerformExpression', 'VariableDeclaration', 'ConstantDeclaration', 'CallExpression', 'TryStatement']:
+                return None
+            if self.suspension_contains_return(body.get(index)):
+                return None
+        let collected = Node(result.kind, result.value, result.token, [last.children.get(0)])
+        body.set(body.len() - 1, Node(last.kind, last.value, last.token, [collected]))
+        let mapped = Signature(callee.name, callee.token, callee.parameters, callee.parameter_types, wrapper.return_type,
+                               body, GenericParameters())
+        mapped.module_name := callee.module_name
+        mapped.effects := callee.effects
+        return EffectForward(mapped, call, last, [])
+
+    fn suspension_contains_return(self, node: Node) -> bool:
+        if node.kind == 'ReturnStatement':
+            return true
+        for child in node.children:
+            if self.suspension_contains_return(child):
+                return true
+        return false
+
+    # Follow a branch only when the tested literal is fixed for this
+    # invocation. Leave the original conditional in the continuation so
+    # its conversions, patterns and suffixes remain in their own scopes.
+    fn branch_request(self, node: Node, constants: map[string, Node], saved: set[string]) -> Option[Node]:
+        if node.kind == 'PerformExpression':
+            return node
+        if node.kind == 'TernaryExpression':
+            let condition = node.children.get(0)
+            let known = condition.kind == 'Identifier' ? constants.get(condition.value) : condition
+            if known is Node and known.kind == 'BooleanLiteral':
+                return self.branch_request(node.children.get(known.value == 'true' ? 1 : 2), constants, saved)
+            return self.branch_request(condition, constants, saved)
+        if node.kind in ['MatchExpression', 'MatchStatement']:
+            let subject = node.children.get(0)
+            let known = subject.kind == 'Identifier' ? constants.get(subject.value) : subject
+            if known is not Node or known.kind not in ['BooleanLiteral', 'IntegerLiteral']:
+                return None
+            let first = node.children.get(1)
+            let pattern = first.children.get(0)
+            if first.children.len() == 3 and pattern.kind in ['WildcardPattern', 'IdentifierPattern']:
+                return self.branch_request(first.children.get(1), {}, saved)
+            if (first.children.len() != 2 or pattern.kind != known.kind or pattern.value != known.value):
+                return None
+            return self.branch_request(first.children.get(1), constants, saved)
+        if node.kind == 'ConditionalStatement':
+            return self.branch_request(node.children.get(0).children.get(0), constants, saved)
+        if node.kind in ['CallExpression', 'ListLiteral', 'Parenthesized', 'CastExpression', 'LogicalExpression']:
+            if node.children.len() == 0:
+                return None
+            return self.branch_request(node.children.get(0), constants, saved)
+        if node.kind not in ['StringTemplate', 'BinaryExpression']:
+            return None
+        for part in node.children:
+            if self.stage_literal(part, saved):
+                continue
+            return self.branch_request(part, constants, saved)
+        return None
+
+    # Synchronous callbacks can borrow the enclosing slots. Share the
+    # clause's lexical environment across every stage, separately from
+    # both the continuation frame and the active handler chain.
+    fn clause_environment(self, clause: Node, outer: string) -> Result[string, CodegenError]:
+        let names = self.clause_capture_names(clause)
+        let shape = `[{names.len() + 1} x ptr]`
+        let environment = self.entry_slot(shape)
+        self.lines.append(`    store ptr {outer}, ptr {environment}`)
+        for index in 0..names.len():
+            let slot = self.values.get(names.get(index))
+            if slot is not StorageSlot:
+                return Err(unsupported(clause))
+            let field = self.output(`getelementptr inbounds {shape}, ptr {environment}, i32 0, i32 {index + 1}`)
+            self.lines.append(`    store ptr {slot.address}, ptr {field}`)
+        return Ok(environment)
+
+    fn invoke_split(self, ty: string, callback: string, arguments: string) -> string:
+        let call = `call {ty} {callback}({arguments})`
+        if ty == 'void':
+            self.lines.append(`    {call}`)
+            return '0'
+        return self.output(call)
