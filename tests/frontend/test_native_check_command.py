@@ -761,3 +761,25 @@ def test_later_assignment_invalidates_imported_defaults(native_check_binary: Pat
         assert (error["code"], error["file"], error["line"], error["column"]) == ("E0381", "reader.sl", 3, 18)
     else:
         assert errors == []
+
+
+@pytest.mark.parametrize("nested", ["Box[T]", "T", "Box[int32]"])
+def test_type_growth_across_a_static_method(native_check_binary: Path, tmp_path: Path, nested: str) -> None:
+    (tmp_path / "main.sl").write_text(
+        "class Box[T]:\n"
+        "    pub static fn go(n: int32) -> int32:\n"
+        "        if n == 0:\n"
+        "            return 0\n"
+        "        return helper[T](n)\n\n"
+        "fn helper[T](n: int32) -> int32:\n"
+        f"    return Box[{nested}].go(n - 1)\n\n"
+        "fn main() -> None:\n"
+        "    print(Box[int32].go(3))\n"
+    )
+    result = run_check(native_check_binary, tmp_path, "--format=json", "main.sl")
+    errors = json.loads(result.stdout)["diagnostics"]
+    if nested == "Box[T]":
+        [error] = errors
+        assert (error["code"], error["line"], error["column"]) == ("E0379", 8, 24)
+    else:
+        assert errors == []

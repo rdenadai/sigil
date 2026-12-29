@@ -544,6 +544,8 @@
                 if recursive != '':
                     self.error(layout.token, 'E0379', `Recursive record field involving '{recursive}'`)
                     break
+        if self.errors.len() == 0:
+            self.check_type_flows()
         self.report_stale_callable_defaults()
         if self.errors.len() == 0:
             for issue in self.open_results:

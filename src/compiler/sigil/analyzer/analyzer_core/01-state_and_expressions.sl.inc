@@ -113,6 +113,8 @@ export class ScalarAnalysis:
     pub numeric_expansions: map[string, Node] = {}
     numeric_literals: map[string, Node] = {}
     pub call_placements: list[CallPlacement] = []
+    type_flows: map[string, set[string]] = {}
+    growing_flows: list[tuple[string, string, Token, string]] = []
     pub specialized_calls: list[SpecializedCall] = []
     self_kind: string = ''
     statics: StaticInitialization = StaticInitialization()
@@ -431,6 +433,17 @@ export class ScalarAnalysis:
             if primitive != '' and primitive != 'complex' and node.children.len() == 1:
                 return self.primitive_static_member(node, primitive, expected)
         if node.kind == 'ReceiverMember':
+            let target = node.children.get(0)
+            if target.kind == 'IndexExpression' and target.children.len() == 2:
+                let base = target.children.get(0)
+                if base.kind == 'Identifier' and self.lookup(base.value) < 0:
+                    let owner = self.classes.get(self.records.class_types.get(base.value, ''))
+                    if owner is ClassLayout:
+                        let written = self.bracket_type(target.children.get(1))
+                        if written is Node:
+                            let types = Node('TypeArguments', '', base.token, [written])
+                            let access = Node('ClassMemberAccess', base.value, base.token, [node.children.get(1), types])
+                            return self.class_namespace(node, access, owner, expected)
             let receiver = self.expression_type(node.children.get(0))
             let layout = self.classes.get(self.records.base(receiver))
             if layout is ClassLayout:

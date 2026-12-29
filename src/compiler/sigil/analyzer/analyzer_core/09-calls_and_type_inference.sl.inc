@@ -35,6 +35,8 @@
             return self.worker_spawn_type(node)
         if signature.proof_only and not self.check_lemma_call(node, signature, origin):
             return ''
+        if signature.class_bindings.len() > 0:
+            self.track_type_arguments(node.token, signature, signature.class_bindings)
         if self.check_recursion:
             self.track_recursive_call(node, signature)
         if signature.c_import_name != '' and self.unsafe_depth == 0:
@@ -588,6 +590,7 @@
         if signature.generics.bounds.len() > 0:
             self.bound_checks.append(BoundUse(signature.generics, bindings, self.active_generics, node.token))
         let current = self.current_signature
+        self.track_type_arguments(node.token, signature, bindings)
         let same_declaration = (current is Signature and
                                current.token == signature.token and current.module_name == signature.module_name)
         let recursive = (same_declaration or signature.module_name == self.module_name and signature.name == self.scope or
