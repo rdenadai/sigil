@@ -436,9 +436,10 @@ class ScalarFunction:
             return self.retype_junction(operand, target, node)
         if callable_kind(operand.kind) and callable_kind(target):
             return Ok(Operand { ...operand, kind: target })
-        if (not target.starts_with('.refined.') and fixed_tuple_kind(operand.kind) and fixed_tuple_kind(target) and
-            tuple_parts(operand.kind) == tuple_parts(target)):
-            return Ok(Operand { ...operand, kind: target })
+        if not target.starts_with('.refined.') and fixed_tuple_kind(operand.kind) and fixed_tuple_kind(target):
+            if tuple_parts(operand.kind) == tuple_parts(target):
+                return Ok(Operand { ...operand, kind: target })
+            return self.convert_fixed_tuple(operand, target, node)
         if operand.kind.starts_with('Union['):
             return self.convert_union(operand, target, node)
         if target.starts_with('Union['):

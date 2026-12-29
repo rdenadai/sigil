@@ -10,6 +10,24 @@
         self.release_temporaries(start)
         return Ok(result)
 
+    fn convert_fixed_tuple(self, operand: Operand, target: string, node: Node) -> Result[Operand, CodegenError]:
+        let parts = tuple_parts(operand.kind)
+        let required = tuple_parts(target)
+        if parts.len() != required.len():
+            return Err(unsupported(node))
+        let source_type = self.layouts.llvm_type(operand.kind)
+        let target_type = self.layouts.llvm_type(target)
+        let result = 'zeroinitializer'
+        for index in 0..parts.len():
+            let item = self.output(`extractvalue {source_type} {operand.value}, {index}`)
+            let field = required.get(index)
+            let converted = try self.convert(Operand { kind: parts.get(index), value: item }, field, node)
+            # Source fields are borrowed until the entire aggregate has been rebuilt.
+            let value = self.retain(converted)
+            result := self.output(`insertvalue {target_type} {result}, {self.layouts.payload_type(field)} {value}, {index}`)
+        self.release(operand)
+        return Ok(Operand { kind: target, value: result, owned: self.needs_storage(target) })
+
     fn widen_fixed_tuple(self, operand: Operand, target: string, node: Node) -> Result[Operand, CodegenError]:
         let start = self.managed_slots.len()
         let held = self.hold_argument(operand)
