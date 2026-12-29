@@ -3,12 +3,14 @@
         self.constants.set(name, text)
         return `@{name}`
 
-    fn contract_location(self, token: Token) -> string:
-        let filename = self.unit.filename
+    fn diagnostic_filename(self, filename: string) -> string:
         let entry = self.layouts.modules.get('$entry')
         if entry is CompileUnit and not filename.starts_with('<std>/'):
-            filename := path.relative(filename, path.parent(entry.filename)) ?? filename
-        return `{filename}:{token.line}:{token.column}`
+            return path.relative(filename, path.parent(entry.filename)) ?? filename
+        return filename
+
+    fn contract_location(self, token: Token) -> string:
+        return `{self.diagnostic_filename(self.unit.filename)}:{token.line}:{token.column}`
 
     fn mark_contract_call(self, node: Node) -> None:
         let place = self.contract_text(self.contract_location(node.token))
@@ -46,13 +48,14 @@
         let expression = self.source_text(node.token, node.children.get(1).token)
         let place = self.contract_location(node.token)
         let condition = node.children.get(0)
-        let outer = ''
-        if self.contract_can_stop(condition):
-            let inside = self.contract_text(`{expression}\n  --> {place}`)
-            self.native_declarations.set('sigil_contract_enter', 'declare ptr @sigil_contract_enter(ptr)')
-            self.native_declarations.set('sigil_contract_leave', 'declare void @sigil_contract_leave(ptr)')
-            outer := self.output(`call ptr @sigil_contract_enter(ptr {inside})`)
-        return outer
+        if not self.contract_can_stop(condition):
+            return ''
+        return self.enter_contract_report(self.contract_text(`{expression}\n  --> {place}`))
+
+    fn enter_contract_report(self, report: string) -> string:
+        self.native_declarations.set('sigil_contract_enter', 'declare ptr @sigil_contract_enter(ptr)')
+        self.native_declarations.set('sigil_contract_leave', 'declare void @sigil_contract_leave(ptr)')
+        return self.output(`call ptr @sigil_contract_enter(ptr {report})`)
 
     fn leave_contract_condition(self, outer: string) -> None:
         if outer != '':

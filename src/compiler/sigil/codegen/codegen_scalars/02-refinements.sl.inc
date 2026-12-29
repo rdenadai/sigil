@@ -41,11 +41,14 @@
             let owner = self.layouts.modules.get(predicate.module_name)
             if owner is not CompileUnit:
                 return Err(unsupported(node))
-            let token = entry.node.children.get(1).token
-            let place = self.refinement_location(owner.filename, token)
+            let clause = entry.node.children.get(1)
+            let token = clause.token
+            let place = `{self.diagnostic_filename(owner.filename)}:{token.line}:{token.column}`
             let report = self.contract_text(`{layout.source_name} requires {entry.clause}\n  --> {place}`)
             let callee = symbol(predicate.module_name, predicate.name)
+            let outer = self.contract_can_stop(clause.children.get(0)) ? self.enter_contract_report(report) : ''
             let holds = self.output(`call i1 {callee}({self.layouts.llvm_type(held.kind)} {held.value})`)
+            self.leave_contract_condition(outer)
             let branch = self.next_label()
             self.lines.append(`    br i1 {holds}, label %refined{branch}, label %refinement_failed{branch}`)
             self.lines.append(`refinement_failed{branch}:`)
@@ -57,10 +60,3 @@
         let kept = self.retain(held)
         self.release_temporaries(start)
         return Ok(Operand { kind: kind, value: kept, owned: self.needs_storage(kind) })
-
-    fn refinement_location(self, filename: string, token: Token) -> string:
-        let entry = self.layouts.modules.get('$entry')
-        if entry is CompileUnit and not filename.starts_with('<std>/'):
-            let relative = path.relative(filename, path.parent(entry.filename)) ?? filename
-            return `{relative}:{token.line}:{token.column}`
-        return `{filename}:{token.line}:{token.column}`

@@ -337,7 +337,8 @@ class ScalarFunction:
         self.native_declarations = native_declarations
         self.global_slots = global_slots
         self.unit = unit
-        self.constants.set(self.source_label, unit.filename)
+        if self.source_label not in self.constants:
+            self.constants.set(self.source_label, self.diagnostic_filename(unit.filename))
         let indexed = layouts.annotation_indices.get(self.scope)
         if indexed is map[string, Annotation]:
             self.kinds := indexed
