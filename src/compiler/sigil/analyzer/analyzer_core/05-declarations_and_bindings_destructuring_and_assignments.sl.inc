@@ -1,3 +1,34 @@
+    fn assignment_source(self, value: Node, pattern: Node) -> string:
+        # Supply hints only for literal tuples. An expression producing a tuple
+        # still has its own independent type and is evaluated exactly once.
+        if pattern.kind == 'TuplePattern' and value.kind in ['Parenthesized', 'TupleLiteral']:
+            let kind = (value.kind == 'Parenthesized' ? self.assignment_source(value.children.get(0), pattern) :
+                        self.tuple_type(value, '', pattern))
+            self.annotate(value, kind)
+            return kind
+        return self.expression_type(value)
+
+    fn assignment_hint(self, pattern: Node, index: int64) -> string:
+        let count = pattern.children.len()
+        if count == 0:
+            return ''
+        let slot = index < count ? index : count - 1
+        let target = pattern.children.get(slot)
+        let rest = target.kind == 'RestPattern'
+        if (not rest and (target.kind != 'IdentifierPattern' or index != slot)) or target.value == '_':
+            return ''
+        let binding = self.lookup(target.value)
+        if binding < 0:
+            return ''
+        let kind = self.bindings.get(binding).type_name
+        if not rest:
+            return kind
+        let base = self.records.base(kind)
+        let fields = self.records.arguments(kind)
+        if base == 'tuple...':
+            return fields.get(0)
+        return base == 'tuple' and index - slot < fields.len() ? fields.get(index - slot) : ''
+
     fn destructure(self, node: Node) -> None:
         let value = node.children.get(0)
         let pattern = node.children.get(1)
@@ -11,7 +42,7 @@
                     return
                 for child in part.children:
                     pending.append(child)
-        let kind = self.expression_type(value)
+        let kind = node.kind == 'DestructuringAssignment' ? self.assignment_source(value, pattern) : self.expression_type(value)
         if kind == '':
             return
         if kind == 'none':

@@ -240,14 +240,18 @@
         self.annotate(value, kind)
         return kind
 
-    fn tuple_type(self, node: Node, expected: string) -> string:
+    fn tuple_type(self, node: Node, expected: string, assignment: Option[Node] = None) -> string:
         let types: list[string] = []
         let family = self.records.base(expected)
         let hints = family in ['tuple', 'tuple...', 'Entry'] ? self.records.arguments(expected) : []
         for index in 0..node.children.len():
             let hint = family == 'tuple...' ? hints.get(0) : index < hints.len() ? hints.get(index) : ''
             let value = node.children.get(index)
-            let actual = self.expression_type(value, hint)
+            if assignment is Node:
+                hint := self.assignment_hint(assignment, index)
+            let nested = assignment is Node and index < assignment.children.len() ? assignment.children.get(index) : None
+            let actual = (nested is Node and nested.kind == 'TuplePattern' ? self.assignment_source(value, nested) :
+                          self.expression_type(value, hint))
             if actual == '':
                 return ''
             let kind = hint.contains('.refined.') or actual.contains('.refined.') ? self.collection_placement(hint, actual, value) :

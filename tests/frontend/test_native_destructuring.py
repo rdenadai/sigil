@@ -100,3 +100,26 @@ fn main() -> Result[None, PipelineError]:
         "0: ANA\n1: BIA\nHELLO: 2\nFIRST: 5\n0: FIRST 3\n",
         "",
     )
+
+
+@pytest.mark.e2e
+def test_native_tuple_assignment_contextualizes_nested_results_and_rest(native_codegen: Path, tmp_path: Path) -> None:
+    (tmp_path / "main.sl").write_text(
+        """fn show(value: Result[int32, string]):
+    match value:
+        Ok(number) => print(number)
+        Err(message) => print(message)
+        _ => print('unexpected')
+
+fn main():
+    let first: Result[int32, string] = Ok(1)
+    let tail = (first,)
+    ((first, _), ...tail) := ((Ok(2), 0), Err('problem'))
+    let (second,) = tail
+    show(first)
+    show(second)
+""",
+        encoding="utf-8",
+    )
+    result = build_and_run(native_codegen, tmp_path)
+    assert (result.returncode, result.stdout, result.stderr) == (0, "2\nproblem\n", "")
