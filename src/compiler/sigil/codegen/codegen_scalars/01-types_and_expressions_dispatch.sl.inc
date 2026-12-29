@@ -261,11 +261,11 @@
                     return Ok(Operand { kind: kind, value: 'null' })
                 let converted = try self.expression(node.children.get(0))
                 return Ok(Operand { kind: kind, value: converted.value })
-        if node.kind == 'ClassMemberAccess':
+        if node.kind in ['ClassMemberAccess', 'ReceiverMember']:
             if object_call is Annotation and object_call.reference_module == '' and object_call.variant != '' and self.layouts.enum_layout(kind) is EnumLayout:
                 return Ok(Operand { kind: kind, value: enum_constant(kind, object_call.variant) })
             if object_call is Annotation and object_call.reference_module == '@enum-projection':
-                let member = node.children.get(0)
+                let member = node.children.get(node.kind == 'ReceiverMember' ? 1 : 0)
                 loop member.kind == 'ClassMemberAccess' and member.children.len() == 1:
                     let projection = self.kinds.get(key(member.kind, member.token, member.value))
                     if projection is Annotation and projection.reference_module == '@enum-receiver':
@@ -276,6 +276,7 @@
                         break
                     member := member.children.get(0)
                 return Err(unsupported(node))
+        if node.kind == 'ClassMemberAccess':
             let imported = self.referenced_global(node)
             if imported is StorageSlot:
                 if object_call is Annotation and object_call.variant == '@module-call':

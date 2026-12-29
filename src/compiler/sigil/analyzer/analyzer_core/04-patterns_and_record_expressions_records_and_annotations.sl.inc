@@ -81,7 +81,7 @@
         let placed = self.records.base(expected) == 'Option' ? self.records.arguments(expected).get(0) : expected
         return self.records.base(placed) == enumeration.name ? placed : ''
 
-    fn enum_access(self, node: Node, expected: string) -> Option[string]:
+    fn enum_access(self, node: Node, expected: string, origin: Option[Node] = None) -> Option[string]:
         let owner = node.value
         let member = node.children.get(0)
         let enumeration = self.records.enum_type(owner)
@@ -137,9 +137,9 @@
                 let projected = self.projected_member(member, result, selector, expected)
                 if projected != '':
                     self.annotate(member, result, '@enum-receiver', variant=member.value)
-                    self.annotate(node, projected, '@enum-projection')
+                    self.annotate(origin ?? node, projected, '@enum-projection')
                 return projected
-            self.annotate(node, result, variant=member.value)
+            self.annotate(origin ?? node, result, variant=member.value)
             return result
         return None
 
