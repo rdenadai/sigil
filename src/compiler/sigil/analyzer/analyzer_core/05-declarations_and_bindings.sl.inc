@@ -445,7 +445,10 @@
             self.bind_declaration(node, declared, None)
             return
         else if not self.can_store(declared, actual, initializer, node.token):
-            self.error(node.token, 'E0300', `Cannot assign {self.records.shown(actual)} to {self.records.shown(declared)}`)
+            let wanted = self.records.shown(declared, source_types=true)
+            let supplied = self.records.shown(actual, source_types=true)
+            self.error(node.token, 'E0300', `Cannot assign {supplied} to {wanted}`,
+                       note=`The declaration requires {wanted}`, help=`Provide a value of type {wanted}`)
         else if declared != actual and self.records.base(declared) == 'Iterator' and self.records.base(actual) == 'Iterator':
             self.annotate(initializer, declared, '@iterator-conversion', actual)
         self.bind_declaration(node, declared, number, callable_required=callable_required, callable_kind=callable_kind)

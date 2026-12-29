@@ -122,7 +122,8 @@
             if prefix == 1 and not self.check_pattern(pattern.children.get(0), parts.get(0), names):
                 return false
             let tail = pattern.children.get(prefix)
-            let kind = prefix == 0 ? subject : self.records.apply_type('Option', [subject])
+            let storage = refinement_storage(subject)
+            let kind = prefix == 0 ? storage : self.records.apply_type('Option', [storage])
             self.annotate(tail, kind)
             return tail.value == '_' or self.bind_pattern(tail, kind, names)
         if family != 'tuple' or prefix > parts.len() or not rest and prefix != parts.len():

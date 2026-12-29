@@ -159,11 +159,11 @@
         let types = self.records.arguments(kind)
         if self.records.base(kind) == 'tuple...':
             if rest and prefix == 0:
-                return self.destructured_leaves(children.get(0), kind, leaves, names)
+                return self.destructured_leaves(children.get(0), refinement_storage(kind), leaves, names)
             if rest and prefix == 1:
                 if not self.destructured_leaves(children.get(0), types.get(0), leaves, names):
                     return false
-                let tail = self.records.apply_type('Option', [kind])
+                let tail = self.records.apply_type('Option', [refinement_storage(kind)])
                 return self.destructured_leaves(children.get(1), tail, leaves, names)
             self.error(pattern.token, 'E0376', 'Tuple pattern does not match subject tuple')
             return false

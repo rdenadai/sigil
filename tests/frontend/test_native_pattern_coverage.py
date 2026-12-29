@@ -91,3 +91,31 @@ fn main() -> None:
     result = run_check(native_codegen, tmp_path, "--format=json", "main.sl")
     assert result.returncode == 0, result.stdout
     assert json.loads(result.stdout)["diagnostics"] == []
+
+
+@pytest.mark.e2e
+@pytest.mark.parametrize(
+    ("body", "message", "position"),
+    [
+        (
+            "    let (_, ...rest) = items\n    let a: Items = rest ?? items\n    return a",
+            "Cannot assign tuple[int32, ...] to Items",
+            (4, 9),
+        ),
+        (
+            "    return match items:\n        (...rest,) => rest",
+            "Cannot use tuple[int32, ...] as Items without a check",
+            (4, 23),
+        ),
+    ],
+)
+def test_variadic_tuple_rest_needs_its_own_refinement_check(
+    native_codegen: Path, tmp_path: Path, body: str, message: str, position: tuple[int, int]
+) -> None:
+    (tmp_path / "main.sl").write_text(
+        f"type Items = tuple[int32, ...] where len(value) == 2\nfn work(items: Items) -> Items:\n{body}\n"
+    )
+    result = run_check(native_codegen, tmp_path, "--format=json", "main.sl")
+    (error,) = json.loads(result.stdout)["diagnostics"]
+    assert (error["code"], error["message"]) == ("E0300", message)
+    assert (error["line"], error["column"]) == position

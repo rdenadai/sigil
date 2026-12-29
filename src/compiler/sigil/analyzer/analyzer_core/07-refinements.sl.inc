@@ -233,7 +233,7 @@
         return whole is int64 ? whole.to_string() : None
 
     fn refinement_literal(self, node: Node, expected: string, actual: string) -> string:
-        if actual == '' or not expected.contains('.refined.'):
+        if actual == '' or node.kind == 'CoalesceExpression' or not expected.contains('.refined.'):
             return actual
         let target = self.refinement_target(expected)
         if self.records.base(target) == 'Union':
@@ -297,7 +297,8 @@
         if self.records.accepts(raw, actual):
             let given = self.records.shown(actual, source_types=true)
             self.error(node.token, 'E0300', `Cannot use {given} as {layout.source_name} without a check`,
-                       help=`Use {layout.source_name}.from(...) to check the value at runtime`)
+                       help=''.join(['`', layout.source_name, '(...)` stops the program when the value is not valid, and `',
+                                     layout.source_name, '.from(...)` returns a Result']))
             return ''
         return actual
 
