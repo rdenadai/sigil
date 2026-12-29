@@ -27,18 +27,47 @@
         if pattern.kind == 'BindingPattern':
             self.pattern_variant_equations(pattern.children.get(0), subject, equations)
             return
+        let family = self.records.base(subject)
+        if family == 'Option' and pattern.kind in ['StructPattern', 'ResultPattern', 'ListPattern', 'TuplePattern']:
+            self.pattern_variant_equations(pattern, self.records.arguments(subject).get(0), equations)
+            return
+        if pattern.kind == 'ResultPattern' and family == 'Result' and pattern.children.len() == 1:
+            let payload = self.records.arguments(subject).get(pattern.value == 'Ok' ? 0 : 1)
+            self.pattern_variant_equations(pattern.children.get(0), payload, equations)
+            return
+        if pattern.kind == 'ListPattern' and family == 'list':
+            for item in pattern.children:
+                if item.kind != 'RestPattern':
+                    self.pattern_variant_equations(item, self.records.arguments(subject).get(0), equations)
+            return
         if pattern.kind == 'TuplePattern' and self.records.base(subject) == 'tuple':
             let parts = self.records.arguments(subject)
             for index in 0..pattern.children.len():
                 if index < parts.len():
                     self.pattern_variant_equations(pattern.children.get(index), parts.get(index), equations)
             return
+        if pattern.kind not in ['IdentifierPattern', 'BareStructPattern', 'StructPattern']:
+            return
         let owner = self.records.enum_type(subject)
-        if owner is EnumLayout and pattern.kind in ['IdentifierPattern', 'BareStructPattern', 'StructPattern']:
-            let written = owner.variant_results.get(variant_name(pattern), '')
+        let layout = self.records.get(subject)
+        let arguments: map[string, string] = {}
+        if owner is EnumLayout:
+            let variant = variant_name(pattern)
+            layout := self.records.get(owner.records.get(variant, ''))
+            let written = owner.variant_results.get(variant, '')
             if written != '':
                 let site = `{pattern.token.line}_{pattern.token.column}`
                 equations.append((subject, self.records.rename_variant_parameters(owner, written, site)))
+                for parameter in owner.generics.names:
+                    arguments.set(`${parameter}`, `$__variant_{site}_{parameter}`)
+        if layout is RecordLayout and pattern.kind == 'StructPattern':
+            if arguments.len() == 0:
+                arguments := self.records.bindings(layout, subject)
+            for field in pattern.children:
+                let declaration = layout.field(field.value)
+                if declaration is RecordField and field.children.len() == 1:
+                    let kind = self.records.substitute(declaration.kind, arguments)
+                    self.pattern_variant_equations(field.children.get(0), kind, equations)
 
     fn match_variant_arm(self, arm: Node, subject: string, subject_node: Node, expected: string, defer_value: bool) -> string:
         if not subject.contains('$'):

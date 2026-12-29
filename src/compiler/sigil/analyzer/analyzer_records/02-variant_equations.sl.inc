@@ -58,7 +58,9 @@
         let built = self.effective_arm_kind(result, equations)
         if known == built:
             return true
-        if built.starts_with('$__variant_'):
+        # A repeated fresh parameter can already denote a caller variable.
+        # Refl in Same[T, list[U]] therefore also needs list[U] = T.
+        if built.starts_with('$__variant_') or built.starts_with('$') and not known.starts_with('$'):
             if self.occurs_in_arm(built, known):
                 return false
             equations.set(built, known)

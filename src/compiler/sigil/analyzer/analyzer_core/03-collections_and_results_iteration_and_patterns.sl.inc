@@ -347,9 +347,15 @@
         return self.check_result_payload(node.value, value, actual, required) ? result : ''
 
     fn contextual_match(self, node: Node) -> bool:
+        # Defer a wrapped match until earlier arguments fix the generic
+        # parameter. The wrapper supplies the payload context to its arms.
         let expression = node
-        loop expression.kind == 'Parenthesized':
+        loop expression.kind in ['Parenthesized', 'TryExpression', 'HandleExpression']:
             expression := expression.children.get(0)
+        if expression.kind == 'TernaryExpression':
+            return self.contextual_match(expression.children.get(1)) or self.contextual_match(expression.children.get(2))
+        if expression.kind == 'CoalesceExpression':
+            return self.contextual_match(expression.children.get(1))
         return expression.kind == 'MatchExpression'
 
     fn needs_collection_context(self, node: Node, direct: bool = false) -> bool:
