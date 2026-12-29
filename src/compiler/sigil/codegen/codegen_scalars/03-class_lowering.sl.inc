@@ -239,6 +239,10 @@
         loop member.kind == 'ClassMemberAccess' and member.children.len() == 1:
             let field = Node(member.kind, member.value, member.token, [])
             receiver := try self.member_access(receiver, field, member.token)
+            if junction_kind(receiver.kind):
+                let projection = self.kinds.get(key('ProjectedJunction', member.token, member.value))
+                if projection is Annotation and projection.reference_module == '@junction-write':
+                    return self.assign_junction_field(node, member.children.get(0), receiver, self.resolve_kind(projection.inferred))
             member := member.children.get(0)
         let protocol_layout = self.layouts.protocol_layout(receiver.kind)
         if protocol_layout is LoweredProtocol:

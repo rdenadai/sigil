@@ -62,6 +62,9 @@
                     return ''
                 receiver := self.records.substitute(field.kind, self.records.bindings(record_layout, receiver))
             self.annotate(member, receiver)
+            if self.records.junction(receiver):
+                let projection = Node('ProjectedJunction', member.value, member.token, member.children)
+                return self.junction_field_assignment(node, projection, receiver, binding)
             member := member.children.get(0)
             own := false
         if member.kind != 'ClassMemberAccess' or member.children.len() != 0:
