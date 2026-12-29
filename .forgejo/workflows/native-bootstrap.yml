@@ -72,7 +72,7 @@ jobs:
           curl --proto '=https' --proto-redir '=https' -fsSL --retry 3 \
             --output "$workspace/seed.tar.gz" -- "$SIGIL_SEED_URL"
           mkdir "$workspace/toolchain"
-          for tool in ar as bash basename cc chmod cmp cp dirname git gzip install ld ln mkdir mktemp mv pkg-config readelf realpath rm sha256sum tar xargs sh wc openssl; do
+          for tool in ar as bash basename cat cc chmod cmp cp dirname git gzip install ld ln mkdir mktemp mv pkg-config readelf realpath rm sha256sum sleep tar xargs sh wc openssl; do
             ln -s "$(command -v "$tool")" "$workspace/toolchain/$tool"
           done
           # These commands also have shell builtins. The examples spawn executables directly.
