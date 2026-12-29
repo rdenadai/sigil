@@ -94,7 +94,8 @@
                 if not binding.mutable:
                     self.error(target.token, 'E0366', `Cannot assign to constant variable '{target.value}'`)
                     return
-                if not self.records.accepts(binding.type_name, leaf.kind):
+                if (not self.records.accepts(binding.type_name, leaf.kind) and
+                    not self.place_container_protocols(target, leaf.kind, binding.type_name, target.token)):
                     # Assignment may contextualize a numeric literal inside an aggregate.
                     self.skip(target.token)
                     return

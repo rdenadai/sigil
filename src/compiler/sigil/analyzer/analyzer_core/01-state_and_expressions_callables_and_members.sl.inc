@@ -325,6 +325,24 @@
                 return false
         return true
 
+    fn contains_protocol_element(self, kind: string) -> bool:
+        if self.records.protocol_layout(kind) is RecordLayout:
+            return true
+        if self.records.base(kind) in ['tuple', 'Option', 'Result', 'list', 'map', 'array']:
+            for member in self.records.arguments(kind):
+                if self.contains_protocol_element(member):
+                    return true
+        return false
+
+    fn place_container_protocols(self, node: Node, source: string, target: string, anchor: Token) -> bool:
+        if source == target or self.records.base(target) != self.records.base(source):
+            return false
+        if not self.contains_protocol_element(target) or not self.records.junction_retype(source, target):
+            return false
+        # Validate the entire shape before registering any nested witnesses.
+        self.place_junction_members(node, source, target, anchor)
+        return true
+
     fn can_store(self, target: string, actual: string, value: Node, placement: Option[Token] = None) -> bool:
         let concrete = actual != 'none' and self.records.base(actual) != 'Option'
         let needed = concrete and self.records.base(target) == 'Option' ? self.records.arguments(target).get(0) : target
@@ -337,13 +355,8 @@
             self.records.junction_retype(actual, target)):
             self.place_junction_members(value, actual, target, placement ?? value.token)
             return true
-        if target != actual and self.records.base(target) == 'Option' and self.records.base(actual) == 'Option':
-            let payload = self.records.arguments(target).get(0)
-            let source = self.records.arguments(actual).get(0)
-            let destination = self.records.protocol_layout(payload)
-            if destination is RecordLayout and source != 'Unknown':
-                self.place_protocol(value, source, payload, destination, placement ?? value.token)
-                return true
+        if self.place_container_protocols(value, actual, target, placement ?? value.token):
+            return true
         if self.defer_pure_callback(needed, actual, value):
             return true
         if self.records.accepts(target, actual):
