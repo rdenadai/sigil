@@ -35,7 +35,9 @@
         if (self.records.base(subject) == 'Union' or
                 (self.records.base(subject) == 'Option' and self.records.base(self.records.arguments(subject).get(0)) == 'Union')):
             return self.union_pattern(pattern, subject, names)
-        if option and pattern.kind in ['StructPattern', 'ListPattern', 'TuplePattern', 'ResultPattern']:
+        if option and pattern.kind in ['StructPattern', 'ListPattern', 'TuplePattern', 'ResultPattern', 'RangePattern',
+                                       'IntegerLiteral', 'FloatLiteral', 'CharLiteral', 'ByteLiteral', 'StringLiteral',
+                                       'BooleanLiteral', 'UnaryExpression']:
             return self.union_pattern(pattern, subject, names)
         if pattern.kind == 'RangePattern':
             return self.range_pattern(pattern, subject)
@@ -295,6 +297,10 @@
             else if kind == '@empty-arm':
                 pending.append(value)
             else:
+                if expected == 'int8' and kind != expected and self.is_number_operand(value, expected):
+                    kind := self.adapt_junction_operand(value, kind, expected)
+                    if kind == '':
+                        return ''
                 values.append(value)
                 results.append(kind)
         if invalid_arm:

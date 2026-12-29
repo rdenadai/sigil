@@ -366,7 +366,7 @@
             return ''
         let wide_choice = expected in ['@wide-float', 'float64'] and self.is_numeric_choice(node, 'float64')
         let refined_choice = self.records.refinements.get(self.refinement_target(expected)) is RefinementLayout
-        let hint = (wide_choice ? '@wide-float' :
+        let hint = (wide_choice ? '@wide-float' : expected == 'int8' ? expected :
                     refined_choice or expected == JSON_TYPE or self.records.junction(expected) or
                     self.records.base(expected) == 'Result' ? expected : '')
         let collection_hint = self.collection_context(expected)
@@ -423,6 +423,13 @@
             for member in self.records.arguments(right):
                 members.append(member)
             return self.records.apply_type(mode, members)
+        if expected == 'int8':
+            if left != expected and self.is_number_operand(left_arm, expected):
+                left := self.adapt_junction_operand(left_arm, left, expected)
+            if right != expected and self.is_number_operand(right_arm, expected):
+                right := self.adapt_junction_operand(right_arm, right, expected)
+            if left == '' or right == '':
+                return ''
         if left == right:
             return left
         if self.records.base(left) == 'Result':
