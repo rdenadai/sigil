@@ -128,6 +128,12 @@
             emitter.effect_signal := '%signal'
             emitter.effect_returns := true
         let arguments = emitter.local_parameters(signature, signature.parameters.len(), with_context=true)
+        if emitter.has_precondition(signature):
+            emitter.contract_caller := emitter.take_contract_caller()
+        emitter.prepare_postconditions(signature)
+        if emitter.postconditions.len() != 0:
+            for name in captures.names:
+                emitter.save_postcondition_input(name)
         if not (try emitter.block(signature.body, scoped=false)):
             if emitter.returns == 'none':
                 try emitter.emit_return_value(Operand { kind: 'none', value: '0' })

@@ -41,7 +41,7 @@
         if self.scope == '' or self.constructor or first_yield(block.children) is not None:
             self.skip(node.token)
             return
-        if block.children.len() > 0 and block.children.get(0).kind == 'ContractClause':
+        if asynchronous and block.children.len() > 0 and block.children.get(0).kind == 'ContractClause':
             self.skip(block.children.get(0).token)
             return
         let signature = Signature(name, node.token, parameters, [], 'none', block.children, generics)

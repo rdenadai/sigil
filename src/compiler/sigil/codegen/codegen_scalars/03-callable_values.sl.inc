@@ -102,6 +102,8 @@
                 let value = self.hold_argument(try self.convert(supplied.get(index), parts.get(index), origins.get(index)))
                 arguments.append(`{self.layouts.payload_type(value.kind)} {value.value}`)
         let kind = parts.get(parts.len() - 1)
+        if declared is LocalCallable and self.has_precondition(declared.signature):
+            self.mark_contract_call(node)
         let call = `call {self.layouts.llvm_type(kind)} {target}({', '.join(arguments)})`
         let value = '0'
         if kind == 'none':
