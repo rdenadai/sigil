@@ -753,6 +753,10 @@
             return ''
         if kind == 'int8' and not self.fits_narrow_literal(kind, value):
             return ''
+        if compound and self.records.base(kind) == 'Option':
+            # The slot keeps its tag. Check the arithmetic on the payload exactly
+            # as for a local option, without invalidating a local integer binding.
+            return self.compound_assignment(node, -1, kind, actual)
         if compound:
             let operation = node.token.kind.slice(0, node.token.kind.len() - 1)
             let method = arithmetic_method(operation)

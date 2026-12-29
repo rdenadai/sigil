@@ -308,6 +308,14 @@
             let target = self.static_target(left)
             if target is StaticTarget:
                 return self.static_assignment(node, left, target)
+            if left.kind == 'ReceiverMember' and left.children.len() == 2:
+                let receiver = self.expression_type(left.children.get(0))
+                if receiver == '':
+                    return ''
+                let result = self.nested_field_assignment(node, left, -1, receiver, first=left.children.get(1))
+                if result != '':
+                    self.annotate(left, result, '@field-target', receiver)
+                return result
             if left.kind == 'ClassMemberAccess' and left.children.len() == 1:
                 let origin = self.lookup(left.value)
                 if origin >= 0:
