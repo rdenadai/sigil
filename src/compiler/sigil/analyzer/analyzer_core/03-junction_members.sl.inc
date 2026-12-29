@@ -37,6 +37,19 @@
         if member.kind != 'ClassMemberAccess' or member.children.len() > 1:
             self.error(member.token, 'E0365', 'Junction field writes require field access')
             return ''
+        let interface_layout = self.records.protocol_layout(receiver)
+        if interface_layout is RecordLayout:
+            let field = interface_layout.field(member.value)
+            if field is not RecordField:
+                self.error(member.token, 'E0362', `Unknown protocol field '{member.value}'`)
+                return ''
+            let kind = self.records.substitute(field.kind, self.records.bindings(interface_layout, receiver))
+            if member.children.len() == 1:
+                return self.junction_field_type(target, kind, member.children.get(0), depth + 1)
+            if not field.mutable:
+                self.error(target.token, 'E0366', `Cannot assign to constant protocol field '{member.value}'`)
+                return ''
+            return kind
         let layout = self.classes.get(self.records.base(receiver))
         if layout is not ClassLayout:
             self.skip(member.token)

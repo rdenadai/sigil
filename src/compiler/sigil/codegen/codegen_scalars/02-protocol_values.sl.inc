@@ -123,10 +123,13 @@
         let before = node.token.kind in ['=', ':='] ? '' : self.protocol_field_read(held, layout, field.name, field.kind).value
         let converted = try self.assignment_value(node, field.kind, before)
         let returned = Operand { ...converted, value: self.retain(converted), owned: self.needs_storage(field.kind) }
+        self.write_protocol_field(held, layout, member, node.token, returned)
+        self.release_temporaries(start)
+        return Ok(returned)
+
+    fn write_protocol_field(self, held: Operand, layout: LoweredProtocol, member: Node, token: Token, returned: Operand) -> None:
         let data = self.protocol_part(held, 0)
         let table = self.protocol_part(held, 1)
         let callee = self.protocol_slot(table, layout.slot(member.value) + 1)
-        let place = (node.token.line << 32) | node.token.column
-        self.lines.append(`    call void {callee}(ptr {data}, {self.layouts.llvm_type(field.kind)} {returned.value}, ptr @{self.source_label}, i64 {place})`)
-        self.release_temporaries(start)
-        return Ok(returned)
+        let place = (token.line << 32) | token.column
+        self.lines.append(`    call void {callee}(ptr {data}, {self.layouts.llvm_type(returned.kind)} {returned.value}, ptr @{self.source_label}, i64 {place})`)

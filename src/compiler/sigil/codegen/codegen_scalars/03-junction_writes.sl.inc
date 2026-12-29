@@ -59,6 +59,16 @@
         let holder = receiver
         let field = member
         loop field.kind == 'ClassMemberAccess':
+            let interface_layout = self.layouts.protocol_layout(holder.kind)
+            if interface_layout is LoweredProtocol:
+                let entry = interface_layout.source.field(field.value)
+                if entry is not RecordField or field.children.len() != 0 or not entry.mutable:
+                    return Err(unsupported(field))
+                let stored = (node.token.kind == ':=' ? try self.convert(value, entry.kind, node.children.get(1)) :
+                              try self.junction_compound_value(node, entry.kind, value))
+                self.write_protocol_field(holder, interface_layout, field, node.token, stored)
+                self.release(stored)
+                return Ok(None)
             let layout = self.layouts.object_layout(holder.kind)
             if layout is not LoweredClass:
                 return Err(unsupported(field))
