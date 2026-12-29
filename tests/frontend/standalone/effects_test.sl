@@ -451,3 +451,54 @@ test 'generic local bindings and cleanup keep the owning specialization':
             return left
     assert_eq(result, 'copy')
     assert_eq(events, ['copy', 'copy', 'copy'])
+
+fn discard_name(events: list[string]) -> None:
+    events.append('discarded')
+    return None
+
+test 'discarded optional expressions skip fallbacks and release their payloads':
+    let events: list[string] = []
+    let label: Option[string] = 'kept'
+    let absent: Option[string] = None
+    let empty: Option[None] = None
+    label ?? note_prefix(events)
+    absent ?? note_prefix(events)
+    empty ?? discard_name(events)
+    assert_eq(events, ['prefix', 'discarded'])
+
+class OptionalAnswer:
+    pub fn add(self, number: int32) -> int32:
+        return number + 1
+
+effect OptionalChoice:
+    fn receiver() -> Option[OptionalAnswer]:
+        ...
+    fn number() -> int32:
+        ...
+
+fn optional_receiver() -> int32 & {OptionalChoice}:
+    return (perform OptionalChoice.receiver())?.add(perform OptionalChoice.number()) ?? 0
+
+fn choose_enabled(target: Option[OptionalAnswer], enabled: bool) -> bool & {OptionalChoice}:
+    return enabled and (target?.add(perform OptionalChoice.number()) ?? 0) > 0
+
+test 'the receiver is obtained once and shared across resumed arguments':
+    let result = handle optional_receiver():
+        effect OptionalChoice.receiver() => resume OptionalAnswer()
+        effect OptionalChoice.number():
+            let first = resume 2
+            let second = resume 3
+            return first + second
+    assert_eq(result, 7)
+
+test 'a short circuit skips both the optional call and its argument':
+    let events: list[string] = []
+    let result = handle choose_enabled(OptionalAnswer(), false):
+        effect OptionalChoice.receiver() => resume None
+        effect OptionalChoice.number():
+            events.append('unexpected')
+            let first = resume 1
+            let second = resume 2
+            return first or second
+    assert_eq(result, false)
+    assert_eq(events.len(), 0)

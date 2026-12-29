@@ -127,14 +127,26 @@
 
     # A zero-argument operation cannot trigger other effects while evaluating
     # its payload. Only walk unconditional first operands of enclosing nodes.
-    fn suspension_fallback(self, value: Node, used: set[string]) -> Option[Node]:
+    fn suspension_fallback(self, value: Node, used: set[string], routine: Option[Signature] = None) -> Option[Node]:
         let node = value
+        let conditional = value.kind == 'LogicalExpression' and value.token.value in ['and', 'or']
+        if conditional:
+            let flag = value.children.get(0)
+            if flag.kind != 'Identifier' or routine is not Signature:
+                return None
+            let index = routine.parameter_index(flag.value)
+            if index < 0 or routine.parameter_types.get(index) != 'bool':
+                return None
+            node := value.children.get(1)
         loop node.children.len() > 0:
-            if node.kind == 'CoalesceExpression' and node.children.get(0).kind == 'Identifier':
+            if not conditional and node.kind == 'CoalesceExpression' and node.children.get(0).kind == 'Identifier':
                 let fallback = node.children.get(1)
                 if fallback.kind == 'PerformExpression' and fallback.children.len() == 1:
                     return node
-            if node.kind == 'SafeMemberExpression' and node.children.get(0).kind == 'Identifier':
+            if node.kind == 'SafeMemberExpression' and node.children.get(0).kind in ['Identifier', 'PerformExpression']:
+                let performed = node.children.get(0).kind == 'PerformExpression'
+                if conditional and performed:
+                    return None
                 let call = node.children.get(1)
                 if call.kind != 'CallExpression':
                     return None
@@ -143,14 +155,34 @@
                     let request = self.first_effect_suspension(input, used)
                     if request is Node and request.children.len() == 1:
                         return Node(node.kind, node.value, node.token, [node.children.get(0), request, call, argument])
-                    if (input.kind in ['NamedArgument', 'TypeArguments'] or
+                    if (conditional or performed or input.kind in ['NamedArgument', 'TypeArguments'] or
                         not self.suspension_input_call(input) or not self.suspension_type(self.node_kind(input))):
                         return None
                 return None
+            if node.kind == 'LogicalExpression' and node.token.value in ['==', '!=', '<', '<=', '>', '>=']:
+                node := node.children.get(0)
+                continue
             if node.kind not in ['CallExpression', 'Parenthesized', 'CastExpression', 'BinaryExpression', 'CoalesceExpression']:
                 break
             node := node.children.get(0)
         return None
+
+    # A direct handler can supply the receiver before the resumable
+    # argument. Store that one result, including its ownership, in the frame.
+    fn capture_guard_receiver(self, receiver: Node, routine: Signature, operations: set[string],
+                              saved: list[Node], kinds: list[string]) -> int64:
+        if receiver.kind == 'PerformExpression':
+            let kind = self.node_kind(receiver)
+            if (option_part(kind) == '' or not self.suspension_type(kind) or
+                not self.suspension_prefix_perform(receiver, operations)):
+                return -1
+            saved.append(Node('SuspensionInput', '@suspended.receiver', receiver.token, [receiver]))
+            kinds.append(kind)
+            return kinds.len() - 1
+        for index in 0..saved.len():
+            if saved.get(index).value == receiver.value:
+                return routine.parameters.len() + index
+        return routine.parameter_index(receiver.value)
 
     # A method argument to the left of a request is evaluated only once,
     # and only if the receiver is present. Preserve spread tuple ownership.
@@ -173,6 +205,10 @@
             let index: int64 = 0
             if node.kind in ['VariableDeclaration', 'ConstantDeclaration', 'SafeMemberExpression', 'AssignmentExpression']:
                 index := parts.len() - 1
+            if node.kind == 'LogicalExpression' and node.token.value in ['and', 'or']:
+                index := 1
+            if node.kind == 'SafeMemberExpression' and parts.get(0).kind == 'PerformExpression':
+                parts.set(0, Node('Identifier', '@suspended.receiver', parts.get(0).token, []))
             parts.set(index, self.capture_optional_arguments(parts.get(index), fallback, saved, frame_kinds))
         return Node(node.kind, node.value, node.token, parts)
 
@@ -197,11 +233,17 @@
         return Ok(None)
 
     fn emit_option_guard(self, suspension: EffectSuspension, index: int64, resumption: EffectResumption,
-                         slot: string, id: string, optional_call: bool) -> None:
+                         slot: string, id: string, optional_call: bool, condition: Option[Node] = None) -> None:
         let shape = self.effect_storage_type(suspension.frame_kinds)
         let address = self.output(`getelementptr inbounds {shape}, ptr {resumption.frame}, i32 0, i32 {index}`)
         let present = self.output(`load i1, ptr {address}`)
         let skip = optional_call ? self.output(`xor i1 {present}, true`) : present
+        if condition is Node:
+            let position = suspension.computation.parameter_index(condition.children.get(0).value)
+            let field = self.output(`getelementptr inbounds {shape}, ptr {resumption.frame}, i32 0, i32 {position}`)
+            let flag = self.output(`load i1, ptr {field}`)
+            let shorted = condition.token.value == 'or' ? flag : self.output(`xor i1 {flag}, true`)
+            skip := self.output(`or i1 {skip}, {shorted}`)
         self.lines.append(`    br i1 {skip}, label %effect_skip{id}, label %effect_fallback{id}`)
         self.lines.append(`effect_skip{id}:`)
         # The original expression reads the same immutable option before

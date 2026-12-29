@@ -88,6 +88,7 @@
         let request_node: Option[Node] = None
         let fallback_slot: int64 = -1
         let optional_call = false
+        let condition: Option[Node] = None
         let resumed_call: Option[Node] = None
         let prefix_performs = false
         for statement in statements:
@@ -151,17 +152,17 @@
             let value = source
             let request = self.first_effect_suspension(value, used)
             if request is None and forwarding is None and wrapped is None:
-                let fallback = self.suspension_fallback(value, used)
+                let fallback = self.suspension_fallback(value, used, routine=computation)
                 if fallback is Node:
-                    let name = fallback.children.get(0).value
-                    fallback_slot := computation.parameter_index(name)
-                    for index in 0..saved.len():
-                        if saved.get(index).value == name:
-                            fallback_slot := computation.parameters.len() + index
+                    let receiver = fallback.children.get(0)
+                    fallback_slot := self.capture_guard_receiver(receiver, computation, prefix_operations, saved, frame_kinds)
                     if fallback_slot >= 0 and option_part(frame_kinds.get(fallback_slot)) != '':
                         request_node := fallback.children.get(1)
                         optional_call := fallback.kind == 'SafeMemberExpression'
                         if optional_call:
+                            prefix_performs := prefix_performs or receiver.kind == 'PerformExpression'
+                            if value.kind == 'LogicalExpression' and value.token.value in ['and', 'or']:
+                                condition := value
                             resumed_call := self.capture_optional_arguments(statement, fallback, saved, frame_kinds)
                         break
                     fallback_slot := -1
@@ -208,7 +209,7 @@
                 node.children.len() != 2 or resumed_call is Node or prefix_performs or
                 not self.plan_binding_stages(suspension, operation_key, count_requests, used)):
                 return Err(unsupported(clause))
-        return self.emit_suspension(node, clause, kind, suspension, fallback_slot=fallback_slot, optional_call=optional_call)
+        return self.emit_suspension(node, clause, kind, suspension, fallback_slot=fallback_slot, optional_call=optional_call, condition=condition)
 
     fn suspension_prefix_perform(self, node: Node, operations: set[string]) -> bool:
         if node.kind != 'PerformExpression' or operations.len() == 0:
@@ -293,7 +294,7 @@
 
     fn emit_suspension(self, node: Node, clause: Node, kind: string, suspension: EffectSuspension,
                           fallback_slot: int64 = -1, optional_call: bool = false,
-                          provider: Option[ScalarFunction] = None) -> Result[Operand, CodegenError]:
+                          provider: Option[ScalarFunction] = None, condition: Option[Node] = None) -> Result[Operand, CodegenError]:
         let operation = suspension.operation
         if operation.return_type != 'none' and not self.suspension_type(operation.return_type):
             return Err(unsupported(clause))
@@ -360,7 +361,7 @@
             try self.emit_suspended_effect(resumption, discard, suspension, provider=provider)
         let selected = fallback_slot < 0 ? '' : self.entry_slot(ty)
         if fallback_slot >= 0:
-            self.emit_option_guard(suspension, fallback_slot, resumption, selected, id, optional_call)
+            self.emit_option_guard(suspension, fallback_slot, resumption, selected, id, optional_call, condition=condition)
         let result = try self.emit_split_clause(label, clause, resumption, outer, operation, arguments, staged=staged)
         self.emit_split_discard(id, original_used, discard, frame)
         let returned = result.value

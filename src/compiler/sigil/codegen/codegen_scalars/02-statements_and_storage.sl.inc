@@ -194,7 +194,7 @@
             return Ok(false)
         if node.kind in ['CallExpression', 'IndexedCall', 'AssertMatchesCall', 'ClassMemberAccess', 'ReceiverMember',
                          'SafeMemberExpression', 'AwaitExpression', 'TryExpression', 'PipeExpression', 'HandleExpression', 'PerformExpression',
-                         'ResumeExpression']:
+                         'ResumeExpression', 'CoalesceExpression']:
             self.release(try self.expression(node))
             return Ok(false)
         return Err(unsupported(node))

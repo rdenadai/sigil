@@ -93,7 +93,7 @@
 
     fn store_choice(self, slot: string, kind: string, operand: Operand, node: Node, join_label: string) -> Result[None, CodegenError]:
         let held = self.retain(try self.convert(operand, kind, node))
-        self.lines.append(`    store {self.layouts.llvm_type(kind)} {held}, ptr {slot}`)
+        self.lines.append(`    store {self.layouts.payload_type(kind)} {held}, ptr {slot}`)
         self.lines.append(`    br label %{join_label}`)
         return Ok(None)
 
@@ -102,7 +102,7 @@
         let label = self.next_label()
         let slot = `%choice{label}`
         let join_label = `choice_join{label}`
-        let ty = self.layouts.llvm_type(kind)
+        let ty = self.layouts.payload_type(kind)
         self.allocations.append(`    {slot} = alloca {ty}`)
         self.lines.append(`    br i1 {condition}, label %choice_yes{label}, label %choice_no{label}`)
         self.lines.append(`choice_yes{label}:`)
@@ -124,7 +124,7 @@
         let label = self.next_label()
         let slot = `%coalesced{label}`
         let join_label = `coalesce_join{label}`
-        let ty = self.layouts.llvm_type(kind)
+        let ty = self.layouts.payload_type(kind)
         let option_type = self.layouts.llvm_type(option.kind)
         self.allocations.append(`    {slot} = alloca {ty}`)
         let tag = self.output(`extractvalue {option_type} {option.value}, 0`)
