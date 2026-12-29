@@ -76,6 +76,8 @@
                     return PurityFailure { token: node.token }
                 if self.collection(node, self.resolved_type(info.reference_name, module_name), module_name):
                     return None
+            if info.reference_module == '@collection-iterator' and not receiver.starts_with('Iterator['):
+                return None
             if info.reference_module == '@text-member':
                 return None
             if (self.contract_mode and info.reference_module == '@matrix-member' and
@@ -243,29 +245,57 @@
                 return PurityFailure { token: node.token }
         return None
 
-    fn for_loop(self, node: Node, module_name: string, owner: string) -> Option[PurityFailure]:
+    fn iteration(self, source: Node, module_name: string, name: string, token: Token) -> Option[PurityFailure]:
         let unit = self.units.get(module_name)
         if unit is not ModuleExports:
-            return PurityFailure { token: node.token }
-        let iterable = node.children.get(1)
-        let builtin_families = ['range', 'list', 'array', 'map', 'set', 'string']
-        if unit.layouts.base(self.kind(iterable, module_name)) in builtin_families:
-            return self.sequence(node.children, module_name, owner)
-        # A fresh iterator over one of these collections advances only its own cursor.
-        if iterable.kind != 'CallExpression' or iterable.value != 'iter' or iterable.children.len() != 1:
-            return PurityFailure { token: node.token }
-        let info = self.info(iterable, module_name)
-        if (info is not Annotation or info.reference_module != '' or info.binding_index >= 0 or
-            unit.proof_functions.get('iter') is not None):
-            return PurityFailure { token: node.token }
-        let source = iterable.children.get(0)
-        if unit.layouts.base(self.kind(source, module_name)) not in builtin_families:
-            return PurityFailure { token: node.token }
-        for index in 1..node.children.len():
-            let part = index == 1 ? source : node.children.get(index)
-            let failure = self.node(part, module_name, owner)
-            if failure is PurityFailure:
-                return failure
+            return PurityFailure { token: token }
+        let kind = self.kind(source, module_name)
+        let base = unit.layouts.base(kind)
+        if base in ['range', 'list', 'array', 'map', 'set', 'tuple...', 'string']:
+            return None
+        if base == 'Iterator':
+            # Never advance a borrowed cursor. Only a freshly constructed
+            # adapter with a separately verified argument is safe to consume.
+            let info = self.info(source, module_name)
+            if info is Annotation:
+                if (source.kind == 'CallExpression' and source.value in ['iter', 'reversed', 'take', 'skip'] and
+                    info.reference_module == '' and info.binding_index < 0 and unit.proof_functions.get(source.value) is None):
+                    return None
+                if source.kind == 'PipeExpression' and info.reference_module == '@pipe-call':
+                    let stage = source.children.get(1)
+                    let call = self.info(Node('CallExpression', stage.value, source.token, []), module_name)
+                    if (call is Annotation and call.reference_module == '' and call.binding_index < 0 and
+                        unit.proof_functions.get(stage.value) is None):
+                        return None
+                if source.kind in ['ReceiverMember', 'ClassMemberAccess'] and source.children.len() > 0:
+                    let method = self.info(source.children.get(source.children.len() - 1), module_name)
+                    if method is Annotation and method.reference_module == '@collection-iterator':
+                        return None
+            return PurityFailure { token: token }
+        let layout = self.classes.get(base)
+        if layout is ClassLayout:
+            let method_name = name
+            for ancestor in layout.order:
+                let target = self.classes.get(ancestor)
+                if target is ClassLayout and target.methods.get(method_name) is ClassMethod:
+                    let call = Node('CallExpression', method_name, token, [])
+                    let info = Annotation { kind: call.kind, token: token, value: method_name, inferred: '',
+                                            reference_module: '@pulled-iterator', reference_name: target.name, variant: kind }
+                    return self.dispatch(call, info, module_name)
+        return PurityFailure { token: token }
+
+    fn for_loop(self, node: Node, module_name: string, owner: string) -> Option[PurityFailure]:
+        let source = node.children.get(1)
+        let failure = self.node(source, module_name, owner)
+        if failure is PurityFailure:
+            return failure
+        let reading = self.iteration(source, module_name, 'iter', source.token)
+        if reading is PurityFailure:
+            return reading
+        for index in 2..node.children.len():
+            let part = self.node(node.children.get(index), module_name, owner)
+            if part is PurityFailure:
+                return part
         return None
 
     fn node(self, node: Node, module_name: string, owner: string) -> Option[PurityFailure]:
@@ -312,6 +342,17 @@
                 if failure is PurityFailure:
                     return failure
             return None
+        if node.kind == 'PipeExpression':
+            let stage = node.children.get(1)
+            let info = self.info(node, module_name)
+            if (info is Annotation and info.reference_module == '@pipe-call' and stage.kind == 'CallExpression' and
+                stage.value in ['take', 'skip', 'to_list']):
+                let arguments = [node.children.get(0)]
+                for child in stage.children:
+                    arguments.append(child)
+                let call = Node('CallExpression', stage.value, node.token, arguments)
+                return self.call(call, call, module_name, owner)
+            return PurityFailure { token: node.token }
         if node.kind == 'Identifier':
             return self.identifier(node, module_name, false)
         if node.kind in ['ReceiverMember', 'ClassMemberAccess']:
@@ -393,6 +434,8 @@
                     return failure
                 let call = Node('CallExpression', 'contains', node.token, [])
                 return self.dispatch(call, annotation, module_name)
+            if annotation is Annotation and annotation.reference_module == '@bound-membership':
+                return self.sequence(node.children, module_name, owner)
             let failure = self.comparison(node, module_name)
             if failure is PurityFailure:
                 return failure
@@ -430,7 +473,10 @@
             if unit is ModuleExports and (unit.layouts.base(self.kind(source, module_name)) in ['list', 'array', 'tuple', 'tuple...'] or
                                           unit.layouts.get(self.kind(source, module_name)) is RecordLayout):
                 return self.node(source, module_name, owner)
-            return PurityFailure { token: node.token }
+            let failure = self.node(source, module_name, owner)
+            if failure is PurityFailure:
+                return failure
+            return self.iteration(source, module_name, 'iter', source.token)
         else if node.kind == 'MapLiteral' or node.kind == 'SetLiteral':
             # An empty collection does not call key equality or hashing.
             if node.children.len() == 0:

@@ -1,5 +1,5 @@
     fn routine(self, signature: Signature, module_name: string, owner: string,
-               types: map[string, string] = {}, owned: list[int64] = []) -> Option[PurityFailure]:
+               types: map[string, string] = {}, owned: list[int64] = [], pulled: bool = false) -> Option[PurityFailure]:
         let previous = self.type_arguments
         let caller_storage = self.owned_parameters
         self.type_arguments := types
@@ -8,12 +8,12 @@
             let parameter = self.info(signature.parameters.get(index), module_name)
             if parameter is Annotation and parameter.binding_index >= 0:
                 self.owned_parameters.add(`{module_name}:{parameter.binding_index}`)
-        let result = self.check_routine(signature, module_name, owner, owned)
+        let result = self.check_routine(signature, module_name, owner, owned, pulled)
         self.owned_parameters := caller_storage
         self.type_arguments := previous
         return result
 
-    fn check_routine(self, signature: Signature, module_name: string, owner: string, owned: list[int64]) -> Option[PurityFailure]:
+    fn check_routine(self, signature: Signature, module_name: string, owner: string, owned: list[int64], pulled: bool) -> Option[PurityFailure]:
         if signature.native_intrinsic != '':
             let unit = self.units.get(module_name)
             if signature.pure and unit is ModuleExports and self.structural(signature.return_type, unit, {}):
@@ -21,7 +21,7 @@
             return PurityFailure { token: signature.token }
         # A pure declaration still has to prove the body of the task or
         # generator. Calls to deferred work keep the stricter nested rule.
-        let deferred = signature.asynchronous or signature.generator_element != ''
+        let deferred = signature.asynchronous or not pulled and signature.generator_element != ''
         if (deferred and (self.active.len() > 0 or not signature.pure) or signature.blocking or signature.c_import_name != ''):
             return PurityFailure { token: signature.token }
         for requested in signature.effects:
@@ -69,8 +69,8 @@
 
     fn through_call(self, signature: Signature, module_name: string, owner: string, site: Node,
                     types: map[string, string] = {}, owned: list[int64] = [], display: string = '',
-                    overriding: bool = false) -> Option[PurityFailure]:
-        let failure = self.routine(signature, module_name, owner, types, owned)
+                    overriding: bool = false, pulled: bool = false) -> Option[PurityFailure]:
+        let failure = self.routine(signature, module_name, owner, types, owned, pulled)
         if failure is not PurityFailure:
             return None
         if failure.description == '':
@@ -127,6 +127,10 @@
         return false
 
     fn dispatch(self, site: Node, info: Annotation, module_name: string) -> Option[PurityFailure]:
+        # Implicit protocol calls on borrowed values must account for every
+        # available override, including classes not constructed by this function.
+        let pulled = info.reference_module == '@pulled-iterator'
+        let exhaustive = self.contract_mode or pulled or info.reference_module == '@class-membership'
         let declared = self.classes.get(info.reference_name)
         let method_name = info.reference_module == '@method-fallback' ? 'get_or' : site.value
         if declared is not ClassLayout:
@@ -136,7 +140,7 @@
             if method is ClassMethod and method.signature.pure:
                 # Every override must keep the base's promise of purity.
                 return None
-            if not self.contract_mode:
+            if not exhaustive:
                 return PurityFailure { token: site.token }
         if info.reference_module == '@super':
             let method = declared.methods.get(site.value)
@@ -148,12 +152,12 @@
             return PurityFailure { token: site.token }
         let receiver = self.resolved_type(info.variant, module_name)
         let base = unit.layouts.base(receiver)
-        if self.classes.get(base) is None or self.contract_mode and self.contract_receiver_open(base):
+        if self.classes.get(base) is None or exhaustive and self.contract_receiver_open(base):
             return PurityFailure { token: site.token }
         let targets: set[string] = {}
         let rejected: Option[PurityFailure] = None
         for concrete in self.classes.values():
-            if not concrete.order.contains(base) or not self.contract_mode and not self.allocated.contains(concrete.name):
+            if not concrete.order.contains(base) or not exhaustive and not self.allocated.contains(concrete.name):
                 continue
             for name in concrete.order:
                 let target = self.classes.get(name)
@@ -168,17 +172,20 @@
                     let source = concrete.name == base ? receiver : concrete.self_kind
                     let target_kind = unit.layouts.class_as(source, target.name)
                     let types = unit.layouts.class_bindings(target_kind)
-                    let display = self.contract_mode ? `{target.node.value}.{method_name}` : ''
+                    let display = exhaustive ? `{target.node.value}.{method_name}` : ''
                     let failure = self.through_call(method.signature, target.module_name, target.name, site, types,
-                                                    display=display, overriding=self.contract_mode and target.name != declared.name)
+                                                    display=display, overriding=exhaustive and target.name != declared.name, pulled=pulled)
                     if failure is PurityFailure and rejected is None:
                         rejected := failure
+                    if pulled and failure is None and method.signature.generator_element == '':
+                        # A cursor returned by a method may alias a field.
+                        return PurityFailure { token: site.token }
                 break
-        if self.contract_mode and targets.len() == 0:
+        if exhaustive and targets.len() == 0:
             return PurityFailure { token: site.token }
         # Contract diagnostics can name the override. Other proof callers retain a
         # conservative result for calls with several possible implementations.
-        return rejected is not None and not self.contract_mode and targets.len() > 1 ? PurityFailure { token: site.token } : rejected
+        return rejected is not None and not exhaustive and targets.len() > 1 ? PurityFailure { token: site.token } : rejected
 
     fn owned_arguments(self, invocation: Node, signature: Signature, module_name: string) -> list[int64]:
         let owned: list[int64] = []
@@ -341,6 +348,10 @@
             let callee = unit.proof_functions.get(invocation.value)
             if callee is Signature:
                 return self.function_call(site, invocation, callee, module_name, module_name)
+        if invocation.value in ['iter', 'reversed', 'take', 'skip', 'to_list'] and invocation.children.len() > 0:
+            let name = invocation.value == 'reversed' ? 'reversed' : 'iter'
+            let source = invocation.children.get(0)
+            return self.iteration(source, module_name, name, invocation.value == 'reversed' ? invocation.token : source.token)
         if invocation.value == 'print':
             return impurity_at(invocation, 'prints')
         if invocation.value in ['Ok', 'Err', 'len', 'range', 'abs', 'min', 'max']:
