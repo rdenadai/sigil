@@ -236,6 +236,29 @@
             let argument = node.children.get(0)
             if argument.kind == 'IntegerLiteral' and minimum_integer_magnitude(argument.value):
                 return None
+        if node.kind == 'HandleExpression' and self.allowed_effect == '' and not self.contract_mode:
+            # The analyzer already checked coverage. A closed handler may
+            # discharge one effect while proving its subject. All clauses
+            # must remain pure in the enclosing context.
+            let unit = self.units.get(module_name)
+            if unit is not ModuleExports or node.children.len() < 2:
+                return PurityFailure { token: node.token }
+            let handled = ''
+            for index in 1..node.children.len():
+                let clause = node.children.get(index)
+                let end = clause.children.len() - 2
+                let identity = unit.layouts.effect_names.get(clause.children.get(end).value, '')
+                if identity == '' or handled != '' and handled != identity:
+                    return PurityFailure { token: clause.token }
+                handled := identity
+                for part in 0..end:
+                    let failure = self.node(clause.children.get(part), module_name, owner)
+                    if failure is PurityFailure:
+                        return failure
+            self.allowed_effect := handled
+            let failure = self.node(node.children.get(0), module_name, owner)
+            self.allowed_effect := ''
+            return failure
         if node.kind == 'PerformExpression' and self.allowed_effect != '':
             let operation = self.info(node, module_name)
             if operation is not Annotation or operation.reference_name != self.allowed_effect:
@@ -373,7 +396,7 @@
             'ContinueStatement', 'MatchExpression', 'MatchStatement', 'MatchArm', 'ResultPattern', 'IdentifierPattern',
             'WildcardPattern', 'BindingPattern', 'TypePattern', 'BareStructPattern', 'StructPattern', 'ShorthandPattern',
             'OrPattern', 'RangePattern', 'TuplePattern', 'RestPattern', 'TypeTest', 'RecordLiteral',
-            'NamedArgument', 'ListLiteral',
+            'NamedArgument', 'ListLiteral', 'YieldStatement', 'ResumeExpression', 'AbortExpression',
             'ArrayLiteral', 'TupleLiteral', 'TemplateText', 'MapEntry', 'RangeExpression', 'TryExpression',
             'CoalesceExpression']:
             return PurityFailure { token: node.token }

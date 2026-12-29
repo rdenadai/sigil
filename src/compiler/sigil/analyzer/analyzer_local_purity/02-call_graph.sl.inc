@@ -19,7 +19,10 @@
             if signature.pure and unit is ModuleExports and self.structural(signature.return_type, unit, {}):
                 return None
             return PurityFailure { token: signature.token }
-        if (signature.asynchronous or signature.generator_element != '' or signature.blocking or signature.c_import_name != ''):
+        # A pure declaration still has to prove the body of the task or
+        # generator. Calls to deferred work keep the stricter nested rule.
+        let deferred = signature.asynchronous or signature.generator_element != ''
+        if (deferred and (self.active.len() > 0 or not signature.pure) or signature.blocking or signature.c_import_name != ''):
             return PurityFailure { token: signature.token }
         for requested in signature.effects:
             if requested != self.allowed_effect:
