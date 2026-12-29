@@ -255,3 +255,29 @@ async fn main() -> None:
 """
     result = run_program(tmp_path, source, capture_native_output=True)
     assert (result.stdout, result.stderr) == ("42\n7\n[3, 4]\n", "")
+
+
+@pytest.mark.parametrize("target", ["square", "noisy"])
+def test_pure_callable_argument_checks_the_local_alias(tmp_path: Path, target: str) -> None:
+    source = f"""\
+fn square(value: int32) -> int32:
+    return value * value
+
+fn noisy(value: int32) -> int32:
+    print(value)
+    return value
+
+fn invoke(f: Callable[int32, int32] & {{}}) -> int32:
+    return f(3)
+
+fn main() -> None:
+    let op: Callable[int32, int32] = {target}
+    print(invoke(op))
+"""
+    result = run_program(tmp_path, source, capture_native_output=True)
+    if target == "square":
+        assert result.returncode == 0, result.stderr
+        assert result.stdout == "9\n"
+    else:
+        assert result.returncode != 0
+        assert "E0393" in result.stderr

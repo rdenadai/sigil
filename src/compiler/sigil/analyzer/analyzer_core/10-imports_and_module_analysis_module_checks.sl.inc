@@ -98,6 +98,11 @@
                     self.check_purity(method.signature, `{layout.node.value}.{name}`, fields, owner=layout.name)
 
     fn check_pure_callbacks(self) -> None:
+        # A local name is evidence for the initial function only if the
+        # whole body leaves that binding unchanged, including in loops.
+        for index, token in self.pure_aliases:
+            if self.written_locals.contains(index):
+                self.skip(token)
         for reference in self.pure_callbacks:
             let routine = reference.target
             let name = routine.name.starts_with('<lambda:') ? 'This function' : `'{routine.name}'`

@@ -102,6 +102,7 @@
                 if self.records.merges_collection_keys(binding.type_name, leaf.kind):
                     self.error(target.token, 'E0300', `Converting {leaf.kind} to {binding.type_name} can merge different keys`)
                     return
+                self.note_local_write(index)
                 let _ = self.known_integers.remove(index)
                 let _ = self.narrowed.remove(index)
                 self.annotate(target, leaf.kind, binding_index=index)

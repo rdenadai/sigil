@@ -447,6 +447,10 @@
             self.annotate(initializer, declared, '@iterator-conversion', actual)
         self.bind_declaration(node, declared, number, callable_required=callable_required, callable_kind=callable_kind)
         self.track_receiver_alias(self.bindings.len() - 1, declared, initializer)
+        if self.scope != '' and self.records.base(actual).starts_with('fn:'):
+            let target = self.top_level_routine(initializer)
+            if target is Signature and target.generics.names.len() == 0:
+                self.callable_initializers.set(self.bindings.len() - 1, target)
 
     fn required_arguments(self, parameters: list[Node]) -> int64:
         # The parameters without a default are the ones a call must give.

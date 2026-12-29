@@ -372,12 +372,20 @@
         if self.records.base(target) != 'PureCallable':
             return false
         let family = self.records.base(actual)
-        if (not (family.starts_with('fn:') or family == 'Lambda') or
-            self.records.arguments(target) != self.records.arguments(actual) or callable_effects(actual).len() != 0):
+        if self.records.arguments(target) != self.records.arguments(actual) or callable_effects(actual).len() != 0:
             return false
         let source = value
         loop source.kind == 'Parenthesized':
             source := source.children.get(0)
+        if source.kind == 'Identifier':
+            let index = self.lookup(source.value)
+            let initializer = self.callable_initializers.get(index)
+            if initializer is Signature:
+                self.pure_aliases.set(index, source.token)
+                self.pure_callbacks.append(FunctionReference(initializer, source.token))
+                return true
+        if not (family.starts_with('fn:') or family == 'Lambda'):
+            return false
         for reference in self.function_references:
             if reference.token == source.token:
                 let routine = reference.target

@@ -95,6 +95,8 @@ export class ScalarAnalysis:
     protocol_placements: list[ProtocolPlacement] = []
     function_references: list[FunctionReference] = []
     pure_callbacks: list[FunctionReference] = []
+    callable_initializers: map[int64, Signature] = {}
+    pure_aliases: map[int64, Token] = {}
     c_callback_references: list[FunctionReference] = []
     callback_lambda: bool = false
     method_value_reads: map[string, string] = {}
