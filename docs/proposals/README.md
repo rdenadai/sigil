@@ -277,7 +277,7 @@ markers, then run the generator with all merged proposal files present.
 | [096](096-fourier-transforms.md) | Fourier Transforms | accepted | 2026-12-26 | 2026-12-26 |  |  |
 | [097](097-fast-matrix-products.md) | A Faster Matrix Product, Written in Sigil | accepted | 2026-12-26 | 2026-12-26 |  |  |
 | [098](098-decompositions.md) | Decompositions | accepted | 2026-12-26 | 2026-12-26 |  |  |
-| [105](105-matrix-scalar-mapping.md) | Scalar Mapping over Matrices | proposed | 2026-12-27 |  |  |  |
+| [105](105-matrix-scalar-mapping.md) | Transforming Iterators and Matrices | proposed | 2026-12-27 |  |  |  |
 | [106](106-matrix-axis-statistics-and-histograms.md) | Statistics, Regression and Histograms | proposed | 2026-12-27 |  |  |  |
 | [107](107-unicode-normalization-and-graphemes.md) | Unicode Normalization and Graphemes | proposed | 2026-12-27 |  |  |  |
 | [108](108-filesystem-links-and-space.md) | Filesystem Links, Permissions and Space | proposed | 2026-12-27 |  |  |  |
@@ -316,7 +316,7 @@ markers, then run the generator with all merged proposal files present.
 | SEP-026 | [002](002-variables.md), [007](007-functions.md) | [013](013-modules.md) |
 | SEP-027 | [013](013-modules.md) | [014](014-decorators.md), [051](051-compile-time-execution.md) |
 | SEP-028 | [006](006-control-flow.md), [009](009-collections.md), [018](018-result-and-try.md) | [029](029-lazy-pipeline-operations.md), [041](041-generators-and-yield.md) |
-| SEP-029 | [011](011-pipe.md), [028](028-iterator-values-and-consumption.md) | [022](022-effects.md), [041](041-generators-and-yield.md) |
+| SEP-029 | [011](011-pipe.md), [028](028-iterator-values-and-consumption.md) | [022](022-effects.md), [041](041-generators-and-yield.md), [105](105-matrix-scalar-mapping.md) |
 | SEP-030 | [016](016-records.md) | [017](017-protocols.md), [038](038-ffi.md) |
 | SEP-031 | [003](003-primitive-types.md) | [020](020-custom-numeric-literals.md) |
 | SEP-032 | [004](004-operators.md) | [047](047-design-by-contract.md) |
@@ -386,7 +386,7 @@ markers, then run the generator with all merged proposal files present.
 | SEP-096 | [095](095-complex-numbers-as-elements.md) | [088](088-series-of-measurements.md), [097](097-fast-matrix-products.md) |
 | SEP-097 | [059](059-numeric-matrices.md) | [096](096-fourier-transforms.md), [098](098-decompositions.md) |
 | SEP-098 | [089](089-linear-algebra.md), [097](097-fast-matrix-products.md) | [095](095-complex-numbers-as-elements.md) |
-| SEP-105 | [046](046-pure-functions.md), [059](059-numeric-matrices.md) | [021](021-generics.md), [095](095-complex-numbers-as-elements.md) |
+| SEP-105 | [029](029-lazy-pipeline-operations.md), [046](046-pure-functions.md), [059](059-numeric-matrices.md), [095](095-complex-numbers-as-elements.md) | [018](018-result-and-try.md), [021](021-generics.md) |
 | SEP-106 | [059](059-numeric-matrices.md), [087](087-statistics.md) | [088](088-series-of-measurements.md), [089](089-linear-algebra.md) |
 | SEP-107 | [028](028-iterator-values-and-consumption.md), [071](071-text-operations.md) | [005](005-strings.md), [062](062-binary-and-text-encodings.md) |
 | SEP-108 | [056](056-files-and-io-buffers.md), [061](061-errors-of-the-standard-library.md) | [044](044-process.md) |

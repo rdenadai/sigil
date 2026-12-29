@@ -7,7 +7,7 @@ implemented: 2026-09-29
 superseded-by:
 categories: [collections, errors]
 depends-on: [011, 028]
-related: [022, 041]
+related: [022, 041, 105]
 ---
 # Lazy Pipeline Operations
 
@@ -86,6 +86,16 @@ let cursor = records |> transform(normalize)
 let first = to_list(take(cursor, 10))
 let rest = to_list(cursor)       # remaining values from shared cursor
 ```
+
+### Proposed extension for matrices and indexed stages
+
+[SEP-105](105-matrix-scalar-mapping.md) proposes `itransform(source, f)`
+and `zip(left, right, f)` alongside `transform(source, f)`. All three
+use the same source-first pipe syntax. For iterator sources the proposed
+stages stay lazy and the index is an `int64`. For matrices the proposed
+overloads return a matrix immediately, use coordinate lists for indices
+and broadcast paired inputs. The lazy rules below describe iterator
+sources. The extension remains proposed.
 
 ## Semantics
 
@@ -241,3 +251,8 @@ runtime failures, not pipeline errors.
 
 - Recorded pipe forwarding and iterator consumption as the basis for lazy stages.
 - Removed the redundant frontmatter title so the index uses the document heading.
+
+### Update — 2026-12-29
+
+- Linked the proposed SEP-105 overloads to distinguish eager matrix
+  evaluation from the implemented lazy iterator contract.
