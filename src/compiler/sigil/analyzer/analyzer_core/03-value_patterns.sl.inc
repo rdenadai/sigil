@@ -72,6 +72,7 @@
             return true
         let written = self.records.get(nominal)
         if layout is RecordLayout and written is RecordLayout and layout.name == written.name:
+            self.annotate(pattern, subject)
             return self.record_pattern_fields(pattern, subject, layout, names)
         self.skip(pattern.token)
         return false

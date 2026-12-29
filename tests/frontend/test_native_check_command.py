@@ -517,6 +517,46 @@ pure fn mutate(rows: list[list[int32]]) -> int64:
     assert json.loads(checked.stdout)["diagnostics"]
 
 
+def test_native_purity_tracks_destructured_writes(native_check_binary: Path, tmp_path: Path) -> None:
+    entry = tmp_path / "main.sl"
+    source = """pure fn swap(a: int8, b: int8) -> int8:
+    let left = a
+    let right = b
+    (left, right) := (right, left)
+    return match (left, right):
+        (3 or 4, _) => 7
+        (n, _) => n
+"""
+    entry.write_text(source, encoding="utf-8")
+    checked = run_check(native_check_binary, tmp_path, "--format=json", "main.sl")
+    assert json.loads(checked.stdout)["diagnostics"] == []
+
+    entry.write_text(
+        """let value: int32 = 1
+pure fn change(x: int32) -> int32:
+    let other = 2
+    (value, other) := (x, 2)
+    return other
+""",
+        encoding="utf-8",
+    )
+    checked = run_check(native_check_binary, tmp_path, "--format=json", "main.sl")
+    assert [item["code"] for item in json.loads(checked.stdout)["diagnostics"]] == ["E0390"]
+
+    entry.write_text(
+        """pure fn mutate(rows: list[list[int32]]) -> int64:
+    let values: list[int32] = []
+    let another: int32 = 0
+    (values, another) := (rows.get(0), 1)
+    values.append(another)
+    return values.len()
+""",
+        encoding="utf-8",
+    )
+    checked = run_check(native_check_binary, tmp_path, "--format=json", "main.sl")
+    assert json.loads(checked.stdout)["diagnostics"]
+
+
 def test_native_matrix_access_and_shape_members(native_check_binary: Path, tmp_path: Path) -> None:
     (tmp_path / "main.sl").write_text(
         """fn main():

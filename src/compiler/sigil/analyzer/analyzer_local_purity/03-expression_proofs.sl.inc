@@ -56,6 +56,9 @@
                         return None
             if info.reference_module in ['@method', '@method-fallback', '@super']:
                 return self.dispatch(node, info, module_name)
+            if (info.reference_module == '@provided-clone' and node.value == 'clone' and
+                unit is ModuleExports and self.structural(receiver, unit, {})):
+                return None
             if info.reference_module == '@collection':
                 if self.borrowed_inputs and not owned_collection and mutates_collection(node.value):
                     if parameter is BorrowedParameter:
@@ -271,6 +274,27 @@
             if failure is PurityFailure or node.children.len() == 1:
                 return failure
             return self.node(node.children.get(1), module_name, owner)
+        if node.kind == 'DestructuringDeclaration':
+            # Binding patterns have no executable fields. The source still needs a proof.
+            return self.node(node.children.get(0), module_name, owner)
+        if node.kind == 'DestructuringAssignment':
+            let failure = self.node(node.children.get(0), module_name, owner)
+            if failure is PurityFailure:
+                return failure
+            let targets = [node.children.get(1)]
+            loop targets.len() != 0:
+                let target = targets.pop()
+                if target is Node:
+                    if target.kind in ['IdentifierPattern', 'RestPattern', 'ShorthandPattern'] and target.value != '_':
+                        let write = self.identifier(target, module_name, true)
+                        if write is PurityFailure:
+                            return write
+                    else if target.kind in ['StructPattern', 'TuplePattern', 'MapEntry']:
+                        for part in target.children:
+                            targets.append(part)
+                    else if target.kind not in ['WildcardPattern', 'RestPattern']:
+                        return PurityFailure { token: target.token }
+            return None
         if node.kind == 'VerifiedRefinement':
             return self.node(node.children.get(0), module_name, owner)
         if node.kind == 'ChainedComparisonExpression':
@@ -316,7 +340,8 @@
         else if node.kind == 'SpreadExpression':
             let source = node.children.get(0)
             let unit = self.units.get(module_name)
-            if unit is ModuleExports and unit.layouts.base(self.kind(source, module_name)) in ['list', 'array', 'tuple', 'tuple...']:
+            if unit is ModuleExports and (unit.layouts.base(self.kind(source, module_name)) in ['list', 'array', 'tuple', 'tuple...'] or
+                                          unit.layouts.get(self.kind(source, module_name)) is RecordLayout):
                 return self.node(source, module_name, owner)
             return PurityFailure { token: node.token }
         else if node.kind == 'MapLiteral' or node.kind == 'SetLiteral':
@@ -337,7 +362,7 @@
             'BooleanLiteral', 'NoneLiteral', 'AssertStatement', 'LoopStatement', 'LoopCondition', 'BreakStatement',
             'ContinueStatement', 'MatchExpression', 'MatchStatement', 'MatchArm', 'ResultPattern', 'IdentifierPattern',
             'WildcardPattern', 'BindingPattern', 'TypePattern', 'BareStructPattern', 'StructPattern', 'ShorthandPattern',
-            'OrPattern', 'TypeTest', 'RecordLiteral',
+            'OrPattern', 'RangePattern', 'TuplePattern', 'RestPattern', 'TypeTest', 'RecordLiteral',
             'NamedArgument', 'ListLiteral',
             'ArrayLiteral', 'TupleLiteral', 'TemplateText', 'MapEntry', 'RangeExpression', 'TryExpression',
             'CoalesceExpression']:

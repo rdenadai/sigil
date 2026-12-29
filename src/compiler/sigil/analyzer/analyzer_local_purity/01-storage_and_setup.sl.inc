@@ -170,6 +170,17 @@ class LocalPurity:
                     let original = self.info(value, module_name)
                     if original is Annotation and original.binding_index >= 0:
                         self.collection_aliases.set(name, `{module_name}:{original.binding_index}`)
+        else if node.kind == 'DestructuringAssignment':
+            # An assigned local can now alias a borrowed collection.
+            let pending = [node.children.get(1)]
+            loop pending.len() != 0:
+                let target = pending.pop()
+                if target is Node:
+                    let info = self.info(target, module_name)
+                    if info is Annotation and info.binding_index >= 0:
+                        self.assigned.add(`{module_name}:{info.binding_index}`)
+                    for child in target.children:
+                        pending.append(child)
         else if node.kind == 'AssignmentExpression':
             let target = node.children.get(0)
             if target.kind == 'Identifier':
