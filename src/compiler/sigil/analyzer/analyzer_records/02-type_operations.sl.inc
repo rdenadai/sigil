@@ -144,7 +144,7 @@
             return ''
         seen.add(kind)
         let family = self.base(kind)
-        if family == 'Iterator':
+        if family == 'Iterator' or self.native_handles.contains(family):
             return kind
         if family in ['map', 'set', 'list', 'Task', 'Matrix'] or self.is_callable_kind(kind):
             return kind
@@ -438,8 +438,10 @@
         let failure = self.holds_task(kind) ? kind : self.unhashable_part(kind)
         if failure == '':
             return None
-        let help = use == 'Hashed value' and self.base(failure) in ['list', 'set'] ? 'Use a tuple, which cannot change' : ''
-        return AnalysisIssue { token: token, code: 'E0305', message: `{use} type '{self.shown(failure)}' is not hashable`, help: help }
+        let help = self.base(failure) in ['list', 'set'] ? 'Use a tuple, which cannot change' : ''
+        let subject = self.native_handles.contains(self.base(failure)) ? kind : failure
+        let shown = self.shown(subject, source_types=true)
+        return AnalysisIssue { token: token, code: 'E0305', message: `{use} type '{shown}' is not hashable`, help: help }
 
     pub fn class_bindings(self, kind: string) -> map[string, string]:
         let bindings: map[string, string] = {}

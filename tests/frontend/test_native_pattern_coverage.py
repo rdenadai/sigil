@@ -48,3 +48,26 @@ def test_native_coverage_suggests_a_missing_arm(
     assert error["note"].endswith(witness)
     assert error["help"] == f"Add an arm such as `{witness} => ...`, or a final `_` arm"
     assert check([*arms, witness]) == []
+
+
+@pytest.mark.e2e
+@pytest.mark.parametrize("kind", ["int64", "bool", "list[string]"])
+def test_native_hash_checks_only_possible_variants(native_codegen: Path, tmp_path: Path, kind: str) -> None:
+    (tmp_path / "main.sl").write_text(
+        f"""import std.concurrent.worker as worker
+enum Expr[T]:
+    Num {{ value: int64 }} -> Expr[int64]
+    Names {{ names: list[string] }} -> Expr[list[string]]
+    Wait {{ task: worker.Worker[int64] }} -> Expr[bool]
+    Pair {{ left: Expr[T], right: Expr[T] }}
+let seen: set[Expr[{kind}]] = {{}}
+"""
+    )
+    result = run_check(native_codegen, tmp_path, "--format=json", "main.sl")
+    errors = json.loads(result.stdout)["diagnostics"]
+    if kind == "int64":
+        assert errors == []
+    else:
+        (error,) = errors
+        subject = "Expr[bool]" if kind == "bool" else "list[string]"
+        assert (error["code"], error["message"]) == ("E0305", f"Set element type '{subject}' is not hashable")
