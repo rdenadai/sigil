@@ -40,7 +40,11 @@
             self.annotate(param, kind, binding_index=self.bindings.len() - 1)
             index += 1
         if self.errors.len() == initial_errors:
+            let enclosing = self.collecting_effects
+            if signature.name.starts_with('.record.') and signature.name.contains('.field_default.') and signature.inherited_defaults.len() > 0:
+                self.collecting_effects := signature.inherited_defaults.get(0)
             let returns = self.statements(signature.body)
+            self.collecting_effects := enclosing
             if not clauses_only and not self.constructor and signature.generator_element == '' and signature.name != 'main' and returned != 'none' and not returns and self.errors.len() == initial_errors:
                 self.error(signature.token, 'E0369', `Function '{signature.name}' must return {returned} on all paths`)
         self.scope := ''

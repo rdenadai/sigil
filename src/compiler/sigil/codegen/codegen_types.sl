@@ -423,6 +423,7 @@ export class LoweredTypes:
                 fields.append(RecordField { ...field, kind: concrete })
             layout := LoweredRecord(kind, template.source_name, fields, template.scope)
             layout.defaults := template.defaults
+            layout.default_effects := template.default_effects
             layout.has_invariants := template.has_invariants
         self.records.set(kind, layout)
         self.pending_records.append(layout)

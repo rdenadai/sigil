@@ -36,8 +36,15 @@
             if initializer is not Node:
                 return Err(unsupported(node))
             let label = `@.sigil.record.default.{encoding.hex(encoding.utf8(kind))}.{index}`
-            self.layouts.register_default(DefaultExpression(label, layout.scope, initializer, field.kind))
-            let value = self.object_invoke(label, field.kind, [])
+            let definition = DefaultExpression(label, layout.scope, initializer, field.kind)
+            let effects = layout.default_effects.get(field.name)
+            definition.effectful := effects is set[string] and suspending_default(effects)
+            if definition.effectful and self.effect_signal == 'null':
+                return Err(unsupported(initializer))
+            self.layouts.register_default(definition)
+            let value = self.object_invoke(label, field.kind, [], effectful=definition.effectful)
+            if definition.effectful:
+                try self.check_effect_abort()
             aggregate := self.insert_record_field(ty, aggregate, index, value, false)
             self.lines.append(`    store {ty} {aggregate}, ptr {storage}`)
         if layout.has_invariants:

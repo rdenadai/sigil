@@ -299,3 +299,36 @@ fn main() -> None:
 """,
         "x v3\n11\n[v8, v7]\ns\na variable of the caller\n",
     )
+
+
+def test_handlers_run_only_for_omitted_record_and_variant_fields(tmp_path: Path) -> None:
+    run_with_asan(
+        tmp_path,
+        """effect Ask:
+    fn next() -> int32:
+        ...
+
+record R:
+    n: int32 = perform Ask.next()
+
+enum A:
+    X { n: int32 = perform Ask.next() }
+    Y
+
+fn make_variant() -> A & {Ask}:
+    return A.X {}
+
+fn make_record() -> R & {Ask}:
+    return R {}
+
+fn main() -> None:
+    let a: A = handle make_variant():
+        effect Ask.next() => resume 5
+    print(a)
+    let b: R = handle make_record():
+        effect Ask.next() => resume 4
+    print(b)
+    print(R { n: 3 })
+""",
+        "X { n: 5 }\nR { n: 4 }\nR { n: 3 }\n",
+    )

@@ -9,6 +9,7 @@ export class LoweredRecord:
     pub fields: list[RecordField]
     pub scope: string
     pub defaults: map[string, Node] = {}
+    pub default_effects: map[string, set[string]] = {}
     pub has_invariants: bool = false
     pub parameters: list[string]
     indices: map[string, int64] = {}
@@ -34,6 +35,10 @@ export fn record_templates(units: list[CompileUnit]) -> map[string, LoweredRecor
         for layout in unit.analysis.records.ordered:
             let template = LoweredRecord(layout.name, layout.source_name, layout.fields, unit.analysis.module_name, layout.generics.names)
             template.has_invariants := layout.invariants.len() != 0
+            template.defaults := layout.defaults
+            for name, routine in layout.default_routines:
+                if routine.inherited_defaults.len() > 0:
+                    template.default_effects.set(name, routine.inherited_defaults.get(0))
             layouts.set(layout.name, template)
         for parsed in unit.nodes:
             let node = parsed

@@ -326,6 +326,8 @@
                     if initializer is Signature:
                         self.track_blocking_call(node, initializer)
                         self.record_initializer_use(initializer)
+                        for required in initializer.inherited_defaults:
+                            self.note_omission(node.token, required, initializer)
         let result = generic ? self.finish_specialization(layout, node, found) : layout.name
         if result == '':
             return ''
@@ -475,7 +477,7 @@
                         return
                     kind := written ? kind : actual
                 else:
-                    if not written or layout.c_layout or self.records.owner_of_variant(layout.name) is not None:
+                    if not written or layout.c_layout:
                         self.skip(initializer.token)
                         return
                     self.generate_record_initializer(layout, member, first, initializer)
@@ -518,7 +520,11 @@
                 let name = self.record_initializer_name(layout, field.name)
                 let index = self.functions.get(name, -1)
                 if index >= 0:
-                    layout.default_routines.set(field.name, self.signatures.get(index))
+                    let routine = self.signatures.get(index)
+                    # Keep a shared set for callers checked before the initializer.
+                    let required: set[string] = {}
+                    routine.inherited_defaults.append(required)
+                    layout.default_routines.set(field.name, routine)
 
     # A dependency exists only when a literal actually omits the field.
     # A spread or an explicitly supplied value must not create an edge.
