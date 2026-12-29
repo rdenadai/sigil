@@ -46,7 +46,7 @@
             if argument.kind == 'TypeArguments':
                 written_types := argument
             else if argument.kind == 'SpreadExpression' and not signature.c_variadic:
-                if signature.generics.names.len() != 0 or parent_pool:
+                if parent_pool:
                     self.skip(argument.token)
                     return ''
                 if not self.expand_spread(argument, arguments):
@@ -194,7 +194,7 @@
             if self.records.junction(actual) and not self.records.junction(wanted) and wanted != 'bool':
                 if self.records.base(signature.return_type) == 'Task':
                     return self.junction_task_error(node.token)
-                if (parent_call or parent_pool or signature.class_callable or signature.name != node.value or has_defaults or
+                if (parent_call or parent_pool or signature.class_callable or signature.name != node.value or
                         not self.junction_argument_fits(wanted, actual, 0)):
                     self.skip(value.token)
                     return ''

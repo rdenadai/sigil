@@ -3,8 +3,23 @@
         let position: int64 = 0
         for index in 0..node.children.len():
             let argument = node.children.get(index)
-            if (argument.kind in ['SourceEnd', 'TypeArguments', 'SpreadExpression'] or
+            if (argument.kind in ['SourceEnd', 'TypeArguments'] or
                 (node.kind == 'IndexedCall' and index == node.children.len() - 1)):
+                continue
+            if argument.kind == 'SpreadExpression':
+                let source = argument.children.get(0)
+                let kinds: list[string] = []
+                if source.kind == 'TupleLiteral':
+                    for item in source.children:
+                        kinds.append(self.node_kind(item))
+                else:
+                    kinds := tuple_parts(self.node_kind(source))
+                for kind in kinds:
+                    if position < signature.parameter_types.len():
+                        let wanted = signature.parameter_types.get(position)
+                        if junction_kind(kind) and not junction_kind(wanted) and wanted != 'bool':
+                            distributed.add(position)
+                    position += 1
                 continue
             let slot = position
             if argument.kind == 'NamedArgument':

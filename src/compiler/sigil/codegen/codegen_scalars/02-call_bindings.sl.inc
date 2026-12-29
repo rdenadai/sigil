@@ -80,7 +80,8 @@
                     for item in source.children:
                         if position >= fixed:
                             return Err(unsupported(part))
-                        let value = try self.convert(try self.expression(item), signature.parameter_types.get(position), item)
+                        let raw = try self.expression(item)
+                        let value = distributed.contains(position) ? raw : try self.convert(raw, signature.parameter_types.get(position), item)
                         values.set(position, self.hold_argument(value))
                         position += 1
                 else:
@@ -91,7 +92,7 @@
                     for offset in 0..parts.len():
                         let selected = self.output(`extractvalue {self.layouts.llvm_type(aggregate.kind)} {aggregate.value}, {offset}`)
                         let item = Operand { kind: parts.get(offset), value: selected }
-                        let value = try self.convert(item, signature.parameter_types.get(position), part)
+                        let value = distributed.contains(position) ? item : try self.convert(item, signature.parameter_types.get(position), part)
                         values.set(position, self.hold_argument(value))
                         position += 1
                 continue
