@@ -8,8 +8,8 @@ from pathlib import Path
 
 import pytest
 
-from src.cli.command import main as sigil
 from src.packages.lock import parse_lock
+from tests.packages.commands import sigil
 from tests.packages.conftest import GIT_SKIP, git, write_files
 from tests.packages.test_package_registry import configure, entry, make_index, publish
 

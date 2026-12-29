@@ -10,13 +10,12 @@ from pathlib import Path
 
 import pytest
 
-import src.main as main_module
-from src.cli.command import main as sigil
 from src.packages.git import GitFetcher
 from src.packages.lock import parse_lock
 from src.packages.manifest import parse_manifest
 from src.packages.model import PackageError
 from src.packages.registry import IndexEntry, parse_index, render_index
+from tests.packages.commands import check_json, sigil
 from tests.packages.conftest import GIT_SKIP, git, write_files
 
 # docs/examples/02-intermediate/21-packages/main.sl: registry dependencies, sigil.lock, and the package commands.
@@ -70,7 +69,7 @@ def locked(folder: Path) -> dict[str, tuple[str | None, str, str | None]]:
 
 def check(entry: Path, capsys: pytest.CaptureFixture[str]) -> list[dict[str, object]]:
     capsys.readouterr()
-    assert main_module.main([str(entry), "--check", "--format=json"]) == 0
+    assert check_json(entry) == 0
     return json.loads(capsys.readouterr().out)["diagnostics"]
 
 

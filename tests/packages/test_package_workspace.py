@@ -9,10 +9,9 @@ from pathlib import Path
 
 import pytest
 
-import src.main as main_module
-from src.cli.command import main as sigil
 from src.cli.project import find_project
 from src.packages.lock import parse_lock
+from tests.packages.commands import check_json, sigil
 from tests.packages.conftest import GIT_SKIP, write_files
 
 EXAMPLE = Path(__file__).parents[2] / "docs/examples/02-intermediate/21b-workspace"
@@ -38,7 +37,7 @@ def workspace(tmp_path: Path) -> Path:
 
 def errors(entry: Path, capsys: pytest.CaptureFixture[str]) -> list[str]:
     capsys.readouterr()
-    assert main_module.main([str(entry), "--check", "--format=json"]) == 0
+    assert check_json(entry) == 0
     return [item["message"] for item in json.loads(capsys.readouterr().out)["diagnostics"]]
 
 
