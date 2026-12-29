@@ -107,7 +107,7 @@ def test_native_junction_index_reports_source_location(native_codegen: Path, tmp
     assert (result.returncode, result.stdout, result.stderr) == (
         1,
         "",
-        f"Runtime error: junction index 2 out of range for length 2\n  --> {source}:3:21\n",
+        "Runtime error: junction index 2 out of range for length 2\n  --> main.sl:3:21\n",
     )
 
 
