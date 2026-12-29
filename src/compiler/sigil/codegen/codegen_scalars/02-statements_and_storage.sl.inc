@@ -1,3 +1,16 @@
+    fn heap_storage(self, ty: string) -> string:
+        let end = self.output(`getelementptr {ty}, ptr null, i32 1`)
+        let size = self.output(`ptrtoint ptr {end} to i64`)
+        let pointer = self.output(`call ptr @calloc(i64 1, i64 {size})`)
+        let missing = self.output(`icmp eq ptr {pointer}, null`)
+        let label = self.next_label()
+        self.lines.append(`    br i1 {missing}, label %heap_alloc_failed{label}, label %heap_alloc_ready{label}`)
+        self.lines.append(`heap_alloc_failed{label}:`)
+        self.lines.append('    call void @sigil_out_of_memory()')
+        self.lines.append('    unreachable')
+        self.lines.append(`heap_alloc_ready{label}:`)
+        return pointer
+
     fn bind(self, name: string, operand: Operand, effect_lambda: Option[Signature] = None,
             effect_factory: bool = false) -> None:
         let slot = `%local{self.next_label()}`

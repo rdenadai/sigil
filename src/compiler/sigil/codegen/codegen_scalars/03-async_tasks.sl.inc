@@ -119,24 +119,11 @@
                                     frame_types, local_closure=true)
         self.native_declarations.set(factory.slice(1, factory.len()), '\n'.join(sections))
 
-    fn task_storage(self, ty: string) -> string:
-        let end = self.output(`getelementptr {ty}, ptr null, i32 1`)
-        let size = self.output(`ptrtoint ptr {end} to i64`)
-        let pointer = self.output(`call ptr @calloc(i64 1, i64 {size})`)
-        let missing = self.output(`icmp eq ptr {pointer}, null`)
-        let label = self.next_label()
-        self.lines.append(`    br i1 {missing}, label %task_alloc_failed{label}, label %task_alloc_ready{label}`)
-        self.lines.append(`task_alloc_failed{label}:`)
-        self.lines.append('    call void @sigil_out_of_memory()')
-        self.lines.append('    unreachable')
-        self.lines.append(`task_alloc_ready{label}:`)
-        return pointer
-
     fn emit_task_factory(self, sections: list[string], factory: string, parameters: string, fields: list[string],
                          kinds: list[string], names: list[string], frame_type: string,
                          entry: string, drop_frame: string, drop_value: string, local_closure: bool = false) -> None:
         self.lines := []
-        let frame = fields.len() == 0 ? 'null' : self.task_storage(frame_type)
+        let frame = fields.len() == 0 ? 'null' : self.heap_storage(frame_type)
         for index in 0..fields.len():
             let field = self.output(`getelementptr {frame_type}, ptr {frame}, i32 0, i32 {index}`)
             let kind = kinds.get(index)
@@ -183,7 +170,7 @@
             self.lines.append('    ret ptr null')
         else:
             let result = self.output(call)
-            let boxed = self.task_storage(ty)
+            let boxed = self.heap_storage(ty)
             self.lines.append(`    store {ty} {result}, ptr {boxed}`)
             self.lines.append(`    ret ptr {boxed}`)
         for line in self.defined_function(`internal ptr {entry}(ptr %frame)`, self.lines):

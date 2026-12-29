@@ -324,10 +324,7 @@
         let name = layout.source.name
         let ty = class_type(name)
         let table = class_symbol(name, 'vtable')
-        let bytes = `ptrtoint (ptr getelementptr ({ty}, ptr null, i64 1) to i64)`
-        let instance = self.output(`call ptr @calloc(i64 1, i64 {bytes})`)
-        let absent = self.output(`icmp eq ptr {instance}, null`)
-        self.guard(absent, '.out_of_memory', layout.source.node.token)
+        let instance = self.heap_storage(ty)
         let header = (copied_identity == '' ? '1' :
                       self.output(`select i1 {freeze}, i64 -9223372036854775807, i64 1`))
         self.lines.append(`    store i64 {header}, ptr {instance}`)
