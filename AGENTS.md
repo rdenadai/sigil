@@ -166,6 +166,22 @@ Rules:
   `docs:`, `style:`, `refactor:`, `test:`). Keep it consistent.
 - One logical change per commit. No "while I was here" tidy-ups.
 
+## Designing builtins and standard library APIs
+
+Before adding a public operation, check existing builtins, methods and
+stdlib functions, including pending SEPs. Prefer one source-first builtin
+when several source types share an operation and the compiler can resolve
+it from the argument types and arity. Keep direct and piped calls equivalent
+under [SEP-029](docs/proposals/029-lazy-pipeline-operations.md). Avoid
+parallel method and module aliases for the same behavior.
+
+Keep domain-specific operations in their module or type. For a new builtin
+or overload, explain why it belongs in the language and check for collisions
+with existing identifiers and imports. Document accepted inputs, inferred
+results, evaluation order, laziness, effects and errors for each form.
+Include examples and tests for both spellings and for ambiguous or invalid
+calls. Mark proposed extensions separately from implemented behavior.
+
 ## Language Documentation and SEPs
 
 Every SEP lives in `docs/proposals/`, regardless of status. SEP IDs are global
