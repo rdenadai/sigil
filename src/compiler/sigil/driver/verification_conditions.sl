@@ -119,6 +119,8 @@ class VerificationConditions:
             return self.unary(node, depth + 1)
         else if node.kind in ['BinaryExpression', 'ComparisonExpression', 'LogicalExpression']:
             return self.binary(node, depth + 1)
+        else if node.kind == 'ChainedComparisonExpression':
+            return self.comparison_chain(node, depth + 1)
         else if node.kind == 'TernaryExpression':
             return self.ternary(node, depth + 1)
         else if node.kind == 'CastExpression' and node.children.len() == 1:
@@ -138,8 +140,32 @@ class VerificationConditions:
             return ProofTerm { kind: 'bool', value: `(not {part.value})` }
         let kind = self.kind_of(node)
         if node.token.kind == '-' and integer_type(kind):
-            return self.checked_number(node, kind, `(- {part.value})`, 'negation')
+            let removable = kind in ['int8', 'int32', 'int64'] and node.children.get(0).kind != 'IntegerLiteral'
+            let removal = removable ? arithmetic_proof_site(node.token, kind, 'negate') : ''
+            return self.checked_number(node, kind, `(- {part.value})`, 'negation', removal)
         return self.unsupported_at(node, `it uses the operator '{node.token.value}'`)
+
+    fn comparison_chain(self, node: Node, depth: int64) -> ProofTerm:
+        let operators = node.children.get(0).children
+        let operands = node.children.get(1).children
+        let left = self.term(operands.get(0), depth)
+        let previous = self.path_condition
+        let condition = 'true'
+        for index in 0..operators.len():
+            # Later operands execute only after each earlier comparison succeeded.
+            self.path_condition := both(previous, condition)
+            let right = self.term(operands.get(index + 1), depth)
+            self.path_condition := previous
+            let operator = operators.get(index).token.kind
+            if (not integer_type(left.kind) or not integer_type(right.kind) or
+                operator not in ['<', '>', '<=', '>=', '==', '!=']):
+                return self.unsupported_at(node, 'it uses a comparison outside the modeled types')
+            let op = operator == '==' ? '=' : operator == '!=' ? 'distinct' : operator
+            let comparison = `({op} {left.value} {right.value})`
+            let joined = self.named_term(ProofTerm { kind: 'bool', value: both(condition, comparison) })
+            condition := joined.value
+            left := right
+        return ProofTerm { kind: 'bool', value: condition }
 
     fn binary(self, node: Node, depth: int64) -> ProofTerm:
         let operator = node.token.kind

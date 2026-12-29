@@ -796,6 +796,10 @@ class ScalarFunction:
                 return Ok(Operand { kind: kind, value: number.to_string() })
             let child = node.children.get(0)
             let value = try self.coerce(try self.expression(child), kind, child)
+            if (node.token.kind == '-' and self.substitutions.len() == 0 and
+                self.unit.verified_arithmetic.contains(arithmetic_proof_site(node.token, kind, 'negate'))):
+                let result = self.output(`sub {self.layouts.llvm_type(kind)} 0, {value}`)
+                return Ok(Operand { kind: kind, value: result })
             let result = node.token.kind == '-' ? self.checked('ssub', kind, '0', value, node.token) : value
             return Ok(Operand { kind: kind, value: result })
         if node.kind == 'UnaryExpression' and node.token.kind == '~' and signed(kind):

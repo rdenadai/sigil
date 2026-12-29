@@ -145,3 +145,49 @@ fi
     guard = "call { i32, i1 } @llvm.sadd.with.overflow.i32"
     assert builds[0].count(guard) == 2
     assert builds[1].count(guard) == 1
+
+
+def test_native_verify_chains_guard_later_operands_and_keep_unproven_negation(
+    standalone_linker: tuple[Path, dict[str, str]], tmp_path: Path
+) -> None:
+    from shutil import which
+
+    solver = which("z3")
+    if solver is None:
+        pytest.skip("requires z3")
+    compiler, environment = standalone_linker
+    (Path(environment["PATH"]) / "z3").symlink_to(solver)
+    source = tmp_path / "checked.sl"
+    source.write_text(
+        """pure fn bounded(n: int8) -> int8:
+    requires 0 <= n < 9
+    return -n + (n + n)
+
+pure fn unbounded(n: int8) -> int8:
+    return -n
+
+pure fn safe(n: int8) -> bool:
+    return 0 < n < 100 // n
+
+fn main() -> None:
+    print(bounded(4))
+    print(safe(0))
+    print(unbounded(-128))
+""",
+        encoding="utf-8",
+    )
+    built = subprocess.run(
+        [compiler, "build", "--verify=remove", f"--build-dir={tmp_path}", source.name],
+        cwd=tmp_path,
+        env=environment,
+        capture_output=True,
+        text=True,
+        timeout=30,
+        check=False,
+    )
+    assert built.returncode == 0, built.stderr
+    assert "verified 2 function(s), 1 not proven, 0 not verified; removed 3 check(s)" in built.stdout + built.stderr
+    done = subprocess.run([tmp_path / "checked"], capture_output=True, text=True, timeout=15, check=False)
+    assert done.returncode < 0
+    assert done.stdout == "4\nfalse\n"
+    assert "integer overflow" in done.stderr
