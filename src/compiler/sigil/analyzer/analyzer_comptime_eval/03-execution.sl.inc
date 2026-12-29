@@ -200,6 +200,11 @@
             self.steps += 1
             if self.steps > MAX_STEPS or depth > MAX_DEPTH:
                 return Err(step_limit())
+            if statement.kind == 'ContractClause' and statement.value == 'requires':
+                let condition = try self.evaluate(statement.children.get(0), locals, depth + 1, 'bool')
+                if condition.number == 0:
+                    return Err(constant_failure('precondition failed'))
+                continue
             if statement.kind == 'ReturnStatement' and statement.children.len() == 1:
                 let value = try self.evaluate(statement.children.get(0), locals, depth + 1, hint)
                 return Ok(ConstantControl('return', value))

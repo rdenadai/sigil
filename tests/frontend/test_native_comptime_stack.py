@@ -145,3 +145,29 @@ fn main():
     [diagnostic] = json.loads(result.stdout)["diagnostics"]
     assert (diagnostic["code"], diagnostic["line"], diagnostic["column"]) == ("E0409", 10, 15)
     assert diagnostic["note"] == "in 'repeat', called by 'start'"
+
+
+def test_native_comptime_checks_preconditions_before_matrix_operations(native_check_binary: Path, tmp_path: Path) -> None:
+    (tmp_path / "main.sl").write_text(
+        """import std.numbers.stats as stats
+
+fn middle(values: list[float64]) -> float64:
+    return stats.median(values)
+
+const EVEN = comptime(middle([3.0, 1.0, 2.0, 4.0]))
+const ODD = comptime(middle([4.0, 1.0, 3.0]))
+const EMPTY = comptime(middle([]))
+
+fn main():
+    print(EVEN)
+    print(ODD)
+""",
+        encoding="utf-8",
+    )
+    result = run_check(native_check_binary, tmp_path, "--format=json", "main.sl")
+    assert (result.returncode, result.stderr) == (0, "")
+    diagnostics = json.loads(result.stdout)["diagnostics"]
+    assert [(item["line"], item["code"], item["note"]) for item in diagnostics] == [
+        (8, "E0408", "in 'median', called by 'middle'"),
+    ]
+    assert "precondition failed" in diagnostics[0]["message"]

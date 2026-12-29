@@ -324,6 +324,23 @@
         let payload = try self.coerce_constant(self.records.arguments(wrapped).get(0), result, depth)
         return Ok(ConstantValue(wrapped, items=[payload]))
 
+    fn vector_median(self, vector: ConstantValue) -> Result[ConstantValue, ConstantProblem]:
+        let count = vector.items.len()
+        if count == 0:
+            return Err(constant_failure('median of an empty matrix'))
+        self.steps += count
+        if self.steps > MAX_STEPS:
+            return Err(step_limit())
+        let ordered: list[float64] = []
+        for item in vector.items:
+            ordered.append(item.real)
+        ordered.sort()
+        let high = ordered.get(count // 2)
+        let low = ordered.get((count - 1) // 2)
+        # Match the runtime's quantile interpolation, including a gap larger than float64.
+        let gap = high - low
+        return floating_value('float64', math.is_finite(gap) ? high - gap * 0.5 : low * 0.5 + high * 0.5)
+
     fn member_call(self, receiver: ConstantValue, member: Node, locals: ConstantScope, depth: int64,
                    writable: bool) -> Result[ConstantValue, ConstantProblem]:
         let object_layout = self.constant_class(receiver.kind)
@@ -340,6 +357,13 @@
             return Err(unsupported(member))
         let family = self.records.base(receiver.kind)
         let count = member.children.len()
+        if family == 'Matrix' and receiver.variant == 'vector' and count == 0:
+            if member.value == 'rank':
+                return Ok(ConstantValue('int64', 1))
+            if member.value == 'size':
+                return Ok(ConstantValue('int64', receiver.items.len()))
+            if member.value == 'median':
+                return self.vector_median(receiver)
         if member.value == 'len' and count == 0:
             return Ok(ConstantValue('int64', self.length(receiver)))
         if receiver.kind == 'string' and count == 1:

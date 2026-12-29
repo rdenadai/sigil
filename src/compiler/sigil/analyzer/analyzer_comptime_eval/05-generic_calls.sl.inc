@@ -73,6 +73,18 @@
             let value = returned.value
             return value is ConstantValue ? Ok(value) : Err(failure)
         let values = try arguments
+        if signature.native_intrinsic == 'sigil_matrix_nest':
+            let source = values.get(1)
+            let vector = target.arguments(result_kind).get(0)
+            if (target.base(source.kind) not in ['list', 'array'] or target.arguments(source.kind).get(0) != 'float64' or
+                target.arguments(vector).get(0) != 'float64'):
+                return Err(unsupported(node))
+            self.records.import_type(result_kind, target)
+            let elements: list[ConstantValue] = []
+            for item in source.items:
+                elements.append(item)
+            let matrix = ConstantValue(vector, items=elements, variant='vector')
+            return Ok(ConstantValue(result_kind, items=[matrix], variant='Ok'))
         if signature.native_intrinsic == 'sigil_enum_variant_at':
             self.records.import_type(result_kind, target)
             return self.constant_enum_variant_at(node, result_kind, values.get(0).number)
