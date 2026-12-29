@@ -30,7 +30,7 @@
     fn call_signature(self, node: Node, signature: Signature, expected_result: string, parent_call: bool = false,
                       parent_pool: bool = false, parent_owners: list[string] = [], explicit_types: Option[Node] = None,
                       obligation_anchor: Option[Token] = None, origin: Option[Node] = None,
-                      inherited_precondition: Option[Signature] = None) -> string:
+                      inherited_precondition: Option[Signature] = None, routed_receiver: string = '') -> string:
         if signature.native_intrinsic == 'sigil_worker_spawn':
             return self.worker_spawn_type(node)
         if signature.proof_only and not self.check_lemma_call(node, signature, origin):
@@ -171,6 +171,10 @@
             self.call_placements.append(CallPlacement { kind: node.kind, token: node.token, value: node.value, positions: bound })
         let distributed: list[int64] = []
         let routed: list[string] = []
+        if routed_receiver != '':
+            if self.records.holds_task(signature.return_type):
+                return self.junction_task_error(node.token)
+            routed.append(routed_receiver)
         for part in 0..expected:
             let selected = bound.get(part)
             if selected < 0:
@@ -226,7 +230,7 @@
                 let help = signature.native_intrinsic == '' ? '' : `Pass a value of type {wanted}`
                 self.error(value.token, 'E0307', message, note=note, help=help)
                 break
-        if distributed.len() != 0:
+        if routed.len() != 0:
             let result = self.junction_call_result(routed, signature.return_type, 0)
             if result == '':
                 self.skip(node.token)

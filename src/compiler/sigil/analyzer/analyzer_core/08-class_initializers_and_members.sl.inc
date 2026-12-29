@@ -442,7 +442,7 @@
             return result
         return self.class_member(access, layout, member, -1, on_class=true, receiver_kind=receiver, expected=expected)
 
-    fn class_member(self, node: Node, layout: ClassLayout, member: Node, binding: int64, on_class: bool = false, receiver_kind: string = '', expected: string = '') -> string:
+    fn class_member(self, node: Node, layout: ClassLayout, member: Node, binding: int64, on_class: bool = false, receiver_kind: string = '', expected: string = '', routed_receiver: string = '') -> string:
         let calling = member.kind == 'CallExpression'
         let receiver = receiver_kind == '' ? layout.self_kind : receiver_kind
         let invocation = member
@@ -499,7 +499,7 @@
                         root := root.children.get(0)
                     let precondition = self.method_precondition_signature(receiver, owner, name)
                     let result = self.call_signature(invocation, self.member_signature(receiver, owner, method), expected,
-                                                     obligation_anchor=root.token, inherited_precondition=precondition)
+                                                     obligation_anchor=root.token, inherited_precondition=precondition, routed_receiver=routed_receiver)
                     self.annotate(member, result, fallback ? '@method-fallback' : '@method', owner.name, variant=receiver)
                     if on_class:
                         self.annotate(node, result, '@static-receiver', layout.name, variant=receiver)

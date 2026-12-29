@@ -1,3 +1,16 @@
+    fn junction_receiver_class(self, receiver: string, depth: int64) -> string:
+        if depth >= 32:
+            return ''
+        if not self.records.junction(receiver):
+            return receiver
+        let common = ''
+        for kind in self.records.arguments(receiver):
+            let current = self.junction_receiver_class(kind, depth + 1)
+            if current == '' or common != '' and common != current:
+                return ''
+            common := current
+        return common
+
     fn junction_member_type(self, node: Node, receiver: string, member: Node, depth: int64) -> string:
         if depth >= 32:
             self.skip(member.token)

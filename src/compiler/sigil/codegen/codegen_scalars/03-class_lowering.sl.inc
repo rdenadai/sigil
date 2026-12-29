@@ -43,15 +43,21 @@
             let instance = Operand { ...held, kind: owner.name }
             let result_kind = self.node_kind(member)
             let distributed: set[int64] = junction_kind(result_kind) ? self.junction_parameters(invocation, signature) : {}
+            if junction_kind(held.kind):
+                for parameter in signature.parameters:
+                    if parameter.children.len() > 1:
+                        return Err(unsupported(member))
             let values = try self.call_arguments(invocation, signature, owner.module_name, callee_name, instance,
                                                  bindings=bindings, distributed=distributed)
-            if distributed.len() != 0:
+            if distributed.len() != 0 or junction_kind(held.kind):
                 if (target != '' or user_effects(signature) or signature.asynchronous or
                     layout.source.precondition_owners.get(invocation.value) is not None):
                     return Err(unsupported(member))
                 # The receiver is evaluated once and retained alongside the scalar arguments.
                 let inputs: list[Operand] = [held]
                 let routed: set[int64] = {}
+                if junction_kind(held.kind):
+                    routed.add(0)
                 for index in 0..values.len():
                     if distributed.contains(index):
                         routed.add(index + 1)

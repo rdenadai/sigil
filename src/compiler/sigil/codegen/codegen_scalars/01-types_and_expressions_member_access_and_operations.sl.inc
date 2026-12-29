@@ -1,6 +1,12 @@
     fn member_access(self, receiver: Operand, member: Node, token: Token) -> Result[Operand, CodegenError]:
         let method_value = self.kinds.get(key(member.kind, member.token, member.value))
         if junction_kind(receiver.kind):
+            if method_value is Annotation and method_value.reference_module == '@junction-method':
+                let common = self.resolve_kind(method_value.reference_name)
+                let layout = self.layouts.object_layout(common)
+                if layout is not LoweredClass:
+                    return Err(unsupported(member))
+                return self.object_member(receiver, member, token, layout)
             if (method_value is not Annotation or method_value.reference_module != '@junction-member' or
                 not self.simple_junction_selector(member)):
                 return Err(unsupported(member))

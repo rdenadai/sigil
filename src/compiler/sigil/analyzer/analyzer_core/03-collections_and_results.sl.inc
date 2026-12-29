@@ -113,6 +113,17 @@
 
     fn value_member(self, node: Node, receiver: string, member: Node, binding: int64, expected: string = '') -> string:
         if self.records.junction(receiver):
+            if member.kind == 'CallExpression' and member.children.len() != 0:
+                let common = self.junction_receiver_class(receiver, 0)
+                let layout = self.classes.get(self.records.base(common))
+                if layout is ClassLayout:
+                    let owner = self.find_class_owner(layout, member.value, true)
+                    if owner is ClassLayout:
+                        let method = owner.methods.get(member.value)
+                        if method is ClassMethod and not method.is_static and method.signature.generics.names.len() == 0:
+                            let kind = self.class_member(node, layout, member, binding, receiver_kind=common, routed_receiver=receiver)
+                            self.annotate(member, kind, '@junction-method', common)
+                            return kind
             let kind = self.junction_member_type(node, receiver, member, 0)
             self.annotate(member, kind, '@junction-member')
             self.annotate(node, kind, binding_index=binding)
