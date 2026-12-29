@@ -475,7 +475,8 @@
         if index < 0:
             self.skip(operand.token)
             return ''
-        if self.captured_local(index):
+        # A captured junction has its own storage inside the closure environment.
+        if self.captured_local(index) and not self.records.junction(self.bindings.get(index).type_name):
             self.error(operand.token, 'E0366', `Cannot assign to captured variable '{operand.value}'`)
             return ''
         let binding = self.bindings.get(index)

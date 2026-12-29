@@ -290,20 +290,26 @@
         if binding is not Binding:
             self.error(left.token, 'E0365', `Cannot assign to non-variable module member '{name}'`)
             return ''
+        self.records.import_type(binding.type_name, exported.layouts)
         if not binding.mutable:
             let postfix = node.token.kind in ['++', '--']
+            if postfix and self.records.junction(binding.type_name):
+                self.error(node.token, 'E0365', 'Postfix increment requires mutable module junction')
+                return ''
             let detail = postfix ? 'Postfix increment requires mutable target' : `Cannot assign to constant module member '{name}'`
             self.error(postfix ? node.token : left.token, 'E0366', detail)
             return ''
         if node.token.kind == '=':
             self.error(node.token, 'E0367', `Cannot initialize an initialized variable with '='`)
             return ''
-        self.records.import_type(binding.type_name, exported.layouts)
         if binding.callable_kind != '':
             self.records.import_type(binding.callable_kind, exported.layouts)
         self.note_module_write(address, name)
         if node.token.kind in ['++', '--']:
             self.annotate(member, binding.type_name, binding.module_name, binding.name)
+            self.annotate(left, binding.type_name, binding.module_name, binding.name)
+            if self.records.junction(binding.type_name):
+                return self.unary_result(node, binding.type_name, 0)
             return binding.type_name
         let value = node.children.get(1)
         let expected = binding.callable_kind != '' ? binding.callable_kind : binding.type_name
