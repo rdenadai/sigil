@@ -122,10 +122,7 @@ export abstract class PriorityQueue[T]:
     static fn ranked[K: Comparable](
         items: list[T] = [], by: Callable[T, K], descending: bool = false
     ) -> PriorityQueue[T]:
-        let queue = Ranked[T, K](by, descending)
-        for item in items:
-            queue.add(item)
-        return queue
+        return Ranked[T, K](by, descending, items)
 
     pub fn add(self, item: T) -> None:
         pass
@@ -169,9 +166,27 @@ class Ranked[T, K: Comparable](PriorityQueue[T]):
     turn: int64 = 0
     changes: int64 = 0
 
-    fn new(by: Callable[T, K], descending: bool):
+    fn new(by: Callable[T, K], descending: bool, items: list[T] = []):
         self.by = by
         self.descending = descending
+        if can_heapify(self.ranks):
+            # Evaluate by once in input order, even when equal ranks come out in descending order.
+            for item in items:
+                let rank = by(item)
+                self.turn += 1
+                self.items.append(item)
+                self.ranks.append(rank)
+                self.turns.append(self.turn)
+            # Children are heaps before their parent is sifted down.
+            let count = self.items.len()
+            let index = count // 2
+            loop index > 0:
+                index -= 1
+                self.sift_down(index, count, self.items.get(index), self.ranks.get(index), self.turns.get(index))
+        else:
+            # A custom compare can have effects or fail between calls to by.
+            for item in items:
+                self.add(item)
 
     pub override fn add(self, item: T) -> None:
         let by = self.by
@@ -200,7 +215,10 @@ class Ranked[T, K: Comparable](PriorityQueue[T]):
             return item
         let smallest = self.items.get(0)
         # The last one goes to the top, and the ones that precede it move up.
-        let index: int64 = 0
+        self.sift_down(0, count, item, rank, turn)
+        return smallest
+
+    fn sift_down(self, index: int64, count: int64, item: T, rank: K, turn: int64) -> None:
         loop 2 * index + 1 < count:
             let below = 2 * index + 1
             if below + 1 < count and self.precedes(self.ranks.get(below + 1), self.turns.get(below + 1), below):
@@ -210,7 +228,6 @@ class Ranked[T, K: Comparable](PriorityQueue[T]):
             self.move(below, index)
             index := below
         self.put(index, item, rank, turn)
-        return smallest
 
     # Whether an item comes out before the one at `index`
     fn precedes(self, rank: K, turn: int64, index: int64) -> bool:

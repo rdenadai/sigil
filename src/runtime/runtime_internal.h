@@ -379,9 +379,9 @@ uint8_t sigil_string_ends_with(const sigil_string *value, const sigil_string *te
 int64_t sigil_string_find(const sigil_string *value, const sigil_string *text);
 sigil_list *sigil_string_split(const sigil_string *value, const sigil_string *separator, const sigil_type_ops *ops);
 sigil_string *sigil_string_replace(const sigil_string *value, const sigil_string *old, const sigil_string *replacement);
-sigil_string *sigil_string_trim(const sigil_string *value);
-sigil_string *sigil_string_trim_start(const sigil_string *value);
-sigil_string *sigil_string_trim_end(const sigil_string *value);
+sigil_string *sigil_string_trim(sigil_string *value);
+sigil_string *sigil_string_trim_start(sigil_string *value);
+sigil_string *sigil_string_trim_end(sigil_string *value);
 int64_t sigil_string_find_last(const sigil_string *value, const sigil_string *text);
 uint8_t sigil_string_split_once(const sigil_string *value, const sigil_string *separator, sigil_string *parts[2]);
 sigil_list *sigil_string_lines(const sigil_string *value, const sigil_type_ops *ops);
