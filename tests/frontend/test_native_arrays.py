@@ -118,3 +118,26 @@ fn main():
     )
     result = build_and_run(native_codegen, tmp_path)
     assert (result.returncode, result.stdout, result.stderr) == (0, "7\n9\n", "")
+
+
+@pytest.mark.parametrize("initializer", ["", "let observed = bump()\n"])
+def test_native_array_length_tracks_initializer_calls(native_codegen: Path, tmp_path: Path, initializer: str) -> None:
+    source = tmp_path / "main.sl"
+    source.write_text(
+        f"""let size = 3
+fn bump() -> int32:
+    return size++
+{initializer}fn check(values: array[int32, size]) -> int32:
+    return 0
+""",
+        encoding="utf-8",
+    )
+    result = subprocess.run(
+        [native_codegen, "check", "--format=json", source],
+        check=True,
+        capture_output=True,
+        text=True,
+        timeout=20,
+    )
+    issues = json.loads(result.stdout)["diagnostics"]
+    assert [item["code"] for item in issues] == (["E0380"] if initializer else [])

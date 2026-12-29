@@ -365,6 +365,87 @@
         if generators.len() > 0:
             self.attach_property_generators(signature, generators)
 
+    # During registration only initializers preceding the signature have run.
+    # Do not expose mutable module values as constants to function bodies.
+    fn remember_module_number(self, name: string, value: Option[Node]) -> None:
+        if name == '_':
+            return
+        self.module_number_names.add(name)
+        if value is Node:
+            let number = self.integer_constant(value)
+            if number is int64:
+                self.module_numbers.set(name, number)
+                return
+        let _ = self.module_numbers.remove(name)
+
+    fn remember_module_tuple(self, pattern: Node, value: Option[Node]) -> None:
+        if pattern.kind in ['IdentifierPattern', 'ShorthandPattern']:
+            self.remember_module_number(pattern.value, value)
+        else if pattern.kind == 'TuplePattern':
+            for index in 0..pattern.children.len():
+                let item = (value is Node and value.kind == 'TupleLiteral' and index < value.children.len() ?
+                            value.children.get(index) : None)
+                self.remember_module_tuple(pattern.children.get(index), item)
+
+    fn invalidate_module_number(self, name: string) -> None:
+        let _ = self.module_numbers.remove(name)
+        let imported = self.imported_values.get(name)
+        if imported is Binding:
+            for alias, binding in self.imported_values:
+                if binding.module_name == imported.module_name and binding.name == imported.name:
+                    let _ = self.module_numbers.remove(alias)
+
+    fn collect_initializer_writes(self, node: Node, written: set[string], locals: set[string],
+                                   callable_body: bool = false, target_pattern: bool = false) -> bool:
+        if node.kind == 'LambdaExpression' and not callable_body:
+            return false
+        if target_pattern and node.kind in ['IdentifierPattern', 'ShorthandPattern', 'RestPattern']:
+            written.add(node.value)
+        if node.kind in ['VariableDeclaration', 'ConstantDeclaration', 'Parameter']:
+            locals.add(node.value)
+        if (node.kind == 'AssignmentExpression' or node.token.kind in ['++', '--']) and node.children.len() != 0:
+            let target = node.children.get(0)
+            if target.kind == 'Identifier':
+                written.add(target.value)
+        let calls = node.kind in ['CallExpression', 'ClassMemberAccess', 'SafeMemberExpression', 'PipeExpression']
+        for index in 0..node.children.len():
+            let pattern = target_pattern or node.kind == 'DestructuringAssignment' and index == 1
+            if self.collect_initializer_writes(node.children.get(index), written, locals, callable_body, pattern):
+                calls := true
+        return calls
+
+    fn collect_callable_writes(self, nodes: list[Node], invoked: set[string]) -> None:
+        for node in nodes:
+            if node.kind in ['FunctionDeclaration', 'ClassMethod', 'LambdaExpression']:
+                let written: set[string] = {}
+                let locals: set[string] = {}
+                let _ = self.collect_initializer_writes(node, written, locals, callable_body=true)
+                for name in written:
+                    if not locals.contains(name):
+                        invoked.add(name)
+            self.collect_callable_writes(node.children, invoked)
+
+    fn track_module_numbers(self, node: Node, nodes: list[Node], invoked: set[string], scanned: bool) -> bool:
+        if node.kind in ['ExternDeclaration', 'ClassDeclaration', 'RecordDeclaration', 'EnumDeclaration', 'ProtocolDeclaration', 'EffectDeclaration']:
+            return scanned
+        let written: set[string] = {}
+        let calls = self.collect_initializer_writes(node, written, {})
+        # Only scan function bodies if an initializer may indirectly overwrite a known value.
+        let checked = scanned
+        if calls and self.module_numbers.len() != 0:
+            if not checked:
+                self.collect_callable_writes(nodes, invoked)
+                checked := true
+            for name in invoked:
+                self.invalidate_module_number(name)
+        for name in written:
+            self.invalidate_module_number(name)
+        if node.kind in ['VariableDeclaration', 'ConstantDeclaration'] and node.children.len() > 0:
+            self.remember_module_number(node.value, node.children.get(node.children.len() - 1))
+        else if node.kind == 'DestructuringDeclaration':
+            self.remember_module_tuple(node.children.get(1), node.children.get(0))
+        return checked
+
     pub fn analyze(self, source: list[Node]) -> None:
         self.capture_purity := not self.capture_types and self.purity_annotations_needed(source)
         self.install_standard_intrinsics(source)
@@ -439,11 +520,17 @@
             self.generated_functions.append(generated)
         for generated in self.generated_functions:
             nodes.append(generated)
+        let invoked: set[string] = {}
+        let scanned = false
+        self.signature_phase := true
         for node in nodes:
             if node.kind == 'MainDeclaration' or node.kind == 'FunctionDeclaration':
                 self.register(node)
             else if node.kind == 'ExternWrapper':
                 self.register_extern(node)
+            else:
+                scanned := self.track_module_numbers(node, nodes, invoked, scanned)
+        self.signature_phase := false
         for node in nodes:
             if node.kind == 'LiteralDeclaration':
                 self.declare_numeric_literal(node)

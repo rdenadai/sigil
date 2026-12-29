@@ -72,6 +72,10 @@
             if binding.callable_kind != '':
                 self.records.import_type(binding.callable_kind, exported.layouts)
             self.imported_values.set(alias, binding)
+            self.module_number_names.add(alias)
+            let number = exported.initial_numbers.get(name)
+            if number is int64:
+                self.module_numbers.set(alias, number)
         else if definition is EffectOperations:
             self.effect_catalog.set(alias, definition)
             self.records.effect_names.set(alias, definition.canonical)
@@ -343,6 +347,9 @@
         if binding is Binding:
             if self.portable_type(binding.type_name):
                 self.exports.values.set(name, binding)
+                let number = self.module_numbers.get(name)
+                if number is int64 and integer_type(binding.type_name):
+                    self.exports.initial_numbers.set(name, number)
             else:
                 self.exports.other_names.add(name)
             return

@@ -125,6 +125,9 @@ export class ScalarAnalysis:
     contract_depth: int64 = 0
     direct_calls: map[string, map[string, Token]] = {}
     imported_values: map[string, Binding] = {}
+    signature_phase: bool = false
+    module_numbers: map[string, int64] = {}
+    module_number_names: set[string] = {}
     imported_functions: map[string, Signature] = {}
     module_paths: map[string, string] = {}
     namespace_paths: set[string] = {}

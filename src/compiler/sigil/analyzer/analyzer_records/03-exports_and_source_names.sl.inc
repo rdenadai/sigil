@@ -46,6 +46,7 @@ export class ModuleExports:
     pub c_exports: map[string, Signature] = {}
     pub values: map[string, Binding] = {}
     pub written_values: set[string] = {}
+    pub initial_numbers: map[string, int64] = {}
     pub functions: map[string, Signature] = {}
     pub effects: map[string, EffectOperations] = {}
     pub effect_catalog: map[string, EffectOperations] = {}

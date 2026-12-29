@@ -280,6 +280,8 @@
         if node.kind == 'IntegerLiteral':
             return integer_literal(node.value)
         if node.kind == 'Identifier':
+            if self.signature_phase:
+                return self.module_numbers.get(node.value)
             let index = self.lookup(node.value)
             if index < 0:
                 return None
