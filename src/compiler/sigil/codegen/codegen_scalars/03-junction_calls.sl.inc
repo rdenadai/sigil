@@ -1,3 +1,18 @@
+    fn distribute_method(self, member: Node, result_kind: string, signature: Signature, held: Operand,
+                         values: list[Operand], distributed: set[int64], start: int64) -> Result[Operand, CodegenError]:
+        # The receiver is evaluated once and retained alongside the scalar arguments.
+        let inputs: list[Operand] = [held]
+        let routed: set[int64] = {}
+        if junction_kind(held.kind):
+            routed.add(0)
+        for index in 0..values.len():
+            if distributed.contains(index):
+                routed.add(index + 1)
+            inputs.append(values.get(index))
+        let output = try self.distribute_call(member, result_kind, signature, '', inputs, routed)
+        self.release_temporaries(start)
+        return Ok(output)
+
     fn junction_parameters(self, node: Node, signature: Signature) -> set[int64]:
         let distributed: set[int64] = {}
         let position: int64 = 0
@@ -121,10 +136,16 @@
                 if callee == '':
                     let instance = values.get(0)
                     let layout = self.layouts.object_layout(instance.kind)
-                    if layout is not LoweredClass:
+                    let interface_layout = self.layouts.protocol_layout(instance.kind)
+                    if layout is LoweredClass:
+                        receiver := instance.value
+                        target := emitter.object_dispatch(receiver, layout.method_slot(node.value), node.value)
+                    else if interface_layout is LoweredProtocol and interface_layout.slot(node.value) >= 0:
+                        receiver := emitter.protocol_part(instance, 0)
+                        let table = emitter.protocol_part(instance, 1)
+                        target := emitter.protocol_slot(table, interface_layout.slot(node.value))
+                    else:
                         return Err(unsupported(node))
-                    receiver := instance.value
-                    target := emitter.object_dispatch(receiver, layout.method_slot(node.value), node.value)
                     offset := 1
                 if signature.parameter_types.len() + offset != values.len():
                     return Err(unsupported(node))
@@ -147,8 +168,30 @@
     fn call_junction_value(self, node: Node, receiver: Operand, info: Annotation) -> Result[Operand, CodegenError]:
         let start = self.managed_slots.len()
         let values = [self.hold_argument(receiver)]
-        for argument in (try self.builtin_operands(node)):
+        let arguments: list[Node] = []
+        for child in node.children:
+            arguments.append(collection_argument(child))
+        for argument in (try self.builtin_operands(Node(node.kind, node.value, node.token, arguments))):
             values.append(argument)
+        let order = self.kinds.get(key('JunctionOrder', node.token, node.value))
+        if order is Annotation:
+            let slots = order.variant.split(',')
+            let routine = self.signatures.get(qualified(order.reference_module, order.reference_name))
+            if routine is not Signature:
+                return Err(unsupported(node))
+            # Only independent defaults reach this point. Evaluate each once
+            # after all source arguments and before forming the product.
+            for index in (values.len() - 1)..slots.len():
+                let slot = int64(slots.get(index))
+                let parameter = routine.parameters.get(slot)
+                let initializer = parameter.children.get(1)
+                if default_uses_try(initializer):
+                    return Err(unsupported(initializer))
+                let label = `{symbol(routine.module_name, routine.name)}.junction.default.{slot}`
+                let kind = routine.parameter_types.get(slot)
+                let definition = DefaultExpression(label, routine.module_name, initializer, kind)
+                self.layouts.register_default(definition)
+                values.append(self.hold_argument(self.object_invoke(label, kind, [])))
         let distributed: set[int64] = {}
         for index in info.variant.split(','):
             distributed.add(int64(index))
@@ -165,8 +208,15 @@
         let environment = self.output(`extractvalue {CALLABLE_VALUE} {closure.value}, 1`)
         let arguments = [`ptr {environment}`, 'ptr null', 'ptr null']
         let start = self.managed_slots.len()
-        for index in 1..values.len():
-            let value = self.hold_argument(try self.convert(values.get(index), parts.get(index - 1), node))
+        # Keep the Cartesian product in source order and reorder only at the call.
+        let ordered = values.clone()
+        let order = self.kinds.get(key('JunctionOrder', node.token, node.value))
+        if order is Annotation:
+            let slots = order.variant.split(',')
+            for index in 0..slots.len():
+                ordered.set(int64(slots.get(index)) + 1, values.get(index + 1))
+        for index in 1..ordered.len():
+            let value = self.hold_argument(try self.convert(ordered.get(index), parts.get(index - 1), node))
             arguments.append(`{self.layouts.payload_type(value.kind)} {value.value}`)
         let result = parts.get(parts.len() - 1)
         let call = `call {self.layouts.llvm_type(result)} {callee}({', '.join(arguments)})`

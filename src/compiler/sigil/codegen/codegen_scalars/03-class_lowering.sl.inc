@@ -53,18 +53,7 @@
                 if (target != '' or user_effects(signature) or signature.asynchronous or
                     layout.source.precondition_owners.get(invocation.value) is not None):
                     return Err(unsupported(member))
-                # The receiver is evaluated once and retained alongside the scalar arguments.
-                let inputs: list[Operand] = [held]
-                let routed: set[int64] = {}
-                if junction_kind(held.kind):
-                    routed.add(0)
-                for index in 0..values.len():
-                    if distributed.contains(index):
-                        routed.add(index + 1)
-                    inputs.append(values.get(index))
-                let output = try self.distribute_call(member, result_kind, signature, '', inputs, routed)
-                self.release_temporaries(start)
-                return Ok(output)
+                return self.distribute_method(member, result_kind, signature, held, values, distributed, start)
             if target == '':
                 target := (user_effects(signature) ? self.method_dispatch_label(layout.source.name, signature, [], from_super=false) :
                            self.object_dispatch(held.value, layout.method_slot(invocation.value), invocation.value))
@@ -223,6 +212,10 @@
         self.hold_temporary(held)
         let slot = self.object_field(held, layout, index)
         self.check_object_writable(held, node.token)
+        if node.token.kind in ['++', '--'] and junction_kind(slot.kind):
+            let previous = try self.update_slot(node, slot)
+            self.release_temporaries(start)
+            return Ok(previous)
         let before = node.token.kind in ['=', ':='] ? '' : self.load_slot(slot, slot.kind).value
         let value = try self.assignment_value(node, slot.kind, before)
         self.store_object_field(slot, value)

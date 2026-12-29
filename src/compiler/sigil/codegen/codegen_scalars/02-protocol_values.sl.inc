@@ -100,7 +100,13 @@
             let returns = protocol_return_kind(method.signature.return_type, receiver.kind)
             let call = Signature(member.value, member.token, method.signature.parameters, types, returns, [], method.signature.generics)
             call.effects := method.signature.effects
-            let arguments = try self.call_arguments(member, call, self.scope, '')
+            let result_kind = self.node_kind(member)
+            let distributed: set[int64] = junction_kind(result_kind) ? self.junction_parameters(member, call) : {}
+            let arguments = try self.call_arguments(member, call, self.scope, '', distributed=distributed)
+            if distributed.len() != 0:
+                if user_effects(call):
+                    return Err(unsupported(member))
+                return self.distribute_method(member, result_kind, call, held, arguments, distributed, start)
             let data = self.protocol_part(held, 0)
             let table = self.protocol_part(held, 1)
             let callee = self.protocol_slot(table, index)
@@ -121,6 +127,15 @@
         let held = Operand { ...receiver, value: self.retain(receiver), owned: true }
         self.hold_temporary(held)
         let before = node.token.kind in ['=', ':='] ? '' : self.protocol_field_read(held, layout, field.name, field.kind).value
+        if node.token.kind in ['++', '--']:
+            let old = Operand { kind: field.kind, value: before }
+            let previous = Operand { ...old, value: self.retain(old), owned: self.needs_storage(field.kind) }
+            let updated = (junction_kind(field.kind) ? try self.distribute_unary(node, old, field.kind) :
+                           try self.assignment_value(node, field.kind, before))
+            self.write_protocol_field(held, layout, member, node.token, updated)
+            self.release(updated)
+            self.release_temporaries(start)
+            return Ok(previous)
         let converted = try self.assignment_value(node, field.kind, before)
         let returned = Operand { ...converted, value: self.retain(converted), owned: self.needs_storage(field.kind) }
         self.write_protocol_field(held, layout, member, node.token, returned)

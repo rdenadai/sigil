@@ -139,6 +139,91 @@
         members.append(kind)
         return true
 
+    fn same_junction_default(self, left: Node, right: Node) -> bool:
+        if left.kind != right.kind or left.value != right.value or left.children.len() != right.children.len():
+            return false
+        for index in 0..left.children.len():
+            if not self.same_junction_default(left.children.get(index), right.children.get(index)):
+                return false
+        return true
+
+    fn dependent_junction_default(self, value: Node, names: list[string]) -> bool:
+        if value.kind in ['Identifier', 'ClassMemberAccess'] and names.contains(value.value):
+            return true
+        for child in value.children:
+            if self.dependent_junction_default(child, names):
+                return true
+        return false
+
+    fn junction_callable_order(self, node: Node, members: list[string], arguments: list[Node],
+                               count: int64, order: list[int64]) -> bool:
+        let named = false
+        for argument in arguments:
+            if argument.kind == 'NamedArgument':
+                named := true
+        if not named and arguments.len() == count:
+            for index in 0..count:
+                order.append(index)
+            return true
+        let signatures: list[Signature] = []
+        let names: list[string] = []
+        for member in members:
+            let family = self.records.base(member)
+            let name = family.starts_with('fn:') ? family.slice(3, family.len()).split('!').get(0) : ''
+            let index = self.functions.get(name, -1)
+            let routine = index >= 0 ? self.signatures.get(index) : self.imported_functions.get(name)
+            if routine is not Signature or routine.parameters.len() != count:
+                self.error(node.token, 'E0306', `'{node.value}' expects {count} positional arguments`)
+                return false
+            let current: list[string] = []
+            for parameter in routine.parameters:
+                current.append(parameter.value)
+            if signatures.len() == 0:
+                names := current
+            else if named and names != current:
+                self.error(node.token, 'E0382', 'Callable junction members require compatible parameter names')
+                return false
+            signatures.append(routine)
+        let position: int64 = 0
+        for argument in arguments:
+            let slot = position
+            if argument.kind == 'NamedArgument':
+                slot := -1
+                for index in 0..names.len():
+                    if names.get(index) == argument.value:
+                        slot := index
+                        break
+            else:
+                position += 1
+            if slot < 0 or slot >= count or order.contains(slot):
+                self.error(argument.token, 'E0306', `Invalid or repeated argument for '{node.value}'`)
+                return false
+            order.append(slot)
+        let first = signatures.get(0)
+        for index in 0..count:
+            if order.contains(index):
+                continue
+            let parameter = first.parameters.get(index)
+            if parameter.children.len() < 2:
+                self.error(node.token, 'E0306', `Missing required argument '{parameter.value}'`)
+                return false
+            let initializer = parameter.children.get(1)
+            for routine in signatures:
+                let other = routine.parameters.get(index)
+                if other.children.len() < 2 or not self.same_junction_default(initializer, other.children.get(1)):
+                    self.error(node.token, 'E0382', 'Callable junction members require identical defaults for omitted arguments')
+                    return false
+            if self.dependent_junction_default(initializer, names):
+                self.error(node.token, 'E0382', 'Callable junctions cannot use parameter-dependent defaults')
+                return false
+            order.append(index)
+        let slots: list[string] = []
+        for slot in order:
+            slots.append(string(slot))
+        self.annotate(Node('JunctionOrder', node.value, node.token, []), members.get(0),
+                      first.module_name, first.name, variant=','.join(slots))
+        return true
+
     fn junction_callable(self, node: Node, kind: string, binding: int64) -> string:
         let members: list[string] = []
         if not self.junction_callable_members(kind, members, 0) or members.len() == 0:
@@ -167,17 +252,17 @@
         let arguments: list[Node] = []
         if not self.callable_operands(node, arguments):
             return ''
-        if arguments.len() != count:
-            self.error(node.token, 'E0306', `'{node.value}' expects {count} arguments, got {arguments.len()}`)
+        let order: list[int64] = []
+        if not self.junction_callable_order(node, members, arguments, count, order):
             return ''
         let distributed = [kind]
         let indices = ['0']
-        for index in 0..count:
-            let argument = arguments.get(index)
-            if argument.kind in ['NamedArgument', 'SpreadExpression', 'TypeArguments']:
+        for index in 0..arguments.len():
+            let argument = collection_argument(arguments.get(index))
+            if argument.kind in ['SpreadExpression', 'TypeArguments']:
                 self.skip(argument.token)
                 return ''
-            let wanted = parameters.get(index)
+            let wanted = parameters.get(order.get(index))
             let actual = self.expression_type(argument, wanted)
             if actual == '':
                 return ''

@@ -204,3 +204,20 @@ fn main():
     )
     result = build_and_run(native_codegen, tmp_path)
     assert (result.returncode, result.stdout, result.stderr) == (0, "any(3)\nany(7)\n", "")
+
+
+@pytest.mark.e2e
+def test_callable_junction_preserves_product_order_for_named_arguments(native_codegen: Path, tmp_path: Path) -> None:
+    (tmp_path / "main.sl").write_text(
+        """fn pair(left: int32, right: int32 = 5) -> int32:
+    return 10 * left + right
+
+fn main():
+    let actions = any(pair)
+    print(actions(1))
+    print(actions(right=any(3, 4), left=any(1, 2)))
+""",
+        encoding="utf-8",
+    )
+    result = build_and_run(native_codegen, tmp_path)
+    assert (result.returncode, result.stdout, result.stderr) == (0, "any(15)\nany(13, 23, 14, 24)\n", "")
