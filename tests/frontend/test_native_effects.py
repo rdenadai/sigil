@@ -1,9 +1,11 @@
 """Check short effect handlers and the native cleanup path on abort."""
 
+import json
 from pathlib import Path
 
 import pytest
 
+from tests.frontend.native_check import run_check
 from tests.frontend.test_native_objects import build_and_run
 
 
@@ -367,3 +369,46 @@ fn main():
         "initializing first\ntrue\n<first>\ninitializing stop\ncancelled stop\ninitializing inherit\n<inherit>\n",
         "",
     )
+
+
+@pytest.mark.e2e
+@pytest.mark.parametrize(
+    ("computation", "allowed"),
+    [
+        ("work(try parse(1))", True),
+        ("(try parse(1)) + 1", True),
+        ("work(1) + try parse(1)", False),
+        ("perform Ask.next(try parse(1))", False),
+        ("work(try failing(1))", False),
+        ("defaulted() + try parse(1)", False),
+        ("defaulted(1) + try parse(1)", True),
+    ],
+)
+def test_native_try_cannot_exit_a_suspending_computation(
+    native_codegen: Path, tmp_path: Path, computation: str, allowed: bool
+) -> None:
+    source = f"""effect Ask:
+    fn next(n: int32) -> int32:
+        ...
+fn parse(n: int32) -> Result[int32, string]:
+    return Ok(n)
+fn failing(n: int32) -> Result[int32, string] & {{Ask}}:
+    return Ok(perform Ask.next(n))
+fn work(n: int32) -> int32 & {{Ask}}:
+    return perform Ask.next(n)
+fn body() -> Result[int32, string]:
+    let value = handle {computation}:
+        effect Ask.next(n) => resume n
+    return Ok(value)
+fn defaulted(n: int32 = perform Ask.next(1)) -> int32:
+    return n
+"""
+    (tmp_path / "main.sl").write_text(source)
+    result = run_check(native_codegen, tmp_path, "--format=json", "main.sl")
+    errors = json.loads(result.stdout)["diagnostics"]
+    if allowed:
+        assert errors == []
+    else:
+        (error,) = errors
+        assert error["code"] == "E0430"
+        assert (error["line"], error["column"]) == (11, source.splitlines()[10].index("try ") + 1)

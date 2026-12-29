@@ -103,6 +103,8 @@
                         self.skip(use.token)
                         return
                     continue
+                if use.covered.len() > 0:
+                    use.covered.get(use.covered.len() - 1).suspension(use.token)
                 if use.cleanup:
                     self.error(use.token, 'E0375', 'finally cannot suspend')
                     return
@@ -112,3 +114,11 @@
                 let display = catalog is EffectOperations ? catalog.name : identity
                 self.error(use.token, 'E0375', `Unhandled effect '{display}'`)
                 return
+
+        # An omitted default can introduce a suspension after the call was checked.
+        # Only a single direct call runs its arguments in the surrounding frame.
+        for coverage in self.propagating_computations:
+            let token = coverage.propagation
+            if token is Token and coverage.separate_frame:
+                self.error(token, 'E0430', '\'try\' cannot leave the computation of this `handle`',
+                           help='Use `try` on the value of the `handle`, or bind the value of the `try` with a `let` before it')

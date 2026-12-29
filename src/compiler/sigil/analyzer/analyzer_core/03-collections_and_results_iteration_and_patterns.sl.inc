@@ -254,6 +254,10 @@
         return self.records.arguments(task).get(0)
 
     fn try_expression(self, node: Node, expected: string) -> string:
+        if self.effect_coverage.len() > 0:
+            let coverage = self.effect_coverage.get(self.effect_coverage.len() - 1)
+            if coverage.propagation is None:
+                coverage.propagation := node.token
         if self.finally_depth != 0:
             self.error(node.token, 'E0300', 'try in finally requires an exhaustive catch')
             return ''

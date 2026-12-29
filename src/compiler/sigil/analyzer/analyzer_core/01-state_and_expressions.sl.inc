@@ -84,6 +84,7 @@ export class ScalarAnalysis:
     pub classes: map[string, ClassLayout] = {}
     pub effect_catalog: map[string, EffectOperations] = {}
     effect_coverage: list[HandlerCoverage] = []
+    propagating_computations: list[HandlerCoverage] = []
     asserting_pattern: bool = false
     blocking_calls: list[BlockingEdge] = []
     bound_checks: list[BoundUse] = []

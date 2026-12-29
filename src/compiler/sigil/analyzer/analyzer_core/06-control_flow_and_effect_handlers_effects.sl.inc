@@ -48,6 +48,8 @@
         return false
 
     fn require_effect(self, effect_name: string, token: Token, operation: string = '') -> bool:
+        if effect_name != 'Blocking' and self.effect_coverage.len() > 0:
+            self.effect_coverage.get(self.effect_coverage.len() - 1).suspension(token)
         if self.asserting_pattern:
             self.error(token, 'E0375', 'An assert_matches pattern cannot perform an effect; bind the value with let first')
             return false
@@ -195,11 +197,18 @@
                 self.error(clause.token, 'E0375', `Handler for '{references.value}.{contract.name}' has incorrect binding count`)
                 return ''
             clauses.append(contract)
+        let call = subject
+        loop call.kind == 'ClassMemberAccess' and call.children.len() > 0:
+            call := call.children.get(0)
+        if call.kind == 'CallExpression':
+            coverage.direct_call := call.token
         self.effect_coverage.append(coverage)
         self.effect_subject_depth += 1
         let result = self.expression_type(subject, expected)
         self.effect_subject_depth -= 1
         let _ = self.effect_coverage.pop()
+        if coverage.propagation is not None:
+            self.propagating_computations.append(coverage)
         if result == '':
             return ''
         if node.value == 'property-generator' and result != expected:

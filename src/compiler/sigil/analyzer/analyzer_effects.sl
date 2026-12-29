@@ -1,3 +1,4 @@
+from lexer_core import Token
 from analyzer_symbols import Signature
 from parser_ast import Node
 
@@ -24,6 +25,15 @@ export class EffectOperations:
         self.canonical = canonical
 
 export class HandlerCoverage:
+    pub direct_call: Option[Token] = None
+    pub propagation: Option[Token] = None
+    pub separate_frame: bool = false
+
+    pub fn suspension(self, token: Token) -> None:
+        let direct = self.direct_call
+        if direct is not Token or direct.line != token.line or direct.column != token.column:
+            self.separate_frame := true
+
     pub operations: map[string, set[string]] = {}
 
     pub fn add(self, effect_name: string, operation: string) -> bool:
