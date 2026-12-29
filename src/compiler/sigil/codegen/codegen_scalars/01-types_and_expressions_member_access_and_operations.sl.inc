@@ -49,9 +49,7 @@
         if method_value is Annotation and method_value.reference_module == '@provided-arithmetic':
             let start = self.managed_slots.len()
             let held = self.hold_argument(receiver)
-            let arguments: list[Operand] = []
-            if member.children.len() != 0:
-                arguments.append(self.hold_argument(try self.single_member_argument(receiver.kind, member.children.get(0))))
+            let arguments = try self.provided_operands(receiver.kind, member, member.value == 'negate' ? 0 : 1)
             let result = try self.lower_core_arithmetic(held, member.value, arguments, member)
             self.release_temporaries(start)
             return Ok(result)

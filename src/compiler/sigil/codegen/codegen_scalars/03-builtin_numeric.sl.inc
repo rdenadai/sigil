@@ -1,35 +1,32 @@
     fn provided_compare(self, receiver: Operand, member: Node) -> Result[Operand, CodegenError]:
-        if member.children.len() != 1:
-            return Err(unsupported(member))
         let start = self.managed_slots.len()
         let left = self.hold_argument(receiver)
-        let right = try self.single_member_argument(receiver.kind, member.children.get(0))
+        let operands = try self.provided_operands(receiver.kind, member, 1)
+        let right = operands.get(0)
         let order = try self.derived_order(left, right, member)
         self.release_temporaries(start)
         return Ok(Operand { kind: 'int32', value: order })
 
     fn provided_equals(self, receiver: Operand, member: Node) -> Result[Operand, CodegenError]:
-        if member.children.len() != 1:
-            return Err(unsupported(member))
         let start = self.managed_slots.len()
         let left = self.hold_argument(receiver)
-        let right = try self.single_member_argument(receiver.kind, member.children.get(0))
+        let operands = try self.provided_operands(receiver.kind, member, 1)
+        let right = operands.get(0)
         let value = self.equal_values(left.kind, left.value, right.value)
         self.release_temporaries(start)
         return Ok(Operand { kind: 'bool', value: value })
 
-    fn single_member_argument(self, kind: string, argument: Node) -> Result[Operand, CodegenError]:
-        let other = Operand { kind: '', value: '' }
-        if argument.kind == 'SpreadExpression':
-            let spread = self.hold_argument(try self.expression(argument.children.get(0)))
-            let parts = tuple_parts(spread.kind)
-            if parts.len() != 1:
-                return Err(unsupported(argument))
-            let value = self.output(`extractvalue {self.layouts.llvm_type(spread.kind)} {spread.value}, 0`)
-            other := Operand { kind: parts.get(0), value: value }
-        else:
-            other := try self.expression(collection_argument(argument))
-        return Ok(self.hold_argument(try self.convert(other, kind, argument)))
+    fn provided_operands(self, kind: string, member: Node, count: int64) -> Result[list[Operand], CodegenError]:
+        let sources: list[Node] = []
+        for child in member.children:
+            sources.append(collection_argument(child))
+        let expanded = try self.builtin_operands(Node(member.kind, member.value, member.token, sources))
+        if expanded.len() != count:
+            return Err(unsupported(member))
+        let values: list[Operand] = []
+        for argument in expanded:
+            values.append(self.hold_argument(try self.convert(argument, kind, member)))
+        return Ok(values)
 
     fn numeric_builtin(self, node: Node) -> Result[Operand, CodegenError]:
         let kind = self.node_kind(node)
