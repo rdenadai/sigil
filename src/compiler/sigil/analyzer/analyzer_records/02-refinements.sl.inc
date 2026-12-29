@@ -28,6 +28,13 @@
         # The same deep snapshot used for every record value protects its refinement predicate.
         return self.contains(storage) and self.owner_of_variant(self.base(storage)) is None ? '' : storage
 
+    # Comparing two lists only borrows their elements. It does not expose
+    # the mutable storage through a less restrictive type.
+    pub fn same_list_storage(self, left: string, right: string) -> bool:
+        if self.base(left) != 'list' or self.base(right) != 'list':
+            return false
+        return refinement_storage(self.arguments(left).get(0)) == refinement_storage(self.arguments(right).get(0))
+
     pub fn widens_refined_record(self, target: string, actual: string) -> bool:
         if self.base(target) != self.base(actual):
             return false

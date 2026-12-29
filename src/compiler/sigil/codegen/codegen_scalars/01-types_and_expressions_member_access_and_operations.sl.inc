@@ -608,6 +608,9 @@
             let same = self.equal_values(left.kind, left.value, right.value)
             return Ok(predicate == 'eq' ? same : self.output(`xor i1 {same}, true`))
         if predicate in ['eq', 'ne'] and left.kind != right.kind:
+            if self.unit.analysis.records.same_list_storage(left.kind, right.kind):
+                let same = self.equal_values(left.kind, left.value, right.value)
+                return Ok(predicate == 'eq' ? same : self.output(`xor i1 {same}, true`))
             let left_tagged = left.kind.starts_with('Union[') or option_part(left.kind) != ''
             let right_tagged = right.kind.starts_with('Union[') or option_part(right.kind) != ''
             let left_wide = left_tagged and self.unit.analysis.records.accepts(left.kind, right.kind)

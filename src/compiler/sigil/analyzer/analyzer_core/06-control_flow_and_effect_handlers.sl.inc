@@ -390,7 +390,7 @@
             self.contract_depth -= 1
         else if node.kind == 'FunctionDeclaration':
             self.local_function(node)
-        else if node.kind == 'TypeAliasDeclaration':
+        else if node.kind in ['TypeAliasDeclaration', 'RefinementDeclaration']:
             if self.scope != '' or self.parent_scopes.len() != 0:
                 self.error(node.token, 'E0400', `The type '{node.value}' has to be declared outside of functions`)
         else if node.kind == 'LiteralDeclaration':

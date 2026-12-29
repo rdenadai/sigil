@@ -252,7 +252,7 @@
                                                   self.can_store(right, left, lhs) and self.records.base(right) == 'Option' or
                                                   self.records.base(left) == 'Option' and self.records.arguments(left).get(0) == 'int8' and self.can_store('int8', right, rhs) or
                                                   self.records.base(right) == 'Option' and self.records.arguments(right).get(0) == 'int8' and self.can_store('int8', left, lhs))
-            if union_equality:
+            if union_equality or equality and self.records.same_list_storage(left, right):
                 return 'bool'
             let ordered = self.records.orderable(left, self.active_generics)
             if (left != right and not widened_float and not option_equality and not (equality and with_complex)) or (not equality and not ordered):

@@ -232,6 +232,15 @@
             if self.records.junction(actual) and not self.records.junction_parameter(wanted) and wanted != 'bool':
                 if self.records.base(signature.return_type) == 'Task':
                     return self.junction_task_error(node.token)
+                let refined = self.records.refinements.get(wanted)
+                if refined is RefinementLayout:
+                    for item in self.records.arguments(actual):
+                        if item == refinement_storage(wanted):
+                            let name = refined.source_name
+                            let tick = '`'
+                            self.error(value.token, 'E0300', `Cannot use {item} as {name} without a check`,
+                                       help=`{tick}{name}(...){tick} stops the program when the value is not valid, and {tick}{name}.from(...){tick} returns a Result`)
+                            return ''
                 if signature.name.ends_with('.append'):
                     self.error(value.token, 'E0307', `Argument {part + 1} expects {wanted}, got {actual}`)
                     return ''

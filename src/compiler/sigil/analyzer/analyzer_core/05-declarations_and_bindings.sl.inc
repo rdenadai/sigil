@@ -355,7 +355,10 @@
                 self.bind_declaration(node, written, integer_type(written) ? 0 : None)
                 return
             let declared_base = self.records.base(written)
-            if declared_base == 'Option' or declared_base == 'Result':
+            if self.records.refinements.get(written) is RefinementLayout:
+                self.error(node.token, 'E0300', `'{node.value}' needs a value: a name of type {self.records.shown(written)} cannot start without one`,
+                           help='Write a value that satisfies its condition')
+            else if declared_base == 'Option' or declared_base == 'Result':
                 self.error(node.token, 'E0300', `'{node.value}' needs a value: a name of type {self.records.shown(written)} cannot start without one`)
             else:
                 self.skip(first.token)

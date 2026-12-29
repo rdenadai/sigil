@@ -291,8 +291,11 @@
         let family = self.records.base(held)
         let protocol_value = self.testable_protocol(held)
         if family not in ['Union', 'Option'] and not protocol_value:
-            if numeric_type(held) or held in ['bool', 'string', 'char', 'byte', 'none']:
-                self.error(node.token, 'E0323', `Type test requires a union, Option or protocol subject, got {held}`)
+            let raw = refinement_storage(held)
+            if numeric_type(raw) or raw in ['bool', 'string', 'char', 'byte', 'none']:
+                self.error(node.token, 'E0323', `Type test requires a union, Option or protocol subject, got {raw}`,
+                           note='The answer is known from the static type',
+                           help='Test a value whose type is Union[...], Option[...] or a protocol')
             else:
                 self.skip(node.token)
             return ''

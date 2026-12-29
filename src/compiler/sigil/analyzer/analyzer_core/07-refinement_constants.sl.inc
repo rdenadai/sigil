@@ -38,6 +38,19 @@
         return constants
 
     fn refinement_real_proof(self, node: Node, value: ConstantValue) -> Option[bool]:
+        if node.kind == 'LogicalExpression' and (node.token.kind == 'IN' or node.value == 'not in'):
+            let choices = node.children.get(1)
+            if choices.kind not in ['ListLiteral', 'TupleLiteral', 'SetLiteral']:
+                return None
+            let operator = Token { ...node.token, kind: '==', value: '==' }
+            for item in choices.children:
+                let comparison = Node('LogicalExpression', '==', operator, [node.children.get(0), item])
+                let equal = self.refinement_real_proof(comparison, value)
+                if equal is None:
+                    return None
+                if equal ?? false:
+                    return node.value != 'not in'
+            return node.value == 'not in'
         if node.kind == 'ChainedComparisonExpression':
             let operators = node.children.get(0).children
             let operands = node.children.get(1).children
