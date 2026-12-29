@@ -5,6 +5,7 @@ import std.files.io as io
 import std.files.path as path
 import std.system.env as env
 import std.system.process as process
+from std.system.process import ProcessResult
 from paired_report import summarize_pairs
 
 @derive(FromJson)
@@ -80,7 +81,7 @@ fn record_build_sample(result: process.ProcessResult, metric: string, benchmark:
                        variant: string, trial: int64) -> bool:
     if result.stderr.len() != 0:
         return failure(variant, encoding.from_utf8_lossy(result.stderr))
-    let sample = process.ProcessResult { ...result, stderr: encoding.utf8(metric) }
+    let sample = ProcessResult { ...result, stderr: encoding.utf8(metric) }
     return record_sample(sample, benchmark.expected, variant, trial)
 
 async fn measure_one(benchmark: Benchmark, binary: string, variant: string, trial: int64) -> bool:
