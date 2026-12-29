@@ -522,3 +522,122 @@
             if node.value == name or self.references_loop_index(node.children, name):
                 return true
         return false
+
+    # Constructors evaluate explicit fields first, then missing defaults in
+    # declaration order. A list must also finish each constructor before it
+    # can start evaluating the next element. Make these boundaries explicit
+    # so the normal binding stages own each completed value only once.
+    fn expose_record_requests(self, statements: list[Node], operation: string, placeholders: list[string]) -> list[Node]:
+        let commands: list[Node] = []
+        for statement in statements:
+            if statement.kind not in ['VariableDeclaration', 'ConstantDeclaration', 'ReturnStatement'] or statement.children.len() == 0:
+                commands.append(statement)
+                continue
+            let parts: list[Node] = [...statement.children]
+            let value = parts.get(parts.len() - 1)
+            let pending: list[Node] = []
+            let replacement = self.suspended_constructor(value, operation, pending, placeholders)
+            if value.kind == 'ListLiteral':
+                replacement := self.suspended_collection(value, operation, pending, placeholders)
+            if replacement is not Node or pending.len() == 0 or self.count_effect_requests(pending, operation) == 0:
+                commands.append(statement)
+                continue
+            for binding in pending:
+                commands.append(binding)
+            parts.set(parts.len() - 1, replacement)
+            commands.append(Node(statement.kind, statement.value, statement.token, parts))
+        return commands
+
+    fn suspended_collection(self, value: Node, operation: string, pending: list[Node], placeholders: list[string]) -> Option[Node]:
+        let parts: list[Node] = []
+        for member in value.children:
+            let source = member
+            if member.kind == 'CallExpression':
+                if member.children.len() != 0:
+                    return None
+                let factory = self.suspension_routine(member, self.node_kind(member))
+                if (factory is not Signature or factory.parameters.len() != 0 or factory.asynchronous or
+                    factory.body.len() != 1 or factory.body.get(0).kind != 'ReturnStatement' or
+                    factory.body.get(0).children.len() != 1):
+                    return None
+                source := factory.body.get(0).children.get(0)
+                if source.kind != 'RecordLiteral' or self.node_kind(source) != factory.return_type:
+                    return None
+            if source.kind == 'RecordLiteral':
+                let record_value = self.suspended_constructor(source, operation, pending, placeholders)
+                if record_value is not Node:
+                    return None
+                let saved = self.stage_binding(record_value, self.node_kind(source), pending, placeholders)
+                parts.append(saved)
+            else if source.kind == 'ClassMemberAccess' and self.suspension_input_call(source):
+                parts.append(source)
+            else:
+                return None
+        return Node(value.kind, value.value, value.token, parts)
+
+    fn suspended_constructor(self, node: Node, operation: string, pending: list[Node], placeholders: list[string]) -> Option[Node]:
+        if node.kind != 'RecordLiteral':
+            return None
+        let kind = self.node_kind(node)
+        let declaration = self.kinds.get(key(node.kind, node.token, node.value))
+        let enumeration = self.layouts.enum_layout(kind)
+        if declaration is Annotation and declaration.variant != '' and enumeration is EnumLayout:
+            kind := enumeration.records.get(declaration.variant, '')
+        let layout = self.layouts.record_layout(kind)
+        if layout is not LoweredRecord or layout.scope != self.scope:
+            return None
+        let fields: list[Node] = []
+        let supplied: set[string] = {}
+        for field in node.children:
+            if field.kind != 'NamedArgument' or field.children.len() != 1:
+                return None
+            let value = self.stage_field(field.children.get(0), operation, pending, placeholders)
+            if value is not Node:
+                return None
+            supplied.add(field.value)
+            fields.append(Node(field.kind, field.value, field.token, [value]))
+        for field in layout.fields:
+            if supplied.contains(field.name):
+                continue
+            let initializer = layout.defaults.get(field.name)
+            if initializer is not Node:
+                return None
+            if self.stage_literal(initializer, {}):
+                continue
+            let value = self.stage_field(initializer, operation, pending, placeholders)
+            if value is not Node:
+                return None
+            fields.append(Node('NamedArgument', field.name, initializer.token, [value]))
+        return Node(node.kind, node.value, node.token, fields)
+
+    fn stage_field(self, value: Node, operation: string, pending: list[Node], placeholders: list[string]) -> Option[Node]:
+        if self.stage_literal(value, {}):
+            return value
+        if value.kind == 'PerformExpression' and value.children.len() == 1:
+            let reference = value.children.get(0)
+            if self.effect_key(reference) != operation:
+                return None
+            let signature = match self.effect_operation(reference):
+                Ok(target) => target.return_type
+                Err(_) => ''
+            if not self.suspension_type(signature):
+                return None
+            return self.stage_binding(value, signature, pending, placeholders)
+        if value.kind != 'StringTemplate':
+            return None
+        let parts: list[Node] = []
+        for part in value.children:
+            let replacement = self.stage_field(part, operation, pending, placeholders)
+            if replacement is not Node:
+                return None
+            parts.append(replacement)
+        return Node(value.kind, value.value, value.token, parts)
+
+    fn stage_binding(self, value: Node, kind: string, pending: list[Node], placeholders: list[string]) -> Node:
+        let name = `@suspended.field.{value.token.line}.{value.token.column}.{placeholders.len()}`
+        for tag in ['VariableDeclaration', 'Identifier']:
+            let id = key(tag, value.token, name)
+            placeholders.append(id)
+            self.kinds.set(id, Annotation { kind: tag, token: value.token, value: name, inferred: kind })
+        pending.append(Node('VariableDeclaration', name, value.token, [value]))
+        return Node('Identifier', name, value.token, [])

@@ -71,6 +71,7 @@
         let commands = self.expose_forwarded_requests(computation.body, computation, callbacks=callbacks)
         if forwarding is None and not instance:
             commands := self.local_suspension_calls(computation, commands, placeholders)
+            commands := self.expose_record_requests(commands, self.effect_key(target), placeholders)
         # A literal argument can select a single branch before capturing
         # its operands. Only fold branches that have no entry-side effects.
         if branches.len() == 3 and branches.get(0).kind == 'Identifier' and forwarding is None and not instance:
