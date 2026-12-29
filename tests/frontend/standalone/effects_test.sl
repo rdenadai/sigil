@@ -383,3 +383,42 @@ test 'generic resumptions keep concrete result types and operation inputs':
             return first + second
     assert_eq(text, '7:owned/owned')
     assert_eq(number, 42)
+
+effect RepeatedChoice:
+    fn pick() -> int32:
+        ...
+
+fn paired_defaults(left: Option[int32], right: Option[int32]) -> int32 & {RepeatedChoice}:
+    let first = left ?? perform RepeatedChoice.pick()
+    let second = right ?? perform RepeatedChoice.pick()
+    return first + second
+
+fn pair_sum(left: Option[int32], right: Option[int32]) -> int32:
+    return handle paired_defaults(left, right):
+        effect RepeatedChoice.pick():
+            let a = resume 2
+            let b = resume 3
+            return a + b
+
+test 'each optional binding checks its own tag after earlier resumes':
+    assert_eq(pair_sum(5, None), 15)
+    assert_eq(pair_sum(None, 5), 15)
+    assert_eq(pair_sum(None, None), 20)
+    assert_eq(pair_sum(5, 5), 10)
+
+fn next_choice() -> int32 & {RepeatedChoice}:
+    return perform RepeatedChoice.pick()
+
+fn triple_choice() -> int32 & {RepeatedChoice}:
+    let first = next_choice()
+    let second = next_choice()
+    let third = next_choice()
+    return first * 100 + second * 10 + third
+
+test 'a resumed binding cannot overwrite earlier branches of the same operation':
+    let total = handle triple_choice():
+        effect RepeatedChoice.pick():
+            let a = resume 1
+            let b = resume 2
+            return a + b
+    assert_eq(total, 1332)

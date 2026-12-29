@@ -189,7 +189,7 @@
         let remainder = self.suspension_remainder(wrapped, statements, prefix.len())
         if resumed_call is Node:
             remainder.set(0, resumed_call)
-        if self.effect_key(request.children.get(request.children.len() - 1)) != operation_key or self.count_effect_requests(commands, operation_key) != 1:
+        if self.effect_key(request.children.get(request.children.len() - 1)) != operation_key:
             return Err(unsupported(clause))
         let operation = try self.effect_operation(reference)
         let source = self.kinds.get(key(subject.kind, subject.token, subject.value))
@@ -202,6 +202,12 @@
                     return Err(unsupported(request))
         let suspension = EffectSuspension(computation, operation, request, cleanup, prefix, saved, outer_bindings,
                                           remainder, frame_kinds, forwarding, prefix_performs=prefix_performs)
+        let count_requests = self.count_effect_requests(commands, operation_key)
+        if count_requests != 1:
+            if (count_requests == 0 or wrapped is Node or forwarding is EffectForward or optional_call or
+                node.children.len() != 2 or resumed_call is Node or prefix_performs or
+                not self.plan_binding_stages(suspension, operation_key, count_requests, used)):
+                return Err(unsupported(clause))
         return self.emit_suspension(node, clause, kind, suspension, fallback_slot=fallback_slot, optional_call=optional_call)
 
     fn suspension_prefix_perform(self, node: Node, operations: set[string]) -> bool:
@@ -346,7 +352,9 @@
             returned: kind, handlers: self.effect_handlers, signal: self.effect_signal, original_used: original_used, frame: frame }
         let discard = `@{label}.discard`
         let staged = suspension.stages.len() != 0
-        if staged:
+        if staged and suspension.stages.get(0).statement.kind == 'BindingStage':
+            try self.emit_binding_stages(label, resumption, discard, suspension)
+        else if staged:
             try self.emit_append_suspensions(label, resumption, discard, suspension)
         else:
             try self.emit_suspended_effect(resumption, discard, suspension, provider=provider)
@@ -486,8 +494,8 @@
         let signature = forwarding is EffectForward ? forwarding.routine : suspension.computation
         let frame_type = self.effect_storage_type(suspension.frame_kinds)
         let frame = self.entry_slot(frame_type)
-        if suspension.prefix_performs:
-            # The payload callback may abort before it saves any prefix bindings.
+        if suspension.prefix_performs or suspension.stages.len() > 0:
+            # A prefix can abort and later stages have not yet filled their slots.
             self.lines.append(`    store {frame_type} zeroinitializer, ptr {frame}`)
         if subject.kind == 'ClassMemberAccess':
             try self.save_method_frame(subject, frame, frame_type)
