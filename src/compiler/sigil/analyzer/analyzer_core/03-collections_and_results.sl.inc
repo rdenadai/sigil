@@ -255,8 +255,8 @@
             if actual == '' or not self.check_key_conversion(element, actual, argument):
                 return ''
         let implicit_absent = family == 'map' and member.value == 'get' and self.records.base(value) == 'Option' and member.children.len() == 1
-        if arguments.len() != shape.parameter_types.len():
-            self.skip(member.token)
+        if arguments.len() != shape.parameter_types.len() and shape.parameter_types.len() == 0:
+            self.error(member.token, 'E0306', `{shape.name} expects no arguments`)
             return ''
         let inferred = self.call_signature(Node(member.kind, member.value, member.token, arguments), signature, '')
         let actual = implicit_absent and inferred != '' ? value : inferred

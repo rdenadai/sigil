@@ -14,8 +14,7 @@
             if kind == '':
                 return ''
             if kind not in ['int32', 'int64']:
-                self.skip(argument.token)
-                return ''
+                self.error(argument.token, 'E0307', `range expects int32 or int64 arguments, got {self.records.shown(kind)}`)
             if index == 2:
                 let step = self.integer_constant(argument)
                 if step is not None and (step ?? 1) == 0:

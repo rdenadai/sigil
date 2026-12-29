@@ -161,7 +161,7 @@
                 self.error(item.token, 'E0300', `Cannot assign {placed} to {hint}`)
                 return ''
             if element != '' and element != placed:
-                if family == 'list' and hint == '' and not spreads:
+                if family == 'list' and (hint == '' or spreads):
                     let joined = self.common_sequence_member(element, placed)
                     if joined != '':
                         element := joined
@@ -197,8 +197,6 @@
         return self.widen_scalar_union(left, right)
 
     fn widen_scalar_union(self, left: string, right: string) -> string:
-        if self.records.base(left) != 'Union' and self.records.base(right) != 'Union':
-            return ''
         let joined = self.records.union_type([left, right])
         let members = self.records.arguments(joined)
         for member in members:
