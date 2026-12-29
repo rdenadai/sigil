@@ -151,11 +151,15 @@ FUNCTIONS: Natives = {
 }
 PRIVATE: Names = frozenset(
     {("std.numbers.random", "system_seed")}
-    | {(module, name) for module in ("std.numbers.matrix", "std.numbers.linalg") for name in FUNCTIONS[module]}
+    | {
+        (module, name)
+        for module in ("std.numbers.matrix", "std.numbers.linalg", "std.numbers.stats")
+        for name in FUNCTIONS[module]
+    }
 )
 PURE: Names = frozenset(
     (module, name)
-    for module in ("std.numbers.math", "std.numbers.matrix", "std.numbers.linalg")
+    for module in ("std.numbers.math", "std.numbers.matrix", "std.numbers.linalg", "std.numbers.stats")
     for name in FUNCTIONS[module]
 )
 
