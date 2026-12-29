@@ -39,7 +39,9 @@
             for variant in enumeration.variants:
                 let layout = self.get(enumeration.records.get(variant, ''))
                 if layout is RecordLayout:
-                    let applied = self.apply_type(layout.name, self.arguments(kind))
+                    let applied = self.variant_storage(enumeration, variant, kind)
+                    if applied == '':
+                        continue
                     let failure = self.clone_fields_problem(layout, applied, active, seen)
                     if failure is CloneProblem:
                         return failure

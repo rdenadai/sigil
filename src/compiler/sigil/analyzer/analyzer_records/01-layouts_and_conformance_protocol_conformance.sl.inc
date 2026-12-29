@@ -298,9 +298,11 @@
                 return `Protocol '{required_layout.name}' field '{field.name}' has incompatible type`
         return ''
 
-    pub fn hashable(self, kind: string, active: GenericParameters, depth: int64, open_field: bool = false) -> bool:
+    pub fn hashable(self, kind: string, active: GenericParameters, depth: int64, open_field: bool = false, visited: set[string] = {}) -> bool:
         if kind.starts_with('.refined.'):
-            return self.hashable(refinement_storage(kind), active, depth, open_field)
+            return self.hashable(refinement_storage(kind), active, depth, open_field, visited)
+        if not visited.add(open_field ? `field:{kind}` : kind):
+            return true
         if depth >= 32:
             return false
         if self.protocol_layout(kind) is RecordLayout:
@@ -317,10 +319,10 @@
             let owner = self.root_method(kind, 'hash')
             return owner is not ClassLayout or self.derived_hash_problem(kind, owner, active, depth, open_field) == ''
         if shape == 'array':
-            return self.hashable(self.arguments(kind).get(0), active, depth + 1, open_field)
+            return self.hashable(self.arguments(kind).get(0), active, depth + 1, open_field, visited)
         if shape in ['Option', 'Result', 'tuple', 'tuple...', 'Union']:
             for part in self.arguments(kind):
-                if not self.hashable(part, active, depth + 1, open_field):
+                if not self.hashable(part, active, depth + 1, open_field, visited):
                     return false
             return true
         let enumeration = self.enum_type(kind)
@@ -328,16 +330,19 @@
             for variant in enumeration.variants:
                 let layout = self.get(enumeration.records.get(variant, ''))
                 if layout is RecordLayout:
-                    let bound = self.bindings(layout, kind)
+                    let applied = self.variant_storage(enumeration, variant, kind)
+                    if applied == '':
+                        continue
+                    let bound = self.bindings(layout, applied)
                     for entry in layout.fields:
-                        if not self.hashable(self.substitute(entry.kind, bound), active, depth + 1, open_field):
+                        if not self.hashable(self.substitute(entry.kind, bound), active, depth + 1, open_field, visited):
                             return false
             return true
         let layout = self.get(kind)
         if layout is RecordLayout:
             let bound = self.bindings(layout, kind)
             for entry in layout.fields:
-                if not self.hashable(self.substitute(entry.kind, bound), active, depth + 1, true):
+                if not self.hashable(self.substitute(entry.kind, bound), active, depth + 1, true, visited):
                     return false
             return true
         return numeric_type(kind) or kind == 'string' or kind == 'bool' or kind == 'none' or kind == 'char'
@@ -390,7 +395,9 @@
             for variant in enumeration.variants:
                 let symbol = self.get(enumeration.records.get(variant, ''))
                 if symbol is RecordLayout:
-                    let applied = self.apply_type(symbol.name, self.arguments(kind))
+                    let applied = self.variant_storage(enumeration, variant, kind)
+                    if applied == '':
+                        continue
                     if self.holds_task(applied, seen):
                         return true
         return false

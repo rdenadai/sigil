@@ -16,13 +16,9 @@
         let record_layout = self.records.get(kind)
         if enumeration is EnumLayout:
             for variant in enumeration.variants:
-                let template = enumeration.variant_results.get(variant, '')
-                let arguments = self.records.variant_arguments(enumeration, variant, kind)
-                if arguments is None and kind.contains('$') and self.records.variant_viable(enumeration, variant, kind):
-                    arguments := self.records.variant_arguments(enumeration, variant, template)
-                let layout = self.records.get(enumeration.records.get(variant, ''))
-                if layout is RecordLayout and arguments is not None:
-                    let applied = self.records.apply_type(layout.name, arguments ?? [])
+                let applied = self.records.variant_storage(enumeration, variant, kind)
+                let layout = self.records.get(applied)
+                if applied != '' and layout is RecordLayout:
                     let bindings = self.records.bindings(layout, applied)
                     for field in layout.fields:
                         parts.append(self.records.substitute(field.kind, bindings))

@@ -577,6 +577,8 @@
         return ''
 
     fn optional_comparison_hint(self, kind: string, operand: Node) -> string:
+        if operand.kind in ['ClassMemberAccess', 'RecordLiteral'] and self.records.enum_type(kind) is not None:
+            return kind
         let family = self.records.base(kind)
         if (family == 'list' and operand.kind == 'ListLiteral' or family == 'array' and operand.kind == 'ArrayLiteral'):
             let element = self.records.arguments(kind).get(0)

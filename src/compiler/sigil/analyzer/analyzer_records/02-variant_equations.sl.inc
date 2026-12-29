@@ -93,3 +93,13 @@
             return self.variant_arguments(enumeration, variant, subject) is not None
         let result = self.rename_variant_parameters(enumeration, written, 'viability')
         return self.solve_variant_equations(subject, result, {})
+
+    # A result-indexed variant can be impossible, or bind its own fields to
+    # different parameters than the enclosing enum (Box[T] -> E[list[T]]).
+    pub fn variant_storage(self, owner: EnumLayout, variant: string, subject: string) -> string:
+        let arguments = self.variant_arguments(owner, variant, subject)
+        if arguments is None and subject.contains('$') and self.variant_viable(owner, variant, subject):
+            arguments := self.variant_arguments(owner, variant, owner.variant_results.get(variant, ''))
+        if arguments is None:
+            return ''
+        return self.apply_type(owner.records.get(variant, ''), arguments ?? [])

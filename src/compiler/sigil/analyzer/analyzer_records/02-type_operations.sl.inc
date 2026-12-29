@@ -146,7 +146,7 @@
         let family = self.base(kind)
         if family == 'Iterator':
             return kind
-        if family in ['map', 'set', 'list', 'Task'] or self.is_callable_kind(kind):
+        if family in ['map', 'set', 'list', 'Task', 'Matrix'] or self.is_callable_kind(kind):
             return kind
         if family in ['array', 'tuple', 'tuple...', 'Entry', 'Option', 'Result', 'Union', 'any', 'all']:
             for argument in self.arguments(kind):
@@ -165,7 +165,9 @@
             for variant in enumeration.variants:
                 let symbol = self.get(enumeration.records.get(variant, ''))
                 if symbol is RecordLayout:
-                    let applied = self.apply_type(symbol.name, self.arguments(kind))
+                    let applied = self.variant_storage(enumeration, variant, kind)
+                    if applied == '':
+                        continue
                     let failure = self.unhashable_part(applied, seen)
                     if failure != '':
                         return failure
@@ -245,9 +247,11 @@
     pub fn orderable(self, kind: string, active: GenericParameters, depth: int64 = 0) -> bool:
         return self.order_problem(kind, active, depth) is None
 
-    pub fn order_problem(self, kind: string, active: GenericParameters, depth: int64 = 0) -> Option[OrderProblem]:
+    pub fn order_problem(self, kind: string, active: GenericParameters, depth: int64 = 0, visited: set[string] = {}) -> Option[OrderProblem]:
         if kind.starts_with('.refined.'):
-            return self.order_problem(refinement_storage(kind), active, depth)
+            return self.order_problem(refinement_storage(kind), active, depth, visited)
+        if not visited.add(kind):
+            return None
         if depth >= 64:
             return OrderProblem {}
         let enumeration = self.enum_type(kind)
@@ -255,16 +259,19 @@
             for variant in enumeration.variants:
                 let fields = self.get(enumeration.records.get(variant, ''))
                 if fields is RecordLayout:
-                    let problem = self.order_record_fields(fields, kind, active, depth + 1)
+                    let applied = self.variant_storage(enumeration, variant, kind)
+                    if applied == '':
+                        continue
+                    let problem = self.order_record_fields(fields, applied, active, depth + 1, visited)
                     if problem is OrderProblem:
                         return problem
             return None
         let record_layout = self.get(kind)
         if record_layout is RecordLayout and record_layout.ordered_by_fields:
-            return self.order_record_fields(record_layout, kind, active, depth + 1)
+            return self.order_record_fields(record_layout, kind, active, depth + 1, visited)
         if self.base(kind) in ['tuple', 'tuple...', 'Entry']:
             for part in self.arguments(kind):
-                let problem = self.order_problem(part, active, depth + 1)
+                let problem = self.order_problem(part, active, depth + 1, visited)
                 if problem is OrderProblem:
                     return problem
             return None
@@ -301,18 +308,18 @@
             let method = owner.methods.get('compare')
             if method is ClassMethod and method.derived == 'Comparable':
                 for field in self.projected_derived_fields(kind, owner):
-                    let problem = self.order_problem(field.kind, active, depth + 1)
+                    let problem = self.order_problem(field.kind, active, depth + 1, visited)
                     if problem is OrderProblem:
                         let shown = self.shown(field.kind, source_types=true)
                         let reason = problem.note == '' ? `Values of type {shown} have no order` : problem.note
                         return OrderProblem { note: `Field '{field.owner}.{field.name}': {reason}`, help: problem.help }
         return None
 
-    fn order_record_fields(self, layout: RecordLayout, kind: string, active: GenericParameters, depth: int64) -> Option[OrderProblem]:
+    fn order_record_fields(self, layout: RecordLayout, kind: string, active: GenericParameters, depth: int64, visited: set[string]) -> Option[OrderProblem]:
         let bindings = self.bindings(layout, kind)
         for field in layout.fields:
             let part = self.substitute(field.kind, bindings)
-            let problem = self.order_problem(part, active, depth)
+            let problem = self.order_problem(part, active, depth, visited)
             if problem is OrderProblem:
                 let reason = problem.note == '' ? `Values of type {self.shown(part, source_types=true)} have no order` : problem.note
                 return OrderProblem { note: `Field '{layout.source_name}.{field.name}': {reason}`, help: problem.help }
