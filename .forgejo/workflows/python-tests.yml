@@ -3,7 +3,11 @@ on:
   pull_request:
     branches: ["main"]
     paths-ignore:
+      # Markdown and the documentation checks have their own workflow.
+      - "*.md"
       - "**/*.md"
+      - ".forgejo/ci/check-docs.sh"
+      - ".forgejo/workflows/sep-index.yml"
   # Native tests run nightly and on demand; pull requests skip them, and a merge starts nothing.
   schedule:
     - cron: "0 5 * * *"
