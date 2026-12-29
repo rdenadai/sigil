@@ -14,7 +14,7 @@
             let equality = `{witness}.equals`
             let hasher = 'null'
             if concrete_class is LoweredClass:
-                snapshot := '@.sigil.class.snapshot'
+                snapshot := '@.sigil.class.copy'
                 equality_tag := concrete_class.equality_root == '' ? 'null' : class_symbol(concrete_class.equality_root, 'equality_root')
                 equality := equality_tag == 'null' ? '@.sigil.class.same_identity' : '@.sigil.class.equal'
                 hasher := equality_tag == 'null' ? '@.sigil.class.identity_hash' : '@.sigil.class.hash'

@@ -3,8 +3,6 @@ fn class_runtime() -> list[string]:
             'declare i64 @sigil_class_new_id()', 'declare void @sigil_class_refuse_frozen(ptr, i64)',
             'declare void @sigil_class_retain(ptr)', 'declare void @sigil_class_release(ptr)',
             'declare ptr @sigil_snapshot_enter(ptr)', 'declare void @sigil_snapshot_leave(ptr)',
-            'define internal ptr @.sigil.class.snapshot(ptr %object) {',
-            'entry:', '    %snapshot = call ptr @.sigil.class.copy(ptr %object, i1 true)', '    ret ptr %snapshot', '}',
             'define internal ptr @.sigil.class.copy(ptr %object, i1 %freeze) {',
             'entry:', '    %missing = icmp eq ptr %object, null',
             '    br i1 %missing, label %absent, label %present',

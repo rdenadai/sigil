@@ -154,3 +154,28 @@ fn main():
     )
     result = build_and_run(native_codegen, tmp_path)
     assert (result.returncode, result.stdout, result.stderr) == (0, "any(14)\nany(4, 5)\n", "")
+
+
+@pytest.mark.e2e
+def test_junction_keeps_protocol_snapshot_writable_and_isolated(native_codegen: Path, tmp_path: Path) -> None:
+    (tmp_path / "main.sl").write_text(
+        """class Part:
+    pub count: int32 = 2
+
+protocol HasPart:
+    part: Part
+
+class Box:
+    pub part: Part = Part()
+
+fn main():
+    let original: HasPart = Box()
+    let items: any[HasPart] = any(original)
+    items.part.count += 1
+    print(items.part.count)
+    print(original.part.count)
+""",
+        encoding="utf-8",
+    )
+    result = build_and_run(native_codegen, tmp_path)
+    assert (result.returncode, result.stdout, result.stderr) == (0, "any(3)\n2\n", "")

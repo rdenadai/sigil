@@ -1,6 +1,6 @@
     fn snapshot(self, operand: Operand, freeze: string = 'true') -> string:
         if self.layouts.protocol_layout(operand.kind) is LoweredProtocol:
-            let copy = self.output(`call {PROTOCOL_VALUE} @.sigil.protocol.snapshot({PROTOCOL_VALUE} {operand.value})`)
+            let copy = self.output(`call {PROTOCOL_VALUE} @.sigil.protocol.snapshot({PROTOCOL_VALUE} {operand.value}, i1 {freeze})`)
             self.release(operand)
             return copy
         let object_layout = self.layouts.object_layout(operand.kind)
@@ -129,7 +129,8 @@
         let retain = managed ? `@{name}.retain` : 'null'
         let release = managed ? `@{name}.release` : 'null'
         let copy_owns = managed ? 1 : 0
-        let freezes = self.layouts.object_layout(kind) is LoweredClass or junction_kind(kind) or tagged_parts(kind).len() != 0 and managed
+        let freezes = (self.layouts.object_layout(kind) is LoweredClass or self.layouts.protocol_layout(kind) is LoweredProtocol or
+                       junction_kind(kind) or tagged_parts(kind).len() != 0 and managed)
         let freeze_callback = freezes ? `@{name}.freeze` : 'null'
         let hash_callback = self.layouts.hashable(kind, payload=true) ? `@{name}.hash` : 'null'
         self.lines.append(`@{name} = internal constant %sigil.type_ops \{ i64 {size}, i64 {alignment}, i8 {copy_owns}, ptr {copy}, ptr {retain}, ptr {release}, ptr {freeze_callback}, ptr @{name}.equals, ptr {hash_callback}, ptr @{name}.equals, i8 1 \}`)

@@ -137,13 +137,19 @@
                 return self.protocol_method_value(node, receiver, member, binding, interface_layout, method)
             self.error(member.token, 'E0362', `Unknown member '{member.value}' on '{interface_layout.source_name}'`)
             return ''
-        if member.children.len() != 0:
-            self.skip(member.token)
-            return ''
         let kind = self.records.substitute(field.kind, self.records.bindings(interface_layout, receiver))
         self.annotate(member, kind)
-        self.annotate(node, kind, binding_index=binding)
-        return kind
+        let selected = kind
+        if member.children.len() == 1:
+            let child = member.children.get(0)
+            let layout = self.classes.get(self.records.base(kind))
+            selected := (layout is ClassLayout ? self.class_member(node, layout, child, -1, receiver_kind=kind) :
+                         self.value_member(node, kind, child, -1))
+        else if member.children.len() != 0:
+            self.skip(member.token)
+            return ''
+        self.annotate(node, selected, binding_index=binding)
+        return selected
 
     fn value_member(self, node: Node, receiver: string, member: Node, binding: int64, expected: string = '') -> string:
         if self.records.junction(receiver):

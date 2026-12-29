@@ -62,7 +62,13 @@
             let interface_layout = self.layouts.protocol_layout(holder.kind)
             if interface_layout is LoweredProtocol:
                 let entry = interface_layout.source.field(field.value)
-                if entry is not RecordField or field.children.len() != 0 or not entry.mutable:
+                if entry is not RecordField:
+                    return Err(unsupported(field))
+                if field.children.len() == 1:
+                    holder := self.protocol_field_read(holder, interface_layout, entry.name, entry.kind)
+                    field := field.children.get(0)
+                    continue
+                if field.children.len() != 0 or not entry.mutable:
                     return Err(unsupported(field))
                 let stored = (node.token.kind == ':=' ? try self.convert(value, entry.kind, node.children.get(1)) :
                               try self.junction_compound_value(node, entry.kind, value))
