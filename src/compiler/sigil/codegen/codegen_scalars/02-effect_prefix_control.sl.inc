@@ -94,3 +94,32 @@
             captured.append(Node('SuspensionInput', name, argument.token, [argument]))
             arguments.append(Node('Identifier', name, argument.token, []))
         return None
+
+    # A fallback with no payload can be skipped without evaluating any
+    # operation arguments. The option itself already lives in the frame.
+    fn suspension_fallback(self, value: Node) -> Option[Node]:
+        let node = value
+        loop node.kind in ['CallExpression', 'Parenthesized', 'CastExpression'] and node.children.len() > 0:
+            node := node.children.get(0)
+        if node.kind == 'CoalesceExpression' and node.children.get(0).kind == 'Identifier':
+            let fallback = node.children.get(1)
+            if fallback.kind == 'PerformExpression' and fallback.children.len() == 1:
+                return node
+        return None
+
+    fn emit_present_option(self, suspension: EffectSuspension, index: int64, resumption: EffectResumption,
+                           slot: string, id: string) -> None:
+        let shape = self.effect_storage_type(suspension.frame_kinds)
+        let address = self.output(`getelementptr inbounds {shape}, ptr {resumption.frame}, i32 0, i32 {index}`)
+        let present = self.output(`load i1, ptr {address}`)
+        self.lines.append(`    br i1 {present}, label %effect_present{id}, label %effect_fallback{id}`)
+        self.lines.append(`effect_present{id}:`)
+        # The original coalesce reads the same immutable option before
+        # reaching the operation, so its unused answer is never observed.
+        let ty = self.layouts.llvm_type(resumption.returned)
+        let arg = self.layouts.payload_type(resumption.argument)
+        let context = `ptr {resumption.handlers}, ptr {resumption.signal}, ptr {resumption.frame}`
+        let result = self.output(`call {ty} {resumption.callback}({arg} zeroinitializer, {context})`)
+        self.lines.append(`    store {ty} {result}, ptr {slot}`)
+        self.lines.append(`    br label %effect_coalesced{id}`)
+        self.lines.append(`effect_fallback{id}:`)

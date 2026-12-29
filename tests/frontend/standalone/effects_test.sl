@@ -163,3 +163,26 @@ test 'a private parameter can resume the same named computation twice':
     let answer = handle via_callback(routed_choice):
         effect Choice.pick(value) => resume 0
     assert_eq(answer, 4)
+
+effect MissingName:
+    fn ask() -> string:
+        ...
+
+fn optional_name(value: Option[string]) -> string & {MissingName}:
+    return value ?? perform MissingName.ask()
+
+fn pick_name(value: Option[string], requests: list[string]) -> string:
+    return handle optional_name(value):
+        effect MissingName.ask():
+            requests.append('asked')
+            let first = resume 'one'
+            let second = resume 'two'
+            return `{first}/{second}`
+
+test 'a present option skips a fallback which resumes twice':
+    let requests: list[string] = []
+    let present: Option[string] = 'already'
+    assert_eq(pick_name(present, requests), 'already')
+    assert_eq(requests.len(), int64(0))
+    assert_eq(pick_name(None, requests), 'one/two')
+    assert_eq(requests.len(), int64(1))

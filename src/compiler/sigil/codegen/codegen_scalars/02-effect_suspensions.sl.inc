@@ -74,6 +74,7 @@
         for parameter in computation.parameters:
             used.add(parameter.value)
         let request_node: Option[Node] = None
+        let fallback_slot: int64 = -1
         let resumed_call: Option[Node] = None
         let prefix_performs = false
         for statement in statements:
@@ -136,6 +137,18 @@
                 return Err(unsupported(clause))
             let value = statement.children.get(statement.children.len() - 1)
             let request = self.first_effect_suspension(value, used)
+            if request is None and forwarding is None and wrapped is None:
+                let fallback = self.suspension_fallback(value)
+                if fallback is Node:
+                    let name = fallback.children.get(0).value
+                    fallback_slot := computation.parameter_index(name)
+                    for index in 0..saved.len():
+                        if saved.get(index).value == name:
+                            fallback_slot := computation.parameters.len() + index
+                    if fallback_slot >= 0 and option_part(frame_kinds.get(fallback_slot)) != '':
+                        request_node := fallback.children.get(1)
+                        break
+                    fallback_slot := -1
             let prefix_perform = self.suspension_prefix_perform(value, prefix_operations)
             if request is Node and not prefix_perform:
                 request_node := request
@@ -172,7 +185,7 @@
                     return Err(unsupported(request))
         let suspension = EffectSuspension(computation, operation, request, cleanup, prefix, saved, outer_bindings,
                                           remainder, frame_kinds, forwarding, prefix_performs=prefix_performs)
-        return self.emit_suspension(node, clause, kind, suspension)
+        return self.emit_suspension(node, clause, kind, suspension, fallback_slot=fallback_slot)
 
     fn suspension_prefix_perform(self, node: Node, operations: set[string]) -> bool:
         if node.kind != 'PerformExpression' or operations.len() == 0:
@@ -255,7 +268,8 @@
         let suspension = EffectSuspension(computation, operation, request, [], [], [], 0, [returned], [], None)
         return self.emit_suspension(node, clause, kind, suspension)
 
-    fn emit_suspension(self, node: Node, clause: Node, kind: string, suspension: EffectSuspension) -> Result[Operand, CodegenError]:
+    fn emit_suspension(self, node: Node, clause: Node, kind: string, suspension: EffectSuspension,
+                          fallback_slot: int64 = -1) -> Result[Operand, CodegenError]:
         let operation = suspension.operation
         if operation.return_type != 'none' and not self.suspension_type(operation.return_type):
             return Err(unsupported(clause))
@@ -318,11 +332,20 @@
             try self.emit_append_suspensions(label, resumption, discard, suspension)
         else:
             try self.emit_suspended_effect(resumption, discard, suspension)
+        let selected = fallback_slot < 0 ? '' : self.entry_slot(ty)
+        if fallback_slot >= 0:
+            self.emit_present_option(suspension, fallback_slot, resumption, selected, id)
         let result = try self.emit_split_clause(label, clause, resumption, outer, operation, arguments, staged=staged)
         self.emit_split_discard(id, original_used, discard, frame)
+        let returned = result.value
+        if fallback_slot >= 0:
+            self.lines.append(`    store {ty} {returned}, ptr {selected}`)
+            self.lines.append(`    br label %effect_coalesced{id}`)
+            self.lines.append(`effect_coalesced{id}:`)
+            returned := self.output(`load {ty}, ptr {selected}`)
         try self.check_effect_abort()
         self.release_temporaries(start)
-        self.lines.append(`    store {ty} {result.value}, ptr {result_slot}`)
+        self.lines.append(`    store {ty} {returned}, ptr {result_slot}`)
         self.lines.append(`    br label %{done}`)
         self.lines.append(`{aborted}:`)
         self.lines.append(`    store ptr null, ptr {self.effect_signal}`)
@@ -555,7 +578,7 @@
     fn first_effect_suspension(self, node: Node, saved: set[string]) -> Option[Node]:
         if node.kind == 'PerformExpression':
             return node
-        if node.kind in ['CallExpression', 'TupleLiteral', 'ListLiteral', 'CastExpression'] and node.children.len() != 0:
+        if node.kind in ['CallExpression', 'TupleLiteral', 'ListLiteral', 'CastExpression', 'CoalesceExpression'] and node.children.len() != 0:
             # Only descend into the first argument. Later arguments may
             # depend on side effects which must happen before suspension.
             return self.first_effect_suspension(node.children.get(0), saved)
