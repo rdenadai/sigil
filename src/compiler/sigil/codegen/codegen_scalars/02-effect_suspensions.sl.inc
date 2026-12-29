@@ -218,7 +218,7 @@
         let count_requests = self.count_effect_requests(commands, operation_key)
         if count_requests != 1:
             if (count_requests == 0 or wrapped is Node or forwarding is EffectForward or optional_call or
-                node.children.len() != 2 or resumed_call is Node or prefix_performs or
+                node.children.len() != 2 or prefix_performs or
                 not self.plan_binding_stages(suspension, operation_key, count_requests, used)):
                 return Err(unsupported(clause))
         return self.emit_suspension(node, clause, kind, suspension, fallback_slot=fallback_slot, optional_call=optional_call, condition=condition)
@@ -667,20 +667,8 @@
         continuation.bind_suspension_values('%frame', frame_shape, suspension.frame_kinds, routine.parameters, offset=offset)
         continuation.prepare_postconditions(routine)
         continuation.bind_suspension_values('%frame', frame_shape, suspension.frame_kinds, suspension.bindings, offset=offset + routine.parameters.len())
-        # Synthetic names are private to this callback. Its annotation map
-        # is shared by the whole module, so remove entries after emission.
-        let placeholders: list[string] = []
-        for index in 0..suspension.bindings.len():
-            let binding = suspension.bindings.get(index)
-            if binding.kind == 'SuspensionInput':
-                let id = key('Identifier', binding.token, binding.value)
-                placeholders.append(id)
-                let stored = suspension.frame_kinds.get(offset + routine.parameters.len() + index)
-                continuation.kinds.set(id, Annotation { kind: 'Identifier', token: binding.token,
-                                                        value: binding.value, inferred: stored })
-        let emitted = continuation.block(suspension.remainder, scoped=false)
-        for id in placeholders:
-            let _ = continuation.kinds.remove(id)
+        let emitted = continuation.block_with_frame_inputs(suspension.remainder, suspension.bindings, suspension.frame_kinds,
+                                                           offset + routine.parameters.len())
         if not (try emitted):
             return Err(unsupported(request))
         let forwarding = suspension.forwarding

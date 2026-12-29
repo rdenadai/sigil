@@ -327,7 +327,25 @@
                 return EffectAppendStage(Node(node.kind, node.value, node.token, parts), nested.request)
             if not self.suspension_type(self.node_kind(part)):
                 return None
-            let name = `@suspended.operand.{captures.len()}`
+            let name = `@suspended.operand.{part.token.line}.{part.token.column}.{captures.len()}`
             captures.append(Node('SuspensionInput', name, part.token, [part]))
             parts.set(index, Node('Identifier', name, part.token, []))
         return None
+
+    fn block_with_frame_inputs(self, body: list[Node], bindings: list[Node], kinds: list[string],
+                               offset: int64) -> Result[bool, CodegenError]:
+        # Synthetic names are private to this callback. Its annotation map
+        # is shared by the whole module, so remove entries after emission.
+        let placeholders: list[string] = []
+        for index in 0..bindings.len():
+            let binding = bindings.get(index)
+            if binding.kind == 'SuspensionInput':
+                let id = key('Identifier', binding.token, binding.value)
+                placeholders.append(id)
+                let stored = kinds.get(offset + index)
+                self.kinds.set(id, Annotation { kind: 'Identifier', token: binding.token,
+                                                        value: binding.value, inferred: stored })
+        let emitted = self.block(body, scoped=false)
+        for id in placeholders:
+            let _ = self.kinds.remove(id)
+        return emitted

@@ -593,3 +593,32 @@ test 'each pending loop suffix sees the result returned by the preceding suffix'
     assert_eq(finish_sum(0, seen), 0)
     assert_eq(finish_sum(4, seen), 8)
     assert_eq(seen, [4, 5, 6, 7])
+
+fn combine_answers(a: int32, b: int32, c: int32) -> int32:
+    return a * 100 + b * 10 + c
+
+fn collect_answers() -> int32 & {RepeatedChoice}:
+    return combine_answers(perform RepeatedChoice.pick(), perform RepeatedChoice.pick(), perform RepeatedChoice.pick())
+
+test 'each suspended argument sees only the answers from its own branch':
+    let result = handle collect_answers():
+        effect RepeatedChoice.pick():
+            let first = resume 1
+            let second = resume 2
+            return first + second
+    assert_eq(result, 1332)
+
+fn repeat_offsets(events: list[string]) -> int32 & {RepeatedChoice}:
+    let a = mark_offset(events) + perform RepeatedChoice.pick()
+    let b = mark_offset(events) + perform RepeatedChoice.pick()
+    return a + b
+
+test 'an operand prefix is evaluated once before its own stage':
+    let events: list[string] = []
+    let result = handle repeat_offsets(events):
+        effect RepeatedChoice.pick():
+            let first = resume 1
+            let second = resume 2
+            return first + second
+    assert_eq(result, 92)
+    assert_eq(events, ['before', 'before', 'before'])

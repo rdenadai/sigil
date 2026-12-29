@@ -119,6 +119,8 @@
             or not self.suspension_value(suspension.computation.return_type)):
             return false
         let statements = suspension.remainder
+        if statements.len() == 1 and statements.get(0).kind == 'ReturnStatement':
+            return self.plan_operand_stages(suspension, operation, count, statements.get(0))
         let cursor: int64 = 0
         let stages: list[EffectAppendStage] = []
         let kinds = suspension.frame_kinds.clone()
@@ -129,6 +131,7 @@
                 return false
             let value = binding.children.get(binding.children.len() - 1)
             let request = value
+            let inputs: list[Node] = []
             if value.kind == 'CoalesceExpression':
                 let fallback = self.suspension_fallback(value, used)
                 if fallback is not Node or fallback.kind != 'CoalesceExpression':
@@ -137,14 +140,28 @@
                 if index < 0 or option_part(kinds.get(index)) == '':
                     return false
                 request := fallback.children.get(1)
+            else if cursor == 0:
+                # The first prefix is already held by the entry frame.
+                request := suspension.request
+            else if value.kind != 'PerformExpression':
+                let split = self.capture_expression_prefix(binding, value, inputs, kinds)
+                if split is not EffectAppendStage:
+                    return false
+                for input in inputs:
+                    if not self.suspension_value(self.node_kind(input.children.get(0))):
+                        return false
+                binding := split.statement
+                request := split.request
             if (request.kind != 'PerformExpression' or request.children.len() != 1 or
                 self.effect_key(request.children.get(0)) != operation):
                 return false
+            if self.count_effect_requests([binding], operation) != 1:
+                return false
             let body = [binding]
             if stages.len() + 1 == count:
-                stages.append(EffectAppendStage(Node('BindingStage', '', binding.token, body), request))
+                stages.append(self.binding_stage(body, inputs, request))
                 suspension.stages := stages
-                suspension.remainder := self.suspension_remainder(None, statements, cursor)
+                suspension.remainder := self.suspension_remainder(None, statements, cursor, replacement=binding)
                 suspension.frame_kinds := kinds
                 return true
             used.add(binding.value)
@@ -156,8 +173,42 @@
                     return false
                 body.append(call)
                 cursor += 1
-            stages.append(EffectAppendStage(Node('BindingStage', '', binding.token, body), request))
+            stages.append(self.binding_stage(body, inputs, request))
         return false
+
+    fn binding_stage(self, body: list[Node], inputs: list[Node], request: Node) -> EffectAppendStage:
+        let statements = Node('Block', '', request.token, body)
+        let values = Node('StageInputs', '', request.token, inputs)
+        return EffectAppendStage(Node('BindingStage', '', request.token, [statements, values]), request)
+
+    # When all operands suspend, each operand except the last contributes a
+    # synthetic binding. The final callback evaluates the original expression
+    # against those retained operands and its own answer.
+    fn plan_operand_stages(self, suspension: EffectSuspension, operation: string, count: int64, returned: Node) -> bool:
+        let expression = returned.children.get(0)
+        if expression.kind not in ['BinaryExpression', 'CallExpression'] or expression.children.len() != count:
+            return false
+        if expression.kind == 'CallExpression':
+            let target = self.signatures.get(qualified(self.scope, expression.value))
+            if target is not Signature or user_effects(target) or target.asynchronous:
+                return false
+        let parts: list[Node] = []
+        for index in 0..count:
+            let request = expression.children.get(index)
+            if (request.kind != 'PerformExpression' or request.children.len() != 1 or
+                self.effect_key(request.children.get(0)) != operation):
+                return false
+            let name = `@suspended.answer.{index}`
+            let input = Node('SuspensionInput', name, request.token, [request])
+            suspension.stages.append(self.binding_stage([input], [], request))
+            if index + 1 == count:
+                parts.append(request)
+            else:
+                parts.append(Node('Identifier', name, request.token, []))
+                suspension.frame_kinds.append(suspension.operation.return_type)
+        let result = Node(expression.kind, expression.value, expression.token, parts)
+        suspension.remainder := [Node(returned.kind, returned.value, returned.token, [result])]
+        return true
 
     fn emit_binding_stages(self, label: string, first: EffectResumption, discard: string,
                            suspension: EffectSuspension) -> Result[None, CodegenError]:
@@ -169,7 +220,9 @@
             let entry = index == 0 ? first.callback : `{first.callback}.{index}`
             let callback = `{first.callback}.{index + 1}`
             try self.emit_binding_stage(label, entry, callback, first, suspension, stage, next, saved)
-            saved.append(stage.statement.children.get(0))
+            saved.append(stage.statement.children.get(0).children.get(0))
+            for input in next.statement.children.get(1).children:
+                saved.append(input)
         let final = EffectResumption { ...first, callback: `{first.callback}.{last}` }
         let tail = EffectSuspension(suspension.computation, suspension.operation, suspension.stages.get(last).request,
                                    [], [], saved, 0, suspension.remainder, suspension.frame_kinds, None)
@@ -190,23 +243,33 @@
         let parameters = suspension.computation.parameters
         continuation.bind_suspension_values('%frame', shape, kinds, parameters)
         continuation.bind_suspension_values('%frame', shape, kinds, saved, offset=parameters.len())
-        if try continuation.block(current.statement.children, scoped=false):
-            return Err(unsupported(current.statement))
-        let binding = current.statement.children.get(0)
-        let slot = continuation.values.get(binding.value)
-        if slot is not StorageSlot:
-            return Err(unsupported(binding))
+        let body = current.statement.children.get(0).children
+        let binding = body.get(0)
+        let answer = Operand { kind: first.argument, value: '%answer' }
+        if binding.kind != 'SuspensionInput':
+            if try continuation.block_with_frame_inputs(body, saved, kinds, parameters.len()):
+                return Err(unsupported(binding))
+            let slot = continuation.values.get(binding.value)
+            if slot is not StorageSlot:
+                return Err(unsupported(binding))
+            answer := continuation.load_slot(slot, slot.kind)
         let frame = continuation.entry_slot(shape)
         let previous = continuation.output(`load {shape}, ptr %frame`)
         continuation.lines.append(`    store {shape} {previous}, ptr {frame}`)
-        continuation.save_suspension_value(frame, shape, parameters.len() + saved.len(), continuation.load_slot(slot, slot.kind))
+        let position = parameters.len() + saved.len()
+        continuation.save_suspension_value(frame, shape, position, answer)
+        for input in next.statement.children.get(1).children:
+            position += 1
+            let source = input.children.get(0)
+            let operand = try continuation.convert(try continuation.expression(source), kinds.get(position), source)
+            continuation.save_suspension_value(frame, shape, position, operand)
         let consumed = continuation.entry_slot('i1')
         continuation.lines.append(`    store i1 false, ptr {consumed}`)
         let resumption = EffectResumption { ...first, callback: callback, handlers: '%handlers', signal: '%signal',
                                             frame: frame, original_used: consumed }
         let arguments = continuation.split_clause_arguments(resumption, '%handlers', 'null', true)
         let returned = self.layouts.llvm_type(first.returned)
-        let next_binding = next.statement.children.get(0)
+        let next_binding = next.statement.children.get(0).children.get(0)
         let source = next_binding.children.get(next_binding.children.len() - 1)
         let guard = source.kind == 'CoalesceExpression'
         let selected = guard ? continuation.entry_slot(returned) : ''
