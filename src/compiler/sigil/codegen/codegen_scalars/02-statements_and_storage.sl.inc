@@ -392,12 +392,13 @@
 
     fn lower_body(self, signature: Signature) -> Result[None, CodegenError]:
         self.source_body := signature.body
-        if self.has_precondition(signature) or signature.name.starts_with('.record.invariant.') or signature.measure_group != '':
+        if (not signature.asynchronous and self.has_precondition(signature)) or signature.name.starts_with('.record.invariant.') or signature.measure_group != '':
             self.contract_caller := self.take_contract_caller()
         self.prepare_postconditions(signature)
         if self.measure_group != '':
             try self.prepare_recursive_measure(signature)
-        let returned = try self.block(signature.body, scoped=false)
+        let body = signature.asynchronous ? self.deferred_body(signature) : signature.body
+        let returned = try self.block(body, scoped=false)
         if not returned:
             if self.returns != 'none':
                 return Err(CodegenError { message: `Native codegen cannot return from {signature.name}` })

@@ -88,7 +88,11 @@
         let entry = `{factory}.enter`
         let drop_frame = `{factory}.drop_frame`
         let drop_value = kind == 'none' ? 'null' : `{factory}.drop_result`
-        self.emit_task_factory(sections, factory, joined, fields, kinds, names, frame_type, entry, drop_frame, drop_value)
+        let emitter = ScalarFunction(self.unit, self.signatures, self.constants, self.layouts,
+                                     self.element_types, self.native_declarations, self.global_slots)
+        emitter.substitutions := self.substitutions
+        try emitter.factory_preconditions(signature, receiver)
+        emitter.emit_task_factory(sections, factory, joined, fields, kinds, names, frame_type, entry, drop_frame, drop_value)
         self.emit_task_callbacks(sections, body, entry, drop_frame, drop_value, kind, frame_type, kinds)
         if root:
             try self.emit_async_entry(sections, factory, kind, initialize_environment, initializers)
@@ -122,7 +126,6 @@
     fn emit_task_factory(self, sections: list[string], factory: string, parameters: string, fields: list[string],
                          kinds: list[string], names: list[string], frame_type: string,
                          entry: string, drop_frame: string, drop_value: string, local_closure: bool = false) -> None:
-        self.lines := []
         let frame = fields.len() == 0 ? 'null' : self.heap_storage(frame_type)
         for index in 0..fields.len():
             let field = self.output(`getelementptr {frame_type}, ptr {frame}, i32 0, i32 {index}`)

@@ -465,3 +465,19 @@ fn main() -> None:
 """
     expected = "[a1]\n[a1, b]\nOk(x end)\nErr(bad y2)\nNamed { name: n3, items: [k, l5] }\n"
     run_with_asan(tmp_path, source, expected, optimize=optimize)
+
+
+def test_generator_requires_runs_before_the_first_item(tmp_path: Path) -> None:
+    source = """\
+fn numbers(n: int32) -> Iterator[int32]:
+    requires n > 0
+    yield n
+
+fn main() -> None:
+    let n = 0
+    let items = numbers(n)
+    print('not reached')
+    print(next(items))
+"""
+    expected = report("requires n > 0", "2:5", "caller: program.sl:7:17", "blame: caller")
+    check_failure(tmp_path, source, "", expected)

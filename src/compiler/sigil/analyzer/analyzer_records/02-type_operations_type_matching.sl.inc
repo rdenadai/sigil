@@ -332,7 +332,7 @@
                 if not element.starts_with('$') and element not in ['bool', 'int8', 'int32', 'int64', 'float32', 'float64']:
                     return Err(AnalysisIssue { token: node.token, code: 'E0372', message: `A matrix holds bool, int8, int32, int64, float32 or float64, not {element}` })
                 return Ok(self.apply_type('Matrix', [element]))
-            if name == 'Iterator' and node.children.len() == 1:
+            if name in ['Iterator', 'iterator'] and node.children.len() == 1:
                 let kind = try self.annotation(node.children.get(0), parameters, aliases, self_type)
                 return Ok(self.apply_type('Iterator', [kind]))
             if node.children.len() == 2 and (name == 'Entry' or name.lower() == 'entry'):

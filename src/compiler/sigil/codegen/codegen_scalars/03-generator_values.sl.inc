@@ -19,7 +19,7 @@
             let argument = Operand { kind: kind, value: name }
             arguments.append(argument)
             self.bind(signature.parameters.get(index).value, argument)
-        if not (try self.block(signature.body, scoped=false)):
+        if not (try self.block(self.deferred_body(signature), scoped=false)):
             try self.generator_finished()
         let result_type = self.layouts.llvm_type(self.returns)
         let body = self.defined_function(`internal {result_type} {label}.generator({', '.join(parameters)})`, self.lines)
@@ -30,6 +30,8 @@
             body.append(line)
         let factory = ScalarFunction(self.unit, self.signatures, self.constants, self.layouts,
                                      self.element_types, self.native_declarations, self.global_slots)
+        factory.substitutions := self.substitutions
+        try factory.factory_preconditions(signature, receiver)
         for line in factory.generator_factory(label, shape, parameters, arguments, self.generator_kind):
             body.append(line)
         return Ok(body)

@@ -341,8 +341,7 @@
         if signature is Signature and signature.name == 'main' and self.current_class == '':
             self.error(node.token, 'E0400', '`main` has no caller, so it takes no contract')
             return
-        if (node.value != 'requires' or signature is not Signature or signature.asynchronous or
-            signature.generator_element != ''):
+        if node.value != 'requires' or signature is not Signature:
             self.skip(node.token)
             return
         let condition = node.children.get(0)
