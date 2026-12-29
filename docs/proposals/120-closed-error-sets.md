@@ -1,18 +1,18 @@
 ---
 sep: 120
-status: proposed
+status: accepted
 proposed: 2026-12-28
-approved:
+approved: 2026-12-29
 implemented:
 superseded-by:
 categories: [errors, type-system]
 depends-on: [018, 043]
-related: [049, 061]
+related: [049, 061, 119]
 ---
 
 # Closed Error Sets
 
-> **Status:** proposed
+> **Status:** accepted on 2026-12-29. Full contract validation is pending.
 
 ## Motivation
 
@@ -22,7 +22,7 @@ With `Result[T, Error]`, a new failure type can reach an existing fallback
 silently. A caller that handles every known failure should be able to ask the
 compiler to flag a newly introduced case.
 
-## Proposed interfaces
+## Error contracts
 
 Document and test `Result[T, Union[E1, E2]]` as the contract for a finite set
 of recoverable error types. Existing Sigil already supports this composition
@@ -72,7 +72,7 @@ fn main() -> None:
     report('missing.txt')
 ```
 
-SEP-119 (Union Type Syntax) would also allow
+Once implemented, [SEP-119](119-union-type-syntax.md) will also allow
 `Result[string, IoError | ConfigError]`. All rules here apply to the
 bracket spelling independently of that proposal.
 
@@ -159,12 +159,14 @@ foreign errors. An open protocol supports plugins but loses exhaustiveness
 over concrete types. A separate error-set declaration would duplicate union
 membership and conversion rules.
 
-## Decisions for review
+## Design decisions
 
-| Question | Recommendation and trade-off | Evidence needed |
-| --- | --- | --- |
-| Which APIs should expose a closed set? | Opt in per signature. Clients gain coverage and must review new members. | Review one library boundary and one plugin boundary. |
-| Should propagation infer exported sets? | Keep explicit declarations so changes stay visible. | Show that an added failure breaks the forwarding site. |
+- Choose a closed set per signature. For example, a configuration loader
+  can enumerate its failures, while a plugin host can keep an open
+  `Error` contract for failures introduced by third parties.
+- Declare exported error sets explicitly. Adding a failure requires a
+  visible signature change and a review of callers that propagate the
+  set or match it exhaustively.
 
 ## Validation
 
@@ -198,3 +200,6 @@ validation separately from adoption of the convention.
 
 - Added a forwarding example that widens a two-member set, preserves both
   incoming errors and demonstrates why dropping a member is rejected.
+- Accepted the design on 2026-12-29 in the review of
+  [PR #757](https://git.rdenadai.dev/rdenadai/sigil/pulls/757). Closed sets
+  remain opt-in and work with bracket syntax independently of SEP-119.
