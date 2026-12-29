@@ -45,6 +45,8 @@
             return ''
         if not self.require_call_effects(signature.effects, node.token):
             return ''
+        for effects in signature.inherited_defaults:
+            self.note_omission(node.token, effects)
         let arguments: list[Node] = []
         let written_types = explicit_types
         for argument in node.children:
@@ -145,6 +147,11 @@
                 actual_types.append(actual)
             bound.set(parameter, source_index)
             source_index += 1
+        if has_defaults:
+            for index in 0..expected:
+                let parameter = signature.parameters.get(index)
+                if bound.get(index) < 0 and parameter.children.len() > 1:
+                    self.note_omission(node.token, self.parameter_effects(signature, parameter.value))
         if type_count != 0:
             let type_arguments = match written_types:
                 written: Node => written.children

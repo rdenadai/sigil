@@ -101,7 +101,10 @@
                 let field = layout.fields.get(member.value)
                 if field is ClassField and field.initialized:
                     let value = member.children.get(member.children.get(0).kind == 'TypeAnnotation' ? 1 : 0)
+                    let enclosing = self.collecting_effects
+                    self.collecting_effects := field.initializer_effects
                     let actual = self.expression_type(value, field.kind)
+                    self.collecting_effects := enclosing
                     if actual != '' and not self.can_store(field.kind, actual, value) and not (floating_type(field.kind) and signed_integer_literal(value) is not None):
                         self.error(member.token, 'E0300', `Cannot assign {self.records.shown(actual)} to {self.records.shown(field.kind)}`)
             else if member.kind == 'ClassMethod':
@@ -133,6 +136,7 @@
             if statement.kind == 'CallExpression' and statement.value == 'super':
                 self.super_anchor := statement.token
             break
+        let checked_parent = false
         for name in layout.order:
             let owner = self.classes.get(name)
             if owner is not ClassLayout:
@@ -149,9 +153,17 @@
             if owner.name != layout.name and self.super_anchor is None:
                 let parent = owner.methods.get('new')
                 if parent is ClassMethod:
+                    if (layout.bases.len() == 1 and checked_parent) or (layout.bases.len() > 1 and parent.synthetic):
+                        continue
+                    checked_parent := true
                     let before = self.current_signature
                     self.current_signature := method.signature
                     let effects_available = self.require_call_effects(parent.signature.effects, method.node.token)
+                    for effects in parent.signature.inherited_defaults:
+                        self.note_omission(method.node.token, effects)
+                    for param in parent.signature.parameters:
+                        if param.children.len() > 1:
+                            self.note_omission(method.node.token, self.parameter_effects(parent.signature, param.value))
                     self.current_signature := before
                     if not effects_available:
                         return
@@ -271,6 +283,9 @@
         signature.class_constructor := true
         if method is ClassMethod:
             self.track_blocking_call(node, method.signature)
+            signature.effects := method.signature.effects
+            signature.default_effects := method.signature.default_effects
+            signature.inherited_defaults := method.signature.inherited_defaults
             signature.parameters := method.signature.parameters
             signature.parameter_types := method.signature.parameter_types
             signature.body := method.signature.body
@@ -301,6 +316,8 @@
                     for name in owner.fields.keys():
                         let field = owner.fields.get(name)
                         if field is ClassField:
+                            if field.initialized:
+                                self.note_omission(node.token, field.initializer_effects)
                             let checked = self.records.collection_key_issue(self.records.substitute(field.kind, substitutions), node.token)
                             if checked is AnalysisIssue:
                                 return self.annotation_issue(checked)
@@ -320,6 +337,7 @@
         let kinds: list[string] = []
         let effects: list[string] = []
         let names: set[string] = {}
+        let defaults: map[string, set[string]] = {}
         let providers: list[string] = []
         let found = false
         let parent_signature: Option[Signature] = None
@@ -345,6 +363,8 @@
                 params.append(param)
                 kinds.append(signature.parameter_types.get(part))
                 providers.append(owner.name)
+                if param.children.len() > 1:
+                    defaults.set(param.value, self.parameter_effects(signature, param.value))
             if layout.bases.len() == 1:
                 parent_signature := signature
                 parent_module := owner.module_name
@@ -359,8 +379,10 @@
                     return ''
         let signature = Signature('super', node.token, params, kinds, 'none', [], self.empty_generics)
         signature.effects := effects
+        signature.default_effects := defaults
         if parent_signature is Signature:
             signature.body := parent_signature.body
+            signature.inherited_defaults := parent_signature.inherited_defaults
             signature.module_name := parent_module
             signature.class_constructor := true
         let result = self.call_signature(node, signature, '', parent_call=true,

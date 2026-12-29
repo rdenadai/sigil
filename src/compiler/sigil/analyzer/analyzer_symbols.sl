@@ -99,6 +99,8 @@ export class Signature:
     pub pure: bool = false
     pub proof_only: bool = false
     pub effects: list[string] = []
+    pub default_effects: map[string, set[string]] = {}
+    pub inherited_defaults: list[set[string]] = []
     pub finish_parameter: string = ''
     pub c_import_name: string = ''
     pub c_export_name: string = ''

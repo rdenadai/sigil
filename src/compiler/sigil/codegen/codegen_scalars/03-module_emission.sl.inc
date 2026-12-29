@@ -188,7 +188,13 @@ fn method_dispatch_symbol(receiver: string, name: string, arguments: list[string
 fn direct_signature(signature: Signature, layouts: LoweredTypes) -> bool:
     return signature.generics.names.len() == 0 and supported_body_signature(signature, layouts)
 
+fn suspending_default(effects: set[string]) -> bool:
+    return effects.len() > 1 or effects.len() == 1 and not effects.contains('Blocking')
+
 fn user_effects(signature: Signature) -> bool:
+    for effects in signature.inherited_defaults:
+        if suspending_default(effects):
+            return true
     for requirement in signature.effects:
         if requirement != 'Blocking':
             return true

@@ -144,7 +144,11 @@
                 continue
             let initializer = parameter.children.get(1)
             let default_emitter = self.local_callable_emitter(declared, kind, captures, siblings)
-            let inputs = default_emitter.local_parameters(signature, index)
+            # Like the local function, its default thunks use the closure ABI.
+            default_emitter.effect_handlers := '%handlers'
+            default_emitter.effect_signal := '%signal'
+            default_emitter.effect_returns := true
+            let inputs = default_emitter.local_parameters(signature, index, with_context=true)
             let expected = signature.parameter_types.get(index)
             let returned = try self.local_default_result(signature, initializer, expected)
             default_emitter.returns := returned
@@ -169,7 +173,7 @@
 
     fn call_local_default(self, signature: Signature, callee: string, environment: string, values: list[Operand],
                           index: int64, node: Node) -> Result[Operand, CodegenError]:
-        let arguments = [`ptr {environment}`]
+        let arguments = [`ptr {environment}`, `ptr {self.effect_handlers}`, `ptr {self.effect_signal}`]
         for earlier in 0..index:
             let value = values.get(earlier)
             arguments.append(`{self.layouts.payload_type(value.kind)} {value.value}`)
@@ -178,4 +182,6 @@
         let returned = try self.local_default_result(signature, initializer, expected)
         let value = self.output(`call {self.layouts.llvm_type(returned)} {callee}.default.{index}({', '.join(arguments)})`)
         let result = Operand { kind: returned, value: value, owned: self.needs_storage(returned) }
+        if self.effect_signal != 'null':
+            try self.check_effect_abort()
         return returned == expected ? Ok(result) : self.propagate_result(result, node)

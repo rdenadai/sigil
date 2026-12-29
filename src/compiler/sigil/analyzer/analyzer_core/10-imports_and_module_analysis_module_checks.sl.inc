@@ -565,6 +565,8 @@
                     self.publish(item.value, item.token)
             else if node.kind == 'TestDeclaration':
                 self.analyze_test(node)
+            else if node.kind == 'ProtocolDeclaration':
+                self.protocol_defaults(node)
             else if node.kind == 'ClassDeclaration':
                 let layout = self.classes.get(self.records.class_types.get(node.value, ''))
                 if layout is ClassLayout:
@@ -604,6 +606,7 @@
                     let kind = self.records.substitute(check.signature.hash_uses.get(index), check.bindings)
                     if not self.check_hashed_value(kind, check.token):
                         break
+            self.check_omitted_effects()
             self.validate_blocking_calls()
             for callback in self.c_callback_references:
                 if callback.target.blocking:

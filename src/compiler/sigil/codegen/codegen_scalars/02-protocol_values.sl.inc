@@ -100,9 +100,12 @@
             let returns = protocol_return_kind(method.signature.return_type, receiver.kind)
             let call = Signature(member.value, member.token, method.signature.parameters, types, returns, [], method.signature.generics)
             call.effects := method.signature.effects
+            call.default_effects := method.signature.default_effects
             let result_kind = self.node_kind(member)
             let distributed: set[int64] = junction_kind(result_kind) ? self.junction_parameters(member, call) : {}
-            let arguments = try self.call_arguments(member, call, self.scope, '', distributed=distributed)
+            let label = class_symbol(layout.name, `protocol.{member.value}`)
+            let arguments = try self.call_arguments(member, call, method.signature.module_name, label, held,
+                                                    bindings=method.signature.class_bindings, distributed=distributed)
             if distributed.len() != 0:
                 if user_effects(call):
                     return Err(unsupported(member))

@@ -125,7 +125,7 @@
                 let default = parameter.children.get(1)
                 let checking = self.checking_default
                 self.checking_default := true
-                let actual = self.expression_type(default, kind)
+                let actual = self.parameter_default_type(signature, parameter, default, kind)
                 self.checking_default := checking
                 if kind == 'int8' and actual != '' and not self.fits_narrow_literal(kind, default):
                     break

@@ -281,7 +281,7 @@
         let kinds: list[string] = []
         for index in (static_method ? 0 : 1)..params.children.len():
             let parameter = params.children.get(index)
-            if parameter.children.len() != 1:
+            if parameter.children.len() < 1 or parameter.children.len() > 2:
                 self.skip(parameter.token)
                 return
             let annotation = parameter.children.get(0)
@@ -305,6 +305,7 @@
         let produced = asynchronous ? self.records.apply_type('Task', [output]) : output
         let signature = Signature(method.value, method.token, parameters, kinds, produced, [], self.empty_generics)
         signature.asynchronous := asynchronous
+        signature.module_name := self.module_name
         signature.blocking := blocking
         signature.effects := required
         signature.pure := (not blocking and required.len() == 0 and

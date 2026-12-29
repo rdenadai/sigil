@@ -1,10 +1,12 @@
 """Check native argument binding and lifetimes of omitted defaults."""
 
+import json
 from pathlib import Path
 
 import pytest
 
 from src.runtime_sources import RuntimeParts
+from tests.frontend.native_check import run_check
 from tests.frontend.test_native_objects import build_and_run
 
 
@@ -119,3 +121,125 @@ fn main():
     )
     result = build_and_run(native_codegen, tmp_path)
     assert (result.returncode, result.stdout, result.stderr) == (0, "argument-2\nok-7\nfailed-1\n", "")
+
+
+_READ = """effect Read:
+    fn number() -> int32:
+        ...
+
+"""
+_NESTED = """fn outer(value: int32 = sample()) -> int32:
+    return value
+
+fn sample(value: int32 = perform Read.number()) -> int32:
+    return value
+
+"""
+_INHERITED = """class Base:
+    value: int32 = 0
+    fn new(x: int32 = perform Read.number()):
+        self.value := x
+
+class Child(Base):
+    y: int32 = 9
+
+"""
+
+
+_FIELD = """class Base:
+    value: int32 = perform Read.number()
+
+class Child(Base):
+    fn new():
+        self.value := self.value + 1
+
+"""
+
+
+@pytest.mark.e2e
+@pytest.mark.parametrize(
+    ("declarations", "call"), [(_NESTED, "outer()"), (_INHERITED, "Child().value"), (_FIELD, "Child().value")]
+)
+def test_native_rejects_unhandled_omitted_defaults(
+    native_codegen: Path, tmp_path: Path, declarations: str, call: str
+) -> None:
+    source = _READ + declarations + f"fn main() -> None:\n    print({call})\n"
+    (tmp_path / "main.sl").write_text(source)
+    result = run_check(native_codegen, tmp_path, "--format=json", "main.sl")
+    (error,) = json.loads(result.stdout)["diagnostics"]
+    assert (error["code"], error["line"], error["message"]) == ("E0375", source.count("\n"), "Unhandled effect 'Read'")
+
+
+@pytest.mark.e2e
+@pytest.mark.parametrize(
+    ("source", "expected"),
+    [
+        (
+            _NESTED
+            + """fn main() -> None:
+    print(outer(4))
+    let value = handle outer():
+        effect Read.number() => resume 7
+    print(value)
+""",
+            "4\n7\n",
+        ),
+        (
+            _FIELD
+            + """fn main() -> None:
+    let child = handle Child():
+        effect Read.number() => resume 8
+    print(child.value)
+""",
+            "9\n",
+        ),
+        (
+            _INHERITED
+            + """fn main() -> None:
+    let child = handle Child():
+        effect Read.number() => resume 8
+    print(child.value)
+""",
+            "8\n",
+        ),
+        (
+            """fn main() -> None:
+    let delta = 4
+    fn sample(value: int32 = perform Read.number()) -> int32:
+        return value + delta
+    print(sample(1))
+    let y = handle sample():
+        effect Read.number() => resume 7
+    print(y)
+""",
+            "5\n11\n",
+        ),
+    ],
+)
+def test_native_default_runs_only_in_the_omitting_callers_handler(
+    native_codegen: Path, tmp_path: Path, source: str, expected: str
+) -> None:
+    (tmp_path / "main.sl").write_text(_READ + source)
+    result = build_and_run(native_codegen, tmp_path)
+    assert (result.returncode, result.stdout, result.stderr) == (0, expected, "")
+
+
+@pytest.mark.e2e
+@pytest.mark.parametrize("argument", ["", "'explicit'"])
+def test_native_async_call_checks_blocking_defaults_only_when_omitted(
+    native_codegen: Path, tmp_path: Path, argument: str
+) -> None:
+    (tmp_path / "main.sl").write_text(
+        f"""fn show(text: string = input()) -> string:
+    return text
+
+async fn read() -> string:
+    return show({argument})
+
+fn main():
+    print(show('ok'))
+"""
+    )
+    result = run_check(native_codegen, tmp_path, "--format=json", "main.sl")
+    errors = json.loads(result.stdout)["diagnostics"]
+    assert [(item["code"], item["line"], item["column"]) for item in errors] == ([] if argument else [("E0374", 5, 12)])

@@ -159,6 +159,10 @@
             let label = `{callee}.default.{index}`
             let default = DefaultExpression(label, scope, initializer, kind)
             default.bindings := bindings
+            let effects = signature.default_effects.get(parameter.value)
+            default.effectful := effects is set[string] and suspending_default(effects)
+            if default.effectful and self.effect_signal == 'null':
+                return Err(unsupported(initializer))
             if receiver.kind != '':
                 prefix.append(receiver)
                 default.add_parameter('self', receiver.kind)
@@ -172,7 +176,9 @@
                     return Err(unsupported(initializer))
                 default.error_kind := parts.get(1)
             self.layouts.register_default(default)
-            let result = self.object_invoke(label, default.result(), prefix)
+            let result = self.object_invoke(label, default.result(), prefix, effectful=default.effectful)
+            if default.effectful:
+                try self.check_effect_abort()
             let argument = default.error_kind == '' ? result : try self.propagate_result(result, node)
             values.set(index, self.hold_argument(try self.convert(argument, kind, initializer)))
         return Ok(values)
@@ -181,6 +187,12 @@
         self.substitutions := definition.bindings
         self.returns := definition.result()
         let parameters: list[string] = []
+        if definition.effectful:
+            self.effect_returns := true
+            self.effect_handlers := '%handlers'
+            self.effect_signal := '%signal'
+            parameters.append('ptr %handlers')
+            parameters.append('ptr %signal')
         for index in 0..definition.names.len():
             let kind = definition.types.get(index)
             let name = `%p{index}`

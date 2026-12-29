@@ -101,7 +101,9 @@ export fn specialize_class(template: ClassLayout, kind: string, bindings: map[st
     let specialization = records.substitute(template.self_kind, bindings)
     for name, field in template.fields:
         let field_type = records.substitute(field.kind, bindings)
-        concrete.fields.set(name, ClassField(field.node, field_type, field.initialized, field.constant, field.public))
+        let specialized_field = ClassField(field.node, field_type, field.initialized, field.constant, field.public)
+        specialized_field.initializer_effects := field.initializer_effects
+        concrete.fields.set(name, specialized_field)
     for name, method in template.methods:
         let declared = method.signature
         let parameter_types: list[string] = []
@@ -111,6 +113,8 @@ export fn specialize_class(template: ClassLayout, kind: string, bindings: map[st
         let signature = Signature(declared.name, declared.token, declared.parameters, parameter_types, returns, declared.body, declared.generics)
         signature.asynchronous := declared.asynchronous
         signature.effects := declared.effects
+        signature.default_effects := declared.default_effects
+        signature.inherited_defaults := declared.inherited_defaults
         signature.generator_element := declared.generator_element
         signature.class_bindings := bindings
         let specialized = ClassMethod(method.node, signature, method.is_static, method.public, method.explicit_self)

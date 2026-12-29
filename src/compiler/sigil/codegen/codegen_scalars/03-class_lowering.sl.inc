@@ -86,8 +86,8 @@
         return Operand { kind: kind, value: self.output(call), owned: self.needs_storage(kind) }
 
     fn invoke_method(self, callee: string, signature: Signature, values: list[Operand], start: int64, node: Node,
-                     receiver: string = '', result_kind: string = '') -> Result[Operand, CodegenError]:
-        let effectful = user_effects(signature)
+                     receiver: string = '', result_kind: string = '', field_effects: bool = false) -> Result[Operand, CodegenError]:
+        let effectful = field_effects or user_effects(signature)
         if effectful and self.effect_signal == 'null':
             return Err(unsupported(node))
         let kind = result_kind == '' ? signature.return_type : result_kind
@@ -152,7 +152,13 @@
         let method = owner.source.methods.get(creating ? 'new' : invocation.value)
         let callee = class_symbol(owner.source.name, creating ? 'factory' : `method.{invocation.value}`)
         if method is not ClassMethod:
-            return creating ? Ok(self.object_invoke(callee, layout.source.name, [])) : Err(unsupported(node))
+            let effectful = self.effectful_fields(layout)
+            if not creating or effectful and self.effect_signal == 'null':
+                return Err(unsupported(node))
+            let created = self.object_invoke(callee, layout.source.name, [], effectful=effectful)
+            if effectful:
+                try self.check_effect_abort()
+            return Ok(created)
         if not method.available or not creating and not method.is_static:
             return Err(unsupported(invocation))
         let start = self.managed_slots.len()
@@ -167,7 +173,8 @@
         let values = try self.call_arguments(invocation, signature, owner.source.module_name, callee, bindings=bindings)
         if self.has_precondition(signature):
             self.mark_contract_call(creating ? node : invocation)
-        return self.invoke_method(callee, signature, values, start, node, result_kind=creating ? layout.source.name : '')
+        return self.invoke_method(callee, signature, values, start, node, result_kind=creating ? layout.source.name : '',
+                                  field_effects=creating and self.effectful_fields(layout))
 
     fn assign_object_field(self, node: Node) -> Result[Operand, CodegenError]:
         let target = node.children.get(0)
@@ -331,12 +338,18 @@
         self.lines.append(`    store i64 {identity}, ptr {id_slot}`)
         return Operand { kind: name, value: instance, owned: true }
 
+    fn effectful_fields(self, layout: LoweredClass) -> bool:
+        for field in layout.fields:
+            if suspending_default(field.initializer_effects):
+                return true
+        return false
+
     fn lower_factory(self, layout: LoweredClass) -> Result[list[string], CodegenError]:
         let name = layout.source.name
         let constructor = layout.source.methods.get('new')
         let parameters: list[string] = []
         let effectful = constructor is ClassMethod and user_effects(constructor.signature)
-        if effectful:
+        if effectful or self.effectful_fields(layout):
             self.returns := name
             self.effect_handlers := '%handlers'
             self.effect_signal := '%signal'
@@ -352,7 +365,10 @@
             let field = layout.fields.get(index)
             if field.initialized:
                 let callee = class_symbol(layout.field_owners.get(index), `default.{field.node.value}`)
-                let value = self.object_invoke(callee, field.kind, [], instance)
+                let suspends = suspending_default(field.initializer_effects)
+                let value = self.object_invoke(callee, field.kind, [], instance, suspends)
+                if suspends:
+                    try self.check_effect_abort()
                 self.store_object_field(self.object_field(holder, layout, index), value)
         let result = instance
         if constructor is ClassMethod:

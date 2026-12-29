@@ -66,6 +66,8 @@
             signature.module_name := owner.source.module_name
             signature.asynchronous := declared.asynchronous
             signature.effects := declared.effects
+            signature.default_effects := declared.default_effects
+            signature.inherited_defaults := declared.inherited_defaults
             signature.generator_element := records.substitute(declared.generator_element, bindings)
             signature.class_bindings := bindings
             let suffix = encoding.hex(encoding.utf8(', '.join(dispatch.arguments)))

@@ -9,6 +9,7 @@ export class ClassField:
     pub constant: bool
     pub public: bool
     pub eager: bool = false
+    pub initializer_effects: set[string] = {}
     pub qualified_name: string = ''
 
     fn new(node: Node, kind: string, initialized: bool, constant: bool, public: bool):

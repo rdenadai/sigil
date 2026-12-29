@@ -22,6 +22,8 @@
         signature.module_name := declared.module_name
         signature.asynchronous := declared.asynchronous
         signature.effects := declared.effects
+        signature.default_effects := declared.default_effects
+        signature.inherited_defaults := declared.inherited_defaults
         signature.generator_element := declared.generator_element
         signature.native_intrinsic := declared.native_intrinsic
         signature.measure_group := declared.measure_group

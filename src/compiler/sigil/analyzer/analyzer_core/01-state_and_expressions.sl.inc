@@ -51,6 +51,20 @@ class LemmaArgument:
         self.subject = subject
         self.value = value
 
+class OmittedArgument:
+    pub token: Token
+    pub required: set[string]
+    pub covered: list[HandlerCoverage] = []
+    pub declared: list[string] = []
+    pub enclosing: Option[set[string]] = None
+    pub cleanup: bool = false
+    pub caller: Option[Signature] = None
+    pub callee: Option[Signature] = None
+
+    fn new(token: Token, required: set[string]):
+        self.token = token
+        self.required = required
+
 export class ScalarAnalysis:
     pub bindings: list[Binding] = []
     pub errors: list[AnalysisIssue] = []
@@ -102,6 +116,8 @@ export class ScalarAnalysis:
     lemma_arguments: list[LemmaArgument] = []
     pub erased_lemma_statements: set[string] = {}
     checking_default: bool = false
+    collecting_effects: Option[set[string]] = None
+    omitted_arguments: list[OmittedArgument] = []
     assigned_fields: set[string] = {}
     initialized_fields: set[string] = {}
     super_anchor: Option[Token] = None

@@ -24,7 +24,7 @@
                 let default = param.children.get(1)
                 self.before_instance := self.constructor
                 self.checking_default := true
-                let actual = self.expression_type(default, kind)
+                let actual = self.parameter_default_type(signature, param, default, kind)
                 self.checking_default := false
                 self.before_instance := false
                 if kind == 'int8' and actual != '' and not self.fits_narrow_literal(kind, default):
@@ -230,6 +230,8 @@
         signature.asynchronous := template.asynchronous
         signature.generator_element := self.records.substitute(template.generator_element, bound)
         signature.effects := template.effects
+        signature.default_effects := template.default_effects
+        signature.inherited_defaults := template.inherited_defaults
         for kind in template.print_uses:
             signature.print_uses.append(self.records.substitute(kind, bound))
         for kind in template.text_casts:
@@ -424,6 +426,7 @@
         let repeated: list[string] = []
         let public = true
         let inherited = false
+        let omitted: list[set[string]] = []
         for index in 1..layout.order.len():
             let owner = self.classes.get(layout.order.get(index))
             if owner is not ClassLayout:
@@ -433,6 +436,8 @@
                 continue
             inherited := true
             public := public and method.public
+            for requirement in method.signature.inherited_defaults:
+                omitted.append(requirement)
             let signature = self.member_signature(layout.self_kind, owner, method)
             for required in signature.effects:
                 if not effects.contains(required):
@@ -446,6 +451,8 @@
                 if param.children.len() == 1:
                     params.append(param)
                     kinds.append(signature.parameter_types.get(part))
+                else:
+                    omitted.append(self.parameter_effects(signature, param.value))
             if layout.bases.len() == 1:
                 break
         if repeated.len() != 0 and params.len() != 0:
@@ -453,6 +460,7 @@
             return
         if inherited:
             let signature = Signature('new', layout.node.token, params, kinds, layout.self_kind, [], self.empty_generics)
+            signature.inherited_defaults := omitted
             signature.effects := effects
             let method = ClassMethod(layout.node, signature, false, public, false)
             method.synthetic := true

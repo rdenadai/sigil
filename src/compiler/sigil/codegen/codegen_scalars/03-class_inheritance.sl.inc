@@ -78,7 +78,13 @@
         let index = layout.field_index(parameter.value)
         if index >= 0 and layout.fields.get(index).initialized:
             let callee = class_symbol(layout.field_owners.get(index), `default.{parameter.value}`)
-            let value = self.object_invoke(callee, layout.fields.get(index).kind, [], receiver.value)
+            let field = layout.fields.get(index)
+            let suspends = suspending_default(field.initializer_effects)
+            if suspends and self.effect_signal == 'null':
+                return Err(unsupported(parameter))
+            let value = self.object_invoke(callee, field.kind, [], receiver.value, suspends)
+            if suspends:
+                try self.check_effect_abort()
             return self.convert(value, kind, parameter)
         if kind.starts_with('Option['):
             return Ok(Operand { kind: kind, value: 'zeroinitializer' })
@@ -90,9 +96,17 @@
         let slot = self.entry_slot('ptr')
         self.lines.append(`    store ptr {receiver.value}, ptr {slot}`)
         self.values.set('self', StorageSlot { kind: receiver.kind, address: slot })
+        let parameters = ['ptr %self']
+        if suspending_default(field.initializer_effects):
+            self.effect_handlers := '%handlers'
+            self.effect_signal := '%signal'
+            self.effect_returns := true
+            self.returns := field.kind
+            parameters.append('ptr %handlers')
+            parameters.append('ptr %signal')
         let child = field.node.children.get(field.node.children.get(0).kind == 'TypeAnnotation' ? 1 : 0)
         let value = try self.convert(try self.expression(child), field.kind, child)
         let ty = self.layouts.llvm_type(field.kind)
         self.lines.append(`    ret {ty} {self.retain(value)}`)
         let name = class_symbol(layout.source.name, `default.{field.node.value}`)
-        return Ok(self.defined_function(`internal {ty} {name}(ptr %self)`, self.lines))
+        return Ok(self.defined_function(`internal {ty} {name}({', '.join(parameters)})`, self.lines))

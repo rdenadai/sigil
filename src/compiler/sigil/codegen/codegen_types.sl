@@ -356,6 +356,10 @@ export class LoweredTypes:
             let signature = Signature(name, written.token, written.parameters, parameters, result, written.body, written.generics)
             signature.asynchronous := written.asynchronous
             signature.effects := written.effects
+            signature.module_name := written.module_name
+            signature.class_bindings := bindings
+            signature.default_effects := written.default_effects
+            signature.inherited_defaults := written.inherited_defaults
             signature.pure := written.pure
             concrete.methods.set(name, ClassMethod(method.node, signature, method.is_static, method.public, method.explicit_self))
         for parent in template.parents:

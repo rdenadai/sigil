@@ -256,6 +256,11 @@
                     return ''
         let before = self.copy_narrowing(self.narrowed)
         let outcomes: list[map[int64, string]] = []
+        let initializing = self.constructor and node.kind == 'MatchStatement'
+        let initial = self.initialized_fields
+        let initial_assigned = self.assigned_fields
+        let initialized: list[set[string]] = []
+        let assigned: list[set[string]] = []
         let invalid_arm = false
         for index in 1..node.children.len():
             let arm = node.children.get(index)
@@ -268,7 +273,13 @@
             let empty = node.kind == 'MatchExpression' and self.needs_collection_context(value, direct=true)
             self.narrowed := self.copy_narrowing(before)
             let prior_errors = self.errors.len()
+            if initializing:
+                self.initialized_fields := self.copy_fields(initial)
+                self.assigned_fields := self.copy_fields(initial_assigned)
             let kind = self.match_variant_arm(arm, subject, operand, empty and place != '' ? place : expected, empty and place == '')
+            if initializing:
+                initialized.append(self.initialized_fields)
+                assigned.append(self.assigned_fields)
             outcomes.append(self.narrowed)
             self.narrowed := before
             if arm.children.len() == 3:
@@ -343,6 +354,9 @@
         if not covered:
             outcomes.append(before)
         self.narrowed := self.common_narrowing(outcomes)
+        if initializing:
+            self.initialized_fields := self.common_fields(initialized)
+            self.assigned_fields := self.common_fields(assigned)
         if node.kind in ['MatchStatement', 'HandlerTailMatch']:
             return subject
         if absent and results.len() == 0 and pending.len() == 0 and expected == '':
@@ -428,6 +442,7 @@
             parameters.append(self.records.substitute(kind, bindings))
         let returns = self.records.substitute(declared.return_type, bindings)
         let signature = Signature(declared.name, declared.token, declared.parameters, parameters, returns, [], self.empty_generics)
+        signature.default_effects := declared.default_effects
         signature.blocking := declared.blocking
         signature.asynchronous := declared.asynchronous
         signature.effects := declared.effects

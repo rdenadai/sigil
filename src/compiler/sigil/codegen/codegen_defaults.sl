@@ -8,6 +8,7 @@ export class DefaultExpression:
     pub names: list[string] = []
     pub types: list[string] = []
     pub error_kind: string = ''
+    pub effectful: bool = false
     pub bindings: map[string, string] = {}
 
     fn new(label: string, scope: string, expression: Node, kind: string):

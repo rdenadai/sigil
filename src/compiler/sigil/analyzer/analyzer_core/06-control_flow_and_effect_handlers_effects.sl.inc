@@ -52,13 +52,29 @@
             self.error(token, 'E0375', 'An assert_matches pattern cannot perform an effect; bind the value with let first')
             return false
         let current = self.current_signature
-        if self.checking_default or current is None and self.current_class != '':
+        if current is None and self.current_class != '' and self.collecting_effects is None:
             self.skip(token)
             return false
         let catalog = self.effect_catalog.get(effect_name)
         if catalog is None:
             catalog := self.exports.effect_catalog.get(effect_name)
         let identity = catalog is EffectOperations ? catalog.canonical : effect_name
+        if operation != '':
+            if self.covered_operation(identity, operation):
+                return true
+        else:
+            if catalog is EffectOperations and self.effect_coverage.len() != 0:
+                let all_covered = true
+                for name in catalog.operations.keys():
+                    if not self.covered_operation(identity, name):
+                        all_covered := false
+                        break
+                if all_covered:
+                    return true
+        let collecting = self.collecting_effects
+        if collecting is set[string]:
+            collecting.add(identity)
+            return true
         if self.lambda_depth > 0:
             if self.lambda_effects.contains(identity):
                 return true
@@ -75,18 +91,6 @@
             if current is Signature:
                 current.blocking := true
             return true
-        if operation != '':
-            if self.covered_operation(identity, operation):
-                return true
-        else:
-            if catalog is EffectOperations and self.effect_coverage.len() != 0:
-                let all_covered = true
-                for name in catalog.operations.keys():
-                    if not self.covered_operation(identity, name):
-                        all_covered := false
-                        break
-                if all_covered:
-                    return true
         let display = catalog is EffectOperations and effect_name == identity ? catalog.name : effect_name
         self.error(token, 'E0375', `Unhandled effect '{display}'`)
         return false

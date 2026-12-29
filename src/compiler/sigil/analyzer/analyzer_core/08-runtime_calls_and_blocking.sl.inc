@@ -18,7 +18,12 @@
             self.error(node.token, 'E0374', 'Blocking call in async fn would stop every Task',
                        help='Await io.read_line() from std.files.io instead of calling input()')
             return ''
-        if self.checking_default or self.lambda_depth > 0 or self.current_signature is None and self.current_class != '':
+        let collecting = self.collecting_effects
+        if collecting is set[string]:
+            collecting.add('Blocking')
+            self.annotate(node, 'string', '@blocking-input')
+            return 'string'
+        if self.lambda_depth > 0 or self.current_signature is None and self.current_class != '':
             self.skip(node.token)
             return ''
         let current = self.current_signature
@@ -30,6 +35,9 @@
     fn track_blocking_call(self, node: Node, callee: Signature) -> None:
         if self.callback_lambda:
             self.c_callback_references.append(FunctionReference(callee, node.token))
+        if self.collecting_effects is set[string]:
+            self.note_omission(node.token, {}, callee)
+            return
         let current = self.current_signature
         if current is Signature:
             self.blocking_calls.append(BlockingEdge(current, callee, node.token,
