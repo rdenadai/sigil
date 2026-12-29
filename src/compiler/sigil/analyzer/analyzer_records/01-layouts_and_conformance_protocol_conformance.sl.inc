@@ -81,7 +81,8 @@
         if self.is_callable_kind(actual):
             return bound_failure(self.shown(actual), protocol_name)
         let object_layout = self.class_layouts.get(self.base(actual))
-        if protocol_name == CORE_DEFAULT and (self.has_primitive_static(actual) or
+        let refined = self.refinements.get(actual)
+        if protocol_name == CORE_DEFAULT and (self.has_primitive_static(actual) or refined is RefinementLayout and refined.has_default or
                 actual == 'none' or self.base(actual) in ['Option', 'list', 'map', 'set']):
             return ''
         if protocol_name == CORE_PARSABLE and (self.has_primitive_static(actual) or self.refinements.get(actual) is not None):
@@ -352,6 +353,12 @@
     pub fn junction(self, kind: string) -> bool:
         return self.base(kind) in ['any', 'all']
 
+    pub fn junction_parameter(self, kind: string) -> bool:
+        let payload = kind
+        loop self.base(payload) == 'Option':
+            payload := self.arguments(payload).get(0)
+        return self.junction(payload)
+
     pub fn contains_junction(self, kind: string) -> bool:
         if kind == JSON_TYPE:
             return false
@@ -398,7 +405,7 @@
         return refinement_storage(kind) in ['none', 'bool', 'byte', 'char', 'complex', 'float32', 'float64', 'int8', 'int32', 'int64', 'string']
 
     pub fn junction_retype(self, kind: string, place: string) -> bool:
-        if kind == place:
+        if kind == place or refinement_storage(kind) == place:
             return true
         if self.protocol_layout(place) is RecordLayout:
             return self.value_conformance(kind, place, GenericParameters()) == ''

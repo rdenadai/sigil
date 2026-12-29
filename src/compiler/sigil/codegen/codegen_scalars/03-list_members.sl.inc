@@ -19,6 +19,14 @@
         let failed = self.output(`icmp eq i8 {status}, 0`)
         self.guard(failed, '.out_of_memory', token)
 
+    fn junction_sequence_receiver(self, kind: string) -> bool:
+        if not junction_kind(kind):
+            return self.layouts.reference_family(kind) in ['list', 'array', 'tuple', 'string']
+        for member in junction_parts(kind):
+            if not self.junction_sequence_receiver(member):
+                return false
+        return true
+
     fn list_length(self, receiver: string) -> string:
         return self.output(`call i64 @.sigil.list.len(ptr {receiver})`)
 
@@ -162,6 +170,8 @@
             return Err(unsupported(member))
         let first = member.children.get(0)
         let position = supplied is list[Operand] ? supplied.get(0) : try self.expression(first)
+        if name == 'get' and count == 1 and junction_kind(position.kind):
+            return self.distribute_binary(member, self.node_kind(member), receiver, position)
         let index = try self.coerce(position, 'int64', first)
         let arguments = `ptr {sequence}, i64 {index}, ptr {slot}`
         if family == 'array' and name == 'get' and count == 1 and not self.needs_storage(element):

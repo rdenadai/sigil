@@ -97,6 +97,12 @@
         let start = self.managed_slots.len()
         let owner = Operand { ...receiver, value: self.retain(receiver), owned: true }
         self.hold_temporary(owner)
+        if member.value == 'contains' and junction_kind(self.node_kind(member)):
+            let item = self.hold_argument(try self.expression(member.children.get(0)))
+            let indexes: set[int64] = {1}
+            let result = try self.distribute_call(member, self.node_kind(member), None, '@hashed', [owner, item], indexes)
+            self.release_temporaries(start)
+            return Ok(result)
         let result = try self.hashed_operation(owner, member, token)
         self.release_temporaries(start)
         return Ok(result)

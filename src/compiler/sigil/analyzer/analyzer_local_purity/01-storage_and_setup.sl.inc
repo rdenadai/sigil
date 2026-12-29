@@ -105,7 +105,7 @@ class LocalPurity:
                 if not self.structural(unit.layouts.substitute(field.kind, types), unit, seen):
                     return false
             return true
-        if family not in ['list', 'set', 'map', 'array', 'tuple', 'tuple...', 'Option', 'Result', 'Union']:
+        if family not in ['list', 'set', 'map', 'array', 'tuple', 'tuple...', 'Option', 'Result', 'Union', 'any', 'all']:
             return false
         let parts = unit.layouts.arguments(kind)
         for offset in 0..(family == 'array' ? 1 : parts.len()):

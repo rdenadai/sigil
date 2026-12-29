@@ -222,6 +222,10 @@
         return self.default_operand(kind, node)
 
     fn default_operand(self, kind: string, node: Node) -> Result[Operand, CodegenError]:
+        let raw = refinement_storage(kind)
+        if raw != kind:
+            let base = try self.default_operand(raw, node)
+            return Ok(Operand { ...base, kind: kind })
         if array_parts(kind).len() != 0:
             return self.default_array(kind, node)
         if kind == 'string':

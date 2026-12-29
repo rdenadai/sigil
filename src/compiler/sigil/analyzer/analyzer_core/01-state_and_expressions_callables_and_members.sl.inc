@@ -219,9 +219,9 @@
                 return ''
             let wanted = types.get(position)
             let actual = self.expression_type(argument, wanted)
-            if self.records.base(result) == 'Task' and self.records.junction(actual) and not self.records.junction(wanted) and wanted != 'bool':
+            if self.records.base(result) == 'Task' and self.records.junction(actual) and not self.records.junction_parameter(wanted) and wanted != 'bool':
                 return self.junction_task_error(node.token)
-            if (indices is list[string] and self.records.junction(actual) and not self.records.junction(wanted) and
+            if (indices is list[string] and self.records.junction(actual) and not self.records.junction_parameter(wanted) and
                 wanted != 'bool' and self.junction_argument_fits(wanted, actual, argument, 0)):
                 if node.children.len() != count:
                     self.skip(argument.token)
@@ -351,10 +351,13 @@
             if needed != actual:
                 self.place_protocol(value, actual, needed, interface_layout, placement ?? value.token)
             return true
-        if (target != actual and self.records.junction(target) and self.records.base(target) == self.records.base(actual) and
-            self.records.junction_retype(actual, target)):
-            self.place_junction_members(value, actual, target, placement ?? value.token)
-            return true
+        if target != actual and self.records.junction(actual) and self.records.junction_parameter(target):
+            let payload = target
+            loop self.records.base(payload) == 'Option':
+                payload := self.records.arguments(payload).get(0)
+            if self.records.junction_retype(actual, payload):
+                self.place_junction_members(value, actual, payload, placement ?? value.token)
+                return true
         if self.place_container_protocols(value, actual, target, placement ?? value.token):
             return true
         if self.defer_pure_callback(needed, actual, value):
@@ -543,6 +546,8 @@
                     return ''
                 results.append(result)
             return self.records.apply_type(self.records.base(kind), results)
+        if depth > 0 and node.token.kind in ['-', '+', '~'] and refinement_storage(kind) != kind:
+            return self.unary_result(node, refinement_storage(kind), depth)
         if depth > 0 and node.token.kind in ['++', '--']:
             if numeric_type(kind) or kind in ['byte', 'complex']:
                 return kind
@@ -575,11 +580,16 @@
         let family = self.records.base(kind)
         if (family == 'list' and operand.kind == 'ListLiteral' or family == 'array' and operand.kind == 'ArrayLiteral'):
             let element = self.records.arguments(kind).get(0)
-            if numeric_type(element) and element not in ['byte', 'complex']:
+            let base = refinement_storage(element)
+            if numeric_type(base) and base not in ['byte', 'complex']:
                 for value in operand.children:
-                    if not self.is_number_operand(value, element):
+                    if not self.is_number_operand(value, base):
                         return ''
                 return kind
+        if family == 'Union' and operand.kind == 'JunctionLiteral':
+            let parts = self.records.arguments(kind)
+            if parts.contains('float64') and not parts.contains('float32'):
+                return '@wide-float'
         if self.records.base(kind) == 'Result' and operand.kind == 'CallExpression' and operand.value in ['Ok', 'Err']:
             return kind
         if self.records.base(kind) != 'Option':

@@ -87,6 +87,20 @@
         let pointer = self.output(`call ptr @sigil_enum_new(ptr {table}, i64 {tag}, ptr {slot})`)
         return Ok(Operand { kind: kind, value: pointer, owned: true })
 
+    fn widen_refined_record(self, operand: Operand, target: string, node: Node) -> Result[Operand, CodegenError]:
+        let layout = self.layouts.record_layout(target)
+        if layout is not LoweredRecord:
+            return Err(unsupported(node))
+        let source_type = self.layouts.llvm_type(operand.kind)
+        let target_type = self.layouts.llvm_type(target)
+        let result = 'zeroinitializer'
+        # The analyzer verified that all fields retain their storage type.
+        for index in 0..layout.fields.len():
+            let kind = layout.fields.get(index).kind
+            let value = self.output(`extractvalue {source_type} {operand.value}, {index}`)
+            result := self.output(`insertvalue {target_type} {result}, {self.layouts.payload_type(kind)} {value}, {index}`)
+        return Ok(Operand { ...operand, kind: target, value: result })
+
     fn insert_record_field(self, ty: string, aggregate: string, index: int64, operand: Operand, replacing: bool) -> string:
         let field_type = self.layouts.payload_type(operand.kind)
         let value = operand.kind == 'none' ? '0' : self.snapshot(operand)

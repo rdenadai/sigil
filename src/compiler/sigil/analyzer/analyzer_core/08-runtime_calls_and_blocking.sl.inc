@@ -129,7 +129,7 @@
                 self.functions.get('collect') is None and self.imported_functions.get('collect') is None):
                 self.error(node.token, 'E0361', `Unknown callable 'collect'`)
             return ''
-        if (stage.kind == 'ClassMemberAccess' or
+        if (stage.kind == 'ClassMemberAccess' or stage.kind == 'IndexedCall' and stage.children.len() == 1 or
             stage.kind == 'ReceiverMember' and stage.children.get(0).kind == 'IndexExpression' and
             stage.children.get(1).kind == 'ClassMemberAccess' and stage.children.get(1).children.len() == 0):
             return self.pipe_call(node, left, kind, stage, expected, route='@pipe-member')
@@ -161,7 +161,7 @@
         let arguments: list[Node] = [left]
         for part in stage.children:
             arguments.append(part)
-        return Node('CallExpression', stage.value, token, arguments)
+        return Node(stage.kind == 'IndexedCall' ? stage.kind : 'CallExpression', stage.value, token, arguments)
 
     fn pipe_call(self, node: Node, left: Node, kind: string, stage: Node, expected: string, route: string = '@pipe-call') -> string:
         let call = route == '@pipe-expression' ? replace_pipe_placeholder(stage, left) :
@@ -214,6 +214,10 @@
         if node.value == 'ptr' and self.builtin_pointer_name():
             return self.pointer_constructor(node)
         if index < 0 and self.lookup(node.value) < 0:
+            if node.value.starts_with('.refined.'):
+                let conversion = self.records.refinements.get(node.value)
+                if conversion is RefinementLayout:
+                    return self.refinement_cast(node, conversion)
             if self.records.named_type(node.value):
                 let refinement = self.records.named_refinement(node.value)
                 if refinement is RefinementLayout:

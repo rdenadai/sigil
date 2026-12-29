@@ -21,7 +21,7 @@
         let arguments: list[Node] = [value]
         for part in stage.children:
             arguments.append(part)
-        return Node('CallExpression', stage.value, token, arguments)
+        return Node(stage.kind == 'IndexedCall' ? stage.kind : 'CallExpression', stage.value, token, arguments)
 
     fn hold_argument(self, value: Operand) -> Operand:
         if self.needs_storage(value.kind):

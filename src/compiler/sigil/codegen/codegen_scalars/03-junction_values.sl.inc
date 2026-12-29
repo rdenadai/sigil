@@ -195,7 +195,7 @@
             self.release(item)
             let predicate = node.value == 'not in' ? 'eq' : 'ne'
             return Ok(Operand { kind: 'bool', value: self.output(`icmp {predicate} i8 {status}, 0`) })
-        if node.kind == 'CallExpression' and node.value in ['compare', 'equals', 'contains']:
+        if node.kind == 'CallExpression' and node.value in ['compare', 'equals', 'contains', 'get']:
             return self.junction_builtin_member(node, left, right)
         let source_left = node.children.get(0)
         let source_right = node.children.get(1)
@@ -222,8 +222,20 @@
 
     fn junction_builtin_member(self, node: Node, left: Operand, right: Operand) -> Result[Operand, CodegenError]:
         let family = self.layouts.reference_family(left.kind)
-        if node.value == 'contains' and family in ['list', 'array']:
+        if node.value == 'get' and family in ['list', 'array']:
             let element = family == 'list' ? list_element(left.kind) : array_parts(left.kind).get(0)
+            let index = try self.coerce(right, 'int64', node)
+            let slot = self.entry_slot(self.layouts.element_storage_type(element))
+            let access = family == 'array' ? 'sigil_array_get' : list_access_name(element, 'get')
+            let status = self.output(`call i8 @{access}(ptr {left.value}, i64 {index}, ptr {slot})`)
+            self.check_indexed_status(status, left, index, 'get', node.token)
+            return Ok(Operand { kind: element, value: self.load_element(slot, element), owned: self.needs_storage(element) })
+        if node.value == 'contains' and family == 'string':
+            let status = self.output(`call i8 @sigil_string_contains(ptr {left.value}, ptr {right.value})`)
+            return Ok(Operand { kind: 'bool', value: self.output(`icmp ne i8 {status}, 0`) })
+        if node.value == 'contains' and family in ['list', 'array', 'tuple']:
+            let element = family == 'list' ? list_element(left.kind) :
+                family == 'tuple' ? variadic_tuple_element(left.kind) : array_parts(left.kind).get(0)
             let item = try self.convert(right, element, node)
             let slot = self.entry_slot(self.layouts.element_storage_type(element))
             self.store_element(slot, element, item.value)

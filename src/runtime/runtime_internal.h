@@ -408,6 +408,7 @@ uint64_t sigil_tuple_hash(const sigil_tuple *tuple);
 void sigil_tuple_retain(sigil_tuple *tuple);
 void sigil_tuple_release(sigil_tuple *tuple);
 uint64_t sigil_tuple_len(const sigil_tuple *tuple);
+uint8_t sigil_tuple_contains(const sigil_tuple *tuple, const void *value);
 uint8_t sigil_tuple_get(const sigil_tuple *tuple, uint64_t index, void *destination);
 uint8_t sigil_tuple_freeze(sigil_tuple *tuple);
 void *sigil_tuple_iterator_new(sigil_tuple *tuple, const sigil_type_ops *ops);

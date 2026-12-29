@@ -189,6 +189,12 @@
         return members
 
     fn named_type_test(self, target: Node) -> Option[Node]:
+        if target.kind == 'IndexExpression' and target.children.len() == 2:
+            let base = self.named_type_test(target.children.get(0))
+            let part = self.bracket_type(target.children.get(1))
+            if base is Node and base.children.len() == 0 and part is Node:
+                return Node('TypeAnnotation', base.value, base.token, [part])
+            return None
         if target.kind not in ['Identifier', 'ClassMemberAccess'] or self.lookup(target.value) >= 0:
             return None
         let name = target.value

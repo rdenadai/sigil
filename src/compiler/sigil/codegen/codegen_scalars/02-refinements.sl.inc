@@ -51,7 +51,7 @@
             let clause = entry.node.children.get(1)
             let token = clause.token
             let place = `{self.diagnostic_filename(owner.filename)}:{token.line}:{token.column}`
-            let report = self.contract_text(`{layout.source_name} requires {entry.clause}\n  --> {place}`)
+            let report = self.contract_text(`{entry.source_name} requires {entry.clause}\n  --> {place}`)
             let callee = symbol(predicate.module_name, predicate.name)
             let outer = self.contract_can_stop(clause.children.get(0)) ? self.enter_contract_report(report) : ''
             let holds = self.output(`call i1 {callee}({self.layouts.llvm_type(held.kind)} {held.value})`)

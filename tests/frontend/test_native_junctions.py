@@ -266,3 +266,58 @@ fn main():
     )
     result = build_and_run(native_codegen, tmp_path)
     assert (result.returncode, result.stdout, result.stderr) == (0, "any(13, 23, 14, 24)\n", "")
+
+
+@pytest.mark.e2e
+def test_native_comptime_junction_conditions(native_codegen: Path, tmp_path: Path) -> None:
+    (tmp_path / "main.sl").write_text(
+        """type Step = int32 where value == any(1, 2, 4)
+
+pure fn check(x: int64) -> bool:
+    return x == any(4, 6)
+
+pure fn check_all(x: int32) -> bool:
+    return all(1, 2, 3) + 1 <= x
+
+pure fn selected(i: int32) -> bool:
+    return any(2, 7)[i] == 7
+
+const YES = comptime check(6)
+const NO = comptime check_all(3)
+const PICK = comptime selected(1)
+
+fn main() -> None:
+    let good: Step = 4
+    print(YES)
+    print(NO)
+    print(PICK)
+    print(good)
+""",
+        encoding="utf-8",
+    )
+    result = build_and_run(native_codegen, tmp_path)
+    assert (result.returncode, result.stdout, result.stderr) == (0, "true\nfalse\ntrue\n4\n", "")
+
+
+def test_native_refinement_default_checks_all_conditions(native_frontend: None, tmp_path: Path) -> None:
+    source = tmp_path / "main.sl"
+    source.write_text(
+        """type Port = int32 where value > 0
+type Small = Port where value < 1024
+
+fn main() -> None:
+    print(Small.default())
+""",
+        encoding="utf-8",
+    )
+    frontend = NativeFrontend.configured()
+    assert frontend is not None
+    checked = frontend.run("check", ["--format=json", str(source)], b"", str(source))
+    diagnostics = json.loads(checked.stdout)["diagnostics"]
+    assert [(item["code"], item["message"], item["note"]) for item in diagnostics] == [
+        (
+            "E0362",
+            "The type 'Small' has no 'default'",
+            "The default of int32 breaks its condition: Port requires value > 0",
+        ),
+    ]

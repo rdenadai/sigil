@@ -6,6 +6,10 @@
         for argument in member.children:
             if argument.kind == 'TypeArguments':
                 continue
+            if argument.kind == 'ClassMemberAccess':
+                let info = self.kinds.get(key(argument.kind, argument.token, argument.value))
+                if info is Annotation and info.variant != '' and self.layouts.enum_layout(info.inferred) is EnumLayout:
+                    continue
             if argument.kind == 'CastExpression' and argument.children.len() == 1 and argument.children.get(0).kind == 'IntegerLiteral':
                 continue
             if argument.kind not in ['IntegerLiteral', 'FloatLiteral', 'StringLiteral', 'CharLiteral', 'ByteLiteral', 'BooleanLiteral', 'NoneLiteral']:
@@ -80,8 +84,8 @@
             return Ok(Operand { kind: kind, value: self.output(`xor {ty} {value}, -1`) })
         if operation == '-' and kind == 'complex':
             let (real, imag) = self.complex_parts(value)
-            let a = self.output(`fneg double {real}`)
-            let b = self.output(`fneg double {imag}`)
+            let a = self.output(`fsub double 0.0, {real}`)
+            let b = self.output(`fsub double 0.0, {imag}`)
             return Ok(Operand { kind: kind, value: self.pack_complex(a, b) })
         if operation == '-' and floating(kind):
             return Ok(Operand { kind: kind, value: self.output(`fneg {ty} {value}`) })

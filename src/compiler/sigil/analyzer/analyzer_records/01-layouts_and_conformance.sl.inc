@@ -39,6 +39,8 @@ export class RefinementLayout:
     pub parent: string = ''
     pub clause: string = ''
     pub builtin_length: bool = false
+    pub has_default: bool = false
+    pub default_reason: string = ''
     pub source_name: string = ''
     pub predicate: Option[Signature] = None
     pub conversion: Option[Signature] = None

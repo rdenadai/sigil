@@ -25,6 +25,8 @@
         if shape.parameter_types.contains('list[string]'):
             let _ = self.records.apply_type('list', ['string'])
         let signature = Signature(shape.name, shape.token, shape.parameters, shape.parameter_types, returns, [], self.empty_generics)
+        if receiver == 'string' and member.value == 'contains':
+            signature.name := member.value
         let actual = self.call_signature(member, signature, '')
         let default = count == 1 and member.value == 'slice' ? 'slice-tail' : count == 1 and member.value in ['pad_start', 'pad_end'] ? 'pad-space' : ''
         self.annotate(member, actual, '@text-member', receiver, variant=default)
@@ -249,6 +251,17 @@
         if family == 'Option':
             self.error(node.token, 'E0362', `Type '{self.records.shown(receiver)}' has no members`)
             return ''
+        if family == 'tuple...' and member.kind == 'CallExpression' and member.value == 'contains':
+            let element = self.records.arguments(receiver).get(0)
+            if not self.require_equality(element, member.token):
+                return ''
+            let shape = collection_method('list', 'contains', element, element, 1, member.token)
+            if shape is Signature:
+                shape.name := member.value
+                let result = self.call_signature(member, shape, '')
+                self.annotate(member, result, '@collection', receiver)
+                self.annotate(node, result, binding_index=binding)
+                return result
         if family not in ['list', 'set', 'map', 'array']:
             let result = self.record_member(receiver, member, node.token, expected)
             self.annotate(node, result, binding_index=binding)
@@ -332,7 +345,7 @@
         if arguments.len() != shape.parameter_types.len() and shape.parameter_types.len() == 0:
             self.error(member.token, 'E0306', `{shape.name} expects no arguments`)
             return ''
-        if family in ['list', 'array'] and member.value == 'contains':
+        if member.value == 'contains' or family in ['list', 'array'] and member.value == 'get' and arguments.len() == 1:
             signature.name := member.value
         let inferred = self.call_signature(Node(member.kind, member.value, member.token, arguments), signature, '')
         let actual = implicit_absent and inferred != '' ? value : inferred

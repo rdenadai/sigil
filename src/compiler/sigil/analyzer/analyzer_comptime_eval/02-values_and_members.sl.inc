@@ -74,6 +74,10 @@
                 return Err(constant_failure('string index is out of bounds'))
             let character = char(value.text.slice(position, position + 1))
             return Ok(ConstantValue('char', int64(character)))
+        if self.records.junction(value.kind):
+            if position < 0 or position >= value.items.len():
+                return Err(constant_failure(`Runtime error: junction index {position} out of range for length {value.items.len()}`))
+            return Ok(self.constant_junction(self.records.base(value.kind), [value.items.get(position)], value.kind))
         if self.records.base(value.kind) not in ['list', 'array', 'tuple']:
             return Err(unsupported(node))
         if position < 0 or position >= value.items.len():

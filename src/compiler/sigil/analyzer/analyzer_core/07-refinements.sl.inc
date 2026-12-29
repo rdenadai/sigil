@@ -156,11 +156,37 @@
                 let parsing = self.functions.get(self.refinement_symbol(layout, 'parse'), -1)
                 if predicate >= 0 and conversion >= 0:
                     layout.predicate := self.signatures.get(predicate)
+                    layout.has_default := self.prove_refinement_default(layout)
                     layout.conversion := self.signatures.get(conversion)
                     if parsing >= 0:
                         layout.parsing := self.signatures.get(parsing)
 
+    fn prove_refinement_default(self, layout: RefinementLayout) -> bool:
+        # Only inherit a default if the base value proves every condition.
+        let raw = refinement_storage(layout.kind)
+        if not self.records.has_primitive_static(raw):
+            return false
+        let value = ConstantValue(raw)
+        let current: Option[RefinementLayout] = layout
+        loop current is RefinementLayout:
+            let proven = raw in ['byte', 'char'] ? None : self.refinement_constant_proof(current, value)
+            if proven is not bool or not proven:
+                let reason = proven is bool ? 'breaks its condition' : 'is not known to meet its condition'
+                layout.default_reason := `The default of {raw} {reason}: {current.source_name} requires {current.clause}`
+                return false
+            current := self.records.refinements.get(current.parent)
+        return true
+
     fn refinement_member(self, node: Node, member: Node, layout: RefinementLayout, expected: string) -> string:
+        if member.kind == 'CallExpression' and member.value == 'default':
+            if not layout.has_default:
+                self.error(member.token, 'E0362', `The type '{layout.source_name}' has no 'default'`, note=layout.default_reason)
+                return ''
+            if member.children.len() != 0:
+                self.error(member.token, 'E0306', `{layout.source_name}.default expects no arguments`)
+                return ''
+            self.annotate(node, layout.kind, '@refined-default')
+            return layout.kind
         if member.kind != 'CallExpression' or member.value not in ['from', 'parse']:
             self.error(member.token, 'E0362', `The type '{layout.source_name}' has no member '{member.value}'`)
             return ''
@@ -210,6 +236,19 @@
         if actual == '' or not expected.contains('.refined.'):
             return actual
         let target = self.refinement_target(expected)
+        if self.records.base(target) == 'Union':
+            # An unrefined literal may enter exactly one compatible member.
+            let selected = ''
+            for member in self.records.arguments(target):
+                if self.records.accepts(member, actual):
+                    return actual
+                if refinement_storage(member) == actual:
+                    if selected != '':
+                        return actual
+                    selected := member
+            if selected == '':
+                return actual
+            target := selected
         let layout = self.records.refinements.get(target)
         if layout is not RefinementLayout or self.records.accepts(target, actual) or actual == 'none':
             return actual

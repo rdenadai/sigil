@@ -49,6 +49,12 @@
             if helper is Signature:
                 name := `.literal.{helper.module_name}.{helper.name}`
                 self.imported_functions.set(name, helper)
+            else:
+                let refinement = self.records.named_refinement(name)
+                if refinement is RefinementLayout:
+                    # The template may be imported alone or expanded under
+                    # a caller-local declaration with the same source name.
+                    name := refinement.kind
         let children: list[Node] = []
         for child in node.children:
             children.append(self.bind_numeric_names(child))
@@ -84,7 +90,7 @@
         # Only expand direct helper calls when the declaration is available
         # in the defining module and no local would capture the reference.
         if node.kind == 'CallExpression':
-            if self.imported_functions.get(node.value) is None:
+            if self.imported_functions.get(node.value) is None and self.records.refinements.get(node.value) is None:
                 return false
         else if node.kind == 'Identifier':
             return self.imported_values.get(node.value) is not None

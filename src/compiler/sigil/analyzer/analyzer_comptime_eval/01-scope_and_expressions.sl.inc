@@ -146,6 +146,14 @@ export class ConstantEvaluator:
             return Ok(ConstantValue('none'))
         if node.kind == 'StringTemplate':
             return self.string_template(node, locals, depth + 1)
+        if node.kind == 'JunctionLiteral':
+            let items: list[ConstantValue] = []
+            let types = self.records.junction(hint) ? self.records.arguments(hint) : []
+            let element = types.len() == 1 ? types.get(0) : ''
+            for child in node.children:
+                let item = try self.evaluate(child, locals, depth + 1, element)
+                items.append(element == '' ? item : try self.coerce_constant(element, item, depth + 1))
+            return Ok(self.constant_junction(node.value.lower(), items, hint))
         if node.kind in ['ListLiteral', 'ArrayLiteral', 'TupleLiteral']:
             return self.sequence_literal(node, locals, depth + 1, hint)
         if node.kind in ['MapLiteral', 'SetLiteral']:
@@ -168,7 +176,7 @@ export class ConstantEvaluator:
             if node.token.kind == '-' and child.kind == 'IntegerLiteral' and minimum_integer_magnitude(child.value):
                 return Ok(ConstantValue('int64', int64.lowest()))
             let value = try self.evaluate(child, locals, depth + 1, hint)
-            return constant_unary(node.token.kind, value)
+            return self.constant_unary_members(node.token.kind, value, depth + 1)
         if node.kind in ['BinaryExpression', 'LogicalExpression']:
             return self.binary_expression(node, locals, depth + 1, hint)
         if node.kind == 'TernaryExpression':

@@ -63,6 +63,12 @@
                 order.append(target.parameter_index(first.parameters.get(index).value))
         return order
 
+    fn junction_parameter(self, kind: string) -> bool:
+        let payload = kind
+        loop option_part(payload) != '':
+            payload := option_part(payload)
+        return junction_kind(payload)
+
     fn junction_parameters(self, node: Node, signature: Signature) -> set[int64]:
         let distributed: set[int64] = {}
         let position: int64 = 0
@@ -82,7 +88,7 @@
                 for kind in kinds:
                     if position < signature.parameter_types.len():
                         let wanted = signature.parameter_types.get(position)
-                        if junction_kind(kind) and not junction_kind(wanted) and wanted != 'bool':
+                        if junction_kind(kind) and not self.junction_parameter(wanted) and wanted != 'bool':
                             distributed.add(position)
                     position += 1
                 continue
@@ -98,7 +104,7 @@
             if slot >= 0 and slot < signature.parameter_types.len():
                 let wanted = signature.parameter_types.get(slot)
                 let given = self.node_kind(collection_argument(argument))
-                if junction_kind(given) and not junction_kind(wanted) and wanted != 'bool':
+                if junction_kind(given) and not self.junction_parameter(wanted) and wanted != 'bool':
                     distributed.add(slot)
         return distributed
 
@@ -221,7 +227,10 @@
                 for index in offset..values.len():
                     let value = try emitter.convert(values.get(index), signature.parameter_types.get(index - offset), node)
                     placed.append(value)
-                result := emitter.object_invoke(target, signature.return_type, placed, receiver)
+                if signature.native_intrinsic.starts_with('llvm.'):
+                    result := try emitter.native_call(signature, placed, node)
+                else:
+                    result := emitter.object_invoke(target, signature.return_type, placed, receiver)
                 if result.kind == 'none':
                     result := Operand { kind: 'none', value: '0' }
                 for value in placed:

@@ -251,7 +251,8 @@
         if family == 'tuple' and (not self.fixed_tuple_matchable(subject) or self.records.frozen_class_cycle(subject) != ''):
             self.skip(node.token)
             return ''
-        let optional_class = family == 'Option' and self.classes.get(self.records.base(self.records.arguments(subject).get(0))) is ClassLayout
+        let optional_class = family == 'Option' and (self.records.junction_parameter(subject) or
+            self.classes.get(self.records.base(self.records.arguments(subject).get(0))) is ClassLayout)
         if ((family not in ['Result', 'tuple'] and not optional_class and not union_subject and self.records.contains_class(subject)) or
             (self.class_order.len() != 0 and self.composite_enum_match(subject) and self.records.contains_class(subject))):
             self.skip(node.token)

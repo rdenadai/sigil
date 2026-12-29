@@ -24,6 +24,8 @@
         let right = try self.evaluate(node.children.get(1), rhs, depth, wide)
         if operator in ['AND', 'OR']:
             return Ok(boolean_value(right.number != 0))
+        if self.records.junction(left.kind) or self.records.junction(right.kind):
+            return self.constant_binary_members(node, left, right, depth + 1, wide)
         if operator == 'IN' or node.value == 'not in':
             let contains = try self.constant_membership(left, right, depth)
             return Ok(boolean_value(contains != (node.value == 'not in')))
@@ -37,6 +39,50 @@
                 same := (try constant_binary('==', left, right)).number != 0
             return Ok(boolean_value(same != (node.value == 'is not')))
         return constant_binary(operator, left, right, wide)
+
+    # Preserve the members for further operations. Conditions read the cached
+    # reduction, including the empty identities any() = false and all() = true.
+    fn constant_junction(self, mode: string, items: list[ConstantValue], hint: string = '') -> ConstantValue:
+        let types: list[string] = []
+        let truth = mode == 'all'
+        for item in items:
+            if not types.contains(item.kind):
+                types.append(item.kind)
+            truth := mode == 'all' ? truth and item.number != 0 : truth or item.number != 0
+        let kind = self.records.base(hint) == mode ? hint : self.records.apply_type(mode, types)
+        return ConstantValue(kind, truth ? 1 : 0, items=items)
+
+    fn constant_unary_members(self, operator: string, value: ConstantValue, depth: int64) -> Result[ConstantValue, ConstantProblem]:
+        self.steps += 1
+        if self.steps > MAX_STEPS or depth > MAX_DEPTH:
+            return Err(step_limit())
+        if not self.records.junction(value.kind):
+            return constant_unary(operator, value)
+        let items: list[ConstantValue] = []
+        for member in value.items:
+            items.append(try self.constant_unary_members(operator, member, depth + 1))
+        return Ok(self.constant_junction(self.records.base(value.kind), items))
+
+    fn constant_binary_members(self, node: Node, left: ConstantValue, right: ConstantValue,
+                               depth: int64, hint: string) -> Result[ConstantValue, ConstantProblem]:
+        self.steps += 1
+        if self.steps > MAX_STEPS or depth > MAX_DEPTH:
+            return Err(step_limit())
+        let first = self.records.junction(left.kind)
+        let second = self.records.junction(right.kind)
+        if not first and not second:
+            if node.token.kind == 'IN' or node.value == 'not in':
+                let contains = try self.constant_membership(left, right, depth)
+                return Ok(boolean_value(contains != (node.value == 'not in')))
+            return constant_binary(node.token.kind, left, right, hint)
+        let mode = self.records.base(first ? left.kind : right.kind)
+        let items: list[ConstantValue] = []
+        let lhs = first ? left.items : [left]
+        let rhs = second ? right.items : [right]
+        for a in lhs:
+            for b in rhs:
+                items.append(try self.constant_binary_members(node, a, b, depth + 1, hint))
+        return Ok(self.constant_junction(mode, items))
 
     fn function_call(self, node: Node, caller: ConstantScope, depth: int64) -> Result[ConstantValue, ConstantProblem]:
         let name = node.value

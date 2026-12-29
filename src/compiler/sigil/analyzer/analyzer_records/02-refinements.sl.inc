@@ -28,6 +28,30 @@
         # The same deep snapshot used for every record value protects its refinement predicate.
         return self.contains(storage) and self.owner_of_variant(self.base(storage)) is None ? '' : storage
 
+    pub fn widens_refined_record(self, target: string, actual: string) -> bool:
+        if self.base(target) != self.base(actual):
+            return false
+        let layout = self.get(actual)
+        if layout is not RecordLayout or layout.generics.names.len() == 0:
+            return false
+        let source = self.arguments(actual)
+        let dest = self.arguments(target)
+        if source.len() != layout.generics.names.len() or dest.len() != source.len():
+            return false
+        for index in 0..source.len():
+            let arg = source.get(index)
+            if dest.get(index) != arg and dest.get(index) != refinement_storage(arg):
+                return false
+        # Do not expose a mutable container of refined values as its wider type.
+        let before = self.bindings(layout, actual)
+        let after = self.bindings(layout, target)
+        for field in layout.fields:
+            let original = self.substitute(field.kind, before)
+            let wanted = self.substitute(field.kind, after)
+            if original != wanted and (field.mutable or refinement_storage(original) != wanted):
+                return false
+        return true
+
     pub fn named_refinement(self, name: string) -> Option[RefinementLayout]:
         if not self.named_type(name):
             return None

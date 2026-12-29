@@ -93,7 +93,7 @@
         else if node.kind == 'UnaryExpression':
             if node.token.kind not in ['NOT', '+', '-']:
                 return false
-        else if node.kind != 'Parenthesized':
+        else if node.kind not in ['Parenthesized', 'JunctionLiteral']:
             return false
         for child in node.children:
             if not self.refinement_constant_syntax(child, helpers, builtin_length):
@@ -131,7 +131,9 @@
                     return holds
             return true
         let value = self.refinement_constant_operand(node, evaluator, values, helpers, builtin_length)
-        return value is ConstantValue and value.kind == 'bool' ? value.number != 0 : None
+        if value is ConstantValue and (value.kind == 'bool' or self.records.junction(value.kind)):
+            return value.number != 0
+        return None
 
     fn refinement_constant_operand(self, node: Node, evaluator: ConstantEvaluator, values: map[string, ConstantValue],
                                     helpers: map[string, Signature], builtin_length: bool) -> Option[ConstantValue]:

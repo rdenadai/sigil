@@ -230,6 +230,9 @@
         return scalar or self.records.has_core_method(kind, name) ? '' : `Values of type {shown} have no '{name}'`
 
     fn derived_default_problem(self, kind: string, pending: set[string]) -> string:
+        let refined = self.records.refinements.get(kind)
+        if refined is RefinementLayout and refined.has_default:
+            return ''
         if self.records.base(kind) == 'array':
             let parts = self.records.arguments(kind)
             return parts.get(1) == '0' ? '' : self.derived_default_problem(parts.get(0), pending)

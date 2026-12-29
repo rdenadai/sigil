@@ -441,6 +441,8 @@ class ScalarFunction:
             if tuple_parts(operand.kind) == tuple_parts(target):
                 return Ok(Operand { ...operand, kind: target })
             return self.convert_fixed_tuple(operand, target, node)
+        if operand.kind.contains('.refined.') and self.unit.analysis.records.widens_refined_record(target, operand.kind):
+            return self.widen_refined_record(operand, target, node)
         if operand.kind.starts_with('Union['):
             return self.convert_union(operand, target, node)
         if target.starts_with('Union['):

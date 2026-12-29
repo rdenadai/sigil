@@ -40,6 +40,10 @@ uint64_t sigil_tuple_len(const sigil_tuple *tuple) {
     return sigil_list_len((const sigil_list *)tuple);
 }
 
+uint8_t sigil_tuple_contains(const sigil_tuple *tuple, const void *value) {
+    return sigil_list_contains((const sigil_list *)tuple, value);
+}
+
 uint8_t sigil_tuple_get(const sigil_tuple *tuple, uint64_t index, void *destination) {
     return sigil_list_get((const sigil_list *)tuple, index, destination);
 }

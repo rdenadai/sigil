@@ -1,3 +1,8 @@
+    fn junction_task_error(self, token: Token) -> string:
+        self.error(token, 'E0382', 'The call would start one Task for each member of the junction, and nothing can await them',
+                   help='Keep the values in a list, and loop over it with one Task for each value')
+        return ''
+
     fn junction_classes(self, receiver: string, classes: list[string], depth: int64) -> bool:
         if depth >= 32:
             return false
@@ -206,7 +211,7 @@
             return true
         let value = node.children.get(1)
         if operation == ':=':
-            if self.can_store(field, actual, value):
+            if self.can_store(field, self.refinement_literal(value, field, actual), value):
                 return true
         else:
             let payload = self.records.base(field) == 'Option' ? self.records.arguments(field).get(0) : field
@@ -384,7 +389,7 @@
             let actual = self.expression_type(argument, wanted)
             if actual == '':
                 return ''
-            if self.records.junction(actual) and not self.records.junction(wanted) and wanted != 'bool':
+            if self.records.junction(actual) and not self.records.junction_parameter(wanted) and wanted != 'bool':
                 if not self.junction_argument_fits(wanted, actual, argument, 0):
                     self.skip(argument.token)
                     return ''
@@ -411,7 +416,8 @@
         let arguments: list[Node] = []
         for position in 0..(node.children.len() - 1):
             arguments.append(node.children.get(position))
-        if (callee.kind != 'Identifier' or index.kind != 'Identifier' or index.children.len() != 0 or
+        let written = self.bracket_type(index)
+        if (callee.kind != 'Identifier' or written is not Node or
                 lexical >= 0 and routine is not Signature):
             let kind = self.expression_type(target)
             if kind == '':
@@ -432,7 +438,8 @@
             return ''
         # A bare bracket name was kept as an index by the parser. The callee
         # symbol tells us that this name belongs to the type namespace.
-        let written = Node('TypeAnnotation', index.value, index.token, [])
+        if written is not Node:
+            return ''
         arguments.append(Node('TypeArguments', '', callee.token, [written]))
         if pointer:
             return self.pointer_constructor(Node('CallExpression', callee.value, node.token, arguments), origin=node)

@@ -14,6 +14,10 @@
         let scalar_place = expected.starts_with('@call:') ? expected.slice(6, expected.len()) : ''
         let contextual = self.records.junction(expected) and not expected.contains('$')
         let allowed = contextual ? self.records.arguments(expected) : []
+        let payload = self.records.base(expected) == 'Option' ? self.records.arguments(expected).get(0) : expected
+        let preserve_refinement = payload.contains('.refined.') and not contextual and not self.records.junction(payload)
+        let wide_real = (payload == 'float64' or scalar_place == 'float64' or expected == '@wide-float' or
+                         allowed.contains('float64') and not allowed.contains('float32'))
         if contextual and self.records.base(expected) != mode:
             self.error(node.token, 'E0373', `Cannot initialize {self.records.base(expected)} junction with {mode} constructor`)
             return ''
@@ -22,7 +26,7 @@
             return ''
         let placed: list[string] = []
         for child in node.children:
-            let hint = allowed.len() == 1 ? allowed.get(0) : ''
+            let hint = allowed.len() == 1 ? allowed.get(0) : preserve_refinement ? payload : ''
             if hint == '' and child.kind == 'JunctionLiteral':
                 let matching: list[string] = []
                 for place in allowed:
@@ -32,7 +36,7 @@
                     hint := matching.get(0)
             if child.kind == 'JunctionLiteral' and scalar_place != '':
                 hint := expected
-            let literal_float = (hint == 'float64' or scalar_place == 'float64') and argument_rank(child) == 1
+            let literal_float = wide_real and argument_rank(child) == 1
             let actual = self.expression_type(child, literal_float ? '@wide-float' : hint)
             if actual == '':
                 return ''
@@ -46,7 +50,7 @@
                         return ''
                 self.error(child.token, 'E0382', `{self.records.shown(actual)} is not supported as a junction member`)
                 return ''
-            let chosen = contextual ? actual : refinement_storage(actual)
+            let chosen = contextual or preserve_refinement ? actual : refinement_storage(actual)
             if numeric_type(scalar_place) and signed_integer_literal(child) is not None:
                 if not self.fits_narrow_literal(scalar_place, child):
                     return ''
@@ -55,6 +59,13 @@
             if contextual and not allowed.contains(actual):
                 chosen := ''
                 for target in allowed:
+                    if self.records.refinements.get(target) is RefinementLayout and refinement_storage(target) == actual:
+                        chosen := self.refinement_literal(child, target, actual)
+                        if chosen == '':
+                            return ''
+                        if chosen == target:
+                            break
+                        chosen := ''
                     let protocol_target = self.records.protocol_layout(target)
                     if protocol_target is RecordLayout:
                         if self.records.value_conformance(actual, target, self.active_generics) == '':

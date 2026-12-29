@@ -147,6 +147,8 @@
             return self.cast(node, kind)
         if object_call is Annotation and object_call.reference_module == '@primitive-static':
             return self.primitive_static_value(node, object_call.reference_name, kind)
+        if object_call is Annotation and object_call.reference_module == '@refined-default':
+            return self.default_operand(kind, node)
         if object_call is Annotation and object_call.reference_module == '@array-default':
             return self.default_array(kind, node)
         if object_call is Annotation and (object_call.reference_module in ['@class-arithmetic', '@record-arithmetic'] or

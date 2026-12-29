@@ -228,9 +228,12 @@
                 if help != '':
                     self.error(value.token, 'E0300', `Cannot use {self.records.shown(actual)} as an element of Matrix[{wanted}]`, help=help)
                     break
-            if self.records.junction(actual) and not self.records.junction(wanted) and wanted != 'bool':
+            if self.records.junction(actual) and not self.records.junction_parameter(wanted) and wanted != 'bool':
                 if self.records.base(signature.return_type) == 'Task':
                     return self.junction_task_error(node.token)
+                if signature.name.ends_with('.append'):
+                    self.error(value.token, 'E0307', `Argument {part + 1} expects {wanted}, got {actual}`)
+                    return ''
                 if (parent_call or parent_pool or
                         signature.name != node.value and self.imported_functions.get(node.value) is None and
                         not signature.name.starts_with('.refinement.') or
@@ -253,6 +256,8 @@
             if actual != '' and actual != 'none' and protocol_target is RecordLayout and protocol_target.name == self.records.base(needed):
                 if needed != actual:
                     self.place_protocol(value, actual, needed, protocol_target, value.token)
+                continue
+            if self.records.junction(actual) and self.records.junction_parameter(wanted) and self.can_store(wanted, actual, value):
                 continue
             if (actual != '' and not self.records.accepts(wanted, actual) and not self.defer_pure_callback(needed, actual, value) and
                 not self.place_container_protocols(value, actual, wanted, value.token)):
@@ -287,11 +292,6 @@
         if signature.module_name in ['std.numbers.linalg', 'std.numbers.series']:
             return self.numeric_standard_call_result(signature, bound, actual_types)
         return signature.return_type
-
-    fn junction_task_error(self, token: Token) -> string:
-        self.error(token, 'E0382', 'The call would start one Task for each member of the junction, and nothing can await them',
-                   help='Keep the values in a list, and loop over it with one Task for each value')
-        return ''
 
     fn junction_argument_fits(self, target: string, source: string, argument: Node, depth: int64) -> bool:
         if depth >= 32:
@@ -504,7 +504,7 @@
 
     fn specialize_call(self, node: Node, signature: Signature, arguments: list[Node], positions: list[int64], type_arguments: list[Node], expected: string, exact_arity: bool, origin: Node, inherited_precondition: Option[Signature]) -> string:
         for kind in signature.parameter_types:
-            if self.records.contains_junction(kind) and not self.records.junction(kind):
+            if self.records.contains_junction(kind) and not self.records.junction_parameter(kind):
                 self.skip(node.token)
                 return ''
         let bindings: map[string, string] = {}
@@ -716,7 +716,7 @@
                     return ''
                 continue
             if (signature.native_intrinsic == '' and
-                self.records.junction(actual) and not self.records.junction(wanted) and wanted != 'bool' and
+                self.records.junction(actual) and not self.records.junction_parameter(wanted) and wanted != 'bool' and
                 self.junction_argument_fits(wanted, actual, value, 0)):
                 if self.records.holds_task(result):
                     return self.junction_task_error(node.token)
@@ -724,7 +724,10 @@
                 continue
             if wanted == 'int8' and not self.fits_narrow_literal(wanted, value):
                 return ''
-            let placed = self.record_numeric_literal(wanted, actual, value)
+            let adapted = self.record_numeric_literal(wanted, actual, value)
+            let placed = self.refinement_literal(value, wanted, adapted)
+            if placed == '':
+                return ''
             if not self.can_store(wanted, placed, value):
                 let note = signature.native_intrinsic == '' ? '' : `Parameter '{signature.parameters.get(index).value}' is declared as {wanted}`
                 let help = signature.native_intrinsic == '' ? '' : `Pass a value of type {wanted}`

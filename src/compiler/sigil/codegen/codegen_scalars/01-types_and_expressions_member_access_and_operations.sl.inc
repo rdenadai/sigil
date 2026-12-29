@@ -30,6 +30,15 @@
                     if method is ClassMethod and method.signature.generics.names.len() > 0:
                         return self.object_member(receiver, member, token, layout)
             if (method_value is Annotation and method_value.reference_module == '@junction-member' and
+                member.kind == 'CallExpression' and member.value == 'contains' and member.children.len() == 1 and
+                self.junction_sequence_receiver(receiver.kind)):
+                let start = self.managed_slots.len()
+                let source = self.hold_argument(receiver)
+                let needle = self.hold_argument(try self.expression(member.children.get(0)))
+                let result = try self.distribute_binary(member, self.resolve_kind(method_value.inferred), source, needle)
+                self.release_temporaries(start)
+                return Ok(result)
+            if (method_value is Annotation and method_value.reference_module == '@junction-member' and
                 member.kind == 'CallExpression' and member.value in ['contains', 'get'] and self.junction_hashed_receiver(receiver.kind)):
                 let start = self.managed_slots.len()
                 let inputs = [self.hold_argument(receiver)]
@@ -91,6 +100,15 @@
         if protocol_layout is LoweredProtocol:
             return self.protocol_member(receiver, protocol_layout, member, token)
         let family = self.layouts.reference_family(receiver.kind)
+        if (member.kind == 'CallExpression' and member.value == 'contains' and
+            (variadic_tuple_element(receiver.kind) != '' or family == 'string' and junction_kind(self.node_kind(member)))):
+            let start = self.managed_slots.len()
+            let held = self.hold_argument(receiver)
+            let needle = self.hold_argument(try self.expression(member.children.get(0)))
+            let result = (junction_kind(self.node_kind(member)) ? try self.distribute_binary(member, self.node_kind(member), held, needle) :
+                          try self.junction_builtin_member(member, held, needle))
+            self.release_temporaries(start)
+            return Ok(result)
         if family == 'matrix':
             return self.matrix_member(receiver, member, token)
         if family in ['list', 'array']:
@@ -469,7 +487,8 @@
         let start = self.managed_slots.len()
         let produced = self.node_kind(node)
         let distributed: set[int64] = junction_kind(produced) ? self.junction_parameters(invocation, target) : {}
-        if (distributed.len() != 0 and (foreign or target.native_intrinsic != '' or user_effects(target) or
+        let unsupported_intrinsic = target.native_intrinsic != '' and not target.native_intrinsic.starts_with('llvm.')
+        if (distributed.len() != 0 and (foreign or unsupported_intrinsic or user_effects(target) or
             target.asynchronous or target.measure_group != '' or self.has_precondition(target))):
             return Err(unsupported(node))
         let values = try self.call_arguments(invocation, target, scope, callee, bindings=bindings, distributed=distributed)

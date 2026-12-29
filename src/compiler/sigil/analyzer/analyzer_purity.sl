@@ -128,6 +128,7 @@ class PurityProof:
                                   'CastExpression', 'AssertStatement', 'Newline', 'LoopStatement', 'LoopCondition',
                                   'BreakStatement', 'ContinueStatement', 'MatchExpression', 'MatchStatement',
                                   'MatchArm', 'ResultPattern', 'IdentifierPattern', 'WildcardPattern', 'BindingPattern',
+                                  'JunctionLiteral', 'IndexExpression',
                                   'RecordLiteral', 'NamedArgument', 'ListLiteral', 'StringTemplate', 'TemplateText',
                                   'RangeExpression', 'ForBindings']:
             return PurityFailure { token: node.token }

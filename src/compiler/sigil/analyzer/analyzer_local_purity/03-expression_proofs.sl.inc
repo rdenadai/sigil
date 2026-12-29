@@ -409,6 +409,7 @@
             'WildcardPattern', 'BindingPattern', 'TypePattern', 'BareStructPattern', 'StructPattern', 'ShorthandPattern',
             'OrPattern', 'RangePattern', 'TuplePattern', 'RestPattern', 'TypeTest', 'RecordLiteral',
             'NamedArgument', 'ListLiteral', 'YieldStatement', 'ResumeExpression', 'AbortExpression',
+            'JunctionLiteral', 'IndexExpression',
             'ArrayLiteral', 'TupleLiteral', 'TemplateText', 'MapEntry', 'RangeExpression', 'TryExpression',
             'CoalesceExpression']:
             return PurityFailure { token: node.token }

@@ -153,6 +153,8 @@
                 if (wanted.base in ['list', 'array', 'set', 'map'] and
                     (target.contains('.refined.') or actual.contains('.refined.'))):
                     return false
+                if actual.contains('.refined.') and self.widens_refined_record(target, actual):
+                    return true
                 if wanted.base == 'range':
                     return self.accepts(wanted.arguments.get(0), given.arguments.get(0))
                 if wanted.base == 'array':
@@ -446,6 +448,11 @@
                     return `Cannot infer type parameter '{template.slice(1, template.len())}' from heterogeneous junction`
                 return self.infer(template, members.get(0), fixed, found)
             let previous = found.get(template, '')
+            if previous != '' and previous != actual and refinement_storage(previous) == actual:
+                return ''
+            if previous != '' and previous != actual and refinement_storage(actual) == previous:
+                found.set(template, actual)
+                return ''
             if previous != '' and previous != actual:
                 return `Conflicting inference for type parameter '{template.slice(1, template.len())}': {previous} and {actual}`
             found.set(template, actual)

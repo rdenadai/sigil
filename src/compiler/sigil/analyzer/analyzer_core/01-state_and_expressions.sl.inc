@@ -542,7 +542,8 @@ export class ScalarAnalysis:
         if node.kind == 'StringTemplate':
             return self.string_template(node)
         if node.kind == 'JunctionLiteral':
-            return self.junction_literal(node, expected)
+            let payload = self.records.base(expected) == 'Option' ? self.records.arguments(expected).get(0) : ''
+            return self.junction_literal(node, self.records.junction(payload) ? payload : expected)
         if node.kind in ['ListLiteral', 'ArrayLiteral']:
             return self.sequence_type(node, self.collection_literal_hint(node, expected))
         if node.kind == 'TupleLiteral':
@@ -556,8 +557,8 @@ export class ScalarAnalysis:
             let index = node.children.get(1)
             # A single named type argument parses as an index. Resolve the
             # callable before treating a name as a type, to preserve a[i].
-            if index.kind == 'Identifier' and index.children.len() == 0:
-                let written = Node('TypeAnnotation', index.value, index.token, [])
+            let written = self.bracket_type(index)
+            if written is Node:
                 let arguments = Node('TypeArguments', '', node.token, [written])
                 if receiver.kind == 'Identifier' and receiver.children.len() == 0:
                     let binding = self.lookup(receiver.value)

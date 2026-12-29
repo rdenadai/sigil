@@ -132,7 +132,7 @@
                     return self.lower_builtin_json_reader(selector, kind, reader)
                 if (requirement in [CORE_DEFAULT, CORE_PARSABLE, CORE_BOUNDED] or selector.value == 'parse') and self.unit.analysis.records.has_primitive_static(kind):
                     return self.primitive_static_value(node, kind, self.node_kind(node))
-                if requirement == CORE_DEFAULT and (kind == 'none' or option_part(kind) != '' or
+                if requirement == CORE_DEFAULT and (kind == 'none' or option_part(kind) != '' or refinement_storage(kind) != kind or
                         self.layouts.reference_family(kind) in ['list', 'set', 'map']):
                     return self.default_operand(kind, selector)
                 if requirement == CORE_PARSABLE:
