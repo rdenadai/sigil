@@ -203,10 +203,18 @@
         if result == '':
             return ''
         if node.value == 'property-generator' and result != expected:
-            let explicit_literal = subject.kind in ['IntegerLiteral', 'FloatLiteral', 'CharLiteral', 'ByteLiteral', 'NoneLiteral']
-            if not explicit_literal or not self.can_store(expected, result, subject):
+            # A generator literal is placed as a typed binding before it is
+            # returned. Keep computed generators strict, especially for unions.
+            let explicit_literal = (subject.kind in ['IntegerLiteral', 'FloatLiteral', 'CharLiteral', 'ByteLiteral',
+                                                     'StringLiteral', 'BooleanLiteral', 'NoneLiteral', 'ListLiteral',
+                                                     'ArrayLiteral', 'SetLiteral', 'MapLiteral', 'TupleLiteral'] or
+                                    subject.kind == 'UnaryExpression' and signed_integer_literal(subject) is not None)
+            let target = (self.records.base(expected) == 'Option' and result != 'none' ?
+                          self.records.arguments(expected).get(0) : expected)
+            if not explicit_literal or not self.can_store(target, result, subject):
                 self.error(subject.token, 'E0300', `The generator gives {self.records.shown(result)}, not {self.records.shown(expected)}`)
                 return ''
+            result := expected
         for index in 1..node.children.len():
             let clause = node.children.get(index)
             let count = clause.children.len()

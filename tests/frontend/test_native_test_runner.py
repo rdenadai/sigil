@@ -682,3 +682,24 @@ test 'failing'(items: list[int32]):
     assert (cancelled["status"], cancelled["exit"], cancelled["stderr"]) == ("fail", 1, "cancelled\n")
     assert (failed["status"], failed["exit"]) == ("fail", -6)
     assert "assertion failed: assert copied != items" in failed["stderr"]
+
+
+@pytest.mark.e2e
+def test_property_parameter_does_not_wrap_a_computed_generator_result(
+    standalone_linker: tuple[Path, dict[str, str]], tmp_path: Path
+) -> None:
+    source = tmp_path / "invalid.sl"
+    source.write_text(
+        """fn value() -> int32:
+    return 1
+
+test 'wrong'(a: Option[int32] from value()):
+    assert true
+""",
+        encoding="utf-8",
+    )
+    result = invoke(standalone_linker, source, "test", "--format=json", str(source))
+    assert result.returncode == 1
+    diagnostic = json.loads(result.stdout)["diagnostics"][0]
+    assert diagnostic["code"] == "E0300"
+    assert diagnostic["message"] == "The generator gives int32, not Option[int32]"

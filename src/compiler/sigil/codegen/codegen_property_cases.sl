@@ -2,6 +2,7 @@ from analyzer_records import JSON_TYPE
 from analyzer_scalars import integer_literal, refinement_storage
 from analyzer_symbols import Signature
 from codegen_errors import CodegenError
+from codegen_objects import LoweredClass
 from codegen_property_refinements import add_refinement
 from codegen_protocols import LoweredProtocol
 from codegen_records import LoweredRecord
@@ -86,6 +87,9 @@ fn add_shape(lines: list[string], names: map[string, string], prefix: string, ki
     let parts_kind = shape_kind.parts
     let number = shape_kind.number
     let shown = kind == 'none' ? 'None' : kind
+    let object_type = layouts.object_layout(kind)
+    if object_type is LoweredClass:
+        shown := object_type.source.node.value
     let fields: list[string] = []
     let record_type = layouts.record_layout(kind)
     if record_type is LoweredRecord:
