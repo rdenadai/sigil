@@ -415,7 +415,7 @@
             return true
         else if (node.kind in ['CallExpression', 'AssertMatchesCall', 'IndexedCall', 'MatchStatement', 'ClassMemberAccess',
                               'ReceiverMember', 'SafeMemberExpression', 'AwaitExpression', 'PerformExpression', 'PipeExpression', 'TryExpression',
-                              'CoalesceExpression', 'TernaryExpression'] or
+                              'CoalesceExpression', 'TernaryExpression', 'CastExpression', 'StringTemplate'] or
                  node.kind == 'UnaryExpression' and node.token.kind in ['++', '--']):
             let result = self.expression_type(node)
             if node.kind != 'MatchStatement':

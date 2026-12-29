@@ -458,7 +458,8 @@
         return refinement_storage(kind) in ['none', 'bool', 'byte', 'char', 'complex', 'float32', 'float64', 'int8', 'int32', 'int64', 'string']
 
     pub fn junction_retype(self, kind: string, place: string, lifted: bool = true) -> bool:
-        if kind == place or refinement_storage(kind) == place:
+        if (kind == place or refinement_storage(kind) == place or
+            self.refinements.get(place) is RefinementLayout and self.accepts(place, kind)):
             return true
         if self.protocol_layout(place) is RecordLayout:
             return self.value_conformance(kind, place, GenericParameters()) == ''

@@ -253,6 +253,12 @@
                 return ''
             if target == 'string' and source == 'cstring' and not self.records.contains(source):
                 continue
+            if target == 'string' and source == 'none':
+                if operand.kind in ['CallExpression', 'IndexedCall', 'ReceiverMember'] or (operand.kind == 'ClassMemberAccess' and
+                        operand.children.len() != 0 and operand.children.get(0).kind == 'CallExpression'):
+                    self.error(node.token, 'E0300', 'Cannot cast none to string', note='A call that returns None gives no value')
+                    return ''
+                continue
             if target == 'string' and self.class_text_operand(operand, source):
                 continue
             if target == 'string' and self.records.junction(source):
@@ -260,7 +266,9 @@
                     self.error(operand.token, 'E0300', `Cannot cast {self.records.shown(source)} to string`)
                     return ''
                 continue
-            if target == 'string' and self.composite_text_kind(source):
+            if target == 'string' and (self.composite_text_kind(source) or self.records.contains_class(source) or
+                    self.records.protocol_layout(source) is RecordLayout or self.records.is_callable_kind(source) or
+                    self.records.base(source) in ['Iterator', 'range', 'Task']):
                 let shown = self.records.shown(source, source_types=true)
                 if not self.check_composite_text(source, node.token, 'E0300', `Cannot cast {shown} to string`, {}):
                     return ''

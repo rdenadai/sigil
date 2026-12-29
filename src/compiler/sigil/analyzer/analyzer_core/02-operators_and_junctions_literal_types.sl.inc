@@ -341,7 +341,8 @@
                     continue
                 self.error(part.token, 'E0300', `string interpolation does not support value type {self.records.shown(kind)}`)
                 return ''
-            if self.composite_text_kind(kind):
+            if (self.composite_text_kind(kind) or self.records.contains_class(kind) or
+                    self.records.protocol_layout(kind) is RecordLayout):
                 let shown = self.records.shown(kind, source_types=true)
                 if not self.check_composite_text(kind, part.token, 'E0300', `string interpolation does not support value type {shown}`, {}):
                     return ''
