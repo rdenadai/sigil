@@ -1,8 +1,8 @@
 ---
 sep: 112
-status: proposed
+status: accepted
 proposed: 2026-12-27
-approved:
+approved: 2026-12-29
 implemented:
 superseded-by:
 categories: [networking, concurrency]
@@ -12,7 +12,7 @@ related: [061, 082]
 
 # Synchronous and Asynchronous UDP Datagrams
 
-> **Status:** proposed. Answers [#741](https://git.rdenadai.dev/rdenadai/sigil/issues/741).
+> **Status:** accepted. Answers [#741](https://git.rdenadai.dev/rdenadai/sigil/issues/741).
 
 ## Motivation
 
@@ -198,3 +198,8 @@ the socket after each timeout. Check both modes under sanitizers.
   for implementation planning.
 - Kept domain errors in example helpers and propagated them through
   `Result[None, Error]` in `main` to use a supported entry point.
+
+### Update — 2026-12-29
+
+- Recorded design approval for [PR #751](https://git.rdenadai.dev/rdenadai/sigil/pulls/751).
+  Implementation and validation are pending.

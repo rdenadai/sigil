@@ -203,3 +203,9 @@ Test cleanup under sanitizers and check that diagnostics contain no secrets.
   for implementation planning.
 - Kept domain errors in example helpers and propagated them through
   `Result[None, Error]` in `main` to use a supported entry point.
+
+### Update — 2026-12-29
+
+- The maintainer endorsed the design in [PR #751](https://git.rdenadai.dev/rdenadai/sigil/pulls/751).
+  Formal acceptance still requires independent security review and evidence
+  for the protected store, nonce policy and per-key limits in #739.

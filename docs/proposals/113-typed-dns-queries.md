@@ -1,8 +1,8 @@
 ---
 sep: 113
-status: proposed
+status: accepted
 proposed: 2026-12-27
-approved:
+approved: 2026-12-29
 implemented:
 superseded-by:
 categories: [networking, concurrency]
@@ -12,7 +12,7 @@ related: [061, 112]
 
 # Typed DNS Queries
 
-> **Status:** proposed. Answers [#742](https://git.rdenadai.dev/rdenadai/sigil/issues/742).
+> **Status:** accepted. Answers [#742](https://git.rdenadai.dev/rdenadai/sigil/issues/742).
 
 ## Motivation
 
@@ -221,3 +221,8 @@ that applications using only `net.resolve` still build without c-ares.
   for implementation planning.
 - Kept domain errors in example helpers and propagated them through
   `Result[None, Error]` in `main` to use a supported entry point.
+
+### Update — 2026-12-29
+
+- Recorded design approval for [PR #751](https://git.rdenadai.dev/rdenadai/sigil/pulls/751).
+  Implementation and validation are pending.

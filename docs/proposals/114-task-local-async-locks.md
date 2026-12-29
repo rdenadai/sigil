@@ -1,8 +1,8 @@
 ---
 sep: 114
-status: proposed
+status: accepted
 proposed: 2026-12-27
-approved:
+approved: 2026-12-29
 implemented:
 superseded-by:
 categories: [concurrency]
@@ -12,7 +12,7 @@ related: [045, 061]
 
 # Synchronization Within an Executor
 
-> **Status:** proposed. Answers [#743](https://git.rdenadai.dev/rdenadai/sigil/issues/743).
+> **Status:** accepted. Answers [#743](https://git.rdenadai.dev/rdenadai/sigil/issues/743).
 
 ## Motivation
 
@@ -209,3 +209,8 @@ wait must print neither success nor timeout. Require sanitizer runs showing no l
   implementation planning.
 - Kept domain errors in example helpers and propagated them through
   `Result[None, Error]` in `main` to use a supported entry point.
+
+### Update — 2026-12-29
+
+- Recorded design approval for [PR #751](https://git.rdenadai.dev/rdenadai/sigil/pulls/751).
+  Implementation and validation are pending.
