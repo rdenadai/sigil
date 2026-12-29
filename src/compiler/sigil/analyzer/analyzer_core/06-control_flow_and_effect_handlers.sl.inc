@@ -363,7 +363,21 @@
         self.current_statement := previous
         return terminated
 
+    fn module_initializer_kind(self, kind: string) -> bool:
+        return kind in ['AssignmentExpression', 'CallExpression', 'ClassDeclaration', 'ClassMemberAccess',
+                        'CoalesceExpression', 'ConstantDeclaration', 'Decorator', 'DestructuringAssignment',
+                        'DestructuringDeclaration', 'EffectDeclaration', 'EnumDeclaration', 'ExportDeclaration',
+                        'ExternDeclaration', 'ExternWrapper', 'FunctionDeclaration', 'ImportStatement',
+                        'LiteralDeclaration', 'MainDeclaration', 'ModuleDeclaration', 'OwnedDeclaration',
+                        'ProtocolDeclaration', 'RecordDeclaration', 'RefinementDeclaration', 'SafeMemberExpression',
+                        'TernaryExpression', 'TestDeclaration', 'TypeAliasDeclaration', 'UnaryExpression',
+                        'VariableDeclaration']
+
     fn analyze_statement(self, node: Node) -> bool:
+        if self.scope == '' and self.parent_scopes.len() == 0 and not self.module_initializer_kind(node.kind):
+            self.error(node.token, 'E0387', `Top-level {node.kind} is not supported during module initialization`,
+                       help='Put it in a function; the program starts at `fn main()`')
+            return false
         if self.constructor and node.kind == 'MatchStatement':
             self.skip(node.token)
             return false
@@ -404,7 +418,8 @@
             let _ = self.match_value(node, '')
             return true
         else if (node.kind in ['CallExpression', 'AssertMatchesCall', 'IndexedCall', 'MatchStatement', 'ClassMemberAccess',
-                              'ReceiverMember', 'SafeMemberExpression', 'AwaitExpression', 'PerformExpression', 'PipeExpression', 'TryExpression'] or
+                              'ReceiverMember', 'SafeMemberExpression', 'AwaitExpression', 'PerformExpression', 'PipeExpression', 'TryExpression',
+                              'CoalesceExpression', 'TernaryExpression'] or
                  node.kind == 'UnaryExpression' and node.token.kind in ['++', '--']):
             let result = self.expression_type(node)
             if node.kind != 'MatchStatement':
