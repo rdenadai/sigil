@@ -5,10 +5,20 @@
             return Node('TypeAnnotation', item.value, item.token, [])
         if item.kind == 'Identifier' and item.children.len() == 1 and item.children.get(0).kind == 'TypeArguments':
             return Node('TypeAnnotation', item.value, item.token, item.children.get(0).children)
+        if item.kind == 'ClassMemberAccess':
+            let path = item.value
+            let current = item
+            loop current.children.len() == 1:
+                current := current.children.get(0)
+                if current.kind != 'ClassMemberAccess':
+                    return None
+                path := `{path}.{current.value}`
+            if current.children.len() == 0:
+                return Node('TypeAnnotation', path, item.token, [])
         if item.kind == 'IndexExpression' and item.children.len() == 2:
-            let name = item.children.get(0)
+            let name = self.bracket_type(item.children.get(0))
             let inner = self.bracket_type(item.children.get(1))
-            if name.kind == 'Identifier' and inner is Node:
+            if name is Node and name.children.len() == 0 and inner is Node:
                 return Node('TypeAnnotation', name.value, name.token, [inner])
         return None
 

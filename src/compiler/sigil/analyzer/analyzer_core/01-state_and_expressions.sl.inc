@@ -466,8 +466,9 @@ export class ScalarAnalysis:
         if node.kind == 'ReceiverMember':
             let target = node.children.get(0)
             if target.kind == 'IndexExpression' and target.children.len() == 2:
-                let base = target.children.get(0)
-                if base.kind == 'Identifier' and self.lookup(base.value) < 0:
+                let root = target.children.get(0)
+                let base = self.bracket_type(root)
+                if base is Node and base.children.len() == 0 and self.lookup(root.value) < 0:
                     let owner = self.classes.get(self.records.class_types.get(base.value, ''))
                     if owner is ClassLayout:
                         let written = self.bracket_type(target.children.get(1))

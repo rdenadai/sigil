@@ -129,7 +129,9 @@
                 self.functions.get('collect') is None and self.imported_functions.get('collect') is None):
                 self.error(node.token, 'E0361', `Unknown callable 'collect'`)
             return ''
-        if stage.kind == 'ClassMemberAccess':
+        if (stage.kind == 'ClassMemberAccess' or
+            stage.kind == 'ReceiverMember' and stage.children.get(0).kind == 'IndexExpression' and
+            stage.children.get(1).kind == 'ClassMemberAccess' and stage.children.get(1).children.len() == 0):
             return self.pipe_call(node, left, kind, stage, expected, route='@pipe-member')
         if stage.kind not in ['Identifier', 'CallExpression']:
             return self.pipe_call(node, left, kind, stage, expected, route='@pipe-expression')
@@ -149,6 +151,10 @@
         return self.pipe_call(node, left, kind, stage, expected)
 
     fn lower_pipe_stage(self, stage: Node, left: Node, token: Token) -> Node:
+        if stage.kind == 'ReceiverMember' and stage.children.len() == 2:
+            let selector = stage.children.get(1)
+            let call = self.lower_pipe_stage(selector, left, selector.token)
+            return Node(stage.kind, stage.value, stage.token, [stage.children.get(0), call])
         if stage.kind == 'ClassMemberAccess' and stage.children.len() == 1:
             let next = stage.children.get(0)
             return Node(stage.kind, stage.value, stage.token, [self.lower_pipe_stage(next, left, next.token)])

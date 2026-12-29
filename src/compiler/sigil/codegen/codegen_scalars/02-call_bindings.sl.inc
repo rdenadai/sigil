@@ -11,6 +11,10 @@
 
     fn pipe_invocation(self, stage: Node, value: Node, token: Token) -> Node:
         # Match the synthetic call shape and source keys annotated by the analyzer.
+        if stage.kind == 'ReceiverMember' and stage.children.len() == 2:
+            let selector = stage.children.get(1)
+            let call = self.pipe_invocation(selector, value, selector.token)
+            return Node(stage.kind, stage.value, stage.token, [stage.children.get(0), call])
         if stage.kind == 'ClassMemberAccess' and stage.children.len() == 1:
             let next = stage.children.get(0)
             return Node(stage.kind, stage.value, stage.token, [self.pipe_invocation(next, value, next.token)])
