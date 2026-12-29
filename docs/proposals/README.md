@@ -142,7 +142,7 @@ markers, then run the generator with all merged proposal files present.
 | Status | Count |
 | --- | ---: |
 | proposed | 14 |
-| accepted | 12 |
+| accepted | 13 |
 | in-progress | 0 |
 | partial | 0 |
 | implemented | 89 |
@@ -150,14 +150,14 @@ markers, then run the generator with all merged proposal files present.
 | deferred | 0 |
 | rejected | 0 |
 | superseded | 0 |
-| **Total** | **117** |
+| **Total** | **118** |
 
 ## Categories
 
 | Category | Proposals |
 | --- | --- |
 | fundamentals | [001](001-comments-and-layout.md), [002](002-variables.md), [003](003-primitive-types.md), [004](004-operators.md), [005](005-strings.md), [006](006-control-flow.md), [007](007-functions.md), [008](008-builtins.md), [009](009-collections.md), [010](010-ranges.md), [011](011-pipe.md), [013](013-modules.md), [015](015-match.md), [018](018-result-and-try.md), [019](019-junctions.md), [020](020-custom-numeric-literals.md), [031](031-numeric-literal-separators.md), [032](032-chained-comparisons.md), [033](033-surface-ergonomics.md), [042](042-standard-library-modules.md) |
-| type-system | [003](003-primitive-types.md), [012](012-classes.md), [016](016-records.md), [017](017-protocols.md), [021](021-generics.md), [022](022-effects.md), [025](025-linear-types.md), [030](030-row-polymorphism.md), [043](043-union-type-patterns.md), [046](046-pure-functions.md), [048](048-refinement-types.md), [049](049-sum-types.md), [050](050-gadts.md), [052](052-simd-vector-types.md), [058](058-core-protocols.md), [086](086-methods-as-values.md), [095](095-complex-numbers-as-elements.md), [105](105-matrix-scalar-mapping.md) |
+| type-system | [003](003-primitive-types.md), [012](012-classes.md), [016](016-records.md), [017](017-protocols.md), [021](021-generics.md), [022](022-effects.md), [025](025-linear-types.md), [030](030-row-polymorphism.md), [043](043-union-type-patterns.md), [046](046-pure-functions.md), [048](048-refinement-types.md), [049](049-sum-types.md), [050](050-gadts.md), [052](052-simd-vector-types.md), [058](058-core-protocols.md), [086](086-methods-as-values.md), [095](095-complex-numbers-as-elements.md), [105](105-matrix-scalar-mapping.md), [119](119-union-type-syntax.md) |
 | memory | [024](024-regions.md), [025](025-linear-types.md), [045](045-workers-and-isolates.md), [053](053-persistent-collections.md), [092](092-weak-references.md) |
 | errors | [018](018-result-and-try.md), [028](028-iterator-values-and-consumption.md), [029](029-lazy-pipeline-operations.md), [034](034-structured-diagnostics.md), [061](061-errors-of-the-standard-library.md), [068](068-time-limits.md), [101](101-lazy-iterator-adapters.md) |
 | concurrency | [023](023-async-await.md), [040](040-concurrent-executor-and-async-io.md), [041](041-generators-and-yield.md), [044](044-process.md), [045](045-workers-and-isolates.md), [064](064-tcp-servers.md), [068](068-time-limits.md), [069](069-stopping-a-service.md), [070](070-worker-pools.md), [082](082-http.md), [093](093-groups-of-tasks.md), [112](112-asynchronous-udp-datagrams.md), [113](113-typed-dns-queries.md), [114](114-task-local-async-locks.md) |
@@ -297,6 +297,7 @@ markers, then run the generator with all merged proposal files present.
 | [116](116-wav-pcm-audio.md) | WAV Audio Files | accepted | 2026-12-27 | 2026-12-29 |  |  |
 | [117](117-sampled-audio-analysis.md) | Signal Processing and Audio Analysis | accepted | 2026-12-27 | 2026-12-29 |  |  |
 | [118](118-unicode-word-token-spans.md) | Unicode Word and Sentence Spans | accepted | 2026-12-27 | 2026-12-29 |  |  |
+| [119](119-union-type-syntax.md) | Union Type Syntax | accepted | 2026-12-28 | 2026-12-29 |  |  |
 
 ## Dependencies and related proposals
 
@@ -419,6 +420,7 @@ markers, then run the generator with all merged proposal files present.
 | SEP-116 | [059](059-numeric-matrices.md), [085](085-binary-data.md), [115](115-still-image-png.md) | [061](061-errors-of-the-standard-library.md), [117](117-sampled-audio-analysis.md) |
 | SEP-117 | [059](059-numeric-matrices.md), [095](095-complex-numbers-as-elements.md), [096](096-fourier-transforms.md) | [088](088-series-of-measurements.md), [116](116-wav-pcm-audio.md) |
 | SEP-118 | [028](028-iterator-values-and-consumption.md), [071](071-text-operations.md), [107](107-unicode-normalization-and-graphemes.md) | [005](005-strings.md), [062](062-binary-and-text-encodings.md) |
+| SEP-119 | [009](009-collections.md) | [043](043-union-type-patterns.md), [049](049-sum-types.md) |
 
 <!-- END SEP INDEX -->
 
