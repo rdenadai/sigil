@@ -148,3 +148,18 @@ test 'arguments before a suspension run once and survive both resumes':
             return first + second
     assert_eq(total, 2)
     assert_eq(events, ['prefix', 'prefix1', 'prefix2'])
+
+fn routed_choice() -> int32 & {Choice}:
+    return perform Choice.pick(2) + 1
+
+fn via_callback(callback: Callable[int32] & {Choice}) -> int32 & {Choice}:
+    return handle callback():
+        effect Choice.pick(value):
+            resume value
+            let answer = resume value + 1
+            return answer
+
+test 'a private parameter can resume the same named computation twice':
+    let answer = handle via_callback(routed_choice):
+        effect Choice.pick(value) => resume 0
+    assert_eq(answer, 4)

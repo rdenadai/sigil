@@ -102,3 +102,60 @@
                 if not self.effect_factory_statement(statement, alias, kind, identity):
                     return false
         return true
+
+    # A private higher-order function can split the body of an immutable
+    # parameter when every caller passes the same named function. An escaping
+    # reference, indirect call or differing target leaves it dynamic.
+    fn fixed_handler_callback(self, subject: Node, binding: StorageSlot) -> Option[Signature]:
+        let body = self.source_body
+        if (body is not list[Node] or subject.children.len() != 0 or not has_callable_user_effects(binding.kind) or
+            self.substitutions.len() != 0 or self.effect_factory_binding_written(body, subject.value) or
+            self.handler_parameter_shadowed(body, subject.value)):
+            return None
+        for routine in self.unit.analysis.signatures:
+            if routine.body is not body:
+                continue
+            let index = routine.parameter_index(subject.value)
+            if (index < 0 or routine.parameter_types.get(index) != binding.kind or routine.class_callable or
+                routine.c_export_name != '' or routine.generics.names.len() != 0 or routine.module_name != self.scope or
+                self.unit.analysis.exports.functions.get(routine.name) is not None):
+                return None
+            let candidates: set[string] = {}
+            if not self.direct_handler_arguments(self.unit.nodes, routine, index, candidates) or candidates.len() != 1:
+                return None
+            for name in candidates:
+                let target = self.signatures.get(qualified(self.scope, name))
+                if (target is Signature and target.parameters.len() == 0 and target.generics.names.len() == 0 and
+                    target.module_name == self.scope and self.local_or_global(name) is None and
+                    not target.asynchronous and target.return_type == callable_parts(binding.kind).get(0)):
+                    return target
+        return None
+
+    fn handler_parameter_shadowed(self, nodes: list[Node], name: string) -> bool:
+        for node in nodes:
+            if node.value == name and node.kind not in ['Identifier', 'CallExpression']:
+                return true
+            if self.handler_parameter_shadowed(node.children, name):
+                return true
+        return false
+
+    fn direct_handler_arguments(self, nodes: list[Node], routine: Signature, index: int64, targets: set[string]) -> bool:
+        for node in nodes:
+            if node.value == routine.name:
+                if node.kind == 'CallExpression':
+                    if node.children.len() != routine.parameters.len():
+                        return false
+                    for argument in node.children:
+                        if argument.kind in ['NamedArgument', 'TypeArguments', 'SpreadExpression']:
+                            return false
+                    let argument = node.children.get(index)
+                    let info = self.kinds.get(key(argument.kind, argument.token, argument.value))
+                    if (argument.kind != 'Identifier' or info is not Annotation or info.reference_name != argument.value or
+                        info.reference_module != self.scope):
+                        return false
+                    targets.add(argument.value)
+                else if node.kind != 'FunctionDeclaration':
+                    return false
+            if not self.direct_handler_arguments(node.children, routine, index, targets):
+                return false
+        return true

@@ -7,6 +7,11 @@
             return Err(unsupported(clause))
         let binding = self.local_or_global(subject.value)
         if binding is StorageSlot:
+            let fixed = self.fixed_handler_callback(subject, binding)
+            if fixed is Signature:
+                let parts: list[Node] = [...node.children]
+                parts.set(0, Node(subject.kind, fixed.name, subject.token, []))
+                return self.handle_single_suspension(Node(node.kind, node.value, node.token, parts), clause, kind)
             return self.handle_lambda_suspension(node, clause, kind, binding)
         let entry = self.suspension_routine(subject, kind)
         if entry is not Signature:
