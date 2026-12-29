@@ -197,6 +197,11 @@
         return self.widen_scalar_union(left, right)
 
     fn widen_scalar_union(self, left: string, right: string) -> string:
+        # A wider scalar holds the other one, so the list takes the wider type.
+        if self.records.accepts(left, right):
+            return left
+        if self.records.accepts(right, left):
+            return right
         let joined = self.records.union_type([left, right])
         let members = self.records.arguments(joined)
         for member in members:
