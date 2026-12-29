@@ -80,6 +80,15 @@
             return ''
         if left == '' or right == '':
             return ''
+        if compare and left != right and self.records.enum_type(left) is not None:
+            let resolved = self.join_enum_choices(left, right)
+            if resolved != '' and not resolved.contains('Unknown'):
+                if resolved != left:
+                    self.place_enum_choice(lhs, resolved)
+                    left := resolved
+                if resolved != right:
+                    self.place_enum_choice(rhs, resolved)
+                    right := resolved
         let presence = ((left == 'none' and self.records.base(right) != 'Union') or
                         (right == 'none' and self.records.base(left) != 'Union'))
         if compare and not presence and (not self.supports_comparing_tasks(left, node.token) or not self.supports_comparing_tasks(right, node.token)):

@@ -307,7 +307,11 @@
                 let placed = generic ? self.fit_generic_argument(hint, actual, value) : actual
                 if placed == '':
                     return ''
-                let conflict = generic ? self.records.infer(entry.kind, placed, fixed, found) : ''
+                let template = entry.kind
+                if generic and self.records.base(template) == 'Option' and placed != 'none' and self.records.base(placed) != 'Option':
+                    template := self.records.arguments(template).get(0)
+                let empty = generic and value.children.len() == 0 and value.kind in ['ListLiteral', 'MapLiteral', 'SetLiteral'] and hint.contains('$')
+                let conflict = generic and not empty ? self.records.infer(template, placed, fixed, found) : ''
                 if conflict != '':
                     self.error(argument.token, 'E0373', conflict)
                     return ''

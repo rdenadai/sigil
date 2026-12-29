@@ -547,6 +547,16 @@
                             (value.kind in ['ListLiteral', 'MapLiteral', 'TernaryExpression'] or self.is_number_operand(value, 'float64')) and
                             self.records.covers(written, TO_JSON, signature.generics) and
                             self.json_literal_tree(value))
+                if infer_remaining and self.unplaced_variant(value) and written.contains('$'):
+                    actual := self.expression_type(value)
+                    if actual == '':
+                        return ''
+                    if actual.contains('Unknown'):
+                        dependent.append(index)
+                        actual_types.append(actual)
+                        continue
+                    actual_types.append(actual)
+                    continue
                 if infer_remaining and (value.kind == 'LambdaExpression' or
                     value.kind == 'JunctionLiteral' and value.children.len() == 0 and self.records.junction(written) or
                     not json and written.contains('$') and (self.needs_collection_context(value) or self.contextual_match(value))):
@@ -567,7 +577,7 @@
         if infer_remaining:
             for index in 0..positions.len():
                 let actual = actual_types.get(index)
-                if actual == '':
+                if actual == '' or dependent.contains(index):
                     continue
                 let written = signature.parameter_types.get(index)
                 let argument = arguments.get(positions.get(index))
@@ -590,7 +600,17 @@
                 let template = signature.parameter_types.get(index)
                 let inferred = self.records.substitute(template, bindings)
                 let wanted = self.records.substitute(inferred, contextual)
-                let actual = self.expression_type(value, wanted)
+                let actual = actual_types.get(index)
+                if actual != '':
+                    let resolved = self.join_enum_choices(actual, wanted)
+                    if resolved != '' and not resolved.contains('Unknown') and not resolved.contains('$'):
+                        actual := resolved
+                        self.place_enum_choice(value, actual)
+                    else:
+                        self.error(value.token, 'E0373', `Cannot infer the type of '{value.value}.{value.children.get(0).value}'`)
+                        return ''
+                else:
+                    actual := self.expression_type(value, wanted)
                 if actual == '':
                     return ''
                 actual_types.set(index, actual)

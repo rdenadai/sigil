@@ -475,7 +475,7 @@
                 return ''
         if left == right:
             return left
-        if self.records.base(left) == 'Result':
+        if self.records.base(left) == 'Result' or self.records.enum_type(left) is not None:
             let joined = self.close_result_choices([left_arm, right_arm], [left, right], node.token)
             if joined is string:
                 return joined

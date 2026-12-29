@@ -13,9 +13,87 @@
             return false
         return true
 
+    fn unplaced_variant(self, value: Node) -> bool:
+        if value.kind != 'ClassMemberAccess' or value.children.len() != 1:
+            return false
+        let owner = self.records.enum_type(value.value)
+        if owner is not EnumLayout or owner.generics.names.len() == 0:
+            return false
+        let member = value.children.get(0)
+        return member.children.len() == 0 and owner.records.contains(member.value)
+
+    # Infer the missing arguments of sibling variants without evaluating
+    # their operands again. A concrete argument must agree in every arm.
+    fn join_enum_choices(self, first: string, second: string) -> string:
+        let name = self.records.base(first)
+        if name != self.records.base(second) or self.records.enum_type(first) is None:
+            return ''
+        let left = self.records.arguments(first)
+        let right = self.records.arguments(second)
+        if left.len() != right.len():
+            return ''
+        let arguments: list[string] = []
+        for index in 0..left.len():
+            let a = left.get(index)
+            let b = right.get(index)
+            let resolved = self.merge_variant_argument(a, b)
+            if resolved == '':
+                return ''
+            arguments.append(resolved)
+        return self.records.apply_type(name, arguments)
+
+    fn merge_variant_argument(self, a: string, b: string) -> string:
+        if a == b or b == 'Unknown':
+            return a
+        if a == 'Unknown':
+            return b
+        if self.records.base(a) != self.records.base(b):
+            return ''
+        let first = self.records.arguments(a)
+        let second = self.records.arguments(b)
+        if first.len() != second.len() or first.len() == 0 or a == JSON_TYPE or b == JSON_TYPE:
+            return ''
+        let parts: list[string] = []
+        for index in 0..first.len():
+            let part = self.merge_variant_argument(first.get(index), second.get(index))
+            if part == '':
+                return ''
+            parts.append(part)
+        return self.records.apply_type(self.records.base(a), parts)
+
+    fn place_enum_choice(self, value: Node, target: string) -> None:
+        if not self.capture_types and not self.capture_purity:
+            return
+        let index = self.annotations.len()
+        let found = false
+        loop index > 0:
+            index -= 1
+            let item = self.annotations.get(index)
+            if item.token != value.token or item.kind != value.kind or item.value != value.value:
+                if found:
+                    break
+                continue
+            self.annotations.set(index, Annotation { ...item, inferred: target })
+            found := true
+            if item.variant != '':
+                break
+
+    fn close_enum_choices(self, values: list[Node], kinds: list[string]) -> Option[string]:
+        if kinds.len() < 2 or self.records.enum_type(kinds.get(0)) is None:
+            return None
+        let whole = kinds.get(0)
+        for index in 1..kinds.len():
+            whole := self.join_enum_choices(whole, kinds.get(index))
+            if whole == '':
+                return None
+        for index in 0..kinds.len():
+            if kinds.get(index) != whole:
+                self.place_enum_choice(values.get(index), whole)
+        return whole
+
     fn close_result_choices(self, values: list[Node], kinds: list[string], token: Token) -> Option[string]:
         if kinds.len() < 2 or self.records.base(kinds.get(0)) != 'Result':
-            return None
+            return self.close_enum_choices(values, kinds)
         let whole = ''
         let successes: list[string] = []
         let failures: list[string] = []

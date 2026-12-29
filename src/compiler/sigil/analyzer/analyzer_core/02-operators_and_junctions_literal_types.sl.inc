@@ -152,6 +152,7 @@
         let element = node.children.len() == 0 ? hint : ''
         let deferred: list[Node] = []
         let spreads = false
+        let open_items: list[Node] = []
         for item in node.children:
             if hint == '' and self.needs_collection_context(item, direct=true):
                 deferred.append(item)
@@ -174,7 +175,13 @@
             if family == 'array' and hint != '' and not self.can_store(hint, placed, item):
                 self.error(item.token, 'E0300', `Cannot assign {placed} to {hint}`)
                 return ''
+            if not spread and self.records.enum_type(placed) is not None and self.records.arguments(placed).contains('Unknown'):
+                open_items.append(item)
             if element != '' and element != placed:
+                let resolved = self.join_enum_choices(element, placed)
+                if resolved != '':
+                    element := resolved
+                    continue
                 if family == 'list' and (hint == '' or spreads):
                     let joined = self.common_sequence_member(element, placed)
                     if joined != '':
@@ -186,6 +193,8 @@
         if element == '' or (element == 'none' and hint != 'none'):
             self.skip(node.token)
             return ''
+        for item in open_items:
+            self.place_enum_choice(item, element)
         for item in deferred:
             let actual = self.expression_type(item, element)
             if actual == '':
