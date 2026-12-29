@@ -365,3 +365,35 @@ fn main() -> None:
         assert result.returncode != 0
         assert "E0392" in result.stderr
         assert "It changes at line 5" in result.stderr
+
+
+@pytest.mark.parametrize("noisy", [False, True])
+def test_override_inherits_an_ancestor_purity_promise(tmp_path: Path, noisy: bool) -> None:
+    body = "print('called')\n        return 3" if noisy else "return 3"
+    source = f"""\
+abstract class Base:
+    pure fn number(self) -> int32:
+        pass
+
+class Middle(Base):
+    override fn number(self) -> int32:
+        return 1
+
+class Leaf(Middle):
+    override fn number(self) -> int32:
+        {body}
+
+pure fn inspect(value: Base) -> int32:
+    return value.number()
+
+fn main() -> None:
+    print(inspect(Leaf()))
+"""
+    result = run_program(tmp_path, source, capture_native_output=True)
+    if noisy:
+        assert result.returncode != 0
+        assert "E0393" in result.stderr
+        assert "'Leaf.number' overrides a pure method but is not pure: it prints" in result.stderr
+    else:
+        assert result.returncode == 0, result.stderr
+        assert result.stdout == "3\n"
