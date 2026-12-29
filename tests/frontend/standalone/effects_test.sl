@@ -258,3 +258,18 @@ test 'an earlier optional operand can skip a nested request':
             let second = resume 'Carol'
             return `{first}/{second}`
     assert_eq(result, '3')
+
+fn ask_twice() -> string & {MissingName}:
+    return handle describe_prompt():
+        effect Prompt.size(text):
+            let first = perform MissingName.ask()
+            let second = perform MissingName.ask()
+            return `{first}{second}`
+
+test 'each outer answer starts a fresh cursor for the next request':
+    let result = handle ask_twice():
+        effect MissingName.ask():
+            let first = resume 'a'
+            let second = resume 'b'
+            return `{first}/{second}`
+    assert_eq(result, 'aa/ab/ba/bb')

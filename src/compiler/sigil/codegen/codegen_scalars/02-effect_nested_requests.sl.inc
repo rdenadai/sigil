@@ -46,6 +46,8 @@
             if returned.kind != 'ReturnStatement' or not self.closed_clause_tree(returned, target, false):
                 return false
         let requests = self.count_effect_requests(handler.children, target)
+        if requests == 2:
+            return self.closed_request_pair(handler, target)
         if requests != 1:
             return false
         let first = handler.children.get(0)
@@ -55,7 +57,7 @@
             return self.closed_clause_tree(self.replace_nested_operand(handler, argument), target, true)
         return self.closed_clause_tree(handler, target, true)
 
-    fn closed_clause_tree(self, node: Node, target: string, allow_request: bool) -> bool:
+    fn closed_clause_tree(self, node: Node, target: string, allow_request: bool, terminal: bool = false, in_loop: bool = false) -> bool:
         if node.kind == 'PerformExpression':
             return allow_request and node.children.len() == 1 and self.effect_key(node.children.get(0)) == target
         if node.kind == 'CallExpression':
@@ -66,20 +68,29 @@
             else:
                 # A call enclosing the request runs only after it returns.
                 # Its argument expressions are themselves checked below.
-                if not allow_request or self.count_effect_requests(node.children, target) != 1:
+                if in_loop or not allow_request or (not terminal and self.count_effect_requests(node.children, target) != 1):
                     return false
-                if node.value != 'print' and (called is not Signature or user_effects(called) or called.asynchronous):
-                    return false
+                if node.value != 'print':
+                    if called is Signature:
+                        if user_effects(called) or called.asynchronous:
+                            return false
+                    else if self.layouts.object_layout(self.node_kind(node)) is not LoweredClass:
+                        return false
         else if node.kind == 'ClassMemberAccess':
             # Field projections on concrete record locals are loads.
-            if node.children.len() != 1 or node.children.get(0).kind != 'Identifier':
+            if node.children.len() == 0:
+                return true
+            if node.children.len() != 1 or node.children.get(0).kind not in ['Identifier', 'ClassMemberAccess']:
                 return false
             if self.global_slots.get(qualified(self.scope, node.value)) is StorageSlot:
                 return false
         else if node.kind == 'Identifier':
             if self.global_slots.get(qualified(self.scope, node.value)) is StorageSlot:
                 return false
-        else if node.kind not in ['HandlerClause', 'OperationReference', 'OperationName', 'HandlerBindings', 'HandlerBinding',
+        else if node.kind == 'ForStatement':
+            if not self.single_request_range(node, target):
+                return false
+        else if node.kind not in ['ForBindings', 'RangeExpression', 'HandlerClause', 'OperationReference', 'OperationName', 'HandlerBindings', 'HandlerBinding',
                                   'ReturnStatement', 'ResumeExpression', 'AbortExpression', 'VariableDeclaration',
                                   'TypeAnnotation', 'IntegerLiteral', 'BooleanLiteral', 'StringLiteral', 'StringTemplate',
                                   'TemplateText', 'Parenthesized', 'TernaryExpression', 'MatchExpression', 'MatchArm',
@@ -88,8 +99,15 @@
                                   'LogicalExpression', 'SpreadExpression', 'NoneLiteral', 'CoalesceExpression', 'RecordLiteral', 'NamedArgument',
                                   'IfStatement', 'ElseStatement', 'Block', 'CastExpression', 'ListLiteral', 'TupleLiteral']:
             return false
+        # In an alternative arm that cannot perform, or after the last
+        # request in a returning branch, no further prefix is reconstructed.
+        let has_arm = node.kind in ['MatchExpression', 'MatchStatement'] and self.count_effect_requests(node.children, target) == 1
+        let finishes = terminal or (node.kind == 'ReturnStatement' and self.count_effect_requests(node.children, target) == 0)
         for child in node.children:
-            if not self.closed_clause_tree(child, target, allow_request):
+            let alternate = (has_arm and child.kind == 'MatchArm' and child.children.len() == 2 and
+                             self.count_effect_requests(child.children, target) == 0)
+            if not self.closed_clause_tree(child, target, allow_request, terminal=finishes or alternate,
+                                           in_loop=in_loop or node.kind == 'ForStatement'):
                 return false
         return true
 
@@ -136,9 +154,12 @@
         resume_entry.effect_handlers := '%handlers'
         let supplied = resume_entry.entry_slot(payload)
         resume_entry.lines.append(`    store {payload} %answer, ptr {supplied}`)
-        let handlers = resume_entry.nested_request_frame(key_value, `@{label}.answer`, supplied)
-        let response = resume_entry.output(`call {returned} {target}(ptr {handlers}, ptr %signal{resume_extra})`)
-        resume_entry.lines.append(`    ret {returned} {response}`)
+        if self.count_effect_requests(entry.body, key_value) == 2:
+            try self.nested_pair_resumption(resume_entry, label, entry, clause, operation, key_value, supplied)
+        else:
+            let handlers = resume_entry.nested_request_frame(key_value, `@{label}.answer`, supplied)
+            let response = resume_entry.output(`call {returned} {target}(ptr {handlers}, ptr %signal{resume_extra})`)
+            resume_entry.lines.append(`    ret {returned} {response}`)
         let callback = `@{label}.resume`
         let signature = `internal {returned} {callback}({payload} %answer, ptr %handlers, ptr %signal, ptr %frame)`
         self.native_declarations.set(callback, '\n'.join(resume_entry.defined_function(signature, resume_entry.lines)))
@@ -237,3 +258,131 @@
         let header = `internal {result} {target}(ptr %handlers, ptr %signal, ptr %saved)`
         self.native_declarations.set(target, '\n'.join(emitter.defined_function(header, emitter.lines)))
         return Ok(None)
+
+    # A literal range visits each integer at most once. Only a request
+    # guarded by equality with one such integer can use a single answer.
+    fn single_request_range(self, loop_node: Node, target: string) -> bool:
+        let variables = loop_node.children.get(0).children
+        let iterable = loop_node.children.get(1)
+        if (variables.len() != 1 or variables.get(0).kind != 'IdentifierPattern' or iterable.kind != 'RangeExpression' or
+            iterable.children.len() != 2 or iterable.children.get(0).kind != 'IntegerLiteral' or
+            iterable.children.get(1).kind != 'IntegerLiteral'):
+            return false
+        let index = variables.get(0).value
+        let body = loop_node.children.get(2).children
+        if self.effect_factory_binding_written(body, index):
+            return false
+        for statement in body:
+            if self.count_effect_requests([statement], target) == 0:
+                continue
+            if statement.kind == 'ConditionalStatement':
+                let branch = statement.children.get(0)
+                return (self.literal_index_test(branch.children.get(0), index) and
+                        self.count_effect_requests(branch.children.get(1).children, target) == 1)
+            if statement.kind != 'VariableDeclaration':
+                return false
+            let value = statement.children.get(statement.children.len() - 1)
+            if value.kind != 'MatchExpression' or value.children.get(0).kind != 'Identifier' or value.children.get(0).value != index:
+                return false
+            for position in 1..value.children.len():
+                let arm = value.children.get(position)
+                if self.count_effect_requests([arm.children.get(arm.children.len() - 1)], target) == 1:
+                    let pattern = arm.children.get(0)
+                    return (pattern.kind == 'IntegerLiteral' or
+                            (pattern.kind == 'IdentifierPattern' and arm.children.len() == 3 and
+                             self.literal_index_test(arm.children.get(1), pattern.value)))
+        return false
+
+    fn literal_index_test(self, condition: Node, name: string) -> bool:
+        return (condition.kind == 'LogicalExpression' and condition.value == '==' and
+                condition.children.get(0).kind == 'Identifier' and condition.children.get(0).value == name and
+                condition.children.get(1).kind == 'IntegerLiteral')
+
+    # For two successive requests, only the suffix enclosing the second
+    # request can run a user call. In particular the first answer cannot
+    # trigger output that a second resume would repeat.
+    fn closed_request_pair(self, handler: Node, target: string) -> bool:
+        let body_count = handler.children.len() - 2
+        if body_count == 1:
+            let returned = handler.children.get(0)
+            if returned.kind != 'ReturnStatement' or returned.children.len() != 1:
+                return false
+            let action = returned.children.get(0)
+            if action.kind != 'ResumeExpression':
+                return false
+            let call = action.children.get(0)
+            if call.kind != 'CallExpression' or call.children.len() != 2:
+                return false
+            let callee = self.signatures.get(qualified(self.scope, call.value))
+            if callee is not Signature or user_effects(callee) or callee.asynchronous:
+                return false
+            let first = call.children.get(0)
+            return (first.kind == 'PerformExpression' and self.closed_clause_tree(first, target, true) and
+                    self.closed_clause_tree(call.children.get(1), target, true))
+        if body_count != 3 or handler.children.get(2).kind != 'ReturnStatement':
+            return false
+        for index in 0..2:
+            let statement = handler.children.get(index)
+            if (statement.kind != 'VariableDeclaration' or self.count_effect_requests([statement], target) != 1 or
+                not self.closed_clause_tree(statement, target, true, in_loop=true)):
+                return false
+        return self.closed_clause_tree(handler.children.get(2), target, true)
+
+    # Each branch owns a cursor. The first attempt stops if another
+    # request arrives. Its continuation borrows both answers until the
+    # resumed call returns, acquiring a fresh reference on every read.
+    fn nested_pair_resumption(self, first: ScalarFunction, label: string, entry: Signature, clause: Node,
+                               operation: Signature, key_value: string, supplied: string) -> Result[None, CodegenError]:
+        let captures: set[string] = {}
+        self.collect_lambda_captures(clause, {}, captures)
+        if captures.len() != 0:
+            return Err(unsupported(clause))
+        let target = symbol(self.scope, entry.name)
+        let payload = self.layouts.payload_type(operation.return_type)
+        let returned = self.layouts.llvm_type(entry.return_type)
+        let responder = `@{label}.pair`
+        self.native_declarations.set(responder, '\n'.join([
+            `define internal void {responder}(ptr %env, ptr %args, ptr %result) \{`, 'entry:',
+            '    %cursor = load ptr, ptr %env',
+            '    %next = getelementptr inbounds ptr, ptr %cursor, i64 1',
+            '    store ptr %next, ptr %env',
+            '    %address = load ptr, ptr %cursor',
+            '    %available = icmp ne ptr %address, null',
+            '    br i1 %available, label %send, label %pause',
+            'send:', `    call void @{label}.answer(ptr %address, ptr %args, ptr %result)`, '    ret void',
+            'pause:', '    %signal = load ptr, ptr %next', '    store ptr %signal, ptr %signal', '    ret void', '}']))
+        let second = ScalarFunction(self.unit, self.signatures, self.constants, self.layouts,
+                                    self.element_types, self.native_declarations, self.global_slots)
+        second.effect_handlers := '%handlers'
+        let answer = second.entry_slot(payload)
+        second.lines.append(`    store {payload} %answer, ptr {answer}`)
+        let handlers = second.nested_pair_frame(key_value, responder, '%frame', answer)
+        let completed = second.output(`call {returned} {target}(ptr {handlers}, ptr %signal)`)
+        second.lines.append(`    ret {returned} {completed}`)
+        let callback = `@{label}.next`
+        let signature = `internal {returned} {callback}({payload} %answer, ptr %handlers, ptr %signal, ptr %frame)`
+        self.native_declarations.set(callback, '\n'.join(second.defined_function(signature, second.lines)))
+        let initial = first.nested_pair_frame(key_value, responder, supplied, 'null')
+        let response = first.output(`call {returned} {target}(ptr {initial}, ptr %signal)`)
+        let status = first.output('load ptr, ptr %signal')
+        let paused = first.output(`icmp eq ptr {status}, %signal`)
+        first.lines.append(`    br i1 {paused}, label %next, label %end`)
+        first.lines.append('end:')
+        first.lines.append(`    ret {returned} {response}`)
+        first.lines.append('next:')
+        first.lines.append('    store ptr null, ptr %signal')
+        let resumption = EffectResumption { callback: callback, argument: operation.return_type, returned: entry.return_type,
+            handlers: '%handlers', signal: '%signal', original_used: first.entry_slot('i1'), frame: supplied }
+        let result = try first.emit_split_clause(`{label}.step`, clause, resumption, '%handlers', operation, 'null')
+        first.lines.append(`    ret {returned} {result.value}`)
+        return Ok(None)
+
+    fn nested_pair_frame(self, key_value: string, response: string, first: string, second: string) -> string:
+        let answers = self.entry_slot('[3 x ptr]')
+        let values = [first, second, '%signal']
+        for index in 0..values.len():
+            let address = self.output(`getelementptr inbounds [3 x ptr], ptr {answers}, i32 0, i32 {index}`)
+            self.lines.append(`    store ptr {values.get(index)}, ptr {address}`)
+        let cursor = self.entry_slot('ptr')
+        self.lines.append(`    store ptr {answers}, ptr {cursor}`)
+        return self.nested_request_frame(key_value, response, cursor)
