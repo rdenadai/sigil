@@ -215,3 +215,26 @@ fn main():
     )
     result = build_and_run(native_codegen, tmp_path)
     assert (result.returncode, result.stdout, result.stderr) == (0, "Node { left: Leaf, value: x, right: Leaf }\n", "")
+
+
+@pytest.mark.e2e
+def test_native_refines_member_and_callable_types_in_variant_arms(native_codegen: Path, tmp_path: Path) -> None:
+    (tmp_path / "main.sl").write_text(
+        """enum Expr[T]:
+    Number { value: int64 } -> Expr[int64]
+    Text { value: string } -> Expr[string]
+class Cell[T]:
+    pub held: T
+    fn new(held: T):
+        self.held = held
+fn show[T](expr: Expr[T], cell: Cell[T], render: Callable[T, string]) -> string:
+    return match expr:
+        Number { value } => render(value + cell.held)
+        Text { value } => render(`{value}{cell.held}`)
+fn main() -> None:
+    print(show(Expr.Number { value: 3 }, Cell[int64](4), lambda n => `{n}`))
+    print(show(Expr.Text { value: 'a' }, Cell[string]('b'), lambda s => s))
+"""
+    )
+    result = build_and_run(native_codegen, tmp_path)
+    assert (result.returncode, result.stdout, result.stderr) == (0, "7\nab\n", "")

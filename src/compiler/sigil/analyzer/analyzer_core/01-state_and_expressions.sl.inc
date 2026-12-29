@@ -428,12 +428,13 @@ export class ScalarAnalysis:
             let receiver = self.lookup(node.value)
             if receiver >= 0 and node.children.len() == 1:
                 let declared = self.bindings.get(receiver).type_name
-                let kind = self.narrowed.get(receiver, declared)
+                let narrowed = self.narrowed.get(receiver, declared)
+                let kind = self.gadt_kind(narrowed)
                 let layout = self.classes.get(self.records.base(kind))
                 let selected = node.children.get(0)
                 let result = (layout is ClassLayout ? self.class_member(node, layout, selected, receiver, receiver_kind=kind, expected=expected) :
                               kind == '' ? '' : self.value_member(node, kind, selected, receiver, expected))
-                if kind != declared:
+                if narrowed != declared:
                     self.annotate(node, result, '@narrowed', binding_index=receiver, variant=kind)
                 return result
             if receiver < 0 and node.children.len() == 1:

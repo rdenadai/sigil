@@ -163,7 +163,7 @@
 
     fn callable_value(self, node: Node, index: int64, kind: string, narrowed: bool) -> string:
         let applied = self.bindings.get(index).callable_kind
-        let effective = applied != '' ? applied : kind
+        let effective = self.gadt_kind(applied != '' ? applied : kind)
         let arguments: list[Node] = []
         if not self.callable_operands(node, arguments):
             return ''
