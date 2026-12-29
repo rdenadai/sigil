@@ -502,6 +502,13 @@
                 self.error(node.token, 'E0300', `Cannot check membership of {item} in {name}`,
                            help=`Give '{name}' a bound such as [{name}: Container[{item}]]`)
             return ''
+        let original = held
+        let member = Node('CallExpression', 'contains', node.token, [needle])
+        if self.records.junction(held):
+            held := self.junction_receiver_class(held, member, node.token)
+            if held == '':
+                self.skip(node.token)
+                return ''
         let layout = self.classes.get(self.records.base(held))
         if layout is not ClassLayout or self.constructor and not self.allow_constructor_dispatch(node.token):
             self.skip(node.token)
@@ -524,7 +531,6 @@
             return ''
         if method is not ClassMethod or owner is not ClassLayout:
             return ''
-        let member = Node('CallExpression', 'contains', node.token, [needle])
         if not self.can_access_class_member(owner, method.public, member, 'method'):
             return ''
         let signature = self.member_signature(held, owner, method)
@@ -553,8 +559,9 @@
         self.checked_methods.append(CheckedMethodUse(method.signature, node.token, 'E0300', message,
             note=note, help='Call the method: `values.contains(x)`'))
         self.class_memberships.add(purity_site(node))
-        let result = distributed ? self.junction_call_result([actual], 'bool', 0) : 'bool'
-        self.annotate(node, result, '@class-membership', owner.name, variant=held)
+        let operands = distributed ? [actual, original] : [original]
+        let result = self.junction_call_result(operands, 'bool', 0)
+        self.annotate(node, result, '@class-membership', owner.name, variant=original)
         return result
 
     fn check_iteration_element(self, kind: string, token: Token) -> bool:

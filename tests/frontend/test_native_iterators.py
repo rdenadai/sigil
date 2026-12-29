@@ -342,3 +342,36 @@ def test_native_count_snapshot_precedes_empty_spread(
         message = "range step cannot be zero" if name == "range" else f"{name} count cannot be negative"
         assert (error["code"], error["message"]) == ("E0380", message)
         assert (error["line"], error["column"]) == (3, line.index("..." if spread else "value") + 1)
+
+
+@pytest.mark.e2e
+def test_builtin_sequence_witnesses_and_class_membership_junctions(native_codegen: Path, tmp_path: Path) -> None:
+    (tmp_path / "main.sl").write_text(
+        """class Bag:
+    pub fn contains(self, number: int32) -> bool:
+        return number == 3
+
+fn accept[T: Sequence[int32]](row: T) -> int32:
+    return 10
+
+fn main() -> Result[None, PipelineError]:
+    let row: tuple[int32, ...] = (1, 2, 3)
+    print(accept(row))
+    print(try to_list(row.reversed()))
+    print(try to_list([1, 2].iter()))
+    let span = 1..4
+    print(try to_list(span.reversed()))
+    let text = 'ab'
+    print(try to_list(text.iter()))
+    print(any(1, 3) in Bag())
+    print(3 not in any(Bag(), Bag()))
+    return Ok(None)
+""",
+        encoding="utf-8",
+    )
+    result = build_and_run(native_codegen, tmp_path)
+    assert (result.returncode, result.stdout, result.stderr) == (
+        0,
+        "10\n[3, 2, 1]\n[1, 2]\n[3, 2, 1]\n['a', 'b']\nany(false, true)\nany(false, false)\n",
+        "",
+    )
