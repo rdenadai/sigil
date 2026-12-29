@@ -5,7 +5,7 @@
             for part in supplied..expected:
                 missing.append(`'{signature.parameters.get(part).value}'`)
         let detail = missing.len() == 0 ? '' : `: missing {', '.join(missing)}`
-        let help = ''
+        let help = missing.len() == 0 ? `Provide {expected} arguments` : `Provide {', '.join(missing)}`
         if signature.native_intrinsic == 'compare':
             help := missing.len() == 0 ? 'Provide 1 arguments' : `Provide 'other'`
         self.error(node.token, 'E0306', `'{node.value}' expects {expected} arguments, got {supplied}{detail}`, help=help)

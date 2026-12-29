@@ -141,9 +141,17 @@ export fn collection_method(family: string, name: string, element: string, value
             returns := 'none'
     if returns == '':
         return None
-    # This path uses the call checker to check positional inputs.
+    # Preserve public argument names for the shared call diagnostics.
     let parameters: list[Node] = []
     for kind in types:
         let annotation = Node('TypeAnnotation', kind, token, [])
-        parameters.append(Node('Parameter', '', token, [annotation]))
+        let parameter = 'value'
+        if parameters.len() == 0:
+            if family == 'map':
+                parameter := 'key'
+            else if family != 'set' and name in ['get', 'set', 'insert', 'remove']:
+                parameter := 'index'
+        else if name == 'get':
+            parameter := 'fallback'
+        parameters.append(Node('Parameter', parameter, token, [annotation]))
     return Signature(`{owner}.{name}`, token, parameters, types, returns, [], GenericParameters())
