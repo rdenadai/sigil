@@ -19,7 +19,7 @@ related: [018, 041]
 [SEP-028](028-iterator-values-and-consumption.md) supplies single-pass cursors and
 [SEP-029](029-lazy-pipeline-operations.md) supplies their core pipeline stages.
 Applications can transform, filter, skip and consume a cursor. Fixed-size
-chunks, sliding windows and pairs of sources still need manual pulling and
+chunks and sliding windows still need manual pulling and
 error propagation.
 
 ## Proposed interfaces
@@ -32,7 +32,6 @@ Use an explicit cursor for a stream and the existing `iter` conversion for a col
 | `chunk[T](source: Iterator[T], size: int64) -> Iterator[list[T]]` | Pull up to `size` items per chunk, including the final short chunk. |
 | `window[T](source: Iterator[T], size: int64, step: int64 = 1) -> Iterator[list[T]]` | Yield only complete windows. An overlap reuses buffered items, and a gap consumes skipped items. |
 | `chain[T](first: Iterator[T], second: Iterator[T]) -> Iterator[T]` | Pull the second cursor once the first is exhausted. |
-| `zip[T, U](left: Iterator[T], right: Iterator[U]) -> Iterator[tuple[T, U]]` | Pull left, then right, ending when either cursor is exhausted. |
 | `take_while[T](source: Iterator[T], predicate: Callable[T, bool]) -> Iterator[T]` | Consume up to and including the first item that fails the predicate. That item is omitted from output. |
 | `drop_while[T](source: Iterator[T], predicate: Callable[T, bool]) -> Iterator[T]` | Skip matching items, then yield the first failure and the remainder. |
 
@@ -60,10 +59,12 @@ touching the source, following the error timing of SEP-029.
 
 Public chunks and windows own distinct list storage. The items follow normal
 Sigil value and ownership semantics. Internal state stays bounded by the
-requested window, independently of source length. For `zip`, a left item can
-already have been consumed when a right pull ends or fails. If the left ends,
-the right is not pulled again. Aliases share the same cursor, so zipping a
-cursor with itself takes two successive items for each pair.
+requested window, independently of source length.
+
+Pairing sources uses the proposed [SEP-029 builtin extension](https://git.rdenadai.dev/rdenadai/sigil/pulls/750).
+Use `zip(xs, ys)` for pairs or `xs |> zip(ys, combine)` to combine items.
+Both accept collections and cursors directly. This module exports no
+`it.zip` alias. The other adapters can ship independently of the builtin.
 
 Predicate calls follow source order and run only as part of pulling. Reuse the
 pipeline effect and capture rules. A bounded pipeline using `take` followed by
@@ -135,7 +136,7 @@ Use that regression as the minimum check for both compilers.
 | Operation | Work | Additional retained state |
 | --- | --- | --- |
 | Chunk and window | Linear in pulls plus copied output elements | At most one working chunk or window |
-| Chain, zip, predicates, enumerate and repeat | Constant per pull plus predicate cost | Constant |
+| Chain, predicates, enumerate and repeat | Constant per pull plus predicate cost | Constant |
 | Flatten | Linear in lists visited and items pulled | One current list and its cursor |
 | Distinct | Expected constant per key plus hashing and equality | One entry per distinct key |
 | Cycle | Constant amortized per item | All items in the first pass |
@@ -182,7 +183,7 @@ do not alter typing or the runtime failure contract.
 
 Rewinding `cycle` would repeat effects and cannot work for a consumed
 cursor. A cache preserves its observed values. Keep only the five additions
-above alongside the initial six. Defer grouping, general flat mapping,
+above alongside the initial five. Defer grouping, general flat mapping,
 partitioning, scans, async stages and additional terminals.
 
 ## Validation
@@ -206,3 +207,8 @@ For distinct and cycle, plot retained bytes against unique and cached counts.
   including a distinct pull that cannot finish.
 - Indexed the proposal under `collections`, `errors` and recorded prerequisites for
   implementation planning.
+
+### Update — 2026-12-29
+
+- Moved pairing to the proposed SEP-029 builtin so collections and
+  iterators share one public name with the matrix overload.
