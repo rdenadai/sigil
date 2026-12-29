@@ -119,6 +119,12 @@ static double value_at(const char *operation, const sigil_matrix *sorted, int64_
     return rest < 0.5 ? low + gap * rest : high - gap * (1 - rest);
 }
 
+/* Private to stats.describe, which sorts a nonempty float64 vector once for all three quartiles. */
+double sigil_matrix_sorted_quantile(const sigil_matrix *ordered, double part) {
+    if (ordered->size == 0 || !(part >= 0 && part <= 1)) abort();
+    return value_at("matrix.quantile", ordered, 0, 1, ordered->size, part);
+}
+
 /* `source.quantile(part, axis)`, or `median`. The result goes to `out` when there is no axis. */
 sigil_matrix *sigil_matrix_quantile(const sigil_matrix *source, uint8_t whole, int64_t axis, uint8_t median,
                                     double part, uint8_t *out) {
