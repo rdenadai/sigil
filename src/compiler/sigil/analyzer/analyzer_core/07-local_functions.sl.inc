@@ -175,8 +175,16 @@
             self.error(node.token, 'E0372', `Function '{node.value}' expects {parameters.len()} type argument(s), got {written.len()}`)
             return ''
         for index in 0..written.len():
+            let before = self.errors.len()
             let kind = self.annotation(written.get(index))
             if kind == '':
+                # Ambiguous brackets parse as an index. Once the callable is
+                # known, anchor a value used as a type at the whole argument.
+                if origin.kind == 'IndexExpression' and self.errors.len() == before + 1:
+                    let problem = self.errors.get(before)
+                    if problem.code == 'E0361' and self.lookup(problem.token.value) >= 0:
+                        self.errors.set(before, AnalysisIssue { token: written.get(index).token, code: 'E0372',
+                            message: 'Generic type argument must name a type, not a value' })
                 return ''
             substitutions.set(`${parameters.get(index)}`, kind)
         let arguments: list[string] = []

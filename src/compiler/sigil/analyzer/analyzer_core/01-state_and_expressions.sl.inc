@@ -494,6 +494,9 @@ export class ScalarAnalysis:
             let routine = self.local_functions.get(binding)
             if routine is Signature:
                 return self.local_function_reference(node, binding, routine)
+            if binding >= 0 and self.records.junction(self.bindings.get(binding).type_name):
+                self.error(node.token, 'E0372', 'Type arguments require a function')
+                return ''
             if binding < 0 and node.value != 'main':
                 let index = self.functions.get(node.value, -1)
                 let candidate = index < 0 ? self.imported_functions.get(node.value) : self.signatures.get(index)

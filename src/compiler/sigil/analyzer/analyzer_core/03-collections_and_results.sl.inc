@@ -155,6 +155,9 @@
 
     fn value_member(self, node: Node, receiver: string, member: Node, binding: int64, expected: string = '') -> string:
         if self.records.junction(receiver):
+            if member.kind == 'TypeArguments':
+                self.error(member.token, 'E0372', 'Type arguments require a function')
+                return ''
             if member.kind == 'ClassMemberAccess' and member.children.len() == 1:
                 # Project one field at a time so the final call binds arguments
                 # outside all the per-element callbacks.
