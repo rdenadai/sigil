@@ -2,7 +2,7 @@
     # suspended state from the entry point. Never repeat user calls, reads
     # of external state, cleanup, or previous resumptions. The initial pass
     # determines whether a conditional operation is reached at all.
-    fn closed_nested_request(self, entry: Signature, reference: Node) -> bool:
+    fn closed_nested_request(self, entry: Signature, reference: Node, early: list[Node]) -> bool:
         if (entry.parameters.len() != 0 or entry.measure_group != '' or entry.body.len() not in [1, 2] or
             entry.module_name != self.scope or entry.asynchronous):
             return false
@@ -46,7 +46,14 @@
             if returned.kind != 'ReturnStatement' or not self.closed_clause_tree(returned, target, false):
                 return false
         let requests = self.count_effect_requests(handler.children, target)
-        return requests == 1 and self.closed_clause_tree(handler, target, true)
+        if requests != 1:
+            return false
+        let first = handler.children.get(0)
+        let argument = self.nested_prefix_argument(first)
+        if argument is Node:
+            early.append(argument)
+            return self.closed_clause_tree(self.replace_nested_operand(handler, argument), target, true)
+        return self.closed_clause_tree(handler, target, true)
 
     fn closed_clause_tree(self, node: Node, target: string, allow_request: bool) -> bool:
         if node.kind == 'PerformExpression':
@@ -78,7 +85,7 @@
                                   'TemplateText', 'Parenthesized', 'TernaryExpression', 'MatchExpression', 'MatchArm',
                                   'MatchStatement', 'IntegerPattern', 'LiteralPattern', 'RangePattern', 'IdentifierPattern',
                                   'WildcardPattern', 'AssignmentExpression', 'BinaryExpression', 'ConditionalStatement',
-                                  'LogicalExpression', 'NoneLiteral', 'CoalesceExpression', 'RecordLiteral', 'NamedArgument',
+                                  'LogicalExpression', 'SpreadExpression', 'NoneLiteral', 'CoalesceExpression', 'RecordLiteral', 'NamedArgument',
                                   'IfStatement', 'ElseStatement', 'Block', 'CastExpression', 'ListLiteral', 'TupleLiteral']:
             return false
         for child in node.children:
@@ -95,7 +102,7 @@
         return frame
 
     fn nested_request(self, node: Node, clause: Node, entry: Signature, operation: Signature,
-                      reference: Node) -> Result[Operand, CodegenError]:
+                      reference: Node, early: list[Node]) -> Result[Operand, CodegenError]:
         let id = self.next_label()
         let code = encoding.hex(encoding.utf8(`{self.scope}:{entry.name}:{node.token.line}:{node.token.column}:{id}`))
         let label = `.sigil.nested.{code}`
@@ -103,7 +110,19 @@
         let kind = entry.return_type
         let returned = self.layouts.llvm_type(kind)
         let payload = self.layouts.payload_type(operation.return_type)
+        let start = self.managed_slots.len()
         let target = symbol(self.scope, entry.name)
+        let saved = 'null'
+        let resume_extra = ''
+        let first_extra = ''
+        if early.len() != 0:
+            let operand = early.get(0)
+            let argument = try self.expression(operand)
+            saved := self.hold_temporary(Operand { ...argument, value: self.retain(argument), owned: true })
+            target := `@{label}.closed`
+            try self.closed_entry(entry, operand, target, argument.kind)
+            first_extra := `, ptr {saved}`
+            resume_extra := ', ptr %frame'
         let answer = ScalarFunction(self.unit, self.signatures, self.constants, self.layouts,
                                     self.element_types, self.native_declarations, self.global_slots)
         let value = answer.output(`load {payload}, ptr %environment`)
@@ -118,7 +137,7 @@
         let supplied = resume_entry.entry_slot(payload)
         resume_entry.lines.append(`    store {payload} %answer, ptr {supplied}`)
         let handlers = resume_entry.nested_request_frame(key_value, `@{label}.answer`, supplied)
-        let response = resume_entry.output(`call {returned} {target}(ptr {handlers}, ptr %signal)`)
+        let response = resume_entry.output(`call {returned} {target}(ptr {handlers}, ptr %signal{resume_extra})`)
         resume_entry.lines.append(`    ret {returned} {response}`)
         let callback = `@{label}.resume`
         let signature = `internal {returned} {callback}({payload} %answer, ptr %handlers, ptr %signal, ptr %frame)`
@@ -134,7 +153,7 @@
         let signal = self.effect_signal
         let frame = self.nested_request_frame(key_value, `@{stop}`, signal)
         let result_slot = self.entry_slot(returned)
-        let initial = self.output(`call {returned} {target}(ptr {frame}, ptr {signal})`)
+        let initial = self.output(`call {returned} {target}(ptr {frame}, ptr {signal}{first_extra})`)
         let status = self.output(`load ptr, ptr {signal}`)
         let suspended = self.output(`icmp eq ptr {status}, {signal}`)
         self.lines.append(`    br i1 {suspended}, label %nested_pause{id}, label %nested_done{id}`)
@@ -145,11 +164,76 @@
         self.lines.append(`    store ptr null, ptr {signal}`)
         let used = self.entry_slot('i1')
         let resumption = EffectResumption { callback: callback, argument: operation.return_type, returned: kind,
-            handlers: self.effect_handlers, signal: signal, original_used: used, frame: 'null' }
+            handlers: self.effect_handlers, signal: signal, original_used: used, frame: saved }
         let result = try self.emit_split_clause(label, clause, resumption, self.effect_handlers, operation, 'null')
         self.lines.append(`    store {returned} {result.value}, ptr {result_slot}`)
         self.lines.append(`    br label %nested_join{id}`)
         self.lines.append(`nested_join{id}:`)
         try self.check_effect_abort()
+        self.release_temporaries(start)
         self.effect_signal := previous
         return Ok(Operand { kind: kind, value: self.output(`load {returned}, ptr {result_slot}`), owned: self.needs_storage(kind) })
+
+    # The leftmost operand of the first statement must run, even if a
+    # short-circuit operator skips the request. Evaluate a closed call once
+    # and pass the retained value to the probe and every resumed branch.
+    fn nested_prefix_argument(self, node: Node) -> Option[Node]:
+        if node.children.len() == 0:
+            return None
+        if node.kind == 'VariableDeclaration':
+            return self.nested_prefix_argument(node.children.get(node.children.len() - 1))
+        if node.kind in ['ReturnStatement', 'ResumeExpression', 'Parenthesized', 'NamedArgument', 'SpreadExpression',
+                         'TupleLiteral', 'LogicalExpression', 'CoalesceExpression']:
+            return self.nested_prefix_argument(node.children.get(0))
+        if node.kind == 'BinaryExpression':
+            if node.children.get(0).kind == 'IntegerLiteral':
+                return self.nested_prefix_argument(node.children.get(1))
+            return self.nested_prefix_argument(node.children.get(0))
+        if node.kind != 'CallExpression':
+            return None
+        let called = self.signatures.get(qualified(self.scope, node.value))
+        if (called is not Signature or called.module_name != self.scope or called.generics.names.len() != 0 or
+            called.asynchronous or user_effects(called) or self.local_or_global(node.value) is StorageSlot):
+            return None
+        for argument in node.children:
+            if argument.kind not in ['BooleanLiteral', 'IntegerLiteral', 'StringLiteral', 'StringTemplate']:
+                return self.nested_prefix_argument(node.children.get(0))
+            if argument.kind == 'StringTemplate':
+                for item in argument.children:
+                    if item.kind != 'TemplateText':
+                        return None
+        let info = self.kinds.get(key(node.kind, node.token, node.value))
+        if info is Annotation and info.reference_module == self.scope and info.reference_name == node.value:
+            return node
+        return None
+
+    fn replace_nested_operand(self, node: Node, operand: Node) -> Node:
+        if node.kind == 'CallExpression' and node.token == operand.token and node.value == operand.value:
+            return Node('Identifier', '@effect.prefix', node.token, [])
+        let children: list[Node] = []
+        for child in node.children:
+            children.append(self.replace_nested_operand(child, operand))
+        return Node(node.kind, node.value, node.token, children)
+
+    fn closed_entry(self, entry: Signature, argument: Node, target: string, kind: string) -> Result[None, CodegenError]:
+        let emitter = ScalarFunction(self.unit, self.signatures, self.constants, self.layouts,
+                                     self.element_types, self.native_declarations, self.global_slots)
+        emitter.effect_handlers := '%handlers'
+        emitter.effect_signal := '%signal'
+        emitter.effect_returns := true
+        emitter.returns := entry.return_type
+        let placeholder = '@effect.prefix'
+        emitter.values.set(placeholder, StorageSlot { kind: kind, address: '%saved' })
+        let id = key('Identifier', argument.token, placeholder)
+        emitter.kinds.set(id, Annotation { kind: 'Identifier', value: placeholder, token: argument.token, inferred: kind })
+        let body: list[Node] = []
+        for statement in entry.body:
+            body.append(self.replace_nested_operand(statement, argument))
+        let emitted = emitter.block(body, scoped=false)
+        let _ = emitter.kinds.remove(id)
+        if not (try emitted):
+            return Err(unsupported(argument))
+        let result = self.layouts.llvm_type(entry.return_type)
+        let header = `internal {result} {target}(ptr %handlers, ptr %signal, ptr %saved)`
+        self.native_declarations.set(target, '\n'.join(emitter.defined_function(header, emitter.lines)))
+        return Ok(None)

@@ -239,3 +239,22 @@ test 'an outer clause resumes a conditional request in the inner clause':
             let second = resume 'Carol'
             return `{first}/{second}`
     assert_eq(result, '3/5')
+
+fn known_name(enabled: bool) -> Option[string]:
+    return enabled ? 'Bob' : None
+
+fn lookup_name() -> string & {MissingName}:
+    return handle describe_prompt():
+        effect Prompt.size(text):
+            let name = known_name(true) ?? match int32(len(text)):
+                3 => perform MissingName.ask()
+                _ => 'unavailable'
+            return resume int32(len(name))
+
+test 'an earlier optional operand can skip a nested request':
+    let result = handle lookup_name():
+        effect MissingName.ask():
+            let first = resume 'Alice'
+            let second = resume 'Carol'
+            return `{first}/{second}`
+    assert_eq(result, '3')
