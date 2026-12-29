@@ -1,11 +1,13 @@
 ---
 sep: 029
-title: Lazy Pipeline Operations
 status: implemented
 proposed: 2026-09-21
 approved: 2026-09-22
 implemented: 2026-09-29
 superseded-by:
+categories: [collections, errors]
+depends-on: [011, 028]
+related: [022, 041]
 ---
 # Lazy Pipeline Operations
 
@@ -232,3 +234,10 @@ runtime failures, not pipeline errors.
 - [Result and Try](018-result-and-try.md)
 - [Language guide](../lang/README.md)
 - [SEP index](README.md#sep-index)
+
+## Revision history
+
+### Update — 2026-12-28
+
+- Recorded pipe forwarding and iterator consumption as the basis for lazy stages.
+- Removed the redundant frontmatter title so the index uses the document heading.

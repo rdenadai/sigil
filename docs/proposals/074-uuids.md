@@ -5,6 +5,9 @@ proposed: 2026-12-25
 approved: 2026-12-25
 implemented: 2026-12-25
 superseded-by:
+categories: [serialization]
+depends-on: [042]
+related: [048, 060]
 ---
 
 # UUIDs
@@ -104,3 +107,10 @@ The constants are `DNS`, `URL`, `OID`, and `X500` for `v5` and `v3`, and `NIL` a
 
 - Making versions 1, 2, 6, and 8. The first ones show the address of the network card, and 7 does
   their work.
+
+## Revision history
+
+### Update — 2026-12-28
+
+- Indexed UUID handling under serialization and linked refinement types and time and
+  random sources.

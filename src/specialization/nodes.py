@@ -55,6 +55,11 @@ def _walk_ast_nodes(ast: dict[str, Any]):
         if not isinstance(node, ASTNode):
             continue
         yield node
+        pipe_call = node.metadata.get("pipe_member_call")
+        if isinstance(pipe_call, ASTNode):
+            # The analyzed call already contains the piped value and arguments.
+            pending.append(pipe_call)
+            continue
         nested = node.value if isinstance(node.value, list) else (node.value,)
         pending.extend(child for child in (*nested, *node.children) if isinstance(child, ASTNode))
         for key in ("junction_receiver_expression", "junction_callable_receiver_expression"):

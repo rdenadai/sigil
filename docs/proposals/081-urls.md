@@ -5,6 +5,9 @@ proposed: 2026-12-25
 approved: 2026-12-25
 implemented: 2026-12-25
 superseded-by:
+categories: [networking, text]
+depends-on: [005, 080]
+related: [082]
 ---
 
 # URLs
@@ -98,3 +101,9 @@ An object whose fields can change:
 ## Not included
 
 - Host names in other alphabets, and templates such as `/users/{id}`, which belong to a framework.
+
+## Revision history
+
+### Update — 2026-12-28
+
+- Recorded text and collection requirements for URLs and linked the HTTP interface.
