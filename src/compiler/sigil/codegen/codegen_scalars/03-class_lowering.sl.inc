@@ -320,7 +320,8 @@
             self.effect_returns := true
             parameters.append('ptr %handlers')
             parameters.append('ptr %signal')
-        for parameter in self.bind_parameters(signature):
+        let declared_parameters = self.bind_parameters(signature)
+        for parameter in declared_parameters:
             parameters.append(parameter)
         if not self.constructing:
             if not method.is_static:
@@ -338,7 +339,10 @@
         else if not self.constructing and not method.is_static:
             let required = layout.source.precondition_owners.get(signature.name)
             if required is string:
-                try self.run_virtual_preconditions(layout, signature, parameters, required, specialization)
+                # The pure checker takes only the receiver and source
+                # arguments. Effect handlers belong to the method ABI.
+                let checked = ['ptr %self', ...declared_parameters]
+                try self.run_virtual_preconditions(layout, signature, checked, required, specialization)
                 loop first < statements.len() and statements.get(first).kind == 'ContractClause':
                     first += 1
         if self.constructing and layout.parent_constructor != '':
