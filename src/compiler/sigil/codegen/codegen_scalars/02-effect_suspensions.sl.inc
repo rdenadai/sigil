@@ -16,6 +16,10 @@
         let entry = self.suspension_routine(subject, kind)
         if entry is not Signature:
             return Err(unsupported(clause))
+        let target = clause.children.get(clause.children.len() - 2)
+        if node.children.len() == 2 and self.closed_nested_request(entry, target):
+            let operation = try self.effect_operation(target)
+            return self.nested_request(node, clause, entry, operation, target)
         let branches = self.recursive_return_branches(entry, subject, entry.body)
         if branches.len() != 0:
             let tail = self.tail_recursive_request(entry, branches)

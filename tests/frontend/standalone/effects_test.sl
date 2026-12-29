@@ -215,3 +215,27 @@ test 'a forwarded request retains a record and wraps the resumed value':
             let second = resume 'Bob'
             return `{first}, {second}`
     assert_eq(result, 'hello Ada, hello Bob')
+
+effect Prompt:
+    fn size(text: string) -> int32:
+        ...
+
+fn describe_prompt() -> string & {Prompt}:
+    let size = perform Prompt.size('abc')
+    return `{size}`
+
+fn ask_for_name() -> string & {MissingName}:
+    return handle describe_prompt():
+        effect Prompt.size(text):
+            let name: string = match int32(len(text)):
+                3 => perform MissingName.ask()
+                _ => 'unavailable'
+            return resume int32(len(name))
+
+test 'an outer clause resumes a conditional request in the inner clause':
+    let result = handle ask_for_name():
+        effect MissingName.ask():
+            let first = resume 'Bob'
+            let second = resume 'Carol'
+            return `{first}/{second}`
+    assert_eq(result, '3/5')
