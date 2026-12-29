@@ -4,8 +4,10 @@ from __future__ import annotations
 
 import os
 import shutil
+import signal
 import subprocess
 import sys
+import time
 from pathlib import Path
 
 import pytest
@@ -210,3 +212,54 @@ def test_native_remove_workspace_member_dependency_updates_shared_lock(native_co
     assert (removed.returncode, removed.stderr) == (0, "Updated sigil.lock\n")
     assert set(parse_lock(lock.read_text(), str(lock))) == {"member"}
     assert not (member / "sigil.lock").exists()
+
+
+def test_native_interrupted_add_keeps_manifest(native_codegen: Path, tmp_path: Path) -> None:
+    root = tmp_path / "app"
+    package(root, "app")
+    manifest = root / "sigil.toml"
+    original = manifest.read_bytes()
+    tools = tmp_path / "tools"
+    tools.mkdir()
+    ready = tmp_path / "ready"
+    stub = tools / "git"
+    stub.write_text('#!/bin/sh\n: > "$READY"\nexec /bin/sleep 60\n')
+    stub.chmod(0o700)
+    environment = {**os.environ, "PATH": str(tools), "READY": str(ready), "XDG_CACHE_HOME": str(tmp_path / "cache")}
+    with subprocess.Popen(
+        [native_codegen, "add", "words", "--git", "file:///unused"],
+        cwd=root,
+        env=environment,
+        start_new_session=True,
+    ) as child:
+        try:
+            deadline = time.monotonic() + 30
+            while not ready.exists() and child.poll() is None and time.monotonic() < deadline:
+                time.sleep(0.02)
+            assert ready.exists()
+            os.killpg(child.pid, signal.SIGINT)
+            assert child.wait(timeout=10) in (-signal.SIGINT, 130)
+        finally:
+            if child.poll() is None:
+                os.killpg(child.pid, signal.SIGKILL)
+    assert manifest.read_bytes() == original
+    assert list(root.iterdir()) == [manifest]
+
+
+def test_native_unwritable_lock_keeps_project(native_codegen: Path, tmp_path: Path) -> None:
+    root = tmp_path / "app"
+    package(tmp_path / "words", "words")
+    package(root, "app", {"words": '{ path = "../words" }'})
+    manifest = root / "sigil.toml"
+    original = manifest.read_bytes()
+    root.chmod(0o555)
+    try:
+        if os.access(root, os.W_OK):
+            pytest.skip("this account can write in read-only directories")
+        result = native(native_codegen, "fetch", str(root))
+    finally:
+        root.chmod(0o755)
+    assert result.returncode == 1
+    assert result.stderr and "Traceback" not in result.stderr
+    assert manifest.read_bytes() == original
+    assert list(root.iterdir()) == [manifest]

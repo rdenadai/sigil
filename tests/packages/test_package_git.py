@@ -8,6 +8,7 @@ from pathlib import Path
 
 import pytest
 
+from src.cli.command import main as reference_cli
 from src.packages.git import git_environment, tree_checksum
 from src.packages.lock import parse_lock
 from tests.packages.commands import check_json, sigil
@@ -386,6 +387,8 @@ def test_add_is_undone_when_the_cache_fails(
     assert sorted(path.name for path in folder.iterdir()) == ["main.sl", "sigil.toml"]
 
 
+# These two faults are injected into Python functions. The subprocess cases
+# in test_native_package_commands exercise the same failures without mocks.
 def test_interrupted_add_is_undone(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys) -> None:
     folder = app(tmp_path, "", "fn main() -> None:\n    print(1)\n")
     before = (folder / "sigil.toml").read_bytes()
@@ -395,7 +398,7 @@ def test_interrupted_add_is_undone(tmp_path: Path, monkeypatch: pytest.MonkeyPat
 
     monkeypatch.setattr("src.packages.commands.sync", interrupt)
     monkeypatch.chdir(folder)
-    assert sigil(["add", "x", "--path", "."]) == 130
+    assert reference_cli(["add", "x", "--path", "."]) == 130
     assert (folder / "sigil.toml").read_bytes() == before
 
 
@@ -407,7 +410,7 @@ def test_fetch_reports_an_unwritable_lock_without_a_traceback(tmp_path: Path, mo
         raise PermissionError("read-only")
 
     monkeypatch.setattr("src.packages.lock.os.replace", fail)
-    assert sigil(["fetch", str(folder)]) == 1
+    assert reference_cli(["fetch", str(folder)]) == 1
     assert "Error: read-only" in capsys.readouterr().err
     assert sorted(path.name for path in folder.iterdir()) == ["main.sl", "sigil.toml"]
 
