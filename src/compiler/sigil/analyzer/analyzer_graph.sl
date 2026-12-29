@@ -230,6 +230,20 @@ async fn read_source(value: string, in_memory: bool) -> Result[string, Error]:
         return Ok(try encoding.from_utf8(bytes))
     return Ok(try await io.read_text(value))
 
+export fn verification_declaration(node: Node, strict: set[string]) -> Node:
+    if (node.kind == 'ExportDeclaration' and node.value == 'declaration' and node.children.len() == 1 and
+        node.children.get(0).kind == 'VerifyAttribute'):
+        let subject = verification_declaration(node.children.get(0), strict)
+        return Node(node.kind, node.value, node.token, [subject])
+    if node.kind != 'VerifyAttribute':
+        return node
+    let declaration = verification_declaration(node.children.get(1), strict)
+    let subject = declaration
+    loop subject.kind in ['FinishesAttribute', 'ExportDeclaration']:
+        subject := subject.children.get(subject.children.len() - 1)
+    strict.add(subject.kind == 'MainDeclaration' ? 'main' : subject.value)
+    return declaration
+
 export async fn analyze_graph(plan: string, in_memory: bool = false) -> Result[int32, Error]:
     let contents = in_memory ? plan : try await io.read_text(plan)
     let lines = contents.split('\n')
@@ -272,7 +286,13 @@ export async fn analyze_graph(plan: string, in_memory: bool = false) -> Result[i
         analysis.install_prelude(prelude)
         analysis.capture_types := true
         analysis.exports.contract_lines := module_lines
-        analysis.analyze(nodes)
+        # The CLI retains the verification policy from the original AST.
+        # Check the same declarations as the standalone source loader.
+        let strict: set[string] = {}
+        let lowered: list[Node] = []
+        for node in nodes:
+            lowered.append(verification_declaration(node, strict))
+        analysis.analyze(lowered)
         analysis.exports.incomplete := analysis.unsupported is not None or analysis.errors.len() != 0
         if pending.len() > 0 or analysis.has_imported_defaults():
             pending.append(analysis)

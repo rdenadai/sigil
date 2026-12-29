@@ -1,3 +1,4 @@
+from analyzer_graph import verification_declaration
 from analyzer_core import ScalarAnalysis
 from analyzer_records import ModuleExports
 from compiler_diagnostics import Diagnostic, SourceFailure, location_message
@@ -50,20 +51,6 @@ export fn parse_source(lines: list[string], filename: string) -> Result[list[Nod
         let message = `{filename}:{issue.line}:{issue.column}: {issue.message}`
         return Err(SourceFailure { message: message, filename: filename, lines: lines, entries: entries })
     return Ok(parsed.nodes)
-
-fn verification_declaration(node: Node, strict: set[string]) -> Node:
-    if (node.kind == 'ExportDeclaration' and node.value == 'declaration' and node.children.len() == 1 and
-        node.children.get(0).kind == 'VerifyAttribute'):
-        let subject = verification_declaration(node.children.get(0), strict)
-        return Node(node.kind, node.value, node.token, [subject])
-    if node.kind != 'VerifyAttribute':
-        return node
-    let declaration = verification_declaration(node.children.get(1), strict)
-    let subject = declaration
-    loop subject.kind in ['FinishesAttribute', 'ExportDeclaration']:
-        subject := subject.children.get(subject.children.len() - 1)
-    strict.add(subject.kind == 'MainDeclaration' ? 'main' : subject.value)
-    return declaration
 
 export fn analyze_source(nodes: list[Node], filename: string, name: string, lines: list[string],
                          imports: map[string, ModuleExports], prelude: map[string, Node],
