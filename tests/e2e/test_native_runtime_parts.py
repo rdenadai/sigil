@@ -17,7 +17,7 @@ from src.runtime_sources import runtime_link_options
 
 
 # The compiler writes the code of these.
-COMPILED = {"sigil_value_clone", "sigil_enum_variant_at"}
+COMPILED = {"sigil_can_heapify", "sigil_value_clone", "sigil_enum_variant_at"}
 
 
 @cache
