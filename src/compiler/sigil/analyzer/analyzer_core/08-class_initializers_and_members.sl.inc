@@ -302,17 +302,24 @@
                             return ''
         let hint = expected == '' and layout.name == self.current_class ? layout.self_kind : expected
         let result = self.call_signature(node, signature, hint, explicit_types=written, origin=origin)
+        let instance = result
+        loop self.records.junction(instance):
+            let members = self.records.arguments(instance)
+            if members.len() == 0:
+                instance := layout.self_kind
+                break
+            instance := members.get(0)
         if result != '':
             if layout.name == WEAK_TYPE:
-                let issue = self.records.type_bound_issue(result, self.active_generics, (origin ?? node).token)
+                let issue = self.records.type_bound_issue(instance, self.active_generics, (origin ?? node).token)
                 if issue is AnalysisIssue:
                     return self.annotation_issue(issue)
-            if not self.check_specialized_class_text(result, (origin ?? node).token):
+            if not self.check_specialized_class_text(instance, (origin ?? node).token):
                 return ''
             for ancestor in layout.order:
                 let owner = self.classes.get(ancestor)
                 if owner is ClassLayout:
-                    let substitutions = self.records.class_bindings(self.records.class_as(result, ancestor))
+                    let substitutions = self.records.class_bindings(self.records.class_as(instance, ancestor))
                     for name in owner.fields.keys():
                         let field = owner.fields.get(name)
                         if field is ClassField:
@@ -321,7 +328,7 @@
                             let checked = self.records.collection_key_issue(self.records.substitute(field.kind, substitutions), node.token)
                             if checked is AnalysisIssue:
                                 return self.annotation_issue(checked)
-        self.annotate(origin ?? node, result, '@new', layout.name)
+        self.annotate(origin ?? node, result, '@new', layout.name, variant=instance == result ? '' : instance)
         return result
 
     fn super_constructor(self, node: Node) -> string:
@@ -425,7 +432,7 @@
                 self.track_blocking_call(member, method.signature)
                 let precondition = self.method_precondition_signature(layout.self_kind, owner, member.value)
                 let result = self.call_signature(member, self.member_signature(layout.self_kind, owner, method), expected,
-                                                 inherited_precondition=precondition)
+                                                 obligation_anchor=node.token, inherited_precondition=precondition)
                 self.annotate(member, result, '@super', owner.name, variant=layout.self_kind)
                 return result
         self.error(member.token, 'E0362', `Unknown super member '{member.value}'`)

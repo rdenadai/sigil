@@ -221,3 +221,48 @@ fn main():
     )
     result = build_and_run(native_codegen, tmp_path)
     assert (result.returncode, result.stdout, result.stderr) == (0, "any(15)\nany(13, 23, 14, 24)\n", "")
+
+
+@pytest.mark.e2e
+def test_distributed_defaults_run_once_after_named_arguments(native_codegen: Path, tmp_path: Path) -> None:
+    (tmp_path / "main.sl").write_text(
+        """fn mark(n: int32) -> int32:
+    print(n)
+    return n
+
+class Pair:
+    pub fn combine(self, a: int32, b: int32, c: int32 = mark(3)) -> int32:
+        return a * 100 + b * 10 + c
+
+fn main():
+    let items = any(Pair(), Pair())
+    print(items.combine(b=mark(2), a=mark(1)))
+    let empty: any[Pair] = any()
+    print(empty.combine(b=mark(5), a=mark(4)))
+""",
+        encoding="utf-8",
+    )
+    result = build_and_run(native_codegen, tmp_path)
+    assert (result.returncode, result.stdout, result.stderr) == (
+        0,
+        "2\n1\n3\nany(123, 123)\n5\n4\n3\nany()\n",
+        "",
+    )
+
+
+@pytest.mark.e2e
+def test_junction_constructors_preserve_source_product_order(native_codegen: Path, tmp_path: Path) -> None:
+    (tmp_path / "main.sl").write_text(
+        """class Pair:
+    pub total: int32 = 0
+
+    fn new(self, a: int32, b: int32) -> None:
+        self.total := 10 * a + b
+
+fn main():
+    print(Pair(b=any(3, 4), a=any(1, 2)).total)
+""",
+        encoding="utf-8",
+    )
+    result = build_and_run(native_codegen, tmp_path)
+    assert (result.returncode, result.stdout, result.stderr) == (0, "any(13, 23, 14, 24)\n", "")

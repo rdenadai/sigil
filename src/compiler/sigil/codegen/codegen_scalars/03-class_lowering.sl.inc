@@ -40,13 +40,9 @@
                 callee_name := specialization.label
                 bindings := specialization.bindings
                 target := self.method_dispatch_label(layout.source.name, signature, specialization.arguments, from_super=false)
-            let instance = Operand { ...held, kind: owner.name }
+            let instance = junction_kind(held.kind) ? held : Operand { ...held, kind: owner.name }
             let result_kind = self.node_kind(member)
             let distributed: set[int64] = junction_kind(result_kind) ? self.junction_parameters(invocation, signature) : {}
-            if junction_kind(held.kind):
-                for parameter in signature.parameters:
-                    if parameter.children.len() > 1:
-                        return Err(unsupported(member))
             let arguments = signature
             let scope = owner.module_name
             if info is Annotation and info.reference_module == '@bound-method':
@@ -115,7 +111,14 @@
 
     fn object_call(self, node: Node, annotation: Annotation) -> Result[Operand, CodegenError]:
         let creating = annotation.reference_module == '@new'
-        let kind = self.resolve_kind(creating ? annotation.inferred : annotation.variant)
+        let kind = self.resolve_kind(creating and annotation.variant == '' ? annotation.inferred : annotation.variant)
+        if creating:
+            loop junction_kind(kind):
+                let members = junction_parts(kind)
+                if members.len() == 0:
+                    kind := annotation.reference_name
+                    break
+                kind := members.get(0)
         if annotation.reference_module == '@bound-static':
             let selector = node.children.get(0)
             let reference = self.kinds.get(key(selector.kind, selector.token, selector.value))
@@ -186,7 +189,20 @@
             signature := specialization.signature
             bindings := specialization.bindings
             callee := specialization.label
-        let values = try self.call_arguments(invocation, signature, owner.source.module_name, callee, bindings=bindings)
+        let returned = self.node_kind(node)
+        let distributed: set[int64] = junction_kind(returned) ? self.junction_parameters(invocation, signature) : {}
+        let values = try self.call_arguments(invocation, signature, owner.source.module_name, callee, bindings=bindings,
+                                             distributed=distributed)
+        if distributed.len() != 0:
+            if user_effects(signature) or signature.asynchronous or self.has_precondition(signature):
+                return Err(unsupported(invocation))
+            if creating:
+                let constructor = Signature(signature.name, signature.token, signature.parameters, signature.parameter_types,
+                                            layout.source.name, signature.body, signature.generics)
+                signature := constructor
+            let output = try self.distribute_direct(invocation, returned, signature, callee, values, distributed)
+            self.release_temporaries(start)
+            return Ok(output)
         if self.has_precondition(signature):
             self.mark_contract_call(creating ? node : invocation)
         return self.invoke_method(callee, signature, values, start, node, result_kind=creating ? layout.source.name : '',

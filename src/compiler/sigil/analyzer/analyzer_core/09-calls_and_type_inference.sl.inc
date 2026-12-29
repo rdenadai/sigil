@@ -210,9 +210,9 @@
             if self.records.junction(actual) and not self.records.junction(wanted) and wanted != 'bool':
                 if self.records.base(signature.return_type) == 'Task':
                     return self.junction_task_error(node.token)
-                if (parent_call or parent_pool or signature.class_constructor or
+                if (parent_call or parent_pool or
                         signature.name != node.value and self.imported_functions.get(node.value) is None or
-                        signature.class_callable and obligation_anchor is None or
+                        signature.class_callable and not signature.class_constructor and obligation_anchor is None or
                         not self.junction_argument_fits(wanted, actual, value, 0)):
                     self.skip(value.token)
                     return ''
@@ -239,6 +239,17 @@
                 self.error(value.token, 'E0307', message, note=note, help=help)
                 break
         if routed.len() != 0:
+            if not self.junction_method_defaults(node, signature, bound, routed_receiver != ''):
+                return ''
+            if has_named:
+                routed := []
+                if routed_receiver != '':
+                    routed.append(routed_receiver)
+                for index in 0..arguments.len():
+                    for part in distributed:
+                        if bound.get(part) == index:
+                            routed.append(actual_types.get(index))
+            self.group_junction_arguments(routed_receiver, routed)
             let result = self.junction_call_result(routed, signature.return_type, 0)
             if result == '':
                 self.skip(node.token)
@@ -466,6 +477,11 @@
             let key = `${signature.generics.names.get(index)}`
             fixed.set(key, kind)
             bindings.set(key, kind)
+        # Class parameters were bound when choosing the receiver. Inferring
+        # a method's own parameters must not replace them with a junction.
+        for key in signature.class_bindings.keys():
+            if signature.class_bindings.get(key, '') == key:
+                fixed.set(key, key)
         let matrix = self.matrix_public(signature)
         if matrix:
             self.matrix_call_context(signature, arguments, positions, expected, bindings, fixed)
@@ -659,7 +675,7 @@
                 if not self.matrix_argument_scalar(value, actual, wanted):
                     return ''
                 continue
-            if (not infer_remaining and not signature.class_callable and signature.native_intrinsic == '' and
+            if ((not infer_remaining or signature.class_callable) and signature.native_intrinsic == '' and
                 self.records.junction(actual) and not self.records.junction(wanted) and wanted != 'bool' and
                 self.junction_argument_fits(wanted, actual, value, 0)):
                 if self.records.holds_task(result):
@@ -686,6 +702,8 @@
                     bindings.set(key, signature.class_bindings.get(key, ''))
             self.capture_specialized_call(origin, positions, resolved, types, bindings)
         if routed.len() != 0:
+            if not self.junction_method_defaults(node, signature, positions, false):
+                return ''
             return self.junction_call_result(routed, result, 0)
         if self.errors.len() == 0:
             self.check_known_preconditions(origin, signature, arguments, positions, bindings, inherited=inherited_precondition)

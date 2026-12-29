@@ -39,7 +39,16 @@
             signature := specialization.signature
             target := self.method_dispatch_label(current.source.name, signature, specialization.arguments, from_super=true)
             bindings := specialization.bindings
-        let arguments = try self.call_arguments(member, signature, ancestor.source.module_name, callee, instance, bindings=bindings)
+        let returned = self.node_kind(member)
+        let distributed: set[int64] = junction_kind(returned) ? self.junction_parameters(member, signature) : {}
+        let arguments = try self.call_arguments(member, signature, ancestor.source.module_name, callee, instance, bindings=bindings,
+                                                distributed=distributed)
+        if distributed.len() != 0:
+            if user_effects(signature) or signature.asynchronous or ancestor.source.precondition_owners.get(member.value) is not None:
+                return Err(unsupported(member))
+            if target == callee and self.layouts.has_multiple_inheritance:
+                target := self.method_dispatch_label(current.source.name, signature, [], from_super=true)
+            return self.distribute_method(member, returned, signature, instance, arguments, distributed, start, target)
         if target == callee and self.layouts.has_multiple_inheritance:
             target := (user_effects(signature) ? self.method_dispatch_label(current.source.name, signature, [], from_super=true) :
                        self.super_dispatch(instance.value, current.source.name, member.value, callee))

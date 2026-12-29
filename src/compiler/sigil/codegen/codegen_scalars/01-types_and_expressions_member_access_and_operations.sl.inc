@@ -1,6 +1,10 @@
     fn member_access(self, receiver: Operand, member: Node, token: Token) -> Result[Operand, CodegenError]:
         let method_value = self.kinds.get(key(member.kind, member.token, member.value))
         if junction_kind(receiver.kind):
+            if method_value is Annotation and method_value.reference_module == '@junction-chain' and member.children.len() == 1:
+                let field = Node(member.kind, member.value, member.token, [])
+                let projected = try self.distribute_unary(field, receiver, self.resolve_kind(method_value.inferred))
+                return self.member_access(projected, member.children.get(0), token)
             if method_value is Annotation and method_value.reference_module == '@junction-method':
                 let common = self.resolve_kind(method_value.reference_name)
                 let layout = self.layouts.object_layout(common)
@@ -426,13 +430,9 @@
         if (distributed.len() != 0 and (foreign or target.native_intrinsic != '' or user_effects(target) or
             target.asynchronous or target.measure_group != '' or self.has_precondition(target))):
             return Err(unsupported(node))
-        if distributed.len() > 1:
-            for argument in invocation.children:
-                if argument.kind == 'NamedArgument':
-                    return Err(unsupported(argument))
         let values = try self.call_arguments(invocation, target, scope, callee, bindings=bindings, distributed=distributed)
         if distributed.len() != 0:
-            let result = try self.distribute_call(node, produced, target, callee, values, distributed)
+            let result = try self.distribute_direct(invocation, produced, target, callee, values, distributed)
             self.release_temporaries(start)
             return Ok(result)
         if target.native_intrinsic != '':

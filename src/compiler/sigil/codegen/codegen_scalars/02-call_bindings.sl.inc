@@ -163,6 +163,17 @@
             let prefix: list[Operand] = []
             let initializer = parameter.children.get(1)
             let label = `{callee}.default.{index}`
+            # Distributed method defaults cannot depend on self or other operands.
+            # Evaluate them once, even when the receiver has no elements.
+            if distributed.len() != 0 or junction_kind(receiver.kind):
+                if default_uses_try(initializer):
+                    return Err(unsupported(initializer))
+                let independent = `{label}.junction`
+                let definition = DefaultExpression(independent, scope, initializer, kind)
+                definition.bindings := bindings
+                self.layouts.register_default(definition)
+                values.set(index, self.hold_argument(self.object_invoke(independent, kind, [])))
+                continue
             let default = DefaultExpression(label, scope, initializer, kind)
             default.bindings := bindings
             let effects = signature.default_effects.get(parameter.value)

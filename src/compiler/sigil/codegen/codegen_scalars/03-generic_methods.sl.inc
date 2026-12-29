@@ -1,6 +1,10 @@
     fn method_request(self, owner: ClassLayout, method: ClassMethod, node: Node, returned: string = '') -> Result[FunctionSpecialization, CodegenError]:
         let label = class_symbol(owner.name, `method.{method.signature.name}`)
         let specialization = try self.specialize_function(method.signature, node, returned == '' ? self.node_kind(node) : returned, label)
+        if junction_kind(specialization.signature.return_type) and self.junction_parameters(node, specialization.signature).len() != 0:
+            # The callback invokes one scalar specialization, even when
+            # the expression that requested it produces a whole junction.
+            specialization.signature.return_type := self.unit.analysis.records.substitute(method.signature.return_type, specialization.bindings)
         specialization.signature.module_name := owner.module_name
         specialization.receiver := owner.name
         specialization.method := method

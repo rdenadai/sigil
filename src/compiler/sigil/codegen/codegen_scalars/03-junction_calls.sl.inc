@@ -1,17 +1,67 @@
+    fn distribute_direct(self, node: Node, kind: string, signature: Signature, callee: string,
+                         values: list[Operand], distributed: set[int64]) -> Result[Operand, CodegenError]:
+        let inputs: list[Operand] = []
+        let routed: set[int64] = {}
+        for index in self.method_input_order(node, signature, signature):
+            if index < 0 or index >= values.len():
+                return Err(unsupported(node))
+            if distributed.contains(index):
+                routed.add(inputs.len())
+            inputs.append(values.get(index))
+        return self.distribute_call(node, kind, signature, callee, inputs, routed)
+
     fn distribute_method(self, member: Node, result_kind: string, signature: Signature, held: Operand,
-                         values: list[Operand], distributed: set[int64], start: int64) -> Result[Operand, CodegenError]:
+                         values: list[Operand], distributed: set[int64], start: int64, direct: string = '') -> Result[Operand, CodegenError]:
         # The receiver is evaluated once and retained alongside the scalar arguments.
         let inputs: list[Operand] = [held]
         let routed: set[int64] = {}
-        if junction_kind(held.kind):
+        let group_modes = junction_kind(held.kind)
+        if group_modes:
             routed.add(0)
-        for index in 0..values.len():
+            for kind in junction_parts(held.kind):
+                if junction_kind(kind):
+                    group_modes := false
+        for index in self.method_input_order(member, signature, signature):
+            if index < 0 or index >= values.len():
+                return Err(unsupported(member))
+            let argument = values.get(index)
             if distributed.contains(index):
-                routed.add(index + 1)
-            inputs.append(values.get(index))
-        let output = try self.distribute_call(member, result_kind, signature, '', inputs, routed)
+                routed.add(inputs.len())
+                if group_modes and self.junction_mode(held.kind) != self.junction_mode(argument.kind):
+                    let mode = self.junction_mode(held.kind) == 1 ? 'all' : 'any'
+                    argument := self.hold_argument(self.build_junction(`{mode}[{argument.kind}]`, [argument], share=true))
+            inputs.append(argument)
+        let callee = direct == '' ? '' : `super:{direct}`
+        let output = try self.distribute_call(member, result_kind, signature, callee, inputs, routed)
         self.release_temporaries(start)
         return Ok(output)
+
+    # Distribute source arguments in lexical order. Each concrete method can
+    # declare the named parameters in a different order.
+    fn method_input_order(self, member: Node, first: Signature, target: Signature) -> list[int64]:
+        let order: list[int64] = []
+        let supplied: set[int64] = {}
+        for index in 0..member.children.len():
+            let part = member.children.get(index)
+            if member.kind == 'IndexedCall' and index == member.children.len() - 1:
+                continue
+            if part.kind == 'SpreadExpression':
+                let identity: list[int64] = []
+                for index in 0..first.parameters.len():
+                    identity.append(index)
+                return identity
+            if part.kind in ['SourceEnd', 'TypeArguments']:
+                continue
+            if part.kind == 'NamedArgument':
+                supplied.add(first.parameter_index(part.value))
+                order.append(target.parameter_index(part.value))
+            else:
+                supplied.add(order.len())
+                order.append(order.len())
+        for index in 0..first.parameters.len():
+            if not supplied.contains(index):
+                order.append(target.parameter_index(first.parameters.get(index).value))
+        return order
 
     fn junction_parameters(self, node: Node, signature: Signature) -> set[int64]:
         let distributed: set[int64] = {}
@@ -132,23 +182,42 @@
                 let placed: list[Operand] = []
                 let target = callee
                 let receiver = ''
+                let order: list[int64] = []
                 let offset: int64 = 0
-                if callee == '':
+                if callee.starts_with('super:'):
+                    target := callee.slice(6, callee.len())
+                    receiver := values.get(0).value
+                    order := self.method_input_order(node, signature, signature)
+                    offset := 1
+                else if callee == '':
                     let instance = values.get(0)
                     let layout = self.layouts.object_layout(instance.kind)
                     let interface_layout = self.layouts.protocol_layout(instance.kind)
                     if layout is LoweredClass:
+                        let concrete = layout.method(node.value)
+                        if concrete is ClassMethod:
+                            order := self.method_input_order(node, signature, concrete.signature)
                         receiver := instance.value
                         target := emitter.object_dispatch(receiver, layout.method_slot(node.value), node.value)
                     else if interface_layout is LoweredProtocol and interface_layout.slot(node.value) >= 0:
+                        order := self.method_input_order(node, signature, signature)
                         receiver := emitter.protocol_part(instance, 0)
                         let table = emitter.protocol_part(instance, 1)
                         target := emitter.protocol_slot(table, interface_layout.slot(node.value))
                     else:
                         return Err(unsupported(node))
                     offset := 1
+                else:
+                    order := self.method_input_order(node, signature, signature)
                 if signature.parameter_types.len() + offset != values.len():
                     return Err(unsupported(node))
+                if order.len() != 0:
+                    let inputs = values.clone()
+                    for index in 0..order.len():
+                        let slot = order.get(index)
+                        if slot < 0 or slot + offset >= values.len():
+                            return Err(unsupported(node))
+                        values.set(slot + offset, inputs.get(index + offset))
                 for index in offset..values.len():
                     let value = try emitter.convert(values.get(index), signature.parameter_types.get(index - offset), node)
                     placed.append(value)

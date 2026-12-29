@@ -153,8 +153,17 @@
 
     fn value_member(self, node: Node, receiver: string, member: Node, binding: int64, expected: string = '') -> string:
         if self.records.junction(receiver):
-            if member.kind == 'CallExpression' and member.children.len() != 0:
-                let common = self.junction_receiver_class(receiver, 0)
+            if member.kind == 'ClassMemberAccess' and member.children.len() == 1:
+                # Project one field at a time so the final call binds arguments
+                # outside all the per-element callbacks.
+                let field = Node(member.kind, member.value, member.token, [])
+                let projected = self.junction_member_type(node, receiver, field, 0)
+                if projected == '':
+                    return ''
+                self.annotate(member, projected, '@junction-chain')
+                return self.value_member(node, projected, member.children.get(0), binding, expected)
+            if member.kind == 'CallExpression':
+                let common = self.junction_receiver_class(receiver, member)
                 let layout = self.classes.get(self.records.base(common))
                 if layout is ClassLayout:
                     let owner = self.find_class_owner(layout, member.value, true)

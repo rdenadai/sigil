@@ -62,6 +62,10 @@
                             chosen := target
                             break
                         continue
+                    if (self.classes.get(self.records.base(target)) is ClassLayout and
+                        self.records.class_as(actual, self.records.base(target)) == target):
+                        chosen := target
+                        break
                     let signed = signed_integer_literal(child) is not None
                     if target in ['int8', 'int32'] and signed and not self.fits_narrow_literal(target, child):
                         return ''

@@ -1,15 +1,108 @@
-    fn junction_receiver_class(self, receiver: string, depth: int64) -> string:
+    fn junction_classes(self, receiver: string, classes: list[string], depth: int64) -> bool:
         if depth >= 32:
-            return ''
+            return false
         if not self.records.junction(receiver):
-            return receiver
-        let common = ''
+            if self.classes.get(self.records.base(receiver)) is not ClassLayout:
+                return false
+            if not classes.contains(receiver):
+                classes.append(receiver)
+            return true
         for kind in self.records.arguments(receiver):
-            let current = self.junction_receiver_class(kind, depth + 1)
-            if current == '' or common != '' and common != current:
+            if not self.junction_classes(kind, classes, depth + 1):
+                return false
+        return true
+
+    fn junction_receiver_class(self, receiver: string, member: Node) -> string:
+        let classes: list[string] = []
+        if not self.junction_classes(receiver, classes, 0) or classes.len() == 0:
+            return ''
+        if classes.len() == 1:
+            return classes.get(0)
+        let signatures: list[Signature] = []
+        for kind in classes:
+            let layout = self.classes.get(self.records.base(kind))
+            if layout is not ClassLayout:
                 return ''
-            common := current
-        return common
+            let owner = self.find_class_owner(layout, member.value, true)
+            if owner is not ClassLayout:
+                return ''
+            let method = owner.methods.get(member.value)
+            if method is not ClassMethod or method.is_static or method.signature.generics.names.len() != 0:
+                return ''
+            if not self.can_access_class_member(owner, method.public, member, 'method'):
+                return ''
+            self.depend_on_class(layout)
+            let signature = self.member_signature(kind, owner, method)
+            if signatures.len() > 0:
+                let first = signatures.get(0)
+                if (signature.parameter_types != first.parameter_types or signature.return_type != first.return_type or
+                    signature.effects != first.effects or signature.asynchronous != first.asynchronous):
+                    return ''
+            signatures.append(signature)
+        let first = signatures.get(0)
+        let supplied: list[int64] = []
+        for argument in member.children:
+            if argument.kind == 'SpreadExpression':
+                return ''
+            let index = argument.kind == 'NamedArgument' ? first.parameter_index(argument.value) : supplied.len()
+            if index < 0 or index >= first.parameters.len():
+                return ''
+            supplied.append(index)
+            if argument.kind == 'NamedArgument':
+                for signature in signatures:
+                    if signature.parameter_index(argument.value) < 0:
+                        self.error(member.token, 'E0382', 'Junction methods require compatible parameter names')
+                        return ''
+        for index in 0..first.parameters.len():
+            if supplied.contains(index):
+                continue
+            let parameter = first.parameters.get(index)
+            if parameter.children.len() < 2:
+                return ''
+            for signature in signatures:
+                let slot = signature.parameter_index(parameter.value)
+                if slot < 0:
+                    self.error(member.token, 'E0382', 'Junction methods require compatible parameter names')
+                    return ''
+                let current = signature.parameters.get(slot)
+                if current.children.len() < 2 or not self.same_junction_default(parameter.children.get(1), current.children.get(1)):
+                    self.error(member.token, 'E0382', 'Junction methods require identical defaults for omitted arguments')
+                    return ''
+        return classes.get(0)
+
+    # A plain receiver combines peers of its own mode. Opposite modes
+    # remain one nested operand. A nested receiver distributes over both.
+    fn group_junction_arguments(self, receiver: string, routed: list[string]) -> None:
+        if receiver == '' or routed.len() < 2:
+            return
+        for kind in self.records.arguments(receiver):
+            if self.records.junction(kind):
+                return
+        let mode = self.records.base(receiver)
+        for index in 1..routed.len():
+            let kind = routed.get(index)
+            if self.records.base(kind) != mode:
+                routed.set(index, self.records.apply_type(mode, [kind]))
+
+    fn junction_method_defaults(self, node: Node, signature: Signature, bound: list[int64], receiver: bool) -> bool:
+        let names: list[string] = []
+        for parameter in signature.parameters:
+            names.append(parameter.value)
+        let subject = receiver ? 'Junction methods' : 'Distributed method calls'
+        if not signature.class_callable or signature.class_constructor:
+            subject := 'Distributed calls'
+        for index in 0..bound.len():
+            let parameter = signature.parameters.get(index)
+            if bound.get(index) >= 0 or parameter.children.len() < 2:
+                continue
+            let value = parameter.children.get(1)
+            if self.dependent_junction_default(value, ['self']):
+                self.error(node.token, 'E0382', `{subject} cannot use receiver-dependent defaults`)
+                return false
+            if self.dependent_junction_default(value, names):
+                self.error(node.token, 'E0382', `{subject} cannot use parameter-dependent defaults`)
+                return false
+        return true
 
     fn junction_member_type(self, node: Node, receiver: string, member: Node, depth: int64) -> string:
         if depth >= 32:
@@ -113,7 +206,10 @@
         if field == '':
             return ''
         let value = node.children.get(1)
-        let actual = self.expression_type(value, self.homogeneous_number(field, 0))
+        let hint = self.homogeneous_number(field, 0)
+        let actual = self.expression_type(value, hint)
+        if actual != '' and floating_type(hint) and integer_type(actual):
+            actual := self.adapt_junction_operand(value, actual, hint)
         if actual == '':
             return ''
         if self.records.junction(actual):
