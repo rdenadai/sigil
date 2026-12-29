@@ -39,3 +39,16 @@ def test_import_alias_cannot_modify_a_constant(tmp_path: Path, write: str) -> No
     )
     assert result.returncode != 0
     assert "E0366" in result.stderr
+
+
+def test_module_callable_distributes_arguments(tmp_path: Path) -> None:
+    (tmp_path / "steps.sl").write_text(
+        "export let step = lambda value: int32 -> int32 => value + 1\n", encoding="utf-8"
+    )
+    result = run_program(
+        tmp_path,
+        "import steps\nfn main() -> None:\n    print(steps.step(any(1, 2)))\n",
+        capture_native_output=True,
+    )
+    assert result.returncode == 0, result.stderr
+    assert result.stdout == "any(2, 3)\n"

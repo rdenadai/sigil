@@ -1,3 +1,14 @@
+    fn indexed_junction_call(self, receiver: Operand, member: Node, method_value: Annotation) -> Result[Operand, CodegenError]:
+        let start = self.managed_slots.len()
+        let source = self.hold_argument(receiver)
+        let types = member.children.get(member.children.len() - 1)
+        let index = types.children.get(0)
+        let variable = junction_field_index(index)
+        let position = try self.convert(try self.expression(variable), 'int64', variable)
+        let selected = self.junction_at(source.value, position.value, index.token)
+        self.release_temporaries(start)
+        return self.call_junction_value(member, Operand { kind: source.kind, value: selected, owned: true }, method_value)
+
     fn member_access(self, receiver: Operand, member: Node, token: Token) -> Result[Operand, CodegenError]:
         let method_value = self.kinds.get(key(member.kind, member.token, member.value))
         if junction_kind(receiver.kind):
@@ -35,15 +46,7 @@
             return self.distribute_unary(member, receiver, self.resolve_kind(method_value.inferred))
         if method_value is Annotation and method_value.reference_module == '@junction-callable':
             let field = Node('ClassMemberAccess', member.value, member.token, [])
-            let start = self.managed_slots.len()
-            let source = self.hold_argument(try self.member_access(receiver, field, token))
-            let types = member.children.get(member.children.len() - 1)
-            let index = types.children.get(0)
-            let variable = junction_field_index(index)
-            let position = try self.convert(try self.expression(variable), 'int64', variable)
-            let selected = self.junction_at(source.value, position.value, index.token)
-            self.release_temporaries(start)
-            return self.call_junction_value(member, Operand { kind: source.kind, value: selected, owned: true }, method_value)
+            return self.indexed_junction_call(try self.member_access(receiver, field, token), member, method_value)
         if method_value is Annotation and method_value.reference_module == '@bound-method-value':
             return self.bound_method_value(receiver, member, self.resolve_kind(method_value.inferred))
         if method_value is Annotation and method_value.reference_module == '@bound-builtin-method-value':

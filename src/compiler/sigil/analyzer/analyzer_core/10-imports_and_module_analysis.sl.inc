@@ -206,6 +206,17 @@
             let parent = self.modules.get(address)
             let child = self.module_paths.get(next, '')
             if child == '' and parent is ModuleExports:
+                let stored = parent.values.get(member.value)
+                if stored is Binding and member.children.len() == 1:
+                    let kind = stored.type_name
+                    self.records.import_type(kind, parent.layouts)
+                    let owner = self.classes.get(self.records.base(kind))
+                    let result = (owner is ClassLayout ?
+                        self.class_member(member, owner, access, -1, receiver_kind=kind, expected=expected) :
+                        self.value_member(member, kind, access, -1, expected))
+                    self.annotate(member, kind, '@module-storage')
+                    self.annotate(node, result, stored.module_name, stored.name, variant='@module-chain')
+                    return result
                 child := parent.namespaces.get(member.value, '')
             if child == '' and not self.namespace_paths.contains(next):
                 if parent is ModuleExports and (parent.other_names.contains(member.value) or
@@ -255,16 +266,19 @@
                             self.annotate(node, result, '@module-indexed-junction')
                         return result
                     if self.records.is_callable_kind(kind):
+                        let arguments: list[Node] = []
+                        if not self.callable_operands(member, arguments):
+                            return ''
                         let indices: list[string] = []
-                        let result = self.check_callable_arguments(member, kind, value.callable_required, indices)
-                        if result != '' and indices.len() != 0:
-                            self.annotate(member, result, value.module_name, value.name)
-                            self.annotate(node, result, '@module-junction-call', kind, variant=','.join(indices))
-                            return result
-                        if result != '' and value.mutable and member.children.len() < self.records.arguments(kind).len() - 1:
+                        let expanded = Node(member.kind, member.value, member.token, arguments)
+                        let result = self.check_callable_arguments(expanded, kind, value.callable_required, indices)
+                        if result != '' and value.mutable and arguments.len() < self.records.arguments(kind).len() - 1:
                             self.note_callable_default(member.token, -1, address, member.value)
-                        self.annotate(member, result, value.module_name, value.name)
-                        self.annotate(node, result, value.module_name, value.name)
+                        if indices.len() > 0:
+                            self.annotate(member, result, '@junction-callable', kind, variant=','.join(indices))
+                        else:
+                            self.annotate(member, result, value.module_name, value.name)
+                        self.annotate(node, result, value.module_name, value.name, variant='@module-call')
                         return result
             else if member.kind == 'ClassMemberAccess' and member.children.len() == 1 and member.children.get(0).kind == 'TypeArguments':
                 let declared = exported.functions.get(member.value)

@@ -276,8 +276,22 @@
                 return Err(unsupported(node))
             let imported = self.referenced_global(node)
             if imported is StorageSlot:
+                if object_call is Annotation and object_call.variant == '@module-call':
+                    let member = node.children.get(0)
+                    loop member.kind == 'ClassMemberAccess' and member.children.len() == 1:
+                        member := member.children.get(0)
+                    if member.kind != 'CallExpression':
+                        return Err(unsupported(node))
+                    let method = self.kinds.get(key(member.kind, member.token, member.value))
+                    if method is not Annotation:
+                        return Err(unsupported(member))
+                    if junction_kind(imported.kind):
+                        return self.indexed_junction_call(self.load_slot(imported, imported.kind), member, method)
+                    if method.reference_module == '@junction-callable':
+                        return self.call_junction_value(member, self.load_slot(imported, imported.kind), method)
+                    return self.call_value(member, imported, imported.kind)
                 let located = self.load_slot(imported, kind)
-                if object_call is Annotation and object_call.reference_module == '@static-chain':
+                if object_call is Annotation and (object_call.reference_module == '@static-chain' or object_call.variant == '@module-chain'):
                     let selector = self.static_selector(node)
                     if selector is not Node:
                         return Err(unsupported(node))

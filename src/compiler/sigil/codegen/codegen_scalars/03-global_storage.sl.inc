@@ -18,7 +18,7 @@
         let member = node
         loop member.kind == 'ClassMemberAccess' and member.children.len() == 1:
             let info = self.kinds.get(key(member.kind, member.token, member.value))
-            if info is Annotation and info.reference_module == '@static-storage':
+            if info is Annotation and info.reference_module in ['@static-storage', '@module-storage']:
                 return member.children.get(0)
             member := member.children.get(0)
         return None
