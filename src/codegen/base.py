@@ -11,6 +11,7 @@ from llvmlite import binding, ir
 from src.analyzer.result import AnalysisResult
 from src.analyzer.symbols import ClassSymbol, FunctionSymbol, ModuleSymbol, qualified_codegen_name
 from src.codegen.class_counts import define_class_counts
+from src.codegen.tail_recursion import eliminate_tail_recursion
 from src.codegen.expressions.effects.cps.flow.normalize.names import name_locals_apart
 from src.codegen.expressions.lifetimes import mark_replaced_reads
 from src.codegen.expressions.lowering.intrinsics import emit_native_function
@@ -403,6 +404,7 @@ class CodegenBase(LlvmTypeMixin):
                         f"{function_name}.__decorated_original" if id(node) in self._decorator_chains else function_name
                     )
                     self._emit_function(node, original_signature, function_name=target_name)
+                    eliminate_tail_recursion(self, node, original_signature, target_name)
                     continue
                 if function_specializations is None:
                     function_specializations = self._all_generic_function_specializations()
