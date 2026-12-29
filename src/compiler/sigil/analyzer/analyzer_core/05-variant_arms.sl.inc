@@ -28,7 +28,12 @@
             self.pattern_variant_equations(pattern.children.get(0), subject, equations)
             return
         let family = self.records.base(subject)
-        if family == 'Option' and pattern.kind in ['StructPattern', 'ResultPattern', 'ListPattern', 'TuplePattern']:
+        if pattern.kind == 'TypePattern':
+            let selected = self.annotation(pattern.children.get(1))
+            if selected != '':
+                self.pattern_variant_equations(pattern.children.get(0), selected, equations)
+            return
+        if family == 'Option' and pattern.kind in ['IdentifierPattern', 'BareStructPattern', 'StructPattern', 'ResultPattern', 'ListPattern', 'TuplePattern']:
             self.pattern_variant_equations(pattern, self.records.arguments(subject).get(0), equations)
             return
         if pattern.kind == 'ResultPattern' and family == 'Result' and pattern.children.len() == 1:

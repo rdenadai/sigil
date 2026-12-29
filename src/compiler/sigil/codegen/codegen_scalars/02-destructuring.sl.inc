@@ -60,12 +60,16 @@
             projections.append(part)
             try self.test_pattern(head, Operand { ...part, owned: false }, '', names)
         if rest.value != '_':
-            let tail = self.output(`call ptr @sigil_tuple_tail(ptr {source.value})`)
-            let kind = `Option[{source.kind}]`
-            let ty = self.layouts.llvm_type(kind)
-            let present = self.output(`icmp ne ptr {tail}, null`)
-            let tagged = self.output(`insertvalue {ty} zeroinitializer, i1 {present}, 0`)
-            let value = self.output(`insertvalue {ty} {tagged}, ptr {tail}, 1`)
-            projections.append(Operand { kind: kind, value: value, owned: true })
-            names.set(rest.value, Operand { kind: kind, value: value })
+            let tail = self.variadic_tail(source)
+            projections.append(tail)
+            names.set(rest.value, Operand { ...tail, owned: false })
         return Ok(None)
+
+    fn variadic_tail(self, source: Operand) -> Operand:
+        let tail = self.output(`call ptr @sigil_tuple_tail(ptr {source.value})`)
+        let kind = `Option[{source.kind}]`
+        let ty = self.layouts.llvm_type(kind)
+        let present = self.output(`icmp ne ptr {tail}, null`)
+        let tagged = self.output(`insertvalue {ty} zeroinitializer, i1 {present}, 0`)
+        let value = self.output(`insertvalue {ty} {tagged}, ptr {tail}, 1`)
+        return Operand { kind: kind, value: value, owned: true }

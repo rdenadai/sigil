@@ -180,9 +180,9 @@ class ConstructorChain:
 class ListRestBinding:
     pub pattern: Node
     pub source: Operand
-    pub prefix: int64
+    pub prefix: string
 
-    fn new(pattern: Node, source: Operand, prefix: int64):
+    fn new(pattern: Node, source: Operand, prefix: string):
         self.pattern = pattern
         self.source = source
         self.prefix = prefix

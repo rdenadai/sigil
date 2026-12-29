@@ -12,11 +12,15 @@
         let tail_return = node.kind == 'HandlerTailMatch'
         for index in 1..node.children.len():
             let arm = node.children.get(index)
-            if not self.viable_enum_arm(arm.children.get(0), subject.kind):
+            let inferred: map[string, string] = {}
+            if not self.bind_variant_pattern(arm.children.get(0), subject.kind, inferred):
                 continue
             let next_arm = `match_next{group}.{index}`
             let outside = self.substitutions
-            self.substitutions := self.variant_arm_substitutions(arm.children.get(0), subject.kind)
+            if inferred.len() > 0:
+                self.substitutions := outside.clone()
+                for name, replacement in inferred:
+                    self.substitutions.set(name, replacement)
             try self.emit_match_arm(arm, subject, kind, slot, next_arm, join_label, tail_return)
             self.substitutions := outside
             self.lines.append(`{next_arm}:`)
@@ -32,43 +36,52 @@
         let result = self.output(`load {result_type}, ptr {slot}`)
         return Ok(Operand { kind: kind, value: result, owned: self.needs_storage(kind) })
 
-    fn viable_enum_arm(self, pattern: Node, kind: string) -> bool:
+    # Specialization can rule out a variant deep inside a product, even
+    # though the arm is necessary in the unspecialized generic function.
+    fn bind_variant_pattern(self, pattern: Node, kind: string, bound: map[string, string]) -> bool:
         if pattern.kind == 'BindingPattern':
-            return self.viable_enum_arm(pattern.children.get(0), kind)
+            return self.bind_variant_pattern(pattern.children.get(0), kind, bound)
+        let optional = option_part(kind)
+        if optional != '':
+            if pattern.kind == 'TypePattern':
+                return self.bind_variant_pattern(pattern.children.get(0), optional, bound)
+            if pattern.kind != 'NoneLiteral':
+                return self.bind_variant_pattern(pattern, optional, bound)
         if pattern.kind == 'TuplePattern':
             let parts = tuple_parts(kind)
             for index in 0..pattern.children.len():
-                if index < parts.len() and not self.viable_enum_arm(pattern.children.get(index), parts.get(index)):
+                if index < parts.len() and not self.bind_variant_pattern(pattern.children.get(index), parts.get(index), bound):
                     return false
-        let enumeration = self.layouts.enum_layout(kind)
+            return true
+        if pattern.kind == 'ResultPattern':
+            let parts = sum_parts(kind)
+            let index: int64 = pattern.value == 'Ok' ? 0 : 1
+            return parts.len() != 2 or self.bind_variant_pattern(pattern.children.get(0), parts.get(index), bound)
+        if pattern.kind == 'ListPattern':
+            let element = list_element(kind)
+            for item in pattern.children:
+                if item.kind != 'RestPattern' and not self.bind_variant_pattern(item, element, bound):
+                    return false
+            return true
         let annotation = self.kinds.get(key(pattern.kind, pattern.token, pattern.value))
-        if enumeration is EnumLayout and annotation is Annotation and annotation.variant != '':
-            return enumeration.records.get(annotation.variant, '') != ''
+        let storage = kind
+        if annotation is Annotation and annotation.variant != '':
+            let enumeration = self.layouts.enum_layout(kind)
+            if enumeration is EnumLayout:
+                storage := enumeration.records.get(annotation.variant, '')
+                if storage == '':
+                    return false
+                if annotation.inferred.contains('$__variant_'):
+                    let _ = self.unit.analysis.records.infer(annotation.inferred, kind, self.substitutions, bound)
+        if pattern.kind == 'StructPattern':
+            let layout = self.layouts.record_layout(storage)
+            if layout is LoweredRecord:
+                for field in pattern.children:
+                    if field.kind == 'MapEntry':
+                        let index = layout.field_index(field.value)
+                        if index >= 0 and not self.bind_variant_pattern(field.children.get(0), layout.fields.get(index).kind, bound):
+                            return false
         return true
-
-    fn variant_arm_substitutions(self, pattern: Node, kind: string) -> map[string, string]:
-        let inferred: map[string, string] = {}
-        self.bind_variant_pattern(pattern, kind, inferred)
-        if inferred.len() == 0:
-            return self.substitutions
-        let bound = self.substitutions.clone()
-        for name, replacement in inferred:
-            bound.set(name, replacement)
-        return bound
-
-    fn bind_variant_pattern(self, pattern: Node, kind: string, bound: map[string, string]) -> None:
-        if pattern.kind == 'BindingPattern':
-            self.bind_variant_pattern(pattern.children.get(0), kind, bound)
-            return
-        if pattern.kind == 'TuplePattern':
-            let parts = tuple_parts(kind)
-            for index in 0..pattern.children.len():
-                if index < parts.len():
-                    self.bind_variant_pattern(pattern.children.get(index), parts.get(index), bound)
-            return
-        let annotation = self.kinds.get(key(pattern.kind, pattern.token, pattern.value))
-        if annotation is Annotation and annotation.variant != '' and annotation.inferred.contains('$__variant_'):
-            let _ = self.unit.analysis.records.infer(annotation.inferred, kind, self.substitutions, bound)
 
     fn emit_match_arm(self, arm: Node, subject: Operand, kind: string, slot: string,
                       next_arm: string, join_label: string, tail_return: bool) -> Result[None, CodegenError]:
@@ -158,6 +171,8 @@
             self.require_pattern(present, rejected)
             let payload = self.output(`extractvalue {ty} {value.value}, 1`)
             return self.test_pattern(pattern.children.get(0), Operand { kind: parts.get(0), value: payload }, rejected, names, rests)
+        if pattern.kind == 'TuplePattern' and variadic_tuple_element(value.kind) != '':
+            return self.test_variadic_pattern(pattern, value, rejected, names, rests)
         if pattern.kind == 'TuplePattern' and fixed_tuple_kind(value.kind):
             return self.test_tuple_pattern(pattern, value, rejected, names, rests)
         if pattern.kind == 'ListPattern':
@@ -195,7 +210,7 @@
             self.require_pattern(self.output(`and i1 {minimum}, {maximum}`), rejected)
             return Ok(None)
         if pattern.kind == 'OrPattern':
-            return self.test_pattern_alternatives(pattern, value, rejected)
+            return self.test_pattern_alternatives(pattern, value, rejected, names, rests)
         if pattern.kind in ['IntegerLiteral', 'FloatLiteral', 'CharLiteral', 'ByteLiteral',
                             'StringLiteral', 'BooleanLiteral', 'NoneLiteral', 'UnaryExpression']:
             let expected = try self.expression(pattern)
@@ -222,20 +237,52 @@
             aggregate := self.output(`insertvalue {target_type} {aggregate}, {self.layouts.llvm_type(entry.kind)} {selected}, {index}`)
         return Ok(Operand { kind: kind, value: aggregate })
 
-    fn test_pattern_alternatives(self, pattern: Node, value: Operand, rejected: string) -> Result[None, CodegenError]:
+    fn test_pattern_alternatives(self, pattern: Node, value: Operand, rejected: string,
+                                 names: map[string, Operand], rests: Option[list[ListRestBinding]]) -> Result[None, CodegenError]:
         let group = self.next_label()
         let found = `match_or_found{group}`
+        # Each alternative defines the same names, potentially at different
+        # offsets. Borrow from the subject until the entire pattern succeeds.
+        let slots: map[string, StorageSlot] = {}
+        let sources: map[string, ListRestBinding] = {}
         for index in 0..pattern.children.len():
             let more = index + 1 < pattern.children.len()
             let next = more ? `match_or_next{group}.{index}` : rejected
-            let names: map[string, Operand] = {}
-            try self.test_pattern(pattern.children.get(index), value, next, names)
-            if names.len() != 0:
+            let captures: map[string, Operand] = {}
+            let tails: list[ListRestBinding] = []
+            try self.test_pattern(pattern.children.get(index), value, next, captures, tails)
+            if index > 0 and (slots.len() != captures.len() or sources.len() != tails.len()):
                 return Err(unsupported(pattern))
+            for name, operand in captures:
+                let ty = self.layouts.payload_type(operand.kind)
+                if index == 0:
+                    slots.set(name, StorageSlot { kind: operand.kind, address: self.entry_slot(ty) })
+                let slot = slots.get(name)
+                if slot is not StorageSlot or slot.kind != operand.kind:
+                    return Err(unsupported(pattern))
+                self.lines.append(`    store {ty} {operand.value}, ptr {slot.address}`)
+            for tail in tails:
+                let name = tail.pattern.value
+                if index == 0:
+                    let source = Operand { kind: tail.source.kind, value: self.entry_slot('ptr') }
+                    sources.set(name, ListRestBinding(tail.pattern, source, self.entry_slot('i64')))
+                let destination = sources.get(name)
+                if destination is not ListRestBinding or destination.source.kind != tail.source.kind:
+                    return Err(unsupported(pattern))
+                self.lines.append(`    store ptr {tail.source.value}, ptr {destination.source.value}`)
+                self.lines.append(`    store i64 {tail.prefix}, ptr {destination.prefix}`)
             self.lines.append(`    br label %{found}`)
             if more:
                 self.lines.append(`{next}:`)
         self.lines.append(`{found}:`)
+        for name, slot in slots:
+            names.set(name, self.load_slot(slot, slot.kind))
+        for binding in sources.values():
+            if rests is not list[ListRestBinding]:
+                return Err(unsupported(pattern))
+            let source = self.output(`load ptr, ptr {binding.source.value}`)
+            let prefix = self.output(`load i64, ptr {binding.prefix}`)
+            rests.append(ListRestBinding(binding.pattern, Operand { kind: binding.source.kind, value: source }, prefix))
         return Ok(None)
 
     fn require_pattern(self, condition: string, rejected: string) -> None:

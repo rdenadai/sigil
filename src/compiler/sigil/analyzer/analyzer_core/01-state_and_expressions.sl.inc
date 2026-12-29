@@ -72,6 +72,7 @@ export class ScalarAnalysis:
     pub generated_functions: list[Node] = []
     open_results: list[AnalysisIssue] = []
     open_variants: list[OpenVariant] = []
+    selected_pattern_types: map[string, string] = {}
     pub unsupported: Option[Token] = None
     module_names: map[string, int64] = {}
     local_names: map[string, int64] = {}

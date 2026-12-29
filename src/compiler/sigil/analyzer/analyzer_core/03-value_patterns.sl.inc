@@ -372,6 +372,7 @@
                 if not variants.contains(kind):
                     self.error(annotation.token, 'E0322', `{self.records.shown(selected)} is not a member of {self.records.shown(subject)}`)
                     return false
+            self.selected_pattern_types.set(constant_site(pattern), selected)
             self.annotate(pattern, selected, selects_member=true)
             return self.check_pattern(pattern.children.get(0), selected, names)
         if pattern.kind in ['StructPattern', 'ListPattern', 'TuplePattern', 'ResultPattern']:
@@ -394,6 +395,7 @@
             let selected = choices.get(0)
             if not self.check_pattern(pattern, selected, names):
                 return false
+            self.selected_pattern_types.set(constant_site(pattern), selected)
             self.annotate(pattern, selected, selects_member=true)
             return true
         if pattern.kind == 'NoneLiteral':
@@ -413,6 +415,7 @@
             if selected == '' or not integer_type(selected):
                 self.error(pattern.token, 'E0322', `No member of {self.records.shown(subject)} holds a {preferred} literal`)
                 return false
+            self.selected_pattern_types.set(constant_site(pattern), selected)
             self.annotate(pattern, selected, selects_member=true)
             return self.range_pattern(pattern, selected)
         if pattern.kind in ['IntegerLiteral', 'FloatLiteral', 'ComplexLiteral', 'CharLiteral', 'ByteLiteral',
@@ -426,6 +429,7 @@
                 return false
             if self.pattern_literal(pattern, selected) == '':
                 return false
+            self.selected_pattern_types.set(constant_site(pattern), selected)
             self.annotate(pattern, selected, selects_member=true)
             return true
         self.skip(pattern.token)

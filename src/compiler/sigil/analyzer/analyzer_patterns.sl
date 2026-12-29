@@ -1,3 +1,4 @@
+from analyzer_classes import ClassField, ClassLayout
 from lexer_core import Token
 from parser_ast import Node
 from analyzer_records import EnumLayout, RecordField, RecordLayout, RecordLayouts
@@ -259,7 +260,10 @@ class Coverage:
     wildcard: Node
     steps: int64 = 0
 
-    fn new(records: RecordLayouts, wildcard: Node):
+    selected: map[string, string]
+
+    fn new(records: RecordLayouts, wildcard: Node, selected: map[string, string]):
+        self.selected = selected
         self.records = records
         self.wildcard = wildcard
 
@@ -269,6 +273,8 @@ class Coverage:
         let family = self.records.base(kind)
         if family == 'Option':
             return ['None', 'present']
+        if family == 'Union':
+            return self.records.arguments(kind)
         if family == 'Result':
             return ['Ok', 'Err']
         let owner = self.records.enum_type(kind)
@@ -291,15 +297,20 @@ class Coverage:
         let family = self.records.base(kind)
         if family == 'Option':
             return (pattern.kind == 'NoneLiteral') == (choice == 'None')
+        if family == 'Union':
+            # Resolve aliases and generic arguments at the same site as
+            # the binding. Different instantiations can share a base name.
+            let selected = self.selected.get(`{pattern.token.line}:{pattern.token.column}`, '')
+            return selected == choice or self.records.base(selected) == 'Union' and self.records.arguments(selected).contains(choice)
         if kind == 'bool':
             return pattern.kind == 'BooleanLiteral' and pattern.value == choice
         if family == 'Result':
             return pattern.kind == 'ResultPattern' and pattern.value == choice
-        if family == 'tuple':
+        if family in ['tuple', 'tuple...']:
             return pattern.kind == 'TuplePattern'
         if self.records.enum_type(kind) is not None:
             return variant_name(pattern) == choice
-        return pattern.kind == 'StructPattern' and self.records.contains(kind)
+        return pattern.kind == 'StructPattern' and (self.records.contains(kind) or self.records.class_layouts.get(family) is not None)
 
     fn field_pattern(self, part: Node, name: string) -> Node:
         for field in part.children:
@@ -314,11 +325,11 @@ class Coverage:
                 result.append(self.wildcard)
             return result
         let family = self.records.base(kind)
-        if family == 'Option' and width == 1:
+        if family in ['Option', 'Union'] and width == 1:
             result.append(pattern.kind == 'TypePattern' ? pattern.children.get(0) : pattern)
         else if family == 'Result':
             result.append(pattern.children.get(0))
-        else if family == 'tuple':
+        else if family in ['tuple', 'tuple...']:
             for index in 0..width:
                 if index < pattern.children.len() and pattern.children.get(index).kind != 'RestPattern':
                     result.append(pattern.children.get(index))
@@ -335,10 +346,12 @@ class Coverage:
             return `{choice}({parts.get(0)})`
         if family == 'Option':
             return choice == 'None' ? 'None' : parts.get(0)
-        if family == 'tuple':
+        if family == 'Union':
+            return parts.get(0) == '_' ? `_: {self.records.shown(choice, source_types=true)}` : parts.get(0)
+        if family in ['tuple', 'tuple...']:
             for value in parts:
                 if value != '_':
-                    return `({', '.join(parts)})`
+                    return family == 'tuple...' ? `({parts.get(0)}, ..._)` : `({', '.join(parts)})`
             return '_'
         let selected: list[string] = []
         for index in 0..fields.len():
@@ -375,12 +388,16 @@ class Coverage:
                         break
                 if total:
                     return []
-        if not active:
+        # Wildcard rows alone may already prove the suffix is total.
+        # Try them once before duplicating those rows across a wide enum.
+        if not active or columns.len() > 1 and rows.len() > 8 and self.choices(kind).len() > 4:
             let rest: list[string] = []
             for index in 1..columns.len():
                 rest.append(columns.get(index))
             let tails: list[list[Node]] = []
             for row in rows:
+                if active and not self.accepts_all(kind, row.get(0)):
+                    continue
                 let tail: list[Node] = []
                 for index in 1..columns.len():
                     tail.append(row.get(index))
@@ -388,10 +405,11 @@ class Coverage:
             let witness = self.explore(rest, tails, depth + 1)
             if witness.len() == 0 or witness.get(0) == '@limit':
                 return witness
-            let result = ['_']
-            for value in witness:
-                result.append(value)
-            return result
+            if not active:
+                let result = ['_']
+                for value in witness:
+                    result.append(value)
+                return result
         for choice in self.choices(kind):
             let witness = self.split(columns, rows, choice, depth)
             if witness.len() != 0:
@@ -416,10 +434,12 @@ class Coverage:
                     return []
                 for name in owner.generics.names:
                     arguments.set(`${name}`, self.records.effective_arm_kind(`$__variant_{site}_{name}`, equations))
-        if family == 'tuple':
+        if family in ['tuple', 'tuple...']:
             inner := self.records.arguments(kind).clone()
         else if family == 'Option' and choice == 'present':
             inner.append(self.records.arguments(kind).get(0))
+        else if family == 'Union':
+            inner.append(choice)
         else if family == 'Result':
             inner.append(self.records.arguments(kind).get(choice == 'Ok' ? 0 : 1))
         else if layout is RecordLayout:
@@ -428,6 +448,18 @@ class Coverage:
             for entry in layout.fields:
                 fields.append(entry.name)
                 inner.append(self.records.substitute(entry.kind, arguments))
+        else:
+            let object_layout = self.records.class_layouts.get(family)
+            if object_layout is ClassLayout:
+                for ancestor in object_layout.order:
+                    let holder = self.records.class_layouts.get(ancestor)
+                    if holder is ClassLayout:
+                        let bindings = self.records.class_bindings(self.records.class_as(kind, holder.name))
+                        for name in holder.fields.keys():
+                            let entry = holder.fields.get(name)
+                            if entry is ClassField and not fields.contains(name):
+                                fields.append(name)
+                                inner.append(self.records.substitute(entry.kind, bindings))
         let width = inner.len()
         for index in 1..columns.len():
             inner.append(self.records.effective_arm_kind(columns.get(index), equations))
@@ -470,6 +502,7 @@ class Coverage:
                 missing.append(witness.get(0))
         return missing
 
-export fn missing_patterns(subject: string, patterns: list[Node], records: RecordLayouts, token: Token) -> list[string]:
-    let coverage = Coverage(records, Node('WildcardPattern', '_', token, []))
+export fn missing_patterns(subject: string, patterns: list[Node], records: RecordLayouts, token: Token,
+                           selected: map[string, string]) -> list[string]:
+    let coverage = Coverage(records, Node('WildcardPattern', '_', token, []), selected)
     return coverage.find(subject, patterns)
