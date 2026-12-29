@@ -540,6 +540,9 @@ export class RecordLayouts:
                                 return AnalysisIssue { token: token, code: 'E0304',
                                     message: `Protocol 'Hashable' requires method 'hash'`,
                                     help: `Declare {declaration} in '{owner.node.value}'` }
+                        if reason.ends_with(`does not conform to protocol 'Stringable'`):
+                            return AnalysisIssue { token: token, code: 'E0304', message: reason,
+                                help: `Provide a type that satisfies protocol 'Stringable'` }
                         return AnalysisIssue { token: token, code: 'E0304', message: reason }
         return None
 

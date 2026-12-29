@@ -238,10 +238,7 @@
                 if refined is RefinementLayout:
                     for item in self.records.arguments(actual):
                         if item == refinement_storage(wanted):
-                            let name = refined.source_name
-                            let tick = '`'
-                            self.error(value.token, 'E0300', `Cannot use {item} as {name} without a check`,
-                                       help=`{tick}{name}(...){tick} stops the program when the value is not valid, and {tick}{name}.from(...){tick} returns a Result`)
+                            self.unchecked_refinement(value.token, item, refined.source_name)
                             return ''
                 if signature.name.ends_with('.append'):
                     self.error(value.token, 'E0307', `Argument {part + 1} expects {wanted}, got {actual}`)
@@ -656,7 +653,17 @@
                         return ''
         for name in signature.generics.names:
             if bindings.get(`${name}`, '') == '':
-                self.error(node.token, 'E0373', `Could not infer type parameter '{name}'`)
+                let note = ''
+                for owner in signature.generics.names:
+                    let actual = bindings.get(`${owner}`, '')
+                    if actual != '':
+                        for bound in signature.generics.bounds.get(owner, []):
+                            let layout = self.records.protocol_layout(bound)
+                            if layout is RecordLayout and self.records.arguments(bound) == [`${name}`]:
+                                let tick = '`'
+                                let given = self.records.shown(actual, source_types=true)
+                                note := `'{name}' comes from the bound {tick}{layout.source_name}[{name}]{tick} of '{owner}', and {given} does not satisfy it`
+                self.error(node.token, 'E0373', `Could not infer type parameter '{name}'`, note=note)
                 return ''
         if matrix and self.matrix_source_call(signature.name) and positions.get(0) >= 0:
             let source = collection_argument(arguments.get(positions.get(0)))

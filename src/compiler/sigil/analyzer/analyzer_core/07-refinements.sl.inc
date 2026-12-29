@@ -296,11 +296,14 @@
             return target
         if self.records.accepts(raw, actual):
             let given = self.records.shown(actual, source_types=true)
-            self.error(node.token, 'E0300', `Cannot use {given} as {layout.source_name} without a check`,
-                       help=''.join(['`', layout.source_name, '(...)` stops the program when the value is not valid, and `',
-                                     layout.source_name, '.from(...)` returns a Result']))
+            self.unchecked_refinement(node.token, given, layout.source_name)
             return ''
         return actual
+
+    fn unchecked_refinement(self, token: Token, given: string, name: string) -> None:
+        let tick = '`'
+        self.error(token, 'E0300', `Cannot use {given} as {name} without a check`,
+                   help=`{tick}{name}(...){tick} stops the program when the value is not valid, and {tick}{name}.from(...){tick} returns a Result`)
 
     fn refinement_cast(self, node: Node, layout: RefinementLayout, origin: Option[Node] = None) -> string:
         if node.children.len() != 1:

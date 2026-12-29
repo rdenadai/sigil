@@ -87,7 +87,7 @@
                     chosen := target
                     break
                 if chosen == '':
-                    self.error(child.token, 'E0382', `Junction member type {actual} is not allowed by {expected}`)
+                    self.error(child.token, 'E0382', `Junction member type {self.records.shown(actual, source_types=true)} is not allowed by {self.records.shown(expected, source_types=true)}`)
                     return ''
             placed.append(chosen)
         let result = contextual ? expected : self.records.apply_type(mode, placed)
