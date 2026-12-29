@@ -5,7 +5,6 @@ fn hashed_runtime() -> list[string]:
                         'declare ptr @sigil_map_new(ptr, ptr, ptr, ptr, i64)',
                         'declare ptr @sigil_set_new(ptr, ptr, i64)',
                         'declare i8 @sigil_map_entry_at(ptr, i64, ptr, ptr)',
-                        'declare i8 @sigil_map_get(ptr, ptr, ptr)', 'declare i8 @sigil_map_set(ptr, ptr, ptr)',
                         'declare i8 @sigil_map_take(ptr, ptr, ptr)', 'declare i8 @sigil_map_value_contains(ptr, ptr)',
                         'declare ptr @sigil_map_keys(ptr)', 'declare ptr @sigil_map_values(ptr)',
                         'declare i8 @sigil_set_get(ptr, i64, ptr)',

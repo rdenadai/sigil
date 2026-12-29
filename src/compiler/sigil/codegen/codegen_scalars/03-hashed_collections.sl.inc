@@ -41,6 +41,7 @@
                     self.hold_temporary(needle)
                 let value = try self.element_argument(item.children.get(1), value_kind)
                 self.store_element(value_slot, value_kind, value.value)
+                self.native_declarations.set('sigil_map_set', 'declare i8 @sigil_map_set(ptr, ptr, ptr)')
                 status := self.output(`call i8 @sigil_map_set(ptr {pointer}, ptr {key_slot}, ptr {value_slot})`)
                 self.release(value)
                 self.release_temporaries(start)
@@ -50,6 +51,45 @@
             self.check_status(status, item.token)
         let _ = self.managed_slots.pop()
         return Ok(owner)
+
+    # Only identical local names in a single expression can be read once here.
+    # Exclude calls, global slots, computed keys and user-defined key operations.
+    fn local_counter_update(self, node: Node, receiver: string) -> bool:
+        let parts = map_parts(receiver)
+        if parts != ['string', 'int64'] or node.children.len() != 1 or node.value not in self.values:
+            return false
+        let update = node.children.get(0)
+        if update.kind != 'CallExpression' or update.value != 'set' or update.children.len() != 2:
+            return false
+        let name = update.children.get(0)
+        let addition = update.children.get(1)
+        if (name.kind != 'Identifier' or name.value not in self.values or addition.kind != 'BinaryExpression' or
+            addition.value != '+' or addition.children.len() != 2):
+            return false
+        let lookup = addition.children.get(0)
+        let step = addition.children.get(1)
+        if (lookup.kind != 'ClassMemberAccess' or lookup.value != node.value or lookup.children.len() != 1 or
+            step.kind != 'IntegerLiteral' or step.value != '1'):
+            return false
+        let read = lookup.children.get(0)
+        if read.kind != 'CallExpression' or read.value != 'get' or read.children.len() != 2:
+            return false
+        let other = read.children.get(0)
+        let fallback = read.children.get(1)
+        return (other.kind == 'Identifier' and other.value == name.value and
+                fallback.kind == 'IntegerLiteral' and fallback.value == '0')
+
+    fn increment_counter(self, receiver: Operand, node: Node) -> Result[Operand, CodegenError]:
+        let args = node.children.get(0).children
+        let needle = try self.element_argument(args.get(0), 'string')
+        let slot = self.entry_slot('ptr')
+        self.store_element(slot, 'string', needle.value)
+        self.native_declarations.set('sigil_map_increment_i64', 'declare i8 @sigil_map_increment_i64(ptr, ptr)')
+        let status = self.output(`call i8 @sigil_map_increment_i64(ptr {receiver.value}, ptr {slot})`)
+        self.release(needle)
+        self.guard(self.output(`icmp eq i8 {status}, 2`), '.integer_overflow', args.get(1).token)
+        self.check_status(status, node.token)
+        return Ok(Operand { kind: 'none', value: '' })
 
     fn hashed_member(self, receiver: Operand, member: Node, token: Token) -> Result[Operand, CodegenError]:
         if member.kind != 'CallExpression':
@@ -116,12 +156,15 @@
             let value = try self.element_argument(member.children.get(1), kind)
             self.store_element(slot, kind, value.value)
             if name == 'set':
+                self.native_declarations.set('sigil_map_set', 'declare i8 @sigil_map_set(ptr, ptr, ptr)')
                 let status = self.output(`call i8 @sigil_map_set({arguments}, ptr {slot})`)
                 self.release(value)
                 self.check_status(status, token)
                 return Ok(Operand { kind: 'none', value: '' })
         else:
             self.lines.append(`    store {storage} zeroinitializer, ptr {slot}`)
+        if name == 'get':
+            self.native_declarations.set('sigil_map_get', 'declare i8 @sigil_map_get(ptr, ptr, ptr)')
         let operation = name == 'get' ? 'get' : 'take'
         let status = self.output(`call i8 @sigil_map_{operation}({arguments}, ptr {slot})`)
         if name == 'remove':
