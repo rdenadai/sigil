@@ -57,7 +57,7 @@
         self.release(operand)
         return copy
 
-    fn equal_values(self, kind: string, left: string, right: string) -> string:
+    fn equal_values(self, kind: string, left: string, right: string, content: bool = false) -> string:
         if kind == 'none':
             return 'true'
         if callable_kind(kind):
@@ -83,39 +83,43 @@
             let status = self.output(`call i8 @sigil_junction_equals(ptr {left}, ptr {right})`)
             return self.output(`icmp ne i8 {status}, 0`)
         if family in ['string', 'list', 'array', 'map', 'set', 'tuple']:
-            let status = self.output(`call i8 @sigil_{family}_equals(ptr {left}, ptr {right})`)
+            let operation = `sigil_{family}_equals`
+            if content and family != 'string':
+                operation := `sigil_{family}_content_equals`
+                self.native_declarations.set(operation, `declare i8 @{operation}(ptr, ptr)`)
+            let status = self.output(`call i8 @{operation}(ptr {left}, ptr {right})`)
             return self.output(`icmp ne i8 {status}, 0`)
         let ty = self.layouts.llvm_type(kind)
         if floating(kind):
             return self.output(`fcmp oeq {ty} {left}, {right}`)
         if fixed_tuple_kind(kind):
-            return self.equal_fields(ty, left, right, tuple_parts(kind), 0, 'true')
+            return self.equal_fields(ty, left, right, tuple_parts(kind), 0, 'true', content)
         if kind.starts_with('Union['):
-            return self.equal_unions(kind, left, right)
+            return self.equal_unions(kind, left, right, content)
         let parts = sum_parts(kind)
         if parts.len() > 0:
             let tag_type = parts.len() == 1 ? 'i1' : 'i8'
             let a = self.output(`extractvalue {ty} {left}, 0`)
             let b = self.output(`extractvalue {ty} {right}, 0`)
             let same = self.output(`icmp eq {tag_type} {a}, {b}`)
-            return self.equal_fields(ty, left, right, parts, 1, same)
+            return self.equal_fields(ty, left, right, parts, 1, same, content)
         let layout = self.layouts.record_layout(kind)
         if layout is LoweredRecord:
             let types: list[string] = []
             for field in layout.fields:
                 types.append(field.kind)
-            return self.equal_fields(ty, left, right, types, 0, 'true')
+            return self.equal_fields(ty, left, right, types, 0, 'true', content)
         return self.output(`icmp eq {ty} {left}, {right}`)
 
     fn equal_fields(self, ty: string, left: string, right: string, fields: list[string], offset: int64,
-                    previous: string) -> string:
+                    previous: string, content: bool) -> string:
         let same = previous
         for index in 0..fields.len():
             let kind = fields.get(index)
             if kind != 'none':
                 let a = self.output(`extractvalue {ty} {left}, {index + offset}`)
                 let b = self.output(`extractvalue {ty} {right}, {index + offset}`)
-                let equal = self.equal_values(kind, a, b)
+                let equal = self.equal_values(kind, a, b, content)
                 same := self.output(`and i1 {same}, {equal}`)
         return same
 
@@ -133,7 +137,13 @@
                        junction_kind(kind) or tagged_parts(kind).len() != 0 and managed)
         let freeze_callback = freezes ? `@{name}.freeze` : 'null'
         let hash_callback = self.layouts.hashable(kind, payload=true) ? `@{name}.hash` : 'null'
-        self.lines.append(`@{name} = internal constant %sigil.type_ops \{ i64 {size}, i64 {alignment}, i8 {copy_owns}, ptr {copy}, ptr {retain}, ptr {release}, ptr {freeze_callback}, ptr @{name}.equals, ptr {hash_callback}, ptr @{name}.equals, i8 1 \}`)
+        # Mutations compare stored contents. Reusing a collection that contains
+        # NaN leaves iterators valid even though ordinary equality returns false.
+        let family = self.layouts.reference_family(kind)
+        let separate = managed and (family in ['list', 'array', 'map', 'set', 'tuple'] or
+                        tagged_parts(kind).len() != 0 or fixed_tuple_kind(kind) or self.layouts.record_layout(kind) is LoweredRecord)
+        let contents = separate ? `@{name}.contents` : `@{name}.equals`
+        self.lines.append(`@{name} = internal constant %sigil.type_ops \{ i64 {size}, i64 {alignment}, i8 {copy_owns}, ptr {copy}, ptr {retain}, ptr {release}, ptr {freeze_callback}, ptr @{name}.equals, ptr {hash_callback}, ptr {contents}, i8 1 \}`)
         if managed:
             self.lines.append(`define internal void @{name}.copy(ptr %target, ptr %source) \{`)
             let loaded = self.load_element('%source', kind)
@@ -153,13 +163,17 @@
                 self.track_value(Operand { kind: kind, value: value }, retaining)
                 self.lines.append('    ret void')
                 self.lines.append('}')
-        self.lines.append(`define internal zeroext i8 @{name}.equals(ptr %left, ptr %right) \{`)
-        let left = self.load_element('%left', kind)
-        let right = self.load_element('%right', kind)
-        let same = self.equal_values(kind, left, right)
-        let status = self.output(`zext i1 {same} to i8`)
-        self.lines.append(`    ret i8 {status}`)
-        self.lines.append('}')
+        for content in [false, true]:
+            if content and not separate:
+                break
+            let callback = content ? contents : `@{name}.equals`
+            self.lines.append(`define internal zeroext i8 {callback}(ptr %left, ptr %right) \{`)
+            let left = self.load_element('%left', kind)
+            let right = self.load_element('%right', kind)
+            let same = self.equal_values(kind, left, right, content)
+            let status = self.output(`zext i1 {same} to i8`)
+            self.lines.append(`    ret i8 {status}`)
+            self.lines.append('}')
         if hash_callback != 'null':
             self.lines.append(`define internal i64 @{name}.hash(ptr %source) \{`)
             let result = self.hash_value(kind, self.load_element('%source', kind))

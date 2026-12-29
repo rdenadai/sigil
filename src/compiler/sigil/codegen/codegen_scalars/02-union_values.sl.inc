@@ -139,7 +139,7 @@
         let tag = self.output(`phi {self.layouts.llvm_type(target)} {', '.join(incoming)}`)
         return Ok(Operand { kind: target, value: tag, owned: self.needs_storage(target) })
 
-    fn equal_unions(self, kind: string, left: string, right: string) -> string:
+    fn equal_unions(self, kind: string, left: string, right: string, content: bool) -> string:
         let parts = union_parts(kind)
         let a = Operand { kind: kind, value: left }
         let b = Operand { kind: kind, value: right }
@@ -156,7 +156,7 @@
             let part = parts.get(index)
             let lhs = self.tagged_member(a, part, index)
             let rhs = self.tagged_member(b, part, index)
-            let equal = self.equal_values(part, lhs.value, rhs.value)
+            let equal = self.equal_values(part, lhs.value, rhs.value, content)
             self.lines.append(`    br label %union_equal_done{label}.{index}`)
             self.lines.append(`union_equal_done{label}.{index}:`)
             self.lines.append(`    br label %union_equal_join{label}`)
