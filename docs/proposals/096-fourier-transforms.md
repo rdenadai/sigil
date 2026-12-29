@@ -1,15 +1,18 @@
 ---
 sep: 096
-status: proposed
+status: accepted
 proposed: 2026-12-26
-approved:
+approved: 2026-12-26
 implemented:
 superseded-by:
+categories: [numerical-computing]
+depends-on: [095]
+related: [088, 097]
 ---
 
 # Fourier Transforms
 
-> **Status:** proposed. Answers [#665](https://git.rdenadai.dev/rdenadai/sigil/issues/665). Needs
+> **Status:** accepted. Answers [#665](https://git.rdenadai.dev/rdenadai/sigil/issues/665). Needs
 > SEP-095 (`complex` as an element), and is fast in a normal build with SEP-097.
 
 ## Motivation
@@ -134,7 +137,7 @@ its time includes the plan that each call needs, for a length that it has seen b
 
 ### Two conditions for the speed
 
-- A normal build does not run the optimizer of LLVM, and is two to four times slower. SEP-097 proposes
+- A normal build does not run the optimizer of LLVM, and is two to four times slower. SEP-097 specifies
   that the numeric functions of the standard library are always optimized, and this module is one of them.
 - A `for` loop over a range that is known only at run time is not turned into vector instructions today
   ([#679](https://git.rdenadai.dev/rdenadai/sigil/issues/679)). The measured version uses `loop` instead.
@@ -221,3 +224,11 @@ fn main() -> None:
 - `rfftn` and `irfftn`: `rfft` along one axis and `fftn` along the others give the same.
 - An order with frequency 0 in the middle, windows, spectrograms, filters, and cosine transforms.
 - `float32` results.
+
+## Revision history
+
+### Update — 2026-12-28
+
+- Recorded the accepted Fourier interface and distinguished the complex element
+  prerequisite from the matrix optimization work.
+- Set the approval milestone to 2026-12-26. The implementation remains pending.

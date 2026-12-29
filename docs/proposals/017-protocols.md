@@ -5,6 +5,9 @@ proposed: 2026-09-11
 approved: 2026-09-11
 implemented: 2026-09-18
 superseded-by:
+categories: [type-system]
+depends-on: [007]
+related: [012, 021, 058]
 ---
 # Protocols
 
@@ -231,3 +234,10 @@ and other existing `for` forms are unrelated to protocol conformance.
 - [Primitive types](003-primitive-types.md)
 - [Generic records as protocol values](../examples/03-advanced/15b-generic-records-as-protocol-values.sl)
 - [Generic protocol specializations](../examples/03-advanced/16b-generic-protocol-specializations.sl)
+
+## Revision history
+
+### Update — 2026-12-28
+
+- Recorded the function dependency for protocol members and connected the core
+  protocol catalog.

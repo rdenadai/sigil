@@ -5,6 +5,9 @@ proposed: 2026-12-19
 approved: 2026-12-19
 implemented: 2026-12-20
 superseded-by:
+categories: [filesystem, system]
+depends-on: [018, 040]
+related: [028, 061, 085]
 ---
 # Files, Paths, and I/O Buffers
 
@@ -451,3 +454,10 @@ later without changing this API.
 - [Concurrent Executor and Async I/O](040-concurrent-executor-and-async-io.md)
 - [Standard Library Modules](042-standard-library-modules.md)
 - [Child Processes and Shared Buffers](044-process.md)
+
+## Revision history
+
+### Update — 2026-12-28
+
+- Linked file I/O to its error and executor contracts and to iterator and binary
+  consumers.

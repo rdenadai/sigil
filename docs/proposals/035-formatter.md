@@ -5,6 +5,9 @@ proposed: 2026-09-22
 approved: 2026-12-18
 implemented: 2026-12-18
 superseded-by:
+categories: [toolchain]
+depends-on: [001]
+related: [036, 039]
 ---
 # Built-in Formatter
 
@@ -175,3 +178,9 @@ aligned with extra spaces; they are left for a separate change.
 - [Package Manager and Single-File Scripts](039-package-manager.md)
 - [Formatting guide](../lang/tools/formatting.md)
 - [SEP index](README.md#sep-index)
+
+## Revision history
+
+### Update — 2026-12-28
+
+- Linked formatting rules to source layout and related command-line tools.

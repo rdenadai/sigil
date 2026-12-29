@@ -5,6 +5,9 @@ proposed: 2026-12-25
 approved: 2026-12-25
 implemented: 2026-12-25
 superseded-by:
+categories: [security]
+depends-on: [042]
+related: [070, 094]
 ---
 
 # Digests and Passwords
@@ -104,3 +107,10 @@ print(encoding.hex(sum.finish()))
 ## Not included
 
 - Encryption, and signatures with a public key. A SEP of its own, with OpenSSL.
+
+## Revision history
+
+### Update — 2026-12-28
+
+- Added links to worker pools and native dependency handling for readers reviewing
+  provider integration.

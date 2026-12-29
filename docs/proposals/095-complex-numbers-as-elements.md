@@ -1,15 +1,18 @@
 ---
 sep: 095
-status: proposed
+status: accepted
 proposed: 2026-12-26
-approved:
+approved: 2026-12-26
 implemented:
 superseded-by:
+categories: [numerical-computing, type-system]
+depends-on: [003, 009, 059]
+related: [089, 096, 098]
 ---
 
 # Complex Numbers as Elements
 
-> **Status:** proposed. Answers [#664](https://git.rdenadai.dev/rdenadai/sigil/issues/664). Extends
+> **Status:** accepted. Answers [#664](https://git.rdenadai.dev/rdenadai/sigil/issues/664). Extends
 > [SEP-003](003-primitive-types.md), [SEP-009](009-collections.md), and [SEP-059](059-numeric-matrices.md).
 
 ## Motivation
@@ -143,7 +146,7 @@ print(samples.sqrt())                      # [0+0i, 0+2i]
 ### Linear algebra
 
 The functions of [SEP-089](089-linear-algebra.md) and the decompositions of
-[SEP-098](https://git.rdenadai.dev/rdenadai/sigil/pulls/677) accept rank-two
+[SEP-098](098-decompositions.md) accept rank-two
 `Matrix[complex]` inputs and keep their original entry
 points. A vector or a table of right-hand sides for `solve` and `least_squares`
 may be `Matrix[complex]` or `Matrix[float64]`. In a mixed call the other operand
@@ -414,3 +417,11 @@ fn main() -> Result[None, Error]:
 | `z / 0` ends the program today, and for floats it is an infinity. Which one for `complex`? | an infinity or a NaN, for one number and for a matrix: one wrong element should not end a program with a million good ones |
 | `complex` cannot be a key, but `hash(z)` works today and `complex` counts as `Hashable`. Keep that? | no: it is not `Hashable`, and `hash(z)` is an error. Then one rule explains all of it |
 | May a `Matrix[float64]` meet complex values without `convert`? SEP-059 asks for equal element types | yes: nothing is lost, and most formulas with complex numbers have real ones too |
+
+## Revision history
+
+### Update — 2026-12-28
+
+- Recorded the accepted complex element design and its dependencies on primitives,
+  collections and matrices. Linked decompositions directly.
+- Set the approval milestone to 2026-12-26. The implementation remains pending.
