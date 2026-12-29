@@ -6,7 +6,9 @@
 
     fn assignment_slot(self, target: Node) -> Option[StorageSlot]:
         if target.kind == 'Identifier':
-            return self.local_or_global(target.value)
+            let lexical = self.local_or_global(target.value)
+            if lexical is StorageSlot:
+                return lexical
         let info = self.kinds.get(key(target.kind, target.token, target.value))
         if info is Annotation and info.reference_module not in ['@static-chain', '@static-target']:
             return self.referenced_global(target)

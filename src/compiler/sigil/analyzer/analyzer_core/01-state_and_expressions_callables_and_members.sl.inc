@@ -492,6 +492,9 @@
     fn postfix_scalar(self, node: Node, operand: Node) -> string:
         let index = self.lookup(operand.value)
         if index < 0:
+            let imported = self.imported_values.get(operand.value)
+            if imported is Binding:
+                return self.imported_assignment(node, operand, imported, imported.module_name, imported.name)
             self.skip(operand.token)
             return ''
         # A captured junction has its own storage inside the closure environment.

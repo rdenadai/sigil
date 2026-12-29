@@ -304,42 +304,55 @@
             self.error(left.token, 'E0365', `Cannot assign to non-variable module member '{name}'`)
             return ''
         self.records.import_type(binding.type_name, exported.layouts)
+        if binding.callable_kind != '':
+            self.records.import_type(binding.callable_kind, exported.layouts)
+        return self.imported_assignment(node, left, binding, address, name)
+
+    fn imported_assignment(self, node: Node, left: Node, binding: Binding, address: string, name: string) -> string:
+        let direct = left.kind == 'Identifier'
+        let postfix = node.token.kind in ['++', '--']
         if not binding.mutable:
-            let postfix = node.token.kind in ['++', '--']
             if postfix and self.records.junction(binding.type_name):
                 self.error(node.token, 'E0365', 'Postfix increment requires mutable module junction')
                 return ''
-            let detail = postfix ? 'Postfix increment requires mutable target' : `Cannot assign to constant module member '{name}'`
-            self.error(postfix ? node.token : left.token, 'E0366', detail)
+            let detail = direct ? `Cannot assign to constant variable '{left.value}'` : `Cannot assign to constant module member '{name}'`
+            self.error(postfix ? node.token : left.token, 'E0366', postfix ? 'Postfix increment requires mutable target' : detail)
             return ''
         if node.token.kind == '=':
             self.error(node.token, 'E0367', `Cannot initialize an initialized variable with '='`)
             return ''
-        if binding.callable_kind != '':
-            self.records.import_type(binding.callable_kind, exported.layouts)
         self.note_module_write(address, name)
-        if node.token.kind in ['++', '--']:
-            self.annotate(member, binding.type_name, binding.module_name, binding.name)
-            self.annotate(left, binding.type_name, binding.module_name, binding.name)
+        self.annotate(left, binding.type_name, binding.module_name, binding.name)
+        if not direct:
+            self.annotate(left.children.get(0), binding.type_name, binding.module_name, binding.name)
+        if postfix:
             if self.records.junction(binding.type_name):
                 return self.unary_result(node, binding.type_name, 0)
+            if not numeric_type(binding.type_name) or binding.type_name == 'complex':
+                self.error(node.token, 'E0300', 'Postfix increment/decrement requires numeric operand')
+                return ''
             return binding.type_name
         let value = node.children.get(1)
         let expected = binding.callable_kind != '' ? binding.callable_kind : binding.type_name
         let actual = self.expression_type(value, expected)
-        # Two callables are the same when their effects and their arguments match, whatever function they name.
-        let fits = actual == '' or (self.records.is_callable_kind(expected) and self.records.is_callable_kind(actual) ?
-                                    self.records.same_callable_type(expected, actual) : self.records.junction(expected) ? self.can_store(expected, actual, value) : compatible(expected, actual))
-        if not fits:
+        if actual == '':
+            return ''
+        if node.token.kind != ':=':
+            return self.compound_assignment(node, -1, expected, actual)
+        if not self.can_store(expected, actual, value):
             self.error(value.token, 'E0300', `Cannot assign {self.records.shown(actual)} to {self.records.shown(expected)}`)
-            return binding.type_name
-        self.annotate(member, binding.type_name, binding.module_name, binding.name)
-        if self.callable_written(binding.type_name) and actual != '':
+            return ''
+        if self.callable_written(binding.type_name):
             let required: int64 = -1
             let target_signature = self.written_callable_target(value)
             if target_signature is Signature:
                 required := self.required_arguments(target_signature.parameters)
-            exported.values.set(name, Binding { ...binding, callable_kind: actual, callable_required: required })
+            let updated = Binding { ...binding, callable_kind: actual, callable_required: required }
+            let exported = self.modules.get(address)
+            if exported is ModuleExports:
+                exported.values.set(name, updated)
+            if direct:
+                self.imported_values.set(left.value, updated)
         return binding.type_name
 
     fn publish_pattern(self, pattern: Node) -> None:

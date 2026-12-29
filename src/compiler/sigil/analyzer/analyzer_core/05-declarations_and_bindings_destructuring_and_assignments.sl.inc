@@ -356,9 +356,8 @@
         let index = self.lookup(left.value)
         if index < 0:
             let imported = self.imported_values.get(left.value)
-            if imported is Binding and not imported.mutable:
-                self.error(left.token, 'E0366', `Cannot assign to constant variable '{left.value}'`)
-                return ''
+            if imported is Binding:
+                return self.imported_assignment(node, left, imported, imported.module_name, imported.name)
             self.skip(left.token)
             return ''
         if self.captured_local(index):
