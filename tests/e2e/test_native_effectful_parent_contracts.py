@@ -5,6 +5,7 @@ Each hierarchy runs a second time without its effects, where the parents are ord
 
 from __future__ import annotations
 
+import os
 import re
 import subprocess
 from pathlib import Path
@@ -137,22 +138,54 @@ def test_a_handler_that_leaves_drops_the_object(tmp_path: Path) -> None:
     assert run_asan_binary(checked, input_data="3").stdout == "-1\n"
 
 
-def test_a_form_that_is_not_supported_says_where(tmp_path: Path) -> None:
-    program = tmp_path / "program.sl"
-    program.write_text(
-        PROGRAM.format(
-            classes=ROOT
-            + OTHER.replace(
-                "        self.o = o + @\n",
-                "        self.o = o\n        match o:\n            n if n > 3 => self.o := n + @\n"
-                "            _ => self.o := 2\n",
-            )
-            + last("A, O", "super(n=n, o=n)")
-        ).replace("@", "perform Ask.ask()")
+def test_a_guarded_effect_in_a_parent_constructor(tmp_path: Path) -> None:
+    source = PROGRAM.format(
+        classes=ROOT
+        + OTHER.replace(
+            "        self.o = o + @\n",
+            "        self.o = o\n        match o:\n            n if n > 3 => self.o := n + @\n"
+            "            _ => self.o := 2\n",
+        )
+        + last("A, O", "super(n=n, o=n)")
     )
-    result = compile_program(program, tmp_path / "build")
-    assert result.returncode == 1
-    assert (
-        "The constructor of 'O' at program.sl:15:5, or one that it runs, performs an effect in a form that is not"
-        " supported yet"
-    ) in result.stderr
+    # The Python bootstrap cannot lower this guard in a parent constructor.
+    # The standalone compiler supports it, so verify both fields and contract
+    # diagnostics against the equivalent program with an ordinary value.
+    if not os.environ.get("SIGIL_STANDALONE_E2E"):
+        program = tmp_path / "program.sl"
+        program.write_text(source.replace("@", "perform Ask.ask()"))
+        result = compile_program(program, tmp_path / "build")
+        assert result.returncode == 1
+        assert (
+            "The constructor of 'O' at program.sl:15:5, or one that it runs, performs an effect in a form that is not"
+            " supported yet"
+        ) in result.stderr
+        return
+
+    for field in ("n", "o"):
+        selected = source.replace("B(n).n", f"B(n).{field}")
+        binaries_by_mode = {}
+        for mode, text in (
+            ("plain", without_effects(selected)),
+            ("effect", selected.replace("@", "perform Ask.ask()")),
+        ):
+            program = tmp_path / field / mode / "program.sl"
+            program.parent.mkdir(parents=True)
+            program.write_text(text)
+            compiled = compile_program(program, program.parent / "build")
+            assert compiled.returncode == 0, compiled.stderr
+            binaries_by_mode[mode] = program.parent / "build/program"
+        for n in (3, -9, 12, 17, 45, 60):
+            plain, found = (
+                subprocess.run(
+                    [binaries_by_mode[mode]], input=str(n), capture_output=True, text=True, timeout=30, check=False
+                )
+                for mode in ("plain", "effect")
+            )
+            assert (found.returncode, found.stdout, found.stderr) == (plain.returncode, plain.stdout, plain.stderr)
+            if 0 < n < 50:
+                expected = 2 if field == "o" and n <= 3 else n + 5
+                assert (found.returncode, found.stdout, found.stderr) == (0, f"{expected}\n", "")
+            else:
+                assert found.returncode == -6
+                assert "contract violated: requires" in found.stderr
