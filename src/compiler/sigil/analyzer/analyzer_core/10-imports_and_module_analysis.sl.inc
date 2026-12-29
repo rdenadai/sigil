@@ -439,6 +439,12 @@
                                      ['string', 'int64', 'int64'], 'none', is_pure=true)
             if self.module_name == 'std.data.collections':
                 self.register_collection_natives(anchor)
+            if self.module_name == 'std.data.collections.queues':
+                let generic = GenericParameters()
+                generic.names.append('T')
+                let ranks = self.records.apply_type('list', ['$T'])
+                self.register_std_native(anchor, 'can_heapify', 'sigil_can_heapify', ['ranks'], [ranks], 'bool',
+                                         is_pure=true, generics=generic)
             return
         if self.module_name == 'std.chrono.time':
             self.register_time(anchor)

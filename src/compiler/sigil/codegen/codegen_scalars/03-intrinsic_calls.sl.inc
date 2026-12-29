@@ -29,6 +29,11 @@
             return self.copy_value(values.get(0), node)
         if callee in ['sigil_value_hash', 'sigil_value_secret_hash', 'sigil_values_equal']:
             return self.collection_value_operation(callee, values, node)
+        if callee == 'sigil_can_heapify':
+            # Only the built-in scalar orders are guaranteed to run without calling user code.
+            let element = list_element(values.get(0).kind)
+            let ordered = element in ['byte', 'int8', 'int32', 'int64', 'float32', 'float64', 'char', 'string']
+            return Ok(Operand { kind: kind, value: ordered ? 'true' : 'false' })
         let parameters: list[string] = []
         let arguments: list[string] = []
         for value in values:
