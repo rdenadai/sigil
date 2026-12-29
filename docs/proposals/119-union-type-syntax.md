@@ -1,8 +1,8 @@
 ---
 sep: 119
-status: proposed
+status: accepted
 proposed: 2026-12-28
-approved:
+approved: 2026-12-29
 implemented:
 superseded-by:
 categories: [type-system]
@@ -12,7 +12,7 @@ related: [043, 049]
 
 # Union Type Syntax
 
-> **Status:** proposed
+> **Status:** accepted on 2026-12-29. Implementation is pending.
 
 ## Motivation
 
@@ -21,7 +21,7 @@ two levels of brackets to find the possible failures. Writing
 `Result[Config, IoError | ParseError]` puts the alternatives side by side.
 The same notation helps with heterogeneous collections and record fields.
 
-## Proposed interfaces
+## Syntax
 
 In a type position, `A | B` denotes exactly `Union[A, B]`. Both spellings
 remain valid indefinitely. A chain of bars builds one union with all the
@@ -119,12 +119,12 @@ Keeping only the bracket form avoids a grammar change. Replacing it everywhere
 would require a source migration. Supporting both lets libraries adopt the
 short form incrementally.
 
-## Decisions for review
+## Design decisions
 
-| Question | Recommendation and trade-off | Evidence needed |
-| --- | --- | --- |
-| Should formatting choose one spelling? | Preserve the author's choice to avoid unrelated diffs. | Round-trip a mixed file twice. |
-| Should a bar change expression disambiguation? | Keep existing parses even where a type needs brackets. | Compare existing index, identity and bitwise tests. |
+- Preserve both spellings in the formatter. Formatting a mixed file twice
+  must leave each type in the spelling the author chose.
+- Preserve expression disambiguation. A bar alone cannot switch a value
+  expression to a type. Use the bracket form where the grammar requires it.
 
 ## Validation
 
@@ -154,3 +154,7 @@ execution coverage agree.
 
 - Made the identity comparison rule explicit and documented the equivalent
   loader signature so this syntax can be reviewed independently of SEP-120.
+- Accepted the design on 2026-12-29 in the review of
+  [PR #756](https://git.rdenadai.dev/rdenadai/sigil/pulls/756). Existing
+  programs keep their spelling and interpretation. Compiler support and
+  formatter round-trip tests remain implementation work.
