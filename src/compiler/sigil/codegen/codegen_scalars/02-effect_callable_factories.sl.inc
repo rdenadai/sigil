@@ -283,7 +283,7 @@
             wrapped := outer
             cleanup := outer.children.get(1).children
             statements := outer.children.get(0).children
-        statements := provider.expose_forwarded_requests(statements)
+        statements := provider.expose_forwarded_requests(statements, entry)
         let saved: list[Node] = []
         let kinds = entry.parameter_types.clone()
         let names: set[string] = {}
