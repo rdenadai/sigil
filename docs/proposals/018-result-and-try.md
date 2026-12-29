@@ -5,6 +5,9 @@ proposed: 2026-09-11
 approved: 2026-09-12
 implemented: 2026-09-24
 superseded-by:
+categories: [errors, fundamentals]
+depends-on: [007]
+related: [028, 061]
 ---
 # Result and Try
 
@@ -217,3 +220,10 @@ this SEP.
   math aliases.
 - [Iterator Values and Consumption](028-iterator-values-and-consumption.md)
 - [Lazy Pipeline Operations](029-lazy-pipeline-operations.md)
+
+## Revision history
+
+### Update — 2026-12-28
+
+- Indexed error propagation alongside language fundamentals. Linked iterator errors
+  and standard library errors.

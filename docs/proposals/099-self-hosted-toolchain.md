@@ -5,6 +5,9 @@ proposed: 2026-12-27
 approved:
 implemented:
 superseded-by:
+categories: [toolchain]
+depends-on: []
+related: [094]
 ---
 
 # Self-hosted toolchain

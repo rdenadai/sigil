@@ -26,20 +26,25 @@ from std.system.settings import Secret
 TIME = re.compile(r"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z")
 
 
+@pytest.fixture(autouse=True)
+def clear_log_overrides(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.delenv("LOG_FORMAT", raising=False)
+    monkeypatch.delenv("LOG_LEVEL", raising=False)
+
+
 def main(body: str) -> str:
     lines = "\n".join(f"    {line}" if line else line for line in body.strip("\n").splitlines())
     return f"{HEAD}fn main() -> Result[None, Error]:\n{lines}\n    return Ok(None)\n"
 
 
 def run(program: Path, **environment: str) -> subprocess.CompletedProcess[str]:
-    clean = {name: value for name, value in os.environ.items() if not name.startswith("LOG_")}
     return subprocess.run(
         [str(program)],
         capture_output=True,
         text=True,
         check=False,
         timeout=60,
-        env={**clean, "ASAN_OPTIONS": ASAN_OPTIONS, **environment},
+        env={**os.environ, "ASAN_OPTIONS": ASAN_OPTIONS, **environment},
     )
 
 
