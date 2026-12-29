@@ -22,7 +22,7 @@
             return self.handle_lambda_suspension(node, clause, kind, binding)
         let entry = instance ? self.suspension_method(subject, kind) : self.suspension_routine(subject, kind)
         if entry is not Signature:
-            return Err(unsupported(clause))
+            return self.handle_provider_suspension(node, clause, kind)
         let target = clause.children.get(clause.children.len() - 2)
         let early: list[Node] = []
         if not instance and node.children.len() == 2 and self.closed_nested_request(entry, target, early):
@@ -286,7 +286,8 @@
         return self.emit_suspension(node, clause, kind, suspension)
 
     fn emit_suspension(self, node: Node, clause: Node, kind: string, suspension: EffectSuspension,
-                          fallback_slot: int64 = -1, optional_call: bool = false) -> Result[Operand, CodegenError]:
+                          fallback_slot: int64 = -1, optional_call: bool = false,
+                          provider: Option[ScalarFunction] = None) -> Result[Operand, CodegenError]:
         let operation = suspension.operation
         if operation.return_type != 'none' and not self.suspension_type(operation.return_type):
             return Err(unsupported(clause))
@@ -335,7 +336,7 @@
             try self.capture_tail_perform(label, subject, suspension.closure, operation, suspension.request, arguments)
         else:
             frame := try self.suspension_frame(suspension, subject)
-            try self.operation_payload(label, frame, suspension, shape, arguments)
+            try self.operation_payload(label, frame, suspension, shape, arguments, provider=provider)
             self.keep_suspension_prefix(frame, suspension)
             if suspension.prefix_performs:
                 try self.check_effect_abort()
@@ -348,7 +349,7 @@
         if staged:
             try self.emit_append_suspensions(label, resumption, discard, suspension)
         else:
-            try self.emit_suspended_effect(resumption, discard, suspension)
+            try self.emit_suspended_effect(resumption, discard, suspension, provider=provider)
         let selected = fallback_slot < 0 ? '' : self.entry_slot(ty)
         if fallback_slot >= 0:
             self.emit_option_guard(suspension, fallback_slot, resumption, selected, id, optional_call)
@@ -535,12 +536,11 @@
             self.bind(bindings.get(index).value, Operand { kind: kind, value: value })
 
     fn operation_payload(self, label: string, frame: string, suspension: EffectSuspension,
-                         shape: string, payload: string) -> Result[None, CodegenError]:
+                         shape: string, payload: string, provider: Option[ScalarFunction] = None) -> Result[None, CodegenError]:
         let operation = suspension.operation
         if operation.parameter_types.len() == 0 and suspension.prefix.len() == 0 and suspension.bindings.len() == 0 and suspension.forwarding is None:
             return Ok(None)
-        let emitter = ScalarFunction(self.unit, self.signatures, self.constants, self.layouts,
-                                     self.element_types, self.native_declarations, self.global_slots)
+        let emitter = self.suspension_emitter(provider)
         emitter.returns := 'none'
         let prefix_performs = suspension.prefix_performs
         if prefix_performs:
@@ -628,14 +628,14 @@
             count += self.count_effect_requests(node.children, operation)
         return count
 
-    fn emit_suspended_effect(self, resumption: EffectResumption, discard: string, suspension: EffectSuspension) -> Result[None, CodegenError]:
+    fn emit_suspended_effect(self, resumption: EffectResumption, discard: string, suspension: EffectSuspension,
+                              provider: Option[ScalarFunction] = None) -> Result[None, CodegenError]:
         let accumulator = suspension.accumulator
         if accumulator is RecursiveAccumulator:
             return self.emit_recursive_accumulator(resumption, discard, accumulator)
         let routine = suspension.computation
         let request = suspension.request
-        let discarded = ScalarFunction(self.unit, self.signatures, self.constants, self.layouts,
-                                       self.element_types, self.native_declarations, self.global_slots)
+        let discarded = self.suspension_emitter(provider)
         discarded.returns := 'none'
         let frame_shape = self.effect_storage_type(suspension.frame_kinds)
         let offset = self.suspension_offset(suspension)
@@ -649,8 +649,7 @@
         try discarded.emit_return_value(Operand { kind: 'none', value: '0' })
         self.native_declarations.set(discard, '\n'.join(discarded.defined_function(`internal void {discard}(ptr %frame)`, discarded.lines)))
 
-        let continuation = ScalarFunction(self.unit, self.signatures, self.constants, self.layouts,
-                                          self.element_types, self.native_declarations, self.global_slots)
+        let continuation = self.suspension_emitter(provider)
         continuation.returns := resumption.returned
         continuation.effect_returns := true
         continuation.effect_handlers := '%handlers'

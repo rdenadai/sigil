@@ -365,3 +365,21 @@ test 'direct construction produces a retained receiver in the suspended frame':
             return `{first}/{second}`
     assert_eq(result, 'prefix-A/prefix-B')
     assert_eq(events, ['prefix'])
+
+fn carry_choice[T](value: T, prompt: int32) -> T & {Choice}:
+    perform Choice.pick(prompt)
+    return value
+
+test 'generic resumptions keep concrete result types and operation inputs':
+    let text = handle carry_choice[string]('owned', 7):
+        effect Choice.pick(value):
+            let first = resume 1
+            let second = resume 2
+            return `{value}:{first}/{second}`
+    let number = handle carry_choice[int32](21, 3):
+        effect Choice.pick(value):
+            let first = resume value
+            let second = resume 4
+            return first + second
+    assert_eq(text, '7:owned/owned')
+    assert_eq(number, 42)

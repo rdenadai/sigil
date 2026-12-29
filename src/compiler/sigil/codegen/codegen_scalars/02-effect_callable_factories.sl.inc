@@ -230,3 +230,64 @@
             if parts.get(index) != target.parameter_types.get(index):
                 return None
         return target
+
+    # The handler lives in the caller. Its payload and resumed body are
+    # compiled in the provider's annotation table and specialization.
+    fn suspension_emitter(self, provider: Option[ScalarFunction]) -> ScalarFunction:
+        let unit = provider is ScalarFunction ? provider.unit : self.unit
+        let emitter = ScalarFunction(unit, self.signatures, self.constants, self.layouts,
+                                     self.element_types, self.native_declarations, self.global_slots)
+        if provider is ScalarFunction:
+            emitter.substitutions := provider.substitutions
+        return emitter
+
+    fn handle_provider_suspension(self, node: Node, clause: Node, kind: string) -> Result[Operand, CodegenError]:
+        let subject = node.children.get(0)
+        let reference = self.kinds.get(key(subject.kind, subject.token, subject.value))
+        if reference is not Annotation or reference.reference_module == '' or reference.reference_name == '':
+            return Err(unsupported(clause))
+        let source = self.layouts.modules.get(reference.reference_module)
+        let declared = self.signatures.get(qualified(reference.reference_module, reference.reference_name))
+        if (source is not CompileUnit or declared is not Signature or declared.asynchronous or declared.body.len() == 0 or
+            declared.measure_group != '' or not user_effects(declared) or not self.suspension_type(kind)):
+            return Err(unsupported(clause))
+        if declared.generics.names.len() == 0 and reference.reference_module == self.scope:
+            return Err(unsupported(clause))
+        let provider = ScalarFunction(source, self.signatures, self.constants, self.layouts,
+                                      self.element_types, self.native_declarations, self.global_slots)
+        let entry = declared
+        if declared.generics.names.len() != 0:
+            let instance = try self.specialize_function(declared, subject, kind, symbol(declared.module_name, declared.name))
+            entry := instance.signature
+            provider.substitutions := instance.bindings
+        if entry.return_type != kind:
+            return Err(unsupported(clause))
+        let supplied: int64 = 0
+        for argument in subject.children:
+            if argument.kind == 'TypeArguments':
+                continue
+            if argument.kind in ['NamedArgument', 'SpreadExpression'] or not self.suspension_input_call(argument):
+                return Err(unsupported(argument))
+            supplied += 1
+        if supplied != entry.parameters.len():
+            return Err(unsupported(subject))
+        for parameter in entry.parameter_types:
+            if not self.suspension_type(parameter):
+                return Err(unsupported(subject))
+        let first = entry.body.get(0)
+        let request = first
+        if first.kind in ['ReturnStatement', 'VariableDeclaration', 'ConstantDeclaration'] and first.children.len() > 0:
+            request := first.children.get(first.children.len() - 1)
+        if request.kind != 'PerformExpression':
+            return Err(unsupported(clause))
+        let target = clause.children.get(clause.children.len() - 2)
+        let operation = self.effect_key(target)
+        if (provider.effect_key(request.children.get(request.children.len() - 1)) != operation or
+            provider.count_effect_requests(entry.body, operation) != 1):
+            return Err(unsupported(clause))
+        for index in 0..(request.children.len() - 1):
+            if not provider.suspension_input_call(request.children.get(index)):
+                return Err(unsupported(request))
+        let contract = try self.effect_operation(target)
+        let frame = EffectSuspension(entry, contract, request, [], [], [], 0, entry.body, entry.parameter_types, None)
+        return self.emit_suspension(node, clause, kind, frame, provider=provider)
