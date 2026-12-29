@@ -166,7 +166,7 @@
             callee := specialization.label
         let values = try self.call_arguments(invocation, signature, owner.source.module_name, callee, bindings=bindings)
         if self.has_precondition(signature):
-            self.mark_contract_call(node)
+            self.mark_contract_call(creating ? node : invocation)
         return self.invoke_method(callee, signature, values, start, node, result_kind=creating ? layout.source.name : '')
 
     fn assign_object_field(self, node: Node) -> Result[Operand, CodegenError]:

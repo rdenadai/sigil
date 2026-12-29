@@ -11,6 +11,8 @@
         let allowed = self.output(`or i1 {first}, {smaller}`)
         try self.guard_contract(clause, allowed, 'caller', 'function', self.contract_caller, 'the value did not get smaller')
         let positive = self.output(`icmp sge i64 {measure}, 0`)
-        try self.guard_contract(clause, positive, 'caller', 'function', self.contract_caller, 'the value is negative')
+        # An invalid first measure is a property of the function, not a recursive edge.
+        let edge = self.output(`select i1 {first}, ptr null, ptr {self.contract_caller}`)
+        try self.guard_contract(clause, positive, 'caller', 'function', edge, 'the value is negative')
         self.current_measure := measure
         return Ok(None)

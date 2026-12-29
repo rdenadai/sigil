@@ -523,11 +523,13 @@
             let kind = self.expression_type(operand)
             if kind == '':
                 return ''
-            kinds.append(kind)
+            # A chained comparison reads a refinement as its underlying type.
+            let storage = refinement_storage(kind)
+            kinds.append(storage)
             let numeric_literal = self.comparison_literal(operand)
             literals.append(numeric_literal)
             if not numeric_literal and governing == '':
-                governing := kind
+                governing := storage
         if governing == '' and kinds.contains('float32'):
             governing := 'float32'
         # An operand is evaluated once, so a literal uses the same width on both sides.
