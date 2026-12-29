@@ -375,7 +375,8 @@
         if absent and results.len() == 0 and pending.len() == 0 and expected == '':
             self.error(node.token, 'E0373', 'Every arm of the match is None')
             return ''
-        let result = self.close_result_choices(values, results, node.token) ?? self.join_match_types(results)
+        let result = (self.joins_junction_arms(expected, results) ? expected :
+                      self.close_result_choices(values, results, node.token) ?? self.join_match_types(results))
         if result == '' and self.errors.len() == 0 and self.unsupported is None:
             result := self.join_disjoint_branches(results, node.token)
         if result == '':

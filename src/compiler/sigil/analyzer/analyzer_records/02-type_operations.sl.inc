@@ -58,7 +58,7 @@
                             note: `{derived} extends {base}; a {derived} held as {base} would be stored as {base}`,
                             help: `Use {base} alone, or members that are not related by inheritance` }
                 classes.append(part)
-            else if ((self.contains_class(part) and self.base(part) not in ['list', 'map', 'set']) or
+            else if ((self.contains_class(part) and self.base(part) not in ['list', 'map', 'set'] and not self.junction_parameter(part)) or
                      self.protocol_layout(part) is not None or self.is_callable_kind(part)
                      or self.base(part) in ['array', 'Iterator', 'ptr', 'range', 'Result', 'any', 'all']):
                 return AnalysisIssue { token: token, code: '', message: '' }

@@ -374,6 +374,29 @@
         let payload = self.records.base(expected) == 'Option' ? self.records.arguments(expected).get(0) : expected
         return self.records.base(payload) in ['list', 'array', 'map', 'set'] ? payload : ''
 
+    # A naked junction is not a Union variant. When the declared place
+    # takes one through an Option, coerce branches separately before joining.
+    fn junction_destination(self, expected: string) -> bool:
+        if self.records.base(expected) == 'Option':
+            return self.records.junction_parameter(expected)
+        if self.records.base(expected) == 'Union':
+            for member in self.records.arguments(expected):
+                if self.records.junction_parameter(member):
+                    return true
+        return false
+
+    fn joins_junction_arms(self, expected: string, kinds: list[string]) -> bool:
+        if kinds.len() < 2 or not self.junction_destination(expected):
+            return false
+        let different = false
+        let junction = false
+        for kind in kinds:
+            if not self.records.accepts(expected, kind):
+                return false
+            different := different or kind != kinds.get(0)
+            junction := junction or self.records.junction(kind)
+        return different and junction
+
     fn conditional_value(self, node: Node, expected: string) -> string:
         let condition = self.expression_type(node.children.get(0))
         if condition == '':
@@ -391,7 +414,8 @@
         let right_arm = node.children.get(2)
         let left_empty = self.needs_collection_context(left_arm)
         let right_empty = self.needs_collection_context(right_arm)
-        let arm_hint = collection_hint != '' and (left_empty or right_empty or collection_hint.contains('.refined.')) ? collection_hint : hint
+        let arm_hint = (self.junction_destination(expected) ? expected :
+                        collection_hint != '' and (left_empty or right_empty or collection_hint.contains('.refined.')) ? collection_hint : hint)
         let defer_left = left_empty and arm_hint == '' and not right_empty
         let previous = self.copy_narrowing(self.narrowed)
         self.apply_condition_facts(node.children.get(0), true)
@@ -421,6 +445,8 @@
             return ''
         let left_junction = self.records.junction(left)
         let right_junction = self.records.junction(right)
+        if (left_junction or right_junction) and self.joins_junction_arms(expected, [left, right]):
+            return expected
         if left_junction != right_junction:
             self.error(node.token, 'E0382', 'Ternary branches must both be junctions or both be scalar values')
             return ''
