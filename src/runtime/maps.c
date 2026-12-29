@@ -434,6 +434,30 @@ uint8_t sigil_map_set(sigil_map *map, const void *key, const void *value) {
     return done;
 }
 
+/* Only for m.set(k, m.get(k, 0) + 1) on map[string, int64]. Neither built-in
+ * operation calls user code, so the slot stays valid until replace or add.
+ * Return 2 for overflow at the addition and 0 for failure of the write. */
+uint8_t sigil_map_increment_i64(sigil_map *map, const void *key) {
+    if (map == NULL || key == NULL) return 0;
+    sigil_map_hold(map);
+    uint8_t found;
+    uint64_t hash = sigil_index_hash(&map->key_ops, key);
+    uint64_t slot = sigil_map_slot(map, hash, key, &found);
+    uint8_t *value = found ? sigil_map_at(map->values, map->index[slot] - 1, &map->value_ops) : NULL;
+    int64_t count = 0;
+    if (found) memcpy(&count, value, sizeof count);
+    sigil_map_drop(map);
+
+    /* The argument is evaluated before set checks for forbidden mutation. */
+    if (count == INT64_MAX) return 2;
+    if (sigil_refuse_change(map->frozen, map->held, "map")) return 0;
+    ++count;
+    sigil_map_hold(map);
+    uint8_t done = found ? sigil_map_replace(map, value, &count) : sigil_map_add(map, hash, slot, key, &count);
+    sigil_map_drop(map);
+    return done;
+}
+
 uint8_t sigil_map_freeze(sigil_map *map) {
     if (map == NULL || map->frozen) return map != NULL;
     sigil_map_close(map);

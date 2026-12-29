@@ -481,6 +481,7 @@ uint8_t sigil_map_get(const sigil_map *map, const void *key, void *value_destina
 uint8_t sigil_map_key_contains(const sigil_map *map, const void *key);
 uint8_t sigil_map_value_contains(const sigil_map *map, const void *value);
 uint8_t sigil_map_remove(sigil_map *map, const void *key, void *key_destination, void *value_destination);
+uint8_t sigil_map_increment_i64(sigil_map *map, const void *key);
 uint8_t sigil_map_set(sigil_map *map, const void *key, const void *value);
 uint8_t sigil_map_freeze(sigil_map *map);
 uint8_t sigil_map_contains(const sigil_map *map, const void *key);

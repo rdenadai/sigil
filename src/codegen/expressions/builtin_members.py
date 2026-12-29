@@ -27,7 +27,7 @@ from src.analyzer.types import (
     is_c_pointer,
 )
 from src.codegen.element_access import PLAIN_ELEMENTS, access_function, length_function
-from src.parser.schema import ASTNode
+from src.parser.schema import ASTNode, ASTType
 
 
 _POINTER = ir.IntType(8).as_pointer()
@@ -37,6 +37,35 @@ _LENGTH = ir.IntType(64)
 _EMPTY_SEPARATOR = 0
 _BAD_NUMBER = 2
 _NO_LIMIT = 2**63 - 1
+
+
+def _is_map_increment(node: ASTNode, key: ASTNode, addition: ASTNode) -> bool:
+    """Require identical local bindings, literal zero and one, and no intervening expressions."""
+    receiver = node.metadata.get("resolved_local_receiver")
+    symbol = key.metadata.get("resolved_symbol")
+    if receiver is None or symbol is None or key.type != ASTType.IDENTIFIER:
+        return False
+    if addition.type != ASTType.BINARY_EXPRESSION or addition.value != "+":
+        return False
+    lookup, step = addition.children
+    if step.type != ASTType.INTEGER_LITERAL or step.value != "1":
+        return False
+    if (
+        lookup.type != ASTType.CLASS_MEMBER_ACCESS
+        or lookup.metadata.get("resolved_local_receiver") is not receiver
+        or len(lookup.children) != 1
+    ):
+        return False
+    get = lookup.children[0]
+    if get.type != ASTType.CALL_EXPRESSION or get.value != "get" or len(get.children) != 2:
+        return False
+    other, default = get.children
+    return (
+        other.type == ASTType.IDENTIFIER
+        and other.metadata.get("resolved_symbol") is symbol
+        and default.type == ASTType.INTEGER_LITERAL
+        and default.value == "0"
+    )
 
 
 class BuiltinMemberCodegenMixin:
@@ -260,6 +289,21 @@ class BuiltinMemberCodegenMixin:
         key_type, value_type = receiver_type.key, receiver_type.value
         if member.value == "set":
             key, key_slot = self._emit_member_operand(arguments[0], key_type, "map_set_key")
+            if (
+                key_type == STRING
+                and value_type == INT64
+                and _is_map_increment(node, *arguments)
+                and node.value in self._locals
+                and arguments[0].value in self._locals
+            ):
+                runtime = self._builtin_member_runtime("sigil_map_increment_i64", _FLAG, _POINTER, _POINTER)
+                status = self._builder.call(runtime, (receiver, key_slot), name="map_increment_status")
+                place = self._enter_source_place(arguments[1])
+                self._trap_if(self._builder.icmp_unsigned("==", status, ir.Constant(_FLAG, 2)), "integer_overflow")
+                self._source_place = place
+                self._trap_on_runtime_failure(status, "map_set")
+                self._release_collection_operand(arguments[0], key, key_type)
+                return ir.Constant(ir.IntType(1), 0)
             value, value_slot = self._emit_member_operand(arguments[1], value_type, "map_set_value", key_type)
             self._emit_checked_member("map_set", receiver, key_slot, value_slot)
             self._release_collection_operand(arguments[0], key, key_type)
