@@ -142,9 +142,14 @@
 
     fn handle_effect_value(self, node: Node, kind: string) -> Result[Operand, CodegenError]:
         let direct_loops = self.direct_loop_handler(node.children.get(0))
+        let deferred: Option[Node] = None
         for index in 1..node.children.len():
             let clause = node.children.get(index)
             if single_shot_clause(clause, direct_loops) is None:
+                if direct_loops and node.children.len() == 2 and self.suspension_value(kind):
+                    deferred := self.deferred_loop_head(node.children.get(0), clause, kind)
+                    if deferred is Node:
+                        break
                 if node.children.get(0).kind == 'PerformExpression':
                     return self.handle_direct_suspension(node, clause, kind)
                 return self.handle_single_suspension(node, clause, kind)
@@ -162,9 +167,14 @@
                                try_depth: self.try_frames.len(), loop_depth: self.loops.len(),
                                task_scope_depth: self.task_scopes.len() }
         self.effect_exits.append(exit)
-        for index in 1..node.children.len():
-            let clause = node.children.get(index)
-            self.effect_handlers := try self.install_effect_handler(clause, kind, outer, identity, storage, direct_loops)
+        let pending = deferred is Node ? self.entry_slot('i64') : ''
+        if deferred is Node:
+            self.lines.append(`    store i64 0, ptr {pending}`)
+            self.effect_handlers := try self.install_effect_handler(deferred, kind, outer, identity, storage, pending=pending)
+        else:
+            for index in 1..node.children.len():
+                let clause = node.children.get(index)
+                self.effect_handlers := try self.install_effect_handler(clause, kind, outer, identity, storage, direct_loops)
         let subject = node.children.get(0)
         let value = try self.convert(try self.expression(subject), kind, subject)
         let ty = self.layouts.payload_type(kind)
@@ -176,11 +186,13 @@
         self.lines.append(`{done}:`)
         let _ = self.effect_exits.pop()
         self.effect_handlers := outer
+        if deferred is Node:
+            try self.finish_deferred_loop(node.children.get(1), kind, pending, storage)
         self.effect_signal := previous_signal
         return Ok(Operand { kind: kind, value: self.output(`load {ty}, ptr {storage}`), owned: self.needs_storage(kind) })
 
     fn install_effect_handler(self, clause: Node, kind: string, outer: string, identity: string,
-                              result_slot: string, direct_loops: bool = false) -> Result[string, CodegenError]:
+                              result_slot: string, direct_loops: bool = false, pending: string = '') -> Result[string, CodegenError]:
         let body = single_shot_clause(clause, direct_loops)
         if body is not list[Node]:
             return Err(unsupported(clause))
@@ -208,6 +220,11 @@
             slots.append(slot)
             values.append(slot.address)
             types.append(slot.kind)
+        if pending != '':
+            names.append('@deferred')
+            slots.append(StorageSlot { kind: 'int64', address: pending })
+            values.append(pending)
+            types.append('@deferred')
         let shape = `[{values.len()} x ptr]`
         let substitutions = self.substitutions.keys()
         substitutions.sort()
@@ -244,7 +261,12 @@
             result_slot: emitter.effect_capture(shape, 3), key: emitter.effect_capture(shape, 2) }
         for index in 0..capture_names.len():
             let slot = emitter.effect_capture(shape, index + 4)
-            emitter.values.set(capture_names.get(index), StorageSlot { kind: captures.get(index).kind, address: slot })
+            if capture_names.get(index) == '@deferred':
+                let depth = emitter.output(`load i64, ptr {slot}`)
+                let next = emitter.output(`add i64 {depth}, 1`)
+                emitter.lines.append(`    store i64 {next}, ptr {slot}`)
+            else:
+                emitter.values.set(capture_names.get(index), StorageSlot { kind: captures.get(index).kind, address: slot })
         let argument_type = self.effect_argument_type(contract)
         for index in 0..bindings.len():
             let parameter = contract.parameter_types.get(index)
@@ -275,3 +297,102 @@
     fn effect_capture(self, shape: string, index: int64) -> string:
         let address = self.output(`getelementptr inbounds {shape}, ptr %environment, i32 0, i32 {index}`)
         return self.output(`load ptr, ptr {address}`)
+
+    # A loop with no cleanup and an argument-free operation has no local
+    # state to retain at a leading, unconditional resume. Every pending
+    # clause has the same suffix and the same outer bindings. Count those
+    # suffixes rather than nesting calls on the machine stack.
+    fn deferred_loop_head(self, subject: Node, clause: Node, kind: string) -> Option[Node]:
+        if subject.kind != 'CallExpression' or clause.children.len() < 4:
+            return None
+        let target = self.signatures.get(qualified(self.scope, subject.value))
+        if target is not Signature or target.generics.names.len() != 0:
+            return None
+        let looping = false
+        for statement in target.body:
+            if statement.kind in ['LoopStatement', 'ForStatement']:
+                looping := true
+        let count = clause.children.len()
+        let bindings = clause.children.get(count - 1)
+        if not looping or bindings.children.len() != 0 or bindings.value == 'short':
+            return None
+        let first = clause.children.get(0)
+        let action = first
+        if first.kind in ['VariableDeclaration', 'ConstantDeclaration']:
+            if first.children.len() == 0 or self.node_kind(first) != kind:
+                return None
+            action := first.children.get(first.children.len() - 1)
+        if action.kind != 'ResumeExpression' or action.children.len() != 1 or not self.tail_capture_quiet(action.children.get(0)):
+            return None
+        for index in 1..(count - 2):
+            if not self.deferred_tail_safe(clause.children.get(index)):
+                return None
+        let short = Node(bindings.kind, 'short', bindings.token, [])
+        return Node(clause.kind, clause.value, clause.token, [action, clause.children.get(count - 2), short])
+
+    fn deferred_tail_safe(self, node: Node) -> bool:
+        if node.kind in ['ResumeExpression', 'AbortExpression', 'PerformExpression', 'HandleExpression',
+                         'TryExpression', 'TryStatement', 'AwaitExpression', 'LambdaExpression']:
+            return false
+        for child in node.children:
+            if not self.deferred_tail_safe(child):
+                return false
+        return true
+
+    fn finish_deferred_loop(self, clause: Node, kind: string, pending: string, storage: string) -> Result[None, CodegenError]:
+        let first = clause.children.get(0)
+        let tail: list[Node] = []
+        let captures: set[string] = {}
+        let excluded: set[string] = {}
+        if first.kind != 'ResumeExpression':
+            excluded.add(first.value)
+        for index in 1..(clause.children.len() - 2):
+            let statement = clause.children.get(index)
+            tail.append(statement)
+            self.collect_lambda_captures(statement, excluded, captures)
+        let emitter = ScalarFunction(self.unit, self.signatures, self.constants, self.layouts,
+                                     self.element_types, self.native_declarations, self.global_slots)
+        emitter.substitutions := self.substitutions
+        emitter.returns := kind
+        emitter.effect_returns := true
+        emitter.effect_handlers := '%handlers'
+        emitter.effect_signal := '%signal'
+        let ty = self.layouts.llvm_type(kind)
+        let parameters = [`{ty} %result`, 'ptr %handlers', 'ptr %signal']
+        let arguments = [`ptr {self.effect_handlers}`, `ptr {self.effect_signal}`]
+        let names: list[string] = []
+        for name in captures:
+            names.append(name)
+        names.sort()
+        for index in 0..names.len():
+            let name = names.get(index)
+            let slot = self.values.get(name)
+            if slot is not StorageSlot:
+                return Err(unsupported(clause))
+            let pointer = `%captured{index}`
+            parameters.append(`ptr {pointer}`)
+            arguments.append(`ptr {slot.address}`)
+            emitter.values.set(name, StorageSlot { ...slot, address: pointer })
+        if first.kind != 'ResumeExpression':
+            emitter.bind(first.value, Operand { kind: kind, value: '%result' })
+        if not (try emitter.block(tail, scoped=false)):
+            return Err(unsupported(clause))
+        let callback = `@.sigil.effect.deferred.{self.native_declarations.len()}`
+        let header = `internal {ty} {callback}({', '.join(parameters)})`
+        self.native_declarations.set(callback, '\n'.join(emitter.defined_function(header, emitter.lines)))
+        let id = self.next_label()
+        self.lines.append(`    br label %deferred_check{id}`)
+        self.lines.append(`deferred_check{id}:`)
+        let depth = self.output(`load i64, ptr {pending}`)
+        let ready = self.output(`icmp eq i64 {depth}, 0`)
+        self.lines.append(`    br i1 {ready}, label %deferred_done{id}, label %deferred_apply{id}`)
+        self.lines.append(`deferred_apply{id}:`)
+        let remaining = self.output(`sub i64 {depth}, 1`)
+        self.lines.append(`    store i64 {remaining}, ptr {pending}`)
+        let value = self.output(`load {ty}, ptr {storage}`)
+        let result = self.output(`call {ty} {callback}({ty} {value}, {', '.join(arguments)})`)
+        try self.check_effect_abort()
+        self.lines.append(`    store {ty} {result}, ptr {storage}`)
+        self.lines.append(`    br label %deferred_check{id}`)
+        self.lines.append(`deferred_done{id}:`)
+        return Ok(None)

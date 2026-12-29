@@ -574,3 +574,22 @@ test 'generic wrappers preserve optional managed results on every resume':
             let second = resume value
             return first
     assert_eq(result ?? 'missing', 'hello')
+
+fn repeated_sum(count: int32) -> int32 & {RepeatedChoice}:
+    let total: int32 = 0
+    for index in 0..count:
+        total := total + perform RepeatedChoice.pick()
+    return total
+
+fn finish_sum(count: int32, seen: list[int32]) -> int32:
+    return handle repeated_sum(count):
+        effect RepeatedChoice.pick():
+            let answer = resume 1
+            seen.append(answer)
+            return answer + 1
+
+test 'each pending loop suffix sees the result returned by the preceding suffix':
+    let seen: list[int32] = []
+    assert_eq(finish_sum(0, seen), 0)
+    assert_eq(finish_sum(4, seen), 8)
+    assert_eq(seen, [4, 5, 6, 7])
