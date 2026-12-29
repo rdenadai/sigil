@@ -1,8 +1,8 @@
 ---
 sep: 116
-status: proposed
+status: accepted
 proposed: 2026-12-27
-approved:
+approved: 2026-12-29
 implemented:
 superseded-by:
 categories: [media, serialization]
@@ -12,7 +12,7 @@ related: [061, 117]
 
 # WAV Audio Files
 
-> **Status:** proposed. Addresses [#745](https://git.rdenadai.dev/rdenadai/sigil/issues/745).
+> **Status:** accepted. Addresses [#745](https://git.rdenadai.dev/rdenadai/sigil/issues/745).
 
 ## Motivation
 
@@ -151,11 +151,12 @@ A record per sample width multiplies analysis code paths. A single float64
 matrix represents every supported PCM value exactly. Retaining opaque chunks
 would require a separate metadata preservation contract.
 
-## Decisions for review
+## Decisions
 
-All six formats and multichannel audio are in scope. Confirm the proposed
-default byte budget, default PCM16 output and loss of speaker labels before
-acceptance. Channel layout metadata would require extending `Sound`.
+All six formats and multichannel audio are in scope. The shared default
+payload budget is 256 MiB. Encoding defaults to PCM16. Channel order
+is preserved but speaker labels are discarded because `Sound` does not
+represent channel layout metadata.
 
 ## Validation
 
@@ -191,3 +192,8 @@ Live devices, lossy formats, mixer policy and streaming RF64.
   the frame and expanded-byte limits automatically.
 - Indexed the proposal under `media`, `serialization` and recorded prerequisites for
   implementation planning.
+
+### Update — 2026-12-29
+
+- Recorded design approval in [PR #752](https://git.rdenadai.dev/rdenadai/sigil/pulls/752).
+  Implementation and validation are pending.

@@ -1,8 +1,8 @@
 ---
 sep: 117
-status: proposed
+status: accepted
 proposed: 2026-12-27
-approved:
+approved: 2026-12-29
 implemented:
 superseded-by:
 categories: [numerical-computing, media]
@@ -12,7 +12,7 @@ related: [088, 116]
 
 # Signal Processing and Audio Analysis
 
-> **Status:** proposed. Addresses [#746](https://git.rdenadai.dev/rdenadai/sigil/issues/746).
+> **Status:** accepted. Addresses [#746](https://git.rdenadai.dev/rdenadai/sigil/issues/746).
 
 ## Motivation
 
@@ -178,11 +178,12 @@ An audio-only namespace forces sensor applications to adopt audio units.
 An editable spectrum allows inconsistent dimensions and reconstruction
 metadata. Start with immutable spectra and independent bin copies.
 
-## Decisions for review
+## Decisions
 
-The requested scope includes filtering, peaks, spectra and conversion.
-Confirm the resampling filter's passband, attenuation and resource cap
-with reference measurements. Keep power distinct from spectral density.
+The accepted scope includes filtering, peaks, spectra and conversion.
+Power remains distinct from spectral density. Before shipping the
+resampler, measure passband and attenuation and set a resource cap for
+extreme ratios. The prototype filter is a candidate for that evaluation.
 
 ## Validation
 
@@ -217,3 +218,8 @@ Playback, real-time scheduling, editable spectra and learned features.
   for implementation planning.
 - Kept domain errors in example helpers and propagated them through
   `Result[None, Error]` in `main` to use a supported entry point.
+
+### Update — 2026-12-29
+
+- Recorded design approval in [PR #752](https://git.rdenadai.dev/rdenadai/sigil/pulls/752).
+  Implementation and validation are pending.

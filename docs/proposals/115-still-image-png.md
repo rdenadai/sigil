@@ -1,8 +1,8 @@
 ---
 sep: 115
-status: proposed
+status: accepted
 proposed: 2026-12-27
-approved:
+approved: 2026-12-29
 implemented:
 superseded-by:
 categories: [media, serialization, numerical-computing]
@@ -12,7 +12,7 @@ related: [085, 116]
 
 # Image Codecs and Pixel Transforms
 
-> **Status:** proposed. Addresses [#744](https://git.rdenadai.dev/rdenadai/sigil/issues/744).
+> **Status:** accepted. Addresses [#744](https://git.rdenadai.dev/rdenadai/sigil/issues/744).
 
 ## Motivation
 
@@ -254,11 +254,13 @@ Per-codec public functions duplicate the common path and error rules.
 A packed native image would require an explicit copy before matrix arithmetic.
 Keeping [SEP-059](059-numeric-matrices.md) storage makes that cost visible.
 
-## Decisions for review
+## Decisions
 
-The requested scope covers multiple codecs and general transforms. Confirm
-the proposed format subsets, quality policy, right-angle rotation and
-resource budgets against real files before acceptance.
+The accepted scope includes the format subsets above, JPEG quality 90
+by default, clockwise quarter turns and the shared application limits.
+The default limits admit a 4096 × 4096 RGBA image at exactly 256 MiB
+of int32 samples. One extra column exceeds both limits. Backend-specific
+input, output and scratch budgets still require validation.
 
 ## Validation
 
@@ -304,3 +306,8 @@ Animation, color management, arbitrary drawing and computer vision models.
   recorded prerequisites for implementation planning.
 - Kept domain errors in example helpers and propagated them through
   `Result[None, Error]` in `main` to use a supported entry point.
+
+### Update — 2026-12-29
+
+- Recorded design approval in [PR #752](https://git.rdenadai.dev/rdenadai/sigil/pulls/752).
+  Implementation and validation are pending.

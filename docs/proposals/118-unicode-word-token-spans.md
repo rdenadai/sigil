@@ -1,18 +1,18 @@
 ---
 sep: 118
-status: proposed
+status: accepted
 proposed: 2026-12-27
-approved:
+approved: 2026-12-29
 implemented:
 superseded-by:
 categories: [text, collections]
-depends-on: [028, 071]
+depends-on: [028, 071, 107]
 related: [005, 062]
 ---
 
 # Unicode Word and Sentence Spans
 
-> **Status:** proposed. Addresses [#747](https://git.rdenadai.dev/rdenadai/sigil/issues/747).
+> **Status:** accepted. Addresses [#747](https://git.rdenadai.dev/rdenadai/sigil/issues/747).
 
 ## Motivation
 
@@ -78,8 +78,7 @@ prints 0, 0, 7, 7 on separate lines.
 ## Semantics
 
 Apply default word and sentence boundaries from Unicode 17.0.0 UAX #29,
-using the version shared with [SEP-107](https://git.rdenadai.dev/rdenadai/sigil/pulls/750).
-Record SEP-107 in `depends-on` once its file joins this branch.
+using the version shared with [SEP-107](107-unicode-normalization-and-graphemes.md).
 Compute boundaries before filtering. A word segment qualifies if any scalar
 has general category L or N, including decimal and other numbers. Keep
 joining punctuation and combining marks inside the original segment.
@@ -140,7 +139,7 @@ substring could keep an entire book alive after the caller saves one token.
 Owned text gives predictable retention. Byte offsets would need conversion
 before calling the existing scalar-based slice API.
 
-## Decisions for review
+## Decisions
 
 Use default Unicode boundaries for both operations and share one pinned
 data release. When changing that release, publish changed boundaries for
@@ -174,3 +173,9 @@ belong in external packages.
 - Updated both iterator loops to propagate `PipelineError` under SEP-028.
 - Indexed the proposal under `text`, `collections` and recorded prerequisites for
   implementation planning.
+
+### Update — 2026-12-29
+
+- Recorded design approval in [PR #752](https://git.rdenadai.dev/rdenadai/sigil/pulls/752).
+  Implementation and validation are pending.
+- Added SEP-107 as a dependency now that its shared Unicode contract is available.
