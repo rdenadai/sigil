@@ -1,10 +1,38 @@
 # AGENTS.md
 
 Conventions and tooling reference for agents working on the Sigil compiler.
-Read top-to-bottom on first session; rerun the TL;DR block before claiming
-any change is done.
+Read top-to-bottom on first use. Choose checks from the final PR diff.
 
 ## TL;DR
+
+Run `git diff --check "$(git merge-base origin/main HEAD)"` and inspect
+untracked files. Substitute the actual PR target for `origin/main` throughout.
+
+### Documentation only
+
+For Markdown-only changes, skip Ruff, mypy and the general pytest suite,
+including the native and performance suites. Check the edited text and links.
+
+- For the root `README.md` or Markdown under `docs/`, run
+  `bash .forgejo/ci/check-docs.sh origin/main`.
+  It checks guide links and status, adds catalog validation for SEPs and
+  selects the diagnostic table or native async example test when its
+  source page changes. Regenerate a stale SEP index as described below.
+- For other Markdown, including `AGENTS.md`, check affected commands or
+  references directly. No compiler run is required.
+
+### Workflow changes only
+
+For workflow definitions, documentation checks and their instructions,
+validate YAML, path filters and affected commands. Run
+`bash .forgejo/ci/check-docs.sh` to verify the documentation workflow
+itself. Compiler and test infrastructure changes still follow the code rules.
+
+### Code and mixed changes
+
+Use the normal checks below for code, tests, build inputs and executable
+examples, including `.sl`, manifests and lockfiles under `docs/examples/`.
+For mixed changes also run the applicable documentation checks.
 
 ```sh
 uv run ruff format --check ./src && \
@@ -20,9 +48,9 @@ Notes on the block:
   relevant ASan tests.
 - Run this block when finishing a batch of changes. It excludes `e2e` and
   `performance`; run relevant native or performance tests separately.
-- Run the full suite (`uv run pytest tests -q`) on the final diff before
-  opening a PR, including `e2e` and `performance`. Do not run it after each
-  change unless needed to investigate a failure.
+- Run the full suite (`uv run pytest tests -q`) once on the final code diff
+  before opening a PR, including `e2e` and `performance`. Repeat only when
+  investigating failures or after further code changes.
 - Run performance tests when changes may affect compilation cost or LLVM IR
   size.
 - The mypy gate permits existing diagnostics from the reviewed baseline.
@@ -65,7 +93,7 @@ filesystem.
 
 ## Everytime rules
 
-1. Run the TL;DR verify block before claiming success.
+1. Run the applicable TL;DR checks before claiming success.
 2. Surgical edits only. Do not refactor or "improve" code outside the
    touched area. Match existing style.
 3. No new third-party dependencies without justification. Stack stays
