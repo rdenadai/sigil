@@ -141,14 +141,19 @@
             self.annotate(node, output, '@builtin-spread')
         return output
 
-    fn iterator_call(self, node: Node) -> string:
+    fn iterator_call(self, call: Node) -> string:
+        let arguments: list[Node] = []
+        let kinds: list[string] = []
+        let invalid: list[Token] = []
+        if not self.iterator_operands(call, arguments, kinds, invalid):
+            return ''
+        let node = Node(call.kind, call.value, call.token, arguments)
         let builtin = node.value
         let expected: int64 = builtin in ['take', 'skip'] ? 2 : 1
         if node.children.len() != expected:
             self.error(node.token, 'E0306', `{builtin} expects {expected} argument(s), got {node.children.len()}`)
             return ''
-        let argument = node.children.get(0)
-        let source = self.expression_type(argument)
+        let source = kinds.get(0)
         if source == '':
             return ''
         if builtin == 'iter':
@@ -173,13 +178,12 @@
             return self.records.apply_type('Result', [contents, PIPELINE_ERROR_KIND])
         if expected == 2:
             let count = node.children.get(1)
-            let kind = self.expression_type(count)
+            let kind = kinds.get(1)
             if kind not in ['int8', 'int32', 'int64']:
                 self.error(count.token, 'E0307', `{builtin} expects an integer count`)
                 return ''
-            let known = self.integer_constant(count)
-            if (known ?? 0) < 0:
-                self.skip(count.token)
+            if invalid.len() > 0:
+                self.error(invalid.get(0), 'E0380', `{builtin} count cannot be negative`)
                 return ''
         return self.records.apply_type('Iterator', [element])
 

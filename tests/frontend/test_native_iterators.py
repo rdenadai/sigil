@@ -1,10 +1,12 @@
 """Check native pulls, adapters and iterator cleanup."""
 
+import json
 from pathlib import Path
 
 import pytest
 
 from src.runtime_sources import RuntimeParts
+from tests.frontend.native_check import run_check
 from tests.frontend.test_native_objects import build_and_run
 
 
@@ -315,3 +317,28 @@ fn main():
         "released a\nreleased b\nOk(<a><b>)\nreleased one\nOk(one)\n<three>\n<four>\nOk(None)\n",
         "",
     )
+
+
+@pytest.mark.e2e
+@pytest.mark.parametrize("name", ["range", "take", "skip"])
+@pytest.mark.parametrize("spread", [True, False])
+@pytest.mark.parametrize("valid", [True, False])
+def test_native_count_snapshot_precedes_empty_spread(
+    native_codegen: Path, tmp_path: Path, name: str, spread: bool, valid: bool
+) -> None:
+    invalid = 0 if name == "range" else -1
+    before, after = (1, invalid) if valid else (invalid, 1)
+    arguments = "0, 9, value" if name == "range" else "[1, 2], value"
+    if spread:
+        arguments = f"...({arguments})"
+    line = f"    let result = {name}({arguments}, ...(((value := {after}) == 0) ? () : ()))"
+    (tmp_path / "main.sl").write_text(f"fn main() -> None:\n    let value = {before}\n{line}\n")
+    result = run_check(native_codegen, tmp_path, "--format=json", "main.sl")
+    errors = json.loads(result.stdout)["diagnostics"]
+    if valid:
+        assert errors == []
+    else:
+        (error,) = errors
+        message = "range step cannot be zero" if name == "range" else f"{name} count cannot be negative"
+        assert (error["code"], error["message"]) == ("E0380", message)
+        assert (error["line"], error["column"]) == (3, line.index("..." if spread else "value") + 1)

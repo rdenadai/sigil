@@ -265,14 +265,7 @@
         if index < 0 and binding < 0 and node.value == 'reversed':
             return self.reversed_call(node)
         if index < 0 and binding < 0 and node.value in ['iter', 'next', 'take', 'skip', 'to_list']:
-            let arguments: list[Node] = []
-            if not self.callable_operands(node, arguments):
-                return ''
-            for argument in arguments:
-                if argument.kind in ['TypeArguments', 'NamedArgument', 'SpreadExpression']:
-                    self.skip(argument.token)
-                    return ''
-            return self.iterator_call(Node(node.kind, node.value, node.token, arguments))
+            return self.iterator_call(node)
         if index < 0 and binding < 0 and node.value in ['abs', 'min', 'max']:
             return self.numeric_builtin(node)
         if index < 0 and binding < 0 and node.value == 'clone':

@@ -1,11 +1,34 @@
+    # Expand and check in source order. An empty spread can still assign to
+    # a name used by the preceding step or count.
+    fn iterator_operands(self, node: Node, arguments: list[Node], kinds: list[string], invalid: list[Token]) -> bool:
+        let limit: int64 = node.value == 'range' ? 3 : 2
+        for child in node.children:
+            if child.kind == 'SpreadExpression':
+                if not self.expand_spread(child, arguments):
+                    return false
+            else:
+                arguments.append(child)
+            loop kinds.len() < arguments.len():
+                let item = arguments.get(kinds.len())
+                if item.kind in ['TypeArguments', 'NamedArgument', 'SpreadExpression']:
+                    self.skip(item.token)
+                    return false
+                let kind = self.expression_type(item)
+                if kind == '':
+                    return false
+                kinds.append(kind)
+                if kinds.len() == limit and node.value in ['range', 'take', 'skip']:
+                    let number = self.integer_constant(item)
+                    if node.value == 'range' ? (number ?? 1) == 0 : (number ?? 0) < 0:
+                        invalid.append(child.token)
+        return true
+
     fn builtin_range(self, node: Node) -> string:
         let arguments: list[Node] = []
-        if not self.callable_operands(node, arguments):
+        let kinds: list[string] = []
+        let invalid: list[Token] = []
+        if not self.iterator_operands(node, arguments, kinds, invalid):
             return ''
-        for argument in arguments:
-            if argument.kind in ['NamedArgument', 'SpreadExpression', 'TypeArguments']:
-                self.skip(argument.token)
-                return ''
         let count = arguments.len()
         if count < 1 or count > 3:
             self.error(node.token, 'E0306', `range expects 1, 2, or 3 arguments, got {count}`)
@@ -13,16 +36,14 @@
         let result = 'int32'
         for index in 0..count:
             let argument = arguments.get(index)
-            let kind = refinement_storage(self.expression_type(argument))
+            let kind = refinement_storage(kinds.get(index))
             if kind == '':
                 return ''
             if kind not in ['int32', 'int64']:
                 self.error(argument.token, 'E0307', `range expects int32 or int64 arguments, got {self.records.shown(kind)}`)
-            if index == 2:
-                let step = self.integer_constant(argument)
-                if step is not None and (step ?? 1) == 0:
-                    self.error(argument.token, 'E0380', 'range step cannot be zero')
-                    return ''
+            if index == 2 and invalid.len() > 0:
+                self.error(invalid.get(0), 'E0380', 'range step cannot be zero')
+                return ''
             if kind == 'int64':
                 result := kind
         return self.records.apply_type('range', [result])
