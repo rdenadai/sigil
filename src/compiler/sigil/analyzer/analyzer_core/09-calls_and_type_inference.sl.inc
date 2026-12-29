@@ -53,16 +53,15 @@
                 if source.kind == 'TupleLiteral':
                     for item in source.children:
                         arguments.append(item)
-                else if source.kind == 'Identifier':
-                    let tuple_kind = self.expression_type(source)
+                else:
+                    let tuple_kind = refinement_storage(self.expression_type(source))
+                    if tuple_kind == '':
+                        return ''
                     if self.records.base(tuple_kind) not in ['tuple', 'Entry']:
-                        self.skip(argument.token)
+                        self.error(argument.token, 'E0300', 'Call spread requires a fixed tuple')
                         return ''
                     for part in self.records.arguments(tuple_kind):
                         arguments.append(Node('TupleCallPart', part, argument.token, []))
-                else:
-                    self.skip(argument.token)
-                    return ''
             else if argument.kind != 'SourceEnd':
                 arguments.append(argument)
         let type_count = signature.generics.names.len()
