@@ -130,6 +130,28 @@
             self.annotate(tail, kind)
         return true
 
+    fn covers_tuple_pattern(self, pattern: Node, subject: string) -> bool:
+        if covers_fixed_tuple(pattern):
+            return true
+        if pattern.kind == 'StructPattern':
+            # A field pattern on a known class does not discriminate variants.
+            # Keep Option, Union and protocol subjects refutable.
+            let layout = self.classes.get(self.records.base(subject))
+            if layout is not ClassLayout:
+                return false
+            for field in pattern.children:
+                if field.kind != 'MapEntry' or not irrefutable(field.children.get(0)):
+                    return false
+            return true
+        if pattern.kind != 'TuplePattern' or self.records.base(subject) != 'tuple':
+            return false
+        let types = self.records.arguments(subject)
+        for index in 0..pattern.children.len():
+            let part = pattern.children.get(index)
+            if part.kind != 'RestPattern' and (index >= types.len() or not self.covers_tuple_pattern(part, types.get(index))):
+                return false
+        return true
+
     fn fixed_tuple_matchable(self, subject: string) -> bool:
         for part in self.records.arguments(subject):
             let family = self.records.base(part)
@@ -262,7 +284,7 @@
                 return ''
             if arm.children.len() == 2:
                 patterns.append(pattern)
-                irrefutable_arm := family == 'tuple' ? covers_fixed_tuple(pattern) : irrefutable(pattern)
+                irrefutable_arm := family == 'tuple' ? self.covers_tuple_pattern(pattern, subject) : irrefutable(pattern)
             if node.kind == 'MatchStatement':
                 self.check_discarded_value(value, kind, match_arm=true)
                 continue
@@ -284,7 +306,7 @@
             covered := self.covers_union(subject, patterns)
         if family == 'tuple' and not covered:
             for pattern in patterns:
-                covered := covered or covers_fixed_tuple(pattern)
+                covered := covered or self.covers_tuple_pattern(pattern, subject)
             if not covered:
                 self.skip(final.token)
                 return ''
