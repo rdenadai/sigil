@@ -694,7 +694,7 @@
                 if not self.matrix_argument_scalar(value, actual, wanted):
                     return ''
                 continue
-            if ((not infer_remaining or signature.class_callable) and signature.native_intrinsic == '' and
+            if (signature.native_intrinsic == '' and
                 self.records.junction(actual) and not self.records.junction(wanted) and wanted != 'bool' and
                 self.junction_argument_fits(wanted, actual, value, 0)):
                 if self.records.holds_task(result):

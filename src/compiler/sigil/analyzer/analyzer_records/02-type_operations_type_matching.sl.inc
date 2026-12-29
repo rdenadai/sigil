@@ -433,6 +433,16 @@
         if template.slice(0, 1) == '$':
             if fixed.get(template) is not None:
                 return ''
+            # Generic calls distribute over an inferred homogeneous junction.
+            # An explicit junction parameter still matches its whole shape.
+            if self.junction(actual):
+                let members = self.arguments(actual)
+                for member in members:
+                    if members.get(0) != member:
+                        return `Cannot infer type parameter '{template.slice(1, template.len())}' from heterogeneous junction`
+                if members.len() == 0:
+                    return `Cannot infer type parameter '{template.slice(1, template.len())}' from heterogeneous junction`
+                return self.infer(template, members.get(0), fixed, found)
             let previous = found.get(template, '')
             if previous != '' and previous != actual:
                 return `Conflicting inference for type parameter '{template.slice(1, template.len())}': {previous} and {actual}`
