@@ -123,6 +123,81 @@ def test_objects_keep_their_owner_in_every_collection(tmp_path: Path) -> None:
     run_with_asan(tmp_path, IMPORT + OBJECTS, SHOWN)
 
 
+def test_heapify_keeps_rank_order_and_fifo_ties(tmp_path: Path) -> None:
+    source = """class Tracker:
+    pub seen: list[string] = []
+
+    pub fn rank(self, text: string) -> int64:
+        self.seen.append(text)
+        return text.len()
+
+fn main() -> None:
+    let tracker = Tracker()
+    let values = ['a', 'bb', 'ccc', 'dd', 'e', 'fff']
+    let queue = PriorityQueue[string](values, by=lambda text => tracker.rank(text), descending=true)
+    print(values)
+    values.clear()
+    print(queue.pop())
+    queue.add('gg')
+    loop queue.len() > 0:
+        print(queue.pop())
+    print(tracker.seen)
+"""
+    expected = """[a, bb, ccc, dd, e, fff]
+ccc
+fff
+bb
+dd
+gg
+a
+e
+[a, bb, ccc, dd, e, fff, gg]
+"""
+    run_with_asan(tmp_path, IMPORT + source, expected, optimize=True)
+
+
+CUSTOM_ORDER = """class Key:
+    pub value: int32
+
+    fn new(value: int32):
+        self.value = value
+
+    pub fn compare(self, other: Key) -> int32:
+        print(`compare {self.value} {other.value}`)
+        return self.value.compare(other.value)
+
+fn score(value: int32) -> Key:
+    print(`key {value}`)
+    return Key(value)
+
+fn main() -> None:
+    let queue = PriorityQueue[int32]([4, 3, 2, 1], by=score)
+    print(queue.first())
+"""
+
+
+def test_custom_compare_stays_interleaved_with_by(tmp_path: Path) -> None:
+    expected = """key 4
+key 3
+compare 3 4
+key 2
+compare 2 3
+key 1
+compare 1 4
+compare 1 2
+1
+"""
+    run_with_asan(tmp_path, IMPORT + CUSTOM_ORDER, expected)
+
+
+def test_custom_compare_can_fail_before_the_next_rank(tmp_path: Path) -> None:
+    source = CUSTOM_ORDER.replace("return self.value.compare(other.value)", "return [self.value].get(5)")
+    ran = run_program(tmp_path, IMPORT + source, capture_native_output=True)
+    assert ran.returncode != 0
+    assert ran.stdout == "key 4\nkey 3\ncompare 3 4\n"
+    assert "index 5" in ran.stderr
+
+
 def test_a_tree_with_three_levels_grows_and_shrinks(tmp_path: Path) -> None:
     source = """fn main() -> Result[None, PipelineError]:
     let held = SortedMap[string, string]()
