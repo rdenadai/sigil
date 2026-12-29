@@ -92,11 +92,14 @@
             for value in supplied:
                 arguments.append(`{self.layouts.payload_type(value.kind)} {value.value}`)
         else:
-            let supplied = try self.builtin_operands(node)
+            # Literal narrowing and contextual conversions need the original argument,
+            # including when an inline tuple supplies multiple arguments.
+            let origins: list[Node] = []
+            let supplied = try self.builtin_operands(node, origins=origins)
             if parts.len() != supplied.len() + 1:
                 return Err(unsupported(node))
             for index in 0..supplied.len():
-                let value = self.hold_argument(try self.convert(supplied.get(index), parts.get(index), node))
+                let value = self.hold_argument(try self.convert(supplied.get(index), parts.get(index), origins.get(index)))
                 arguments.append(`{self.layouts.payload_type(value.kind)} {value.value}`)
         let kind = parts.get(parts.len() - 1)
         let call = `call {self.layouts.llvm_type(kind)} {target}({', '.join(arguments)})`

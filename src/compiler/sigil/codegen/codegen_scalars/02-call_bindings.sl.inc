@@ -26,18 +26,22 @@
 
     # Evaluate all sources, including empty tuples, before invoking a builtin.
     # Keep borrowed values alive across later mutations and early returns.
-    fn builtin_operands(self, node: Node, iterate: string = '') -> Result[list[Operand], CodegenError]:
+    fn builtin_operands(self, node: Node, iterate: string = '', origins: Option[list[Node]] = None) -> Result[list[Operand], CodegenError]:
         let values: list[Operand] = []
         for child in node.children:
             if child.kind == 'TypeArguments':
                 continue
             if child.kind != 'SpreadExpression':
                 try self.push_builtin_operand(values, child, iterate)
+                if origins is list[Node]:
+                    origins.append(child)
                 continue
             let source = child.children.get(0)
             if source.kind == 'TupleLiteral':
                 for item in source.children:
                     try self.push_builtin_operand(values, item, iterate)
+                    if origins is list[Node]:
+                        origins.append(item)
                 continue
             let aggregate = self.hold_argument(try self.expression(source))
             if not fixed_tuple_kind(aggregate.kind):
@@ -50,6 +54,8 @@
                     values.append(self.hold_argument(try self.iterator_operand(item, iterate, source)))
                 else:
                     values.append(item)
+                if origins is list[Node]:
+                    origins.append(source)
         return Ok(values)
 
     # Capture a collection's iterator before the count or callback can mutate it.
