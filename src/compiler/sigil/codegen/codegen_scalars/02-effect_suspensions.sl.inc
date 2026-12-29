@@ -34,7 +34,7 @@
             if called is not Signature or called.name == entry.name:
                 return Err(unsupported(clause))
             computation := called
-        let commands = computation.body
+        let commands = self.expose_forwarded_requests(computation.body)
         let statements = commands
         let cleanup: list[Node] = []
         let wrapped: Option[Node] = None
@@ -423,6 +423,8 @@
         return kind != 'none' and self.layouts.available(kind)
 
     fn suspension_prefix_expression(self, node: Node) -> bool:
+        if node.kind == 'RecordLiteral' and self.suspension_input_call(node):
+            return self.suspension_type(self.node_kind(node))
         if node.kind in ['TemplateText', 'NoneLiteral']:
             return true
         if node.kind == 'CallExpression' and node.value in ['complex', 'Ok', 'Err'] and self.suspension_input_call(node):

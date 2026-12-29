@@ -159,3 +159,41 @@
             if not self.direct_handler_arguments(node.children, routine, index, targets):
                 return false
         return true
+
+    # A parameterless forwarding function with just one parameterless
+    # request adds no live values to the continuation. Keep the original
+    # binding and its destination type when exposing the operation.
+    fn expose_forwarded_requests(self, commands: list[Node]) -> list[Node]:
+        let body: list[Node] = []
+        for statement in commands:
+            if statement.kind not in ['VariableDeclaration', 'ConstantDeclaration', 'ReturnStatement'] or statement.children.len() == 0:
+                body.append(statement)
+                continue
+            let last = statement.children.len() - 1
+            let call = statement.children.get(last)
+            let request = self.forwarded_request(call)
+            if request is Node:
+                let children: list[Node] = [...statement.children]
+                children.set(last, request)
+                body.append(Node(statement.kind, statement.value, statement.token, children))
+            else:
+                body.append(statement)
+        return body
+
+    fn forwarded_request(self, call: Node) -> Option[Node]:
+        if call.kind != 'CallExpression' or call.children.len() != 0:
+            return None
+        let info = self.kinds.get(key(call.kind, call.token, call.value))
+        if info is not Annotation or info.reference_module != self.scope or info.reference_name != call.value:
+            return None
+        let target = self.signatures.get(qualified(self.scope, call.value))
+        if (target is not Signature or target.asynchronous or not user_effects(target) or
+            target.parameters.len() != 0 or target.generics.names.len() != 0 or target.body.len() != 1):
+            return None
+        let returned = target.body.get(0)
+        if returned.kind != 'ReturnStatement' or returned.children.len() != 1:
+            return None
+        let source = returned.children.get(0)
+        if source.kind != 'PerformExpression' or source.children.len() != 1 or self.node_kind(source) != target.return_type:
+            return None
+        return source

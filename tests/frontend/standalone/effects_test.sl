@@ -195,3 +195,23 @@ test 'an optional Result supplies both branches to Ok and Err':
     let error: Result[complex, string] = Err('missing')
     assert_eq(present ?? fallback, expected)
     assert_eq(failed ?? fallback, error)
+
+record Greeting:
+    prefix: string
+
+fn forwarded_name() -> string & {MissingName}:
+    return perform MissingName.ask()
+
+fn greet() -> string & {MissingName}:
+    let greeting = Greeting {prefix: 'hello'}
+    let who: Option[string] = forwarded_name()
+    let name = who ?? 'nobody'
+    return `{greeting.prefix} {name}`
+
+test 'a forwarded request retains a record and wraps the resumed value':
+    let result = handle greet():
+        effect MissingName.ask():
+            let first = resume 'Ada'
+            let second = resume 'Bob'
+            return `{first}, {second}`
+    assert_eq(result, 'hello Ada, hello Bob')
