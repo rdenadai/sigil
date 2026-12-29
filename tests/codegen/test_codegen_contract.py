@@ -603,17 +603,15 @@ def test_codegen_rejects_unknown_semantic_type() -> None:
 
 
 def test_codegen_lowers_int32_assignment_and_floor_division() -> None:
-    ir_text = CodeGenerator(
-        analyze(
-            """
-            fn main() -> None:
-                let value: int32 = 8
-                value := value // 2
-            """
-        )
-    ).generate()
-
-    assert "sdiv i32" in ir_text
+    source = """
+        fn main() -> None:
+            let value: int32 = 8
+            value := (value // 2) + (value % 8)
+    """
+    ir_text = CodeGenerator(analyze(source)).generate()
+    assert re.search(r"ashr i32 .*, 1$", ir_text, re.MULTILINE)
+    assert re.search(r"and i32 .*, 7$", ir_text, re.MULTILINE)
+    assert "sdiv i32" not in ir_text and "srem i32" not in ir_text
     assert ir_text.count("store i32") == 2
 
 
