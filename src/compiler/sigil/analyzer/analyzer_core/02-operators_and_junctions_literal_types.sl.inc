@@ -27,10 +27,11 @@
         let placed: list[string] = []
         for child in node.children:
             let hint = allowed.len() == 1 ? allowed.get(0) : preserve_refinement ? payload : ''
-            if hint == '' and child.kind == 'JunctionLiteral':
+            if hint == '' and child.kind in ['JunctionLiteral', 'ListLiteral', 'ArrayLiteral', 'MapLiteral', 'SetLiteral', 'TupleLiteral']:
                 let matching: list[string] = []
                 for place in allowed:
-                    if self.records.base(place) == child.value.lower():
+                    if (child.kind == 'JunctionLiteral' and self.records.base(place) == child.value.lower() or
+                            self.collection_literal_member(child, place)):
                         matching.append(place)
                 if matching.len() == 1:
                     hint := matching.get(0)
