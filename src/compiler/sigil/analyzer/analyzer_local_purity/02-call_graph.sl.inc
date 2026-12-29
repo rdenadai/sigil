@@ -79,7 +79,8 @@
         let action = overriding ? `can call the override '{target}'` : `calls '{target}'`
         let note = `'{target}' {failure.action} at line {failure.token.line}`
         let steps = failure.note == '' ? note : ''.join([note, '; ', failure.note])
-        return PurityFailure { token: site.token, description: `{action}, which {failure.reason}`,
+        return PurityFailure { token: site.token, code: self.active_defaults.len() != 0 ? failure.code : '',
+                               description: `{action}, which {failure.reason}`,
                                action: action, reason: failure.reason, note: steps }
 
     fn constructor(self, layout: ClassLayout, site: Node, module_name: string, kind: string) -> Option[PurityFailure]:

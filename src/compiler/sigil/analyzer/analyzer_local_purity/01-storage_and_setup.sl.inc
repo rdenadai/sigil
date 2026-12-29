@@ -37,6 +37,7 @@ class LocalPurity:
     borrowed_classes: bool = false
     allowed_effect: string = ''
     contract_mode: bool = false
+    active_defaults: set[string] = {}
     type_arguments: map[string, string] = {}
     method_mode: bool = false
     constructor_owner: string = ''
@@ -139,13 +140,66 @@ class LocalPurity:
                 return self.storage(binding, node, writing)
         return PurityFailure { token: node.token }
 
+    fn module_change(self, nodes: list[Node], module_name: string, root: int64, aliases: set[int64]) -> int64:
+        for node in nodes:
+            if node.kind in ['VariableDeclaration', 'ConstantDeclaration'] and node.children.len() > 0:
+                let source = node.children.get(node.children.len() - 1)
+                if source.kind == 'Identifier':
+                    let value = self.info(source, module_name)
+                    let local_slot = self.info(node, module_name)
+                    if (value is Annotation and local_slot is Annotation and local_slot.binding_index >= 0 and
+                        (value.binding_index == root or aliases.contains(value.binding_index))):
+                        aliases.add(local_slot.binding_index)
+            else if node.kind == 'AssignmentExpression':
+                let target = self.info(node.children.get(0), module_name)
+                if target is Annotation:
+                    if target.binding_index == root:
+                        return node.token.line
+                    let _ = aliases.remove(target.binding_index)
+            else if node.kind == 'ClassMemberAccess' and node.children.len() == 1:
+                let selected = node.children.get(0)
+                if selected.kind == 'CallExpression' and mutates_collection(selected.value):
+                    let target = self.info(node, module_name)
+                    if target is Annotation and (target.binding_index == root or aliases.contains(target.binding_index)):
+                        return selected.token.line
+            let nested = self.module_change(node.children, module_name, root, aliases)
+            if nested != 0:
+                return nested
+        return 0
+
+    fn module_change_note(self, unit: ModuleExports, binding: Binding) -> string:
+        let root: int64 = -1
+        for index in 0..unit.proof_bindings.len():
+            let value = unit.proof_bindings.get(index)
+            if value.scope == 'module' and value.name == binding.name:
+                root := index
+                break
+        if root >= 0:
+            for routine in unit.proof_functions.values():
+                let line = self.module_change(routine.body, binding.module_name, root, {})
+                if line > 0:
+                    return `It changes at line {line}`
+        return ''
+
     fn storage(self, binding: Binding, node: Node, writing: bool) -> Option[PurityFailure]:
         if binding.scope != 'module':
             return None
-        if writing or binding.mutable:
-            let verb = writing ? 'changes' : 'reads'
-            return impurity_at(node, `{verb} the module variable '{binding.name}'`)
         let unit = self.units.get(binding.module_name)
+        if writing:
+            return impurity_at(node, `assigns the module variable '{binding.name}'`)
+        if (unit is ModuleExports and unit.stable_list_lengths.contains(binding.name) and
+            node.kind == 'ClassMemberAccess' and node.children.len() == 1 and
+            node.children.get(0).kind == 'CallExpression' and node.children.get(0).value == 'len'):
+            return None
+        if binding.mutable or (unit is ModuleExports and unit.layouts.base(binding.type_name) == 'list' and
+                               not unit.private_readonly_lists.contains(binding.name)):
+            let action = `reads the module variable '{binding.name}'`
+            let reason = `{action}, which can change`
+            let note = unit is ModuleExports ? self.module_change_note(unit, binding) : ''
+            if not binding.mutable and note == '':
+                return PurityFailure { token: node.token }
+            return PurityFailure { token: node.token, code: 'E0392', description: reason, action: action, reason: reason,
+                                   note: note, copied: not binding.mutable }
         if text_scalar(refinement_storage(binding.type_name)) or unit is ModuleExports and unit.private_readonly_lists.contains(binding.name):
             return None
         return PurityFailure { token: node.token }

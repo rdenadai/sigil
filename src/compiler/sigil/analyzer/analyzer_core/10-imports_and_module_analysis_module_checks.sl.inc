@@ -66,6 +66,10 @@
             else if signature.proof_only:
                 self.error(failure.token, failure.code == '' ? 'E0390' : failure.code, `{subject} {failure.description}`,
                            note=failure.note, help='Remove the statement: no program runs a lemma')
+            else if failure.code == 'E0392':
+                self.error(failure.token, failure.code, `{subject} {failure.description}`, note=failure.note,
+                           help=failure.copied ? 'Pass the value as an argument, or change a copy of it where it changes' :
+                           'Pass the value as an argument, or make the variable a `const`')
             else if failure.code == 'E0391':
                 self.error(failure.token, failure.code, `{subject} {failure.description}`,
                            note=failure.note, help='Change a copy that has a name of its own, or finish the changes of a new object before you store it, or drop `pure`')

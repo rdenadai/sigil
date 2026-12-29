@@ -62,6 +62,7 @@ export class ModuleExports:
     pub comptime_values: map[string, Binding] = {}
     pub comptime_paths: map[string, string] = {}
     pub proof_bindings: list[Binding] = []
+    pub stable_list_lengths: set[string] = {}
     pub private_readonly_lists: set[string] = {}
     pub proof_annotations: list[Annotation] = []
     pub proof_specializations: list[SpecializedCall] = []

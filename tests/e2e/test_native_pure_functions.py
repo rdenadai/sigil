@@ -304,3 +304,64 @@ fn main() -> None:
     else:
         assert result.returncode != 0
         assert "E0391" in result.stderr
+
+
+@pytest.mark.parametrize("argument", ["", "2"])
+def test_only_omitted_protocol_arguments_use_the_default(tmp_path: Path, argument: str) -> None:
+    source = f"""\
+fn noisy() -> int32:
+    print('ran')
+    return 1
+
+protocol Base:
+    pure fn select(self, value: int32 = noisy()) -> int32
+
+protocol Derived(Base):
+    fn size(self) -> int32
+
+class Item:
+    pub fn select(self, value: int32) -> int32:
+        return value
+    pub fn size(self) -> int32:
+        return 1
+
+pure fn read(item: Derived) -> int32:
+    return item.select({argument})
+
+fn main() -> None:
+    print(read(Item()))
+"""
+    result = run_program(tmp_path, source, capture_native_output=True)
+    if argument:
+        assert result.returncode == 0, result.stderr
+        assert result.stdout == "2\n"
+    else:
+        assert result.returncode != 0
+        assert "E0390" in result.stderr
+        assert "calls 'select' for the default of 'value', which prints" in result.stderr
+
+
+@pytest.mark.parametrize("operation", ["read", "write"])
+def test_pure_list_length_tracks_mutation_through_a_local_alias(tmp_path: Path, operation: str) -> None:
+    body = "print(items.get(0))" if operation == "read" else "let alias = VALUES\n    alias.append(2)"
+    source = f"""\
+const VALUES: list[int32] = [1]
+
+fn use_values(items: list[int32]) -> None:
+    {body}
+
+pure fn count() -> int64:
+    return VALUES.len()
+
+fn main() -> None:
+    use_values(VALUES)
+    print(count())
+"""
+    result = run_program(tmp_path, source, capture_native_output=True)
+    if operation == "read":
+        assert result.returncode == 0, result.stderr
+        assert result.stdout == "1\n1\n"
+    else:
+        assert result.returncode != 0
+        assert "E0392" in result.stderr
+        assert "It changes at line 5" in result.stderr

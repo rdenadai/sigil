@@ -31,7 +31,7 @@
                             let description = `changes its parameter '{parameter.name}'`
                             let action = `assigns the field '{node.value}'`
                             return PurityFailure { token: parameter.token, code: 'E0391', description: description,
-                                                   reason: description, action: action, note: `The function {action}` }
+                                                   reason: description, action: action, note: self.active_defaults.len() == 0 ? `The function {action}` : '' }
                         return impurity_at(node, `changes the field '{node.value}' of a borrowed object`)
                 else:
                     if node.children.len() == 0:
@@ -60,7 +60,7 @@
                 if interface_layout is RecordLayout:
                     let method = interface_layout.methods.get(node.value)
                     if method is ClassMethod and method.signature.pure:
-                        return None
+                        return self.protocol_defaults(node, method.signature)
             if info.reference_module in ['@method', '@method-fallback', '@super']:
                 return self.dispatch(node, info, module_name)
             if (info.reference_module == '@provided-clone' and node.value == 'clone' and
@@ -72,7 +72,7 @@
                         let description = `changes its parameter '{parameter.name}'`
                         let action = `calls '{node.value}' on it`
                         return PurityFailure { token: parameter.token, code: 'E0391', description: description,
-                                               reason: description, action: action, note: `The function {action}` }
+                                               reason: description, action: action, note: self.active_defaults.len() == 0 ? `The function {action}` : '' }
                     return PurityFailure { token: node.token }
                 if self.collection(node, self.resolved_type(info.reference_name, module_name), module_name):
                     return None
@@ -87,6 +87,38 @@
         if node.kind != 'ClassMemberAccess' or node.children.len() > 1 or info.reference_module != '':
             return PurityFailure { token: node.token }
         return node.children.len() == 0 ? None : self.selector(node.children.get(0), module_name, owner, writing, info.inferred)
+
+    fn protocol_defaults(self, call: Node, method: Signature) -> Option[PurityFailure]:
+        # Omitted expressions belong to the requirement, not the concrete
+        # implementation. They execute in the caller's purity context.
+        let supplied: set[int64] = {}
+        for index in 0..self.argument_count(call):
+            let argument = call.children.get(index)
+            if argument.kind == 'SpreadExpression':
+                return PurityFailure { token: call.token }
+            supplied.add(argument.kind == 'NamedArgument' ? method.parameter_index(argument.value) : index)
+        for index in 0..method.parameters.len():
+            let parameter = method.parameters.get(index)
+            if supplied.contains(index) or parameter.children.len() < 2:
+                continue
+            let template = parameter.children.get(1)
+            let key = `{method.module_name}:{template.token.line}:{template.token.column}`
+            if not self.active_defaults.add(key):
+                return PurityFailure { token: call.token }
+            let failure = self.node(template, method.module_name, '')
+            let _ = self.active_defaults.remove(key)
+            if failure is not PurityFailure:
+                continue
+            if failure.description == '':
+                return failure
+            let action = `calls '{method.name}' for the default of '{parameter.value}'`
+            let step = `'{method.name}' {failure.action} at line {failure.token.line}`
+            let note = failure.note == '' ? step : (failure.code == 'E0392' ? ''.join([failure.note, '; ', step]) :
+                                                    ''.join([step, '; ', failure.note]))
+            let description = failure.code == 'E0391' ? failure.reason : `{action}, which {failure.reason}`
+            return PurityFailure { token: call.token, code: failure.code, description: description,
+                                   reason: failure.reason, action: action, note: note }
+        return None
 
     fn borrowed_class_field_type(self, unit: ModuleExports, receiver: string, name: string) -> string:
         let kind = self.classes.get(unit.layouts.base(receiver))
@@ -160,7 +192,7 @@
             let name = subject.parameter ? subject.name : self.input_names.get(root, '')
             if name != '' and not self.assigned.contains(root):
                 parameter := BorrowedParameter { token: assignment, name: name }
-        if (self.contract_mode and self.active.len() == 0 and subject.parameter
+        if ((self.contract_mode and self.active.len() == 0 or self.active_defaults.len() != 0) and subject.parameter
             and selection.kind == 'CallExpression' and mutates_collection(selection.value)):
             # Record invariants borrow the enclosing record as a whole.
             let name = subject.scope.starts_with('.record.invariant.') ? '.contract.record' : subject.name
@@ -375,7 +407,17 @@
                 return PurityFailure { token: node.token }
             for part in node.children:
                 if part.kind != 'TemplateText' and not self.structural(self.kind(part, module_name), unit, {}):
-                    return PurityFailure { token: part.token }
+                    let info = self.info(part, module_name)
+                    let layout = self.classes.get(unit.layouts.base(self.kind(part, module_name)))
+                    if info is not Annotation or info.reference_module != '@new' or layout is not ClassLayout:
+                        return PurityFailure { token: part.token }
+                    let method = layout.methods.get('to_string')
+                    if method is not ClassMethod:
+                        return PurityFailure { token: part.token }
+                    let failure = self.through_call(method.signature, layout.module_name, layout.name, part,
+                                                    display=`{layout.node.value}.to_string`)
+                    if failure is PurityFailure:
+                        return failure
         else if node.kind == 'ForStatement':
             return self.for_loop(node, module_name, owner)
         else if node.kind == 'StructPattern':

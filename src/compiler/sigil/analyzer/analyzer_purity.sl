@@ -12,6 +12,7 @@ export record PurityFailure:
     reason: string = ''
     note: string = ''
     code: string = ''
+    copied: bool = false
 
 fn scalar(kind: string) -> bool:
     return kind in ['int8', 'int32', 'int64', 'byte', 'char', 'bool', 'float32', 'float64', 'complex', 'string', 'none']
@@ -78,6 +79,9 @@ class PurityProof:
                 return PurityFailure { token: node.token }
             let member = node.children.get(0)
             if locals.get(node.value) is None and member.kind == 'CallExpression':
+                if self.records.base(globals.get(node.value, '')) == 'list':
+                    # The deeper proof knows if a constant list escaped.
+                    return PurityFailure { token: node.token }
                 let failure = self.module_mutation(node, member)
                 if failure is PurityFailure:
                     return failure
