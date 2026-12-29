@@ -127,3 +127,24 @@ test 'a cloned continuation destructures a managed tuple on each resume':
             let second = resume (absent, 2)
             return `{first}{second}`
     assert_eq(answer, 'item1missing2')
+
+fn note_prefix(events: list[string]) -> string:
+    events.append('prefix')
+    return events.get(0)
+
+fn record_choice(events: list[string], label: string, value: int32) -> None:
+    events.append(`{label}{value}`)
+
+fn choose_twice(events: list[string]) -> int32 & {Choice}:
+    record_choice(events, note_prefix(events), perform Choice.pick(0))
+    return 1
+
+test 'arguments before a suspension run once and survive both resumes':
+    let events: list[string] = []
+    let total: int32 = handle choose_twice(events):
+        effect Choice.pick(value):
+            let first = resume 1
+            let second = resume 2
+            return first + second
+    assert_eq(total, 2)
+    assert_eq(events, ['prefix', 'prefix1', 'prefix2'])
