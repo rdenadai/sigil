@@ -37,6 +37,8 @@
         # The enclosing literal copies these bytes into a fresh list. Refinements use the same storage and ARC.
         if source_element == element or source_element != '' and refinement_storage(source_element) == refinement_storage(element):
             return self.expression(source)
+        if source_element != '' and self.unit.analysis.records.accepts(element, source_element):
+            return self.convert(try self.expression(source), kind, item)
         if list_element(self.node_kind(item)) != element:
             return Err(unsupported(item))
         let iterator = try self.source_iterator(source, element)

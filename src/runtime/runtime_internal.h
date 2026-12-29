@@ -399,6 +399,8 @@ sigil_list *sigil_string_encode_utf8(const sigil_string *value, const sigil_type
 
 sigil_tuple *sigil_tuple_new(const sigil_type_ops *ops, const void *values, uint64_t length);
 sigil_tuple *sigil_tuple_tail(const sigil_tuple *tuple);
+sigil_tuple *sigil_tuple_retype_preserving(const sigil_tuple *source, const sigil_type_ops *target_ops,
+                                           void (*convert)(const void *source, void *target));
 sigil_tuple *sigil_tuple_copy_frozen(const sigil_tuple *tuple);
 uint8_t sigil_tuple_equals(const sigil_tuple *left, const sigil_tuple *right);
 uint8_t sigil_tuple_content_equals(const sigil_tuple *left, const sigil_tuple *right);

@@ -40,3 +40,20 @@ fn main():
         "(Ana, Bia)\n0: Ana\n1: Bia\n2\n2\n(one, two)\ntrue\ntrue\n(Ana,)\n([1, 2],)\n",
         "",
     )
+
+
+@pytest.mark.e2e
+def test_native_list_spread_converts_frozen_variadic_tuples(native_codegen: Path, tmp_path: Path) -> None:
+    (tmp_path / "main.sl").write_text(
+        """fn main():
+    let pair: tuple[int32, ...] = (3, 4)
+    let source = [pair]
+    let widened: list[tuple[float64, ...]] = [...source]
+    let (head, ...tail) = widened.get(0)
+    print(head == 3.0)
+    print(source.get(0))
+""",
+        encoding="utf-8",
+    )
+    result = build_and_run(native_codegen, tmp_path)
+    assert (result.returncode, result.stdout, result.stderr) == (0, "true\n(3, 4)\n", "")

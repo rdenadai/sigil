@@ -26,6 +26,9 @@
                 return Err(unsupported(node))
             before := source.get(0)
             after := kinds.get(0)
+        else if family == 'tuple':
+            before := variadic_tuple_element(operand.kind)
+            after := variadic_tuple_element(target)
         else if family == 'set':
             before := set_element(operand.kind)
             after := set_element(target)
