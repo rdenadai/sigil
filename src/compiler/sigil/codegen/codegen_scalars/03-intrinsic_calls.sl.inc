@@ -29,6 +29,10 @@
             return self.copy_value(values.get(0), node)
         if callee in ['sigil_value_hash', 'sigil_value_secret_hash', 'sigil_values_equal']:
             return self.collection_value_operation(callee, values, node)
+        if callee == 'sigil_matrix_sorted_quantile':
+            # The matrix natives count their call before the kernel runs.
+            self.native_declarations.set('sigil_matrix_take_call', 'declare void @sigil_matrix_take_call()')
+            self.lines.append('    call void @sigil_matrix_take_call()')
         if callee == 'sigil_can_heapify':
             # Only the built-in scalar orders are guaranteed to run without calling user code.
             let element = list_element(values.get(0).kind)

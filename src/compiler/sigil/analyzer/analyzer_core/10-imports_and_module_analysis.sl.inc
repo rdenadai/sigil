@@ -363,6 +363,11 @@
         if self.module_name == 'std.numbers.linalg':
             self.register_linalg_natives(anchor)
             return
+        if self.module_name == 'std.numbers.stats':
+            let ordered = self.records.apply_type('Matrix', ['float64'])
+            self.register_std_native(anchor, 'sorted_quantile', 'sigil_matrix_sorted_quantile', ['ordered', 'part'],
+                                     [ordered, 'float64'], 'float64', is_pure=true)
+            return
         if self.module_name == 'std.numbers.random':
             self.register_random_natives(anchor)
             return
