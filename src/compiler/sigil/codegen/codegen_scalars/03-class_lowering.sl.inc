@@ -1,3 +1,22 @@
+    # Dispatch to the concrete implementation, but use argument names and
+    # default expressions from the requirement visible at the call site.
+    fn method_arguments(self, invocation: Node, signature: Signature, scope: string, callee: string,
+                        receiver: Operand, bindings: map[string, string], distributed: set[int64]) -> Result[list[Operand], CodegenError]:
+        let info = self.kinds.get(key(invocation.kind, invocation.token, invocation.value))
+        if info is Annotation and info.reference_module in ['@bound-method', '@bound-static']:
+            let bound = self.layouts.protocol_layout(self.resolve_kind(info.reference_name))
+            if bound is LoweredProtocol:
+                let required = bound.source.methods.get(invocation.value)
+                if required is ClassMethod:
+                    let written = required.signature
+                    let arguments = Signature(written.name, written.token, written.parameters, signature.parameter_types,
+                                              signature.return_type, [], written.generics)
+                    arguments.default_effects := written.default_effects
+                    let label = class_symbol(callee, `bound.{bound.name}.{invocation.value}`)
+                    return self.call_arguments(invocation, arguments, written.module_name, label, receiver,
+                                               bindings=written.class_bindings, distributed=distributed)
+        return self.call_arguments(invocation, signature, scope, callee, receiver, bindings=bindings, distributed=distributed)
+
     fn object_field(self, receiver: Operand, layout: LoweredClass, index: int64) -> StorageSlot:
         if self.layouts.has_multiple_inheritance:
             let field = layout.fields.get(index)
@@ -43,24 +62,8 @@
             let instance = junction_kind(held.kind) ? held : Operand { ...held, kind: owner.name }
             let result_kind = self.node_kind(member)
             let distributed: set[int64] = junction_kind(result_kind) ? self.junction_parameters(invocation, signature) : {}
-            let arguments = signature
-            let scope = owner.module_name
-            if info is Annotation and info.reference_module == '@bound-method':
-                let bound = self.layouts.protocol_layout(self.resolve_kind(info.reference_name))
-                if bound is LoweredProtocol:
-                    let required = bound.source.methods.get(invocation.value)
-                    if required is ClassMethod:
-                        # Bind names and defaults against the protocol the caller
-                        # sees. Dispatch still uses the concrete implementation.
-                        let written = required.signature
-                        arguments := Signature(written.name, written.token, written.parameters, signature.parameter_types,
-                                               signature.return_type, [], written.generics)
-                        arguments.default_effects := written.default_effects
-                        scope := written.module_name
-                        callee_name := class_symbol(owner.name, `bound.{bound.name}.{invocation.value}`)
-                        bindings := written.class_bindings
-            let values = try self.call_arguments(invocation, arguments, scope, callee_name, instance,
-                                                 bindings=bindings, distributed=distributed)
+            let values = try self.method_arguments(invocation, signature, owner.module_name, callee_name, instance,
+                                                   bindings, distributed)
             if distributed.len() != 0 or junction_kind(held.kind):
                 if (target != '' or user_effects(signature) or signature.asynchronous or
                     layout.source.precondition_owners.get(invocation.value) is not None):
@@ -191,8 +194,8 @@
             callee := specialization.label
         let returned = self.node_kind(node)
         let distributed: set[int64] = junction_kind(returned) ? self.junction_parameters(invocation, signature) : {}
-        let values = try self.call_arguments(invocation, signature, owner.source.module_name, callee, bindings=bindings,
-                                             distributed=distributed)
+        let values = try self.method_arguments(invocation, signature, owner.source.module_name, callee,
+                                               Operand { kind: '', value: '' }, bindings, distributed)
         if distributed.len() != 0:
             if user_effects(signature) or signature.asynchronous or self.has_precondition(signature):
                 return Err(unsupported(invocation))

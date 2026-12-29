@@ -1,3 +1,75 @@
+    fn validate_print_uses(self, signature: Signature, bindings: map[string, string], token: Token) -> bool:
+        for kind in signature.text_members:
+            let receiver = self.records.substitute(kind, bindings)
+            if receiver.contains('$'):
+                self.defer_text_cast(receiver, member=true)
+            else:
+                let shown = self.records.shown(receiver, source_types=true)
+                if not self.check_composite_text(receiver, token, 'E0307', `Type '{shown}' has no text`, {}, generic_body=true):
+                    return false
+        for kind in signature.text_casts:
+            let cast = self.records.substitute(kind, bindings)
+            if not cast.contains('$') and (self.records.holds_task(cast) or self.holds_cursor(cast) or self.records.contains_callable(cast)):
+                self.error(token, 'E0300', `Cannot cast {self.records.shown(cast)} to string`)
+                return false
+            let caller = self.current_signature
+            if caller is Signature and cast.contains('$') and not caller.text_casts.contains(cast):
+                caller.text_casts.append(cast)
+        for kind in signature.print_uses:
+            let printed = self.records.substitute(kind, bindings)
+            if self.records.holds_task(printed) or self.holds_cursor(printed):
+                let anchor = self.annotated_classes.get(signature.class_instantiation, token)
+                self.error(anchor, 'E0307', `print does not support argument type '{self.records.shown(printed)}'`)
+                return false
+            if self.records.junction(printed) and not self.records.junction_printable(printed):
+                self.error(token, 'E0382', `print does not support junction member type in '{self.records.shown(printed)}'`)
+                return false
+            self.remember_print_use(printed)
+        return true
+
+    fn validate_annotated_class_prints(self) -> None:
+        for receiver in self.annotated_classes.keys():
+            let layout = self.classes.get(self.records.base(receiver))
+            let token = self.annotated_classes.get(receiver)
+            if layout is not ClassLayout or token is not Token:
+                continue
+            for name in layout.order:
+                let owner = self.classes.get(name)
+                if owner is not ClassLayout:
+                    continue
+                let bindings = self.records.class_bindings(self.records.class_as(receiver, owner.name))
+                for item in owner.methods.values():
+                    for kind in item.signature.print_uses:
+                        let printed = self.records.substitute(kind, bindings)
+                        if not printed.contains('$') and self.holds_cursor(printed):
+                            self.error(token, 'E0307', `print does not support argument type '{self.records.shown(printed)}'`)
+                            return
+
+    fn remember_print_use(self, kind: string) -> None:
+        let signature = self.current_signature
+        if signature is Signature and kind.contains('$') and not signature.print_uses.contains(kind):
+            signature.print_uses.append(kind)
+
+    fn capture_specialized_call(self, node: Node, positions: list[int64], arguments: list[string],
+                          types: list[string], substitutions: map[string, string]) -> None:
+        let bindings: list[string] = []
+        for key in substitutions.keys():
+            bindings.append(key.slice(1, key.len()))
+            bindings.append(substitutions.get(key, ''))
+        self.specialized_calls.append(SpecializedCall { kind: node.kind, token: node.token, value: node.value,
+                                                                positions: positions, arguments: arguments, types: types,
+                                                                bindings: bindings })
+
+    fn holds_cursor(self, kind: string) -> bool:
+        if self.records.base(kind) in ['range', 'Iterator']:
+            return true
+        if self.records.base(kind) not in ['list', 'array', 'tuple', 'set', 'map']:
+            return false
+        for part in self.records.arguments(kind):
+            if self.holds_cursor(part):
+                return true
+        return false
+
     fn class_text_operand(self, node: Node, kind: string) -> bool:
         let layout = self.classes.get(self.records.base(kind))
         if layout is not ClassLayout:
