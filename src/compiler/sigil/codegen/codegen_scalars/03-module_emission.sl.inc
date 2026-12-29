@@ -577,6 +577,13 @@ export fn emit_scalar_ir(units: list[CompileUnit], library: bool = false, test_c
         try emit_export_initializer(sections, initializers, external)
         for signature in exports:
             emit_c_export(sections, signature, layouts)
+    # Text and element helpers can inspect payloads of variants that
+    # were never constructed in the program. Emit those concrete record
+    # bodies as well, including new dependencies discovered in their fields.
+    loop next_record < layouts.pending_records.len():
+        let layout = layouts.pending_records.get(next_record)
+        next_record += 1
+        type_declarations.append(try emit_record_type(layout, layouts))
     for declaration in external.values():
         sections.append(declaration)
     for name, value in constants:
