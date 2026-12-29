@@ -396,6 +396,8 @@
             return true
         if self.protocol_layout(place) is RecordLayout:
             return self.value_conformance(kind, place, GenericParameters()) == ''
+        if self.class_ancestors.get(self.base(kind)) is not None and self.class_as(kind, self.base(place)) == place:
+            return true
         if self.is_callable_kind(kind) and self.is_callable_kind(place):
             return self.accepts(place, kind)
         if numeric_type(kind) and numeric_type(place):
@@ -411,7 +413,7 @@
                 if not supported:
                     return false
             return true
-        if family == self.base(place) and family in ['list', 'set', 'map', 'Option', 'Result', 'tuple', 'array']:
+        if family == self.base(place) and family in ['list', 'set', 'map', 'Option', 'Result', 'tuple', 'array', 'Iterator']:
             let source = self.arguments(kind)
             let dest = self.arguments(place)
             if source.len() != dest.len():

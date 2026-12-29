@@ -176,6 +176,28 @@
             return ''
         return kind
 
+    fn place_junction_members(self, node: Node, source: string, target: string, anchor: Token) -> None:
+        if source == target:
+            return
+        let requirement = self.records.protocol_layout(target)
+        if requirement is RecordLayout:
+            self.place_protocol(node, source, target, requirement, anchor)
+            return
+        let family = self.records.base(source)
+        if family != self.records.base(target):
+            return
+        let members = self.records.arguments(source)
+        let destinations = self.records.arguments(target)
+        if self.records.junction(source):
+            for member in members:
+                for destination in destinations:
+                    if (member != 'none' or destination == 'none') and self.records.junction_retype(member, destination):
+                        self.place_junction_members(node, member, destination, anchor)
+                        break
+        else if family in ['tuple', 'Option', 'Result', 'map', 'list', 'array', 'set', 'Iterator'] and members.len() == destinations.len():
+            for index in 0..members.len():
+                self.place_junction_members(node, members.get(index), destinations.get(index), anchor)
+
     fn junction_write_accepts(self, node: Node, field: string, actual: string, operation: string) -> bool:
         if self.records.junction(field):
             for child in self.records.arguments(field):

@@ -62,21 +62,16 @@
                             chosen := target
                             break
                         continue
-                    if (self.classes.get(self.records.base(target)) is ClassLayout and
-                        self.records.class_as(actual, self.records.base(target)) == target):
+                    if self.records.junction_retype(actual, target):
+                        self.place_junction_members(child, actual, target, child.token)
                         chosen := target
                         break
                     let signed = signed_integer_literal(child) is not None
                     if target in ['int8', 'int32'] and signed and not self.fits_narrow_literal(target, child):
                         return ''
                     let literal_number = signed and floating_type(target) and integer_type(actual)
-                    if not literal_number and (not self.can_store(target, actual, child) or
-                            not (self.records.junction_retype(actual, target) or target == 'int8' and signed)):
+                    if not literal_number and not (target == 'int8' and signed and self.can_store(target, actual, child)):
                         continue
-                    if (self.records.contains_class(actual) or self.records.contains_class(target) or
-                            (floating_type(target) and floating_type(actual) and argument_rank(child) == 1)):
-                        self.skip(child.token)
-                        return ''
                     chosen := target
                     break
                 if chosen == '':
