@@ -23,7 +23,7 @@ from analyzer_pipes import replace_pipe_placeholder
 from analyzer_matrix import MATRIX_ERROR_KIND, broadcast_shapes, literal_matrix_shape, matrix_context, matrix_conversion, matrix_element, matrix_integer_exact, matrix_is_elementwise, matrix_is_reduction, matrix_method_requirement, matrix_reduction_element
 from analyzer_patterns import DestructuredLeaf, PatternBinding, PatternBindings, bare_wildcard, combined_variant_fields, covers_fixed_tuple, covers_match, irrefutable, names_missing_cases, rest_only, unreachable_variant, var_pattern, variant_name
 from analyzer_records import CORE_CONTAINER, CORE_DEFAULT, CORE_EQUATABLE, CORE_HASHABLE, CORE_ITERABLE, CORE_SIZED, CORE_STRINGABLE, FROM_JSON, JSON_MODULE, JSON_TYPE, TO_JSON, CloneProblem, EnumLayout, ModuleExports, OrderProblem, RecordField, RecordLayout, RecordLayouts, argument_rank, describe_record_type, record_argument_order, signed_integer_literal, type_source
-from analyzer_scalars import arithmetic_method, castable, compatible, finite_decimal, fitting_decimal, fits_int32, fits_integer, floating_type, integer_literal, integer_type, minimum_integer_magnitude, numeric_type, refinement_storage, type_name
+from analyzer_scalars import prefixed_component_bits, arithmetic_method, castable, compatible, finite_decimal, fitting_decimal, fits_int32, fits_integer, floating_type, integer_literal, integer_type, minimum_integer_magnitude, numeric_type, refinement_storage, type_name
 
 from analyzer_standard_math import math_intrinsics
 
@@ -336,7 +336,7 @@ export class ScalarAnalysis:
         if node.kind == 'IntegerLiteral':
             let value = integer_literal(node.value)
             if value is None:
-                self.skip(node.token)
+                self.error(node.token, 'E0380', 'Integer literal is out of range')
                 return ''
             return fits_int32(value ?? 0) ? 'int32' : 'int64'
         if node.kind == 'FloatLiteral':
@@ -362,9 +362,9 @@ export class ScalarAnalysis:
         if node.kind == 'ComplexLiteral':
             let component = node.value.slice(0, node.value.len() - 1)
             if component.slice(0, min(component.len(), 2)).lower() in ['0x', '0o', '0b']:
-                self.skip(node.token)
-                return ''
-            if finite_decimal(component) or fitting_decimal(component, 'float64'):
+                if prefixed_component_bits(component) is int64:
+                    return 'complex'
+            else if finite_decimal(component) or fitting_decimal(component, 'float64'):
                 return 'complex'
             self.error(node.token, 'E0300', 'Complex literal component is out of range for float64')
             return ''

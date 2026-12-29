@@ -184,3 +184,44 @@ export fn arithmetic_method(operator: string) -> string:
         '*' => 'multiply'
         '/' => 'divide'
         _ => ''
+
+# Non-decimal imaginary literals are unsigned integers converted directly
+# to binary64. Keep the leading 53 bits plus the round and sticky bits so
+# neither a large magnitude nor a long zero prefix requires a big integer.
+export fn prefixed_component_bits(text: string) -> Option[int64]:
+    let prefix = text.slice(0, 2).lower()
+    let width: int64 = prefix == '0x' ? 4 : prefix == '0o' ? 3 : 1
+    let length: int64 = 0
+    let significand: int64 = 0
+    let guard = false
+    let sticky = false
+    for scalar in text.slice(2, text.len()).lower():
+        let code = int64(scalar)
+        if code == 95:
+            continue
+        let digit = code >= 97 ? code - 87 : code - 48
+        for offset in 0..width:
+            let bit = (digit >> (width - offset - 1)) & 1
+            if bit == 0 and length == 0:
+                continue
+            length += 1
+            if length > 1024:
+                return None
+            if length <= 53:
+                significand := significand * 2 + bit
+            else if length == 54:
+                guard := bit == 1
+            else if bit == 1:
+                sticky := true
+    if length == 0:
+        return 0
+    if length < 53:
+        significand := significand << int64(53 - length)
+    if guard and (sticky or significand % 2 == 1):
+        significand += 1
+        if significand == 9007199254740992:
+            if length == 1024:
+                return None
+            length += 1
+            significand := 4503599627370496
+    return ((length + 1022) << int64(52)) + (significand - 4503599627370496)
