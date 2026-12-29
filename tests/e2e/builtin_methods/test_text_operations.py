@@ -286,3 +286,33 @@ def test_they_run_while_the_program_is_compiled(tmp_path: Path) -> None:
         print(`{NAME}{PRICE}`)
     """
     assert run_program(tmp_path, source).stdout == "content-type..002.50\n"
+
+
+def test_trim_preserves_aliases_and_scalar_counts(tmp_path: Path) -> None:
+    source = r"""
+    import std.concurrent.worker as worker
+    from std.concurrent.worker import WorkerError
+
+    fn echo(text: string) -> string:
+        return text.trim_end()
+
+    async fn main() -> Result[None, WorkerError]:
+        let text = 'é\0😀'.repeat(2).trim()
+        let alias = text.trim_start()
+        let reply = try await worker.join(try worker.spawn(echo, alias.trim()))
+        assert reply == 'é\0😀é\0😀'
+        assert text.len() == 6
+        let padded = ''.join(['\u{3000} ', text, '\u{A0}'])
+        assert padded.trim_start().len() == 7
+        assert padded.trim_end().len() == 8
+        assert padded.trim() == text
+        assert padded.len() == 9
+        assert text.trim().len() == 6
+        assert text == alias
+        assert 'literal'.trim() == 'literal'
+        assert ''.trim_end() == ''
+        assert ' \u{2003}\t'.trim().len() == 0
+        assert '\u{200B}x\u{FEFF}'.trim().len() == 3
+        return Ok(None)
+    """
+    run_with_asan(tmp_path, source, "", optimize=True)
