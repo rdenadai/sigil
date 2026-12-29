@@ -5,6 +5,9 @@ proposed: 2026-12-18
 approved: 2026-12-18
 implemented: 2026-12-23
 superseded-by:
+categories: [system, concurrency]
+depends-on: [018, 040]
+related: [045, 057]
 ---
 # Child Processes and Shared Buffers
 
@@ -692,3 +695,10 @@ Windows.
 - [Workers and Isolates](045-workers-and-isolates.md)
 - [Result and Try](018-result-and-try.md)
 - [SEP index](README.md#sep-index)
+
+## Revision history
+
+### Update — 2026-12-28
+
+- Recorded error propagation and executor requirements for child processes. Linked
+  workers and environment access.

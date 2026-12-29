@@ -5,6 +5,9 @@ proposed: 2026-09-11
 approved: 2026-09-11
 implemented: 2026-09-20
 superseded-by:
+categories: [fundamentals]
+depends-on: [003]
+related: [032, 059]
 ---
 # Operators and Assignment
 
@@ -204,3 +207,10 @@ total++
 - [Ranges](010-ranges.md) for `..` and `..=`.
 - [Pipe operator](011-pipe.md) for `|>`.
 - [Variables](002-variables.md) for declaration and assignment forms.
+
+## Revision history
+
+### Update — 2026-12-28
+
+- Recorded primitive types as the basis for operators and linked chained comparisons
+  and matrix arithmetic.

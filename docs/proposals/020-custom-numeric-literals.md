@@ -5,6 +5,9 @@ proposed: 2026-09-11
 approved: 2026-10-07
 implemented: 2026-10-07
 superseded-by:
+categories: [fundamentals, numerical-computing]
+depends-on: [003, 013]
+related: [031]
 ---
 # Custom Numeric Literals
 
@@ -99,3 +102,9 @@ module system, and LLVM codegen. The executable coverage program is
 - [Variables](002-variables.md)
 - [Records](016-records.md)
 - [Numeric Literal Separators](031-numeric-literal-separators.md)
+
+## Revision history
+
+### Update — 2026-12-28
+
+- Recorded primitive types and modules as prerequisites for custom numeric literals.

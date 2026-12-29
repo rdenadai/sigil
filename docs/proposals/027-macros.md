@@ -5,6 +5,9 @@ proposed: 2026-09-11
 approved:
 implemented:
 superseded-by:
+categories: [metaprogramming]
+depends-on: [013]
+related: [014, 051]
 ---
 # Hygienic Macros
 
@@ -270,3 +273,10 @@ quote, splice, and use forms. No compiler stage implements them.
 - [Compile-Time Execution](051-compile-time-execution.md)
 - [Functions](007-functions.md)
 - [SEP index](README.md#sep-index)
+
+## Revision history
+
+### Update — 2026-12-28
+
+- Linked macros to modules and neighboring metaprogramming proposals. The design
+  remains under review.

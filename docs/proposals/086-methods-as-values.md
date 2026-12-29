@@ -5,6 +5,9 @@ proposed: 2026-12-25
 approved: 2026-12-25
 implemented: 2026-12-25
 superseded-by:
+categories: [type-system]
+depends-on: [007, 012]
+related: [017, 021]
 ---
 
 # Methods as Values
@@ -91,3 +94,9 @@ a function. The message then says `did you mean user.is_ready()?`. `print(user.n
 | Question | Decision |
 |---|---|
 | `handle` as the name of a variable as well? | no: `handle(x)` would mean two things |
+
+## Revision history
+
+### Update — 2026-12-28
+
+- Recorded function and class prerequisites and linked protocols and generics.

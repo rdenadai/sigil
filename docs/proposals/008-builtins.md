@@ -5,6 +5,9 @@ proposed: 2026-09-14
 approved: 2026-09-14
 implemented: 2026-09-23
 superseded-by:
+categories: [fundamentals]
+depends-on: [003]
+related: [007, 058]
 ---
 # Built-in Functions
 
@@ -263,3 +266,10 @@ fn main() -> None:
 - [Collections](009-collections.md) for the
   collection methods (`append`, `len`, `get`) that live on the
   collection values rather than as standalone builtins.
+
+## Revision history
+
+### Update — 2026-12-28
+
+- Recorded the primitive types used by built-ins and linked the core protocol
+  definitions.

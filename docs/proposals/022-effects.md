@@ -5,6 +5,9 @@ proposed: 2026-09-11
 approved: 2026-10-08
 implemented: 2026-12-17
 superseded-by:
+categories: [type-system, verification]
+depends-on: [007]
+related: [023, 046]
 ---
 # Algebraic Effects
 
@@ -491,3 +494,10 @@ releases the values owned by that clause before the error propagates. Async Task
 - [Regions and cleanup](024-regions.md)
 - [Async and Await](023-async-await.md)
 - [Concurrent Executor and Async I/O](040-concurrent-executor-and-async-io.md)
+
+## Revision history
+
+### Update — 2026-12-28
+
+- Classified effects under type checking and verification. Linked purity and
+  asynchronous execution.
