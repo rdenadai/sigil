@@ -181,7 +181,7 @@
                 let param = signature.parameters.get(part)
                 if param.children.len() == 1:
                     let noun = parent_pool ? 'super argument' : 'argument'
-                    self.error(node.token, 'E0306', `Missing required {noun} '{param.value}'`)
+                    self.error(node.token, 'E0306', `Missing required {noun} '{param.value}'`, help=`Provide argument '{param.value}'`)
                     break
                 continue
             let argument = arguments.get(selected)

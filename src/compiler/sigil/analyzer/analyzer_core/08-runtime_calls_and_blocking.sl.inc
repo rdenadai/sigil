@@ -269,6 +269,9 @@
             return self.assert_comparison(node)
         if index < 0 and node.value == 'len' and self.lookup(node.value) < 0:
             return self.length_type(node)
+        if index < 0 and binding < 0 and self.unresolved_name(node.value):
+            self.error(node.token, 'E0361', `Unknown callable '{node.value}'`)
+            return ''
         if index < 0 or self.lookup(node.value) >= 0 or node.value == 'main':
             self.skip(node.token)
             return ''
@@ -439,3 +442,10 @@
                 return ''
         self.annotate(origin ?? node, kind, '@c-pointer-constructor')
         return kind
+
+    fn unresolved_name(self, name: string) -> bool:
+        return (self.unsupported is None and self.errors.len() == 0 and not self.import_conflict(name) and
+                self.records.prelude.get(name) is None and not self.records.named_type(name) and
+                not self.records.contains(name) and self.records.class_types.get(name) is None and
+                self.records.enum_type(name) is None and self.records.protocol_layout(name) is None and
+                not self.active_generics.names.contains(name))

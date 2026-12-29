@@ -488,6 +488,9 @@ export class ScalarAnalysis:
                 return ''
             if candidate is Signature and candidate.generics.names.len() == 0 and node.value != 'main':
                 return self.named_function_value(node, candidate, expected)
+            if candidate is None and self.unresolved_name(node.value):
+                self.error(node.token, 'E0361', `Undefined variable '{node.value}'`)
+                return ''
         if node.kind == 'BinaryExpression' or node.kind == 'LogicalExpression':
             return self.binary_type(node, expected)
         if node.kind == 'ChainedComparisonExpression':
