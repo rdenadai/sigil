@@ -89,6 +89,10 @@
             return true
         if target == 'sigil_module_3_std_8_language_4_core___Error':
             return self.error_conformance(actual) == ''
+        # Container conversions visit each element, including a child
+        # protocol whose parent has a different witness table.
+        if self.protocol_layout(actual) is RecordLayout and self.protocol_layout(target) is RecordLayout:
+            return self.extends_protocol(actual, target)
         if self.is_callable_kind(target) and self.is_callable_kind(actual):
             return self.same_callable_type(target, actual)
         if self.applications.len() == 0:

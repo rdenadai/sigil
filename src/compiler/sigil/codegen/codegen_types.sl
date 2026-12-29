@@ -357,7 +357,11 @@ export class LoweredTypes:
             signature.asynchronous := written.asynchronous
             signature.effects := written.effects
             signature.module_name := written.module_name
-            signature.class_bindings := bindings
+            if written.class_bindings.len() == 0:
+                signature.class_bindings := bindings
+            else:
+                for variable, argument in written.class_bindings:
+                    signature.class_bindings.set(variable, records.substitute(argument, bindings))
             signature.default_effects := written.default_effects
             signature.inherited_defaults := written.inherited_defaults
             signature.pure := written.pure

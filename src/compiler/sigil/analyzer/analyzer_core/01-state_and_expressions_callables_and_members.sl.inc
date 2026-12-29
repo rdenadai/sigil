@@ -343,6 +343,13 @@
                             self.place_protocol(value, member, destination, layout, placement ?? value.token)
                         break
             return true
+        if target != actual and self.records.base(target) == 'Option' and self.records.base(actual) == 'Option':
+            let payload = self.records.arguments(target).get(0)
+            let source = self.records.arguments(actual).get(0)
+            let destination = self.records.protocol_layout(payload)
+            if destination is RecordLayout and source != 'Unknown':
+                self.place_protocol(value, source, payload, destination, placement ?? value.token)
+                return true
         if self.defer_pure_callback(needed, actual, value):
             return true
         if self.records.accepts(target, actual):

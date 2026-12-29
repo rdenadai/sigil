@@ -20,7 +20,7 @@
             else:
                 let canonical = self.record_identity(node.value)
                 let previous = self.records.protocol_layout(node.value)
-                if previous is RecordLayout and (previous.name == canonical or not self.records.shadow_iteration_protocol(node.value)):
+                if previous is RecordLayout and (previous.name == canonical or not self.records.shadow_prelude_protocol(node.value)):
                     self.skip(node.token)
                     return
                 self.records.declare_protocol(node.value, node.token, generics, qualified=canonical)
@@ -227,6 +227,13 @@
                 parameters.append(self.records.substitute(parameter, bindings))
             let returns = self.records.substitute(signature.return_type, bindings)
             let substituted = Signature(name, signature.token, signature.parameters, parameters, returns, [], signature.generics)
+            substituted.module_name := signature.module_name
+            substituted.default_effects := signature.default_effects
+            if signature.class_bindings.len() == 0:
+                substituted.class_bindings := bindings
+            else:
+                for variable, argument in signature.class_bindings:
+                    substituted.class_bindings.set(variable, self.records.substitute(argument, bindings))
             substituted.pure := signature.pure
             substituted.blocking := signature.blocking
             substituted.asynchronous := signature.asynchronous
