@@ -133,8 +133,11 @@
         return true
 
     fn covers_tuple_pattern(self, pattern: Node, subject: string) -> bool:
-        if covers_fixed_tuple(pattern):
-            return true
+        if pattern.kind == 'BindingPattern':
+            return self.covers_tuple_pattern(pattern.children.get(0), subject)
+        if pattern.kind != 'TuplePattern' and covers_fixed_tuple(pattern):
+            let owner = self.records.enum_type(subject)
+            return owner is not EnumLayout or owner.records.get(variant_name(pattern)) is None
         if pattern.kind == 'StructPattern':
             # A field pattern on a known class does not discriminate variants.
             # Keep Option, Union and protocol subjects refutable.
@@ -148,9 +151,14 @@
         if pattern.kind != 'TuplePattern' or self.records.base(subject) != 'tuple':
             return false
         let types = self.records.arguments(subject)
+        let offset: int64 = 0
         for index in 0..pattern.children.len():
             let part = pattern.children.get(index)
-            if part.kind != 'RestPattern' and (index >= types.len() or not self.covers_tuple_pattern(part, types.get(index))):
+            if part.kind == 'RestPattern':
+                offset := types.len() - pattern.children.len()
+                continue
+            let position = index + offset
+            if position < 0 or position >= types.len() or not self.covers_tuple_pattern(part, types.get(position)):
                 return false
         return true
 
@@ -162,7 +170,7 @@
                     return false
             else if (self.classes.get(family) is None and not self.testable_protocol(part) and
                      self.records.enum_type(part) is None and not part.starts_with('$') and
-                     family != 'list' and part not in ['bool', 'byte', 'char', 'int8', 'int32', 'int64', 'float32', 'float64', 'string']):
+                     family not in ['list', 'Option', 'Result'] and part not in ['bool', 'byte', 'char', 'int8', 'int32', 'int64', 'float32', 'float64', 'string']):
                 return false
         return true
 
@@ -245,7 +253,7 @@
             return ''
         let optional_class = family == 'Option' and self.classes.get(self.records.base(self.records.arguments(subject).get(0))) is ClassLayout
         if ((family not in ['Result', 'tuple'] and not optional_class and not union_subject and self.records.contains_class(subject)) or
-            (self.class_order.len() != 0 and self.composite_enum_match(subject))):
+            (self.class_order.len() != 0 and self.composite_enum_match(subject) and self.records.contains_class(subject))):
             self.skip(node.token)
             return ''
         let enumeration = self.records.enum_type(subject)
@@ -321,24 +329,28 @@
         let covered = union_subject ? self.covers_union(subject, patterns) : covers_match(subject, patterns, self.records)
         if not covered and family == 'Option' and self.records.enum_type(self.records.arguments(subject).get(0)) is None:
             covered := self.covers_union(subject, patterns)
-        if family == 'tuple' and not covered:
-            for pattern in patterns:
-                covered := covered or self.covers_tuple_pattern(pattern, subject)
-            if not covered:
-                self.skip(final.token)
+        let product = family == 'tuple' or self.records.contains(subject) and enumeration is None
+        if not covered and not union_subject and (product or enumeration is EnumLayout or names_missing_cases(subject, self.records) or family == 'Option'):
+            let missing = missing_patterns(subject, patterns, self.records, node.token)
+            if missing.len() == 0:
+                covered := true
+            else if missing.get(0) != '@limit' and missing.get(0) != '_':
+                let category = enumeration is EnumLayout ? 'variant' : (family == 'Option' ? 'member' : 'case')
+                let shown = self.records.shown(subject, source_types=true)
+                let plural = missing.len() == 1 ? category : `{category}s`
+                let detail = `missing {plural}: {', '.join(missing)}`
+                let hint = ''.join(['Add an arm such as `', missing.get(0), ' => ...`, or a final `_` arm'])
+                self.error(node.token, 'E0320', `match does not cover every {category} of {shown}`, note=detail, help=hint)
                 return ''
         if union_subject and not covered:
             self.error(node.token, 'E0320', `match does not cover every member of {self.records.shown(subject)}`)
             return ''
         if not covered and enumeration is EnumLayout:
-            if combined_variant_fields(patterns, subject, enumeration, self.records):
-                self.skip(node.token)
-                return ''
-            self.error(node.token, 'E0320', `match does not cover every variant of {subject}`)
+            self.error(node.token, 'E0320', `match does not cover every variant of {self.records.shown(subject, source_types=true)}`)
             return ''
         if not covered and (names_missing_cases(subject, self.records) or family == 'Option'):
             let category = family == 'Option' ? 'member' : 'case'
-            self.error(node.token, 'E0320', `match does not cover every {category} of {subject}`)
+            self.error(node.token, 'E0320', `match does not cover every {category} of {self.records.shown(subject, source_types=true)}`)
             return ''
         if (not covered or final.kind == 'IdentifierPattern') and family != 'Option' and not union_subject and enumeration is None:
             let wildcard = bare_wildcard(final)

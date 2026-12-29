@@ -130,22 +130,6 @@ export fn unreachable_variant(pattern: Node, subject: string, enumeration: EnumL
                 return false
     return true
 
-export fn combined_variant_fields(patterns: list[Node], subject: string, enumeration: EnumLayout, records: RecordLayouts) -> bool:
-    let choices: list[Node] = []
-    for pattern in patterns:
-        gather_choices(pattern, choices)
-    let covered = enum_coverage(subject, enumeration, choices, records)
-    for variant in enumeration.variants:
-        if covered.contains(variant):
-            continue
-        let matching = 0
-        for choice in choices:
-            if selects_variant(choice, enumeration, variant):
-                matching += 1
-        if matching > 1:
-            return true
-    return false
-
 fn tuple_boolean_width(kind: string, records: RecordLayouts) -> int64:
     if kind == 'bool':
         return 1
@@ -159,7 +143,8 @@ fn tuple_boolean_width(kind: string, records: RecordLayouts) -> int64:
 
 fn matches_tuple_case(pattern: Node, kind: string, bits: int64, offset: int64, records: RecordLayouts) -> bool:
     if irrefutable(pattern):
-        return true
+        let owner = records.enum_type(kind)
+        return owner is not EnumLayout or owner.records.get(variant_name(pattern)) is None
     if pattern.kind in ['BindingPattern', 'OrPattern']:
         for child in pattern.children:
             if matches_tuple_case(child, kind, bits, offset, records):
@@ -231,6 +216,8 @@ export fn covers_match(subject: string, patterns: list[Node], records: RecordLay
                 present.append(choice)
             else if irrefutable(choice):
                 return true
+            else:
+                present.append(choice)
         return absent and covers_match(payload, present, records)
     let truth = false
     let falsehood = false
@@ -264,3 +251,225 @@ export fn names_missing_cases(subject: string, records: RecordLayouts) -> bool:
 
 export fn var_pattern(pattern: Node) -> bool:
     return pattern.kind == 'IdentifierPattern' or pattern.kind == 'ShorthandPattern'
+
+# Specialize one column of the remaining arms at a time. Keep fields on
+# the same row so that (Red, _) and (_, true) cannot cover (Green, false).
+class Coverage:
+    records: RecordLayouts
+    wildcard: Node
+    steps: int64 = 0
+
+    fn new(records: RecordLayouts, wildcard: Node):
+        self.records = records
+        self.wildcard = wildcard
+
+    fn choices(self, kind: string) -> list[string]:
+        if kind == 'bool':
+            return ['true', 'false']
+        let family = self.records.base(kind)
+        if family == 'Option':
+            return ['None', 'present']
+        if family == 'Result':
+            return ['Ok', 'Err']
+        let owner = self.records.enum_type(kind)
+        if owner is EnumLayout:
+            return owner.variants
+        return ['_']
+
+    fn accepts_all(self, kind: string, pattern: Node) -> bool:
+        if pattern.kind == 'WildcardPattern' or pattern.kind == 'ShorthandPattern':
+            return true
+        if pattern.kind == 'IdentifierPattern':
+            let payload = self.records.base(kind) == 'Option' ? self.records.arguments(kind).get(0) : kind
+            let owner = self.records.enum_type(payload)
+            return owner is not EnumLayout or owner.records.get(variant_name(pattern)) is None
+        return rest_only(pattern) and self.records.base(kind) == 'list'
+
+    fn selects(self, pattern: Node, kind: string, choice: string) -> bool:
+        if self.accepts_all(kind, pattern):
+            return true
+        let family = self.records.base(kind)
+        if family == 'Option':
+            return (pattern.kind == 'NoneLiteral') == (choice == 'None')
+        if kind == 'bool':
+            return pattern.kind == 'BooleanLiteral' and pattern.value == choice
+        if family == 'Result':
+            return pattern.kind == 'ResultPattern' and pattern.value == choice
+        if family == 'tuple':
+            return pattern.kind == 'TuplePattern'
+        if self.records.enum_type(kind) is not None:
+            return variant_name(pattern) == choice
+        return pattern.kind == 'StructPattern' and self.records.contains(kind)
+
+    fn field_pattern(self, part: Node, name: string) -> Node:
+        for field in part.children:
+            if field.kind != 'RestPattern' and field.value == name and field.children.len() > 0:
+                return field.children.get(0)
+        return self.wildcard
+
+    fn parts(self, pattern: Node, kind: string, fields: list[string], width: int64) -> list[Node]:
+        let result: list[Node] = []
+        if self.accepts_all(kind, pattern):
+            for index in 0..width:
+                result.append(self.wildcard)
+            return result
+        let family = self.records.base(kind)
+        if family == 'Option' and width == 1:
+            result.append(pattern.kind == 'TypePattern' ? pattern.children.get(0) : pattern)
+        else if family == 'Result':
+            result.append(pattern.children.get(0))
+        else if family == 'tuple':
+            for index in 0..width:
+                if index < pattern.children.len() and pattern.children.get(index).kind != 'RestPattern':
+                    result.append(pattern.children.get(index))
+                else:
+                    result.append(self.wildcard)
+        else:
+            for name in fields:
+                result.append(self.field_pattern(pattern, name))
+        return result
+
+    fn render(self, kind: string, choice: string, fields: list[string], parts: list[string]) -> string:
+        let family = self.records.base(kind)
+        if family == 'Result':
+            return `{choice}({parts.get(0)})`
+        if family == 'Option':
+            return choice == 'None' ? 'None' : parts.get(0)
+        if family == 'tuple':
+            for value in parts:
+                if value != '_':
+                    return `({', '.join(parts)})`
+            return '_'
+        let selected: list[string] = []
+        for index in 0..fields.len():
+            if parts.get(index) != '_':
+                selected.append(`{fields.get(index)}: {parts.get(index)}`)
+        if selected.len() == 0:
+            return choice
+        let label = choice == '_' ? self.records.shown(kind, source_types=true) : choice
+        return ''.join([label, ' { ', ', '.join(selected), ' }'])
+
+    # A successful proof returns no witness. Otherwise the first entry
+    # describes the current column, followed by a witness for its siblings.
+    fn explore(self, columns: list[string], rows: list[list[Node]], depth: int64) -> list[string]:
+        self.steps += 1 + rows.len()
+        if self.steps > 20000 or depth > 128:
+            return ['@limit']
+        if rows.len() == 0:
+            let missing: list[string] = []
+            for column in columns:
+                missing.append('_')
+            return missing
+        if columns.len() == 0:
+            return []
+        let kind = columns.get(0)
+        let active = false
+        for row in rows:
+            if not self.accepts_all(kind, row.get(0)):
+                active := true
+            else:
+                let total = true
+                for index in 1..columns.len():
+                    if not self.accepts_all(columns.get(index), row.get(index)):
+                        total := false
+                        break
+                if total:
+                    return []
+        if not active:
+            let rest: list[string] = []
+            for index in 1..columns.len():
+                rest.append(columns.get(index))
+            let tails: list[list[Node]] = []
+            for row in rows:
+                let tail: list[Node] = []
+                for index in 1..columns.len():
+                    tail.append(row.get(index))
+                tails.append(tail)
+            let witness = self.explore(rest, tails, depth + 1)
+            if witness.len() == 0 or witness.get(0) == '@limit':
+                return witness
+            let result = ['_']
+            for value in witness:
+                result.append(value)
+            return result
+        for choice in self.choices(kind):
+            let witness = self.split(columns, rows, choice, depth)
+            if witness.len() != 0:
+                return witness
+        return []
+
+    fn split(self, columns: list[string], rows: list[list[Node]], choice: string, depth: int64) -> list[string]:
+        let kind = columns.get(0)
+        let family = self.records.base(kind)
+        let inner: list[string] = []
+        let fields: list[string] = []
+        let equations: map[string, string] = {}
+        let owner = self.records.enum_type(kind)
+        let layout = self.records.get(kind)
+        let arguments: map[string, string] = {}
+        if owner is EnumLayout:
+            layout := self.records.get(owner.records.get(choice, ''))
+            let template = owner.variant_results.get(choice, '')
+            if template != '':
+                let site = `coverage_{depth}`
+                if not self.records.solve_variant_equations(kind, self.records.rename_variant_parameters(owner, template, site), equations):
+                    return []
+                for name in owner.generics.names:
+                    arguments.set(`${name}`, self.records.effective_arm_kind(`$__variant_{site}_{name}`, equations))
+        if family == 'tuple':
+            inner := self.records.arguments(kind).clone()
+        else if family == 'Option' and choice == 'present':
+            inner.append(self.records.arguments(kind).get(0))
+        else if family == 'Result':
+            inner.append(self.records.arguments(kind).get(choice == 'Ok' ? 0 : 1))
+        else if layout is RecordLayout:
+            if arguments.len() == 0:
+                arguments := self.records.bindings(layout, kind)
+            for entry in layout.fields:
+                fields.append(entry.name)
+                inner.append(self.records.substitute(entry.kind, arguments))
+        let width = inner.len()
+        for index in 1..columns.len():
+            inner.append(self.records.effective_arm_kind(columns.get(index), equations))
+        let selected: list[list[Node]] = []
+        for row in rows:
+            let alternatives: list[Node] = []
+            gather_choices(row.get(0), alternatives)
+            for part in alternatives:
+                if self.selects(part, kind, choice):
+                    let next = self.parts(part, kind, fields, width)
+                    for index in 1..row.len():
+                        next.append(row.get(index))
+                    selected.append(next)
+        let missing: list[string] = []
+        if selected.len() == 0:
+            for column in inner:
+                missing.append('_')
+        else:
+            missing := self.explore(inner, selected, depth + 1)
+            if missing.len() == 0 or missing.get(0) == '@limit':
+                return missing
+        let components: list[string] = []
+        for index in 0..width:
+            components.append(missing.get(index))
+        let result = [self.render(kind, choice, fields, components)]
+        for index in width..missing.len():
+            result.append(missing.get(index))
+        return result
+
+    pub fn find(self, kind: string, patterns: list[Node]) -> list[string]:
+        let rows: list[list[Node]] = []
+        for pattern in patterns:
+            rows.append([pattern])
+        let missing: list[string] = []
+        for choice in self.choices(kind):
+            let witness = self.split([kind], rows, choice, 0)
+            if witness.len() > 0:
+                if witness.get(0) == '@limit':
+                    return ['@limit']
+                missing.append(witness.get(0))
+        return missing
+
+export fn missing_patterns(subject: string, patterns: list[Node], records: RecordLayouts, token: Token) -> list[string]:
+    let coverage = Coverage(records, Node('WildcardPattern', '_', token, []))
+    return coverage.find(subject, patterns)
