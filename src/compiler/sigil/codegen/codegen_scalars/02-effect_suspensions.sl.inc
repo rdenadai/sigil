@@ -2,6 +2,14 @@
     # once. Continuations get their own local slots; the unused original
     # also runs its cleanup.
     fn handle_single_suspension(self, original: Node, clause: Node, kind: string) -> Result[Operand, CodegenError]:
+        let placeholders: list[string] = []
+        let result = self.lower_single_suspension(original, clause, kind, placeholders)
+        for id in placeholders:
+            let _ = self.kinds.remove(id)
+        return result
+
+    fn lower_single_suspension(self, original: Node, clause: Node, kind: string,
+                               placeholders: list[string]) -> Result[Operand, CodegenError]:
         let node = original
         let subject = node.children.get(0)
         if subject.kind == 'EffectBranch':
@@ -61,6 +69,8 @@
         if forwarding is None and not instance:
             callbacks := self.confirmed_callback_requests(computation, subject)
         let commands = self.expose_forwarded_requests(computation.body, computation, callbacks=callbacks)
+        if forwarding is None and not instance:
+            commands := self.local_suspension_calls(computation, commands, placeholders)
         # A literal argument can select a single branch before capturing
         # its operands. Only fold branches that have no entry-side effects.
         if branches.len() == 3 and branches.get(0).kind == 'Identifier' and forwarding is None and not instance:
@@ -277,61 +287,6 @@
                 not self.plan_binding_stages(suspension, operation_key, count_requests, used, direct=prefix_operations)):
                 return Err(unsupported(clause))
         return self.emit_suspension(node, clause, kind, suspension, fallback_slot=fallback_slot, optional_call=optional_call, condition=condition)
-
-    fn effect_lambda_signature(self, node: Node, kind: string) -> Option[Signature]:
-        if node.kind != 'LambdaExpression' or not has_callable_user_effects(kind) or self.substitutions.len() != 0:
-            return None
-        let body = node.children.get(2).children.get(0)
-        if body.kind != 'PerformExpression':
-            return None
-        let parts = callable_parts(kind)
-        let parameters: list[Node] = [...node.children.get(0).children]
-        if parts.len() != parameters.len() + 1 or parts != callable_parts(self.node_kind(node)):
-            return None
-        let returned = parts.get(parts.len() - 1)
-        if not self.suspension_type(returned) or self.node_kind(body) != returned:
-            return None
-        for index in 0..(body.children.len() - 1):
-            if not self.suspension_input_call(body.children.get(index)):
-                return None
-        let types: list[string] = []
-        for index in 0..parameters.len():
-            let parameter = parts.get(index)
-            if not self.suspension_type(parameter):
-                return None
-            types.append(parameter)
-        for name in self.lambda_capture_names(body, parameters):
-            let slot = self.values.get(name)
-            if slot is not StorageSlot or not self.suspension_type(slot.kind):
-                return None
-            parameters.append(Node('Identifier', name, body.token, []))
-            types.append(slot.kind)
-        let result = Node('ReturnStatement', '', body.token, [body])
-        return Signature('', body.token, parameters, types, returned, [result], GenericParameters())
-
-    fn handle_lambda_suspension(self, node: Node, clause: Node, kind: string,
-                                binding: StorageSlot) -> Result[Operand, CodegenError]:
-        let signature = self.effect_lambdas.get(binding.address)
-        if signature is not Signature or signature.return_type != kind:
-            return Err(unsupported(clause))
-        let request = signature.body.get(0).children.get(0)
-        let handled = clause.children.get(clause.children.len() - 2)
-        let bindings = clause.children.get(clause.children.len() - 1)
-        if bindings.value == 'short' or self.effect_key(request.children.get(request.children.len() - 1)) != self.effect_key(handled):
-            return Err(unsupported(clause))
-        let subject = node.children.get(0)
-        let arity = callable_parts(binding.kind).len() - 1
-        if subject.children.len() != arity:
-            return Err(unsupported(subject))
-        for argument in subject.children:
-            if not self.suspension_input_call(argument) or argument.kind in ['NamedArgument', 'SpreadExpression']:
-                return Err(unsupported(argument))
-        let operation = try self.effect_operation(handled)
-        let capture_tail_call = self.effect_factory_bindings.contains(binding.address)
-        let suspension = EffectSuspension(signature, operation, request, [], [], [], 0, signature.body,
-                                          signature.parameter_types, None, closure=binding,
-                                          capture_tail_call=capture_tail_call)
-        return self.emit_suspension(node, clause, kind, suspension)
 
     fn handle_direct_suspension(self, node: Node, clause: Node, kind: string) -> Result[Operand, CodegenError]:
         let request = node.children.get(0)

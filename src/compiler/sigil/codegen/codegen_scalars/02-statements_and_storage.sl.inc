@@ -148,7 +148,7 @@
             let kind = self.node_kind(node)
             let factory_signature = self.effect_factory_signature(node, child, kind)
             let lambda_signature = factory_signature is Signature ? factory_signature :
-                node.kind == 'ConstantDeclaration' ? self.effect_lambda_signature(child, kind) : None
+                self.effect_lambda_signature(node, child, kind)
             self.bind(node.value, try self.convert(operand, kind, child), effect_lambda=lambda_signature,
                       effect_factory=factory_signature is Signature)
             return Ok(false)

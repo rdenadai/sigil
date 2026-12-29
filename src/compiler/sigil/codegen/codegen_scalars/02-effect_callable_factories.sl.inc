@@ -440,3 +440,155 @@
         if instance.signature.parameter_types != entry.parameter_types:
             return Ok(None)
         return Ok(instance)
+
+    fn effect_lambda_signature(self, binding: Node, node: Node, kind: string) -> Option[Signature]:
+        if node.kind != 'LambdaExpression' or not has_callable_user_effects(kind) or self.substitutions.len() != 0:
+            return None
+        let source = self.source_body
+        if (binding.kind != 'ConstantDeclaration' and
+            (source is not list[Node] or self.effect_factory_binding_written(source, binding.value))):
+            return None
+        let body = node.children.get(2).children.get(0)
+        let request = self.branch_request(body, {}, {})
+        if request is not Node or self.count_effect_requests([body], self.effect_key(request.children.get(request.children.len() - 1))) != 1:
+            return None
+        let parts = callable_parts(kind)
+        let parameters: list[Node] = [...node.children.get(0).children]
+        if parts.len() != parameters.len() + 1 or parts != callable_parts(self.node_kind(node)):
+            return None
+        let returned = parts.get(parts.len() - 1)
+        if not self.suspension_type(returned) or self.node_kind(body) != returned:
+            return None
+        for index in 0..(request.children.len() - 1):
+            if not self.suspension_input_call(request.children.get(index)):
+                return None
+        let types: list[string] = []
+        for index in 0..parameters.len():
+            let parameter = parts.get(index)
+            if not self.suspension_type(parameter):
+                return None
+            types.append(parameter)
+        for name in self.lambda_capture_names(body, parameters):
+            let slot = self.values.get(name)
+            if slot is not StorageSlot or not self.suspension_type(slot.kind):
+                return None
+            parameters.append(Node('Identifier', name, body.token, []))
+            types.append(slot.kind)
+        let result = Node('ReturnStatement', '', body.token, [body])
+        return Signature('', body.token, parameters, types, returned, [result], GenericParameters())
+
+    fn handle_lambda_suspension(self, node: Node, clause: Node, kind: string,
+                                binding: StorageSlot) -> Result[Operand, CodegenError]:
+        let signature = self.effect_lambdas.get(binding.address)
+        if signature is not Signature or signature.return_type != kind:
+            return Err(unsupported(clause))
+        let request = self.branch_request(signature.body.get(0).children.get(0), {}, {})
+        if request is not Node:
+            return Err(unsupported(clause))
+        let handled = clause.children.get(clause.children.len() - 2)
+        let bindings = clause.children.get(clause.children.len() - 1)
+        if bindings.value == 'short' or self.effect_key(request.children.get(request.children.len() - 1)) != self.effect_key(handled):
+            return Err(unsupported(clause))
+        let subject = node.children.get(0)
+        let arity = callable_parts(binding.kind).len() - 1
+        if subject.children.len() != arity:
+            return Err(unsupported(subject))
+        for argument in subject.children:
+            if not self.suspension_input_call(argument) or argument.kind in ['NamedArgument', 'SpreadExpression']:
+                return Err(unsupported(argument))
+        let operation = try self.effect_operation(handled)
+        let capture_tail_call = self.effect_factory_bindings.contains(binding.address)
+        let suspension = EffectSuspension(signature, operation, request, [], [], [], 0, signature.body,
+                                          signature.parameter_types, None, closure=binding,
+                                          capture_tail_call=capture_tail_call)
+        return self.emit_suspension(node, clause, kind, suspension)
+
+    # A local lambda called directly with literal inputs can use the
+    # ordinary binding stages. Do not hoist through a guard, move a user
+    # call across the suspension, or reuse annotations across call sites.
+    fn local_suspension_calls(self, routine: Signature, statements: list[Node], placeholders: list[string]) -> list[Node]:
+        if statements.len() < 2 or self.substitutions.len() != 0:
+            return statements
+        let declaration = statements.get(0)
+        if declaration.kind not in ['VariableDeclaration', 'ConstantDeclaration'] or declaration.children.len() == 0:
+            return statements
+        let lambda_node = declaration.children.get(declaration.children.len() - 1)
+        if lambda_node.kind != 'LambdaExpression' or not has_callable_user_effects(self.node_kind(lambda_node)):
+            return statements
+        let parameters = lambda_node.children.get(0).children
+        let body = lambda_node.children.get(2).children.get(0)
+        let types = callable_parts(self.node_kind(lambda_node))
+        if parameters.len() != 1 or types.len() != 2 or self.node_kind(body) != types.get(1):
+            return statements
+        let parameter = parameters.get(0).value
+        if not self.literal_lambda_body(body):
+            return statements
+        let commands: list[Node] = []
+        let names: set[string] = {}
+        for part in routine.parameters:
+            names.add(part.value)
+        for index in 1..statements.len():
+            let statement = statements.get(index)
+            if (statement.kind not in ['VariableDeclaration', 'ConstantDeclaration', 'ReturnStatement'] or
+                statement.children.len() == 0 or names.contains(statement.value) or statement.value == declaration.value):
+                return statements
+            let children: list[Node] = [...statement.children]
+            let value = children.get(children.len() - 1)
+            let replacement = self.expand_lambda_sites(value, declaration.value, parameter, types, body, commands, placeholders)
+            if replacement is not Node:
+                return statements
+            children.set(children.len() - 1, replacement)
+            commands.append(Node(statement.kind, statement.value, statement.token, children))
+        return placeholders.len() == 0 ? statements : commands
+
+    fn literal_lambda_body(self, node: Node) -> bool:
+        if node.kind not in ['Identifier', 'PerformExpression', 'OperationReference', 'OperationName', 'StringTemplate',
+                             'TemplateText', 'BinaryExpression', 'IntegerLiteral', 'BooleanLiteral', 'StringLiteral',
+                             'MatchExpression', 'MatchArm', 'WildcardPattern']:
+            return false
+        for part in node.children:
+            if not self.literal_lambda_body(part):
+                return false
+        return true
+
+    fn replace_lambda_parameter(self, body: Node, parameter: string, argument: Node) -> Node:
+        if body.kind == 'Identifier' and body.value == parameter:
+            return argument
+        if body.children.len() == 0:
+            return body
+        let parts: list[Node] = []
+        for child in body.children:
+            parts.append(self.replace_lambda_parameter(child, parameter, argument))
+        return Node(body.kind, body.value, body.token, parts)
+
+    fn expand_lambda_sites(self, node: Node, name: string, parameter: string, types: list[string], body: Node,
+                           commands: list[Node], placeholders: list[string]) -> Option[Node]:
+        if node.kind == 'CallExpression':
+            if node.value != name or node.children.len() != 1 or self.node_kind(node) != types.get(1):
+                return None
+            let input = node.children.get(0)
+            if input.kind not in ['IntegerLiteral', 'BooleanLiteral', 'StringLiteral'] or self.node_kind(input) != types.get(0):
+                return None
+            let value = self.replace_lambda_parameter(body, parameter, input)
+            let binding = `@lambda.{node.token.line}.{node.token.column}`
+            for tag in ['VariableDeclaration', 'Identifier']:
+                let id = key(tag, node.token, binding)
+                placeholders.append(id)
+                self.kinds.set(id, Annotation { kind: tag, token: node.token, value: binding, inferred: types.get(1) })
+            commands.append(Node('VariableDeclaration', binding, node.token, [value]))
+            return Node('Identifier', binding, node.token, [])
+        if node.kind == 'Identifier':
+            return node.value == name ? None : node
+        if node.kind in ['IntegerLiteral', 'StringLiteral', 'BooleanLiteral', 'TemplateText']:
+            return node
+        if node.kind not in ['StringTemplate', 'BinaryExpression', 'Parenthesized']:
+            return None
+        let children: list[Node] = []
+        for part in node.children:
+            if node.kind == 'BinaryExpression' and part.kind == 'BinaryExpression':
+                return None
+            let item = self.expand_lambda_sites(part, name, parameter, types, body, commands, placeholders)
+            if item is not Node:
+                return None
+            children.append(item)
+        return Node(node.kind, node.value, node.token, children)
