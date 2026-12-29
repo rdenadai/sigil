@@ -396,6 +396,9 @@
             callee := specialized.label
             bindings := specialized.bindings
             if target.native_intrinsic == '':
+                if junction_kind(target.return_type) and self.junction_parameters(invocation, target).len() != 0:
+                    # Only the distributed call has a junction result. Each callback invokes the same scalar body.
+                    target.return_type := self.unit.analysis.records.substitute(declared.return_type, bindings)
                 self.layouts.register_specialization(specialized)
         if target.native_intrinsic in ['sigil_list_held_once', 'sigil_item_held_once', 'sigil_object_held_once']:
             return self.unique_collection_value(target.native_intrinsic, invocation)
@@ -406,7 +409,7 @@
         let produced = self.node_kind(node)
         let distributed: set[int64] = junction_kind(produced) ? self.junction_parameters(invocation, target) : {}
         if (distributed.len() != 0 and (foreign or target.native_intrinsic != '' or user_effects(target) or
-            target.asynchronous or declared.generics.names.len() != 0 or target.measure_group != '' or self.has_precondition(target))):
+            target.asynchronous or target.measure_group != '' or self.has_precondition(target))):
             return Err(unsupported(node))
         if distributed.len() > 1:
             for argument in invocation.children:

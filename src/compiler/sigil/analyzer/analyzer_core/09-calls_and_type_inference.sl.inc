@@ -203,7 +203,8 @@
             if self.records.junction(actual) and not self.records.junction(wanted) and wanted != 'bool':
                 if self.records.base(signature.return_type) == 'Task':
                     return self.junction_task_error(node.token)
-                if (parent_call or parent_pool or signature.class_constructor or signature.name != node.value or
+                if (parent_call or parent_pool or signature.class_constructor or
+                        signature.name != node.value and self.imported_functions.get(node.value) is None or
                         signature.class_callable and obligation_anchor is None or
                         not self.junction_argument_fits(wanted, actual, 0)):
                     self.skip(value.token)
@@ -631,6 +632,7 @@
         if exact_arity and arguments.len() != positions.len():
             self.arity_error(node, signature, arguments.len())
             return result
+        let routed: list[string] = []
         for index in 0..positions.len():
             let position = positions.get(index)
             if position < 0:
@@ -647,6 +649,13 @@
                 (signature.name != 'where' or index != 0) and self.records.base(wanted) == 'Matrix' and matrix_element(actual)):
                 if not self.matrix_argument_scalar(value, actual, wanted):
                     return ''
+                continue
+            if (not infer_remaining and not signature.class_callable and signature.native_intrinsic == '' and
+                self.records.junction(actual) and not self.records.junction(wanted) and wanted != 'bool' and
+                self.junction_argument_fits(wanted, actual, 0)):
+                if self.records.holds_task(result):
+                    return self.junction_task_error(node.token)
+                routed.append(actual)
                 continue
             if wanted == 'int8' and not self.fits_narrow_literal(wanted, value):
                 return ''
@@ -667,6 +676,8 @@
                 if bindings.get(key) is None:
                     bindings.set(key, signature.class_bindings.get(key, ''))
             self.capture_specialized_call(origin, positions, resolved, types, bindings)
+        if routed.len() != 0:
+            return self.junction_call_result(routed, result, 0)
         if self.errors.len() == 0:
             self.check_known_preconditions(origin, signature, arguments, positions, bindings, inherited=inherited_precondition)
         return result
