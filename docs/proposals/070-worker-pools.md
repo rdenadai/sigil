@@ -5,6 +5,9 @@ proposed: 2026-12-25
 approved: 2026-12-25
 implemented: 2026-12-25
 superseded-by:
+categories: [concurrency]
+depends-on: [045]
+related: [064, 082]
 ---
 
 # Worker Pools
@@ -183,3 +186,10 @@ Sockets stay where they were accepted. Only the data of a job goes to the pool.
 ## See also
 
 - [SEP-045: Workers and Isolates](045-workers-and-isolates.md)
+
+## Revision history
+
+### Update — 2026-12-28
+
+- Recorded worker isolation as a prerequisite for pools and linked TCP and HTTP
+  applications.

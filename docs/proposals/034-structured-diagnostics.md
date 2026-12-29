@@ -5,6 +5,9 @@ proposed: 2026-09-22
 approved: 2026-09-23
 implemented: 2026-12-17
 superseded-by:
+categories: [toolchain, errors]
+depends-on: []
+related: [035, 036]
 ---
 # Structured Type Diagnostics
 
@@ -309,3 +312,9 @@ Deferred by design: structured fix edits wait for `sigilc.diagnostics/2`.
 - [Linear and Affine Values](025-linear-types.md)
 - [Language reference](../lang/README.md)
 - [SEP index](README.md#sep-index)
+
+## Revision history
+
+### Update — 2026-12-28
+
+- Linked structured diagnostics to the formatter and linter for tooling compatibility.

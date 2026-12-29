@@ -5,6 +5,9 @@ proposed: 2026-09-11
 approved: 2026-09-11
 implemented: 2026-09-18
 superseded-by:
+categories: [fundamentals]
+depends-on: []
+related: [021, 022, 086]
 ---
 # Functions and Lambdas
 
@@ -257,3 +260,9 @@ ends.
 - [Variables](002-variables.md) for bindings that store lambdas.
 - [Primitive types](003-primitive-types.md) for parameter and return annotations.
 - [Operators](004-operators.md) for expression precedence.
+
+## Revision history
+
+### Update — 2026-12-28
+
+- Linked function signatures to generics, effects and bound methods.

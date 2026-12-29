@@ -39,7 +39,11 @@ def binary(tmp_path_factory: pytest.TempPathFactory) -> Path:
 
 
 @pytest.fixture
-def service(binary: Path, tmp_path: Path) -> Iterator[tuple[subprocess.Popen[str], int]]:
+def service(
+    binary: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> Iterator[tuple[subprocess.Popen[str], int]]:
+    monkeypatch.delenv("LOG_FORMAT", raising=False)
+    monkeypatch.delenv("LOG_LEVEL", raising=False)
     port = free_port()
     names = {"PORT": str(port), "WORKERS": "3", "PASSWORD": "a long one", "DATABASE": str(tmp_path / "n.db")}
     process = subprocess.Popen([binary], cwd=ROOT, env=os.environ | names, stderr=subprocess.PIPE, text=True)

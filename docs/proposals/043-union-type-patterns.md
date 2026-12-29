@@ -5,6 +5,9 @@ proposed: 2026-12-17
 approved: 2026-12-17
 implemented: 2026-12-17
 superseded-by:
+categories: [type-system]
+depends-on: [015]
+related: [049, 050]
 ---
 # Union Type Patterns
 
@@ -1056,3 +1059,9 @@ tests under ASan and the coverage program above.
 - [Surface Ergonomics](033-surface-ergonomics.md)
 - [Structured Type Diagnostics](034-structured-diagnostics.md)
 - [SEP index](README.md#sep-index)
+
+## Revision history
+
+### Update — 2026-12-28
+
+- Linked union type patterns to match expressions and related sum type designs.

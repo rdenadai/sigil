@@ -1,15 +1,21 @@
 ---
 sep: 000
 status: proposed
-proposed: 2026-09-21
+proposed: YYYY-MM-DD
 approved:
 implemented:
 superseded-by:
+categories: [fundamentals]
+depends-on: []
+related: []
 ---
 
 # Feature Name
 
-> **Status:** proposed
+> **Status:** proposed. Tracks #NNN.
+
+<!-- Replace 000, the date, category and issue. Use inline lists of three-digit
+IDs. Remove these instructions and replace the prompts before submitting. -->
 
 ## Motivation
 
@@ -61,9 +67,13 @@ Explain the main trade-offs and why the chosen interface fits Sigil.
 
 ## Decisions for review
 
-Record the selected behavior and rationale. List remaining decisions separately
-with a recommendation and what would settle each one. Resolve them before
-acceptance. Keep the status and dates consistent with the [index](README.md).
+| Question | Recommendation and trade-off | Decision or evidence still needed |
+| --- | --- | --- |
+| Which default should callers get? | Explain the common case. | Link the decision or describe the experiment. |
+
+Resolve each open question using the [acceptance checklist](README.md#acceptance-checklist).
+Record the approval date and link the decision. Keep implementation progress
+separate from design approval.
 
 ## Validation
 
@@ -75,11 +85,13 @@ resource cleanup and dependency failures where applicable.
 
 Name adjacent work that belongs elsewhere and any deferred features.
 
-## Status and references
+## Delivery and references
 
-Link the tracking issue, related SEPs and primary specifications. When the
-status becomes partial or implemented, add the guide and example links below
-the status line as required by the [lifecycle](README.md#lifecycle).
+Link related SEPs and primary specifications. For partial delivery, list
+available behavior and gaps. Add guide and example links directly below
+the status block as described in the [lifecycle](README.md#lifecycle).
+Use the [implementation checklist](README.md#implementation-checklist)
+before recording completion. Regenerate the [index](README.md#updating-the-index).
 
 ## Revision history
 

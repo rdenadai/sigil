@@ -5,6 +5,9 @@ proposed: 2026-12-24
 approved: 2026-12-24
 implemented: 2026-12-24
 superseded-by:
+categories: [serialization]
+depends-on: [063]
+related: [039, 067]
 ---
 
 # TOML
@@ -146,3 +149,10 @@ a table is called an object there: `server: expected an object but got 3`.
 
 - [SEP-063: JSON](063-json.md)
 - [SEP-039: Package Manager](039-package-manager.md)
+
+## Revision history
+
+### Update — 2026-12-28
+
+- Recorded the shared JSON decoding contract and linked package metadata and date
+  handling.
