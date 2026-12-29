@@ -90,7 +90,7 @@
             for kind in signature.hash_uses:
                 if not self.check_hashed_value(kind, node.token):
                     return ''
-            if not self.validate_print_uses(signature, signature.class_bindings, node.token):
+            if not self.validate_print_uses(signature, signature.class_bindings, obligation_anchor ?? node.token):
                 return ''
         let surface_types = self.matrix_public(signature) and (self.matrix_source_call(signature.name) or signature.name == 'divide') ? 1 : type_count
         if written_types is Node and written_types.children.len() != surface_types:

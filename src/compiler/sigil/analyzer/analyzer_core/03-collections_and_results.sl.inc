@@ -520,6 +520,10 @@
             return ''
         let message = `Cannot check membership of {self.records.shown(actual)} in {shown}`
         let operation = '`in`'
+        if signature.effects.len() != 0:
+            self.error(node.token, 'E0300', message, note=`'{shown}.contains' performs {self.displayed_text_effects(signature)}, and {operation} cannot`,
+                       help='Call the method: `values.contains(x)`')
+            return ''
         let note = `'{shown}.contains' performs Blocking, and {operation} cannot`
         self.checked_methods.append(CheckedMethodUse(method.signature, node.token, 'E0300', message,
             note=note, help='Call the method: `values.contains(x)`'))

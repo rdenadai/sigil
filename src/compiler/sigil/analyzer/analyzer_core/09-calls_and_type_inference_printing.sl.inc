@@ -24,6 +24,10 @@
             if self.records.junction(printed) and not self.records.junction_printable(printed):
                 self.error(token, 'E0382', `print does not support junction member type in '{self.records.shown(printed)}'`)
                 return false
+            if not printed.contains('$') and self.records.contains_class(printed):
+                let shown = self.records.shown(printed, source_types=true)
+                if not self.check_composite_text(printed, token, 'E0307', `print does not support argument type '{shown}'`, {}, generic_body=true):
+                    return false
             self.remember_print_use(printed)
         return true
 
@@ -166,7 +170,7 @@
                 self.records.contains_callable(kind) or self.records.holds_task(kind) or self.holds_cursor(kind)):
             self.error(anchors.get(0), 'E0307', `print does not support argument type '{self.records.shown(kind)}'`)
             return ''
-        if self.records.contains_class(kind):
+        if self.records.contains_class(kind) or self.records.protocol_layout(kind) is RecordLayout:
             let shown = self.records.shown(kind, source_types=true)
             if not self.check_composite_text(kind, anchors.get(0), 'E0307', `print does not support argument type '{shown}'`, {}):
                 return ''

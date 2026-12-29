@@ -387,7 +387,7 @@
             return ''
         if kinds.contains(''):
             return ''
-        let left = kinds.get(0)
+        let left = refinement_storage(kinds.get(0))
         if name == 'abs':
             if not numeric_type(left) or left == 'complex':
                 self.error(node.token, 'E0307', `abs expects a numeric argument, got {self.records.shown(left)}`)
@@ -395,7 +395,7 @@
             if spread:
                 self.annotate(node, left, '@builtin-spread')
             return left
-        let right = kinds.get(1)
+        let right = refinement_storage(kinds.get(1))
         if left != right and numeric_type(left) and numeric_type(right):
             if spread:
                 self.skip(node.token)

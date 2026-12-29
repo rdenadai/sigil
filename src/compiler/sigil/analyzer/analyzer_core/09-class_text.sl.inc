@@ -38,6 +38,14 @@
             self.annotate(node, 'string', binding_index=binding)
         return 'string'
 
+    fn displayed_text_effects(self, signature: Signature) -> string:
+        let names: list[string] = []
+        for required in signature.effects:
+            let declaration = self.exports.effect_catalog.get(required)
+            names.append(declaration is EffectOperations ? declaration.name : required)
+        names.sort()
+        return ', '.join(names)
+
     fn check_composite_text(self, kind: string, token: Token, code: string, message: string, seen: set[string],
                             field_path: string = '', generic_body: bool = false) -> bool:
         if not seen.add(kind):
@@ -49,6 +57,13 @@
             let shown = self.records.shown(kind, source_types=true)
             self.error(token, code, message, note=`{field_path}{shown} values have no text`)
             return false
+        let interface_layout = self.records.protocol_layout(kind)
+        if interface_layout is RecordLayout:
+            let method = interface_layout.methods.get('to_string')
+            if method is ClassMethod and method.signature.effects.len() != 0:
+                let effects = self.displayed_text_effects(method.signature)
+                self.error(token, code, message, note=`'{interface_layout.source_name}.to_string' performs {effects}: call it and show its result`)
+                return false
         let owner = self.records.root_method(kind, 'to_string')
         if owner is ClassLayout:
             let method = owner.methods.get('to_string')
@@ -62,7 +77,7 @@
                     return false
                 let advice = generic_body ? 'a generic body cannot perform it' : 'only a variable of that type has a text'
                 if signature.effects.len() != 0:
-                    let effects = ', '.join(signature.effects)
+                    let effects = self.displayed_text_effects(signature)
                     self.error(token, code, message, note=`{field_path}{description} performs {effects}: {advice}`)
                     return false
                 self.checked_methods.append(CheckedMethodUse(signature, token, code, message,

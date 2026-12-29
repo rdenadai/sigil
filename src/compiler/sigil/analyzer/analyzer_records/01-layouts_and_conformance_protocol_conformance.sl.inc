@@ -54,6 +54,47 @@
         # two implementations disagreeing on the same associated type fail.
         return self.conformance(actual, self.apply_type(layout.name, arguments), active, visited)
 
+    # A default class representation needs no text from its type arguments.
+    # Structural representations, however, render every stored element.
+    fn stringable_value(self, kind: string, active: GenericParameters, seen: set[string]) -> bool:
+        if kind.starts_with('$'):
+            return self.covers(kind, 'Stringable', active) or self.covers(kind, CORE_STRINGABLE, active)
+        if not seen.add(kind):
+            return true
+        if self.is_callable_kind(kind) or self.base(kind) in ['Task', 'Iterator', 'range']:
+            return false
+        let owner = self.root_method(kind, 'to_string')
+        if owner is ClassLayout:
+            let method = owner.methods.get('to_string')
+            if method is not ClassMethod:
+                return false
+            let signature = method.signature
+            return (method.public and not method.is_static and signature.parameter_types.len() == 0 and
+                    signature.return_type == 'string' and not signature.asynchronous and not signature.blocking and
+                    signature.effects.len() == 0 and signature.generics.names.len() == 0)
+        if self.class_layouts.get(self.base(kind)) is ClassLayout:
+            return true
+        let enumeration = self.enum_type(kind)
+        if enumeration is EnumLayout:
+            for name in enumeration.variants:
+                let applied = self.variant_storage(enumeration, name, kind)
+                if applied == '':
+                    continue
+                if not self.stringable_value(applied, active, seen):
+                    return false
+            return true
+        let layout = self.get(kind)
+        if layout is RecordLayout:
+            let bindings = self.bindings(layout, kind)
+            for field in layout.fields:
+                if not self.stringable_value(self.substitute(field.kind, bindings), active, seen):
+                    return false
+            return true
+        for part in self.arguments(kind):
+            if not self.stringable_value(part, active, seen):
+                return false
+        return true
+
     fn conformance(self, actual: string, required: string, active: GenericParameters, visited: set[string] = {}) -> string:
         if visited.contains(required):
             return ''
@@ -127,9 +168,14 @@
             if object_layout is ClassLayout and self.root_method(actual, 'clone') is None:
                 return `Protocol 'Cloneable' requires method 'clone'`
             return bound_failure(self.shown(actual), 'Cloneable')
-        if protocol_name == CORE_STRINGABLE and (layout is RecordLayout or
-            object_layout is ClassLayout and self.root_method(actual, 'to_string') is None):
-            return ''
+        if protocol_name in ['Stringable', CORE_STRINGABLE]:
+            if self.stringable_value(actual, active, {}):
+                return ''
+            if object_layout is ClassLayout:
+                return `Protocol 'Stringable' method 'to_string' has incompatible signature`
+            if layout is RecordLayout:
+                return `Record '{layout.source_name}' cannot conform to protocol 'Stringable' with methods`
+            return bound_failure(self.shown(actual, source_types=true), 'Stringable')
         if required_layout is RecordLayout:
             if required_layout.parents.len() > 0:
                 let bindings = self.bindings(required_layout, required)
@@ -199,7 +245,7 @@
             (self.base(actual) in ['tuple', 'tuple...'] or layout is RecordLayout or self.enum_type(actual) is EnumLayout) and
             self.orderable(actual, active)):
             return ''
-        if protocol_name == 'Stringable' or protocol_name == 'Equatable':
+        if protocol_name == 'Equatable':
             return ''
         let accepts = match protocol_name:
             'Hashable' => self.hashable(actual, active, 0)
@@ -467,6 +513,8 @@
         if refinement_storage(kind) == 'string':
             return 'char'
         let family = self.base(kind)
+        if family == 'tuple...' and self.arguments(kind).get(0) == 'complex':
+            return ''
         if family == 'map':
             return self.apply_type('Entry', self.arguments(kind))
         return family in ['Iterator', 'list', 'set', 'array', 'range', 'tuple...'] ? self.arguments(kind).get(0) : ''
