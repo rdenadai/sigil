@@ -142,7 +142,7 @@ markers, then run the generator with all merged proposal files present.
 | Status | Count |
 | --- | ---: |
 | proposed | 14 |
-| accepted | 9 |
+| accepted | 10 |
 | in-progress | 0 |
 | partial | 0 |
 | implemented | 89 |
@@ -150,16 +150,16 @@ markers, then run the generator with all merged proposal files present.
 | deferred | 0 |
 | rejected | 0 |
 | superseded | 0 |
-| **Total** | **114** |
+| **Total** | **115** |
 
 ## Categories
 
 | Category | Proposals |
 | --- | --- |
 | fundamentals | [001](001-comments-and-layout.md), [002](002-variables.md), [003](003-primitive-types.md), [004](004-operators.md), [005](005-strings.md), [006](006-control-flow.md), [007](007-functions.md), [008](008-builtins.md), [009](009-collections.md), [010](010-ranges.md), [011](011-pipe.md), [013](013-modules.md), [015](015-match.md), [018](018-result-and-try.md), [019](019-junctions.md), [020](020-custom-numeric-literals.md), [031](031-numeric-literal-separators.md), [032](032-chained-comparisons.md), [033](033-surface-ergonomics.md), [042](042-standard-library-modules.md) |
-| type-system | [003](003-primitive-types.md), [012](012-classes.md), [016](016-records.md), [017](017-protocols.md), [021](021-generics.md), [022](022-effects.md), [025](025-linear-types.md), [030](030-row-polymorphism.md), [043](043-union-type-patterns.md), [046](046-pure-functions.md), [048](048-refinement-types.md), [049](049-sum-types.md), [050](050-gadts.md), [052](052-simd-vector-types.md), [058](058-core-protocols.md), [086](086-methods-as-values.md), [095](095-complex-numbers-as-elements.md), [105](105-matrix-scalar-mapping.md), [119](119-union-type-syntax.md) |
+| type-system | [003](003-primitive-types.md), [012](012-classes.md), [016](016-records.md), [017](017-protocols.md), [021](021-generics.md), [022](022-effects.md), [025](025-linear-types.md), [030](030-row-polymorphism.md), [043](043-union-type-patterns.md), [046](046-pure-functions.md), [048](048-refinement-types.md), [049](049-sum-types.md), [050](050-gadts.md), [052](052-simd-vector-types.md), [058](058-core-protocols.md), [086](086-methods-as-values.md), [095](095-complex-numbers-as-elements.md), [105](105-matrix-scalar-mapping.md), [119](119-union-type-syntax.md), [120](120-closed-error-sets.md) |
 | memory | [024](024-regions.md), [025](025-linear-types.md), [045](045-workers-and-isolates.md), [053](053-persistent-collections.md), [092](092-weak-references.md) |
-| errors | [018](018-result-and-try.md), [028](028-iterator-values-and-consumption.md), [029](029-lazy-pipeline-operations.md), [034](034-structured-diagnostics.md), [061](061-errors-of-the-standard-library.md), [068](068-time-limits.md), [101](101-lazy-iterator-adapters.md) |
+| errors | [018](018-result-and-try.md), [028](028-iterator-values-and-consumption.md), [029](029-lazy-pipeline-operations.md), [034](034-structured-diagnostics.md), [061](061-errors-of-the-standard-library.md), [068](068-time-limits.md), [101](101-lazy-iterator-adapters.md), [120](120-closed-error-sets.md) |
 | concurrency | [023](023-async-await.md), [040](040-concurrent-executor-and-async-io.md), [041](041-generators-and-yield.md), [044](044-process.md), [045](045-workers-and-isolates.md), [064](064-tcp-servers.md), [068](068-time-limits.md), [069](069-stopping-a-service.md), [070](070-worker-pools.md), [082](082-http.md), [093](093-groups-of-tasks.md), [112](112-asynchronous-udp-datagrams.md), [113](113-typed-dns-queries.md), [114](114-task-local-async-locks.md) |
 | verification | [022](022-effects.md), [046](046-pure-functions.md), [047](047-design-by-contract.md), [048](048-refinement-types.md), [054](054-property-based-testing.md), [055](055-static-verification.md) |
 | toolchain | [013](013-modules.md), [026](026-hot-reload.md), [034](034-structured-diagnostics.md), [035](035-formatter.md), [036](036-linter.md), [037](037-test-runner.md), [038](038-ffi.md), [039](039-package-manager.md), [042](042-standard-library-modules.md), [051](051-compile-time-execution.md), [055](055-static-verification.md), [094](094-native-dependencies.md), [097](097-fast-matrix-products.md), [100](100-typed-command-line-options.md) |
@@ -293,6 +293,7 @@ markers, then run the generator with all merged proposal files present.
 | [113](113-typed-dns-queries.md) | Typed DNS Queries | accepted | 2026-12-27 | 2026-12-29 |  |  |
 | [114](114-task-local-async-locks.md) | Synchronization Within an Executor | accepted | 2026-12-27 | 2026-12-29 |  |  |
 | [119](119-union-type-syntax.md) | Union Type Syntax | accepted | 2026-12-28 | 2026-12-29 |  |  |
+| [120](120-closed-error-sets.md) | Closed Error Sets | accepted | 2026-12-28 | 2026-12-29 |  |  |
 
 ## Dependencies and related proposals
 
@@ -412,6 +413,7 @@ markers, then run the generator with all merged proposal files present.
 | SEP-113 | [040](040-concurrent-executor-and-async-io.md), [064](064-tcp-servers.md), [068](068-time-limits.md), [094](094-native-dependencies.md) | [061](061-errors-of-the-standard-library.md), [112](112-asynchronous-udp-datagrams.md) |
 | SEP-114 | [040](040-concurrent-executor-and-async-io.md), [068](068-time-limits.md), [093](093-groups-of-tasks.md) | [045](045-workers-and-isolates.md), [061](061-errors-of-the-standard-library.md) |
 | SEP-119 | [009](009-collections.md) | [043](043-union-type-patterns.md), [049](049-sum-types.md) |
+| SEP-120 | [018](018-result-and-try.md), [043](043-union-type-patterns.md) | [049](049-sum-types.md), [061](061-errors-of-the-standard-library.md), [119](119-union-type-syntax.md) |
 
 <!-- END SEP INDEX -->
 
