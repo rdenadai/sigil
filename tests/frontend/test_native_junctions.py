@@ -109,3 +109,28 @@ def test_native_junction_index_reports_source_location(native_codegen: Path, tmp
         "",
         f"Runtime error: junction index 2 out of range for length 2\n  --> {source}:3:21\n",
     )
+
+
+@pytest.mark.e2e
+def test_native_spread_slots_include_the_receiver_only_for_dispatch(native_codegen: Path, tmp_path: Path) -> None:
+    (tmp_path / "main.sl").write_text(
+        """class Counter:
+    pub fn add(self, left: int32, right: int32) -> int32:
+        return left + right
+
+fn empty() -> tuple[]:
+    print('empty')
+    return ()
+
+fn main() -> None:
+    let receiver = Counter()
+    let numbers = (any(2, 4), 3)
+    print(receiver.add(...empty(), ...numbers))
+    let advance: Callable[int32, int32] = lambda value: int32 -> int32 => value + 1
+    let choices = (any(1, 2),)
+    print(advance(...choices, ...empty()))
+""",
+        encoding="utf-8",
+    )
+    result = build_and_run(native_codegen, tmp_path)
+    assert (result.returncode, result.stdout, result.stderr) == (0, "empty\nany(5, 7)\nempty\nany(2, 3)\n", "")
