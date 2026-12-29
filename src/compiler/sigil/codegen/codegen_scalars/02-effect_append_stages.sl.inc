@@ -104,7 +104,7 @@
         let result = continuation.output(`call {returned} @{label}.clause({', '.join(arguments)})`)
         continuation.emit_split_discard(continuation.next_label(), consumed, discard, '%frame')
         try continuation.check_effect_abort()
-        try continuation.emit_return_value(Operand { kind: first.returned, value: result })
+        try continuation.emit_return_value(Operand { kind: first.returned, value: result, owned: self.needs_storage(first.returned) })
         let argument = self.layouts.payload_type(first.argument)
         let header = `internal {returned} {entry}({argument} %answer, ptr %handlers, ptr %signal, ptr %frame)`
         self.native_declarations.set(entry, '\n'.join(continuation.defined_function(header, continuation.lines)))
@@ -116,7 +116,7 @@
     fn plan_binding_stages(self, suspension: EffectSuspension, operation: string, count: int64,
                            used: set[string]) -> bool:
         if (suspension.operation.parameter_types.len() != 0 or not self.suspension_value(suspension.operation.return_type)
-            or not self.suspension_value(suspension.computation.return_type)):
+            or not self.suspension_type(suspension.computation.return_type)):
             return false
         let statements = suspension.remainder
         if statements.len() == 1 and statements.get(0).kind == 'ReturnStatement':
@@ -127,7 +127,7 @@
         loop cursor < statements.len():
             let binding = statements.get(cursor)
             if (binding.kind not in ['VariableDeclaration', 'ConstantDeclaration'] or used.contains(binding.value)
-                or binding.value == '_' or not self.suspension_value(self.node_kind(binding))):
+                or binding.value == '_' or not self.suspension_type(self.node_kind(binding))):
                 return false
             let value = binding.children.get(binding.children.len() - 1)
             let request = value
@@ -144,14 +144,18 @@
                 # The first prefix is already held by the entry frame.
                 request := suspension.request
             else if value.kind != 'PerformExpression':
-                let split = self.capture_expression_prefix(binding, value, inputs, kinds)
-                if split is not EffectAppendStage:
-                    return false
-                for input in inputs:
-                    if not self.suspension_value(self.node_kind(input.children.get(0))):
+                let aggregate = self.aggregate_stage_request(value, used)
+                if aggregate is Node:
+                    request := aggregate
+                else:
+                    let split = self.capture_expression_prefix(binding, value, inputs, kinds)
+                    if split is not EffectAppendStage:
                         return false
-                binding := split.statement
-                request := split.request
+                    for input in inputs:
+                        if not self.suspension_value(self.node_kind(input.children.get(0))):
+                            return false
+                    binding := split.statement
+                    request := split.request
             if (request.kind != 'PerformExpression' or request.children.len() != 1 or
                 self.effect_key(request.children.get(0)) != operation):
                 return false
@@ -167,11 +171,20 @@
             used.add(binding.value)
             kinds.append(self.node_kind(binding))
             cursor += 1
-            loop cursor < statements.len() and statements.get(cursor).kind == 'CallExpression':
-                let call = statements.get(cursor)
-                if not self.suspension_input_call(call):
-                    return false
-                body.append(call)
+            loop cursor < statements.len():
+                let step = statements.get(cursor)
+                if step.kind in ['VariableDeclaration', 'ConstantDeclaration'] and step.children.len() > 0:
+                    let initializer = step.children.get(step.children.len() - 1)
+                    if not self.suspension_input_call(initializer):
+                        break
+                    let stored = self.node_kind(step)
+                    if used.contains(step.value) or step.value == '_' or not self.suspension_type(stored):
+                        return false
+                    kinds.append(stored)
+                    used.add(step.value)
+                else if step.kind != 'CallExpression' or not self.suspension_input_call(step):
+                    break
+                body.append(step)
                 cursor += 1
             stages.append(self.binding_stage(body, inputs, request))
         return false
@@ -211,7 +224,7 @@
         return true
 
     fn emit_binding_stages(self, label: string, first: EffectResumption, discard: string,
-                           suspension: EffectSuspension) -> Result[None, CodegenError]:
+                           suspension: EffectSuspension, provider: Option[ScalarFunction]) -> Result[None, CodegenError]:
         let saved: list[Node] = [...suspension.bindings]
         let last = suspension.stages.len() - 1
         for index in 0..last:
@@ -219,19 +232,21 @@
             let next = suspension.stages.get(index + 1)
             let entry = index == 0 ? first.callback : `{first.callback}.{index}`
             let callback = `{first.callback}.{index + 1}`
-            try self.emit_binding_stage(label, entry, callback, first, suspension, stage, next, saved)
-            saved.append(stage.statement.children.get(0).children.get(0))
+            try self.emit_binding_stage(label, entry, callback, first, suspension, stage, next, saved, provider)
+            for stored_binding in stage.statement.children.get(0).children:
+                if stored_binding.kind in ['VariableDeclaration', 'ConstantDeclaration', 'SuspensionInput']:
+                    saved.append(stored_binding)
             for input in next.statement.children.get(1).children:
                 saved.append(input)
         let final = EffectResumption { ...first, callback: `{first.callback}.{last}` }
         let tail = EffectSuspension(suspension.computation, suspension.operation, suspension.stages.get(last).request,
                                    [], [], saved, 0, suspension.remainder, suspension.frame_kinds, None)
-        return self.emit_suspended_effect(final, discard, tail)
+        return self.emit_suspended_effect(final, discard, tail, provider=provider)
 
     fn emit_binding_stage(self, label: string, entry: string, callback: string, first: EffectResumption,
                           suspension: EffectSuspension, current: EffectAppendStage, next: EffectAppendStage,
-                          saved: list[Node]) -> Result[None, CodegenError]:
-        let continuation = self.suspension_emitter(None)
+                          saved: list[Node], provider: Option[ScalarFunction]) -> Result[None, CodegenError]:
+        let continuation = self.suspension_emitter(provider)
         continuation.returns := first.returned
         continuation.effect_returns := true
         continuation.effect_handlers := '%handlers'
@@ -245,19 +260,25 @@
         continuation.bind_suspension_values('%frame', shape, kinds, saved, offset=parameters.len())
         let body = current.statement.children.get(0).children
         let binding = body.get(0)
-        let answer = Operand { kind: first.argument, value: '%answer' }
-        if binding.kind != 'SuspensionInput':
-            if try continuation.block_with_frame_inputs(body, saved, kinds, parameters.len()):
-                return Err(unsupported(binding))
-            let slot = continuation.values.get(binding.value)
-            if slot is not StorageSlot:
-                return Err(unsupported(binding))
-            answer := continuation.load_slot(slot, slot.kind)
+        if binding.kind != 'SuspensionInput' and (try continuation.block_with_frame_inputs(body, saved, kinds, parameters.len())):
+            return Err(unsupported(binding))
         let frame = continuation.entry_slot(shape)
         let previous = continuation.output(`load {shape}, ptr %frame`)
         continuation.lines.append(`    store {shape} {previous}, ptr {frame}`)
-        let position = parameters.len() + saved.len()
-        continuation.save_suspension_value(frame, shape, position, answer)
+        let position = parameters.len() + saved.len() - 1
+        # The current callback owns these locals until the next clause and
+        # all of its resumptions return. Each child retains its own bindings.
+        for stored_binding in body:
+            if stored_binding.kind not in ['VariableDeclaration', 'ConstantDeclaration', 'SuspensionInput']:
+                continue
+            position += 1
+            let answer = Operand { kind: first.argument, value: '%answer' }
+            if stored_binding.kind != 'SuspensionInput':
+                let slot = continuation.values.get(stored_binding.value)
+                if slot is not StorageSlot:
+                    return Err(unsupported(stored_binding))
+                answer := continuation.load_slot(slot, slot.kind)
+            continuation.save_suspension_value(frame, shape, position, answer)
         for input in next.statement.children.get(1).children:
             position += 1
             let source = input.children.get(0)
@@ -284,8 +305,39 @@
             continuation.lines.append(`effect_coalesced{id}:`)
             result := continuation.output(`load {returned}, ptr {selected}`)
         try continuation.check_effect_abort()
-        try continuation.emit_return_value(Operand { kind: first.returned, value: result })
+        try continuation.emit_return_value(Operand { kind: first.returned, value: result, owned: self.needs_storage(first.returned) })
         let argument = self.layouts.payload_type(first.argument)
         let header = `internal {returned} {entry}({argument} %answer, ptr %handlers, ptr %signal, ptr %frame)`
         self.native_declarations.set(entry, '\n'.join(continuation.defined_function(header, continuation.lines)))
         return Ok(None)
+
+    # Junctions evaluate their members before dispatch. Traversing an
+    # aggregate is safe when earlier children are literal data or immutable
+    # frame values. Calls that must run before suspension use captured inputs.
+    fn aggregate_stage_request(self, node: Node, saved: set[string]) -> Option[Node]:
+        if node.kind == 'PerformExpression':
+            return node
+        if node.kind == 'ClassMemberAccess':
+            let info = self.kinds.get(key(node.kind, node.token, node.value))
+            if info is not Annotation or info.reference_module not in ['@static-receiver', '@bound-static']:
+                return None
+        else if node.kind not in ['CallExpression', 'ListLiteral', 'TupleLiteral', 'JunctionLiteral', 'StringTemplate']:
+            return None
+        for child in node.children:
+            if self.stage_literal(child, saved):
+                continue
+            return self.aggregate_stage_request(child, saved)
+        return None
+
+    fn stage_literal(self, node: Node, saved: set[string]) -> bool:
+        if node.kind == 'Identifier':
+            let kind = self.node_kind(node)
+            return saved.contains(node.value) and (kind == 'string' or self.suspension_value(kind))
+        if node.kind in ['IntegerLiteral', 'StringLiteral', 'TemplateText', 'BooleanLiteral', 'NoneLiteral']:
+            return true
+        if node.kind != 'StringTemplate':
+            return false
+        for child in node.children:
+            if not self.stage_literal(child, saved):
+                return false
+        return true

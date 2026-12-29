@@ -355,7 +355,7 @@
         let discard = `@{label}.discard`
         let staged = suspension.stages.len() != 0
         if staged and suspension.stages.get(0).statement.kind == 'BindingStage':
-            try self.emit_binding_stages(label, resumption, discard, suspension)
+            try self.emit_binding_stages(label, resumption, discard, suspension, provider)
         else if staged:
             try self.emit_append_suspensions(label, resumption, discard, suspension)
         else:
@@ -459,7 +459,7 @@
             return self.suspension_type(self.node_kind(node))
         if node.kind in ['TemplateText', 'NoneLiteral']:
             return true
-        if node.kind == 'CallExpression' and node.value in ['complex', 'Ok', 'Err'] and self.suspension_input_call(node):
+        if node.kind == 'CallExpression' and self.suspension_input_call(node):
             return true
         if node.kind not in ['Identifier', 'IntegerLiteral', 'BooleanLiteral', 'FloatLiteral', 'CharLiteral', 'ByteLiteral',
                              'StringLiteral', 'StringTemplate', 'ListLiteral', 'TupleLiteral', 'CastExpression',
@@ -475,7 +475,12 @@
     fn keep_suspension_prefix(self, frame: string, suspension: EffectSuspension) -> None:
         let shape = self.effect_storage_type(suspension.frame_kinds)
         let start = suspension.forwarding is None ? suspension.computation.parameters.len() : self.suspension_offset(suspension)
-        for index in start..suspension.frame_kinds.len():
+        let end = suspension.frame_kinds.len()
+        if suspension.stages.len() > 0:
+            # Later stages borrow their additional slots from the synchronous
+            # caller. The original frame only owns the initial prefix.
+            end := start + suspension.bindings.len()
+        for index in start..end:
             let kind = suspension.frame_kinds.get(index)
             if self.needs_storage(kind):
                 let address = self.output(`getelementptr inbounds {shape}, ptr {frame}, i32 0, i32 {index}`)

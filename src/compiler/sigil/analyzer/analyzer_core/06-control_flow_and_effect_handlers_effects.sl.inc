@@ -153,7 +153,7 @@
             self.error(node.token, 'E0430', '\'resume\' is not allowed in the computation of a `handle`',
                        help='Bind the value of the `resume` with a `let` before this statement')
             return ''
-        let wanted = resumes ? self.handler_operation_result : self.handler_computation_result
+        let wanted = self.gadt_kind(resumes ? self.handler_operation_result : self.handler_computation_result)
         let value = node.children.get(0)
         let actual = self.expression_type(value, wanted)
         if actual == '':
@@ -162,14 +162,14 @@
             let reason = resumes ? 'resume value does not match operation return type' : 'abort value does not match handle result type'
             self.error(node.token, 'E0375', reason)
             return ''
-        return self.handler_computation_result
+        return self.gadt_kind(self.handler_computation_result)
 
     fn check_handler_return(self, node: Node) -> None:
         if self.finally_depth != 0:
             self.error(node.token, 'E0370', 'return is not allowed inside finally')
             return
         let resumes = node.value == '@handler.resume'
-        let wanted = resumes ? self.handler_operation_result : self.handler_computation_result
+        let wanted = self.gadt_kind(resumes ? self.handler_operation_result : self.handler_computation_result)
         let value = node.children.len() == 0 ? node : node.children.get(0)
         let actual = node.children.len() == 0 ? 'none' : self.expression_type(value, wanted)
         if actual != '' and not self.can_store(wanted, actual, value):

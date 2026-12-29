@@ -298,6 +298,18 @@
         let names: set[string] = {}
         for parameter in entry.parameters:
             names.add(parameter.value)
+        let target = clause.children.get(clause.children.len() - 2)
+        let operation = self.effect_key(target)
+        let requests = provider.count_effect_requests(statements, operation)
+        if requests > 1 and wrapped is None and node.children.len() == 2 and statements.len() > 0:
+            let start = statements.get(0)
+            if start.kind in ['VariableDeclaration', 'ConstantDeclaration'] and start.children.len() > 0:
+                let first_request = provider.aggregate_stage_request(start.children.get(start.children.len() - 1), names)
+                if first_request is Node:
+                    let contract = try self.effect_operation(target)
+                    let frame = EffectSuspension(entry, contract, first_request, [], [], [], 0, statements, kinds, None)
+                    if provider.plan_binding_stages(frame, operation, requests, names):
+                        return self.emit_suspension(node, clause, kind, frame, provider=provider)
         for statement in statements:
             if statement.kind not in ['VariableDeclaration', 'ConstantDeclaration'] or statement.children.len() == 0:
                 break
@@ -319,10 +331,8 @@
             request := first.children.get(first.children.len() - 1)
         if request.kind != 'PerformExpression':
             return Err(unsupported(clause))
-        let target = clause.children.get(clause.children.len() - 2)
-        let operation = self.effect_key(target)
         if (provider.effect_key(request.children.get(request.children.len() - 1)) != operation or
-            provider.count_effect_requests(statements, operation) != 1 or
+            requests != 1 or
             provider.count_effect_requests(cleanup, operation) != 0):
             return Err(unsupported(clause))
         for index in 0..(request.children.len() - 1):
