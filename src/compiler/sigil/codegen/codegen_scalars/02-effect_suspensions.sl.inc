@@ -107,6 +107,10 @@
             if wrapped is None and forwarding is None and self.suspension_prefix_control(statement, saved):
                 prefix.append(statement)
                 continue
+            if statement.kind in ['CallExpression', 'DestructuringDeclaration', 'DestructuringAssignment']:
+                let source = statement.kind == 'CallExpression' ? statement : statement.children.get(0)
+                request_node := self.first_effect_suspension(source, used)
+                break
             if statement.kind not in ['ReturnStatement', 'VariableDeclaration', 'ConstantDeclaration'] or statement.children.len() == 0:
                 return Err(unsupported(clause))
             let value = statement.children.get(statement.children.len() - 1)
@@ -335,7 +339,7 @@
             if target is Signature:
                 if user_effects(target) or target.asynchronous:
                     return false
-            else if node.value != 'print':
+            else if node.value not in ['print', 'complex', 'Ok', 'Err']:
                 return false
         for child in node.children:
             if not self.suspension_input_call(child):
@@ -368,14 +372,15 @@
         return scalar(kind) and kind != 'none' and not self.needs_storage(kind)
 
     fn suspension_type(self, kind: string) -> bool:
-        return (self.suspension_value(kind) or kind == 'string' or
-                (list_element(kind) != '' and self.layouts.available(kind)))
+        # Payloads travel by value. The ordinary slot binder retains every
+        # managed component when the frame is entered by a continuation.
+        return kind != 'none' and self.layouts.available(kind)
 
     fn suspension_prefix_expression(self, node: Node) -> bool:
         if node.kind == 'TemplateText':
             return true
         if node.kind not in ['Identifier', 'IntegerLiteral', 'BooleanLiteral', 'FloatLiteral', 'CharLiteral', 'ByteLiteral',
-                             'StringLiteral', 'StringTemplate', 'ListLiteral', 'CastExpression',
+                             'StringLiteral', 'StringTemplate', 'ListLiteral', 'TupleLiteral', 'CastExpression',
                              'UnaryExpression', 'BinaryExpression', 'Parenthesized', 'LogicalExpression']:
             return false
         if not self.suspension_type(self.node_kind(node)):
@@ -518,6 +523,10 @@
     fn first_effect_suspension(self, node: Node, saved: set[string]) -> Option[Node]:
         if node.kind == 'PerformExpression':
             return node
+        if node.kind in ['CallExpression', 'TupleLiteral', 'ListLiteral', 'CastExpression'] and node.children.len() != 0:
+            # Only descend into the first argument. Later arguments may
+            # depend on side effects which must happen before suspension.
+            return self.first_effect_suspension(node.children.get(0), saved)
         if node.kind in ['BinaryExpression', 'Parenthesized'] and node.children.len() != 0:
             let left = node.children.get(0)
             let first = self.first_effect_suspension(left, saved)

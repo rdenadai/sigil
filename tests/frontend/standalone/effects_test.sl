@@ -108,3 +108,22 @@ fn read_next_valid() -> Result[int32, string]:
 test 'a tail resume in a loop can retry a failed argument':
     let expected: Result[int32, string] = Ok(3)
     assert_eq(read_next_valid(), expected)
+
+effect PairChoice:
+    fn pick() -> tuple[Option[string], int32]:
+        ...
+
+fn pick_pair() -> string & {PairChoice}:
+    let (label, count) = perform PairChoice.pick()
+    let name = label ?? 'missing'
+    return `{name}{count}`
+
+test 'a cloned continuation destructures a managed tuple on each resume':
+    let present: Option[string] = 'item'
+    let absent: Option[string] = None
+    let answer: string = handle pick_pair():
+        effect PairChoice.pick():
+            let first = resume (present, 1)
+            let second = resume (absent, 2)
+            return `{first}{second}`
+    assert_eq(answer, 'item1missing2')
