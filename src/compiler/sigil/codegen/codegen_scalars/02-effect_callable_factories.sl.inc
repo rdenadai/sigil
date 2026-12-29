@@ -274,7 +274,37 @@
         for parameter in entry.parameter_types:
             if not self.suspension_type(parameter):
                 return Err(unsupported(subject))
-        let first = entry.body.get(0)
+        let statements = entry.body
+        let wrapped: Option[Node] = None
+        let cleanup: list[Node] = []
+        let outer = statements.get(0)
+        if (statements.len() == 1 and outer.kind == 'TryStatement' and outer.children.len() == 2 and
+            outer.children.get(1).kind == 'FinallyClause'):
+            wrapped := outer
+            cleanup := outer.children.get(1).children
+            statements := outer.children.get(0).children
+        statements := provider.expose_forwarded_requests(statements)
+        let saved: list[Node] = []
+        let kinds = entry.parameter_types.clone()
+        let names: set[string] = {}
+        for parameter in entry.parameters:
+            names.add(parameter.value)
+        for statement in statements:
+            if statement.kind not in ['VariableDeclaration', 'ConstantDeclaration'] or statement.children.len() == 0:
+                break
+            let value = statement.children.get(statement.children.len() - 1)
+            if value.kind == 'PerformExpression':
+                break
+            let stored = provider.node_kind(statement)
+            if (statement.value == '_' or names.contains(statement.value) or not provider.suspension_type(stored)
+                or not provider.suspension_prefix_expression(value)):
+                return Err(unsupported(statement))
+            names.add(statement.value)
+            saved.append(statement)
+            kinds.append(stored)
+        if saved.len() == statements.len():
+            return Err(unsupported(clause))
+        let first = statements.get(saved.len())
         let request = first
         if first.kind in ['ReturnStatement', 'VariableDeclaration', 'ConstantDeclaration'] and first.children.len() > 0:
             request := first.children.get(first.children.len() - 1)
@@ -283,11 +313,13 @@
         let target = clause.children.get(clause.children.len() - 2)
         let operation = self.effect_key(target)
         if (provider.effect_key(request.children.get(request.children.len() - 1)) != operation or
-            provider.count_effect_requests(entry.body, operation) != 1):
+            provider.count_effect_requests(statements, operation) != 1 or
+            provider.count_effect_requests(cleanup, operation) != 0):
             return Err(unsupported(clause))
         for index in 0..(request.children.len() - 1):
             if not provider.suspension_input_call(request.children.get(index)):
                 return Err(unsupported(request))
         let contract = try self.effect_operation(target)
-        let frame = EffectSuspension(entry, contract, request, [], [], [], 0, entry.body, entry.parameter_types, None)
+        let remainder = provider.suspension_remainder(wrapped, statements, saved.len())
+        let frame = EffectSuspension(entry, contract, request, cleanup, saved, saved, 0, remainder, kinds, None)
         return self.emit_suspension(node, clause, kind, frame, provider=provider)

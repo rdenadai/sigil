@@ -422,3 +422,32 @@ test 'a resumed binding cannot overwrite earlier branches of the same operation'
             let b = resume 2
             return a + b
     assert_eq(total, 1332)
+
+fn saved_value[T](value: T) -> T & {Choice}:
+    let copy: T = value
+    perform Choice.pick(4)
+    return copy
+
+fn finally_value[T](value: T, events: list[T]) -> T & {Choice}:
+    try:
+        perform Choice.pick(4)
+        return value
+    finally:
+        let copy: T = value
+        events.append(copy)
+
+test 'generic local bindings and cleanup keep the owning specialization':
+    let total = handle saved_value[string]('item'):
+        effect Choice.pick(value):
+            let left = resume value
+            let right = resume 1
+            return `{left}/{right}`
+    assert_eq(total, 'item/item')
+    let events: list[string] = []
+    let result = handle finally_value[string]('copy', events):
+        effect Choice.pick(value):
+            let left = resume 2
+            let right = resume 3
+            return left
+    assert_eq(result, 'copy')
+    assert_eq(events, ['copy', 'copy', 'copy'])
