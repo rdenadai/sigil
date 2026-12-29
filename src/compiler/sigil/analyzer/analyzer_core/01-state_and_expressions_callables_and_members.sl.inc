@@ -422,6 +422,8 @@
         let child = node.children.get(0)
         # The sign belongs to the literal when deciding whether the minimum fits int32.
         if node.token.kind == '-' and child.kind == 'IntegerLiteral' and signed_integer_literal(node) == -2147483648:
+            # The positive magnitude still participates in imported purity proofs.
+            self.annotate(child, 'int64')
             return 'int32'
         if node.token.kind == '-' and child.kind == 'IntegerLiteral' and minimum_integer_magnitude(child.value):
             return 'int64'
