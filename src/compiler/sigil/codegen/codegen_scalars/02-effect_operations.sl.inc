@@ -116,10 +116,35 @@
         self.lines.append(`scope_joined{label}:`)
         return Ok(result)
 
+    # A return inside a loop normally resumes a clone. The original
+    # continuation must still be discarded when it owns pending cleanup.
+    # Only eliminate that clone for direct computations without such work.
+    fn direct_loop_handler(self, subject: Node) -> bool:
+        if subject.kind == 'PerformExpression':
+            return true
+        if subject.kind != 'CallExpression' or self.local_or_global(subject.value) is StorageSlot:
+            return false
+        let target = self.signatures.get(qualified(self.scope, subject.value))
+        return (target is Signature and target.module_name == self.scope and target.body.len() > 0 and
+                not target.asynchronous and self.direct_loop_body(target.body))
+
+    fn direct_loop_body(self, body: list[Node]) -> bool:
+        for item in body:
+            if item.kind in ['FinallyClause', 'HandleExpression', 'AwaitExpression', 'IndexedCall', 'ReceiverMember', 'ClassMemberAccess']:
+                return false
+            if item.kind == 'CallExpression':
+                let target = self.signatures.get(qualified(self.scope, item.value))
+                if target is Signature and user_effects(target):
+                    return false
+            if not self.direct_loop_body(item.children):
+                return false
+        return true
+
     fn handle_effect_value(self, node: Node, kind: string) -> Result[Operand, CodegenError]:
+        let direct_loops = self.direct_loop_handler(node.children.get(0))
         for index in 1..node.children.len():
             let clause = node.children.get(index)
-            if single_shot_clause(clause) is None:
+            if single_shot_clause(clause, direct_loops) is None:
                 if node.children.get(0).kind == 'PerformExpression':
                     return self.handle_direct_suspension(node, clause, kind)
                 return self.handle_single_suspension(node, clause, kind)
@@ -139,7 +164,7 @@
         self.effect_exits.append(exit)
         for index in 1..node.children.len():
             let clause = node.children.get(index)
-            self.effect_handlers := try self.install_effect_handler(clause, kind, outer, identity, storage)
+            self.effect_handlers := try self.install_effect_handler(clause, kind, outer, identity, storage, direct_loops)
         let subject = node.children.get(0)
         let value = try self.convert(try self.expression(subject), kind, subject)
         let ty = self.layouts.payload_type(kind)
@@ -155,8 +180,8 @@
         return Ok(Operand { kind: kind, value: self.output(`load {ty}, ptr {storage}`), owned: self.needs_storage(kind) })
 
     fn install_effect_handler(self, clause: Node, kind: string, outer: string, identity: string,
-                              result_slot: string) -> Result[string, CodegenError]:
-        let body = single_shot_clause(clause)
+                              result_slot: string, direct_loops: bool = false) -> Result[string, CodegenError]:
+        let body = single_shot_clause(clause, direct_loops)
         if body is not list[Node]:
             return Err(unsupported(clause))
         let count = clause.children.len()

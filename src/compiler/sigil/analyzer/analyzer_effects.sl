@@ -41,7 +41,7 @@ export class HandlerCoverage:
 
 # Single-shot clauses can execute statements before a tail resume. A tagged
 # return keeps ordinary scope and exit handling for each conditional branch.
-export fn single_shot_clause(clause: Node) -> Option[list[Node]]:
+export fn single_shot_clause(clause: Node, direct_loops: bool = false) -> Option[list[Node]]:
     let count = clause.children.len() - 2
     if count < 1:
         return None
@@ -54,7 +54,8 @@ export fn single_shot_clause(clause: Node) -> Option[list[Node]]:
     let body: list[Node] = []
     for index in 0..count:
         body.append(clause.children.get(index))
-    let consuming = last_resumes(body)
+    let consuming: set[string] = {}
+    let _ = resumes_after_block(body, false, consuming, direct_loops)
     for statement in body:
         if has_resume(statement, consuming):
             return None
@@ -257,7 +258,7 @@ fn resumes_after_try(node: Node, resumed: bool, found: set[string]) -> bool:
         after := after or caught
     return after
 
-fn resumes_after_block(statements: list[Node], resumed: bool, found: set[string]) -> bool:
+fn resumes_after_block(statements: list[Node], resumed: bool, found: set[string], direct_loops: bool = false) -> bool:
     let earlier = resumed
     for statement in statements:
         if statement.kind == 'ReturnStatement':
@@ -270,7 +271,7 @@ fn resumes_after_block(statements: list[Node], resumed: bool, found: set[string]
             earlier := resumes_after_branch(statement, earlier, found)
         else if statement.kind == 'TryStatement':
             earlier := resumes_after_try(statement, earlier, found)
-        else if statement.kind in ['LoopStatement', 'ForStatement']:
+        else if direct_loops and statement.kind in ['LoopStatement', 'ForStatement']:
             # Only a tail return can consume a continuation in a loop.
             # A non-tail resume could have run in any previous iteration.
             let candidates: set[string] = {}
