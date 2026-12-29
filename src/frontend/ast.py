@@ -445,8 +445,15 @@ def adapt(node: ASTNode) -> ASTNode:
             elif annotation is None:
                 initializer = parts[0]
                 value_kind = TYPE_PARSE.get(cast(ASTType, initializer.type), TokenAnnotationTypes.NONE)
-                if initializer.type == ASTType.INTEGER_LITERAL and decode_integer_literal(initializer.value) >= 2**31:
-                    value_kind = TokenAnnotationTypes.NONE
+                if initializer.type == ASTType.INTEGER_LITERAL:
+                    try:
+                        fits_default = decode_integer_literal(initializer.value) < 2**31
+                    except ValueError:
+                        # Keep the spelling for the analyzer's range diagnostic even
+                        # when the host rejects conversion of a long decimal string.
+                        fits_default = False
+                    if not fits_default:
+                        value_kind = TokenAnnotationTypes.NONE
             node.value = ASTDeclaration(node.value, value_kind, type_name, declared, annotation_token)
     elif kind in ("RecordDeclaration", "EnumDeclaration"):
         node.metadata = type_parameter_metadata(parts.pop(0).children)
