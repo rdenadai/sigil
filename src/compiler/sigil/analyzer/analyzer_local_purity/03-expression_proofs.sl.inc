@@ -112,6 +112,10 @@
             if not owns_self:
                 return PurityFailure { token: node.token }
         if node.kind == 'ReceiverMember':
+            # The receiver of a generic static call is a type, not an
+            # evaluated index. Prove the arguments and method as usual.
+            if info.reference_module == '@static-receiver' and not writing:
+                return self.call(node, node.children.get(1), module_name, owner)
             let receiver = node.children.get(0)
             let failure = self.node(receiver, module_name, owner)
             if failure is PurityFailure:
@@ -128,6 +132,12 @@
             return self.imported_value(info, node, writing)
         if node.value == 'super' and owner != '' and not writing:
             return self.selector(node.children.get(0), module_name, owner, false)
+        if info.reference_module == '@static-field' and not writing:
+            let layout = self.classes.get(info.reference_name)
+            if layout is ClassLayout:
+                let field = layout.static_fields.get(info.variant)
+                if field is ClassField and field.constant and text_scalar(refinement_storage(field.kind)):
+                    return None
         if info.reference_module.starts_with('@static'):
             return PurityFailure { token: node.token }
         let subject = self.binding(info.binding_index, module_name)
