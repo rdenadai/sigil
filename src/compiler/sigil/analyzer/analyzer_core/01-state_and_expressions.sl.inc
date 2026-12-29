@@ -146,6 +146,7 @@ export class ScalarAnalysis:
     direct_calls: map[string, map[string, Token]] = {}
     imported_values: map[string, Binding] = {}
     signature_phase: bool = false
+    contract_constants: map[string, ConstantValue] = {}
     module_numbers: map[string, int64] = {}
     module_number_names: set[string] = {}
     imported_functions: map[string, Signature] = {}

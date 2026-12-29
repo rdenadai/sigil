@@ -352,6 +352,8 @@
                                note=`{noun} field '{argument.value}' is declared as {target}`,
                                help=`Pass a value of type {target}`)
                     return ''
+        if not spread and layout.invariants.len() > 0 and self.records.ordered.contains(layout):
+            self.known_invariants(node, layout)
         return result
 
     fn finish_specialization(self, layout: RecordLayout, node: Node, found: map[string, string]) -> string:
@@ -431,6 +433,9 @@
             if member.kind == 'TypeParameters':
                 continue
             if member.kind == 'ContractClause' and member.value == 'invariant':
+                if layout.c_layout:
+                    self.error(member.token, 'E0400', 'C code can build a value of a @repr(C) record, so it has no invariant')
+                    return
                 layout.invariants.append(member)
                 continue
             if member.kind != 'RecordField':

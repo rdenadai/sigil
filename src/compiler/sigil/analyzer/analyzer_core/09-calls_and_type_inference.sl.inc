@@ -52,6 +52,7 @@
                       parent_pool: bool = false, parent_owners: list[string] = [], explicit_types: Option[Node] = None,
                       obligation_anchor: Option[Token] = None, origin: Option[Node] = None,
                       inherited_precondition: Option[Signature] = None, routed_receiver: string = '') -> string:
+        let prior_errors = self.errors.len()
         if signature.native_intrinsic == 'sigil_worker_spawn':
             return self.worker_spawn_type(node)
         if signature.proof_only and not self.check_lemma_call(node, signature, origin):
@@ -287,7 +288,7 @@
                 indices.append(string(index))
             self.annotate(node, result, '@junction-call', ','.join(indices))
             return result
-        if not parent_pool and self.errors.len() == 0:
+        if not parent_pool and self.errors.len() == prior_errors:
             self.check_known_preconditions(node, signature, arguments, bound, inherited=inherited_precondition)
         if signature.module_name in ['std.numbers.linalg', 'std.numbers.series']:
             return self.numeric_standard_call_result(signature, bound, actual_types)
@@ -503,6 +504,7 @@
         return self.record_numeric_literal(target, actual, value)
 
     fn specialize_call(self, node: Node, signature: Signature, arguments: list[Node], positions: list[int64], type_arguments: list[Node], expected: string, exact_arity: bool, origin: Node, inherited_precondition: Option[Signature]) -> string:
+        let prior_errors = self.errors.len()
         for kind in signature.parameter_types:
             if self.records.contains_junction(kind) and not self.records.junction_parameter(kind):
                 self.skip(node.token)
@@ -748,6 +750,6 @@
             if not self.junction_method_defaults(node, signature, positions, false):
                 return ''
             return self.junction_call_result(routed, result, 0)
-        if self.errors.len() == 0:
+        if self.errors.len() == prior_errors:
             self.check_known_preconditions(origin, signature, arguments, positions, bindings, inherited=inherited_precondition)
         return result

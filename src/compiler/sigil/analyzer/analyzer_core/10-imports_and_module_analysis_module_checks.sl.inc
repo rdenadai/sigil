@@ -446,7 +446,13 @@
         for name in written:
             self.invalidate_module_number(name)
         if node.kind in ['VariableDeclaration', 'ConstantDeclaration'] and node.children.len() > 0:
-            self.remember_module_number(node.value, node.children.get(node.children.len() - 1))
+            let value = node.children.get(node.children.len() - 1)
+            self.remember_module_number(node.value, value)
+            if node.kind == 'ConstantDeclaration' and node.value != '_':
+                if value.kind == 'StringLiteral':
+                    self.contract_argument(self.contract_constants, node.value, 'string', value)
+                else if value.kind == 'IntegerLiteral':
+                    self.contract_argument(self.contract_constants, node.value, 'int64', value)
         else if node.kind == 'DestructuringDeclaration':
             self.remember_module_tuple(node.children.get(1), node.children.get(0))
         return checked
@@ -547,7 +553,6 @@
         if self.errors.len() != 0 or self.unsupported is not None:
             return
         self.enable_recursion_checks()
-        self.analyze_record_invariants()
         for layout in self.class_order:
             for field in layout.static_fields.values():
                 if field.eager:
@@ -573,6 +578,12 @@
                 self.declare_numeric_literal(node)
             else if node.kind == 'TestDeclaration':
                 self.analyze_test(node)
+            else if node.kind == 'RecordDeclaration':
+                # Check invariants in declaration order, just like function
+                # contracts, so earlier module constants are in scope.
+                let layout = self.records.get(node.value)
+                if layout is RecordLayout and layout.invariants.len() > 0:
+                    self.analyze_record_invariants(layout)
             else if node.kind == 'ProtocolDeclaration':
                 self.protocol_defaults(node)
             else if node.kind == 'ClassDeclaration':

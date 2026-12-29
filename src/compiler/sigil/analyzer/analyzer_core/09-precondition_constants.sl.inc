@@ -75,14 +75,35 @@
             parts.append(source.slice(start, end).trim())
         return ' '.join(parts)
 
+    # Keep contract and refinement evaluation on the same restricted
+    # expression set. Only a false result proves a violation at this site.
+    fn contract_argument(self, values: map[string, ConstantValue], name: string, kind: string, value: Node) -> None:
+        if kind == 'string' and value.kind == 'StringLiteral':
+            values.set(name, ConstantValue(kind, text=value.value))
+        else if kind == 'bool':
+            let truth = self.contract_truth(value, {}, {})
+            if truth is bool:
+                values.set(name, ConstantValue(kind, truth ? 1 : 0))
+        else if integer_type(kind):
+            let number = self.contract_integer(value, {})
+            if number is int64 and fits_integer(kind, number):
+                values.set(name, ConstantValue(kind, number))
+
+    fn known_contract(self, clause: Node, values: map[string, ConstantValue]) -> Option[bool]:
+        let evaluator = ConstantEvaluator({}, {}, self.records, {})
+        return self.refinement_constant_condition(clause.children.get(0), evaluator, values, {}, false)
+
     fn check_known_preconditions(self, call: Node, signature: Signature, arguments: list[Node], positions: list[int64],
                                  bindings: map[string, string] = {}, inherited: Option[Signature] = None) -> None:
         let contract = inherited ?? signature
         if (contract.body.len() == 0 or contract.body.get(0).kind != 'ContractClause' or
             signature.asynchronous or signature.generator_element != ''):
             return
-        let integers: map[string, int64] = {}
-        let booleans: map[string, bool] = {}
+        let values: map[string, ConstantValue] = {}
+        if contract.module_name == self.module_name:
+            for key, item in self.contract_constants:
+                if contract.parameter_index(key) < 0:
+                    values.set(key, item)
         for index in 0..positions.len():
             let parameter = signature.parameters.get(index)
             let name = contract.parameters.get(index).value
@@ -92,14 +113,7 @@
             let node = at < 0 ? parameter.children.get(1) : arguments.get(at)
             let value = node.kind == 'NamedArgument' ? node.children.get(0) : node
             let kind = self.records.substitute(signature.parameter_types.get(index), bindings)
-            if kind in ['int8', 'int32', 'int64']:
-                let number = self.contract_integer(value, {})
-                if number is int64 and fits_integer(kind, number):
-                    integers.set(name, number)
-            else if kind == 'bool':
-                let truth = self.contract_truth(value, {}, {})
-                if truth is bool:
-                    booleans.set(name, truth)
+            self.contract_argument(values, name, kind, value)
         let owner = self.modules.get(contract.module_name)
         let lines = (contract.module_name == self.module_name ? self.exports.contract_lines :
                     owner is ModuleExports ? owner.contract_lines : [])
@@ -108,7 +122,7 @@
                 return
             if clause.value != 'requires':
                 continue
-            let truth = self.contract_truth(clause.children.get(0), integers, booleans)
+            let truth = self.known_contract(clause, values)
             if truth is bool and not truth:
                 let text = self.precondition_excerpt(clause, lines)
                 let name = signature.class_constructor ? 'new' : signature.name

@@ -501,3 +501,30 @@ fn main() -> None:
     result = run_program(tmp_path, source, capture_native_output=True)
     assert result.returncode == 0, result.stderr
     assert result.stdout == "42\n"
+
+
+@pytest.mark.parametrize("part", ["week", "year"])
+def test_literal_membership_checks_calls_and_record_invariants(tmp_path: Path, part: str) -> None:
+    source = f"""\
+const KIND = 'week'
+record Step:
+    part: string
+    invariant part in {{'day', KIND}}
+
+fn valid(part: string) -> bool:
+    requires part in {{'day', KIND}}
+    return true
+
+fn main() -> None:
+    print(valid(part='{part}'))
+    print(Step {{ part: '{part}' }}.part)
+"""
+    result = run_program(tmp_path, source, capture_native_output=True)
+    if part == "week":
+        assert result.returncode == 0, result.stderr
+        assert result.stdout == "true\nweek\n"
+    else:
+        assert result.returncode != 0
+        assert "E0401" in result.stderr
+        assert "This call breaks the contract of 'valid'" in result.stderr
+        assert "This value breaks the contract of 'Step'" in result.stderr
