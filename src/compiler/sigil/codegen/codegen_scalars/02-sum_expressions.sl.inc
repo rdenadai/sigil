@@ -64,13 +64,10 @@
         return Ok(Operand { kind: target, value: self.output(`load {target_type}, ptr {storage}`), owned: true })
 
     fn result_expression(self, node: Node, kind: string) -> Result[Operand, CodegenError]:
-        if node.children.len() != 1:
-            return Err(unsupported(node))
         let success = node.value == 'Ok'
         let part = sum_parts(kind).get(success ? 0 : 1)
-        let argument = node.children.get(0)
-        let child = argument.kind == 'SpreadExpression' ? argument.children.get(0).children.get(0) : argument
-        let operand = try self.expression(child)
+        let operand = try self.unary_operand(node)
+        let child = node.children.get(0)
         let value = self.retain(try self.convert(operand, part, child))
         return Ok(Operand { kind: kind, value: self.pack_result(kind, value, success), owned: true })
 

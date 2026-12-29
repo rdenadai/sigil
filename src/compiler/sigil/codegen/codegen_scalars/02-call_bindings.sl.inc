@@ -24,6 +24,42 @@
             self.hold_temporary(Operand { ...value, value: self.retain(value), owned: true })
         return Operand { ...value, owned: false }
 
+    # Evaluate all sources, including empty tuples, before invoking a builtin.
+    # Keep borrowed values alive across later mutations and early returns.
+    fn builtin_operands(self, node: Node) -> Result[list[Operand], CodegenError]:
+        let values: list[Operand] = []
+        for child in node.children:
+            if child.kind == 'TypeArguments':
+                continue
+            if child.kind != 'SpreadExpression':
+                values.append(self.hold_argument(try self.expression(child)))
+                continue
+            let source = child.children.get(0)
+            if source.kind == 'TupleLiteral':
+                for item in source.children:
+                    values.append(self.hold_argument(try self.expression(item)))
+                continue
+            let aggregate = self.hold_argument(try self.expression(source))
+            if not fixed_tuple_kind(aggregate.kind):
+                return Err(unsupported(child))
+            let parts = tuple_parts(aggregate.kind)
+            for index in 0..parts.len():
+                let value = self.output(`extractvalue {self.layouts.llvm_type(aggregate.kind)} {aggregate.value}, {index}`)
+                values.append(Operand { kind: parts.get(index), value: value })
+        return Ok(values)
+
+    fn unary_operand(self, node: Node) -> Result[Operand, CodegenError]:
+        if node.children.len() == 1 and node.children.get(0).kind != 'SpreadExpression':
+            return self.expression(node.children.get(0))
+        let start = self.managed_slots.len()
+        let values = try self.builtin_operands(node)
+        if values.len() != 1:
+            return Err(unsupported(node))
+        let operand = values.get(0)
+        let retained = self.retain(operand)
+        self.release_temporaries(start)
+        return Ok(Operand { ...operand, value: retained, owned: self.needs_storage(operand.kind) })
+
     fn call_arguments(self, node: Node, signature: Signature, scope: string, callee: string,
                       receiver: Operand = Operand { kind: '', value: '' }, implicit_parent: Option[LoweredClass] = None,
                       forward_parameters: bool = false, bindings: map[string, string] = {},

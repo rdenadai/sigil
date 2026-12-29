@@ -1,6 +1,6 @@
     fn lower_builtin_length(self, node: Node, method: bool) -> Result[Operand, CodegenError]:
         let argument = node.children.get(0)
-        let receiver = try self.expression(argument)
+        let receiver = try self.unary_operand(node)
         if method:
             let selector = Node('CallExpression', 'len', node.token, [])
             return self.member_access(receiver, selector, node.token)

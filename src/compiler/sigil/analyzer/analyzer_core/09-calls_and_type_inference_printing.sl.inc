@@ -33,20 +33,34 @@
             self.class_text_uses.append(ClassTextUse(node, method.signature, kind))
         return true
 
+    fn expand_spread(self, argument: Node, arguments: list[Node], unary: string = '') -> bool:
+        let source = argument.children.get(0)
+        let before = arguments.len()
+        if source.kind == 'TupleLiteral':
+            for item in source.children:
+                arguments.append(item)
+        else:
+            let kind = refinement_storage(self.expression_type(source))
+            if kind == '':
+                return false
+            if self.records.base(kind) not in ['tuple', 'Entry']:
+                self.error(argument.token, 'E0300', 'Call spread requires a fixed tuple')
+                return false
+            for part in self.records.arguments(kind):
+                arguments.append(Node('TupleCallPart', part, argument.token, []))
+        if unary != '' and arguments.len() != before + 1:
+            self.error(argument.token, 'E0300', `{unary} spread requires a one-element tuple`)
+            return false
+        return true
+
     fn print_type(self, node: Node) -> string:
         let arguments: list[Node] = []
         let anchors: list[Token] = []
         for child in node.children:
             if child.kind == 'SpreadExpression':
-                let spread = child.children.get(0)
-                if spread.kind != 'TupleLiteral':
-                    self.skip(child.token)
+                if not self.expand_spread(child, arguments, node.children.len() == 1 ? 'print' : ''):
                     return ''
-                if node.children.len() == 1 and spread.children.len() != 1:
-                    self.error(child.token, 'E0300', 'print spread requires a one-element tuple')
-                    return ''
-                for item in spread.children:
-                    arguments.append(item)
+                loop anchors.len() < arguments.len():
                     anchors.append(child.token)
             else:
                 arguments.append(child)

@@ -186,11 +186,8 @@
         return Err(unsupported(node))
 
     fn print_value(self, node: Node) -> Result[Operand, CodegenError]:
-        if node.children.len() != 1:
-            return Err(unsupported(node))
-        let argument = node.children.get(0)
-        let child = argument.kind == 'SpreadExpression' ? argument.children.get(0).children.get(0) : argument
-        let original = try self.expression(child)
+        let original = try self.unary_operand(node)
+        let child = node.children.get(0)
         let operand = Operand { ...original, kind: refinement_storage(original.kind) }
         if operand.kind == 'string' or not scalar(operand.kind):
             let text = try self.format_text(operand, child)

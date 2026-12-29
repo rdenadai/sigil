@@ -319,12 +319,8 @@
                 self.error(argument.token, 'E0306', `'{node.value}' takes no named arguments`)
                 return ''
             if argument.kind == 'SpreadExpression':
-                let source = argument.children.get(0)
-                if source.kind != 'TupleLiteral':
-                    self.skip(argument.token)
+                if not self.expand_spread(argument, arguments, node.children.len() == 1 ? node.value : ''):
                     return ''
-                for item in source.children:
-                    arguments.append(item)
             else if argument.kind != 'TypeArguments':
                 arguments.append(argument)
         if arguments.len() != 1:

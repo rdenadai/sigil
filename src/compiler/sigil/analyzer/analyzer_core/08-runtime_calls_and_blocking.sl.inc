@@ -278,11 +278,18 @@
         return inferred
 
     fn length_type(self, node: Node) -> string:
-        if node.children.len() != 1:
-            self.error(node.token, 'E0306', `len expects 1 argument(s), got {node.children.len()}`,
+        let arguments: list[Node] = []
+        for child in node.children:
+            if child.kind == 'SpreadExpression':
+                if not self.expand_spread(child, arguments, node.children.len() == 1 ? 'len' : ''):
+                    return ''
+            else:
+                arguments.append(child)
+        if arguments.len() != 1:
+            self.error(node.token, 'E0306', `len expects 1 argument(s), got {arguments.len()}`,
                        help='Provide 1 argument')
             return ''
-        let argument = node.children.get(0)
+        let argument = arguments.get(0)
         let receiver = self.expression_type(argument)
         if receiver == '':
             return ''

@@ -706,7 +706,7 @@ class ScalarFunction:
                 return self.variadic_tuple_literal(node, kind)
             if fixed_tuple_kind(kind):
                 return self.tuple_literal(node, kind)
-        if node.kind == 'CallExpression' and node.value == 'len' and node.children.len() == 1:
+        if node.kind == 'CallExpression' and node.value == 'len' and node.children.len() > 0:
             let call_info = self.kinds.get(key(node.kind, node.token, node.value))
             if call_info is Annotation and call_info.reference_module == '@bound-length':
                 let target = self.node_kind(node.children.get(0))
