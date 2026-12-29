@@ -253,6 +253,21 @@
         let operand = try self.expression(child)
         if spelling in ['=', ':=']:
             return self.convert(operand, kind, child)
+        let inner = option_part(kind)
+        if inner != '':
+            let ty = self.layouts.llvm_type(kind)
+            let present = self.output(`extractvalue {ty} {before}, 0`)
+            self.guard(self.output(`xor i1 {present}, true`), '.compound_option_none', node.token)
+            let payload = self.output(`extractvalue {ty} {before}, 1`)
+            let updated = try self.scalar_update(node, operator, inner, payload, operand)
+            return self.present_option(kind, updated, node)
+        return self.scalar_update(node, operator, kind, before, operand)
+
+    fn scalar_update(self, node: Node, operator: string, kind: string, before: string,
+                     operand: Operand) -> Result[Operand, CodegenError]:
+        let child = node.children.get(1)
+        if kind == 'byte' and (signed(operand.kind) or operand.kind == 'byte'):
+            return self.byte_update(node, operator, before, operand)
         if operator == '/' and operand.kind != kind and (kind == 'byte' or operand.kind == 'byte'):
             return self.mixed_integer_division(node, Operand { kind: kind, value: before }, operand)
         let right = try self.coerce(operand, kind, child)

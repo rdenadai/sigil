@@ -284,8 +284,30 @@
 
     fn float_binary(self, node: Node, kind: string, spelling: string, left: string, right: string) -> Result[Operand, CodegenError]:
         let ty = self.layouts.llvm_type(kind)
+        let suffix = kind == 'float32' ? 'f32' : 'f64'
+        if spelling == '//':
+            let callee = `llvm.floor.{suffix}`
+            self.native_declarations.set(callee, `declare {ty} @{callee}({ty})`)
+            let quotient = self.output(`fdiv {ty} {left}, {right}`)
+            return Ok(Operand { kind: kind, value: self.output(`call {ty} @{callee}({ty} {quotient})`) })
+        if spelling == '%':
+            # frem truncates toward zero. For finite divisors adjust the nonzero
+            # remainder to have the divisor's sign instead.
+            let remainder = self.output(`frem {ty} {left}, {right}`)
+            let nonzero = self.output(`fcmp one {ty} {remainder}, 0.0`)
+            let negative = self.output(`fcmp olt {ty} {remainder}, 0.0`)
+            let divisor_negative = self.output(`fcmp olt {ty} {right}, 0.0`)
+            let opposite = self.output(`xor i1 {negative}, {divisor_negative}`)
+            let changed = self.output(`and i1 {nonzero}, {opposite}`)
+            let callee = `llvm.fabs.{suffix}`
+            self.native_declarations.set(callee, `declare {ty} @{callee}({ty})`)
+            let magnitude = self.output(`call {ty} @{callee}({ty} {right})`)
+            let finite = self.output(`fcmp olt {ty} {magnitude}, 0x7FF0000000000000`)
+            let adjust = self.output(`and i1 {changed}, {finite}`)
+            let corrected = self.output(`fadd {ty} {remainder}, {right}`)
+            let result = self.output(`select i1 {adjust}, {ty} {corrected}, {ty} {remainder}`)
+            return Ok(Operand { kind: kind, value: result })
         if spelling == '**':
-            let suffix = kind == 'float32' ? 'f32' : 'f64'
             let callee = `llvm.pow.{suffix}`
             self.native_declarations.set(callee, `declare {ty} @{callee}({ty}, {ty})`)
             return Ok(Operand { kind: kind, value: self.output(`call {ty} @{callee}({ty} {left}, {ty} {right})`) })

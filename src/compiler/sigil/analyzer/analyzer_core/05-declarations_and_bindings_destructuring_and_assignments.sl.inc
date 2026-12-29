@@ -207,6 +207,10 @@
     fn compound_assignment(self, node: Node, index: int64, target: string, actual: string) -> string:
         if target.starts_with('.refined.'):
             return self.refinement_assignment_error(target, node.token)
+        if self.records.base(target) == 'Option':
+            let inner = self.records.arguments(target).get(0)
+            if numeric_type(inner):
+                return self.compound_assignment(node, index, inner, actual) == '' ? '' : target
         let spelling = node.token.kind
         let matrix = self.records.base(target) == 'Matrix'
         let operation = spelling.slice(0, spelling.len() - 1)
@@ -223,7 +227,8 @@
         if result == '':
             return ''
         let truncates = operation == '/' and integer_type(target) and floating_type(result)
-        if not truncates and not self.records.accepts(target, result):
+        let byte_update = target == 'byte' and integer_type(actual) and integer_type(result)
+        if not truncates and not byte_update and not self.records.accepts(target, result):
             self.error(node.token, 'E0300', `Cannot assign {result} to {target}`)
             return ''
         let _ = self.known_integers.remove(index)

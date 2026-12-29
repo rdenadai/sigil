@@ -497,7 +497,14 @@ class ScalarFunction:
             let extension = signed(operand.kind) ? 'sext' : 'zext'
             return Ok(self.output(`{extension} {from_type} {operand.value} to {to_type}`))
         if signed_integer_literal(node) is None:
-            return Err(unsupported(node))
+            # The analyzer also accepts a constant arithmetic expression whose
+            # result fits the target. Evaluate at its original width first.
+            if node.kind != 'BinaryExpression' or not signed(target) or not signed(operand.kind):
+                return Err(unsupported(node))
+            let narrowed = self.output(`trunc {from_type} {operand.value} to {to_type}`)
+            let restored = self.output(`sext {to_type} {narrowed} to {from_type}`)
+            self.guard(self.output(`icmp ne {from_type} {restored}, {operand.value}`), '.integer_overflow', node.token)
+            return Ok(narrowed)
         return Ok(self.output(`trunc {from_type} {operand.value} to {to_type}`))
 
     fn expression(self, node: Node) -> Result[Operand, CodegenError]:

@@ -36,6 +36,23 @@
         self.lines.append(`power_done{label}:`)
         return self.output(`load {ty}, ptr {product_slot}`)
 
+    fn byte_update(self, node: Node, operator: string, before: string, operand: Operand) -> Result[Operand, CodegenError]:
+        # Byte operations use promoted operands. Check wide shift counts before
+        # narrowing, and check the result before writing back to the byte slot.
+        let shift = operator in ['<<', '>>']
+        let kind = operand.kind == 'int64' and not shift ? 'int64' : 'int32'
+        let ty = self.layouts.llvm_type(kind)
+        let left = self.output(`zext i8 {before} to {ty}`)
+        let right = ''
+        if shift and operand.kind == 'int64':
+            self.guard(self.output(`icmp uge i64 {operand.value}, 32`), '.invalid_shift', node.token)
+            right := self.output(`trunc i64 {operand.value} to i32`)
+        else:
+            right := try self.coerce(operand, kind, node.children.get(1))
+        let result = try self.integer_binary(node, kind, operator, left, right)
+        self.guard(self.output(`icmp ugt {ty} {result.value}, 255`), '.integer_overflow', node.token)
+        return Ok(Operand { kind: 'byte', value: self.output(`trunc {ty} {result.value} to i8`) })
+
     fn mixed_integer_division(self, node: Node, lhs: Operand, rhs: Operand) -> Result[Operand, CodegenError]:
         let wide = lhs.kind == 'int64' or rhs.kind == 'int64' ? 'int64' : 'int32'
         let left = try self.coerce(lhs, wide, node.children.get(0))

@@ -346,6 +346,7 @@ export fn emit_scalar_ir(units: list[CompileUnit], library: bool = false, test_c
     # LLVM must see sized types before parsing instructions that access their fields.
     let type_declarations: list[string] = []
     let sections = ['', global_text('.integer_overflow', 'integer overflow'),
+                    global_text('.compound_option_none', 'compound assignment to None'),
                     global_text('.abs_overflow', 'abs: integer overflow'),
                     global_text('.zero_divisor', 'division by zero'),
                     global_text('.negative_exponent', 'integer power with a negative exponent'),
