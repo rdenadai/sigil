@@ -290,3 +290,21 @@ test 'a loop continues from the complete sequence of earlier answers':
             let second = resume 'b'
             return `{first}/{second}`
     assert_eq(result, 'aaa/aab/aba/abb/baa/bab/bba/bbb')
+
+fn forward_choice(amount: int32) -> int32 & {Choice}:
+    let picked = perform Choice.pick(1)
+    return picked + amount
+
+fn replace_choice(callback: Callable[int32, int32] & {Choice}) -> (Callable[int32, int32] & {Choice}):
+    let alias: Callable[int32, int32] & {Choice} = callback
+    alias := forward_choice
+    return alias
+
+test 'a factory can replace its callback before the caller resumes it twice':
+    let operation = replace_choice(forward_choice)
+    let result = handle operation(3):
+        effect Choice.pick(value):
+            let first = resume value
+            let second = resume 2
+            return first + second
+    assert_eq(result, 9)

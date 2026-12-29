@@ -27,6 +27,9 @@
         let parts = callable_parts(kind)
         if parts.len() == 0 or not self.suspension_type(parts.get(parts.len() - 1)):
             return None
+        let forwarded = self.forwarded_handler_target(factory, initial, parts)
+        if forwarded is Signature:
+            return forwarded
         let lambda_node = initial.children.get(initial.children.len() - 1)
         let tail = self.effect_factory_lambda_tail(lambda_node, kind)
         if tail is not Node:
@@ -197,3 +200,29 @@
         if source.kind != 'PerformExpression' or source.children.len() != 1 or self.node_kind(source) != target.return_type:
             return None
         return source
+
+    # The factory still executes, including argument evaluation. A final
+    # unconditional assignment fixes the returned callable independently
+    # of earlier aliases. Require a signature match without adapters.
+    fn forwarded_handler_target(self, factory: Signature, initial: Node, parts: list[string]) -> Option[Signature]:
+        if factory.body.len() != 3 or initial.kind != 'VariableDeclaration':
+            return None
+        let update = factory.body.get(1)
+        if update.kind != 'AssignmentExpression' or update.token.value not in ['=', ':='] or update.children.len() != 2:
+            return None
+        let destination = update.children.get(0)
+        let candidate = update.children.get(1)
+        if destination.kind != 'Identifier' or destination.value != initial.value or candidate.kind != 'Identifier':
+            return None
+        let info = self.kinds.get(key(candidate.kind, candidate.token, candidate.value))
+        if info is not Annotation or info.reference_module != self.scope or info.reference_name != candidate.value:
+            return None
+        let target = self.signatures.get(qualified(self.scope, candidate.value))
+        if (target is not Signature or target.asynchronous or target.generics.names.len() != 0 or
+            not user_effects(target) or target.parameter_types.len() + 1 != parts.len() or
+            target.return_type != parts.get(parts.len() - 1)):
+            return None
+        for index in 0..target.parameter_types.len():
+            if parts.get(index) != target.parameter_types.get(index):
+                return None
+        return target
