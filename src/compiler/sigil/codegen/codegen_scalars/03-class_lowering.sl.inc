@@ -65,10 +65,10 @@
             let values = try self.method_arguments(invocation, signature, owner.module_name, callee_name, instance,
                                                    bindings, distributed)
             if distributed.len() != 0 or junction_kind(held.kind):
-                if (target != '' or user_effects(signature) or signature.asynchronous or
+                if (user_effects(signature) or signature.asynchronous or
                     layout.source.precondition_owners.get(invocation.value) is not None):
                     return Err(unsupported(member))
-                return self.distribute_method(member, result_kind, signature, held, values, distributed, start)
+                return self.distribute_method(member, result_kind, signature, held, values, distributed, start, target)
             if target == '':
                 target := (user_effects(signature) ? self.method_dispatch_label(layout.source.name, signature, [], from_super=false) :
                            self.object_dispatch(held.value, layout.method_slot(invocation.value), invocation.value))

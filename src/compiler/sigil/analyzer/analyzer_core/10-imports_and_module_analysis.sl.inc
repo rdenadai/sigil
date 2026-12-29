@@ -246,6 +246,14 @@
                 let value = exported.values.get(member.value)
                 if value is Binding:
                     let kind = value.callable_kind != '' ? value.callable_kind : value.type_name
+                    if self.records.junction(kind):
+                        self.records.import_type(kind, exported.layouts)
+                        let result = self.indexed_junction_field(member, kind)
+                        if result != '':
+                            let source = member.children.get(member.children.len() - 1)
+                            self.annotate(source, kind, value.module_name, value.name)
+                            self.annotate(node, result, '@module-indexed-junction')
+                        return result
                     if self.records.is_callable_kind(kind):
                         self.records.import_type(kind, exported.layouts)
                         let indices: list[string] = []

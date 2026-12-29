@@ -12,6 +12,13 @@
                     return Err(unsupported(member))
                 return self.object_member(receiver, member, token, layout)
             if (method_value is Annotation and method_value.reference_module == '@junction-member' and
+                member.kind == 'CallExpression' and junction_parts(receiver.kind).len() == 1):
+                let layout = self.layouts.object_layout(junction_parts(receiver.kind).get(0))
+                if layout is LoweredClass:
+                    let method = layout.method(member.value)
+                    if method is ClassMethod and method.signature.generics.names.len() > 0:
+                        return self.object_member(receiver, member, token, layout)
+            if (method_value is Annotation and method_value.reference_module == '@junction-member' and
                 member.kind == 'CallExpression' and member.value in ['contains', 'get'] and self.junction_hashed_receiver(receiver.kind)):
                 let start = self.managed_slots.len()
                 let inputs = [self.hold_argument(receiver)]
@@ -371,6 +378,19 @@
 
     fn call(self, node: Node) -> Result[Operand, CodegenError]:
         let info = self.kinds.get(key(node.kind, node.token, node.value))
+        if info is Annotation and info.reference_module == '@module-indexed-junction':
+            let member = node
+            loop member.kind == 'ClassMemberAccess':
+                member := member.children.get(0)
+            let types = member.children.get(member.children.len() - 1)
+            let slot = self.referenced_global(types)
+            let method = self.kinds.get(key(member.kind, member.token, member.value))
+            if slot is not StorageSlot or method is not Annotation:
+                return Err(unsupported(member))
+            let variable = junction_field_index(types.children.get(0))
+            let position = try self.convert(try self.expression(variable), 'int64', variable)
+            let selected = self.junction_at(self.load_slot(slot, slot.kind).value, position.value, variable.token)
+            return self.call_junction_value(member, Operand { kind: slot.kind, value: selected, owned: true }, method)
         if info is Annotation and info.reference_module == '@module-junction-call':
             let invocation = node
             loop invocation.kind == 'ClassMemberAccess':

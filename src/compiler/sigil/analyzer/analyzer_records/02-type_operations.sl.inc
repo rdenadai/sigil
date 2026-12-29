@@ -118,7 +118,8 @@
                 (layout.module_name == 'std.language.weak' and layout.node.value == 'Weak'))
 
     pub fn unsupported_record_class(self, kind: string) -> string:
-        if kind == JSON_TYPE or self.standard_value_class(kind):
+        # A junction stores a managed handle rather than the inline class ABI.
+        if kind == JSON_TYPE or self.standard_value_class(kind) or self.junction(kind):
             return ''
         if self.class_ancestors.get(self.base(kind)) is not None and not self.persistent_collection(kind):
             return kind
