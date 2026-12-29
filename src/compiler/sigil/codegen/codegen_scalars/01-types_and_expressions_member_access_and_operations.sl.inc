@@ -11,6 +11,9 @@
 
     fn member_access(self, receiver: Operand, member: Node, token: Token) -> Result[Operand, CodegenError]:
         let method_value = self.kinds.get(key(member.kind, member.token, member.value))
+        if method_value is Annotation and method_value.reference_module == '@collection-iterator':
+            let iterator = try self.iterator_operand(receiver, iterator_element(self.resolve_kind(method_value.inferred)), member)
+            return Ok(member.value == 'reversed' ? self.reverse_iterator(iterator) : iterator)
         if junction_kind(receiver.kind):
             if method_value is Annotation and method_value.reference_module == '@junction-chain' and member.children.len() == 1:
                 let field = Node(member.kind, member.value, member.token, [])

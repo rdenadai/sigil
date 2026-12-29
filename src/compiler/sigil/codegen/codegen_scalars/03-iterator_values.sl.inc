@@ -120,6 +120,11 @@
         let selector = Node('CallExpression', name, token, [])
         return self.member_access(receiver, selector, token)
 
+    fn reverse_iterator(self, iterator: Operand) -> Operand:
+        self.native_declarations.set('sigil_iterator_reverse', 'declare void @sigil_iterator_reverse(ptr)')
+        self.lines.append(`    call void @sigil_iterator_reverse(ptr {iterator.value})`)
+        return iterator
+
     fn iterator_builtin(self, node: Node, kind: string) -> Result[Operand, CodegenError]:
         let source = node.children.get(0)
         if node.value in ['iter', 'reversed'] and self.layouts.object_layout(self.node_kind(source)) is LoweredClass:
@@ -147,9 +152,7 @@
         if node.value == 'iter':
             return Ok(iterator)
         if node.value == 'reversed':
-            self.native_declarations.set('sigil_iterator_reverse', 'declare void @sigil_iterator_reverse(ptr)')
-            self.lines.append(`    call void @sigil_iterator_reverse(ptr {iterator.value})`)
-            return Ok(iterator)
+            return Ok(self.reverse_iterator(iterator))
         if node.value == 'next':
             return self.iterator_next(iterator, kind, element, node)
         if node.value == 'to_list':

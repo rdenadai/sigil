@@ -150,17 +150,15 @@
                 return ''
         if protocol_name == CORE_BOUNDED and self.has_primitive_static(actual) and actual not in ['bool', 'string']:
             return ''
-        if protocol_name == CORE_ITERABLE and object_layout is not ClassLayout:
-            let element = self.builtin_iteration_member(actual)
+        if (object_layout is not ClassLayout and required_layout is RecordLayout and
+            protocol_name in [CORE_ITERABLE, CORE_REVERSIBLE, CORE_CONTAINER, CORE_INDEXABLE, CORE_COLLECTION, CORE_SEQUENCE]):
+            let element = self.builtin_collection_bound(actual, protocol_name)
             if element != '' and self.arguments(required).get(0, '') == element:
                 return ''
+            return bound_failure(self.shown(actual, source_types=true), required_layout.source_name)
         if protocol_name == CORE_SIZED and (refinement_storage(actual) == 'string' or
             self.base(actual) in ['list', 'set', 'map', 'array', 'tuple', 'tuple...']):
             return ''
-        if protocol_name == CORE_CONTAINER and object_layout is not ClassLayout:
-            let element = self.builtin_container_member(actual)
-            if element != '' and self.arguments(required).get(0, '') == element:
-                return ''
         if protocol_name == TO_JSON and self.accepts(JSON_TYPE, actual):
             return ''
         if protocol_name in [FROM_JSON, TO_JSON]:
@@ -197,7 +195,7 @@
                     let failure = self.conformance(actual, self.substitute(parent, bindings), active, visited)
                     if failure != '':
                         return failure
-            if protocol_name == CORE_COLLECTION:
+            if protocol_name in [CORE_COLLECTION, CORE_SEQUENCE]:
                 return ''
             if (object_layout is not ClassLayout and required_layout.fields.len() == 0 and
                 required_layout.methods.len() == 1 and self.is_order_requirement(required_layout) and
@@ -524,12 +522,31 @@
             applied: AppliedRecord => applied.arguments
             None => []
 
+    # Bound inference and conformance must select exactly the same element.
+    # A map iterates entries but tests keys. A string iterates characters but
+    # tests substrings. Neither has a single Collection element type.
+    fn builtin_collection_bound(self, kind: string, protocol_name: string) -> string:
+        if protocol_name == CORE_CONTAINER:
+            return self.builtin_container_member(kind)
+        if protocol_name not in [CORE_ITERABLE, CORE_REVERSIBLE, CORE_INDEXABLE, CORE_COLLECTION, CORE_SEQUENCE]:
+            return ''
+        let family = self.base(kind)
+        let indexed = family in ['list', 'array', 'tuple...']
+        if protocol_name in [CORE_INDEXABLE, CORE_SEQUENCE] and not indexed:
+            return ''
+        if protocol_name == CORE_REVERSIBLE and not indexed and family != 'range' and refinement_storage(kind) != 'string':
+            return ''
+        let element = self.builtin_iteration_member(kind)
+        if family == 'tuple...' and element == 'complex':
+            return ''
+        if protocol_name in [CORE_COLLECTION, CORE_SEQUENCE] and self.builtin_container_member(kind) != element:
+            return ''
+        return element
+
     pub fn builtin_iteration_member(self, kind: string) -> string:
         if refinement_storage(kind) == 'string':
             return 'char'
         let family = self.base(kind)
-        if family == 'tuple...' and self.arguments(kind).get(0) == 'complex':
-            return ''
         if family == 'map':
             return self.apply_type('Entry', self.arguments(kind))
         return family in ['Iterator', 'list', 'set', 'array', 'range', 'tuple...'] ? self.arguments(kind).get(0) : ''

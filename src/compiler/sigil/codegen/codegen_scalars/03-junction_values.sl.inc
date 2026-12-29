@@ -179,6 +179,18 @@
         if junction_kind(kind):
             return self.distribute_binary(node, kind, left, right)
         if node.token.kind == 'IN' or node.value == 'not in':
+            let layout = self.layouts.object_layout(right.kind)
+            if layout is LoweredClass:
+                let method = layout.method('contains')
+                let slot = layout.method_slot('contains')
+                if method is not ClassMethod or slot < 0:
+                    return Err(unsupported(node))
+                let item = try self.convert(left, method.signature.parameter_types.get(0), node)
+                let target = self.object_dispatch(right.value, slot, 'contains')
+                let found = self.object_invoke(target, 'bool', [item], right.value)
+                self.release(item)
+                let value = node.value == 'not in' ? self.output(`xor i1 {found.value}, true`) : found.value
+                return Ok(Operand { kind: 'bool', value: value })
             let family = self.layouts.reference_family(right.kind)
             let element = match family:
                 'list' => list_element(right.kind)

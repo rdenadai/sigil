@@ -14,6 +14,9 @@ export const CORE_DEFAULT = 'sigil_module_3_std_8_language_4_core___Default'
 export const CORE_PARSABLE = 'sigil_module_3_std_8_language_4_core___Parsable'
 export const CORE_BOUNDED = 'sigil_module_3_std_8_language_4_core___Bounded'
 export const CORE_SIZED = 'sigil_module_3_std_8_language_4_core___Sized'
+export const CORE_REVERSIBLE = 'sigil_module_3_std_8_language_4_core___Reversible'
+export const CORE_INDEXABLE = 'sigil_module_3_std_8_language_4_core___Indexable'
+export const CORE_SEQUENCE = 'sigil_module_3_std_8_language_4_core___Sequence'
 export const CORE_ITERABLE = 'sigil_module_3_std_8_language_4_core___Iterable'
 export const CORE_CONTAINER = 'sigil_module_3_std_8_language_4_core___Container'
 export const CORE_COLLECTION = 'sigil_module_3_std_8_language_4_core___Collection'
@@ -320,7 +323,7 @@ export class RecordLayouts:
 
     pub fn shadow_prelude_protocol(self, name: string) -> bool:
         let canonical = self.protocol_aliases.get(name, '')
-        if canonical not in [CORE_SIZED, CORE_ITERABLE, CORE_CONTAINER, CORE_COLLECTION, CORE_DEFAULT, CORE_PARSABLE, CORE_BOUNDED]:
+        if canonical not in [CORE_SIZED, CORE_REVERSIBLE, CORE_INDEXABLE, CORE_SEQUENCE, CORE_ITERABLE, CORE_CONTAINER, CORE_COLLECTION, CORE_DEFAULT, CORE_PARSABLE, CORE_BOUNDED]:
             return false
         let _ = self.protocol_aliases.remove(name)
         return true
@@ -435,9 +438,8 @@ export class RecordLayouts:
             if applied != '':
                 break
         if applied == '':
-            let part = (required.name == CORE_CONTAINER ? self.builtin_container_member(actual) :
-                        required.name in [CORE_ITERABLE, CORE_COLLECTION] ? self.builtin_iteration_member(actual) : '')
-            if part != '' and (required.name != CORE_COLLECTION or part == self.builtin_container_member(actual)):
+            let part = self.builtin_collection_bound(actual, required.name)
+            if part != '':
                 applied := self.apply_type(required.name, [part])
         if applied != '':
             let inferred: map[string, string] = {}

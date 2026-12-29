@@ -252,6 +252,18 @@
                 return self.provided_text_member(node, receiver, member, binding)
 
         let family = self.records.base(receiver)
+        if (member.kind == 'CallExpression' and member.value in ['iter', 'reversed'] and
+            (family in ['list', 'array', 'tuple...'] or family in ['map', 'set'] and member.value == 'iter')):
+            if member.children.len() != 0:
+                self.error(member.token, 'E0306', `{member.value} expects no arguments`)
+                return ''
+            let element = self.iterator_element(receiver)
+            if not self.check_iteration_element(element, member.token):
+                return ''
+            let result = self.records.apply_type('Iterator', [element])
+            self.annotate(member, result, '@collection-iterator')
+            self.annotate(node, result, binding_index=binding)
+            return result
         if family == 'Matrix' and member.kind == 'CallExpression':
             return self.matrix_member(node, receiver, member, binding, expected)
         if family == 'Option':
@@ -518,7 +530,9 @@
         let placed = self.record_numeric_literal(wanted, actual, needle)
         if placed == '':
             return ''
-        if not self.can_store(wanted, placed, needle):
+        let distributed = (self.records.junction(actual) and not self.records.junction(wanted) and
+                           self.junction_argument_fits(wanted, actual, needle, 0))
+        if not distributed and not self.can_store(wanted, placed, needle):
             self.error(needle.token, 'E0307', `Argument 1 expects {self.records.shown(wanted)}, got {self.records.shown(actual)}`)
             return ''
         let message = `Cannot check membership of {self.records.shown(actual)} in {shown}`
@@ -531,8 +545,9 @@
         self.checked_methods.append(CheckedMethodUse(method.signature, node.token, 'E0300', message,
             note=note, help='Call the method: `values.contains(x)`'))
         self.class_memberships.add(purity_site(node))
-        self.annotate(node, 'bool', '@class-membership', owner.name, variant=held)
-        return 'bool'
+        let result = distributed ? self.junction_call_result([actual], 'bool', 0) : 'bool'
+        self.annotate(node, result, '@class-membership', owner.name, variant=held)
+        return result
 
     fn check_iteration_element(self, kind: string, token: Token) -> bool:
         if self.records.contains_complex(kind):
