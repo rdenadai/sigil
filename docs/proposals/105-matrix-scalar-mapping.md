@@ -23,26 +23,27 @@ allocation and a separate traversal for each rank or shape.
 ## Proposed interfaces
 
 Extend the existing `transform` builtin from [SEP-029](029-lazy-pipeline-operations.md)
-and add `itransform` and `zip`. The first argument determines the execution
+and add `itransform` alongside the proposed `zip` builtin. The first argument determines the execution
 model at compile time. No import or matrix method is required.
 
 | Direct call | Pipeline | Callback arguments |
 | --- | --- | --- |
 | `transform(xs, f)` | `xs \|> transform(f)` | value |
 | `itransform(xs, f)` | `xs \|> itransform(f)` | index, value |
+| `zip(xs, ys)` | `xs \|> zip(ys)` | none, iterator sources only |
 | `zip(xs, ys, f)` | `xs \|> zip(ys, f)` | left value, right value |
 
 Infer the input types T and V from the sources and U from the callback.
 Use the same inference for named functions and lambdas in either spelling.
-The callback is required, including for `zip`. The proposed
-[`it.zip(xs, ys)` in SEP-101](https://git.rdenadai.dev/rdenadai/sigil/pulls/749)
-remains a qualified, two-argument iterator adapter that yields pairs.
+Only iterator sources support pairing without a callback. For two
+matrices, reject `zip(xs, ys)` and suggest `zip(xs, ys, f)` because
+`Matrix[tuple[T, V]]` has no supported storage representation.
 Keep `map[K, V]` for dictionaries. Introduce no `map` or `imap` aliases.
 
 ### Iterator sources
 
 For every concrete source supported by SEP-029 and for `Iterator[T]`,
-all three builtins return a lazy `Iterator[U]`. A concrete source creates
+the callback forms return a lazy `Iterator[U]`. A concrete source creates
 a fresh cursor per argument. An existing cursor shares its position with
 its aliases. Apply SEP-029 callback and effect rules to all three stages,
 including its treatment of a returned Result as ordinary data.
@@ -54,18 +55,16 @@ including its treatment of a returned Result as ordinary data.
   source error normally. An extra item is consumed and raises the sticky
   `PipelineError` with code `index_overflow` proposed for SEP-101
   enumeration. Do not call the callback for that item.
-- `zip` pulls left first, then right, stopping at the shorter source.
-  If the right ends, the unmatched left item has already been consumed.
-  Passing the same cursor twice pairs successive items. Invoke the
-  callback once per complete pair. Propagate the first source failure
-  unchanged and release any unmatched value.
+- `zip(xs, ys)` yields `Iterator[tuple[T, V]]`. Both forms follow the
+  [SEP-029 pull rules](029-lazy-pipeline-operations.md#proposed-builtin-extension),
+  including left-first consumption and stopping at the shorter source.
 
 Creation and `take(0)` pull nothing. Each adapter needs constant extra
 space. Consumers observe failures through SEP-029 terminals or `next`.
 
 ### Matrix sources
 
-For `Matrix[T]` each call eagerly produces a new `Matrix[U]`.
+For `Matrix[T]` each valid call eagerly produces a new `Matrix[U]`.
 The unary operations preserve shape and rank. The callback signatures are
 
 - `transform` takes `Callable[T, U] & {}`.
@@ -207,8 +206,8 @@ coordinate copy only when its identity and lifetime cannot be observed.
 
 Compare direct and piped calls for lists, arrays, iterators and matrices.
 Test zero pulls, filtered indices, index overflow, short and aliased
-sources, errors on either side and early release. Check both meanings of
-zip and reject mixed source families. Verify complex outputs, real
+sources, errors on either side and early release. Test both lazy `zip` forms. Reject matrix
+pairing without a callback and mixed source families. Verify complex outputs, real
 magnitudes, boolean masks and mixed broadcasting. Exercise complex
 `itransform` on a reversed view and reject implicit component loss.
 
@@ -236,3 +235,5 @@ builtin. Include a dtype-changing callback and a non-inlined callback.
   iterator and matrix calls share the pipeline syntax of SEP-029.
 - Specified complex arguments and result inference under SEP-095 to
   preserve both components unless the callback explicitly projects them.
+- Aligned `zip` with SEP-029. Only lazy sources can omit the callback
+  because matrices cannot store pairs.
