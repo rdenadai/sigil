@@ -33,9 +33,11 @@ def emit_matrix_native(
 ) -> ir.Value:
     """Call a native of `std.numbers.matrix` with the numbers of its element types in place of the type arguments."""
     name = str(symbol.native_intrinsic)
-    element = type_arguments[0]
     builder = codegen._builder
     call_runtime(codegen.module, builder, "sigil_matrix_take_call", ir.VoidType(), ())
+    if name == "sigil_matrix_sorted_quantile":
+        return call_runtime(codegen.module, builder, name, ir.DoubleType(), arguments)
+    element = type_arguments[0]
     if name in _ELEMENT_ARGUMENTS:
         # An element goes through a pointer, because each element type has another size.
         arguments = [
