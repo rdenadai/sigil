@@ -93,3 +93,18 @@ test 'a local catch uses the result of its handled computation':
     let unchanged: Result[int32, string] = Ok(3)
     assert_eq(recover_in_handler(1), restored)
     assert_eq(recover_in_handler(2), unchanged)
+
+fn read_next_valid() -> Result[int32, string]:
+    return handle read(1):
+        effect Read.value(value):
+            for i in 0..3:
+                try:
+                    return resume (try checked(value + int32(i)))
+                catch error:
+                    assert_eq(error, 'missing')
+                    continue
+            return abort Err('exhausted')
+
+test 'a tail resume in a loop can retry a failed argument':
+    let expected: Result[int32, string] = Ok(3)
+    assert_eq(read_next_valid(), expected)

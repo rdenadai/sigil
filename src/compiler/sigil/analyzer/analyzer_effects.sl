@@ -270,6 +270,17 @@ fn resumes_after_block(statements: list[Node], resumed: bool, found: set[string]
             earlier := resumes_after_branch(statement, earlier, found)
         else if statement.kind == 'TryStatement':
             earlier := resumes_after_try(statement, earlier, found)
+        else if statement.kind in ['LoopStatement', 'ForStatement']:
+            # Only a tail return can consume a continuation in a loop.
+            # A non-tail resume could have run in any previous iteration.
+            let candidates: set[string] = {}
+            let body = statement.children.get(statement.children.len() - 1)
+            let _ = resumes_after_block(body.children, earlier, candidates)
+            if has_resume(statement, candidates):
+                earlier := true
+            else:
+                for site in candidates:
+                    found.add(site)
         else:
             earlier := earlier or has_resume(statement)
     return earlier
