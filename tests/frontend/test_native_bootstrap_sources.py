@@ -17,9 +17,15 @@ ROOT = Path(__file__).resolve().parents[2]
 def test_the_stage_zero_reference_accepts_the_native_sources(tmp_path: Path) -> None:
     """The pinned Python compiler must accept the source of the native compiler."""
     prepare_sources(tmp_path, llvm=True)
+    # A differential run may enable the native adapters in the parent.
+    # Stage zero must still use the independent reference implementation.
+    environment = os.environ.copy()
+    environment.pop("SIGIL_NATIVE_FRONTEND", None)
+    environment.pop("SIGIL_NATIVE_CODEGEN", None)
     checked = subprocess.run(
         [sys.executable, "-m", "src.cli", "check", str(tmp_path / "frontend.sl")],
         cwd=ROOT,
+        env=environment,
         capture_output=True,
         text=True,
         timeout=900,
