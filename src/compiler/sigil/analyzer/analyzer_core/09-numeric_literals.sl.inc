@@ -6,6 +6,14 @@
                 return true
         return false
 
+    fn numeric_needs_values(self, node: Node) -> bool:
+        if node.kind == 'Identifier':
+            return true
+        for child in node.children:
+            if self.numeric_needs_values(child):
+                return true
+        return false
+
     fn declare_numeric_literal(self, node: Node) -> None:
         let suffix = node.value
         let location = Token { ...node.children.get(2).token, end_column: 0 }
@@ -17,13 +25,70 @@
             self.errors.append(AnalysisIssue { token: location, code: 'E0383',
                                                message: 'Numeric literal conversion must contain \'$value\'' })
         else:
-            self.numeric_literals.set(suffix, node)
-            self.validate_numeric_template(node)
+            let declared = self.annotation(node.children.get(0), self.empty_generics)
+            if declared == '':
+                return
+            let template = self.bind_numeric_names(node.children.get(1))
+            let conversion = Node('NumericTemplate', declared, node.token, [node.children.get(0), template])
+            self.numeric_literals.set(suffix, conversion)
+            self.validate_numeric_template(conversion)
+
+    fn bind_numeric_names(self, node: Node) -> Node:
+        # A conversion expands in a different lexical scope. Retain the
+        # provider's identities without exposing private names to the caller.
+        let name = node.value
+        if node.kind == 'Identifier':
+            let index = self.module_names.get(name, -1)
+            let binding = index < 0 ? self.imported_values.get(name) : self.bindings.get(index)
+            if binding is Binding:
+                name := `.literal.{binding.module_name}.{binding.name}`
+                self.imported_values.set(name, binding)
+        else if node.kind == 'CallExpression':
+            let index = self.functions.get(name, -1)
+            let helper = index < 0 ? self.imported_functions.get(name) : self.signatures.get(index)
+            if helper is Signature:
+                name := `.literal.{helper.module_name}.{helper.name}`
+                self.imported_functions.set(name, helper)
+        let children: list[Node] = []
+        for child in node.children:
+            children.append(self.bind_numeric_names(child))
+        return Node(node.kind, name, node.token, children)
+
+    fn publish_numeric_names(self, node: Node) -> None:
+        if node.kind == 'Identifier':
+            let binding = self.imported_values.get(node.value)
+            if binding is Binding:
+                self.exports.numeric_globals.set(node.value, binding)
+        else if node.kind == 'CallExpression':
+            let helper = self.imported_functions.get(node.value)
+            if helper is Signature:
+                self.exports.numeric_helpers.set(node.value, helper)
+        for child in node.children:
+            self.publish_numeric_names(child)
+
+    fn import_numeric_literal(self, alias: string, template: Node, exported: ModuleExports) -> None:
+        self.numeric_literals.set(alias, template)
+        self.records.import_type(template.value, exported.layouts)
+        for name in exported.numeric_helpers.keys():
+            let helper = exported.numeric_helpers.get(name)
+            if helper is Signature:
+                self.import_signature_types(helper, exported.layouts)
+                self.imported_functions.set(name, helper)
+        for name in exported.numeric_globals.keys():
+            let binding = exported.numeric_globals.get(name)
+            if binding is Binding:
+                self.records.import_type(binding.type_name, exported.layouts)
+                self.imported_values.set(name, binding)
 
     fn closed_numeric_conversion(self, node: Node) -> bool:
-        # These nodes have no names to capture from the caller. Record names
-        # identify types and NamedArgument children are field initializers.
-        if node.kind not in ['NumericValuePlaceholder', 'IntegerLiteral', 'FloatLiteral', 'StringLiteral',
+        # Only expand direct helper calls when the declaration is available
+        # in the defining module and no local would capture the reference.
+        if node.kind == 'CallExpression':
+            if self.imported_functions.get(node.value) is None:
+                return false
+        else if node.kind == 'Identifier':
+            return self.imported_values.get(node.value) is not None
+        else if node.kind not in ['MatchExpression', 'MatchArm', 'WildcardPattern', 'TypeArguments', 'TypeAnnotation', 'NumericValuePlaceholder', 'IntegerLiteral', 'FloatLiteral', 'StringLiteral',
                              'BooleanLiteral', 'NoneLiteral', 'CharLiteral', 'ByteLiteral', 'Parenthesized',
                              'UnaryExpression', 'BinaryExpression', 'RecordLiteral', 'NamedArgument', 'TernaryExpression']:
             return false
@@ -86,7 +151,7 @@
         if not self.closed_numeric_conversion(template):
             self.skip(declaration.token)
             return
-        let declared = self.annotation(declaration.children.get(0), self.empty_generics)
+        let declared = declaration.value
         if declared == '':
             return
         let before = self.errors.len()
@@ -131,7 +196,7 @@
                 let shown = negative ? `-{text}` : text
                 self.error(written.token, 'E0380', `Value {shown} out of range for int32`)
                 return ''
-        let declared = self.annotation(declaration.children.get(0), self.empty_generics)
+        let declared = declaration.value
         if declared == '':
             return ''
         let site = constant_site(origin)

@@ -41,6 +41,13 @@
 
     fn import_symbol(self, alias: string, item: Node, exported: ModuleExports, address: string) -> None:
         let name = item.value
+        let template = exported.numeric_templates.get(name)
+        if template is Node:
+            if self.numeric_literals.get(alias) is not None or alias == 'i':
+                self.error(item.token, 'E0360', `Numeric literal suffix '{alias}' already declared or imported`)
+            else:
+                self.import_numeric_literal(alias, template, exported)
+            return
         let namespace = exported.namespaces.get(name)
         if namespace is string:
             let child = self.modules.get(namespace)
@@ -385,6 +392,11 @@
             self.publish_pattern(child)
 
     fn publish(self, name: string, token: Token) -> None:
+        let template = self.numeric_literals.get(name)
+        if template is Node:
+            self.exports.numeric_templates.set(name, template)
+            self.publish_numeric_names(template.children.get(1))
+            return
         let namespace = self.module_paths.get(name)
         if namespace is string:
             self.exports.namespaces.set(name, namespace)

@@ -532,7 +532,7 @@
                 scanned := self.track_module_numbers(node, nodes, invoked, scanned)
         self.signature_phase := false
         for node in nodes:
-            if node.kind == 'LiteralDeclaration':
+            if node.kind == 'LiteralDeclaration' and not self.numeric_needs_values(node.children.get(1)):
                 self.declare_numeric_literal(node)
         self.bind_record_derives(nodes)
         self.bind_record_initializers()
@@ -563,6 +563,8 @@
             else if self.module_name != '' and node.kind == 'ExportDeclaration' and node.value == 'names':
                 for item in node.children:
                     self.publish(item.value, item.token)
+            else if node.kind == 'LiteralDeclaration' and self.numeric_needs_values(node.children.get(1)):
+                self.declare_numeric_literal(node)
             else if node.kind == 'TestDeclaration':
                 self.analyze_test(node)
             else if node.kind == 'ProtocolDeclaration':

@@ -52,3 +52,18 @@ def test_module_callable_distributes_arguments(tmp_path: Path) -> None:
     )
     assert result.returncode == 0, result.stderr
     assert result.stdout == "any(2, 3)\n"
+
+
+def test_imported_literals_keep_distinct_private_helpers(tmp_path: Path) -> None:
+    for unit, delta in (("first", 1), ("second", 9)):
+        (tmp_path / f"{unit}.sl").write_text(
+            f"fn adjust(n: int32) -> int32:\n    return n + {delta}\nexport literal m: int32 = adjust($value)\n",
+            encoding="utf-8",
+        )
+    result = run_program(
+        tmp_path,
+        "from first import m as a\nfrom second import m as b\nfn main() -> None:\n    print(2a)\n    print(2b)\n",
+        capture_native_output=True,
+    )
+    assert result.returncode == 0, result.stderr
+    assert result.stdout == "3\n11\n"

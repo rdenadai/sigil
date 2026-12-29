@@ -65,6 +65,9 @@ export class ModuleExports:
     pub private_readonly_lists: set[string] = {}
     pub proof_annotations: list[Annotation] = []
     pub proof_specializations: list[SpecializedCall] = []
+    pub numeric_templates: map[string, Node] = {}
+    pub numeric_helpers: map[string, Signature] = {}
+    pub numeric_globals: map[string, Binding] = {}
     pub numeric_expansions: map[string, Node] = {}
     pub safe_member_types: map[string, string] = {}
     pub layouts: RecordLayouts = RecordLayouts()
