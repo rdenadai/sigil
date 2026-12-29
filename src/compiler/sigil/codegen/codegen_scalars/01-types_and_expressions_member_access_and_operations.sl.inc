@@ -523,6 +523,9 @@
             _ => ''
         if predicate == '':
             return Err(unsupported(operator))
+        if callable_kind(left.kind) and callable_kind(right.kind) and predicate in ['eq', 'ne']:
+            let same = self.equal_callables(left.value, right.value)
+            return Ok(predicate == 'eq' ? same : self.output(`xor i1 {same}, true`))
         if left.kind == 'none' and right.kind == 'none' and predicate in ['eq', 'ne']:
             return Ok(predicate == 'eq' ? 'true' : 'false')
         if (left.kind == 'complex' and width(right.kind) != 0 or right.kind == 'complex' and width(left.kind) != 0 or

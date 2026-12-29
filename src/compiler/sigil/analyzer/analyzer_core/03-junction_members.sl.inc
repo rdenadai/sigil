@@ -94,14 +94,15 @@
             if self.can_store(field, actual, value):
                 return true
         else:
-            if not numeric_type(field) or field == 'complex':
+            let payload = self.records.base(field) == 'Option' ? self.records.arguments(field).get(0) : field
+            if not numeric_type(payload) or payload == 'complex':
                 self.error(node.token, 'E0382', 'Compound assignment requires numeric junction fields')
                 return false
             let token = Token { ...node.token, kind: operation, value: operation }
             let expression = Node('BinaryExpression', operation, token, node.children)
-            if self.scalar_binary(expression, field, actual, distributed=true) == '':
+            if self.scalar_binary(expression, payload, actual, distributed=true) == '':
                 return false
-            if self.records.accepts(field, actual):
+            if self.records.accepts(payload, actual):
                 return true
         self.error(node.token, 'E0300', `Cannot assign {self.records.shown(actual)} to {self.records.shown(field)}`)
         return false

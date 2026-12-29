@@ -254,6 +254,10 @@
         let operand = try self.expression(child)
         if spelling in ['=', ':=']:
             return self.convert(operand, kind, child)
+        return self.compound_update(node, operator, kind, before, operand)
+
+    fn compound_update(self, node: Node, operator: string, kind: string, before: string,
+                       operand: Operand) -> Result[Operand, CodegenError]:
         let inner = option_part(kind)
         if inner != '':
             let ty = self.layouts.llvm_type(kind)

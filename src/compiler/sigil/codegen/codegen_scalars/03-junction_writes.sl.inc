@@ -97,7 +97,4 @@
         let spelling = node.token.kind
         let operator = spelling.slice(0, spelling.len() - 1)
         let before = self.load_element('%previous', kind)
-        let right = try self.coerce(value, kind, node.children.get(1))
-        if floating(kind):
-            return self.float_binary(node, kind, operator, before, right)
-        return self.integer_binary(node, kind, operator, before, right)
+        return self.compound_update(node, operator, kind, before, value)
