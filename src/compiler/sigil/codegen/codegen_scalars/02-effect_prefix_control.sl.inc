@@ -660,3 +660,77 @@
             self.lines.append(`    {call}`)
             return '0'
         return self.output(call)
+
+    # A sibling operation with no inputs and a literal tail resume has
+    # neither pre-resume effects nor a pending suffix. Replace direct
+    # requests only, leaving nested handler scopes and closures alone.
+    fn inline_literal_answers(self, node: Node, clause: Node, statements: list[Node]) -> list[Node]:
+        let answers: map[string, Node] = {}
+        for index in 1..node.children.len():
+            let other = node.children.get(index)
+            if other is clause or other.children.len() != 3:
+                continue
+            let action = other.children.get(0)
+            if action.kind != 'ResumeExpression' or action.children.len() != 1:
+                continue
+            let value = action.children.get(0)
+            if value.kind in ['BooleanLiteral', 'IntegerLiteral', 'StringLiteral'] or (
+                value.kind == 'StringTemplate' and value.children.len() == 1 and value.children.get(0).kind == 'TemplateText'):
+                answers.set(self.effect_key(other.children.get(1)), value)
+        if answers.len() == 0:
+            return statements
+        let body: list[Node] = []
+        for statement in statements:
+            body.append(self.replace_literal_answer(statement, answers))
+        return body
+
+    fn replace_literal_answer(self, node: Node, answers: map[string, Node]) -> Node:
+        if node.children.len() == 0 or node.kind in ['HandleExpression', 'LambdaExpression', 'FunctionDeclaration']:
+            return node
+        if node.kind == 'PerformExpression' and node.children.len() == 1:
+            let value = answers.get(self.effect_key(node.children.get(0)))
+            if value is Node and self.node_kind(node) == self.node_kind(value):
+                return value
+            return node
+        let parts: list[Node] = []
+        let changed = false
+        for part in node.children:
+            let replacement = self.replace_literal_answer(part, answers)
+            changed := changed or replacement is not part
+            parts.append(replacement)
+        return changed ? Node(node.kind, node.value, node.token, parts) : node
+
+    # An unused operation needs no continuation at all. Limit this proof
+    # to builtins and literal branches, without indirect calls or writes
+    # to the parameter used to select a branch.
+    fn inactive_request(self, nodes: list[Node], operation: string, constants: map[string, Node]) -> bool:
+        for node in nodes:
+            if node.kind == 'PerformExpression':
+                if self.effect_key(node.children.get(node.children.len() - 1)) == operation:
+                    return false
+            else if node.kind == 'TernaryExpression':
+                let condition = node.children.get(0)
+                if condition.kind != 'Identifier':
+                    return false
+                let selected = constants.get(condition.value)
+                if selected is not Node or selected.kind != 'BooleanLiteral':
+                    return false
+                if not self.inactive_request([node.children.get(selected.value == 'true' ? 1 : 2)], operation, constants):
+                    return false
+                continue
+            else if node.kind == 'CallExpression':
+                if node.value not in ['len', 'int32'] or self.signatures.get(qualified(self.scope, node.value)) is Signature:
+                    return false
+            else if node.kind in ['ConstantDeclaration', 'VariableDeclaration']:
+                if constants.contains(node.value):
+                    return false
+            else if node.kind == 'AssignmentExpression':
+                if node.children.get(0).kind != 'Identifier' or constants.contains(node.children.get(0).value):
+                    return false
+            else if node.kind not in ['TypeAnnotation', 'ReturnStatement', 'Identifier', 'StringTemplate', 'TemplateText',
+                                  'LogicalExpression', 'BinaryExpression', 'IntegerLiteral', 'BooleanLiteral', 'StringLiteral',
+                                  'LoopStatement', 'Condition', 'Block', 'OperationReference', 'OperationName']:
+                return false
+            if not self.inactive_request(node.children, operation, constants):
+                return false
+        return true

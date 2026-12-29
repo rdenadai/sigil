@@ -70,6 +70,8 @@
                 let operation = self.effect_key(target)
                 if self.count_effect_requests([branch], operation) > 0:
                     commands := [Node('ReturnStatement', 'RETURN', branch.token, [branch])]
+        if node.children.len() > 2 and forwarding is None and not instance:
+            commands := self.inline_literal_answers(node, clause, commands)
         let statements = commands
         let cleanup: list[Node] = []
         let wrapped: Option[Node] = None
@@ -122,6 +124,13 @@
                 let argument = subject.children.get(index)
                 if argument.kind in ['BooleanLiteral', 'IntegerLiteral']:
                     constants.set(computation.parameters.get(index).value, argument)
+        if (node.children.len() > 2 and node is original and not instance and forwarding is None and
+            subject.children.len() == entry.parameters.len() and self.inactive_request(entry.body, operation_key, constants)):
+            let remaining = [subject]
+            for index in 1..node.children.len():
+                if node.children.get(index) is not clause:
+                    remaining.append(node.children.get(index))
+            return self.handle_effect_value(Node(node.kind, node.value, node.token, remaining), kind)
         let request_node: Option[Node] = None
         let fallback_slot: int64 = -1
         let optional_call = false
