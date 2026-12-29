@@ -62,6 +62,9 @@
         if family == 'range':
             let suffix = kind == 'range[int64]' ? '_i64' : ''
             return self.output(`call i64 @sigil_range_hash{suffix}(ptr {value})`)
+        if family == 'junction':
+            self.native_declarations.set('sigil_junction_hash', 'declare i64 @sigil_junction_hash(ptr)')
+            return self.output(`call i64 @sigil_junction_hash(ptr {value})`)
         if family == 'matrix':
             self.native_declarations.set('sigil_matrix_hash', 'declare i64 @sigil_matrix_hash(ptr)')
             return self.output(`call i64 @sigil_matrix_hash(ptr {value})`)

@@ -34,7 +34,9 @@
 
     fn junction_unary_callback(self, node: Node, source: string, kind: string) -> Result[string, CodegenError]:
         let context = encoding.hex(encoding.utf8(','.join([node.kind, node.token.kind, node.value, source, kind])))
-        let name = `.sigil.junction.unary{self.source_label}.{node.token.line}.{node.token.column}.{context}`
+        let projection = node.kind == 'ClassMemberAccess' and self.layouts.protocol_layout(source) is LoweredProtocol
+        let operation = projection ? 'protocol.field' : 'unary'
+        let name = `.sigil.junction.{operation}{self.source_label}.{node.token.line}.{node.token.column}.{context}`
         if self.native_declarations.get(name) is None:
             let emitter = ScalarFunction(self.unit, self.signatures, self.constants, self.layouts,
                                          self.element_types, self.native_declarations, self.global_slots)
