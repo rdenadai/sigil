@@ -457,6 +457,11 @@ export class ScalarAnalysis:
             let routine = self.local_functions.get(binding)
             if routine is Signature:
                 return self.local_function_reference(node, binding, routine)
+            if binding < 0 and node.value != 'main':
+                let index = self.functions.get(node.value, -1)
+                let candidate = index < 0 ? self.imported_functions.get(node.value) : self.signatures.get(index)
+                if candidate is Signature and candidate.c_import_name == '' and candidate.native_intrinsic == '':
+                    return self.specialized_function_reference(node, candidate, node, expected=expected)
         if node.kind == 'Identifier' and node.children.len() == 0:
             if self.before_instance and node.value == 'self':
                 self.error(node.token, 'E0361', `Undefined variable 'self'`)

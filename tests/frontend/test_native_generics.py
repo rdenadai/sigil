@@ -377,3 +377,31 @@ fn main() -> None:
 
     result = build_and_run(native_codegen, tmp_path)
     assert (result.returncode, result.stdout, result.stderr) == (0, "called\n", "")
+
+
+@pytest.mark.e2e
+def test_native_function_values_keep_explicit_specializations(native_codegen: Path, tmp_path: Path) -> None:
+    (tmp_path / "ops.sl").write_text(
+        """module ops
+
+export fn echo[T](value: T) -> T:
+    return value
+"""
+    )
+    (tmp_path / "main.sl").write_text(
+        """import ops
+
+fn keep[T](value: T) -> T:
+    return value
+
+fn main() -> None:
+    let large = ops.echo[int64]
+    let small = ops.echo[int32]
+    let text = keep[string]
+    print(large(4294967299))
+    print(small(-7))
+    print(text('ok'))
+"""
+    )
+    result = build_and_run(native_codegen, tmp_path)
+    assert (result.returncode, result.stdout, result.stderr) == (0, "4294967299\n-7\nok\n", "")

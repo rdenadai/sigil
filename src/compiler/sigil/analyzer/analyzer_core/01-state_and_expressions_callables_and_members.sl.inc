@@ -138,7 +138,8 @@
                 return routine
         return None
 
-    fn named_function_value(self, node: Node, candidate: Signature, expected: string = '') -> string:
+    fn named_function_value(self, node: Node, candidate: Signature, expected: string = '',
+                            specialized: Option[list[string]] = None) -> string:
         if candidate.proof_only:
             self.error(node.token, 'E0436', `The lemma '{candidate.name}' can only be called: it is not a value`,
                        help='No program has the code of a lemma')
@@ -146,8 +147,7 @@
         let target = self.records.base(expected) == 'Option' ? self.records.arguments(expected).get(0) : expected
         if not callable_effects(target).contains('Blocking'):
             self.function_references.append(FunctionReference(candidate, node.token))
-        let types = candidate.parameter_types.clone()
-        types.append(candidate.return_type)
+        let types = specialized ?? [...candidate.parameter_types, candidate.return_type]
         let family = callable_effect_family(`fn:{candidate.name}`, candidate.effects)
         let kind = self.records.apply_type(family, types)
         self.annotate(node, kind, candidate.module_name, candidate.name)

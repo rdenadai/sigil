@@ -183,6 +183,8 @@
         let address = self.module_paths.get(path, '')
         let member = node.children.get(0)
         loop member.kind == 'ClassMemberAccess' and member.children.len() > 0:
+            if member.children.get(0).kind == 'TypeArguments':
+                break
             let next = `{path}.{member.value}`
             let layout = self.classes.get(self.records.class_types.get(next, ''))
             if layout is ClassLayout:
@@ -244,6 +246,11 @@
                         self.annotate(member, result, value.module_name, value.name)
                         self.annotate(node, result, value.module_name, value.name)
                         return result
+            else if member.kind == 'ClassMemberAccess' and member.children.len() == 1 and member.children.get(0).kind == 'TypeArguments':
+                let declared = exported.functions.get(member.value)
+                if declared is Signature and declared.name != 'main' and declared.c_import_name == '' and declared.native_intrinsic == '':
+                    self.import_signature_types(declared, exported.layouts)
+                    return self.specialized_function_reference(member, declared, node, expected=expected)
             else if member.kind == 'ClassMemberAccess' and member.children.len() == 0:
                 let binding = exported.values.get(member.value)
                 if binding is Binding:

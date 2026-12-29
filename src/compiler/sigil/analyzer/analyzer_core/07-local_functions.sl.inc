@@ -164,6 +164,11 @@
         if node.children.len() == 0:
             self.error(node.token, 'E0372', `Generic function '{node.value}' requires explicit specialization`)
             return ''
+        return self.specialized_function_reference(node, signature, origin ?? node, binding=binding)
+
+    fn specialized_function_reference(self, node: Node, signature: Signature, origin: Node,
+                                      binding: int64 = -1, expected: string = '') -> string:
+        let parameters = signature.generics.names
         let substitutions: map[string, string] = {}
         let written = node.children.get(0).children
         if written.len() != parameters.len():
@@ -207,8 +212,10 @@
         for kind in signature.parameter_types:
             types.append(self.records.substitute(kind, substitutions))
         let returns = self.records.substitute(signature.return_type, substitutions)
-        let closure_kind = self.records.apply_type('Callable', [...types, returns])
         if self.capture_types:
-            self.capture_specialized_call(origin ?? node, [], arguments, types, substitutions)
-        self.annotate(origin ?? node, closure_kind, '@local-function-reference', binding_index=binding, variant=self.local_generic_owner)
+            self.capture_specialized_call(origin, [], arguments, types, substitutions)
+        if binding < 0:
+            return self.named_function_value(origin, signature, expected, specialized=[...types, returns])
+        let closure_kind = self.records.apply_type('Callable', [...types, returns])
+        self.annotate(origin, closure_kind, '@local-function-reference', binding_index=binding, variant=self.local_generic_owner)
         return closure_kind
