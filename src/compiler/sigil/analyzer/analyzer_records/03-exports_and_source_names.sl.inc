@@ -41,6 +41,7 @@ export fn describe_record_type(kind: string) -> string:
     return kind.replace('$', '')
 
 export class ModuleExports:
+    pub namespaces: map[string, string] = {}
     pub c_imports: map[string, Signature] = {}
     pub c_exports: map[string, Signature] = {}
     pub values: map[string, Binding] = {}

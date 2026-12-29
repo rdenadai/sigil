@@ -33,6 +33,18 @@
 
     fn import_symbol(self, alias: string, item: Node, exported: ModuleExports, address: string) -> None:
         let name = item.value
+        let namespace = exported.namespaces.get(name)
+        if namespace is string:
+            let child = self.modules.get(namespace)
+            if self.import_conflict(alias):
+                self.error(item.token, 'E0360', `Import '{alias}' conflicts with an existing name`)
+            else if child is ModuleExports:
+                self.module_paths.set(alias, namespace)
+                self.import_class_catalog(child)
+                self.import_record_namespace(alias, child)
+            else:
+                self.skip(item.token)
+            return
         let fn_symbol = exported.functions.get(name)
         let binding = exported.values.get(name)
         let record_type = exported.record_types.get(name, '')
@@ -164,6 +176,7 @@
 
     fn module_member(self, node: Node, expected: string) -> string:
         let path = node.value
+        let address = self.module_paths.get(path, '')
         let member = node.children.get(0)
         loop member.kind == 'ClassMemberAccess' and member.children.len() > 0:
             let next = `{path}.{member.value}`
@@ -177,12 +190,26 @@
                 return self.refinement_member(node, access, refinement, expected)
             if record_layout is RecordLayout and record_layout.static_methods.get(access.value) is Signature:
                 return self.record_static_call(node, access, record_layout, expected)
-            if self.module_paths.get(next) is None and not self.namespace_paths.contains(next):
-                self.skip(member.token)
+            # Dotted imports belong to this scope. Only an explicit export
+            # makes a child visible through a different alias or facade.
+            let parent = self.modules.get(address)
+            let child = self.module_paths.get(next, '')
+            if child == '' and parent is ModuleExports:
+                child := parent.namespaces.get(member.value, '')
+            if child == '' and not self.namespace_paths.contains(next):
+                if parent is ModuleExports and (parent.other_names.contains(member.value) or
+                        parent.values.get(member.value) is not None or parent.record_types.get(member.value) is not None):
+                    self.skip(member.token)
+                else:
+                    let display = address == '' ? path : address
+                    self.error(member.token, 'E0362', `Unknown member '{member.value}' on module '{display}'`)
                 return ''
+            address := child
             path := next
             member := member.children.get(0)
-        let address = self.module_paths.get(path, '')
+        if address == '' and self.namespace_paths.contains(path):
+            self.error(member.token, 'E0362', `Unknown member '{member.value}' on module '{path}'`)
+            return ''
         let exported = self.modules.get(address)
         if exported is ModuleExports:
             if member.kind == 'CallExpression':
@@ -294,6 +321,10 @@
             self.publish_pattern(child)
 
     fn publish(self, name: string, token: Token) -> None:
+        let namespace = self.module_paths.get(name)
+        if namespace is string:
+            self.exports.namespaces.set(name, namespace)
+            return
         let definition = self.effect_catalog.get(name)
         if definition is EffectOperations:
             self.exports.effects.set(name, definition)
