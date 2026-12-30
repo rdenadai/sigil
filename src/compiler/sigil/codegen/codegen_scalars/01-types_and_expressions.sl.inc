@@ -1,3 +1,4 @@
+from analyzer_text import text_method
 from analyzer_comptime_eval import constant_site
 from analyzer_comptime_math import ConstantValue
 import std.files.path as path

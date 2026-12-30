@@ -51,18 +51,30 @@
         if member.children.len() > 0:
             let _ = self.hold_temporary(Operand { kind: 'string', value: self.retain(receiver), owned: true })
         let parameters = [`ptr {source}`]
+        # Evaluate arguments in source order, but pass them in signature order.
+        for _ in 0..member.children.len():
+            parameters.append('')
         let number = '0'
         for index in 0..member.children.len():
-            let child = collection_argument(member.children.get(index))
+            let argument = member.children.get(index)
+            let position = index
+            if argument.kind == 'NamedArgument':
+                let shape = text_method('string', method, member.children.len(), member.token)
+                if shape is not Signature:
+                    return Err(unsupported(argument))
+                position := shape.parameter_index(argument.value)
+                if position < 0:
+                    return Err(unsupported(argument))
+            let child = collection_argument(argument)
             let kind = match method:
                 'join' => 'list[string]'
                 'slice' or 'repeat' => 'int64'
-                'pad_start' or 'pad_end' => index == 0 ? 'int64' : 'char'
+                'pad_start' or 'pad_end' => position == 0 ? 'int64' : 'char'
                 _ => 'string'
             let operand = try self.expression(child)
             let converted = try self.coerce(operand, kind, child)
-            parameters.append(`{self.layouts.llvm_type(kind)} {converted}`)
-            if index == 0 and kind == 'int64':
+            parameters.set(position + 1, `{self.layouts.llvm_type(kind)} {converted}`)
+            if position == 0 and kind == 'int64':
                 number := converted
             if self.needs_storage(kind):
                 let _ = self.hold_temporary(Operand { kind: kind, value: self.retain(operand), owned: true })

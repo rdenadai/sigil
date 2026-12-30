@@ -12,9 +12,7 @@
                 self.error(member.token, 'E0306', 'Function expects at most 2 arguments')
                 return ''
         for argument in member.children:
-            if argument.kind == 'NamedArgument' and shape.name == 'float.to_string':
-                continue
-            if argument.kind in ['NamedArgument', 'SpreadExpression', 'TypeArguments']:
+            if argument.kind in ['SpreadExpression', 'TypeArguments']:
                 self.skip(argument.token)
                 return ''
         let returns = match shape.return_type:
@@ -252,6 +250,10 @@
                 return self.text_member(node, raw, member, shape, binding)
             if member.value == 'to_string':
                 return self.provided_text_member(node, receiver, member, binding)
+            if (text_method('string', member.value, member.children.len(), member.token) is Signature or
+                text_method('char', member.value, member.children.len(), member.token) is Signature):
+                self.error(member.token, 'E0362', `Unknown {raw} member '{member.value}'`)
+                return ''
 
         if member.kind == 'CallExpression' and member.value == 'to_string' and self.composite_text_kind(receiver):
             let layout = self.records.get(receiver)
