@@ -140,6 +140,9 @@
 
     fn test_pattern(self, pattern: Node, value: Operand, rejected: string,
                     names: map[string, Operand], rests: Option[list[ListRestBinding]] = None) -> Result[None, CodegenError]:
+        if pattern.kind == 'ImpossibleCatchPattern':
+            self.require_pattern('false', rejected)
+            return Ok(None)
         if pattern.kind == 'WildcardPattern':
             return Ok(None)
         let annotation = self.kinds.get(key(pattern.kind, pattern.token, pattern.value))

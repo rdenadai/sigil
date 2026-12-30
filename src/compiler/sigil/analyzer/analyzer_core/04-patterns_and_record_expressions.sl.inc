@@ -17,7 +17,7 @@
         return true
 
     fn check_pattern(self, pattern: Node, subject: string, names: PatternBindings) -> bool:
-        if pattern.kind == 'WildcardPattern':
+        if pattern.kind in ['WildcardPattern', 'ImpossibleCatchPattern']:
             return true
         let option = self.records.base(subject) == 'Option'
         let selected = option ? self.records.arguments(subject).get(0) : subject

@@ -513,8 +513,12 @@ export fn missing_patterns(subject: string, patterns: list[Node], records: Recor
 # Catch clauses dispatch on the error payload. An Err wrapper belongs to
 # each alternative independently, including alternatives nested in a bind.
 export fn catch_payload_pattern(pattern: Node) -> Node:
-    if pattern.kind == 'ResultPattern' and pattern.value == 'Err':
-        return pattern.children.get(0)
+    if pattern.kind == 'ResultPattern':
+        if pattern.value == 'Err':
+            return catch_payload_pattern(pattern.children.get(0))
+        # Only an error enters catch dispatch. A success pattern neither
+        # binds its payload nor prevents later clauses from matching.
+        return Node('ImpossibleCatchPattern', '', pattern.token, [])
     if pattern.kind not in ['OrPattern', 'BindingPattern']:
         return pattern
     let children: list[Node] = []
