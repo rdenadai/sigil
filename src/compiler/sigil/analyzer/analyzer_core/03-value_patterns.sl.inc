@@ -528,6 +528,9 @@
                 return true
             if pattern.kind == 'TypePattern' and self.whole_member_pattern(pattern.children.get(0)):
                 let kind = self.annotation(pattern.children.get(1))
+                let owner = self.records.enum_type(kind)
+                if owner is EnumLayout and owner.records.get(variant_name(pattern.children.get(0))) is not None:
+                    continue
                 if kind == candidate or (self.records.base(kind) == 'Union' and self.records.arguments(kind).contains(candidate)):
                     return true
             if self.whole_member_pattern(pattern) and self.union_shape_members(pattern, [candidate]).contains(candidate):

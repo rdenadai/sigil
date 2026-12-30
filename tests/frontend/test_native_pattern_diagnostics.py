@@ -1,0 +1,59 @@
+"""Match the reference checker's selection and coverage of match patterns."""
+
+import json
+from pathlib import Path
+
+import pytest
+
+from src.cli.command import main
+from tests.frontend.native_check import run_check
+
+
+def check_patterns(
+    compiler: Path, folder: Path, capsys: pytest.CaptureFixture[str], source: str, codes: list[str]
+) -> None:
+    entry = folder / "main.sl"
+    entry.write_text(source)
+    assert main(["check", "--format=json", str(entry)]) == 0
+    expected = json.loads(capsys.readouterr().out)["diagnostics"]
+    assert [error["code"] for error in expected] == codes
+    result = run_check(compiler, folder, "--format=json", entry.name)
+    assert json.loads(result.stdout)["diagnostics"] == expected
+
+
+@pytest.mark.parametrize(
+    ("kind", "arms", "codes"),
+    [
+        ("int32", "None => 0\n        v: int32 => 1", ["E0321"]),
+        ("Union[int32, string]", "None => 0\n        v: int32 => 1\n        s: string => 2", ["E0321"]),
+        ("Union[int32, string]", "None => 0\n        v: int32 => 1", []),
+        ("int32", "None => 0\n        v: int32 if v > 0 => 1", []),
+        ("int32", "v: int32 => 1", []),
+    ],
+)
+def test_optional_catch_all_binding(
+    native_check_binary: Path,
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+    kind: str,
+    arms: str,
+    codes: list[str],
+) -> None:
+    source = f"fn f(x: Option[{kind}]) -> int32:\n    return match x:\n        {arms}\n        other => 3\n"
+    check_patterns(native_check_binary, tmp_path, capsys, source, codes)
+
+
+def test_single_variant_does_not_cover_the_whole_optional_enum(
+    native_check_binary: Path, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    source = """enum Color:
+    Red
+    Green
+
+fn f(x: Option[Color]) -> int32:
+    return match x:
+        None => 0
+        Red: Color => 1
+        other => 2
+"""
+    check_patterns(native_check_binary, tmp_path, capsys, source, [])

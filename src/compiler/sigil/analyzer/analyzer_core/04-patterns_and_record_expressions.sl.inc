@@ -407,16 +407,15 @@
                     invalid_arm := true
                     continue
                 return ''
-            if family == 'Option' and pattern.kind == 'WildcardPattern':
+            if family == 'Option' and pattern.kind in ['WildcardPattern', 'IdentifierPattern']:
                 let absent_arm = false
-                let present_arm = false
+                let present_arm = true
                 for prior in patterns:
                     absent_arm := absent_arm or prior.kind == 'NoneLiteral'
-                    if prior.kind == 'TypePattern' and prior.children.get(0).kind in ['IdentifierPattern', 'WildcardPattern']:
-                        let payload = self.records.arguments(subject).get(0)
-                        let owner = self.records.enum_type(payload)
-                        if owner is not EnumLayout or owner.records.get(variant_name(prior.children.get(0))) is None:
-                            present_arm := present_arm or self.annotation(prior.children.get(1)) == payload
+                for member in self.union_members(subject):
+                    if not self.covered_member(member, patterns, literal_coverage=false):
+                        present_arm := false
+                        break
                 if absent_arm and present_arm:
                     self.error(pattern.token, 'E0321', 'Match arm can never match: earlier arms cover every member it selects',
                                help=self.variant_spelling(prior_bindings, 'Remove the arm, or move it before the arms that cover its members'))
