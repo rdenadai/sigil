@@ -50,15 +50,14 @@
                 return false
         return true
 
-    # An earlier operation may be handled by a sibling tail clause. Run
-    # that loop in the prefix callback, before any continuation is cloned.
     fn suspension_prefix_loop(self, node: Node, operations: set[string]) -> bool:
         if node.kind == 'PerformExpression':
             return self.suspension_prefix_perform(node, operations)
         if node.kind == 'AssignmentExpression' and node.children.get(0).kind == 'Identifier':
             return self.suspension_prefix_loop(node.children.get(1), operations)
         if node.kind not in ['ForStatement', 'ForBindings', 'Block', 'RangeExpression', 'Identifier', 'IdentifierPattern',
-                             'IntegerLiteral', 'BinaryExpression', 'CallExpression', 'ClassMemberAccess', 'ReceiverMember']:
+                             'IntegerLiteral', 'BinaryExpression', 'CallExpression', 'ClassMemberAccess', 'ReceiverMember',
+                             'BooleanLiteral', 'StringLiteral', 'StringTemplate', 'TemplateText', 'CharLiteral', 'ByteLiteral']:
             return false
         if node.kind == 'CallExpression' and node.value not in ['append', 'print']:
             return false
