@@ -201,7 +201,13 @@
                 help := ''.join([`Declare '{subject}' with `, '`pure fn`', `, so that the type of '{failure.reason}' is checked where the program gives it`])
             self.error(at, 'E0393', `{start}: it {failure.description}`, note=note, help=help)
 
+    impure_decorators: list[Node] = []
+    decorator_sites: map[string, Token] = {}
+
     fn check_pure_callbacks(self) -> None:
+        for decorator in self.impure_decorators:
+            self.error(decorator.token, 'E0393', `'{decorator.value}' is declared pure but its decorator can return a function that is not`,
+                       help='Declare that the decorator returns `(Callable[...] & {})`')
         for callback in self.pure_bound_callbacks:
             self.check_bound_callback(callback)
         # Include all named functions reachable through a write. A later
@@ -228,35 +234,40 @@
             if label is string:
                 name := `'{label}'`
             let note = 'A pure function is needed because the type that receives it ends with `& {}`'
+            let site = reference.token
+            if routine.name.starts_with('.decorator.') and routine.name.ends_with('.original'):
+                note := 'A pure function is needed because the decorator takes a `Callable[...] & {}`'
+                site := self.decorator_sites.get(`{site.line}:{site.column}`, site)
             if routine.blocking:
-                self.error(reference.token, 'E0393', `{name} is not pure: it can block`, note=note)
+                self.error(site, 'E0393', `{name} is not pure: it can block`, note=note)
                 continue
             if (routine.asynchronous or routine.effects.len() != 0 or routine.generator_element != '' or
                 routine.finish_parameter != '' or routine.c_import_name != ''):
-                self.skip(reference.token)
+                self.skip(site)
                 continue
             if routine.pure:
                 continue
             let address = routine.module_name
             let home = address == self.module_name ? self.exports : self.modules.get(address)
             if home is not ModuleExports or routine.native_intrinsic != '':
-                self.skip(reference.token)
+                self.skip(site)
                 continue
             let quick = address == self.module_name ? self.initial_purity(routine, routine.name, {}) : PurityFailure { token: routine.token }
             let failure = quick is PurityFailure and quick.description == '' ? prove_local_purity(routine, address, home, self.modules) : quick
             if failure is PurityFailure:
                 if failure.code == 'E0392' and address == self.module_name:
                     let read = PendingRead(routine, '', failure)
-                    read.callback := reference.token
+                    read.callback := site
                     read.callback_name := name
                     self.pending_reads.append(read)
                     self.exports.pending_purity := true
                 else if failure.description == '':
-                    self.skip(reference.token)
+                    self.skip(site)
                 else:
-                    let path = failure.note == '' ? '' : `; {failure.note}`
+                    let direct = failure.note == '' or failure.note == `The function {failure.action}`
+                    let path = direct ? '' : `; {failure.note}`
                     let where = address == self.module_name ? `See line {failure.token.line}{path}. ` : ''
-                    self.error(reference.token, 'E0393', `{name} is not pure: it {failure.description}`, note=`{where}{note}`)
+                    self.error(site, 'E0393', `{name} is not pure: it {failure.description}`, note=`{where}{note}`)
 
     # A compiler-provided witness visits every object inside the value.
     # For equality of sets and maps that includes hashing their keys again.

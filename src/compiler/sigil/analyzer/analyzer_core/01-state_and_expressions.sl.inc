@@ -430,13 +430,16 @@ export class ScalarAnalysis:
                            help=''.join(['Add `& {', missing_effect, '}` to the type of its parameter, and to its result unless it handles the effect']))
                 return ''
             if node.value != '':
-                self.error(node.token, 'E0393', `'{node.value}' is declared pure but its decorator can return a function that is not`,
-                           help='Declare that the decorator returns `(Callable[...] & {})`')
-                return ''
+                # A rejected promise does not invalidate the decorator's
+                # callable type. Report it alongside other pure targets.
+                self.impure_decorators.append(node)
             let target = self.annotation(node.children.get(0))
             let expression = node.children.get(1)
             if target == '':
                 return ''
+            # The last decorator expression receives the original routine.
+            let at = node.children.get(0).token
+            self.decorator_sites.set(`{at.line}:{at.column}`, expression.token)
             return self.check_decorator_signature(node, expression, target)
         if node.kind == 'TupleCallPart':
             return node.value
