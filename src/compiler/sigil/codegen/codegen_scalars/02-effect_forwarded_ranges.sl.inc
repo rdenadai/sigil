@@ -30,6 +30,9 @@
             let input = next.children.get(index)
             if input.kind != 'Identifier' or input.value != binding.value:
                 return original
+        let forwarded = self.forward_item_request(repeat_loop, finish, binding, suffix, next, placeholders)
+        if forwarded.len() != 0:
+            return forwarded
         let values = self.literal_resume_indices(repeat_loop)
         if values.len() == 0:
             return original
@@ -157,6 +160,9 @@
         let element = self.fold_element(collection)
         let ty = self.layouts.llvm_type(stage.returned)
         let kinds = [collection, 'int64', element, stage.returned]
+        let delegated = initial.kind == 'EffectLoopResult' and initial.value == '@forward'
+        if delegated:
+            kinds.append('int32')
         if collection == 'string':
             kinds.append('int64')
         let shape = self.effect_storage_type(kinds)
@@ -200,6 +206,25 @@
             let _ = walker.output(`call i8 @{access}(ptr %items, i64 {index}, ptr {storage})`)
             item := Operand { ...item, value: walker.load_element(storage, element) }
         let next = walker.output(`add i64 {index}, 1`)
+        let supplied = ''
+        if delegated:
+            let capture = initial.children.get(0)
+            let slot = walker.entry_slot(self.layouts.payload_type(element))
+            walker.lines.append(`    store {self.layouts.payload_type(element)} {item.value}, ptr {slot}`)
+            walker.values.set(bindings.get(0).value, StorageSlot { kind: element, address: slot })
+            if capture.children.len() == 3:
+                let guard = try walker.expression(capture.children.get(2))
+                walker.lines.append(`    br i1 {guard.value}, label %request, label %skip`)
+                walker.lines.append('skip:')
+                if try walker.block(capture.children.get(1).children, scoped=true):
+                    return Err(unsupported(capture))
+                walker.release(item)
+                walker.lines.append(`    store i64 {next}, ptr {position}`)
+                walker.lines.append('    br label %test')
+                walker.lines.append('request:')
+            let input = capture.children.get(0)
+            let evaluated = try walker.convert(try walker.expression(input), 'int32', input)
+            supplied := evaluated.value
         if guarded:
             walker.lines.append(`    store i64 {next}, ptr {position}`)
             walker.lines.append(`    br i1 {item.value}, label %request, label %skip`)
@@ -221,6 +246,11 @@
         walker.lines.append(`    store i1 false, ptr {used}`)
         let actual = EffectResumption { ...stage, frame: frame, original_used: used }
         let payload = 'null'
+        if delegated:
+            walker.save_suspension_value(frame, shape, 4, Operand { kind: 'int32', value: supplied })
+            if request.children.len() == 2:
+                payload := walker.entry_slot('i32')
+                walker.lines.append(`    store i32 {supplied}, ptr {payload}`)
         if initial.kind == 'EffectLoopResult' and initial.value == '@scalar':
             payload := walker.entry_slot('i32')
             walker.lines.append(`    store i32 {item.value}, ptr {payload}`)
@@ -269,6 +299,8 @@
         let cursor = continuation.output(`load i64, ptr {cursor_address}`)
         continuation.bind_suspension_values('%frame', shape, kinds, bindings, offset=3 - bindings.len())
         continuation.bind_suspension_values('%frame', shape, kinds, [initial], offset=3)
+        if delegated:
+            continuation.bind_suspension_values('%frame', shape, kinds, [initial.children.get(0)], offset=4)
         if initial.kind == 'EffectLoopResult' and initial.value == '@scalar':
             let labels = LoopLabels { entry: 'advance', exit: 'stop', scope_start: continuation.managed_slots.len(),
                                       task_scope_depth: continuation.task_scopes.len() }
@@ -440,3 +472,64 @@
         if request.kind != 'PerformExpression' or request.children.len() != 2:
             return statements
         return [Node('EffectLoopResult', '@scalar', finish.token, finish.children), iteration, finish]
+
+    # A resume in a handler loop invokes the callback up to its next
+    # request. The inner answer is computed once, before dispatch. Keep it
+    # beside the item so every outer answer sees the same checked operand.
+    fn forward_item_request(self, iteration: Node, finish: Node, binding: Node, suffix: Node,
+                            request: Node, placeholders: list[string]) -> list[Node]:
+        let names = iteration.children.get(0).children
+        let source = iteration.children.get(1)
+        let block = iteration.children.get(2)
+        if (names.len() != 1 or names.get(0).kind != 'IdentifierPattern' or source.kind != 'Identifier' or
+            self.fold_element(self.node_kind(source)) not in ['int32', 'string'] or
+            self.node_kind(binding) != 'int32' or self.node_kind(suffix) != 'int32' or
+            self.node_kind(request) != 'int32' or request.children.len() > 2 or
+            finish.children.get(0).kind != 'IntegerLiteral' or block.children.len() == 0):
+            return []
+        let item = names.get(0).value
+        let action = block.children.get(0)
+        let guard: list[Node] = []
+        if action.kind == 'ConditionalStatement' and action.children.len() == 1:
+            let arm = action.children.get(0)
+            let condition = arm.children.get(0)
+            let branch = arm.children.get(1).children
+            if (condition.kind != 'BinaryExpression' or condition.children.get(0).kind != 'Identifier' or
+                condition.children.get(0).value != item or condition.children.get(1).kind not in ['StringLiteral', 'IntegerLiteral'] or
+                self.node_kind(condition) != 'bool' or branch.len() != 1):
+                return []
+            guard.append(condition)
+            action := branch.get(0)
+        if action.kind != 'ResumeExpression' or action.children.len() != 1:
+            return []
+        let answer = action.children.get(0)
+        let leaf = answer
+        if answer.kind == 'CastExpression' and answer.children.len() == 1:
+            let size = answer.children.get(0)
+            if (size.kind != 'CallExpression' or size.value != 'len' or size.children.len() != 1 or
+                self.signatures.get(qualified(self.scope, 'len')) is Signature):
+                return []
+            leaf := size.children.get(0)
+        if (leaf.kind != 'IntegerLiteral' and (leaf.kind != 'Identifier' or leaf.value != item)):
+            return []
+        let trailing: list[Node] = []
+        for index in 1..block.children.len():
+            let echo = block.children.get(index)
+            if (echo.kind != 'CallExpression' or echo.value != 'print' or echo.children.len() != 1 or
+                echo.children.get(0).kind != 'Identifier' or echo.children.get(0).value != item or
+                self.signatures.get(qualified(self.scope, 'print')) is Signature):
+                return []
+            trailing.append(echo)
+        let prepared: list[Node] = []
+        let input = self.stage_binding(answer, 'int32', prepared, placeholders)
+        let commands: list[Node] = []
+        let resumed = self.stage_binding(request, 'int32', commands, placeholders)
+        if suffix.kind == 'BinaryExpression':
+            let checked = Node(suffix.kind, suffix.value, suffix.token, [input, resumed])
+            let _ = self.stage_binding(checked, 'int32', commands, placeholders)
+        let after = Node('Block', '', block.token, trailing)
+        let capture = Node('EffectLoopInput', input.value, answer.token, [answer, after, ...guard])
+        let seed = Node('EffectLoopResult', '@forward', finish.token, [capture, finish.children.get(0)])
+        let body = Node(block.kind, block.value, block.token, [...commands, ...trailing])
+        let looped = Node(iteration.kind, iteration.value, iteration.token, [iteration.children.get(0), source, body])
+        return [seed, looped, finish]

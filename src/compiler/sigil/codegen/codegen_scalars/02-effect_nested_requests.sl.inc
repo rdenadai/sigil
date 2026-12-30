@@ -541,9 +541,13 @@
         let kind = routine.return_type
         let constant_result = initial.kind == 'EffectLoopResult'
         let scalar_cursor = constant_result and initial.value == '@scalar'
+        let delegated = constant_result and initial.value == '@forward'
+        if delegated and (operation.parameter_types.len() > 1 or
+            operation.parameter_types.len() == 1 and operation.parameter_types.get(0) != 'int32' or operation.return_type != 'int32'):
+            return Err(unsupported(clause))
         if scalar_cursor and (operation.parameter_types.len() != 1 or operation.parameter_types.get(0) != 'char'):
             return Err(unsupported(clause))
-        if (not self.suspension_value(kind) or not scalar_cursor and operation.parameter_types.len() != 0 or not self.suspension_type(operation.return_type) or
+        if (not self.suspension_value(kind) or not scalar_cursor and not delegated and operation.parameter_types.len() != 0 or not self.suspension_type(operation.return_type) or
             initial.children.len() == 0 or routine.measure_group != '' or routine.asynchronous):
             return Err(unsupported(clause))
         if not constant_result and (initial.kind != 'VariableDeclaration' or self.node_kind(initial) != kind or
@@ -574,10 +578,12 @@
                 arms.get(0).children.get(0).value != bindings.get(bindings.len() - 1).value):
                 return Err(unsupported(repeat_loop))
             body := arms.get(0).children.get(1).children
-        if body.len() < 2 or body.get(0).kind != 'VariableDeclaration' or body.get(0).value == initial.value:
+        if body.len() < (delegated ? 1 : 2) or body.get(0).kind != 'VariableDeclaration' or body.get(0).value == initial.value:
             return Err(unsupported(repeat_loop))
         for index in 1..body.len():
             let action = body.get(index)
+            if delegated:
+                continue
             if scalar_cursor:
                 if not self.suspension_quiet_statement(action, {}, true):
                     return Err(unsupported(action))
@@ -595,11 +601,17 @@
             return Err(unsupported(repeat_loop))
 
         let subject = node.children.get(0)
-        if routine.parameters.len() != subject.children.len() or routine.parameters.len() > 1:
+        if routine.parameters.len() != subject.children.len() or not delegated and routine.parameters.len() > 1:
             return Err(unsupported(subject))
         let start = self.managed_slots.len()
         let items = Operand { kind: collection, value: '' }
-        if routine.parameters.len() == 1:
+        if delegated:
+            let position = routine.parameter_index(source.value)
+            if position < 0 or routine.parameter_types.get(position) != collection:
+                return Err(unsupported(source))
+            let arguments = try self.call_arguments(subject, routine, self.scope, symbol(self.scope, routine.name))
+            items := arguments.get(position)
+        else if routine.parameters.len() == 1:
             if (count != 3 or source.kind != 'Identifier' or routine.parameters.get(0).value != source.value or
                 routine.parameter_types.get(0) != collection):
                 return Err(unsupported(source))

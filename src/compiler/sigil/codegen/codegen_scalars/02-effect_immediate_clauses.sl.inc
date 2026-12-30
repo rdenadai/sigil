@@ -6,6 +6,9 @@
         if (routine.parameters.len() != subject.children.len() or routine.asynchronous or
             routine.measure_group != '' or routine.generics.names.len() != 0):
             return commands
+        let exposed = self.forward_fixed_handler(commands, routine, subject)
+        if exposed.len() > 0:
+            return exposed
         let names: set[string] = {}
         for parameter in routine.parameters:
             names.add(parameter.value)
@@ -40,9 +43,7 @@
             if position < 0:
                 return commands
             let argument = subject.children.get(position)
-            if argument.kind != 'Identifier' or self.local_or_global(argument.value) is StorageSlot:
-                return commands
-            let callback = self.signatures.get(qualified(self.scope, argument.value))
+            let callback = self.static_effect_argument(argument)
             if (callback is not Signature or callback.module_name != self.scope or callback.parameters.len() != 0 or
                 callback.body.len() != 1 or callback.asynchronous or callback.generics.names.len() != 0 or
                 callback.measure_group != '' or callback.return_type != self.node_kind(expression)):
@@ -175,3 +176,92 @@
             else if self.node_kind(request) != self.node_kind(action.children.get(0)):
                 return []
         return steps
+
+    fn static_effect_argument(self, argument: Node) -> Option[Signature]:
+        if argument.kind != 'Identifier':
+            return None
+        let slot = self.local_or_global(argument.value)
+        if slot is StorageSlot:
+            let fixed = self.effect_lambdas.get(slot.address)
+            if fixed is Signature and fixed.name != '' and fixed.module_name == self.scope:
+                return fixed
+            return None
+        return self.signatures.get(qualified(self.scope, argument.value))
+
+    # If a factory already proved the callback's final target, its pure
+    # argument bindings can be forwarded to a partial handler. Delegate
+    # operations outside that handler unchanged. A direct literal resume
+    # consumes its own request without capturing a second frame.
+    fn forward_fixed_handler(self, commands: list[Node], routine: Signature, subject: Node) -> list[Node]:
+        if commands.len() != 1 or commands.get(0).kind != 'ReturnStatement' or commands.get(0).children.len() != 1:
+            return []
+        let returned = commands.get(0)
+        let nested = returned.children.get(0)
+        if nested.kind != 'HandleExpression' or nested.children.len() != 2:
+            return []
+        let call = nested.children.get(0)
+        let clause = nested.children.get(1)
+        if call.kind != 'CallExpression' or clause.children.len() != 3 or clause.children.get(2).value != 'short':
+            return []
+        let position = routine.parameter_index(call.value)
+        if position < 0:
+            return []
+        let supplied = subject.children.get(position)
+        if supplied.kind != 'Identifier' or self.local_or_global(supplied.value) is not StorageSlot:
+            return []
+        let callback = self.static_effect_argument(supplied)
+        if (callback is not Signature or callback.asynchronous or callback.generics.names.len() != 0 or
+            callback.measure_group != '' or callback.module_name != self.scope or callback.return_type != routine.return_type or
+            callback.parameters.len() != call.children.len() or callback.body.len() == 0):
+            return []
+        for index in 0..call.children.len():
+            let value = call.children.get(index)
+            if (value.kind != 'Identifier' or value.value != callback.parameters.get(index).value or
+                routine.parameter_index(value.value) < 0 or self.node_kind(value) != callback.parameter_types.get(index)):
+                return []
+        for command in callback.body:
+            if not self.direct_handler_step(command, routine):
+                return []
+        let operation = self.effect_key(clause.children.get(1))
+        let occurrences = self.count_effect_requests(callback.body, operation)
+        if occurrences == 0:
+            return callback.body
+        let action = clause.children.get(0)
+        if action.children.len() != 1 or not self.stage_literal(action.children.get(0), {}):
+            return []
+        let answer = action.children.get(0)
+        if action.kind == 'ResumeExpression':
+            let answers: map[string, Node] = {}
+            answers.set(operation, answer)
+            let body: list[Node] = []
+            for command in callback.body:
+                body.append(self.replace_literal_answer(command, answers))
+            if self.count_effect_requests(body, operation) == 0:
+                return body
+        else if action.kind == 'AbortExpression' and self.node_kind(answer) == routine.return_type:
+            let body: list[Node] = []
+            for command in callback.body:
+                if command.kind != 'VariableDeclaration' or command.children.len() == 0:
+                    return []
+                let value = command.children.get(command.children.len() - 1)
+                if value.kind != 'PerformExpression' or value.children.len() != 1:
+                    return []
+                if self.effect_key(value.children.get(0)) == operation:
+                    body.append(Node(returned.kind, returned.value, returned.token, [answer]))
+                    return body
+                body.append(command)
+        return []
+
+    fn direct_handler_step(self, command: Node, routine: Signature) -> bool:
+        if command.kind == 'VariableDeclaration':
+            if routine.parameter_index(command.value) >= 0 or command.value == '_':
+                return false
+        else if command.kind not in ['ReturnStatement', 'BinaryExpression', 'LogicalExpression', 'ConditionalStatement',
+                                     'IfStatement', 'ElseStatement', 'Block', 'Identifier', 'TypeAnnotation',
+                                     'IntegerLiteral', 'BooleanLiteral', 'StringLiteral', 'TemplateText', 'StringTemplate',
+                                     'PerformExpression', 'OperationReference', 'OperationName']:
+            return false
+        for child in command.children:
+            if not self.direct_handler_step(child, routine):
+                return false
+        return true
