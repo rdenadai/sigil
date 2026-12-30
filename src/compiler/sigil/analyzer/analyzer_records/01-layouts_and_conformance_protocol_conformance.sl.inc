@@ -247,7 +247,7 @@
             if owner is ClassLayout and owner.name == object_layout.name and self.has_core_method(actual, arithmetic):
                 let implementation = owner.methods.get(arithmetic)
                 if implementation is ClassMethod and not implementation.signature.blocking and not implementation.signature.asynchronous:
-                    return ''
+                    return self.derived_arithmetic_problem(actual, owner, implementation, active)
             return bound_failure(self.shown(actual), protocol_name)
         if arithmetic != '' and layout is RecordLayout and self.record_arithmetic(actual, arithmetic) is Signature:
             let bindings = self.bindings(layout, actual)

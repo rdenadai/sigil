@@ -303,6 +303,8 @@
             if owner is ClassLayout and self.records.has_core_method(left, method, allow_user_effects=true):
                 let declared = owner.methods.get(method)
                 if declared is ClassMethod:
+                    if not self.check_derived_use(left, owner, declared, node.token):
+                        return ''
                     let signature = self.member_signature(left, owner, declared)
                     if self.records.accepts(signature.parameter_types.get(0), right):
                         if not self.require_call_effects(signature.effects, node.token):

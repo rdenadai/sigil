@@ -366,6 +366,8 @@
     fn can_store(self, target: string, actual: string, value: Node, placement: Option[Token] = None) -> bool:
         let concrete = actual != 'none' and self.records.base(actual) != 'Option'
         let needed = concrete and self.records.base(target) == 'Option' ? self.records.arguments(target).get(0) : target
+        if needed == 'sigil_module_3_std_8_language_4_core___Error' and actual.starts_with('$'):
+            return self.records.covers(actual, needed, self.active_generics)
         let interface_layout = self.records.protocol_layout(needed)
         if interface_layout is RecordLayout and interface_layout.name == self.records.base(needed):
             if needed != actual:
@@ -550,6 +552,8 @@
                     if not self.require_call_effects(method.signature.effects, node.token):
                         return ''
                     self.track_blocking_call(node, method.signature)
+                    if not self.check_derived_use(kind, owner, method, node.token):
+                        return ''
                     let returns = self.member_signature(kind, owner, method).return_type
                     self.annotate(node, returns, '@class-arithmetic', 'negate')
                     return returns

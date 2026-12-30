@@ -138,6 +138,7 @@ class AppliedRecord:
         self.parts = parts
 
 export class RecordLayouts:
+    checking_arithmetic: set[string] = {}
     pub ordered: list[RecordLayout] = []
     pub local_enums: list[EnumLayout] = []
     positions: map[string, int64] = {}

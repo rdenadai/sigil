@@ -13,6 +13,22 @@
                     break
         return fields
 
+    pub fn derived_arithmetic_problem(self, kind: string, owner: ClassLayout, method: ClassMethod,
+                                      active: GenericParameters) -> string:
+        if method.derived not in ['Addable', 'Subtractable', 'Negatable']:
+            return ''
+        let key = `{kind}.{method.signature.name}`
+        if not self.checking_arithmetic.add(key):
+            return ''
+        let reason = ''
+        for field in self.projected_derived_fields(kind, owner):
+            if self.value_conformance(field.kind, method.derived, active) != '':
+                let shown = self.shown(field.kind, source_types=true)
+                reason := `Field '{field.owner}.{field.name}': Values of type {shown} have no '{method.signature.name}'`
+                break
+        let _ = self.checking_arithmetic.remove(key)
+        return reason
+
     pub fn derived_hash_problem(self, kind: string, owner: ClassLayout, active: GenericParameters,
                                 depth: int64 = 0, open_field: bool = true) -> string:
         let method = owner.methods.get('hash')

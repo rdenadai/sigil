@@ -131,6 +131,7 @@ fn derived_method_available(records: RecordLayouts, owner: ClassLayout, method: 
     let concrete = GenericParameters()
     return match method.signature.name:
         'compare' => records.orderable(kind, concrete)
+        'add' or 'subtract' or 'negate' => records.derived_arithmetic_problem(kind, owner, method, concrete) == ''
         'hash' => records.derived_hash_problem(kind, owner, concrete, open_field=false) == ''
         'clone' => records.clone_problem(kind, concrete) is None
         _ => true
