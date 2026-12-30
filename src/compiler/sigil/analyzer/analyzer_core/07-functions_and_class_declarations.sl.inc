@@ -430,10 +430,20 @@
                 self.inherit_constructor(owner)
         if layout.methods.get('new') is not None:
             return
-        for name in layout.fields.keys():
-            let field = layout.fields.get(name)
-            if field is ClassField and not field.initialized and self.records.base(field.kind) != 'Option':
-                return
+        # A constructor on one base cannot initialize an unrelated base's fields.
+        let seen: set[string] = {}
+        for owner_name in layout.order:
+            let owner = self.classes.get(owner_name)
+            if owner is not ClassLayout:
+                continue
+            for name in owner.fields.keys():
+                if seen.contains(name):
+                    continue
+                seen.add(name)
+                let field = owner.fields.get(name)
+                if owner.methods.get('new') is None and field is ClassField and not field.initialized and self.records.base(field.kind) != 'Option':
+                    return
+        let forwarded: list[Signature] = []
         let params: list[Node] = []
         let kinds: list[string] = []
         let effects: list[string] = []
@@ -450,6 +460,7 @@
             if method is not ClassMethod or (layout.bases.len() > 1 and method.synthetic):
                 continue
             inherited := true
+            forwarded.append(method.signature)
             public := public and method.public
             for requirement in method.signature.inherited_defaults:
                 omitted.append(requirement)
@@ -479,6 +490,8 @@
             signature.effects := effects
             let method = ClassMethod(layout.node, signature, false, public, false)
             method.synthetic := true
+            for parent in forwarded:
+                self.blocking_calls.append(BlockingEdge(signature, parent, layout.node.token, true))
             layout.methods.set('new', method)
 
     fn validate_class(self, layout: ClassLayout) -> None:

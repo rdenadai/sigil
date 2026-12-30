@@ -5,8 +5,14 @@ from pathlib import Path
 
 import pytest
 
+from tests.analyzer.test_field_targets import CLASSES
+from tests.analyzer.test_implicit_constructors import BASES
 from tests.analyzer.test_unset_fields import ACCEPTED, BASE, DERIVED, REJECTED, errors
 from tests.frontend.native_check import run_check
+
+
+INHERITANCE = "class Child(Reads):\n    pub own: int32 = 1\n\nclass Grand(Child):\n    pub more: int32 = 1\n\n"
+ASYNC_BUILD = "async fn build() -> None:\n    let grand = Grand()\n\n"
 
 
 @pytest.mark.e2e
@@ -17,6 +23,13 @@ from tests.frontend.native_check import run_check
         *(pytest.param(source, id=f"unsafe-{name}") for name, source in REJECTED.items()),
         DERIVED.format(value="self.name"),
         DERIVED.format(value="self.kind"),
+        BASES + INHERITANCE + ASYNC_BUILD,
+        BASES + ASYNC_BUILD + INHERITANCE,
+        BASES + "class Child(Plain, Unset):\n    pub own: int32 = 1\n\nfn main() -> None:\n    let child = Child()\n",
+        *(
+            CLASSES + f"fn main() -> None:\n    let outer = Outer()\n    outer.inner.leaf.{field}++\n"
+            for field in ("n", "fixed", "point.x")
+        ),
     ],
 )
 def test_native_constructor_access(request: pytest.FixtureRequest, tmp_path: Path, source: str) -> None:

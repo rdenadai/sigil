@@ -540,15 +540,7 @@
             let index = self.lookup(child.value)
             if index >= 0 and child.children.len() == 1:
                 let binding = self.bindings.get(index)
-                let receiver = binding.type_name
-                let name = child.children.get(0).value
-                let layout = self.classes.get(self.records.base(receiver))
-                let owner = layout is ClassLayout ? self.find_class_owner(layout, name, false) : None
-                let field = owner is ClassLayout ? owner.fields.get(name) : None
-                let interface_layout = self.records.protocol_layout(receiver)
-                let required = interface_layout is RecordLayout ? interface_layout.field(name) : None
-                if (field is ClassField and field.constant or self.records.get(receiver) is RecordLayout or
-                    interface_layout is RecordLayout and (not binding.mutable or required is RecordField and not required.mutable)):
+                if self.immutable_postfix_field(binding, child.children.get(0)):
                     self.error(node.token, 'E0366', 'Postfix increment requires mutable target')
                     return ''
             return self.field_update_type(node, kind)

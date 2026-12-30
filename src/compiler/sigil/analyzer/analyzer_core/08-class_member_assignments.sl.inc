@@ -1,3 +1,23 @@
+    fn immutable_postfix_field(self, binding: Binding, first: Node) -> bool:
+        let receiver = binding.type_name
+        let member = first
+        let mutable = binding.mutable
+        loop member.kind == 'ClassMemberAccess':
+            let layout = self.classes.get(self.records.base(receiver))
+            let owner = layout is ClassLayout ? self.find_class_owner(layout, member.value, false) : None
+            let field = owner is ClassLayout ? owner.fields.get(member.value) : None
+            if member.children.len() == 0:
+                let interface_layout = self.records.protocol_layout(receiver)
+                let required = interface_layout is RecordLayout ? interface_layout.field(member.value) : None
+                return (field is ClassField and field.constant or self.records.get(receiver) is RecordLayout or
+                        interface_layout is RecordLayout and (not mutable or required is RecordField and not required.mutable))
+            if owner is not ClassLayout or field is not ClassField:
+                return false
+            receiver := self.projected_field(receiver, owner, field)
+            mutable := not field.constant
+            member := member.children.get(0)
+        return false
+
     fn static_target(self, node: Node) -> Option[StaticTarget]:
         if node.kind != 'ClassMemberAccess' or node.children.len() != 1 or self.lookup(node.value) >= 0:
             return None
