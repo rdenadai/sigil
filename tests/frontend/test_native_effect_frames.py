@@ -142,6 +142,68 @@ fn build(n: int32) -> int32 & {Choice}:
 """,
         None,
     ),
+    "loop condition": (
+        """
+fn build(n: int32) -> int32 & {Choice}:
+    let i: int32 = 0
+    loop not (i >= 2) and perform Choice.pick(`c {i}`) > 0:
+        i := i + 1
+    return i + n
+""",
+        None,
+    ),
+    "named and spread arguments": (
+        """
+fn mix(a: int32, b: int32, c: int32) -> int32:
+    return a * 100 + b * 10 + c
+
+fn build(n: int32) -> int32 & {Choice}:
+    let pair: tuple[int32, int32] = (n, 2)
+    let x: int32 = mix(...pair, perform Choice.pick(`s {n}`))
+    let y: int32 = mix(c=n, b=perform Choice.pick(`t {n}`), a=1)
+    return x + y
+""",
+        None,
+    ),
+    "string loop": (
+        """
+fn build(n: int32) -> int32 & {Choice}:
+    let total: int32 = 0
+    for i, c in `ab{n}`:
+        total := total * 2 + perform Choice.pick(`{i} {c}`)
+    return total
+""",
+        None,
+    ),
+    "field chain receivers": (
+        """
+class Leaf:
+    tag: string = 'leaf'
+
+    fn ask(self, s: string) -> int32 & {Choice}:
+        let v: int32 = perform Choice.pick(`{self.tag} {s}`)
+        print(self.tag)
+        return v
+
+class Mid:
+    leaf: Leaf = Leaf()
+
+class Top:
+    mid: Mid = Mid()
+
+    fn go(self) -> int32 & {Choice}:
+        let a: int32 = self.mid.leaf.ask('one')
+        return self.mid.leaf.ask('two') + a
+
+let shared: Top = Top()
+
+fn build(n: int32) -> int32 & {Choice}:
+    let top = Top()
+    let v: int32 = top.go()
+    return v + n + shared.mid.leaf.ask('g')
+""",
+        None,
+    ),
 }
 
 
@@ -239,6 +301,37 @@ fn main() -> None:
             let b: int32 = resume 2
             return a + b
     print(found)
+"""
+    )
+    expected = reference_output(tmp_path, source)
+    monkeypatch.setenv("SIGIL_STANDALONE_E2E", str(native_codegen))
+    run_with_asan(tmp_path, source, expected)
+
+
+@pytest.mark.e2e
+def test_native_frames_keep_the_global_receiver_read_before_a_request(
+    native_codegen: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    source = (
+        PICK
+        + """
+let kept: list[int32] = [7]
+
+fn build(n: int32) -> int32 & {Choice}:
+    kept.append(perform Choice.pick('g'))
+    print(kept)
+    return n
+
+fn main() -> None:
+    let found: int32 = handle build(3):
+        effect Choice.pick(label):
+            kept := [100]
+            let a: int32 = resume 1
+            kept := [200]
+            let b: int32 = resume 2
+            return a * 100 + b
+    print(found)
+    print(kept)
 """
     )
     expected = reference_output(tmp_path, source)
