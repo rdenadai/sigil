@@ -1,6 +1,8 @@
     chain_input: Option[Node] = None
     chain_operand: Option[Operand] = None
     resumable_held: list[HeldOperand] = []
+    # The names that the clauses of the handle being lowered mention.
+    clause_names: set[string] = {}
 
     # Only peel stages that evaluate their receiver first. Placeholder pipes
     # can evaluate earlier arguments before the input and stay on the normal path.

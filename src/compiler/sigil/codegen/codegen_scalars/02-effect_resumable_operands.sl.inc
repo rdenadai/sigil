@@ -61,6 +61,17 @@
         return false
 
     fn handle_effect(self, node: Node, kind: string) -> Result[Operand, CodegenError]:
+        let outer_names = self.clause_names
+        let names: list[string] = []
+        let seen: set[string] = {}
+        for index in 1..node.children.len():
+            self.read_locals(node.children.get(index), names, seen)
+        self.clause_names := seen
+        let result = self.handle_effect_clauses(node, kind)
+        self.clause_names := outer_names
+        return result
+
+    fn handle_effect_clauses(self, node: Node, kind: string) -> Result[Operand, CodegenError]:
         # Nothing in an enclosed handle stops the surrounding frame.
         let frames = self.resumable
         if frames is ResumableFrames and self.resumable_enclosed(node, frames):
@@ -198,9 +209,13 @@
         # A global function value is read before the arguments of its call.
         if node.kind == 'CallExpression' and self.values.get(node.value) is None and self.resumable_global(node.value):
             return Err(unsupported(node))
+        # A nested handler among the operands can write a local.
+        let writes = false
+        for index in 0..(last + 1):
+            writes := writes or contains_handle(operands.get(index))
         for index in 0..(last + 1):
             let operand = operands.get(index)
-            if self.resumable_stable(operand) or self.held_operand(operand) is HeldOperand:
+            if self.resumable_stable(operand) and not (writes and operand.kind == 'Identifier') or self.held_operand(operand) is HeldOperand:
                 continue
             # A template formats each part before it evaluates the next one.
             if node.kind == 'StringTemplate' and not self.resumable_fixed_text(operand, frames):

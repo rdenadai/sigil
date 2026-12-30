@@ -298,6 +298,14 @@ fn contains_loop(nodes: list[Node]) -> bool:
             return true
     return false
 
+fn contains_handle(node: Node) -> bool:
+    if node.kind == 'HandleExpression':
+        return true
+    for child in node.children:
+        if contains_handle(child):
+            return true
+    return false
+
 fn spill_slot(name: string) -> string:
     return `%spill.{name.replace('%', '')}`
 

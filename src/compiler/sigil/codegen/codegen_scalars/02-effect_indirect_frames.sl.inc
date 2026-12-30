@@ -128,6 +128,10 @@
         let parameters: list[Node] = []
         let kinds: list[string] = []
         let arguments: list[Node] = []
+        # The routine would keep a copy of a local that a clause can write.
+        for name in names:
+            if name in self.clause_names:
+                return None
         for name in names:
             let slot = self.values.get(name)
             if (slot is not StorageSlot or self.local_callables.contains(slot.address) or
