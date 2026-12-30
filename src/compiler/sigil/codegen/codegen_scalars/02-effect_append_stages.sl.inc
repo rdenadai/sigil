@@ -126,6 +126,23 @@
         let kinds = suspension.frame_kinds.clone()
         loop cursor < statements.len():
             let binding = statements.get(cursor)
+            # A final return needs no extra frame slot. Its expression
+            # still reads the saved locals of the previous stages.
+            if (binding.kind == 'ReturnStatement' and binding.children.len() == 1 and
+                cursor + 1 == statements.len() and stages.len() + 1 == count):
+                let request = self.first_effect_suspension(binding.children.get(0), used)
+                if (request is not Node or request.children.len() != suspension.operation.parameter_types.len() + 1 or
+                    self.effect_key(request.children.get(request.children.len() - 1)) != operation or
+                    self.count_effect_requests([binding], operation) != 1):
+                    return false
+                for index in 0..(request.children.len() - 1):
+                    if not self.suspension_input_call(request.children.get(index)):
+                        return false
+                stages.append(self.binding_stage([binding], [], request))
+                suspension.stages := stages
+                suspension.remainder := [binding]
+                suspension.frame_kinds := kinds
+                return true
             if (binding.kind == 'MatchStatement' and binding.value in ['@match.gated', '@match.action'] and
                 stages.len() + 1 == count and cursor > 0 and kinds.get(kinds.len() - 1) == 'bool'):
                 let selected = self.gated_request(binding)
@@ -434,7 +451,7 @@
     # to a single iteration. Later iterations must not replay this prefix.
     fn handle_fold_stage(self, node: Node, clause: Node, kind: string, computation: Signature,
                          operation: Signature, operation_key: string, statements: list[Node],
-                         cleanup: list[Node]) -> Result[Operand, CodegenError]:
+                         cleanup: list[Node], dynamic_limit: string = '') -> Result[Operand, CodegenError]:
         let initial = statements.get(0)
         let repeat_loop = statements.get(1)
         let returned = statements.get(2)
@@ -453,26 +470,30 @@
         let body = repeat_loop.children.get(2).children
         if (bindings.len() != 1 or bindings.get(0).kind != 'IdentifierPattern' or bindings.get(0).value == initial.value or
             source.kind != 'RangeExpression' or source.value != '..' or source.children.len() != 2 or
-            source.children.get(0).kind != 'IntegerLiteral' or source.children.get(1).kind != 'IntegerLiteral' or
+            source.children.get(0).kind != 'IntegerLiteral' or source.children.get(1).kind not in ['IntegerLiteral', 'Identifier'] or
             body.len() not in [1, 2] or self.count_effect_requests(body, operation_key) != 1 or
             self.references_loop_index(body, bindings.get(0).value)):
             return Err(unsupported(clause))
-        let start = source.children.get(0).value
-        let end = source.children.get(1).value
-        if ((start != '0' and not self.positive_loop_count(start)) or (end != '0' and not self.positive_loop_count(end))):
-            return Err(unsupported(source))
-        let distance = int64(end) - int64(start)
-        if distance == 0:
-            # The body cannot request the operation. Keep argument evaluation,
-            # entry contracts, normal return and cleanup in the original call.
-            let previous = self.effect_signal
-            if previous == 'null':
-                self.effect_signal := self.entry_slot('ptr')
-                self.lines.append(`    store ptr null, ptr {self.effect_signal}`)
-            let result = try self.expression(node.children.get(0))
-            self.effect_signal := previous
-            return Ok(result)
-        let limit = distance > 0 ? `{distance}` : `{-distance}`
+        let limit = dynamic_limit
+        if limit == '':
+            if source.children.get(1).kind == 'Identifier':
+                return self.runtime_fold_limit(node, clause, kind, computation, operation, operation_key, statements, cleanup, source)
+            let start = source.children.get(0).value
+            let end = source.children.get(1).value
+            if ((start != '0' and not self.positive_loop_count(start)) or (end != '0' and not self.positive_loop_count(end))):
+                return Err(unsupported(source))
+            let distance = int64(end) - int64(start)
+            if distance == 0:
+                # The body cannot request the operation. Keep argument evaluation,
+                # entry contracts, normal return and cleanup in the original call.
+                let previous = self.effect_signal
+                if previous == 'null':
+                    self.effect_signal := self.entry_slot('ptr')
+                    self.lines.append(`    store ptr null, ptr {self.effect_signal}`)
+                let result = try self.expression(node.children.get(0))
+                self.effect_signal := previous
+                return Ok(result)
+            limit := distance > 0 ? `{distance}` : `{-distance}`
         if body.len() == 1:
             # The accumulator is already a per-iteration snapshot. A direct
             # assignment can therefore use the same continuation as a fold

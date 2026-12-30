@@ -25,6 +25,14 @@
             let call = expression.children.get(0)
             let clause = expression.children.get(1)
             let count = clause.children.len() - 2
+            if (call.kind == 'CallExpression' and call.children.len() == 1 and command.kind == 'VariableDeclaration' and
+                count == 1 and clause.children.get(2).children.len() == 0 and not names.contains(command.value)):
+                let forwarded = self.identity_argument_requests(subject, routine, call, clause, command)
+                if forwarded.len() > 0:
+                    let expanded = [...outer, ...forwarded]
+                    for index in (outer.len() + 1)..commands.len():
+                        expanded.append(commands.get(index))
+                    return expanded
             if (call.kind != 'CallExpression' or call.children.len() != 0 or count < 1 or
                 clause.children.get(count + 1).children.len() != 0):
                 return commands
@@ -127,3 +135,43 @@
         if request.kind != 'PerformExpression' or request.children.len() != 1:
             return None
         return middle
+
+    # An identity callback can perform requests before returning its only
+    # argument. Evaluate that argument into the destination slot exactly
+    # once, including assignments, before exposing any forwarded operation.
+    fn identity_argument_requests(self, subject: Node, routine: Signature, call: Node, clause: Node,
+                                   destination: Node) -> list[Node]:
+        let index = routine.parameter_index(call.value)
+        if index < 0 or self.effect_factory_binding_written(routine.body, call.value):
+            return []
+        let supplied = subject.children.get(index)
+        let value = call.children.get(0)
+        if (supplied.kind != 'Identifier' or self.local_or_global(supplied.value) is StorageSlot or
+            value.kind in ['NamedArgument', 'SpreadExpression', 'TypeArguments'] or not self.suspension_input_call(value)):
+            return []
+        let callback = self.signatures.get(qualified(self.scope, supplied.value))
+        let kind = self.node_kind(destination)
+        if (callback is not Signature or callback.generics.names.len() != 0 or callback.parameters.len() != 1 or
+            callback.return_type != kind or callback.parameter_types.get(0) != kind or callback.asynchronous or
+            callback.measure_group != '' or callback.body.len() < 2 or callback.module_name != self.scope):
+            return []
+        let last = callback.body.get(callback.body.len() - 1)
+        if (last.kind != 'ReturnStatement' or last.children.len() != 1 or last.children.get(0).kind != 'Identifier' or
+            last.children.get(0).value != callback.parameters.get(0).value):
+            return []
+        let action = clause.children.get(0)
+        if action.kind != 'ResumeExpression' or action.children.len() != 1 or not self.stage_literal(action.children.get(0), {}):
+            return []
+        let parts: list[Node] = [...destination.children]
+        parts.set(parts.len() - 1, Node('EffectWriteInput', '', value.token, [value]))
+        let steps = [Node(destination.kind, destination.value, destination.token, parts)]
+        let operation = self.effect_key(clause.children.get(1))
+        for slot in 0..(callback.body.len() - 1):
+            let request = callback.body.get(slot)
+            if request.kind != 'PerformExpression' or request.children.len() != 1:
+                return []
+            if self.effect_key(request.children.get(0)) != operation:
+                steps.append(request)
+            else if self.node_kind(request) != self.node_kind(action.children.get(0)):
+                return []
+        return steps

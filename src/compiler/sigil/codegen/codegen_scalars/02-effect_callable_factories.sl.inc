@@ -177,6 +177,12 @@
     fn expose_forwarded_requests(self, commands: list[Node], routine: Signature, callbacks: map[string, Node] = {}) -> list[Node]:
         let body: list[Node] = []
         for statement in commands:
+            if statement.kind == 'ForStatement' and statement.children.len() == 3:
+                let block = statement.children.get(2)
+                let steps = self.expose_forwarded_requests(block.children, routine, callbacks=callbacks)
+                let children = [statement.children.get(0), statement.children.get(1), Node(block.kind, block.value, block.token, steps)]
+                body.append(Node(statement.kind, statement.value, statement.token, children))
+                continue
             if (statement.kind == 'TryStatement' and statement.children.len() == 2 and
                 statement.children.get(1).kind == 'FinallyClause'):
                 let block = statement.children.get(0)

@@ -144,3 +144,44 @@
                 let loop_node = Node(iteration.kind, iteration.value, iteration.token, [iteration.children.get(0), range_node, body])
                 return [statements.get(0), loop_node, statements.get(2)]
             iteration := body.children.get(0)
+
+    # A runtime bound determines the initial countdown, including descending
+    # ranges. An empty range bypasses the handler altogether, so the original
+    # call still evaluates its entry contract, initial value and cleanup.
+    fn runtime_fold_limit(self, node: Node, clause: Node, kind: string, routine: Signature, operation: Signature,
+                          operation_key: string, statements: list[Node], cleanup: list[Node], bounds: Node) -> Result[Operand, CodegenError]:
+        let subject = node.children.get(0)
+        let bound = bounds.children.get(1)
+        if (bounds.children.get(0).value != '0' or routine.parameter_types.len() != 1 or
+            routine.parameter_types.get(0) != 'int32' or routine.parameter_index(bound.value) != 0 or
+            statements.get(0).value == bound.value or subject.children.len() != 1):
+            return Err(unsupported(bound))
+        let argument = subject.children.get(0)
+        if argument.kind not in ['Identifier', 'IntegerLiteral'] or self.node_kind(argument) != 'int32':
+            return Err(unsupported(argument))
+        let count = try self.expression(argument)
+        let wide = self.output(`sext i32 {count.value} to i64`)
+        let negative = self.output(`icmp slt i64 {wide}, 0`)
+        let reversed = self.output(`sub i64 0, {wide}`)
+        let limit = self.output(`select i1 {negative}, i64 {reversed}, i64 {wide}`)
+        let empty = self.output(`icmp eq i64 {limit}, 0`)
+        let ty = self.layouts.payload_type(kind)
+        let slot = self.entry_slot(ty)
+        let id = self.next_label()
+        self.lines.append(`    br i1 {empty}, label %fold_empty{id}, label %fold_values{id}`)
+        self.lines.append(`fold_empty{id}:`)
+        let previous = self.effect_signal
+        if previous == 'null':
+            self.effect_signal := self.entry_slot('ptr')
+            self.lines.append(`    store ptr null, ptr {self.effect_signal}`)
+        let initial = try self.expression(subject)
+        self.effect_signal := previous
+        self.lines.append(`    store {ty} {initial.value}, ptr {slot}`)
+        self.lines.append(`    br label %fold_join{id}`)
+        self.lines.append(`fold_values{id}:`)
+        let result = try self.handle_fold_stage(node, clause, kind, routine, operation, operation_key, statements,
+                                                cleanup, dynamic_limit=limit)
+        self.lines.append(`    store {ty} {result.value}, ptr {slot}`)
+        self.lines.append(`    br label %fold_join{id}`)
+        self.lines.append(`fold_join{id}:`)
+        return Ok(Operand { kind: kind, value: self.output(`load {ty}, ptr {slot}`) })
