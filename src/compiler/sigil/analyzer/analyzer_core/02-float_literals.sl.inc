@@ -69,7 +69,20 @@
     fn large_integer_type(self, node: Node, expected: string) -> string:
         let kind = self.floating_literal_target(expected)
         if not floating_type(kind):
-            self.error(node.token, 'E0380', 'Integer literal is out of range')
+            # The reference decodes ordinary decimal literals before
+            # checking int64. Its integer decoder rejects more than 4300
+            # significant digits without first rendering the number.
+            let digits = node.value.replace('_', '')
+            let first: int64 = 0
+            for digit in digits:
+                if int64(digit) != 48:
+                    break
+                first += 1
+            let significant = digits.slice(first, digits.len())
+            if significant.len() <= 4300 and digits.slice(0, 2).lower() not in ['0x', '0b', '0o']:
+                self.error(node.token, 'E0380', `Value {significant} out of range for int64`)
+            else:
+                self.error(node.token, 'E0380', 'Integer literal is out of range')
             return ''
         let spelling = node.value
         if spelling.slice(0, 2).lower() in ['0x', '0b', '0o']:
