@@ -174,7 +174,9 @@ fn lower_decorated(node: Node, routines: map[string, Node]) -> list[Node]:
     let initialize = private_name(at, 'initialize')
     functions.append(generated_routine(initialize, at, outer, setup))
     let slot = private_name(at, `{subject.value}.slot`)
-    functions.append(Node('ConstantDeclaration', slot, at, [outer, Node('CallExpression', initialize, at, [])]))
+    # The variable is initialized when the decorated declaration is reached.
+    # Keep the @ location on the call, but anchor initialization at the subject.
+    functions.append(Node('ConstantDeclaration', slot, subject.token, [outer, Node('CallExpression', initialize, at, [])]))
     if not class_decorator:
         let dispatch = wrapper(subject, slot, at, current)
         functions.append(exported ? Node('ExportDeclaration', 'declaration', node.token, [dispatch]) : dispatch)

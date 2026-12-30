@@ -111,3 +111,32 @@ fn main() -> None:
     )
     run = build_and_run(native_codegen, tmp_path)
     assert (run.returncode, run.stdout, run.stderr) == (0, "class\nclass\nfunction\nfunction\n3\n4\nok\n", "")
+
+
+@pytest.mark.e2e
+@pytest.mark.parametrize("early", [True, False])
+def test_decorator_static_dependencies(native_codegen: Path, tmp_path: Path, early: bool) -> None:
+    source = """fn make() -> int32:
+    return 1
+fn decorate(f: Callable[int32]) -> Callable[int32]:
+    fn replacement() -> int32:
+        return BODY
+    return replacement
+@decorate
+fn wrapped() -> int32:
+    return ORIGINAL
+class Settings:
+    pub static value: int32 = make()
+"""
+    read = "Settings.value"
+    program = source.replace("BODY", read if early else "1").replace("ORIGINAL", "1" if early else read)
+    (tmp_path / "main.sl").write_text(program, encoding="utf-8")
+    checked = run_check(native_codegen, tmp_path, "--format=json", "main.sl")
+    assert checked.returncode == 0, checked.stderr
+    diagnostics = json.loads(checked.stdout)["diagnostics"]
+    if early:
+        assert [(item["code"], item["line"], item["note"]) for item in diagnostics] == [
+            ("E0367", 11, "The statement on line 8 runs first and can reach it")
+        ]
+    else:
+        assert diagnostics == []

@@ -357,6 +357,9 @@ export class ScalarAnalysis:
             if target == '':
                 return ''
             let routine = self.top_level_routine(expression)
+            # Applying the decorator executes its code, not the wrapped body.
+            if routine is Signature and self.own_routine(routine):
+                self.statics.depend(`function:{routine.name}`)
             let actual = ''
             if routine is Signature and routine.generics.names.len() != 0:
                 if routine.parameters.len() != 1 or routine.asynchronous or routine.c_import_name != '' or routine.native_intrinsic != '':
