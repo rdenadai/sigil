@@ -2,7 +2,8 @@ import std.files.path as path
 from analyzer_symbols import Signature
 from compiler_diagnostics import Diagnostic, SourceFailure, diagnostic_json, diagnostic_text, write_report
 from lexer_core import Token
-from source_unit import CompileUnit
+from source_unit import CompileUnit, arithmetic_proof_site
+from verification_sequences import guarded_sequence_reads
 from verification_conditions import FunctionProof, ProofObligation, verification_conditions
 from verification_solver import BUILD_RESOURCES, CHECK_RESOURCES, SolverAnswer, SolverProblem, VerificationSolver
 from verification_solver import ask_verification_solver, find_verification_solver, verification_question
@@ -65,7 +66,13 @@ fn verification_subject(routine: Signature, strict: bool) -> bool:
 async fn verify_unit(unit: CompileUnit, solver: VerificationSolver, entries: list[Diagnostic],
                      strict: bool, only_strict: bool, resources: int64, removes: bool) -> VerificationReport:
     let report = VerificationReport {}
+    let kinds: map[string, string] = {}
+    if removes:
+        for annotation in unit.analysis.annotations:
+            kinds.set(arithmetic_proof_site(annotation.token, annotation.kind, annotation.value), annotation.inferred)
     for routine in unit.analysis.signatures:
+        if removes:
+            guarded_sequence_reads(unit, routine, kinds)
         let attribute = unit.strict_functions.contains(routine.name)
         let requires_proof = strict or attribute
         if (only_strict and not requires_proof) or not verification_subject(routine, attribute):

@@ -257,6 +257,17 @@ pure fn pair(n: int32) -> int32:
     let alias = xs
     return alias.get(0)
 
+fn immediate(xs: list[int32]) -> int32:
+    if xs.len() > 1:
+        return xs.get(1)
+    return 0
+
+fn after_write(xs: list[int32]) -> int32:
+    if xs.len() > 1:
+        xs.clear()
+        return xs.get(1)
+    return 0
+
 pure fn unsafe_read(xs: list[int32], i: int64) -> int32:
     return xs.get(i)
 
@@ -265,6 +276,8 @@ fn main() -> None:
     print(safe([], 0))
     print(safe([9], -1))
     print(pair(42))
+    print(immediate([3, 5]))
+    print(after_write([]))
     print(unsafe_read([9], 1))
 """,
         encoding="utf-8",
@@ -286,7 +299,7 @@ fn main() -> None:
         modules.append((directory / "reads.ll").read_text(encoding="utf-8"))
         run = subprocess.run([directory / "reads"], capture_output=True, text=True, timeout=10, check=False)
         assert run.returncode != 0
-        assert run.stdout == "8\n0\n0\n42\n"
+        assert run.stdout == "8\n0\n0\n42\n5\n0\n"
         assert "list.get" in run.stderr
     access = "call i8 @.sigil.list.get.i32("
-    assert [module.count(access) for module in modules] == [3, 1]
+    assert [module.count(access) for module in modules] == [5, 2]
