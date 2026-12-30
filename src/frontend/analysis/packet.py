@@ -5,6 +5,7 @@ from src.frontend.ast import decode
 from src.frontend.process import NativeFrontendError
 from src.module_graph import attach_filename
 from src.parser.schema import ASTType
+from src.specialization.nodes import walk_protected_nodes
 
 NATIVE_SCHEMA = "sigil-native-analysis/1"
 
@@ -38,6 +39,19 @@ def matrix_error_source(unit, content: bytes) -> bytes:
     ):
         raise NativeUnsupported("matrix error declarations are not a separate prelude")
     return b"".join(content.splitlines(keepends=True)[: first_function.token.line - 1])
+
+
+def require_no_checks(graph) -> None:
+    """Reject contracts and refinement types: this mode does not lower their checks, and must not drop one."""
+    for unit in graph.modules.values():
+        for node in walk_protected_nodes(unit.ast.get("body", [])):
+            if node.type != ASTType.REFINEMENT_DECLARATION and not node.metadata.get("contract"):
+                continue
+            line = node.token.line if node.token else 0
+            raise NativeUnsupported(
+                f"{unit.filename}:{line}: contracts and refinement types are not supported with "
+                "SIGIL_NATIVE_FRONTEND, which would drop their checks. Unset it, or use the native compiler."
+            )
 
 
 def native_tables(graph, packet):

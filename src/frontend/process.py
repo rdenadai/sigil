@@ -168,6 +168,7 @@ class NativeFrontend:
             NATIVE_SCHEMA,
             matrix_error_source,
             native_tables,
+            require_no_checks,
             uses_only_matrix_error,
         )
 
@@ -199,6 +200,9 @@ class NativeFrontend:
                                 f"a library for C cannot call process.{method}: "
                                 "the signals and the end belong to the C program."
                             )
-            return {} if check else native_codegen_analyses(graph, tables, self.nodes)
+            if check:
+                return {}
+            require_no_checks(graph)
+            return native_codegen_analyses(graph, tables, self.nodes)
         except (ValueError, KeyError, IndexError) as error:
             raise NativeFrontendError(f"Invalid response from native semantic analyzer: {error}") from error

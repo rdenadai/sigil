@@ -35,6 +35,12 @@ the standalone compiler builds the same program. Conversely, adapter success
 does not exercise native LLVM lowering. Run the standalone executable to check
 object emission, linking and execution.
 
+The adapter does not carry contracts (`requires`, `ensures`, `invariant`,
+`decreases`) or refinement types to the reference backend. `sigil check`
+accepts them; building, running and testing such a program fails, because the
+result would miss its checks. Use the reference compiler or the standalone
+executable.
+
 `SIGIL_NATIVE_CODEGEN` selects the executable for native test fixtures. Setting
 it alongside `SIGIL_NATIVE_FRONTEND` enables both kinds of tests in one pytest
 run. The Python CLI still uses its own backend in that run.
