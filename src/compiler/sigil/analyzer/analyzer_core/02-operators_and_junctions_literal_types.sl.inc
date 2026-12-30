@@ -172,6 +172,7 @@
         let values: list[Node] = []
         let kinds: list[string] = []
         let spreads = false
+        let union_numbers = family == 'list' and hint.starts_with('Union[')
         let open_items: list[Node] = []
         for item in node.children:
             let spread = item.kind == 'SpreadExpression' and family == 'list'
@@ -181,7 +182,7 @@
             if actual == '':
                 return ''
             let placed = hint == '' ? refinement_storage(actual) : actual
-            if not spread and hint != '':
+            if not spread and hint != '' and not (union_numbers and numeric_type(actual)):
                 placed := self.collection_placement(hint, actual, item)
                 let target_family = self.records.base(hint)
                 if (placed == actual and actual != hint and target_family in ['list', 'array', 'map', 'set'] and
@@ -196,6 +197,28 @@
             kinds.append(placed)
             if self.records.enum_type(placed) is not None and self.records.arguments(placed).contains('Unknown'):
                 open_items.append(item)
+        # Numeric siblings in a fresh list have a common representation
+        # before injection. Do not widen an unrelated mixed list or a spread.
+        if union_numbers and kinds.len() > 0:
+            let numbers = not spreads
+            for kind in kinds:
+                if not numeric_type(kind):
+                    numbers := false
+                    break
+            if numbers:
+                for candidate in ['complex', 'float64', 'float32', 'int64', 'int32', 'int8', 'byte']:
+                    if kinds.contains(candidate) and self.records.accepts(hint, candidate):
+                        return self.checked_collection(self.records.apply_type(family, [candidate]), node.token)
+                    if kinds.contains(candidate):
+                        break
+            for index in 0..kinds.len():
+                let kind = kinds.get(index)
+                let item = values.get(index)
+                if numeric_type(kind) and item.kind != 'SpreadExpression':
+                    let placed = self.collection_placement(hint, kind, item)
+                    if placed == '':
+                        return ''
+                    kinds.set(index, placed)
         self.close_open_arms(values, kinds)
         if family == 'list' and hint == '':
             self.place_absent_members(kinds)
