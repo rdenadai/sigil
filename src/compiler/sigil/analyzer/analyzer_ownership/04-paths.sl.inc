@@ -206,26 +206,35 @@
         let path = self.branch(body, signature, entry, node.token, 'when a turn of the loop ends', bound=targets)
         let _ = self.loops.pop()
         if path is OwnershipPath:
-            cycle.turns.append(path)
+            cycle.turns.insert(0, path)
         if self.result.unsupported is not None:
             return false
         let optional = bounded or condition.len() > 0
         if optional:
             cycle.breaks.insert(0, OwnershipPath(entry, node.token, 'when the loop ends'))
+        # A loop can turn either by reaching its end or via continue.
+        # Join these marks without requiring the paths to agree. A broken
+        # obligation for one declaration does not end control flow.
+        let turns: map[string, OwnedPlace] = {}
         for turn in cycle.turns:
-            for place in turn.places.values():
-                let original = first.get(place.name)
-                let ended = place.ended
-                if original is not OwnedPlace or original.ended is not None or ended is not Token:
+            for key, place in turn.places:
+                let original = first.get(key)
+                if original is not OwnedPlace or original.ended is not None or place.ended is None:
                     continue
-                if not place.held:
-                    let witness = OwnedPlace(place.name, place.kind, place.word, place.declared)
-                    self.problem(witness, ended, 'E0395', `is {place.reason} in a loop that can run again`)
-                    return false
-                let read = cycle.reads.get(place.name)
-                if read is Token:
-                    self.problem(place, read, 'E0395', `cannot be used in the next turn of the loop after {place.reason}`)
-                    return false
-                if optional:
-                    cycle.breaks.get(0).places.set(place.name, place)
+                let prior = turns.get(key)
+                if prior is not OwnedPlace or prior.held and (not place.held or place.held_depth < prior.held_depth):
+                    turns.set(key, place)
+        for key, place in turns:
+            let ended = place.ended
+            if ended is not Token:
+                continue
+            if not place.held:
+                let witness = OwnedPlace(place.name, place.kind, place.word, place.declared)
+                self.problem(witness, ended, 'E0395', `is {place.reason} in a loop that can run again`)
+                continue
+            let read = cycle.reads.get(key)
+            if read is Token:
+                self.problem(place, read, 'E0395', `cannot be used in the next turn of the loop after {place.reason}`)
+            if optional:
+                cycle.breaks.get(0).places.set(key, place)
         return self.merge_paths(cycle.breaks)

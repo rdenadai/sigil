@@ -72,6 +72,8 @@
                 let statements = clause.children.get(clause.children.len() - 1).children
                 let bound: list[Node] = clause.children.len() == 1 ? [] : self.bound_names(clause.children.get(0))
                 let anchor = statements.len() == 0 ? clause.token : statements.get(0).token
+                if statements.len() > 0 and statements.get(0).kind == 'OwnedDeclaration':
+                    anchor := statements.get(0).children.get(0).token
                 let handled = self.branch(statements, signature, caught, anchor, 'when an error is caught', bound=bound)
                 if handled is OwnershipPath:
                     paths.append(handled)

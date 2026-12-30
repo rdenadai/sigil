@@ -82,7 +82,7 @@
             if child.kind != 'TypeArguments':
                 arguments.append(child)
         self.together(arguments, call=node, target=target)
-        if self.records.class_layouts.get(node.value) is not None and not self.local_names.contains(node.value):
+        if self.records.class_types.contains(node.value) and not self.local_names.contains(node.value):
             for argument in arguments:
                 for variable in self.passed(argument):
                     let passed = self.places.get(variable.value)
@@ -253,7 +253,11 @@
         if receiver is not OwnedPlace:
             return
         if receiver.ended is not None:
-            self.use(node, 'read')
+            # The receiver is needed when the last written argument is
+            # ready. Omitted defaults are evaluated at the method token.
+            let count = member.children.len()
+            let anchor = count == 0 ? member.token : member.children.get(count - 1).token
+            self.use(Node('Identifier', node.value, anchor, []), 'read')
             return
         if member.value == 'clone' and (builtin or self.records.has_core_method(selected.kind, 'clone')):
             self.problem(place, node.token, 'E0395', `is {place.word} and cannot have a copy`)
