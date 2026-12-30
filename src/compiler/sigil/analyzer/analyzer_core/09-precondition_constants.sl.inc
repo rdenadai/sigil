@@ -95,6 +95,10 @@
 
     fn check_known_preconditions(self, call: Node, signature: Signature, arguments: list[Node], positions: list[int64],
                                  bindings: map[string, string] = {}, inherited: Option[Signature] = None) -> None:
+        # Spawning passes the arguments to another execution context.
+        # Its entry check traps that worker and is observable through join.
+        if call.kind == 'WorkerEntryCall':
+            return
         let contract = inherited ?? signature
         if (contract.body.len() == 0 or contract.body.get(0).kind != 'ContractClause' or
             signature.asynchronous or signature.generator_element != ''):
