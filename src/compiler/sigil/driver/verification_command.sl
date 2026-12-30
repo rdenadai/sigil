@@ -4,6 +4,7 @@ from compiler_diagnostics import Diagnostic, SourceFailure, diagnostic_json, dia
 from lexer_core import Token
 from source_unit import CompileUnit, arithmetic_proof_site
 from verification_sequences import guarded_sequence_reads
+from verification_ranges import local_proofs
 from verification_conditions import FunctionProof, ProofObligation, verification_conditions
 from verification_solver import BUILD_RESOURCES, CHECK_RESOURCES, SolverAnswer, SolverProblem, VerificationSolver
 from verification_solver import ask_verification_solver, find_verification_solver, verification_question
@@ -70,6 +71,7 @@ async fn verify_unit(unit: CompileUnit, solver: VerificationSolver, entries: lis
     if removes:
         for annotation in unit.analysis.annotations:
             kinds.set(arithmetic_proof_site(annotation.token, annotation.kind, annotation.value), annotation.inferred)
+    let lemmas: map[string, Signature] = {}
     for routine in unit.analysis.signatures:
         if removes:
             guarded_sequence_reads(unit, routine, kinds)
@@ -77,9 +79,11 @@ async fn verify_unit(unit: CompileUnit, solver: VerificationSolver, entries: lis
         let requires_proof = strict or attribute
         if (only_strict and not requires_proof) or not verification_subject(routine, attribute):
             continue
-        let proof = verification_conditions(unit, routine)
+        let proof = verification_conditions(unit, routine, lemmas=lemmas)
         let unsupported = proof.unsupported
         if unsupported is Token:
+            if removes:
+                local_proofs(unit, routine)
             entries.append(apply_verification_severity(verification_finding(unsupported, 'E0427', `'{routine.name}' is not verified: {proof.reason}`), requires_proof))
             report := VerificationReport { ...report, skipped: report.skipped + 1 }
             continue
@@ -113,6 +117,10 @@ async fn verify_unit(unit: CompileUnit, solver: VerificationSolver, entries: lis
                             unit.verified_tail_calls.add(obligation.removal)
                     else:
                         removable.append(obligation.removal)
+        if proved and routine.proof_only and not routine.class_callable and routine.measure_group == '':
+            lemmas.set(routine.name, routine)
+        if removes and not proved:
+            local_proofs(unit, routine)
         if proved and not routine.proof_only and routine.generics.names.len() == 0:
             for site in removable:
                 unit.verified_arithmetic.add(site)

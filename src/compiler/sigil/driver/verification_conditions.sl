@@ -1,3 +1,4 @@
+from analyzer_comptime_eval import constant_site
 from analyzer_scalars import integer_literal, integer_type, refinement_storage
 from analyzer_records import RefinementLayout
 from analyzer_symbols import Signature
@@ -85,8 +86,15 @@ class VerificationConditions:
     unsupported: Option[Token] = None
     reason: string = ''
     steps: int64 = 0
+    lemma_calls: set[string] = {}
+    lemmas: map[string, Signature] = {}
+    proving_lemma: bool = false
+    unrun: bool = false
+    defined: string = 'true'
 
-    fn new(unit: CompileUnit):
+    fn new(unit: CompileUnit, lemmas: map[string, Signature]):
+        self.lemma_calls := unit.analysis.erased_lemma_statements
+        self.lemmas := lemmas
         for annotation in unit.analysis.annotations:
             let site = proof_site(annotation.kind, annotation.token, annotation.value)
             self.kinds.set(site, annotation.inferred)
@@ -103,6 +111,11 @@ class VerificationConditions:
 
     fn check(self, token: Token, message: string, condition: string, removal: string = '', recursive_entry: bool = false) -> None:
         let claim = self.path_condition == 'true' ? condition : `(=> {self.path_condition} {condition})`
+        if self.unrun:
+            # A check in an erased argument cannot stop execution. Restrict
+            # the lemma's conclusion instead of assuming that it succeeded.
+            self.defined := both(self.defined, claim)
+            return
         self.obligations.append(ProofObligation {
             token: token, message: message, facts: self.facts.len(), goal: claim, removal: removal,
             recursive_entry: recursive_entry,
@@ -463,7 +476,47 @@ class VerificationConditions:
         self.path_condition := 'false'
         return true
 
+    fn lemma_call(self, call: Node) -> bool:
+        let lemma = self.lemmas.get(call.value)
+        # An unproved or unavailable lemma contributes no facts. In
+        # particular, recursive calls cannot establish their own claims.
+        if call.kind != 'CallExpression' or lemma is not Signature or lemma.parameters.len() != call.children.len():
+            if self.proving_lemma:
+                let _ = self.unsupported_at(call, 'this proof depends on a lemma without a complete proof')
+                return false
+            return true
+        let arguments: map[string, ProofTerm] = {}
+        self.defined := self.path_condition
+        self.unrun := true
+        for index in 0..call.children.len():
+            let value = self.term(call.children.get(index))
+            if value.kind != lemma.parameter_types.get(index) or value.kind not in ['int8', 'int32', 'int64', 'byte', 'bool']:
+                self.unrun := false
+                return self.unsupported is None
+            arguments.set(lemma.parameters.get(index).value, value)
+        let caller = self.values
+        self.values := arguments
+        let conclusion = 'true'
+        for clause in lemma.body:
+            if clause.kind != 'ContractClause':
+                continue
+            let test = self.term(clause.children.get(0))
+            if test.kind != 'bool' or clause.value not in ['requires', 'ensures']:
+                self.values := caller
+                self.unrun := false
+                return self.unsupported is None
+            if clause.value == 'requires':
+                self.defined := both(self.defined, test.value)
+            else:
+                conclusion := both(conclusion, test.value)
+        self.values := caller
+        self.unrun := false
+        self.facts.append(`(assert (=> {self.defined} {conclusion}))`)
+        return true
+
     fn statement(self, node: Node, postconditions: list[Node]) -> bool:
+        if self.lemma_calls.contains(constant_site(node)):
+            return self.lemma_call(node)
         if node.kind == 'PassStatement':
             return true
         if node.kind == 'ConditionalStatement':
@@ -486,7 +539,8 @@ class VerificationConditions:
         if node.kind == 'AssertStatement':
             let value = self.term(node.children.get(0))
             if value.kind == 'bool':
-                self.check(node.token, 'cannot prove the assertion', value.value)
+                self.check(node.token, 'cannot prove the assertion', value.value,
+                           arithmetic_proof_site(node.token, 'assert', 'holds'))
             return value.kind == 'bool'
         if self.comparison_checks.contains(proof_site(node.kind, node.token, node.value)):
             let left = self.term(node.children.get(0))
@@ -511,7 +565,8 @@ class VerificationConditions:
                 let value = self.term(clause.children.get(0))
                 if value.kind != 'bool':
                     return false
-                self.check(clause.token, 'cannot prove the postcondition', value.value)
+                self.check(clause.token, 'cannot prove the postcondition', value.value,
+                           arithmetic_proof_site(clause.token, 'contract', 'ensures'))
             self.values := locals
             self.path_condition := 'false'
             return true
@@ -609,6 +664,7 @@ class VerificationConditions:
         return true
 
     fn function(self, unit: CompileUnit, signature: Signature, property_test: bool) -> FunctionProof:
+        self.proving_lemma := signature.proof_only
         if signature.generics.names.len() != 0 or signature.asynchronous:
             self.unsupported := signature.token
             self.reason := signature.asynchronous ? 'it is async' : 'it is generic'
@@ -654,8 +710,18 @@ class VerificationConditions:
             })
         if (self.block(signature.body, postconditions) and self.path_condition != 'false' and
             postconditions.len() != 0 and self.unsupported is None):
-            let _ = self.unsupported_at(postconditions.get(0), 'it has a postcondition on an implicit return')
+            if signature.proof_only:
+                self.values := self.original.clone()
+                for clause in postconditions:
+                    let value = self.term(clause.children.get(0))
+                    if value.kind != 'bool':
+                        let _ = self.unsupported_at(clause, 'it has an unsupported lemma conclusion')
+                        return self.result()
+                    self.check(clause.token, 'cannot prove the postcondition', value.value)
+            else:
+                let _ = self.unsupported_at(postconditions.get(0), 'it has a postcondition on an implicit return')
         return self.result()
 
-export fn verification_conditions(unit: CompileUnit, routine: Signature, property_test: bool = false) -> FunctionProof:
-    return VerificationConditions(unit).function(unit, routine, property_test)
+export fn verification_conditions(unit: CompileUnit, routine: Signature, property_test: bool = false,
+                                  lemmas: map[string, Signature] = {}) -> FunctionProof:
+    return VerificationConditions(unit, lemmas).function(unit, routine, property_test)

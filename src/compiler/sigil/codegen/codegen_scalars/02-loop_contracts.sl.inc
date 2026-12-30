@@ -1,6 +1,8 @@
     fn prepare_loop_contracts(self, clauses: list[Node]) -> list[LoopContract]:
         let checks: list[LoopContract] = []
         for clause in clauses:
+            if clause.value == 'invariant' and self.unit.verified_arithmetic.contains(arithmetic_proof_site(clause.token, 'loop', 'invariant')):
+                continue
             let previous = ''
             if clause.value == 'decreases':
                 previous := self.entry_slot('i64')
@@ -21,7 +23,8 @@
             if check.previous == '':
                 try self.contract_check(check.clause, 'literal', 'loop', 'null')
             else:
-                try self.check_loop_descent(check)
+                if not self.unit.verified_arithmetic.contains(arithmetic_proof_site(check.clause.token, 'loop', 'descent')):
+                    try self.check_loop_descent(check)
             if guarded:
                 self.lines.append(`    br label %loop_clause_done{label}`)
                 self.lines.append(`loop_clause_done{label}:`)
@@ -56,6 +59,7 @@
             if check.previous != '':
                 let measure = try self.loop_measure(check.clause)
                 let positive = self.output(`icmp sge i64 {measure}, 0`)
-                try self.guard_contract(check.clause, positive, 'caller', 'loop', 'null', 'the value is negative')
+                if not self.unit.verified_arithmetic.contains(arithmetic_proof_site(check.clause.token, 'loop', 'nonnegative')):
+                    try self.guard_contract(check.clause, positive, 'caller', 'loop', 'null', 'the value is negative')
                 self.lines.append(`    store i64 {measure}, ptr {check.previous}`)
         return Ok(None)

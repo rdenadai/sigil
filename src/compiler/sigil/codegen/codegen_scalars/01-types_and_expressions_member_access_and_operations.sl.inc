@@ -287,7 +287,7 @@
             return Err(unsupported(node))
         let ty = self.layouts.llvm_type(kind)
         if operator in ['+', '-', '*'] and signed(kind):
-            if (node.kind == 'BinaryExpression' and self.substitutions.len() == 0 and
+            if (node.kind in ['BinaryExpression', 'AssignmentExpression'] and self.substitutions.len() == 0 and
                 self.unit.verified_arithmetic.contains(arithmetic_proof_site(node.token, kind, operator))):
                 let opcode = operator == '+' ? 'add' : operator == '-' ? 'sub' : 'mul'
                 return Ok(Operand { kind: kind, value: self.output(`{opcode} {ty} {left}, {right}`) })
@@ -315,7 +315,8 @@
                 self.node_kind(node.children.get(0)) == 'byte' or self.node_kind(node.children.get(1)) == 'byte')
             let limit = byte_shift ? int64(32) : width(kind)
             let invalid = self.output(`icmp uge {ty} {right}, {limit}`)
-            self.guard(invalid, '.invalid_shift', node.token)
+            if self.substitutions.len() != 0 or not self.unit.verified_arithmetic.contains(arithmetic_proof_site(node.token, kind, 'shift')):
+                self.guard(invalid, '.invalid_shift', node.token)
         let operation = match operator:
             '&' => 'and'
             '|' => 'or'
@@ -332,7 +333,8 @@
         let ty = self.layouts.llvm_type(kind)
         let remainder_only = operator == '%'
         let zero = self.output(`icmp eq {ty} {right}, 0`)
-        self.guard(zero, '.zero_divisor', token)
+        if self.substitutions.len() != 0 or not self.unit.verified_arithmetic.contains(arithmetic_proof_site(token, kind, 'divisor')):
+            self.guard(zero, '.zero_divisor', token)
         if not signed(kind):
             let operation = remainder_only ? 'urem' : 'udiv'
             return self.output(`{operation} {ty} {left}, {right}`)
@@ -344,7 +346,8 @@
                 _ => '-9223372036854775808'
             let at_limit = self.output(`icmp eq {ty} {left}, {smallest}`)
             let overflow = self.output(`and i1 {at_limit}, {negative_one}`)
-            self.guard(overflow, '.integer_overflow', token)
+            if self.substitutions.len() != 0 or not self.unit.verified_arithmetic.contains(arithmetic_proof_site(token, kind, 'quotient')):
+                self.guard(overflow, '.integer_overflow', token)
         let divisor = self.output(`select i1 {negative_one}, {ty} 1, {ty} {right}`)
         if operator == '/':
             let quotient = self.output(`sdiv {ty} {left}, {divisor}`)

@@ -86,6 +86,10 @@
         let holds = try self.condition(node.children.get(0))
         self.current_measure := previous
         self.leave_contract_condition(outer)
+        # Keep evaluation of the condition, even if its last guard has
+        # a proof. Every returning path must have discharged this clause.
+        if self.unit.verified_arithmetic.contains(arithmetic_proof_site(node.token, 'contract', node.value)):
+            return Ok(None)
         return self.guard_contract(node, holds, origin, blame, caller)
 
     # Task and generator factories must fail immediately, even if nobody

@@ -84,6 +84,8 @@
     fn assertion(self, node: Node) -> Result[bool, CodegenError]:
         let message = self.assertion_message(node.token, node.children.get(1).token)
         let condition = try self.condition(node.children.get(0))
+        if self.unit.verified_arithmetic.contains(arithmetic_proof_site(node.token, 'assert', 'holds')):
+            return Ok(false)
         let label = self.next_label()
         self.lines.append(`    br i1 {condition}, label %assert_ready{label}, label %assert_failed{label}`)
         self.lines.append(`assert_failed{label}:`)

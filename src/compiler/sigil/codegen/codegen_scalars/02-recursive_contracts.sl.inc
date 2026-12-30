@@ -17,7 +17,8 @@
         let positive = self.output(`icmp sge i64 {measure}, 0`)
         # An invalid first measure is a property of the function, not a recursive edge.
         let edge = self.output(`select i1 {first}, ptr null, ptr {self.contract_caller}`)
-        try self.guard_contract(clause, positive, 'caller', 'function', edge, 'the value is negative')
+        if not self.unit.verified_arithmetic.contains(arithmetic_proof_site(clause.token, 'function', 'nonnegative')):
+            try self.guard_contract(clause, positive, 'caller', 'function', edge, 'the value is negative')
         if self.tail_checks:
             self.lines.append('    br label %tail.kept')
             self.lines.append('tail.kept:')
