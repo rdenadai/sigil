@@ -529,6 +529,45 @@
     fn iterator_element(self, source: string) -> string:
         return self.records.builtin_iteration_member(source)
 
+    # A choice between freshly constructed lists can build a single
+    # element representation. A variable may alias a list and cannot.
+    fn collect_written_lists(self, node: Node, sites: list[Node]) -> bool:
+        sites.append(node)
+        if node.kind == 'ListLiteral':
+            return true
+        if node.kind == 'Parenthesized':
+            return self.collect_written_lists(node.children.get(0), sites)
+        if node.kind not in ['MatchExpression', 'TernaryExpression']:
+            return false
+        for index in 1..node.children.len():
+            let child = node.children.get(index)
+            let arm = node.kind == 'MatchExpression' ? child.children.get(child.children.len() - 1) : child
+            if not self.collect_written_lists(arm, sites):
+                return false
+        return true
+
+    fn spread_list_choice(self, item: Node, source: string) -> string:
+        let sites: list[Node] = []
+        if not self.collect_written_lists(item.children.get(0), sites):
+            self.error(item.token, 'E0300', 'List spread requires a list source')
+            return ''
+        let elements: list[string] = []
+        for member in self.records.arguments(source):
+            if self.records.base(member) != 'list':
+                self.error(item.token, 'E0300', 'List spread requires a list source')
+                return ''
+            elements.append(self.records.arguments(member).get(0))
+        let element = self.join_match_types(elements)
+        if element == '':
+            element := self.join_disjoint_branches(elements, item.token)
+        if element == '':
+            return ''
+        let target = self.records.apply_type('list', [element])
+        for site in sites:
+            self.place_enum_choice(site, target)
+        self.annotate(item, target)
+        return element
+
     fn list_spread_type(self, item: Node, expected_element: string, anchor: Token) -> string:
         let expected = expected_element == '' ? '' : self.records.apply_type('list', [expected_element])
         let expression = item.children.get(0)
@@ -567,7 +606,9 @@
         if family == 'map':
             self.error(item.token, 'E0300', 'List spread requires a list source',
                        help='Spread `iter(values)` for its entries, or `values.keys()`')
-        else if family in ['Matrix', 'Union'] or source.starts_with('$'):
+        else if family == 'Union':
+            return self.spread_list_choice(item, source)
+        else if family == 'Matrix' or source.starts_with('$'):
             self.skip(item.token)
         else:
             self.error(item.token, 'E0300', 'List spread requires a list source')
