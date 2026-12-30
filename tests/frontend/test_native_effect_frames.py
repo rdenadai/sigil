@@ -1,6 +1,7 @@
 """Check the general multi-shot lowering, which keeps the locals of a computation in a heap frame."""
 
 from pathlib import Path
+import os
 import subprocess
 import sys
 
@@ -212,7 +213,11 @@ def reference_output(tmp_path: Path, source: str) -> str:
     program = tmp_path / "reference.sl"
     program.write_text(source)
     command = [sys.executable, "-m", "src.main", str(program), "--run", "--build-dir", str(tmp_path / "reference")]
-    finished = subprocess.run(command, cwd=ROOT, capture_output=True, text=True, check=True, timeout=120)
+    # CI selects the native adapter for this folder, and the reference is the compiler without it.
+    environment = {name: value for name, value in os.environ.items() if not name.startswith("SIGIL_NATIVE_")}
+    finished = subprocess.run(
+        command, cwd=ROOT, env=environment, capture_output=True, text=True, check=True, timeout=120
+    )
     return finished.stdout
 
 
