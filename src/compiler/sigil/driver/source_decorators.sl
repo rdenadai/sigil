@@ -34,8 +34,14 @@ fn wrapper(subject: Node, slot: string, at: Token, effects: Node) -> Node:
     for child in subject.children:
         children.append(child)
     let arguments: list[Node] = []
-    for parameter in children.get(0).children:
+    # The original routine and its wrapper own different parameter
+    # bindings. Their annotations are keyed by kind, token and name.
+    let header = children.get(0)
+    let parameters: list[Node] = []
+    for parameter in header.children:
+        parameters.append(Node(parameter.kind, parameter.value, at, parameter.children))
         arguments.append(Node('Identifier', parameter.value, parameter.token, []))
+    children.set(0, Node(header.kind, header.value, header.token, parameters))
     let call = Node('CallExpression', slot, at, arguments)
     let result = Node('ReturnStatement', '', at, [call])
     children.set(2, Node('Block', '', at, [result]))

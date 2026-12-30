@@ -207,6 +207,10 @@
             return self.scan_closure(frame, node, module_name)
         if node.kind == 'Identifier':
             return self.read_name(frame, node, module_name)
+        if node.kind == 'DecoratorValue':
+            # The first child is a type. Evaluating the second produces
+            # the decorator applied when the local declaration is reached.
+            return self.scan_value(frame, node.children.get(1), module_name, always)
         if node.kind == 'OwnedDeclaration':
             return self.scan_value(frame, node.children.get(0), module_name, always)
         if node.kind in ['VariableDeclaration', 'ConstantDeclaration']:
