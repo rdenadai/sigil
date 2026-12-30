@@ -63,14 +63,31 @@
         return true
 
     fn searched_junction(self, node: Node, needle: Node, actual: string, held: string) -> string:
+        let takes_type = (needle.kind in ['ListLiteral', 'ArrayLiteral', 'SetLiteral', 'MapLiteral', 'TupleLiteral'] or
+                       needle.kind == 'CallExpression' and needle.value in ['Ok', 'Err'])
+        let wanted = ''
+        let mixed = false
+        for member in self.records.arguments(held):
+            let element = self.records.arguments(member).get(0)
+            if wanted != '' and element != wanted:
+                mixed := true
+            wanted := element
         if actual == '':
-            actual := self.expression_type(needle)
+            actual := self.expression_type(needle, takes_type and not mixed ? wanted : '')
         if actual == '' or not self.supports_comparing_tasks(actual, node.token):
             return ''
         for member in self.records.arguments(held):
             if self.records.base(member) == 'range' and integer_type(refinement_storage(actual)):
                 continue
             let element = self.records.arguments(member).get(0)
+            # A stored list may normally widen by copying its elements.
+            # Distinct containers cannot demand different copies of the
+            # same fresh literal for a distributed comparison.
+            let wraps = self.records.base(element) in ['Option', 'Union'] and self.records.accepts(element, actual)
+            if takes_type and mixed and element != actual and not wraps:
+                self.error(needle.token, 'E0300', `The members of {self.records.shown(held)} have different element types, so the literal has no single type`,
+                           help='Test each collection by itself')
+                return ''
             if not self.can_store(element, actual, needle):
                 self.error(node.token, 'E0300', `Cannot check membership of {actual} in {member}`)
                 return ''

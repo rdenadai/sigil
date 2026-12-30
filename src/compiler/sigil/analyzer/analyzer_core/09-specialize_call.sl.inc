@@ -331,6 +331,9 @@
             let argument = arguments.get(position)
             let value = argument.kind == 'NamedArgument' ? argument.children.get(0) : argument
             let actual = actual_types.get(index)
+            if actual.contains('Unknown') and wanted.contains('Result[') and self.close_result_argument(value, actual, wanted):
+                actual := wanted
+                actual_types.set(index, wanted)
             if (matrix and self.matrix_operation(signature.name) and signature.name != 'matmul' and
                 (signature.name != 'where' or index != 0) and self.records.base(wanted) == 'Matrix' and matrix_element(actual)):
                 if not self.matrix_argument_scalar(value, actual, wanted):

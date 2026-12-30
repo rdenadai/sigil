@@ -194,3 +194,30 @@
                 break
         self.annotate(value, target, '@closed-result')
         return true
+
+    # Generic argument inference sees only the payload of Ok or Err.
+    # Once substitution is complete, fill the unused arm in place without
+    # evaluating any payload a second time or changing stored collections.
+    fn close_result_argument(self, value: Node, actual: string, wanted: string) -> bool:
+        if actual == wanted:
+            return true
+        let family = self.records.base(wanted)
+        if family != self.records.base(actual):
+            return false
+        let source = self.records.arguments(actual)
+        let target = self.records.arguments(wanted)
+        if family == 'Result' and value.kind == 'CallExpression' and value.value in ['Ok', 'Err']:
+            let missing = value.value == 'Ok' ? 1 : 0
+            if source.get(missing) != 'Unknown' or value.children.len() != 1:
+                return false
+            return self.close_result_choice(value, actual, wanted)
+        else if family in ['list', 'array'] and value.kind in ['ListLiteral', 'ArrayLiteral']:
+            if family == 'array' and source.get(1) != target.get(1):
+                return false
+            for item in value.children:
+                if not self.close_result_argument(item, source.get(0), target.get(0)):
+                    return false
+        else:
+            return false
+        self.place_enum_choice(value, wanted)
+        return true
