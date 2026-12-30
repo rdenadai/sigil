@@ -60,7 +60,9 @@
             let stored = self.chain_operand
             if stored is Operand:
                 return Ok(stored)
-        if self.chain_link(node) and self.chain_link(node.children.get(0)):
+        # A held first argument ends the chain, as it does in `emit_chain`.
+        if (self.chain_link(node) and self.held_operand(node.children.get(0)) is not HeldOperand and
+            self.chain_link(node.children.get(0))):
             return self.emit_chain(node)
         if node.kind in ['EffectOperandScope', 'EffectOperandFinally']:
             return self.operand_scope(node)
