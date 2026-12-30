@@ -292,11 +292,11 @@
     # Build the operand path before changing the frame. In particular an
     # unsupported path must not leave partially captured arguments behind.
     fn capture_expression_prefix(self, statement: Node, value: Node, saved: list[Node],
-                                 kinds: list[string]) -> Option[EffectAppendStage]:
+                                 kinds: list[string], arguments_only: bool = false) -> Option[EffectAppendStage]:
         if statement.kind not in ['ReturnStatement', 'VariableDeclaration', 'ConstantDeclaration']:
             return None
         let captures: list[Node] = []
-        let split = self.split_eager_operand(value, captures)
+        let split = self.split_eager_operand(value, captures, arguments_only=arguments_only)
         if split is not EffectAppendStage:
             return None
         let parts: list[Node] = [...statement.children]
@@ -308,8 +308,8 @@
 
     # Evaluate all operands to the left of the suspension once. The resumed
     # expression still computes later operands and executes the call itself.
-    fn split_eager_operand(self, node: Node, captures: list[Node]) -> Option[EffectAppendStage]:
-        if node.kind == 'PerformExpression':
+    fn split_eager_operand(self, node: Node, captures: list[Node], arguments_only: bool = false) -> Option[EffectAppendStage]:
+        if node.kind == 'PerformExpression' and not arguments_only:
             return EffectAppendStage(node, node)
         if node.kind == 'CallExpression':
             let target = self.signatures.get(qualified(self.scope, node.value))
@@ -321,10 +321,11 @@
         else if node.kind == 'LogicalExpression':
             if node.token.value not in ['<', '>', '==', '!=', '<=', '>=']:
                 return None
-        else if node.kind not in ['BinaryExpression', 'Parenthesized', 'CastExpression', 'ListLiteral', 'ArrayLiteral', 'RecordLiteral', 'TupleLiteral']:
+        else if node.kind not in ['PerformExpression', 'BinaryExpression', 'Parenthesized', 'CastExpression', 'ListLiteral', 'ArrayLiteral', 'RecordLiteral', 'TupleLiteral']:
             return None
         let parts: list[Node] = [...node.children]
-        for index in 0..node.children.len():
+        let limit = arguments_only ? node.children.len() - 1 : node.children.len()
+        for index in 0..limit:
             let field = node.children.get(index)
             let named = node.kind == 'RecordLiteral' and field.kind == 'NamedArgument' and field.children.len() == 1
             let part = named ? field.children.get(0) : field

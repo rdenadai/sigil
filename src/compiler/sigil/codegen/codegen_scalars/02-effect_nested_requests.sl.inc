@@ -422,7 +422,7 @@
         let clause = nested.children.get(1)
         let count = clause.children.len() - 2
         if (call.kind != 'CallExpression' or call.children.len() != 0 or clause.children.get(count + 1).children.len() != 0 or
-            count < 1 or clause.children.get(count - 1).kind != 'ReturnStatement'):
+            count < 1 or clause.children.get(count - 1).kind not in ['ReturnStatement', 'ResumeExpression']):
             return statements
         let invoked = call.value
         let position = routine.parameter_index(call.value)
@@ -440,7 +440,17 @@
         if (source is not Signature or source.parameters.len() != 0 or source.asynchronous or
             source.measure_group != '' or source.body.len() == 0 or source.generics.names.len() != 0):
             return statements
+        if position >= 0 and source.module_name == self.scope and source.return_type == routine.return_type:
+            let inline = self.resume_delegated_request(routine, source, clause)
+            if inline.len() != 0:
+                return inline
+        if clause.children.get(count - 1).kind != 'ReturnStatement':
+            return statements
         let request = source.body.get(0)
+        if placeholders is list[string] and source.body.len() == 1 and source.return_type == routine.return_type:
+            let scoped = self.scoped_terminal_request(routine, request, clause, placeholders)
+            if scoped.len() > 0:
+                return scoped
         if request.kind == 'VariableDeclaration' and source.return_type == routine.return_type:
             if placeholders is list[string] and clause.children.get(0).kind == 'ForStatement':
                 if source.body.len() == 3:

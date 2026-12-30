@@ -294,6 +294,15 @@
         for parameter in entry.parameter_types:
             if not self.suspension_type(parameter):
                 return Err(unsupported(subject))
+        let placeholders: list[string] = []
+        let emitted = self.provider_body_suspension(node, clause, kind, provider, entry, placeholders)
+        for id in placeholders:
+            let _ = provider.kinds.remove(id)
+        return emitted
+
+    fn provider_body_suspension(self, node: Node, clause: Node, kind: string, provider: ScalarFunction,
+                                entry: Signature, placeholders: list[string]) -> Result[Operand, CodegenError]:
+        let subject = node.children.get(0)
         let statements = entry.body
         let wrapped: Option[Node] = None
         let cleanup: list[Node] = []
@@ -314,6 +323,9 @@
             names.add(parameter.value)
         let target = clause.children.get(clause.children.len() - 2)
         let operation = self.effect_key(target)
+        # Resolve explicit fields and implicit defaults in the provider's
+        # annotation table after substituting its concrete generic arguments.
+        statements := provider.expose_record_requests(statements, operation, placeholders)
         let requests = provider.count_effect_requests(statements, operation)
         if requests > 1 and wrapped is None and node.children.len() == 2 and statements.len() > 0:
             let start = statements.get(0)

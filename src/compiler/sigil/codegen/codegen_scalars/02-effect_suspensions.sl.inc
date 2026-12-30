@@ -90,7 +90,8 @@
         let forwarding = self.suspension_forwarding(entry)
         let computation = entry
         if forwarding is EffectForward:
-            let called = self.suspension_routine(forwarding.invocation, kind)
+            let result_kind = forwarding.discarded_result == '' ? kind : forwarding.discarded_result
+            let called = self.suspension_routine(forwarding.invocation, result_kind)
             if called is not Signature or called.name == entry.name:
                 return Err(unsupported(clause))
             computation := called
@@ -307,8 +308,12 @@
                             resumed_call := self.capture_optional_arguments(statement, fallback, saved, frame_kinds)
                         break
                     fallback_slot := -1
-            if request is None and forwarding is None:
-                let split = self.capture_expression_prefix(statement, value, saved, frame_kinds)
+            # Operation arguments are evaluated before dispatch. Capture
+            # earlier operands before invoking the inner handler and leave
+            # the outer request in the resumed body.
+            let nested = value.kind == 'PerformExpression' and self.count_effect_requests(value.children, operation_key) != 0
+            if (request is None or nested) and forwarding is None:
+                let split = self.capture_expression_prefix(statement, value, saved, frame_kinds, arguments_only=nested)
                 if split is EffectAppendStage:
                     request_node := split.request
                     resumed_call := split.statement
@@ -496,6 +501,15 @@
         if last.kind != 'ReturnStatement' or last.children.len() != 1:
             return None
         let value = last.children.get(0)
+        if routine.body.len() == 2 and self.suspension_input_call(value):
+            let dropped = routine.body.get(0)
+            if dropped.kind == 'VariableDeclaration' and dropped.value == '_' and dropped.children.len() == 1:
+                let call = dropped.children.get(0)
+                let kind = self.node_kind(call)
+                if call.kind == 'CallExpression' and kind != 'none' and self.suspension_routine(call, kind) is Signature:
+                    let forward = EffectForward(routine, call, last, [])
+                    forward.discarded_result := kind
+                    return forward
         let first = value
         loop first.kind in ['BinaryExpression', 'Parenthesized'] and first.children.len() != 0:
             first := first.children.get(0)
@@ -704,7 +718,10 @@
         self.native_declarations.set(discard, '\n'.join(discarded.defined_function(`internal void {discard}(ptr %frame)`, discarded.lines)))
 
         let continuation = self.suspension_emitter(provider)
+        let forwarding = suspension.forwarding
         continuation.returns := resumption.returned
+        if forwarding is EffectForward and forwarding.discarded_result != '':
+            continuation.returns := forwarding.discarded_result
         continuation.effect_returns := true
         continuation.effect_handlers := '%handlers'
         continuation.effect_signal := '%signal'
@@ -717,11 +734,10 @@
                                                            offset + routine.parameters.len())
         if not (try emitted):
             return Err(unsupported(request))
-        let forwarding = suspension.forwarding
         let callback = forwarding is EffectForward ? `{resumption.callback}.leaf` : resumption.callback
         let argument = self.layouts.payload_type(resumption.argument)
         let context = staged ? ', ptr %environment' : ''
-        let header = `internal {self.layouts.llvm_type(resumption.returned)} {callback}({argument} %answer, ptr %handlers, ptr %signal, ptr %frame{context})`
+        let header = `internal {self.layouts.llvm_type(continuation.returns)} {callback}({argument} %answer, ptr %handlers, ptr %signal, ptr %frame{context})`
         self.native_declarations.set(callback, '\n'.join(continuation.defined_function(header, continuation.lines)))
         if forwarding is EffectForward:
             try self.emit_forwarded_resume(forwarding, suspension.frame_kinds, resumption, callback)
@@ -738,10 +754,17 @@
         emitter.bind_suspension_values('%frame', self.effect_storage_type(kinds), kinds, forward.routine.parameters)
         let returned = self.layouts.llvm_type(resumption.returned)
         let argument = self.layouts.payload_type(resumption.argument)
-        let value = emitter.output(`call {returned} {leaf}({argument} %answer, ptr %handlers, ptr %signal, ptr %frame)`)
+        let kind = forward.discarded_result == '' ? resumption.returned : forward.discarded_result
+        let value = emitter.output(`call {self.layouts.llvm_type(kind)} {leaf}({argument} %answer, ptr %handlers, ptr %signal, ptr %frame)`)
         try emitter.check_effect_abort()
-        emitter.replaced_call := forward.invocation.token
-        emitter.forwarded_value := Operand { kind: resumption.returned, value: value, owned: self.needs_storage(resumption.returned) }
+        let answer = Operand { kind: kind, value: value, owned: self.needs_storage(kind) }
+        if forward.discarded_result != '':
+            # A discarded result still owns its managed payload on each
+            # completed leaf, even if the wrapper returns a scalar.
+            emitter.release(answer)
+        else:
+            emitter.replaced_call := forward.invocation.token
+            emitter.forwarded_value := answer
         try emitter.statement(forward.returned)
         let header = `internal {returned} {resumption.callback}({argument} %answer, ptr %handlers, ptr %signal, ptr %frame)`
         self.native_declarations.set(resumption.callback, '\n'.join(emitter.defined_function(header, emitter.lines)))

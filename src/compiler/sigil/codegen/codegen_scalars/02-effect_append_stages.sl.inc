@@ -589,6 +589,8 @@
         let fields: list[Node] = []
         let supplied: set[string] = {}
         for field in node.children:
+            if field.kind == 'TypeArguments':
+                continue
             if field.kind != 'NamedArgument' or field.children.len() != 1:
                 return None
             let argument = field.children.get(0)
@@ -697,6 +699,8 @@
         let fields: list[Node] = []
         let supplied: set[string] = {}
         for field in node.children:
+            if field.kind == 'TypeArguments':
+                continue
             if field.kind != 'NamedArgument' or field.children.len() != 1:
                 return node
             let value = self.explicit_record_defaults(field.children.get(0), nested)

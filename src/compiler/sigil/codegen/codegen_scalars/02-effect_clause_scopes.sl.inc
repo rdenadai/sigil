@@ -219,6 +219,8 @@
         let first = callback.body.get(0)
         let last = callback.body.get(1)
         let count = clause.children.len() - 2
+        if first.children.len() == 0:
+            return [original]
         let request = first.children.get(first.children.len() - 1)
         if (request.kind != 'PerformExpression' or request.children.len() != 1 or
             self.effect_key(request.children.get(0)) != self.effect_key(clause.children.get(count)) or
@@ -236,7 +238,12 @@
                 if index < 0 or routine.parameters.len() != subject.children.len():
                     return [original]
                 test := subject.children.get(index)
-            if test.kind != 'BooleanLiteral' or test.value != 'true':
+            if test.kind != 'BooleanLiteral':
+                return [original]
+            if test.value == 'false':
+                let alternate = steps.get(1)
+                if alternate.kind == 'ReturnStatement' and self.terminal_clause_value(alternate):
+                    return [alternate]
                 return [original]
             steps := branch.children.get(1).children
         if steps.len() == 0 or steps.get(steps.len() - 1).kind != 'ReturnStatement':
@@ -272,3 +279,181 @@
             commands.append(Node(step.kind, step.value, step.token, parts))
             resumed := true
         return resumed ? commands : [original]
+
+    # A captured clause outlives each invocation of the inner callback.
+    # Preserve both lexical environments when a branch shadows a parameter
+    # or an earlier binding, and keep the original callback's finalizer
+    # separate from that of each resumed copy.
+    fn scoped_terminal_request(self, routine: Signature, initial: Node, clause: Node,
+                               placeholders: list[string]) -> list[Node]:
+        let returned = initial
+        let cleanup: Option[Node] = None
+        if initial.kind == 'TryStatement' and initial.children.len() == 2 and initial.children.get(0).children.len() == 1:
+            let last = initial.children.get(1)
+            if last.kind != 'FinallyClause' or not self.effect_append_cleanup(last.children, {}):
+                return []
+            returned := initial.children.get(0).children.get(0)
+            cleanup := last
+        if returned.kind != 'ReturnStatement' or returned.children.len() != 1:
+            return []
+        let result = returned.children.get(0)
+        let performed = result
+        if result.kind == 'BinaryExpression' and result.children.get(1).kind == 'IntegerLiteral' and self.suspension_value(routine.return_type):
+            performed := result.children.get(0)
+        let count = clause.children.len() - 2
+        if (performed.kind != 'PerformExpression' or performed.children.len() != 1 or
+            self.effect_key(performed.children.get(0)) != self.effect_key(clause.children.get(count))):
+            return []
+        let steps: list[Node] = []
+        let nested = false
+        for index in 0..count:
+            let step = clause.children.get(index)
+            nested := nested or step.kind == 'ConditionalStatement'
+            steps.append(step)
+        if not nested:
+            return []
+        let commands: list[Node] = []
+        let names: map[string, string] = {}
+        for parameter in routine.parameters:
+            names.set(parameter.value, parameter.value)
+        if not self.flatten_clause_scope(steps, names, commands, placeholders):
+            return []
+        let body: list[Node] = []
+        let resumed = false
+        for command in commands:
+            if self.terminal_clause_value(command):
+                body.append(command)
+                continue
+            if resumed or command.kind != 'VariableDeclaration' or command.children.len() == 0:
+                return []
+            let parts: list[Node] = [...command.children]
+            let action = parts.get(parts.len() - 1)
+            if action.kind != 'ResumeExpression' or action.children.len() != 1:
+                return []
+            let answer = action.children.get(0)
+            if answer.kind != 'PerformExpression' or self.node_kind(answer) != self.node_kind(performed):
+                return []
+            if result is not performed:
+                answer := Node(result.kind, result.value, result.token, [answer, result.children.get(1)])
+            parts.set(parts.len() - 1, answer)
+            body.append(Node(command.kind, command.value, command.token, parts))
+            if cleanup is Node:
+                body.append(Node('EffectCleanup', '', cleanup.token, cleanup.children))
+            resumed := true
+        if not resumed:
+            return []
+        if cleanup is Node:
+            let block = Node('Block', '', initial.token, body)
+            return [Node(initial.kind, initial.value, initial.token, [block, cleanup])]
+        return body
+
+    fn flatten_clause_scope(self, steps: list[Node], parent_names: map[string, string],
+                            commands: list[Node], placeholders: list[string]) -> bool:
+        let names: map[string, string] = {}
+        for name, value in parent_names:
+            names.set(name, value)
+        for step in steps:
+            if step.kind == 'ConditionalStatement' and step.children.len() == 1:
+                let branch = step.children.get(0)
+                let test = branch.children.get(0)
+                if test.kind != 'BooleanLiteral' or test.value != 'true':
+                    return false
+                if not self.flatten_clause_scope(branch.children.get(1).children, names, commands, placeholders):
+                    return false
+                continue
+            if step.kind not in ['VariableDeclaration', 'CallExpression', 'ReturnStatement']:
+                return false
+            let command = self.scoped_clause_node(step, names, placeholders)
+            if command is not Node:
+                return false
+            if step.kind == 'VariableDeclaration':
+                names.set(step.value, command.value)
+            commands.append(command)
+        return true
+
+    fn scoped_clause_node(self, node: Node, names: map[string, string], placeholders: list[string]) -> Option[Node]:
+        if node.kind not in ['VariableDeclaration', 'CallExpression', 'ReturnStatement', 'Identifier', 'TypeAnnotation',
+                             'StringTemplate', 'TemplateText', 'StringLiteral', 'IntegerLiteral', 'ResumeExpression',
+                             'PerformExpression', 'OperationReference', 'OperationName']:
+            return None
+        let parts: list[Node] = []
+        for child in node.children:
+            let renamed = self.scoped_clause_node(child, names, placeholders)
+            if renamed is not Node:
+                return None
+            parts.append(renamed)
+        let name = node.value
+        if node.kind == 'VariableDeclaration':
+            name := `@clause.{node.value}.{placeholders.len()}`
+        else if node.kind == 'Identifier':
+            let current = names.get(node.value)
+            if current is string:
+                name := current
+        if name != node.value:
+            let original = self.kinds.get(key(node.kind, node.token, node.value))
+            let id = key(node.kind, node.token, name)
+            if original is not Annotation or self.kinds.get(id) is not None:
+                return None
+            self.kinds.set(id, Annotation { ...original, value: name })
+            placeholders.append(id)
+        return Node(node.kind, name, node.token, parts)
+
+    # When the delegated operation resumes exactly once at the end of
+    # its clause, the callback suffix runs in the same outer copy. Keep
+    # mutable parameter slots in that frame, including shared heap aliases.
+    fn resume_delegated_request(self, routine: Signature, callback: Signature, clause: Node) -> list[Node]:
+        let commands = callback.body
+        let wrapper: Option[Node] = None
+        if commands.len() == 1 and commands.get(0).kind == 'TryStatement':
+            let protected = commands.get(0)
+            if protected.children.len() != 2 or protected.children.get(1).kind != 'FinallyClause':
+                return []
+            if not self.effect_append_cleanup(protected.children.get(1).children, {}):
+                return []
+            wrapper := protected
+            commands := protected.children.get(0).children
+        if commands.len() != 3 or commands.get(2).kind != 'ReturnStatement':
+            return []
+        let first = commands.get(0)
+        let second = commands.get(1)
+        for item in [first, second]:
+            if (item.kind != 'VariableDeclaration' or item.children.len() == 0 or item.value == '_' or
+                routine.parameter_index(item.value) >= 0):
+                return []
+            let request = item.children.get(item.children.len() - 1)
+            if request.kind != 'PerformExpression' or request.children.len() != 1:
+                return []
+        let count = clause.children.len() - 2
+        for index in 0..count:
+            let action = clause.children.get(index)
+            if self.references_loop_index([action], first.value) or self.references_loop_index([action], second.value):
+                return []
+        let operation = self.effect_key(clause.children.get(count))
+        let outer = first.children.get(first.children.len() - 1)
+        let inner = second.children.get(second.children.len() - 1)
+        if (self.effect_key(outer.children.get(0)) == operation or self.effect_key(inner.children.get(0)) != operation or
+            self.count_effect_requests(commands, operation) != 1):
+            return []
+        let steps = [first]
+        for index in 0..(count - 1):
+            let step = clause.children.get(index)
+            if (step.kind not in ['AssignmentExpression', 'ClassMemberAccess', 'CallExpression'] or
+                not self.terminal_clause_value(step)):
+                return []
+            steps.append(step)
+        let action = clause.children.get(count - 1)
+        if action.kind == 'ReturnStatement' and action.children.len() == 1:
+            action := action.children.get(0)
+        if action.kind != 'ResumeExpression' or action.children.len() != 1:
+            return []
+        let answer = action.children.get(0)
+        if self.node_kind(answer) != self.node_kind(inner) or not self.suspension_input_call(answer):
+            return []
+        let arguments: list[Node] = [...second.children]
+        arguments.set(arguments.len() - 1, answer)
+        steps.append(Node(second.kind, second.value, second.token, arguments))
+        steps.append(commands.get(2))
+        if wrapper is Node:
+            let block = Node('Block', '', wrapper.token, steps)
+            return [Node(wrapper.kind, wrapper.value, wrapper.token, [block, wrapper.children.get(1)])]
+        return steps

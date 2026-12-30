@@ -202,6 +202,7 @@ class EffectForward:
     pub invocation: Node
     pub returned: Node
     pub prefix: list[Node]
+    pub discarded_result: string = ''
 
     fn new(routine: Signature, invocation: Node, returned: Node, prefix: list[Node]):
         self.routine = routine
