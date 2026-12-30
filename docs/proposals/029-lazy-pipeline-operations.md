@@ -254,7 +254,7 @@ before the trap; it is not silently converted to `PipelineError`.
 - Propagate any callback `Result` automatically: rejected without Union/error
   composition and explicit user intent.
 
-## Open questions
+## Related contracts
 
 - SEP 028 defines the internal pull and ownership contract; SEP 018 defines
   `PipelineError` and native observation.
@@ -292,3 +292,7 @@ runtime failures, not pipeline errors.
   evaluation from the implemented lazy iterator contract.
 - Defined both lazy `zip` forms here so pair creation and combination
   share one cursor contract without a separate library alias.
+
+### Update — 2026-12-30
+
+- Renamed a section that holds no open question.
