@@ -117,6 +117,16 @@
                 kind := member.reference_name
             if node.value == 'default' and values.len() == 0:
                 return self.scan_default(frame, site ?? node, module_name, kind)
+            if info.reference_module == '@bound-static' and kind.starts_with('$') and frame.declared_pure:
+                # The open static method has a PureMethodUse at the caller.
+                # Its specialization checks effects, while its result can
+                # still alias any argument passed to it.
+                if not self.mutable_part(info.inferred, unit, {}):
+                    return -1
+                let held = self.flow.arena.make(opaque=true)
+                for value in values:
+                    let _ = self.flow.arena.join(held, value)
+                return held
             let layout = self.classes.get(unit.layouts.base(kind))
             if layout is ClassLayout:
                 for owner_name in layout.order:

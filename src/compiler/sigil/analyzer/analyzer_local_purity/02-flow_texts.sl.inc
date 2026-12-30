@@ -260,6 +260,11 @@
         if unit is not ModuleExports:
             self.flow_failed := true
             return -1
+        let test = self.info(node, module_name)
+        if node.token.kind == 'IS' and test is Annotation and test.reference_module == '@type-test':
+            # The right operand is a type, never an expression to execute.
+            let _ = self.scan_value(frame, node.children.get(0), module_name)
+            return -1
         if node.kind == 'UnaryExpression' and node.token.kind in ['++', '--']:
             self.assign(frame, node, -1, module_name, false)
             return -1

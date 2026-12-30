@@ -431,6 +431,11 @@
             source := source.children.get(0)
         if source.kind == 'Identifier':
             let index = self.lookup(source.value)
+            if index >= 0 and family == 'Callable' and self.bindings.get(index).parameter:
+                let note = 'A pure function is needed because the type that receives it ends with `& {}`'
+                let detail = 'its type does not end with `& {}`'
+                self.error(source.token, 'E0393', `'{source.value}' is not pure: {detail}`, note=note)
+                return true
             let initializer = self.callable_initializers.get(index)
             if initializer is Signature:
                 self.pure_aliases.set(index, source.token)
@@ -446,6 +451,11 @@
                         return true
         if not (family.starts_with('fn:') or family == 'Lambda'):
             return false
+        # A generic pure function already has a specialized method check
+        # at this reference, including promises on the concrete type.
+        let named = self.top_level_routine(source)
+        if named is Signature and named.pure and named.generics.names.len() > 0:
+            return true
         for reference in self.function_references:
             if reference.token == source.token:
                 let routine = reference.target
