@@ -21,7 +21,10 @@
         let start = self.managed_slots.len()
         let value = self.hold_argument(try self.expression(source))
         let label = self.next_label()
-        try self.test_pattern(node.children.get(1), value, `assert_failed{label}`, {})
+        # The assertion has no arm body. Check all prefixes and lengths,
+        # but never materialize a list slice for a discarded rest binding.
+        let rests: list[ListRestBinding] = []
+        try self.test_pattern(node.children.get(1), value, `assert_failed{label}`, {}, rests)
         self.lines.append(`    br label %assert_ready{label}`)
         self.lines.append(`assert_failed{label}:`)
         self.begin_assertion_report(node)

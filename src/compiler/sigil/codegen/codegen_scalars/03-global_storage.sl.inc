@@ -69,7 +69,7 @@
         return ' '.join(lines)
 
     fn assertion_message(self, token: Token, end: Token) -> string:
-        let text = `{self.source_text(token, end)}\n  --> {self.unit.filename}:{token.line}:{token.column}`
+        let text = `{self.source_text(token, end)}\n  --> {self.diagnostic_filename(self.unit.filename)}:{token.line}:{token.column}`
         let message = `.assert.{encoding.hex(encoding.utf8(text))}`
         self.constants.set(message, text)
         return message
