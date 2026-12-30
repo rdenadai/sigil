@@ -58,6 +58,9 @@
         self.effect_signal := signal
 
     fn resumable_routine(self, subject: Node, kind: string) -> Option[Signature]:
+        let indirect = self.indirect_computation(subject, kind)
+        if indirect is IndirectComputation:
+            return indirect.routine
         if subject.kind == 'ClassMemberAccess':
             return self.suspension_method(subject, kind)
         if subject.kind != 'CallExpression' or self.local_or_global(subject.value) is StorageSlot:
@@ -80,6 +83,9 @@
                 frames.effects.add(names.get(names.len() - 1))
         if frames.keys.len() == 0:
             return false
+        self.collect_frame_targets(frames)
+        if routine.name.starts_with('.indirect.'):
+            frames.callables.add(routine.parameters.get(0).value)
         for statement in routine.body:
             if statement.kind == 'ContractClause' or not self.resumable_statement(statement, frames):
                 return false
@@ -118,6 +124,10 @@
             for argument in node.children.get(0).children:
                 if node.children.get(0).kind == 'CallExpression' and self.resumable_performs(argument, frames, {}):
                     return false
+        # The shape lowerings split at the first of two requests only.
+        if (node.kind == 'BinaryExpression' and self.resumable_performs(node.children.get(0), frames, {}) and
+            self.resumable_performs(node.children.get(1), frames, {})):
+            self.resumable_needs_hold := true
         let statements = node.kind in ['ConditionalStatement', 'IfStatement', 'ElseIfStatement', 'LoopStatement',
                                        'Condition', 'ForStatement', 'TryStatement']
         for index in 0..node.children.len():
@@ -147,6 +157,8 @@
         if node.kind == 'PerformExpression':
             if self.effect_key(node.children.get(node.children.len() - 1)) in frames.keys:
                 return true
+        if self.may_call_value(node, frames):
+            return true
         if node.kind == 'CallExpression' and node.value not in visited:
             let target = self.signatures.get(qualified(self.scope, node.value))
             if target is Signature and user_effects(target):
@@ -318,6 +330,7 @@
 
     fn emit_resumable_handle(self, node: Node, kind: string) -> Result[Operand, CodegenError]:
         let subject = node.children.get(0)
+        let indirect = self.indirect_computation(subject, kind)
         let routine = self.resumable_routine(subject, kind)
         if routine is not Signature:
             return Err(unsupported(node))
@@ -352,11 +365,15 @@
 
         let start = self.managed_slots.len()
         let kinds = routine.parameter_types.clone()
-        let request = EffectSuspension(routine, frames.operations.get(0), subject, [], [], [], 0, [], kinds, None)
-        let arguments = try self.suspension_frame(request, subject)
+        let computation = indirect is IndirectComputation ? indirect.subject : subject
+        let request = EffectSuspension(routine, frames.operations.get(0), computation, [], [], [], 0, [], kinds, None)
+        let arguments = try self.suspension_frame(request, computation)
         let environments: list[string] = []
         for clause in suspending:
             environments.append(try self.clause_environment(clause, outer))
+        self.collect_frame_targets(frames)
+        if indirect is IndirectComputation:
+            frames.callables.add(routine.parameters.get(0).value)
         frames.root := label
         try self.emit_resumable_function(label, routine, frames)
         for index in 0..suspending.len():

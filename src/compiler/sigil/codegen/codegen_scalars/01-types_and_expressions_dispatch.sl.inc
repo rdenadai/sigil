@@ -79,6 +79,11 @@
             let copy = self.copy_pattern_tail(ListRestBinding(node, source, '0'))
             self.release(source)
             return Ok(copy)
+        if node.kind == 'EffectValueRead':
+            let slot = self.local_or_global(node.value)
+            if slot is not StorageSlot:
+                return Err(unsupported(node))
+            return Ok(self.read_expression_slot(slot, slot.kind))
         if node.kind == 'EffectWriteInput':
             return self.expression(node.children.get(0))
         if self.resumable is ResumableFrames:
@@ -118,8 +123,15 @@
             let operation = pending.pop() ?? node
             let rhs = operation.children.get(1)
             let first = try self.coerce(result, kind, operation.children.get(0))
+            # A request on the right leaves the function, so hold the left side.
+            let frames = self.resumable
+            let slot = ''
+            if frames is ResumableFrames and self.resumable_performs(rhs, frames, {}):
+                slot := self.entry_slot(self.layouts.llvm_type(kind))
+                self.lines.append(`    store {self.layouts.llvm_type(kind)} {first}, ptr {slot}`)
             let second = try self.coerce(try self.expression(rhs), kind, rhs)
-            result := try self.integer_binary(operation, kind, operation.token.kind, first, second)
+            let held = slot == '' ? first : self.output(`load {self.layouts.llvm_type(kind)}, ptr {slot}`)
+            result := try self.integer_binary(operation, kind, operation.token.kind, held, second)
         return Ok(result)
 
     fn general_expression(self, node: Node) -> Result[Operand, CodegenError]:

@@ -27,6 +27,11 @@
             self.layouts.register_specialization(instance)
             callee := instance.signature
             target := instance.label
+        let name = try self.define_callable_wrapper(callee, target, node)
+        return Ok(self.packed_callable(kind, name, 'null'))
+
+    # The function that a value of a named function holds.
+    fn define_callable_wrapper(self, callee: Signature, target: string, node: Node) -> Result[string, CodegenError]:
         let name = `{target}.callable`
         if self.native_declarations.get(name) is None:
             let parameters = ['ptr %environment', 'ptr %handlers', 'ptr %signal']
@@ -56,7 +61,7 @@
                 emitter.lines.append(result == 'void' ? '    ret void' : `    ret {result} {returned.value}`)
                 let header = `internal {result} {name}({', '.join(parameters)})`
                 self.native_declarations.set(name, '\n'.join(emitter.defined_function(header, emitter.lines)))
-                return Ok(self.packed_callable(kind, name, 'null'))
+                return Ok(name)
             let call = `call {result} {target}({', '.join(arguments)})`
             let lines = [`define internal {result} {name}({', '.join(parameters)}) \{`, 'entry:']
             if result == 'void':
@@ -67,7 +72,7 @@
                 lines.append(`    ret {result} %returned`)
             lines.append('}')
             self.native_declarations.set(name, '\n'.join(lines))
-        return Ok(self.packed_callable(kind, name, 'null'))
+        return Ok(name)
 
     fn check_decorated_target(self, node: Node, target: string) -> None:
         if node.value.starts_with('.decorator.') and node.value.ends_with('.slot'):
@@ -77,6 +82,8 @@
             self.check_decorator_value(missing, node, diagnostic, `decorated function '{name}' called before initialization`)
 
     fn call_value(self, node: Node, slot: StorageSlot, closure_kind: string) -> Result[Operand, CodegenError]:
+        if has_callable_user_effects(closure_kind) and self.frame_value_call(node, slot, closure_kind):
+            return self.call_frame_value(node, slot, closure_kind)
         let parts = callable_parts(closure_kind)
         let declared = self.local_callables.get(slot.address)
         let start = self.managed_slots.len()
@@ -87,7 +94,9 @@
         let effectful = has_callable_user_effects(closure_kind)
         if effectful and self.effect_signal == 'null':
             return Err(unsupported(node))
-        self.mark_unframed(effectful)
+        let frames = self.resumable
+        if frames is not ResumableFrames or not frames.direct:
+            self.mark_unframed(effectful)
         let arguments = [`ptr {environment}`, `ptr {self.effect_handlers}`, `ptr {self.effect_signal}`]
         let info = self.kinds.get(key(node.kind, node.token, node.value))
         if info is Annotation and info.reference_module == '@callable-signature':

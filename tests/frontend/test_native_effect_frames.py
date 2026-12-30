@@ -339,19 +339,102 @@ fn main() -> None:
     run_with_asan(tmp_path, source, expected)
 
 
-def test_native_frames_reject_an_indirect_effectful_call(native_codegen: Path, tmp_path: Path) -> None:
-    program = tmp_path / "indirect.sl"
-    program.write_text(
-        PICK
-        + """
+ASK = """
 fn ask() -> int32 & {Choice}:
     return perform Choice.pick('ask')
 
+fn other() -> int32 & {Choice}:
+    return perform Choice.pick('other') + 1
+
+fn apply(f: Callable[int32] & {Choice}) -> int32 & {Choice}:
+    let v: int32 = f()
+    return v * 2
+"""
+
+VALUE_CASES = {
+    "local alias": """
 fn build(n: int32) -> int32 & {Choice}:
     let chosen = ask
-    if n == 0:
-        return 0
-    return chosen()
+    return chosen() + n
+""",
+    "chosen at run time": """
+fn build(n: int32) -> int32 & {Choice}:
+    let chosen = n > 0 ? ask : other
+    let text: string = `kept {n}`
+    let v: int32 = chosen()
+    print(text)
+    return v + n
+""",
+    "callable parameter": """
+fn build(n: int32) -> int32 & {Choice}:
+    return apply(ask) + apply(other) + n
+""",
+    "parameters of two callable types": """
+fn twice(g: Callable[Callable[int32] & {Choice}, int32] & {Choice}) -> int32 & {Choice}:
+    let a: int32 = g(ask)
+    return a + g(other)
+
+fn build(n: int32) -> int32 & {Choice}:
+    return twice(apply) + n
+""",
+    "two effectful calls in one return": """
+fn build(n: int32) -> int32 & {Choice}:
+    return ask() + other()
+""",
+    "two requests in one sum": """
+fn build(n: int32) -> int32 & {Choice}:
+    return perform Choice.pick('a') + perform Choice.pick('b') + n
+""",
+}
+
+
+@pytest.mark.e2e
+@pytest.mark.parametrize("name", VALUE_CASES)
+def test_native_frames_call_function_values_like_the_reference(
+    native_codegen: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, name: str
+) -> None:
+    source = PICK + ASK + VALUE_CASES[name] + TWICE
+    expected = reference_output(tmp_path, source)
+    monkeypatch.setenv("SIGIL_STANDALONE_E2E", str(native_codegen))
+    run_with_asan(tmp_path, source, expected)
+
+
+@pytest.mark.e2e
+@pytest.mark.parametrize("called", [True, False])
+def test_native_frames_handle_a_callable_parameter(
+    native_codegen: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, called: bool
+) -> None:
+    main = "    print(run(ask))\n    print(run(other))\n" if called else "    print(1)\n"
+    source = (
+        PICK
+        + ASK
+        + """
+fn run(f: Callable[int32] & {Choice}) -> int32:
+    return handle f():
+        effect Choice.pick(label):
+            let a: int32 = resume 1
+            let b: int32 = resume 2
+            return a * 100 + b
+
+fn main() -> None:
+"""
+        + main
+    )
+    expected = reference_output(tmp_path, source)
+    monkeypatch.setenv("SIGIL_STANDALONE_E2E", str(native_codegen))
+    run_with_asan(tmp_path, source, expected)
+
+
+def test_native_frames_reject_a_local_function_as_a_value(native_codegen: Path, tmp_path: Path) -> None:
+    program = tmp_path / "local.sl"
+    program.write_text(
+        PICK
+        + ASK
+        + """
+fn build(n: int32) -> int32 & {Choice}:
+    fn inner() -> int32 & {Choice}:
+        return ask() + n
+    return apply(inner)
 """
         + TWICE
     )
