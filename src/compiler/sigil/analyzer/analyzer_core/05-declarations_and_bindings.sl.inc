@@ -502,7 +502,7 @@
             let wanted = self.records.shown(declared, source_types=true)
             let supplied = self.records.shown(actual, source_types=true).replace('@open', 'Unknown')
             self.error(node.token, 'E0300', `Cannot assign {supplied} to {wanted}`,
-                       note=`The declaration requires {wanted}`,
+                       note=self.union_conversion_note(declared, actual, `The declaration requires {wanted}`),
                        help=self.place_help(initializer, actual, declared, `Provide a value of type {wanted}`))
         else if declared != actual and number is int64 and initializer.kind == 'BinaryExpression' and self.fixed_integer(initializer):
             # Changing the storage width of a fixed expression also changes

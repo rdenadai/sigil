@@ -18,7 +18,34 @@
         let message = (parent_pool ? `Super argument '{name}' type mismatch` :
                        `Argument {position + 1} expects {target}, got {source}`)
         let help = parent_pool ? '' : self.place_help(value, actual, wanted, `Pass a value of type {target}`)
-        self.error(value.token, 'E0307', message, note=`Parameter '{name}' is declared as {target}`, help=help)
+        let note = self.union_conversion_note(wanted, actual, `Parameter '{name}' is declared as {target}`)
+        self.error(value.token, 'E0307', message, note=note, help=help)
+
+    # As in type_system/assignability.py, identify the first source
+    # alternative that failed conversion, including a nested collection.
+    fn union_conversion_note(self, target: string, source: string, note: string = '') -> string:
+        if not source.contains('Union['):
+            return note
+        let shape = self.records.base(source)
+        if shape == 'Union':
+            for member in self.records.arguments(source):
+                if not self.records.accepts(target, member):
+                    let failed = self.records.shown(member, source_types=true)
+                    let union_name = self.records.shown(source, source_types=true)
+                    let wanted = self.records.shown(target, source_types=true)
+                    let detail = `{failed}, a member of {union_name}, does not convert to {wanted}`
+                    return note == '' ? detail : `{note}. {detail}`
+            return note
+        if self.records.base(target) == 'Option' and shape != 'Option':
+            return self.union_conversion_note(self.records.arguments(target).get(0), source, note)
+        if shape == self.records.base(target) and shape in ['list', 'set', 'map', 'tuple', 'tuple...', 'array', 'Option', 'Result']:
+            let given = self.records.arguments(source)
+            let required = self.records.arguments(target)
+            if given.len() == required.len():
+                for index in 0..given.len():
+                    if not self.records.accepts(required.get(index), given.get(index)):
+                        return self.union_conversion_note(required.get(index), given.get(index), note)
+        return note
 
     fn place_help(self, value: Node, source: string, target: string, fallback: string) -> string:
         let tick = '`'

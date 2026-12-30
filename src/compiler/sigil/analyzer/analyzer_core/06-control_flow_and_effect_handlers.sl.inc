@@ -612,7 +612,7 @@
                 let source = node.children.len() == 0 ? node : node.children.get(0)
                 let help = self.place_help(source, actual, diagnostic_type, `Return a value of type {shown}`)
                 self.error(node.token, 'E0300', `Cannot return {self.records.shown(actual)} from function returning {shown}`,
-                           note=`The function is declared to return {shown}`, help=help)
+                           note=self.union_conversion_note(diagnostic_type, actual, `The function is declared to return {shown}`), help=help)
             return true
         else:
             self.skip(node.token)

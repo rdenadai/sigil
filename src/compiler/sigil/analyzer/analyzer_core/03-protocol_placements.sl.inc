@@ -89,3 +89,16 @@
         if failure.note != '':
             place := `{place}; {failure.note}`
         return `See {place}. A pure function is needed because the protocol declares '{name}' pure`
+
+    fn place_union_protocol(self, node: Node, concrete: string, target: string,
+                            interface_layout: RecordLayout, anchor: Token, checked: bool) -> None:
+        for member in self.records.arguments(concrete):
+            let before = self.errors.len()
+            self.place_protocol(node, member, target, interface_layout, anchor, checked)
+            if self.errors.len() > before:
+                let issue = self.errors.get(before)
+                let detail = `{self.records.shown(member, source_types=true)} is a member of {self.records.shown(concrete, source_types=true)}`
+                let note = issue.note == '' ? detail : `{issue.note}. {detail}`
+                self.errors.set(before, AnalysisIssue { ...issue, note: note })
+            if self.errors.len() != 0 or self.unsupported is not None:
+                return

@@ -508,10 +508,7 @@
                 if problem is AnalysisIssue:
                     let _ = self.annotation_issue(problem)
                 return
-            for member in self.records.arguments(concrete):
-                self.place_protocol(node, member, target, interface_layout, anchor, checked)
-                if self.errors.len() != 0 or self.unsupported is not None:
-                    return
+            self.place_union_protocol(node, concrete, target, interface_layout, anchor, checked)
             return
         if not self.check_record_boxing(concrete, target, anchor):
             return

@@ -60,7 +60,9 @@
                     if self.records.base(allowed_kind) != 'Union' and self.records.accepts(allowed_kind, actual):
                         self.skip(child.token)
                         return ''
-                self.error(child.token, 'E0382', `{self.records.shown(actual)} is not supported as a junction member`)
+                let shown = self.records.shown(actual, source_types=true)
+                let note = allowed.len() == 0 ? '' : self.union_conversion_note(allowed.get(allowed.len() - 1), actual)
+                self.error(child.token, 'E0382', `{shown} is not supported as a junction member`, note=note)
                 return ''
             let chosen = contextual or preserve_refinement ? actual : refinement_storage(actual)
             if numeric_type(scalar_place) and signed_integer_literal(child) is not None:
