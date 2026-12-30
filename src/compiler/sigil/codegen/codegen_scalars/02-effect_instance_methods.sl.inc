@@ -128,6 +128,8 @@
         let remainder: list[Node] = []
         let request: Option[Node] = None
         let commands = try self.constructor_commands(layout, constructor, placeholders)
+        if node.children.len() > 2:
+            commands := self.inline_literal_answers(node, clause, commands)
         let saved: list[Node] = []
         let kinds = [kind, ...signature.parameter_types]
         for command in commands:
@@ -152,7 +154,7 @@
                         return Err(unsupported(statement))
                     request := stage.request
                     statement := stage.statement
-            else if not self.suspension_input_call(value) and not self.suspension_prefix_expression(value):
+            else if not self.constructor_input(value):
                 return Err(unsupported(value))
             if request is None:
                 prefix.append(statement)
@@ -180,6 +182,18 @@
         let contract = try self.effect_operation(target)
         let frame = EffectSuspension(entry, contract, request, [], prefix, saved, 0, remainder, kinds, None)
         return self.emit_suspension(node, clause, kind, frame, provider=provider)
+
+    fn constructor_input(self, node: Node) -> bool:
+        if self.suspension_input_call(node) or self.suspension_prefix_expression(node):
+            return true
+        if node.kind == 'ClassMemberAccess' and node.value == 'self' and node.children.len() == 1:
+            let field = node.children.get(0)
+            return field.kind == 'ClassMemberAccess' and field.children.len() == 0
+        if node.kind == 'BinaryExpression':
+            return self.constructor_input(node.children.get(0)) and self.constructor_input(node.children.get(1))
+        if node.kind == 'CallExpression' and node.value == 'print' and node.children.len() == 1:
+            return self.signatures.get(qualified(self.scope, 'print')) is None and self.constructor_input(node.children.get(0))
+        return false
 
     # Construct the linear part of the concrete C3 chain. A parent's
     # default arguments are local bindings, so a suspension saves earlier
@@ -212,6 +226,7 @@
         for parameter in method.signature.parameters:
             names.add(parameter.value)
         let position: int64 = 0
+        let pending: list[Node] = []
         for index in 1..layout.source.order.len():
             let owner = self.layouts.object_layout(layout.source.order.get(index))
             if owner is not LoweredClass or owner.source.module_name != self.scope:
@@ -219,7 +234,7 @@
             let parent = owner.source.methods.get('new')
             if parent is not ClassMethod or parent.synthetic:
                 continue
-            if owner.parent_constructor != '' or owner.bindings.len() > 0:
+            if owner.bindings.len() > 0:
                 return Err(unsupported(parent.node))
             let signature = parent.signature
             for slot in 0..signature.parameters.len():
@@ -236,8 +251,22 @@
                                                 inferred: signature.parameter_types.get(slot) })
                 placeholders.append(id)
                 commands.append(binding)
-            for statement in signature.body:
-                commands.append(statement)
+            # An explicit cooperative super consumes the unvisited C3
+            # suffix. Its caller's remaining writes run on the way back.
+            if signature.body.len() > 0 and signature.body.get(0).kind == 'CallExpression' and signature.body.get(0).value == 'super':
+                if not layout.named_dispatch or signature.body.get(0).children.len() != 0:
+                    return Err(unsupported(parent.node))
+                let tail: list[Node] = []
+                for step in 1..signature.body.len():
+                    tail.append(signature.body.get(step))
+                pending := [...tail, ...pending]
+            else:
+                if not layout.named_dispatch and owner.parent_constructor != '':
+                    return Err(unsupported(parent.node))
+                for statement in signature.body:
+                    commands.append(statement)
+        for statement in pending:
+            commands.append(statement)
         if position < supplied.len():
             return Err(unsupported(method.node))
         for index in first..body.len():

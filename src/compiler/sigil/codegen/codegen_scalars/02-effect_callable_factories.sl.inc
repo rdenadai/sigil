@@ -114,7 +114,7 @@
     # reference, indirect call or differing target leaves it dynamic.
     fn fixed_handler_callback(self, subject: Node, binding: StorageSlot) -> Option[Signature]:
         let body = self.source_body
-        if (body is not list[Node] or subject.children.len() != 0 or not has_callable_user_effects(binding.kind) or
+        if (body is not list[Node] or not has_callable_user_effects(binding.kind) or
             self.substitutions.len() != 0 or self.effect_factory_binding_written(body, subject.value) or
             self.handler_parameter_shadowed(body, subject.value)):
             return None
@@ -131,9 +131,14 @@
                 return None
             for name in candidates:
                 let target = self.signatures.get(qualified(self.scope, name))
-                if (target is Signature and target.parameters.len() == 0 and target.generics.names.len() == 0 and
+                let parts = callable_parts(binding.kind)
+                if (target is Signature and target.parameters.len() == subject.children.len() and
+                    target.parameter_types.len() + 1 == parts.len() and target.generics.names.len() == 0 and
                     target.module_name == self.scope and self.local_or_global(name) is None and
-                    not target.asynchronous and target.return_type == callable_parts(binding.kind).get(0)):
+                    not target.asynchronous and target.return_type == parts.get(parts.len() - 1)):
+                    for slot in 0..target.parameter_types.len():
+                        if parts.get(slot) != target.parameter_types.get(slot):
+                            return None
                     return target
         return None
 

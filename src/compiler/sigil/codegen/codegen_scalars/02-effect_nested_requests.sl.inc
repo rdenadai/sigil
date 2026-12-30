@@ -469,6 +469,10 @@
         if (request.kind != 'PerformExpression' or request.children.len() != 1 or
             self.effect_key(request.children.get(0)) != self.effect_key(clause.children.get(count))):
             return statements
+        if source.body.len() == 1 and suffix is None and source.return_type == routine.return_type:
+            let grouped = self.grouped_clause_loop(clause, request)
+            if grouped.len() != 0:
+                return grouped
         let body: list[Node] = []
         for index in 0..count:
             let statement = clause.children.get(index)
@@ -536,7 +540,7 @@
         let returned = statements.get(count - 1)
         let kind = routine.return_type
         let constant_result = initial.kind == 'EffectLoopResult'
-        if (not self.suspension_value(kind) or operation.parameter_types.len() != 0 or not self.suspension_value(operation.return_type) or
+        if (not self.suspension_value(kind) or operation.parameter_types.len() != 0 or not self.suspension_type(operation.return_type) or
             initial.children.len() == 0 or routine.measure_group != '' or routine.asynchronous):
             return Err(unsupported(clause))
         if not constant_result and (initial.kind != 'VariableDeclaration' or self.node_kind(initial) != kind or
@@ -628,119 +632,3 @@
         self.release_temporaries(start)
         self.effect_signal := previous
         return Ok(Operand { kind: kind, value: result })
-
-    fn emit_collection_fold(self, label: string, stage: EffectResumption, collection: string, bindings: list[Node], initial: Node,
-                      request: Node, body: list[Node], cleanup: list[Node], guarded: bool) -> Result[None, CodegenError]:
-        let element = self.fold_element(collection)
-        let ty = self.layouts.llvm_type(stage.returned)
-        let kinds = [collection, 'int64', element, stage.returned]
-        if collection == 'string':
-            kinds.append('int64')
-        let shape = self.effect_storage_type(kinds)
-        let walker = self.suspension_emitter(None)
-        walker.returns := stage.returned
-        let position = walker.entry_slot('i64')
-        walker.lines.append(`    store i64 %cursor, ptr {position}`)
-        walker.lines.append('    br label %test')
-        walker.lines.append('test:')
-        let index = walker.output(`load i64, ptr {position}`)
-        let fixed = array_parts(collection)
-        let more = ''
-        let character = ''
-        let after = ''
-        if collection == 'string':
-            # The public index counts scalars; the runtime cursor counts
-            # UTF-8 bytes. Each branch must start from the same boundary.
-            character := walker.entry_slot('i32')
-            after := walker.output(`call i64 @sigil_string_next_scalar(ptr %items, i64 %bytes, ptr {character})`)
-            more := walker.output(`icmp ne i64 {after}, 0`)
-        else:
-            let length = fixed.len() == 2 ? fixed.get(1) : walker.list_length('%items')
-            more := walker.output(`icmp ult i64 {index}, {length}`)
-        walker.lines.append(`    br i1 {more}, label %load_item, label %done`)
-        walker.lines.append('done:')
-        if try walker.block(cleanup, scoped=true):
-            return Err(unsupported(request))
-        walker.lines.append(`    ret {ty} %total`)
-        walker.lines.append('load_item:')
-        let item = Operand { kind: element, value: '', owned: self.needs_storage(element) }
-        if collection == 'string':
-            item := Operand { ...item, value: walker.output(`load i32, ptr {character}`) }
-        else if fixed.len() == 2:
-            # Array element loads borrow directly from storage. Keep a
-            # separate reference in case the handler overwrites that slot.
-            let owner = Operand { kind: collection, value: '%items' }
-            item := Operand { ...item, value: walker.retain(walker.read_array_element(owner, index, element)) }
-        else:
-            let storage = walker.entry_slot(self.layouts.element_storage_type(element))
-            let access = list_access_name(element, 'get')
-            let _ = walker.output(`call i8 @{access}(ptr %items, i64 {index}, ptr {storage})`)
-            item := Operand { ...item, value: walker.load_element(storage, element) }
-        let next = walker.output(`add i64 {index}, 1`)
-        if guarded:
-            walker.lines.append(`    store i64 {next}, ptr {position}`)
-            walker.lines.append(`    br i1 {item.value}, label %request, label %test`)
-            walker.lines.append('request:')
-        let frame = walker.entry_slot(shape)
-        walker.save_suspension_value(frame, shape, 0, Operand { kind: collection, value: '%items' })
-        walker.save_suspension_value(frame, shape, 1, Operand { kind: 'int64', value: index })
-        walker.save_suspension_value(frame, shape, 2, item)
-        walker.save_suspension_value(frame, shape, 3, Operand { kind: stage.returned, value: '%total' })
-        if collection == 'string':
-            walker.save_suspension_value(frame, shape, 4, Operand { kind: 'int64', value: after })
-        let used = walker.entry_slot('i1')
-        walker.lines.append(`    store i1 false, ptr {used}`)
-        let actual = EffectResumption { ...stage, frame: frame, original_used: used }
-        let args = walker.split_clause_arguments(actual, '%environment', 'null', true)
-        let result = walker.output(`call {ty} @{label}.clause({', '.join(args)})`)
-        if cleanup.len() != 0:
-            let consumed = walker.output(`load i1, ptr {used}`)
-            walker.lines.append(`    br i1 {consumed}, label %finish, label %discard`)
-            walker.lines.append('discard:')
-            if try walker.block(cleanup, scoped=true):
-                return Err(unsupported(request))
-            walker.lines.append('    br label %finish')
-            walker.lines.append('finish:')
-        walker.release(item)
-        walker.lines.append(`    ret {ty} {result}`)
-        let offset = collection == 'string' ? ', i64 %bytes' : ''
-        let signature = `ptr %items, i64 %cursor, {ty} %total, ptr %handlers, ptr %signal, ptr %environment{offset}`
-        let header = `internal {ty} @{label}.walk({signature})`
-        self.native_declarations.set(`@{label}.walk`, '\n'.join(walker.defined_function(header, walker.lines)))
-
-        let continuation = self.suspension_emitter(None)
-        continuation.returns := stage.returned
-        continuation.effect_returns := true
-        continuation.effect_handlers := '%handlers'
-        continuation.effect_signal := '%signal'
-        continuation.replaced_perform := request.token
-        continuation.performed_value := stage.argument
-        let list_address = continuation.output(`getelementptr inbounds {shape}, ptr %frame, i32 0, i32 0`)
-        let items = continuation.output(`load ptr, ptr {list_address}`)
-        let cursor_address = continuation.output(`getelementptr inbounds {shape}, ptr %frame, i32 0, i32 1`)
-        let cursor = continuation.output(`load i64, ptr {cursor_address}`)
-        continuation.bind_suspension_values('%frame', shape, kinds, bindings, offset=3 - bindings.len())
-        continuation.bind_suspension_values('%frame', shape, kinds, [initial], offset=3)
-        if try continuation.block(body, scoped=false):
-            return Err(unsupported(request))
-        let slot = continuation.values.get(initial.value)
-        if slot is not StorageSlot:
-            return Err(unsupported(initial))
-        let total = continuation.load_slot(slot, slot.kind)
-        # The walker compares indices as unsigned. A break must select
-        # its normal exit even if the handler grew the list meanwhile.
-        let stopped = initial.kind == 'EffectLoopResult' and initial.value == '@stop'
-        let following = stopped ? '-1' : continuation.output(`add i64 {cursor}, 1`)
-        let suffix = ''
-        if collection == 'string':
-            let address = continuation.output(`getelementptr inbounds {shape}, ptr %frame, i32 0, i32 4`)
-            let following_byte = continuation.output(`load i64, ptr {address}`)
-            suffix := `, i64 {following_byte}`
-        let state = `ptr {items}, i64 {following}, {ty} {total.value}, ptr %handlers, ptr %signal, ptr %environment{suffix}`
-        let answer = continuation.output(`call {ty} @{label}.walk({state})`)
-        try continuation.check_effect_abort()
-        try continuation.emit_return_value(Operand { kind: stage.returned, value: answer })
-        let argument = self.layouts.payload_type(stage.argument)
-        let callback = `internal {ty} {stage.callback}({argument} %answer, ptr %handlers, ptr %signal, ptr %frame, ptr %environment)`
-        self.native_declarations.set(stage.callback, '\n'.join(continuation.defined_function(callback, continuation.lines)))
-        return Ok(None)
