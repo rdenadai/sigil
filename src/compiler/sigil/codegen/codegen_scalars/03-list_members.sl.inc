@@ -142,6 +142,9 @@
         let supplied: Option[list[Operand]] = None
         let count = member.children.len()
         for child in member.children:
+            if child.kind == 'NamedArgument' and name not in ['sort', 'search']:
+                supplied := try self.named_collection_operands(member, 'index')
+                break
             if child.kind == 'SpreadExpression':
                 let expanded = try self.builtin_operands(member)
                 count := expanded.len()
@@ -223,3 +226,15 @@
         let tagged = self.output(`insertvalue {option_ty} zeroinitializer, i1 {present}, 0`)
         let value = self.output(`insertvalue {option_ty} {tagged}, {self.layouts.llvm_type(element)} {payload}, 1`)
         return Ok(Operand { kind: kind, value: value, owned: true })
+
+    # Named collection calls bind at most an index/key and a value/fallback.
+    # Hold values in source order, then project the two formal slots.
+    fn named_collection_operands(self, member: Node, first: string) -> Result[list[Operand], CodegenError]:
+        let values: list[Operand] = []
+        for child in member.children:
+            values.append(self.hold_argument(try self.expression(collection_argument(child))))
+        if values.len() == 2:
+            let initial = member.children.get(0)
+            if initial.kind == 'NamedArgument' and initial.value != first:
+                values.reverse()
+        return Ok(values)

@@ -345,7 +345,7 @@
             mode := part.value.lower()
             arguments := [arguments.get(0)]
         for argument in arguments:
-            if argument.kind in ['SpreadExpression', 'NamedArgument', 'TypeArguments']:
+            if argument.kind in ['SpreadExpression', 'TypeArguments']:
                 self.skip(argument.token)
                 return ''
         let needle = map_contains and mode == 'value' ? value : element
@@ -372,7 +372,9 @@
         let signature = Signature(shape.name, member.token, shape.parameters, shape.parameter_types,
                                   returns, [], self.empty_generics)
         if arguments.len() == shape.parameter_types.len() and (family == 'map' and (member.value in ['set', 'get', 'remove'] or map_contains and mode == 'key') or family == 'set' and member.value in ['add', 'remove', 'contains']):
-            let argument = arguments.get(0)
+            let first = arguments.get(0)
+            let reversed = family == 'map' and arguments.len() == 2 and first.kind == 'NamedArgument' and first.value != 'key'
+            let argument = collection_argument(arguments.get(reversed ? 1 : 0))
             let actual = self.key_hint(element, argument)
             if actual == '' or not self.check_key_conversion(element, actual, argument):
                 return ''

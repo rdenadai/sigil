@@ -98,12 +98,20 @@
         let owner = Operand { ...receiver, value: self.retain(receiver), owned: true }
         self.hold_temporary(owner)
         if member.value == 'contains' and junction_kind(self.node_kind(member)):
-            let item = self.hold_argument(try self.expression(member.children.get(0)))
+            let item = self.hold_argument(try self.expression(collection_argument(member.children.get(0))))
             let indexes: set[int64] = {1}
             let result = try self.distribute_call(member, self.node_kind(member), None, '@hashed', [owner, item], indexes)
             self.release_temporaries(start)
             return Ok(result)
-        let result = try self.hashed_operation(owner, member, token)
+        let supplied: list[Operand] = []
+        if member.value != 'contains':
+            for argument in member.children:
+                if argument.kind == 'NamedArgument':
+                    supplied.append(owner)
+                    for value in (try self.named_collection_operands(member, 'key')):
+                        supplied.append(value)
+                    break
+        let result = try self.hashed_operation(owner, member, token, supplied)
         self.release_temporaries(start)
         return Ok(result)
 
@@ -137,7 +145,7 @@
         let by_value = variant is Annotation and variant.variant == 'contains-value'
         let key_kind = mapped ? mapping.get(by_value ? 1 : 0) : set_element(receiver.kind)
         let needle = (supplied.len() > 1 ? try self.convert(supplied.get(1), key_kind, member) :
-                      try self.element_argument(member.children.get(0), key_kind))
+                      try self.element_argument(collection_argument(member.children.get(0)), key_kind))
         let key_slot = self.entry_slot(self.layouts.element_storage_type(key_kind))
         self.store_element(key_slot, key_kind, needle.value)
         let arguments = `ptr {pointer}, ptr {key_slot}`
@@ -172,7 +180,7 @@
         if filled:
             let value = (supplied.len() > 2 ? try self.convert(supplied.get(2), kind, member) :
                          try self.element_argument(member.children.get(1), kind))
-            self.store_element(slot, kind, supplied.len() > 2 ? self.retain(value) : value.value)
+            self.store_element(slot, kind, supplied.len() > 2 and name == 'get' ? self.retain(value) : value.value)
             if name == 'set':
                 self.native_declarations.set('sigil_map_set', 'declare i8 @sigil_map_set(ptr, ptr, ptr)')
                 let status = self.output(`call i8 @sigil_map_set({arguments}, ptr {slot})`)
