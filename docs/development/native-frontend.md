@@ -163,6 +163,15 @@ resolution. For Git dependencies, the native CLI accepts the same
 and `https://` addresses, including when the Python manifest reader accepts
 an empty host. Use an absolute path or `file:///path` for a local repository.
 
+Each native Git operation and the entire test subprocess of `publish --test`
+have a 600-second deadline. If the deadline expires or the monotonic clock
+fails, the driver stops the process group and waits for the child. Publication
+requires a successful test exit. The test subprocess reads from the null
+device and reports results on the caller's output streams. Both commands
+discard repository-local Git overrides and disable terminal Git prompts.
+They retain user configuration and authentication helpers. Only run
+`publish --test` on trusted code, as tests run with the caller's permissions.
+
 The native runner discovers test files and supports property
 generators with a fixed seed, shrinking and replay of saved failures. Generators
 for supported nominal refinements check the original predicates before passing

@@ -578,27 +578,24 @@ int32_t sigilc_property_signals(int32_t enable) {
     return sigilc_property_signal();
 }
 
-/* Git owns a process group. Stop its helpers too if we cannot enforce the deadline. */
-static int sigilc_stop_git(pid_t child, int error) {
+/* Each package command owns a process group. Stop its helpers too if we cannot enforce the deadline. */
+static int sigilc_stop_package_child(pid_t child, int error) {
     (void)kill(-child, SIGKILL);
     while (waitpid(child, NULL, 0) < 0 && errno == EINTR) {}
     return -error;
 }
 
-/* The synchronous compiler driver passes Git arguments through argv.
- * Its redirections live inside a private work directory. The caller supplies
- * packed NUL-terminated arguments, excluding argv[0]. */
-static int sigilc_wait_git(pid_t child) {
+static int sigilc_wait_package_child(pid_t child) {
     int status;
     struct timespec start;
-    if (clock_gettime(CLOCK_MONOTONIC, &start) != 0) return sigilc_stop_git(child, errno);
+    if (clock_gettime(CLOCK_MONOTONIC, &start) != 0) return sigilc_stop_package_child(child, errno);
     for (;;) {
         pid_t done = waitpid(child, &status, WNOHANG);
         if (done == child) break;
         if (done < 0 && errno != EINTR) return -errno;
         struct timespec now;
-        if (clock_gettime(CLOCK_MONOTONIC, &now) != 0) return sigilc_stop_git(child, errno);
-        if (now.tv_sec - start.tv_sec >= 600) return sigilc_stop_git(child, ETIMEDOUT);
+        if (clock_gettime(CLOCK_MONOTONIC, &now) != 0) return sigilc_stop_package_child(child, errno);
+        if (now.tv_sec - start.tv_sec >= 600) return sigilc_stop_package_child(child, ETIMEDOUT);
         (void)nanosleep(&(struct timespec){.tv_nsec = 10000000}, NULL);
     }
     return WIFEXITED(status) ? WEXITSTATUS(status) : WIFSIGNALED(status) ? 128 + WTERMSIG(status) : -ECHILD;
@@ -618,19 +615,8 @@ static int sigilc_git_repository_variable(const char *value) {
     return 0;
 }
 
-int32_t sigilc_git_run(char *packed, int64_t count, int64_t size, const char *input, const char *output) {
-    if (count <= 0 || count > 64 || size < count || (uint64_t)size > SIZE_MAX) return -EINVAL;
-    char *arguments[66] = {"git"};
-    char *cursor = packed;
-    char *end = packed + size;
-    for (int64_t i = 0; i < count; ++i) {
-        char *zero = memchr(cursor, 0, (size_t)(end - cursor));
-        if (zero == NULL) return -EINVAL;
-        arguments[i + 1] = cursor;
-        cursor = zero + 1;
-    }
-    if (cursor != end) return -EINVAL;
-
+/* Only Git redirects its diagnostics. Keep the test report on the caller's streams. */
+static int sigilc_package_child(char **arguments, const char *input, const char *output) {
     size_t length = 0;
     while (environ[length] != NULL) ++length;
     char **environment = calloc(length + 4, sizeof(*environment));
@@ -655,10 +641,10 @@ int32_t sigilc_git_run(char *packed, int64_t count, int64_t size, const char *in
     }
     error = posix_spawn_file_actions_addopen(&actions, STDIN_FILENO, *input == 0 ? "/dev/null" : input,
                                             O_RDONLY | O_NOFOLLOW, 0);
-    if (error == 0)
+    if (error == 0 && output != NULL)
         error = posix_spawn_file_actions_addopen(&actions, STDOUT_FILENO, output,
                                                 O_WRONLY | O_CREAT | O_TRUNC | O_NOFOLLOW, 0600);
-    if (error == 0)
+    if (error == 0 && output != NULL)
         error = posix_spawn_file_actions_addopen(&actions, STDERR_FILENO, "/dev/null", O_WRONLY, 0);
     posix_spawnattr_t attributes;
     int initialized = 0;
@@ -669,22 +655,35 @@ int32_t sigilc_git_run(char *packed, int64_t count, int64_t size, const char *in
     if (error == 0) error = posix_spawnattr_setpgroup(&attributes, 0);
     if (error == 0) error = posix_spawnattr_setflags(&attributes, POSIX_SPAWN_SETPGROUP);
     pid_t child;
-    if (error == 0) error = posix_spawnp(&child, "git", &actions, &attributes, arguments, environment);
+    if (error == 0) error = posix_spawnp(&child, arguments[0], &actions, &attributes, arguments, environment);
     if (initialized) posix_spawnattr_destroy(&attributes);
     posix_spawn_file_actions_destroy(&actions);
     free(environment);
-    return error == 0 ? sigilc_wait_git(child) : -error;
+    return error == 0 ? sigilc_wait_package_child(child) : -error;
 }
+
+/* The synchronous compiler driver passes Git arguments through argv.
+ * Its redirections live inside a private work directory. The caller supplies
+ * packed NUL-terminated arguments, excluding argv[0]. */
+int32_t sigilc_git_run(char *packed, int64_t count, int64_t size, const char *input, const char *output) {
+    if (count <= 0 || count > 64 || size < count || (uint64_t)size > SIZE_MAX) return -EINVAL;
+    char *arguments[66] = {"git"};
+    char *cursor = packed;
+    char *end = packed + size;
+    for (int64_t i = 0; i < count; ++i) {
+        char *zero = memchr(cursor, 0, (size_t)(end - cursor));
+        if (zero == NULL) return -EINVAL;
+        arguments[i + 1] = cursor;
+        cursor = zero + 1;
+    }
+    if (cursor != end) return -EINVAL;
+
+    return sigilc_package_child(arguments, input, output);
+}
+
 /* The synchronous package command validates the private copy before changing the index. */
 int32_t sigilc_publish_test(char *executable, char *build, char *tree) {
     char *arguments[] = {executable, "test", "--build-dir", build, tree, NULL};
-    pid_t child;
-    int error = posix_spawnp(&child, executable, NULL, NULL, arguments, environ);
-    if (error != 0) return -error;
-    int status;
-    while (waitpid(child, &status, 0) < 0) {
-        if (errno != EINTR) return -errno;
-    }
-    return WIFEXITED(status) ? WEXITSTATUS(status) : WIFSIGNALED(status) ? 128 + WTERMSIG(status) : -ECHILD;
+    return sigilc_package_child(arguments, "", NULL);
 }
 #endif
