@@ -60,6 +60,15 @@
             return self.records.accepts(refinement_storage(payload), actual)
         return payload == 'int8' and self.can_store('int8', actual, operand)
 
+    fn comparison_operand(self, value: Node, hint: string, compare: bool) -> string:
+        if not compare or value.kind != 'RecordLiteral':
+            return self.expression_type(value, hint)
+        # The other side can supply generic arguments for an empty field.
+        self.open_depth += 1
+        let kind = self.expression_type(value, hint)
+        self.open_depth -= 1
+        return kind
+
     fn binary_type(self, node: Node, expected: string = '') -> string:
         let operator = node.token.kind
         let lhs = node.children.get(0)
@@ -84,7 +93,7 @@
         let left_empty = self.needs_collection_context(lhs, direct=true) and not self.needs_collection_context(rhs, direct=true)
         let left_json_literal = self.json_comparison_literal(lhs) and not self.json_comparison_literal(rhs)
         let defer_left = compare and (left_empty or left_json_literal)
-        let left = defer_left ? '' : presence_test ? self.option_storage_type(lhs) : self.expression_type(lhs, hint)
+        let left = defer_left ? '' : presence_test ? self.option_storage_type(lhs) : self.comparison_operand(lhs, hint, compare)
         let left_open = self.open_result_issue(lhs, left)
         if left_open is AnalysisIssue:
             self.errors.append(left_open)
@@ -107,7 +116,7 @@
         let assigned = self.assigned_fields
         if short_circuit and self.constructor:
             let _ = self.branch_fields()
-        let right = presence_test ? self.option_storage_type(rhs) : self.expression_type(rhs, right_hint)
+        let right = presence_test ? self.option_storage_type(rhs) : self.comparison_operand(rhs, right_hint, compare)
         if defer_left and right != '':
             let json_hint = self.json_comparison_context(right, lhs)
             let literal_hint = self.optional_comparison_hint(right, lhs)
@@ -129,6 +138,16 @@
             return ''
         if left == '' or right == '':
             return ''
+        if compare and (lhs.kind == 'RecordLiteral' or rhs.kind == 'RecordLiteral') and (self.is_open(left) or self.is_open(right)):
+            let kinds = [left, right]
+            self.close_open_arms([lhs, rhs], kinds)
+            left := kinds.get(0)
+            right := kinds.get(1)
+            if self.is_open(left) or self.is_open(right):
+                let unresolved = self.is_open(left) ? lhs : rhs
+                if not self.reject_open_literal(unresolved, '', []):
+                    self.error(unresolved.token, 'E0373', 'Cannot infer the type of the comparison operand')
+                return ''
         if compare and left != right and self.records.enum_type(left) is not None:
             let resolved = self.join_enum_choices(left, right)
             if resolved != '' and not resolved.contains('Unknown'):
