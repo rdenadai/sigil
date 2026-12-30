@@ -110,6 +110,7 @@ export fn type_name(kind: string) -> string:
         'COMPLEX' => 'complex'
         'BOOL' => 'bool'
         'STRING' => 'string'
+        'OBJECT' => 'object'
         _ => ''
 
 export fn compatible(target: string, actual: string) -> bool:

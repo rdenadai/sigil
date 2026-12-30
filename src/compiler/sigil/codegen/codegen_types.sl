@@ -558,7 +558,7 @@ export class LoweredTypes:
             return 'task'
         if iterator_element(kind) != '':
             return 'iterator'
-        if self.object_layout(kind) is LoweredClass:
+        if kind == 'object' or self.object_layout(kind) is LoweredClass:
             return 'class'
         if self.enum_layout(kind) is EnumLayout:
             return 'enum'

@@ -120,6 +120,8 @@
         return `{base}[{', '.join(parts)}]`
 
     pub fn accepts(self, target: string, actual: string) -> bool:
+        if target == 'object' and self.class_layouts.get(self.base(actual)) is ClassLayout:
+            return true
         if compatible(target, actual):
             return true
         if target.starts_with('.refined.'):

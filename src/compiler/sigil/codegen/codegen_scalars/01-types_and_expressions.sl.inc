@@ -499,7 +499,7 @@ class ScalarFunction:
             let real = try self.coerce(operand, 'float64', node)
             return Ok(self.pack_complex(real, '0.0'))
         let source_class = self.layouts.object_layout(operand.kind)
-        if source_class is LoweredClass and source_class.source.order.contains(target):
+        if source_class is LoweredClass and (target == 'object' or source_class.source.order.contains(target)):
             return Ok(operand.value)
         if operand.kind == 'string' or target == 'string':
             return Err(unsupported(node))

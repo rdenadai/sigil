@@ -40,7 +40,8 @@
                         generics.names.append(name)
                 self.protocol_nodes.set(canonical, node)
         let selector = self.records.prelude.get('MapPart')
-        if selector is Node and selector.kind == 'EnumDeclaration' and not self.records.named_type('MapPart') and not self.imported_name('MapPart') and self.uses_map_part(nodes):
+        if (selector is Node and selector.kind == 'EnumDeclaration' and self.records.enum_type('MapPart') is None and
+            not self.records.named_type('MapPart') and not self.imported_name('MapPart') and self.uses_map_part(nodes)):
             self.register_enum(selector, 'sigil_module_3_std_8_language_4_core___MapPart')
         for node in nodes:
             if node.kind == 'ProtocolDeclaration':

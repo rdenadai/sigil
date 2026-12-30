@@ -518,3 +518,24 @@ fn main() -> None:
     )
     result = build_and_run(native_codegen, tmp_path)
     assert (result.returncode, result.stdout, result.stderr) == (0, "start\nstart\n9\n", "")
+
+
+@pytest.mark.e2e
+def test_object_keeps_class_ownership_across_calls(native_codegen: Path, tmp_path: Path) -> None:
+    (tmp_path / "main.sl").write_text(
+        """class Box:
+    pub value: int32 = 42
+
+fn keep(value: Object) -> Object:
+    return value
+
+fn main() -> None:
+    let box = Box()
+    let stored: Object = box
+    let other = keep(stored)
+    print(box.value)
+""",
+        encoding="utf-8",
+    )
+    run = build_and_run(native_codegen, tmp_path)
+    assert (run.returncode, run.stdout, run.stderr) == (0, "42\n", "")

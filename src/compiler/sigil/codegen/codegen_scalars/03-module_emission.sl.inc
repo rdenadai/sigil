@@ -392,6 +392,10 @@ export fn emit_scalar_ir(units: list[CompileUnit], library: bool = false, test_c
     if layouts.has_classes():
         for line in class_runtime():
             sections.append(line)
+    else:
+        # Modules may pass erased Object references without declaring a class.
+        sections.append('declare void @sigil_class_retain(ptr)')
+        sections.append('declare void @sigil_class_release(ptr)')
     if layouts.has_protocols():
         sections.append(global_text('.protocol_field_write', 'a record field cannot be assigned through a protocol'))
         sections.append(global_text('.protocol_self_mismatch', 'the two values of a protocol method have different types'))

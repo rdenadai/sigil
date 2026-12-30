@@ -24,6 +24,7 @@ from tests.frontend.native_check import run_check
         "fn f[T](x: T) -> None:\n    const value: T",
         "class Box:\n    x: int32 = 0\nfn main() -> None:\n    let value: Option[Box]",
         "fn main() -> None:\n    let value: array[int32, 4]",
+        "fn main() -> None:\n    let value: Object",
     ],
 )
 def test_builtin_and_declaration_errors(tmp_path: Path, request: pytest.FixtureRequest, source: str) -> None:
