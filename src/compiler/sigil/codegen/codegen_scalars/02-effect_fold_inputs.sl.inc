@@ -392,3 +392,28 @@
         if try self.block(node.children.get(3).children, scoped=true):
             return Ok(true)
         return self.block(node.children.get(2).children, scoped=false)
+
+    # Range bounds run left to right before the first iteration. A lower
+    # bound may have observable work even though it does not suspend.
+    fn split_range_bounds(self, commands: list[Node], operation: string, placeholders: list[string]) -> list[Node]:
+        let result: list[Node] = []
+        for command in commands:
+            if command.kind != 'ForStatement' or command.children.len() != 3:
+                result.append(command)
+                continue
+            let domain = command.children.get(1)
+            if domain.kind != 'RangeExpression' or domain.children.len() != 2:
+                result.append(command)
+                continue
+            let lower = domain.children.get(0)
+            let upper = domain.children.get(1)
+            if (upper.kind != 'PerformExpression' or self.effect_key(upper.children.get(upper.children.len() - 1)) != operation or
+                not self.suspension_prefix_expression(lower) or self.node_kind(upper) not in ['int32', 'int64'] or
+                self.node_kind(lower) != self.node_kind(upper) or self.count_effect_requests([command], operation) != 1):
+                result.append(command)
+                continue
+            let start = self.stage_binding(lower, self.node_kind(lower), result, placeholders)
+            let stop = self.stage_binding(upper, self.node_kind(upper), result, placeholders)
+            let span = Node(domain.kind, domain.value, domain.token, [start, stop])
+            result.append(Node(command.kind, command.value, command.token, [command.children.get(0), span, command.children.get(2)]))
+        return result

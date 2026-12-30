@@ -140,12 +140,43 @@
                 return false
         return true
 
-    fn handle_effect_value(self, node: Node, kind: string) -> Result[Operand, CodegenError]:
+    # An immediately returned binding still makes an independent copy
+    # when the original continuation owns cleanup. Without cleanup an
+    # exact, uncoerced answer can travel through the direct return path.
+    fn direct_return_bindings(self, node: Node, kind: string) -> Node:
+        let changed = false
+        let parts: list[Node] = [...node.children]
+        for index in 1..node.children.len():
+            let clause = node.children.get(index)
+            if clause.children.len() != 4:
+                continue
+            let local_value = clause.children.get(0)
+            let last = clause.children.get(1)
+            if (local_value.kind != 'VariableDeclaration' or local_value.children.len() == 0 or
+                local_value.value == '_' or self.node_kind(local_value) != kind or
+                last.kind != 'ReturnStatement' or last.children.len() != 1):
+                continue
+            let answer = local_value.children.get(local_value.children.len() - 1)
+            let result = last.children.get(0)
+            if (answer.kind != 'ResumeExpression' or answer.children.len() != 1 or
+                result.kind != 'Identifier' or result.value != local_value.value or
+                self.node_kind(result) != kind or single_shot_clause(clause) is not None):
+                continue
+            let direct = Node(last.kind, last.value, last.token, [answer])
+            let commands = [direct, clause.children.get(2), clause.children.get(3)]
+            let shortened = Node(clause.kind, clause.value, clause.token, commands)
+            if single_shot_clause(shortened) is not None:
+                parts.set(index, shortened)
+                changed := true
+        return changed ? Node(node.kind, node.value, node.token, parts) : node
+
+    fn handle_effect_value(self, original: Node, kind: string) -> Result[Operand, CodegenError]:
+        let direct_loops = self.direct_loop_handler(original.children.get(0))
+        let node = direct_loops ? self.direct_return_bindings(original, kind) : original
         if node.children.len() > 2:
             let sequence = self.operation_sequence(node, kind)
             if sequence is EffectSuspension:
                 return self.emit_suspension(node, sequence.stage_clauses.get(0), kind, sequence)
-        let direct_loops = self.direct_loop_handler(node.children.get(0))
         let deferred: Option[Node] = None
         let delayed: list[Node] = []
         let settled: list[Node] = []

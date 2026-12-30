@@ -67,10 +67,14 @@
                 calls.set(0, subject)
                 node := Node(original.kind, original.value, original.token, calls)
         if entry is not Signature:
+            if subject.kind == 'CallExpression' and subject.value in ['reduce', 'each']:
+                return self.handle_iterator_request(node, clause, kind)
             let info = self.kinds.get(key(subject.kind, subject.token, subject.value))
             if info is Annotation and info.reference_module == '@new':
                 return self.handle_constructor_suspension(node, clause, kind, placeholders)
             return self.handle_provider_suspension(node, clause, kind)
+        if not instance and entry.parameter_types == ['Iterator[int32]'] and entry.body.len() == 3 and entry.body.get(1).kind == 'ForStatement':
+            return self.handle_iterator_request(node, clause, kind, owner=entry)
         let target = clause.children.get(clause.children.len() - 2)
         let early: list[Node] = []
         if not instance and node.children.len() == 2 and self.closed_nested_request(entry, target, early):
@@ -105,6 +109,7 @@
             commands := self.delegated_range(commands, computation)
             commands := self.terminal_handler_body(commands, computation, subject, placeholders=placeholders)
             commands := self.expose_default_calls(commands)
+            commands := self.split_range_bounds(commands, self.effect_key(target), placeholders)
             commands := self.local_suspension_calls(computation, commands, placeholders)
             commands := self.expose_record_requests(commands, self.effect_key(target), placeholders)
             commands := self.expose_match_gates(commands, self.effect_key(target), placeholders)
@@ -127,7 +132,6 @@
         let wrapped: Option[Node] = None
         let outer_prefix_count: int64 = 0
         let last = commands.get(commands.len() - 1)
-        # A final try can surround the suspension after earlier local declarations.
         if last.kind == 'EffectBoundTry' or self.suspension_enclosed_by(commands, last, self.effect_key(target)):
             let combined: list[Node] = []
             outer_prefix_count := commands.len() - 1

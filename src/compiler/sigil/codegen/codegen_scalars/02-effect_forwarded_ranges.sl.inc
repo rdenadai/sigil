@@ -494,7 +494,8 @@
             let arm = action.children.get(0)
             let condition = arm.children.get(0)
             let branch = arm.children.get(1).children
-            if (condition.kind != 'BinaryExpression' or condition.children.get(0).kind != 'Identifier' or
+            if (condition.kind != 'LogicalExpression' or condition.token.value not in ['==', '!='] or
+                condition.children.get(0).kind != 'Identifier' or
                 condition.children.get(0).value != item or condition.children.get(1).kind not in ['StringLiteral', 'IntegerLiteral'] or
                 self.node_kind(condition) != 'bool' or branch.len() != 1):
                 return []
