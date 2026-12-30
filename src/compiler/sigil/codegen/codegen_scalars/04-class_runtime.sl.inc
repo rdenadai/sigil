@@ -1,7 +1,32 @@
+# The C runtime owns destruction and Weak invalidation. Keep the common
+# reference count operations visible to LLVM, masking SIGIL_CLASS_FLAGS
+# only when testing for the final owner (see runtime/ownership.c).
+fn class_counts() -> list[string]:
+    return ['declare void @sigil_class_release_last(ptr)',
+            'define internal void @sigil_class_retain(ptr %object) alwaysinline {',
+            'entry:', '    %null = icmp eq ptr %object, null',
+            '    br i1 %null, label %done, label %retain',
+            'retain:', '    %header = load i64, ptr %object',
+            '    %next = add i64 %header, 1',
+            '    store i64 %next, ptr %object', '    br label %done',
+            'done:', '    ret void', '}',
+            'define internal void @sigil_class_release(ptr %object) alwaysinline {',
+            'entry:', '    %null = icmp eq ptr %object, null',
+            '    br i1 %null, label %done, label %release',
+            'release:', '    %header = load i64, ptr %object',
+            '    %count = and i64 %header, 4611686018427387903',
+            '    %last = icmp eq i64 %count, 1',
+            '    br i1 %last, label %destroy, label %decrement, !prof !0',
+            'destroy:', '    call void @sigil_class_release_last(ptr %object)',
+            '    br label %done',
+            'decrement:', '    %next = sub i64 %header, 1',
+            '    store i64 %next, ptr %object', '    br label %done',
+            'done:', '    ret void', '}',
+            '!0 = !{!"branch_weights", i32 1, i32 99}']
+
 fn class_runtime() -> list[string]:
     return ['%sigil.class_header = type { i64, ptr, i64 }',
             'declare i64 @sigil_class_new_id()', 'declare void @sigil_class_refuse_frozen(ptr, i64)',
-            'declare void @sigil_class_retain(ptr)', 'declare void @sigil_class_release(ptr)',
             'declare ptr @sigil_snapshot_enter(ptr)', 'declare void @sigil_snapshot_leave(ptr)',
             'define internal ptr @.sigil.class.copy(ptr %object, i1 %freeze) {',
             'entry:', '    %missing = icmp eq ptr %object, null',

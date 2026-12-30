@@ -393,13 +393,12 @@ export fn emit_scalar_ir(units: list[CompileUnit], library: bool = false, test_c
                     'declare ptr @sigil_format_i64(i64)', 'declare ptr @sigil_format_f32(float)',
                     'declare ptr @sigil_format_f64(double)']
     let external: map[string, string] = { 'free': 'declare void @free(ptr)', 'calloc': 'declare ptr @calloc(i64, i64)' }
+    # Erased Object references can occur even without local classes.
+    for line in class_counts():
+        sections.append(line)
     if layouts.has_classes():
         for line in class_runtime():
             sections.append(line)
-    else:
-        # Modules may pass erased Object references without declaring a class.
-        sections.append('declare void @sigil_class_retain(ptr)')
-        sections.append('declare void @sigil_class_release(ptr)')
     if layouts.has_protocols():
         sections.append(global_text('.protocol_field_write', 'a record field cannot be assigned through a protocol'))
         sections.append(global_text('.protocol_self_mismatch', 'the two values of a protocol method have different types'))
