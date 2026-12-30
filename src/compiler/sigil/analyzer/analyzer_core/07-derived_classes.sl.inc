@@ -185,6 +185,10 @@
             return
         let inherited = self.find_class_owner(layout, 'clone', true, inherited=true)
         if inherited is ClassLayout:
+            # A persistent base shares its own immutable representation.
+            # A subclass with additional fields still needs its own snapshot.
+            if self.records.persistent_collection(inherited.name) or self.records.standard_value_class(inherited.name):
+                return
             let name = layout.node.value
             self.error(layout.node.token, 'E0377', `Class '{name}' inherits 'clone', which gives an object of '{inherited.node.value}'`,
                        note=`The copy of a '{name}' would lose its class and its fields`,
