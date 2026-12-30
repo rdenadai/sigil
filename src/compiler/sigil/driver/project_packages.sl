@@ -1,8 +1,7 @@
 import std.files.fs as fs
 import std.files.path as path
 from compiler_diagnostics import Diagnostic, SourceFailure
-from package_git_fetch import GitRequest
-from package_git_source import is_local_git
+from package_git_source import GitRequest, is_local_git
 from package_git_tree import git_tree_checksum
 from package_versions import release_version, version_matches
 from project_lock import OLD_CHECKSUM, LockEntry, cache_leaf, pinned_source, read_lock

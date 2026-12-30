@@ -1,6 +1,17 @@
 import std.files.path as path
 import std.formats.encoding as encoding
 
+export record GitRequest:
+    name: string
+    source: string
+    checksum: string
+    ranges: list[string] = []
+    repository: string = ''
+    version: string = ''
+    index_url: string = ''
+    manifest: string = 'sigil.lock'
+    line: int64 = 0
+
 export record GitUrlProblem:
     message: string
     code: string = 'E0343'

@@ -5,7 +5,8 @@ import std.formats.encoding as encoding
 from std.files.io import IoError
 from compiler_diagnostics import report_failure, SourceFailure
 from lexer_core import source_lines
-from package_git_fetch import GitRequest, materialize, read_git_index
+from package_git_fetch import materialize, read_git_index
+from package_git_source import GitRequest
 from package_versions import release_after, version_matches
 from project_lock import OLD_CHECKSUM, LockEntry, pinned_commit, pinned_source, read_lock, render_lock
 from project_manifest import ProjectManifest, find_manifest, manifest_failure, read_metadata, read_package_manifest

@@ -4,8 +4,8 @@ import std.files.path as path
 from check_command import check_command
 from compiler_diagnostics import report_failure, SourceFailure
 from package_fetch import install_project_text, prepare_packages_for_build
-from package_git_fetch import GitRequest, materialize, package_git_command, run_native_publish_tests
-from package_git_source import GitUrlProblem, git_url_problem, is_local_git, quoted_folder
+from package_git_fetch import materialize, package_git_command, run_native_publish_tests
+from package_git_source import GitRequest, GitUrlProblem, git_url_problem, is_local_git, quoted_folder
 from package_git_tree import package_sha256
 from package_versions import release_version
 from project_manifest import ProjectManifest, find_manifest, manifest_failure, read_metadata

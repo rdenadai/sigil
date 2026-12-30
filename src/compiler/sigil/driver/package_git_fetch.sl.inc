@@ -1,12 +1,5 @@
+from package_git_source import GitRequest
 from project_manifest import manifest_failure
-
-export record GitRequest:
-    name: string
-    source: string
-    checksum: string
-    ranges: list[string] = []
-    repository: string = ''
-    version: string = ''
 
 export record FetchedGit:
     source: string
@@ -14,7 +7,8 @@ export record FetchedGit:
     version: string
 
 export fn materialize(source: GitRequest) -> Result[FetchedGit, Error]:
-    return Err(manifest_failure('sigil.lock', 'native Git materialization requires the Linux LLVM bootstrap', code='E0342'))
+    return Err(manifest_failure(source.manifest, 'native Git materialization requires the Linux LLVM bootstrap',
+                                line=source.line, code='E0342'))
 
 export record GitIndex:
     commit: string

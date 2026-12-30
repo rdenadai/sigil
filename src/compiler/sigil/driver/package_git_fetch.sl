@@ -4,7 +4,7 @@ import std.files.path as path
 import std.formats.encoding as encoding
 from std.files.io import File, IoError, IoReason
 from compiler_diagnostics import SourceFailure
-from package_git_source import git_url_problem
+from package_git_source import GitRequest, git_url_problem
 from package_git_tree import git_tree_checksum, package_sha256
 from package_versions import release_after, release_version, version_matches
 from project_lock import OLD_CHECKSUM, cache_leaf
@@ -39,17 +39,6 @@ record Repository:
     reference: string
     subtree: string
     version: string
-
-export record GitRequest:
-    name: string
-    source: string
-    checksum: string
-    ranges: list[string] = []
-    repository: string = ''
-    version: string = ''
-    index_url: string = ''
-    manifest: string = 'sigil.lock'
-    line: int64 = 0
 
 record CommitChoice:
     commit: string
