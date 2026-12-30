@@ -34,3 +34,28 @@ fn main() -> None:
     else:
         assert result.returncode == 0, result.stderr
         assert result.stdout == "1\n"
+
+
+@pytest.mark.parametrize(
+    ("body", "code"),
+    [
+        ("return K.total", "E0392"),
+        ("K.names.append(2)\n    return 1", "E0390"),
+        ("K.bump()\n    return 1", "E0390"),
+    ],
+)
+def test_static_reads_and_writes_share_the_same_storage(tmp_path: Path, body: str, code: str) -> None:
+    source = f"""class K:
+    static total: int32 = 0
+    static names: list[int32] = []
+    static fn bump() -> None:
+        K.total += 1
+pure fn count() -> int32:
+    {body}
+fn main() -> None:
+    print(count())
+"""
+    result = run_program(tmp_path, source, capture_native_output=True)
+    assert result.returncode != 0
+    assert code in result.stderr
+    assert "static field 'K." in result.stderr

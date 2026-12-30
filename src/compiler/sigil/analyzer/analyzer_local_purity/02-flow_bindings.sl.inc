@@ -62,8 +62,31 @@
             let inner = value < 0 or name == '' ? value : self.flow.arena.field(value, name)
             self.bind_pattern(frame, part, inner, module_name, declaration, always)
 
+    fn static_storage(self, frame: Frame, info: Annotation, site: Node, module_name: string, writing: bool) -> int64:
+        let owner = self.classes.get(info.reference_name)
+        if owner is not ClassLayout:
+            self.flow_failed := true
+            return -1
+        let field = owner.static_fields.get(info.variant)
+        if field is not ClassField:
+            self.flow_failed := true
+            return -1
+        let key = `{info.reference_name}.{info.variant}`
+        let display = `static field '{owner.node.value}.{info.variant}'`
+        self.flow.variables.set(key, display)
+        if writing:
+            frame.facts.add(Fact { kind: 'GlobalWrite', subject: key }, self.reason(site, module_name, `assigns the {display}`))
+        else if not field.constant or self.can_change(field.kind):
+            frame.facts.add(Fact { kind: 'read', subject: key }, self.reason(site, module_name, `reads the {display}`))
+        return self.flow.outside(AliasRoot { kind: 'module', owner: key })
+
     fn assign(self, frame: Frame, node: Node, value: int64, module_name: string, always: bool) -> None:
         let target = node.children.get(0)
+        let location = self.info(target, module_name)
+        if location is Annotation and location.reference_module == '@static-field':
+            let cell = self.static_storage(frame, location, node, module_name, true)
+            let _ = self.flow.arena.join(cell, value)
+            return
         if target.kind == 'Identifier':
             let info = self.info(target, module_name)
             if info is Annotation:
@@ -77,11 +100,21 @@
                     return
             self.bind_name(frame, target, value, module_name, false, always)
             return
-        if target.kind != 'ClassMemberAccess' or target.children.len() != 1:
+        let holder: int64 = -1
+        let part = target
+        if target.kind == 'ReceiverMember' and target.children.len() == 2:
+            holder := self.scan_value(frame, target.children.get(0), module_name)
+            part := target.children.get(1)
+        else if target.kind == 'ClassMemberAccess' and target.children.len() == 1:
+            part := target.children.get(0)
+            if location is Annotation and location.reference_module == '@static-target' and part.children.len() == 1:
+                holder := self.static_storage(frame, location, target, module_name, false)
+                part := part.children.get(0)
+            else:
+                holder := self.read_name(frame, target, module_name, writing=true)
+        else:
             self.flow_failed := true
             return
-        let holder = self.read_name(frame, target, module_name, writing=true)
-        let part = target.children.get(0)
         loop holder >= 0 and part.kind == 'ClassMemberAccess' and part.children.len() == 1:
             holder := self.flow.arena.field(holder, part.value)
             part := part.children.get(0)

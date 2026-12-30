@@ -282,6 +282,15 @@
         if node.kind in ['CallExpression', 'IndexedCall']:
             return self.scan_call(frame, node, module_name)
         let operation = self.info(node, module_name)
+        if operation is Annotation and operation.reference_module in ['@static-field', '@static-chain']:
+            let cell = self.static_storage(frame, operation, node, module_name, false)
+            if operation.reference_module == '@static-field':
+                return self.can_change(operation.inferred) ? cell : -1
+            let storage = node.children.get(0)
+            if storage.children.len() != 1:
+                self.flow_failed := true
+                return -1
+            return self.scan_member(frame, storage.children.get(0), cell, module_name, node)
         if operation is Annotation and operation.reference_module == '@primitive-static':
             let member = node.children.get(0)
             let _ = self.arguments(frame, member, module_name)
