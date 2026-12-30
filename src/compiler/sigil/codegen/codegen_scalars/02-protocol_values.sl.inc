@@ -102,9 +102,10 @@
             let held = Operand { ...receiver, value: self.retain(receiver), owned: true }
             self.hold_temporary(held)
             let types: list[string] = []
+            let instance = junction_kind(receiver.kind) ? junction_parts(receiver.kind).get(0) : receiver.kind
             for kind in method.signature.parameter_types:
-                types.append(kind == '$Self' ? receiver.kind : kind)
-            let returns = protocol_return_kind(method.signature.return_type, receiver.kind)
+                types.append(kind == '$Self' ? instance : kind)
+            let returns = protocol_return_kind(method.signature.return_type, instance)
             let call = Signature(member.value, member.token, method.signature.parameters, types, returns, [], method.signature.generics)
             call.effects := method.signature.effects
             call.default_effects := method.signature.default_effects
@@ -113,7 +114,7 @@
             let label = class_symbol(layout.name, `protocol.{member.value}`)
             let arguments = try self.call_arguments(member, call, method.signature.module_name, label, held,
                                                     bindings=method.signature.class_bindings, distributed=distributed)
-            if distributed.len() != 0:
+            if distributed.len() != 0 or junction_kind(held.kind):
                 if user_effects(call):
                     return Err(unsupported(member))
                 return self.distribute_method(member, result_kind, call, held, arguments, distributed, start)

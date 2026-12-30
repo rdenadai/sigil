@@ -29,7 +29,11 @@
                 return self.object_member(receiver, member, token, layout)
             if (method_value is Annotation and method_value.reference_module == '@junction-member' and
                 member.kind == 'CallExpression' and self.homogeneous_receiver(receiver.kind)):
-                let layout = self.layouts.object_layout(junction_parts(receiver.kind).get(0))
+                let instance = junction_parts(receiver.kind).get(0)
+                let interface_layout = self.layouts.protocol_layout(instance)
+                if interface_layout is LoweredProtocol and interface_layout.slot(member.value) >= 0:
+                    return self.protocol_member(receiver, interface_layout, member, token)
+                let layout = self.layouts.object_layout(instance)
                 if layout is LoweredClass:
                     let method = layout.method(member.value)
                     if method is ClassMethod and method.signature.generics.names.len() > 0:

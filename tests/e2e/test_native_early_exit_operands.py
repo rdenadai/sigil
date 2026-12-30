@@ -87,6 +87,7 @@ JUNCTIONS = {
     "string(any(item(`a{1}`), item(`b{1}`)).say(X) == 'b1x1')": "any(false, true)",
     "string(any(item(`a{1}`), item(`b{1}`)).say(any('c', X)) == 'b1x1')": "any(false, false, false, true)",
     "string(all(sayer(`a{1}`), sayer(`b{1}`)).say(X) == 'a1x1')": "all(true, false)",
+    "string(all(sayer(`a{1}`), sayer(`b{1}`)).say(any('c', X)) == 'a1x1')": "all(any(false, true), any(false, false))",
     "string(any(text(`a{1}`), X) == 'x1')": "any(false, true)",
     "string(any((text(`a{1}`), 1), (X, 2)) == ('x1', 2))": "any(false, true)",
     "string(any(any(text(`a{1}`), 'b'), any('c', X)) == 'x1')": "any(any(false, false), any(false, true))",
