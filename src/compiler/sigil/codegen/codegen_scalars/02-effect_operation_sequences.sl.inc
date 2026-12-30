@@ -147,6 +147,9 @@
         if handlers.len() < 2:
             return None
         if handlers.len() == 2:
+            let mixed = self.mixed_unit_sequence(routine, handlers)
+            if mixed is EffectSuspension:
+                return mixed
             let guarded = self.list_arm_sequence(routine, handlers)
             if guarded is EffectSuspension:
                 return guarded

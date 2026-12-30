@@ -208,6 +208,10 @@
                     if command.kind in ['VariableDeclaration', 'ConstantDeclaration'] and command.children.len() > 0:
                         if not self.tail_capture_quiet(command.children.get(command.children.len() - 1)):
                             return None
+                    else if (command.kind == 'AssignmentExpression' and command.token.value == ':=' and
+                             command.children.get(0).kind == 'Identifier' and saved.contains(command.children.get(0).value) and
+                             self.suspension_input_call(command.children.get(1))):
+                        continue
                     else if not self.effect_append_cleanup([command], saved):
                         return None
                 cleanup.append(Node('EffectCleanup', '', final_clause.token, final_clause.children))
