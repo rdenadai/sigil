@@ -167,3 +167,40 @@ def test_native_bitwise_complement_preserves_integer_width(native_codegen: Path,
     )
     result = build_and_run(native_codegen, tmp_path)
     assert (result.returncode, result.stdout, result.stderr) == (0, "-128\n-1\n-140737488355329\n0\n", "")
+
+
+@pytest.mark.parametrize(
+    "source,code",
+    [
+        ("let value = $value\n", "E0371"),
+        ("literal t: float32 = $value * $value\nlet value = 1e300t\n", "E0380"),
+        ("literal t: float32 = $value * 1e300\nlet value = 1.0t\n", "E0380"),
+        ("fn one(x: int32) -> int32:\n    return x\nliteral m: int32 = one($value, 2)\n", "E0306"),
+        (
+            "fn first[T](a: T, b: T) -> T:\n"
+            "    return a\n"
+            "fn show(wide: int64, small: int8) -> None:\n"
+            "    let value = first(match wide:\n"
+            "        1 => 3\n"
+            "        _ => small\n"
+            "    , wide)\n",
+            "E0373",
+        ),
+    ],
+)
+def test_numeric_literal_diagnostics_retain_source_positions_and_operand_order(
+    native_check_binary: Path, tmp_path: Path, capsys: pytest.CaptureFixture[str], source: str, code: str
+) -> None:
+    import json
+
+    from src.cli.command import main as check
+    from tests.frontend.native_check import run_check
+
+    entry = tmp_path / "main.sl"
+    entry.write_text(source)
+    assert check(["check", "--format=json", str(entry)]) == 0
+    expected = json.loads(capsys.readouterr().out)["diagnostics"]
+    assert [issue["code"] for issue in expected] == [code]
+    result = run_check(native_check_binary, tmp_path, "--format=json", "main.sl")
+    assert (result.returncode, result.stderr) == (0, "")
+    assert json.loads(result.stdout)["diagnostics"] == expected

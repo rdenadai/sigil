@@ -173,6 +173,18 @@
                 actual_types.set(index, actual)
                 let conflict = self.infer_call_argument(template, actual, fixed, bindings)
                 if conflict != '':
+                    # The delayed operand may precede the argument which
+                    # supplied its context. Diagnose in parameter order as
+                    # the reference does, without reanalyzing expressions.
+                    let ordered: map[string, string] = {}
+                    for position in 0..actual_types.len():
+                        let kind = actual_types.get(position)
+                        if kind != '' and not self.is_open(kind) and not kind.contains('Unknown'):
+                            let parameter = signature.parameter_types.get(position)
+                            let reason = self.infer_call_argument(parameter, kind, fixed, ordered)
+                            if reason != '':
+                                conflict := reason
+                                break
                     self.error(node.token, 'E0373', conflict)
                     return ''
             self.records.infer_protocol_arguments(signature.generics, bindings, self.active_generics)
