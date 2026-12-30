@@ -576,8 +576,24 @@ fn collect_file(options: BuildOptions, suite: TestPlan) -> Result[None, Error]:
     return Ok(None)
 
 fn collect_tests(options: BuildOptions, suite: TestPlan) -> Result[None, Error]:
-    for source in try discover_tests(options.source):
+    let target = try path.absolute(options.source)
+    let directory = options.directory
+    for source in try discover_tests(target):
         options.source := source
+        if options.keep_intermediates and path.is_absolute(directory) and source != target:
+            # Preserve relative directories when a suite shares one artifact root.
+            let relative = path.relative(path.parent(source), target)
+            if relative is not string or relative == '..' or relative.starts_with('../'):
+                return Err(CodegenError { message: `Test source outside suite: '{source}'` })
+            let folder = directory
+            try fs.make_dir(folder, parents=true)
+            for component in relative.split('/'):
+                if (try fs.info(folder, follow=false)).kind != 'directory':
+                    return Err(CodegenError { message: `Build directory must be a directory: '{folder}'` })
+                if component != '' and component != '.':
+                    folder := path.join(folder, component)
+                    try fs.make_dir(folder, parents=true)
+            options.directory := folder
         try collect_file(options, suite)
     return Ok(None)
 
