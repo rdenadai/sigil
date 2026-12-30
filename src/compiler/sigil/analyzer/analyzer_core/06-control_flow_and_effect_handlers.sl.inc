@@ -316,6 +316,16 @@
             self.initialized_fields := entry_fields
         self.narrowed := exits ? before : self.common_narrowing([before, self.narrowed])
         self.end_repeated_narrowing(body, [], on_break=true)
+        # A loop reads a stored tuple before it can unpack its fields. Check
+        # the full value after the body, preserving earlier semantic errors.
+        if self.errors.len() == 0 and (collection or iterator):
+            let cycle = self.records.frozen_class_cycle(kind)
+            if cycle != '':
+                let anchor = source.token
+                for target in targets:
+                    if target.kind not in ['IdentifierPattern', 'WildcardPattern']:
+                        anchor := target.token
+                self.error(anchor, 'E0379', `Recursive class field involving '{cycle}'`)
 
     fn catch_pattern(self, clause: Node, kind: string, names: PatternBindings) -> bool:
         if clause.children.len() == 1:

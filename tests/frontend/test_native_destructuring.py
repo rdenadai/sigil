@@ -1,9 +1,12 @@
 """Check fixed aggregate destructuring with the Python frontend blocked."""
 
+import json
 from pathlib import Path
 
 import pytest
 
+from src.cli.command import main
+from tests.frontend.native_check import run_check
 from tests.frontend.test_native_objects import build_and_run
 
 
@@ -144,3 +147,40 @@ fn main() -> None:
     )
     result = build_and_run(native_codegen, tmp_path)
     assert (result.returncode, result.stdout, result.stderr) == (0, "3\n4\n1\n", "")
+
+
+@pytest.mark.parametrize(
+    ("loop", "body", "codes"),
+    [
+        ("(b, c) in [(a, b)]", "b.parent := a", ["E0379"]),
+        ("i, (b, c) in [(a, b)]", "print(i)", ["E0379"]),
+        ("item in [(a, b)]", "print(1)", ["E0379"]),
+        ("_ in [(a, b)]", "print(1)", ["E0379"]),
+        ("(b, c) in [(a, b)]", "print(unknown)", ["E0361"]),
+        ("b in [a]", "b.parent := a", []),
+    ],
+)
+def test_loop_checks_frozen_copies_before_unpacking_recursive_classes(
+    native_check_binary: Path,
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+    loop: str,
+    body: str,
+    codes: list[str],
+) -> None:
+    source = tmp_path / "main.sl"
+    source.write_text(
+        f"""class Folder:
+    pub parent: Option[Folder] = None
+
+fn change(a: Folder, b: Folder):
+    a.parent := b
+    for {loop}:
+        {body}
+"""
+    )
+    assert main(["check", "--format=json", str(source)]) == 0
+    expected = json.loads(capsys.readouterr().out)["diagnostics"]
+    assert [item["code"] for item in expected] == codes
+    checked = run_check(native_check_binary, tmp_path, "--format=json", source.name)
+    assert json.loads(checked.stdout)["diagnostics"] == expected
