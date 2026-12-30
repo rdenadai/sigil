@@ -44,6 +44,8 @@ export record PropertyReport:
     complete: bool = false
     value_failed: bool = false
     flaky: bool = false
+    too_large: bool = false
+    reproduced: bool = false
     saved: bool = false
     solved: bool = false
     shrinks: int64 = 0
@@ -574,6 +576,7 @@ async fn remove_elements(search: ShrinkSearch) -> None:
         index += 1
 
 async fn shrink_property(search: ShrinkSearch) -> PropertyReplay:
+    let original = search.best
     let previous: int64 = -1
     loop can_try(search) and previous != search.shrinks:
         previous := search.shrinks
@@ -589,7 +592,14 @@ async fn shrink_property(search: ShrinkSearch) -> PropertyReplay:
         await move_between_choices(search)
         if previous == search.shrinks:
             await remove_elements(search)
-    return await replay_property(search, search.best, true)
+    let reduced = await replay_property(search, search.best, true)
+    if reduced.failed or interrupted():
+        return reduced
+    # The reduced case stopped reproducing the failure. Only persist an
+    # original case that still fails the same way when replayed on its own.
+    search.shrinks := 0
+    search.best := original
+    return await replay_property(search, original, true)
 
 async fn saved_property(program: string, index: string, owner: string, settings: PropertySettings,
                         filename: FailureFile) -> Option[PropertyResult]:
@@ -602,11 +612,12 @@ async fn saved_property(program: string, index: string, owner: string, settings:
     let search = ShrinkSearch(program, index, owner, previous.choices, settings.max_shrinks, '')
     let initial = await replay_property(search, previous.choices, true)
     if initial.failed:
+        search.best := initial.used
         search.failure := failure_key(initial.execution)
         let reduced = await shrink_property(search)
         if reduced.failed:
             let report = PropertyReport { seed: previous.seed, cases: previous.cases, counterexample: reduced.shown,
-                                          shrinks: search.shrinks, saved: true }
+                                          shrinks: search.shrinks, reproduced: true, saved: true }
             await write_failure(filename, report, search.best)
             return PropertyResult { process: reduced.execution.status, error: reduced.execution.error, report: report }
     # Keep a different counterexample written by another test runner.
@@ -633,7 +644,7 @@ async fn solved_property(program: string, index: string, owner: string, settings
         let reduced = await shrink_property(search)
         if reduced.failed:
             let report = PropertyReport { seed: settings.seed, cases: 1, counterexample: reduced.shown,
-                                          shrinks: search.shrinks, solved: true }
+                                          shrinks: search.shrinks, reproduced: true, solved: true }
             await write_failure(filename, report, search.best)
             return PropertyResult { process: reduced.execution.status, error: reduced.execution.error, report: report }
     return None
@@ -679,14 +690,17 @@ export async fn run_property(program: string, index: int64, settings: PropertySe
         return PropertyResult { process: initial.status, error: initial.error, report: final_report }
     let choices = used_choices(replay_words)
     let failure = failure_key(rerun)
-    if settings.max_shrinks > 0 and choices.len() > 0 and choices.len() < MAX_CHOICES and failure != '':
+    if choices.len() >= MAX_CHOICES:
+        let large = PropertyReport { ...report, too_large: true, counterexample: values }
+        return PropertyResult { process: rerun.status, error: rerun.error, report: large }
+    if replay is int64 and replay >= 0 and failure != '':
         let search = ShrinkSearch(program, index_text, owner, choices, settings.max_shrinks, failure)
         let simplified = await shrink_property(search)
         if simplified.failed:
-            let found = PropertyReport { ...report, counterexample: simplified.shown, shrinks: search.shrinks }
+            let found = PropertyReport { ...report, counterexample: simplified.shown, shrinks: search.shrinks, reproduced: true }
             await write_failure(failures, found, search.best)
             return PropertyResult { process: simplified.execution.status, error: simplified.execution.error, report: found }
+        let unstable = PropertyReport { ...report, flaky: not interrupted() }
+        return PropertyResult { process: rerun.status, error: rerun.error, report: unstable }
     let final_report = PropertyReport { ...report, counterexample: values }
-    if replay is int64 and replay >= 0 and failure != '':
-        await write_failure(failures, final_report, choices)
     return PropertyResult { process: rerun.status, error: rerun.error, report: final_report }

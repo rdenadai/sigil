@@ -90,6 +90,11 @@ export fn report_case(result: TestOutcome) -> None:
     let status = passed ? 'ok' : 'FAILED'
     let cases = passed and property is PropertyReport ? ` ({property.cases} cases)` : ''
     write_report(1, `test {result.name} ... {status}{cases}\n`)
+    if passed:
+        for line in result.stderr.lines():
+            if line.starts_with('note: the search for objects that nothing can reach gave up: '):
+                write_report(1, `{line}\n`)
+                break
 
 fn report_test_stream(label: string, value: string) -> None:
     if value != '':
@@ -132,7 +137,9 @@ export fn report_case_failure(result: TestOutcome) -> None:
         else:
             let noun = property.cases == 1 ? 'case' : 'cases'
             let times = property.shrinks == 1 ? 'time' : 'times'
-            let suffix = property.counterexample.len() == 0 ? '' : `, shrunk {property.shrinks} {times}`
+            let suffix = property.reproduced ? `, shrunk {property.shrinks} {times}` : ''
+            if property.too_large:
+                suffix := '; the case is too large to shrink'
             write_report(1, `property failed after {property.cases} {noun}{suffix}\n`)
         let prefix = 'counterexample:'
         for argument in property.counterexample:
@@ -147,7 +154,7 @@ fn property_json(report: PropertyReport) -> string:
     let values: list[string] = []
     for argument in report.counterexample:
         values.append(''.join([json_string(argument.name), ':', json_string(argument.text)]))
-    let example = values.len() == 0 ? 'null' : ''.join(['{', ','.join(values), '}'])
+    let example = values.len() == 0 and not report.reproduced ? 'null' : ''.join(['{', ','.join(values), '}'])
     return ''.join([
         '{"seed":', report.seed, ',"cases":', report.cases.to_string(),
         ',"shrinks":', report.shrinks.to_string(), ',"counterexample":', example, ',"flaky":', report.flaky ? 'true' : 'false',
