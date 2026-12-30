@@ -51,6 +51,8 @@ def test_cli_gate_checks_each_direct_command_including_parameterized_cases(tmp_p
         ("test_formats_files_in_place_and_leaves_clean_files_alone", "fmt"),
         ("test_config_error_points_into_the_manifest", "lint"),
         ("test_denied_rule_exits_1", "lint"),
+        ("test_public_discovery_checks_declarations_outside_test_suffix", "test"),
+        ("test_compile_errors_name_the_file_by_its_path", "legacy"),
         ("test_test_uses_the_runner", "test"),
         ("test_json_has_the_verify_stage[int8]", "legacy"),
         ("test_json_has_the_verify_stage[int32]", "legacy"),

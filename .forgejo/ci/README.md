@@ -16,11 +16,18 @@ after a group of merges.
 
 The fast tests check the compiler sources with and without LLVM using the
 Python reference. On Linux x86-64 every compiler CI run then builds the
-optimized Sigil compiler and its runtime and runs the remaining tests under
+stage-zero compiler with `--unoptimized` and its runtime. It runs the remaining tests under
 `tests/frontend` with the native adapters selected. The [report check](check-native-parity.py)
 requires representative parser, analyzer, linker and bootstrap cases. Only
 the unwritable-lock test may skip, and only if the runner can write to a
 read-only directory. Unsupported architectures fail this step explicitly.
+
+The CLI selection runs separately with the Python frontend adapters unset.
+The [pytest tracer](../../tests/benchmarks/native/trace_compiler.py) records
+which executable each test launches. CI requires direct native calls for
+selected legacy and modern commands, verification, project creation, test
+discovery, formatting and lint diagnostics. Tests that mock the Python
+toolchain exercise the reference only and cannot satisfy these requirements.
 
 On Linux x86-64 the scheduled and manual builds also exercise the installed
 bundle. Python produces the initial compiler. From that point the job uses

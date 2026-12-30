@@ -256,7 +256,7 @@ to retain per-case results, direct compiler invocations, timings and peak RSS.
 
 Use the same checkout, LLVM, worker count and filters for both runs. Set
 `compiler` to the absolute path of the installed stage 2 executable. The
-following example runs the end-to-end and package suites. The Python test
+following example covers end-to-end programs, packages and public commands. The Python test
 runner remains available in both runs.
 
 ```sh
@@ -264,14 +264,14 @@ compiler="$PWD/build/installed/sigil"
 test -x "$compiler" && test -s "$compiler.runtime.asan.a" || exit 1
 unset SIGIL_NATIVE_FRONTEND SIGIL_NATIVE_CODEGEN SIGIL_STANDALONE_E2E SIGIL_STANDALONE_EXAMPLES
 unset SIGIL_STANDALONE_PACKAGES SIGIL_RUNTIME_ARCHIVE SIGIL_SANITIZED_RUNTIME_ARCHIVE
-uv run pytest tests/e2e tests/packages -n 2 -m 'not performance' --junitxml=build/reference.xml
+uv run pytest tests/e2e tests/packages tests/cli tests/formatter tests/linter -n 2 -m 'not performance' --junitxml=build/reference.xml
 SIGIL_STANDALONE_E2E="$compiler" SIGIL_STANDALONE_PACKAGES="$compiler" \
     SIGIL_SANITIZED_RUNTIME_ARCHIVE="$compiler.runtime.asan.a" \
-    uv run pytest tests/e2e tests/packages -n 2 -m 'not performance' --junitxml=build/standalone.xml
+    uv run pytest tests/e2e tests/packages tests/cli tests/formatter tests/linter -n 2 -m 'not performance' --junitxml=build/standalone.xml
 ```
 
 The two variables route the end-to-end compiler helper, runnable examples,
-direct CLI invocations that use `compiler_command` and the package command
+direct CLI invocations that use `compiler_command` or `public_command` and the package command
 helper to the native executable. `SIGIL_STANDALONE_EXAMPLES` can select a
 different executable for examples alone. Leave it unset for a matched run. Tests that call Python APIs directly still
 exercise those APIs. Inspect the collected cases and skips as well as failures.

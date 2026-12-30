@@ -47,6 +47,8 @@ def check_commands(report: Path) -> None:
         "test_formats_files_in_place_and_leaves_clean_files_alone": {"native.fmt"},
         "test_config_error_points_into_the_manifest": {"native.lint"},
         "test_denied_rule_exits_1": {"native.lint"},
+        "test_public_discovery_checks_declarations_outside_test_suffix": {"native.test"},
+        "test_compile_errors_name_the_file_by_its_path": {"native.legacy"},
         "test_test_uses_the_runner": {"native.test"},
     }
     seen = set()
