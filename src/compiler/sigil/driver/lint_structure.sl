@@ -154,7 +154,9 @@ export fn server_print_findings(nodes: list[Node], analysis: ScalarAnalysis) -> 
             if node.value == 'print' and target == '':
                 if first.line == 0 or token.line < first.line or (token.line == first.line and token.column < first.column):
                     first := token
-        add_children(pending, node.children)
+        # The reference does not look at the default values of parameters.
+        if node.kind != 'Parameters':
+            add_children(pending, node.children)
     let findings: list[Diagnostic] = []
     if serves and first.line > 0:
         findings.append(Diagnostic {
