@@ -48,6 +48,18 @@
                 candidate := member
         return candidate
 
+    fn held_comparison(self, target: string, actual: string, operand: Node) -> bool:
+        if self.records.base(target) != 'Option':
+            return false
+        if self.can_store(target, actual, operand):
+            return true
+        let payload = self.records.arguments(target).get(0)
+        # Equality reads the storage value without constructing a new
+        # refined value or running its condition on the other operand.
+        if payload.starts_with('.refined.'):
+            return self.records.accepts(refinement_storage(payload), actual)
+        return payload == 'int8' and self.can_store('int8', actual, operand)
+
     fn binary_type(self, node: Node, expected: string = '') -> string:
         let operator = node.token.kind
         let lhs = node.children.get(0)
@@ -291,10 +303,7 @@
                 return self.ordered_comparison(node.token, left)
             let union_equality = equality and ((self.records.base(left) == 'Union' and self.records.accepts(left, right)) or
                                                 (self.records.base(right) == 'Union' and self.records.accepts(right, left)))
-            let option_equality = equality and (self.can_store(left, right, rhs) and self.records.base(left) == 'Option' or
-                                                  self.can_store(right, left, lhs) and self.records.base(right) == 'Option' or
-                                                  self.records.base(left) == 'Option' and self.records.arguments(left).get(0) == 'int8' and self.can_store('int8', right, rhs) or
-                                                  self.records.base(right) == 'Option' and self.records.arguments(right).get(0) == 'int8' and self.can_store('int8', left, lhs))
+            let option_equality = equality and (self.held_comparison(left, right, rhs) or self.held_comparison(right, left, lhs))
             if (not union_equality and not option_equality and (left != right or self.classes.get(self.records.base(left)) is ClassLayout) and
                 (self.records.contains_class(left) or self.records.contains_class(right))):
                 return self.compare_classes(node, left, right, equality)

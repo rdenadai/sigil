@@ -748,6 +748,8 @@
         if self.records.base(kind) != 'Option':
             return ''
         let payload = self.records.arguments(kind).get(0)
+        if self.records.base(payload) == 'Matrix' and operand.kind == 'MatrixLiteral':
+            return payload
         if payload == 'int8' and operand.kind == 'JunctionLiteral':
             return '@call:int8'
         if self.records.base(payload) == 'Result' and operand.kind == 'CallExpression' and operand.value in ['Ok', 'Err']:
