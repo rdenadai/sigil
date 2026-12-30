@@ -263,6 +263,10 @@
         return None
 
     fn collect_eager_requests(self, node: Node, requests: list[Node]) -> bool:
+        if node.kind == 'EffectOperandFinally':
+            return self.collect_eager_requests(node.children.get(0), requests)
+        if node.kind == 'CallExpression' and node.value == 'print' and node.children.len() == 1:
+            return self.collect_eager_requests(node.children.get(0), requests)
         if node.kind == 'EffectOperandScope':
             let binding = node.children.get(0)
             return self.collect_eager_requests(binding.children.get(0), requests) and self.collect_eager_requests(node.children.get(1), requests)
@@ -387,7 +391,8 @@
         let value = parts.len() > 1 ? Node(handler.kind, handler.value, handler.token, parts) : remaining
         body.append(Node('ReturnStatement', 'RETURN', request.token, [value]))
         let computation = Signature('', request.token, [], [], kind, body, GenericParameters())
-        let frame = EffectSuspension(computation, operation, request, [], [], [], 0, body, [], None)
+        let cleanup = self.operand_cleanup(handler.children.get(0), request)
+        let frame = EffectSuspension(computation, operation, request, cleanup, [], [], 0, body, [], None)
         for name in names:
             frame.live_captures.append(name)
         frame.live_captures.sort()
@@ -399,7 +404,8 @@
     fn eager_operand_handler(self, original: Node, kind: string) -> Result[Option[Operand], CodegenError]:
         let placeholders: list[string] = []
         let parts: list[Node] = [...original.children]
-        parts.set(0, self.expand_operand_methods(parts.get(0), placeholders))
+        let subject = self.expand_template_call(parts.get(0), placeholders)
+        parts.set(0, self.expand_operand_methods(subject, placeholders))
         let handler = Node(original.kind, original.value, original.token, parts)
         let selected = self.eager_operand_request(handler)
         let answer: Option[Operand] = None
@@ -489,6 +495,12 @@
         return Node(node.kind, node.value, node.token, parts)
 
     fn operand_scope(self, node: Node) -> Result[Operand, CodegenError]:
+        if node.kind == 'EffectOperandFinally':
+            let result = try self.expression(node.children.get(0))
+            let retained = self.retain(result)
+            if try self.block(node.children.get(1).children):
+                return Err(unsupported(node))
+            return Ok(Operand { ...result, value: retained, owned: self.needs_storage(result.kind) })
         let previous = self.values
         self.values := previous.clone()
         let start = self.managed_slots.len()

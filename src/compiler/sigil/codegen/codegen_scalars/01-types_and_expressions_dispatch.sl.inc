@@ -1,5 +1,5 @@
     fn expression(self, node: Node) -> Result[Operand, CodegenError]:
-        if node.kind == 'EffectOperandScope':
+        if node.kind in ['EffectOperandScope', 'EffectOperandFinally']:
             return self.operand_scope(node)
         if node.kind == 'EffectReceiver':
             let receiver = self.values.get('self')

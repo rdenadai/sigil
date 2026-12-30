@@ -41,7 +41,9 @@
             return in_loop
         if statement.kind == 'AssignmentExpression':
             let target = statement.children.get(0)
-            return (target.kind == 'Identifier' and target.value in local_names and
+            let global_slot = self.global_slots.get(qualified(self.scope, target.value))
+            let shared = not in_loop and global_slot is StorageSlot and global_slot.kind == self.node_kind(target)
+            return (target.kind == 'Identifier' and (target.value in local_names or shared) and
                     (self.tail_capture_quiet(statement.children.get(1)) or self.closed_loop_handler(statement.children.get(1), local_names)))
         if statement.kind == 'CallExpression' and statement.value == 'print':
             for argument in statement.children:

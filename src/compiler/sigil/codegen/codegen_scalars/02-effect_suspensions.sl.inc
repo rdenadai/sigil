@@ -713,6 +713,8 @@
         for index in 0..suspension.outer_prefix_count:
             outside.append(suspension.bindings.get(index))
         discarded.bind_suspension_values('%frame', frame_shape, suspension.frame_kinds, outside, offset=offset + routine.parameters.len())
+        if suspension.cleanup.len() > 0 and suspension.live_captures.len() > 0:
+            try self.bind_operand_environment(discarded, suspension.live_captures, request)
         if try discarded.block(suspension.cleanup, scoped=false):
             return Err(unsupported(request))
         try discarded.emit_return_value(Operand { kind: 'none', value: '0' })
@@ -730,16 +732,7 @@
         continuation.performed_value := resumption.argument
         continuation.bind_suspension_values('%frame', frame_shape, suspension.frame_kinds, routine.parameters, offset=offset)
         if suspension.live_captures.len() > 0:
-            let names = suspension.live_captures
-            let captures = `[{names.len() + 2} x ptr]`
-            for index in 0..names.len():
-                let name = names.get(index)
-                let slot = self.values.get(name)
-                if slot is not StorageSlot:
-                    return Err(unsupported(request))
-                let field = continuation.output(`getelementptr inbounds {captures}, ptr %frame, i32 0, i32 {index + 1}`)
-                let address = continuation.output(`load ptr, ptr {field}`)
-                continuation.values.set(name, StorageSlot { ...slot, address: address })
+            try self.bind_operand_environment(continuation, suspension.live_captures, request)
         continuation.prepare_postconditions(routine)
         continuation.bind_suspension_values('%frame', frame_shape, suspension.frame_kinds, suspension.bindings, offset=offset + routine.parameters.len())
         let emitted = continuation.block_with_frame_inputs(suspension.remainder, suspension.bindings, suspension.frame_kinds,

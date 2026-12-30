@@ -715,7 +715,11 @@
         return Node(value.kind, value.value, value.token, parts)
 
     fn stage_binding(self, value: Node, kind: string, pending: list[Node], placeholders: list[string]) -> Node:
-        let name = `@suspended.field.{value.token.line}.{value.token.column}.{placeholders.len()}`
+        let ordinal = placeholders.len()
+        let name = `@suspended.field.{value.token.line}.{value.token.column}.{ordinal}`
+        loop self.kinds.get(key('Identifier', value.token, name)) is Annotation:
+            ordinal += 1
+            name := `@suspended.field.{value.token.line}.{value.token.column}.{ordinal}`
         for tag in ['VariableDeclaration', 'Identifier']:
             let id = key(tag, value.token, name)
             placeholders.append(id)
