@@ -537,8 +537,10 @@
         if self.reject_class_equations(node, results, blocked):
             return ''
         self.close_open_arms(values, results)
-        let result = (self.protocol_choice(expected, values, results) or self.joins_junction_arms(expected, results) ? expected :
-                      self.close_result_choices(values, results, node.token) ?? self.join_match_types(results))
+        let result = numeric_list_member(results)
+        if result == '':
+            result := (self.protocol_choice(expected, values, results) or self.joins_junction_arms(expected, results) ? expected :
+                       self.close_result_choices(values, results, node.token) ?? self.join_match_types(results))
         if result == '' and self.errors.len() == 0 and self.unsupported is None:
             let owner = self.records.enum_type(subject)
             if expected == '' and subject.contains('$') and owner is EnumLayout and owner.variant_results.len() != 0:
@@ -566,8 +568,7 @@
         for candidate in kinds:
             let fits = true
             for kind in kinds:
-                let rounded = (kind == 'int32' and candidate == 'float32') or (kind == 'int64' and candidate == 'float64')
-                if rounded or not self.records.accepts(candidate, kind):
+                if not self.branch_accepts(candidate, kind):
                     fits := false
                     break
             if fits:

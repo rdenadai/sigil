@@ -18,6 +18,50 @@
                 return false
         return true
 
+    # Assignment may round an integer. A branch join must preserve that
+    # alternative even when the conversion happens inside another value.
+    fn branch_rounds(self, kind: string, target: string) -> bool:
+        if kind == target:
+            return false
+        let pending: list[tuple[string, string]] = [(kind, target)]
+        loop pending.len() > 0:
+            let (source, destination) = pending.get(pending.len() - 1)
+            let _ = pending.pop()
+            if source == destination:
+                continue
+            if source == 'int32' and destination == 'float32' or source == 'int64' and destination == 'float64':
+                return true
+            let wanted = self.records.base(destination)
+            let given = self.records.base(source)
+            if wanted == 'Option':
+                let payload = given == 'Option' ? self.records.arguments(source).get(0) : source
+                pending.append((payload, self.records.arguments(destination).get(0)))
+            else if wanted in ['list', 'set', 'array'] and given == wanted:
+                pending.append((self.records.arguments(source).get(0), self.records.arguments(destination).get(0)))
+            else if wanted == 'map' and given == 'map' or wanted in ['tuple', 'tuple...'] and given in ['tuple', 'tuple...']:
+                let values = self.records.arguments(source)
+                let places = self.records.arguments(destination)
+                for index in 0..values.len():
+                    pending.append((values.get(index), places.get(wanted == 'tuple...' ? 0 : index)))
+        return false
+
+    fn branch_accepts(self, target: string, source: string) -> bool:
+        if target == source:
+            return true
+        # Earlier siblings may already have formed a union. Each incoming
+        # alternative needs at least one exact destination among its members.
+        if self.records.base(source) == 'Union':
+            for member in self.records.arguments(source):
+                if not self.branch_accepts(target, member):
+                    return false
+            return true
+        if self.records.base(target) == 'Union':
+            for member in self.records.arguments(target):
+                if self.branch_accepts(member, source):
+                    return true
+            return false
+        return self.records.accepts(target, source) and not self.branch_rounds(source, target)
+
     fn join_disjoint_branches(self, kinds: list[string], token: Token) -> string:
         let parts = self.records.arguments(self.records.union_type(kinds))
         let remaining: list[string] = []
@@ -27,8 +71,8 @@
                 return ''
             let covered = false
             for other in parts:
-                let rounded = kind == 'int32' and other == 'float32' or kind == 'int64' and other == 'float64'
-                if kind != other and not rounded and self.records.accepts(other, kind) and not self.records.accepts(kind, other):
+                if (kind != other and self.records.accepts(other, kind) and not self.records.accepts(kind, other)
+                    and not self.branch_rounds(kind, other)):
                     covered := true
                     break
             if not covered and kind.contains('?'):

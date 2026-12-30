@@ -469,9 +469,9 @@
         # Do not let a wildcard match hide an ambiguous empty literal.
         if self.is_open(left) or self.is_open(right):
             return self.records.union_type([left, right])
-        if self.records.accepts(left, right):
+        if self.branch_accepts(left, right):
             return left
-        if self.records.accepts(right, left):
+        if self.branch_accepts(right, left):
             return right
         let joined = self.records.union_type([left, right])
         let members = self.records.arguments(joined)
@@ -621,18 +621,22 @@
             self.place_absent_members(key_types)
         if value_hint == '':
             self.place_absent_members(value_types)
-        let key = key_types.get(0)
-        let value = family == 'map' ? value_types.get(0) : ''
+        # Promote only when the entire key or value column is numeric.
+        # A later non-number requires the original tags of earlier items.
+        let key_number = key_hint == '' ? numeric_list_member(key_types) : ''
+        let value_number = value_hint == '' and family == 'map' ? numeric_list_member(value_types) : ''
+        let key = key_number == '' ? key_types.get(0) : key_number
+        let value = family == 'map' and value_number == '' ? value_types.get(0) : value_number
         for index in 1..keys.len():
             let placed = key_types.get(index)
-            if placed != key:
+            if key_number == '' and placed != key:
                 if key_hint != '':
                     self.skip(node.children.get(index).token)
                     return ''
                 key := self.inferred_member(node, family, key, placed, key_types)
                 if key == '':
                     return ''
-            if family == 'map' and value_types.get(index) != value:
+            if family == 'map' and value_number == '' and value_types.get(index) != value:
                 if value_hint != '':
                     self.skip(node.children.get(index).token)
                     return ''
