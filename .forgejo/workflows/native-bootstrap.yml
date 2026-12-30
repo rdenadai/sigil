@@ -1,6 +1,8 @@
 name: Sigil native bootstrap
 
 on:
+  pull_request:
+    branches: [main]
   workflow_dispatch:
     inputs:
       seed_url:
@@ -22,6 +24,12 @@ defaults:
 
 jobs:
   native-bootstrap:
+    # A partial pin must fail validation. An unconfigured PR has no bootstrap proof.
+    if: >-
+      github.event_name == 'workflow_dispatch' ||
+      vars.SIGIL_SEED_URL != '' ||
+      vars.SIGIL_SEED_SHA256 != '' ||
+      vars.SIGIL_SEED_REVISION != ''
     runs-on: ubuntu
     timeout-minutes: 90
     container:
@@ -55,9 +63,9 @@ jobs:
 
       - name: Rebuild and test the distribution without Python
         env:
-          SIGIL_SEED_URL: ${{ inputs.seed_url }}
-          SIGIL_SEED_SHA256: ${{ inputs.seed_sha256 }}
-          SIGIL_SEED_REVISION: ${{ inputs.seed_revision }}
+          SIGIL_SEED_URL: ${{ inputs.seed_url || vars.SIGIL_SEED_URL }}
+          SIGIL_SEED_SHA256: ${{ inputs.seed_sha256 || vars.SIGIL_SEED_SHA256 }}
+          SIGIL_SEED_REVISION: ${{ inputs.seed_revision || vars.SIGIL_SEED_REVISION }}
         run: |
           case "$SIGIL_SEED_URL" in
             https://*) ;;

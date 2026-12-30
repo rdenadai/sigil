@@ -96,3 +96,8 @@ for inspection.
 
 The **Sigil native bootstrap** workflow runs the same validation with a trusted
 seed URL, SHA-256, and source commit supplied when the workflow is started.
+For pull requests targeting `main`, set the Forgejo repository variables
+`SIGIL_SEED_URL`, `SIGIL_SEED_SHA256` and `SIGIL_SEED_REVISION` to pin an
+approved release. Use a public HTTPS URL without credentials. A partial
+configuration fails. With no variables the job is skipped and cannot count
+as evidence for promoting the compiler. Keep the pin independent of PR files.
