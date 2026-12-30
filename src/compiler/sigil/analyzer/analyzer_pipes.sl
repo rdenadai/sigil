@@ -16,9 +16,12 @@ export fn lower_pipe_stage(stage: Node, left: Node, token: Token) -> Node:
         let selector = stage.children.get(1)
         let call = lower_pipe_stage(selector, left, selector.token)
         return Node(stage.kind, stage.value, stage.token, [stage.children.get(0), call])
-    if stage.kind == 'ClassMemberAccess' and stage.children.len() == 1:
+    if stage.kind == 'ClassMemberAccess' and stage.children.len() > 0:
         let next = stage.children.get(0)
-        return Node(stage.kind, stage.value, stage.token, [lower_pipe_stage(next, left, next.token)])
+        let children = [lower_pipe_stage(next, left, next.token)]
+        for index in 1..stage.children.len():
+            children.append(stage.children.get(index))
+        return Node(stage.kind, stage.value, stage.token, children)
     let arguments: list[Node] = [left]
     for part in stage.children:
         arguments.append(part)
