@@ -614,3 +614,22 @@ def test_a_member_of_a_module_in_a_folder(tmp_path: Path, runner: Runner) -> Non
     (tmp_path / "app/text.sl").write_text("export fn h() -> int64:\n    return 0\nexport let g: int64 = 1\n")
     source = "import app.math\nimport app.text\nconst VALUE = comptime (app.math.g() + app.text.h())\n"
     assert constants(tmp_path, runner, source + MAIN) == {"VALUE": "4"}
+
+
+@pytest.mark.parametrize("body", ["n + 1", "loud(n)"])
+def test_check_comptime_pure_callback_shadowing_a_local_constant(tmp_path: Path, body: str) -> None:
+    source = f"""fn loud(n: int64) -> int64:
+    print(n)
+    return n
+fn ap(g: Callable[int64, int64] & {{}}, n: int64) -> int64:
+    return g(n)
+pure fn f() -> int64:
+    const n: int64 = 3
+    return comptime ap(lambda n: int64 => {body}, n)
+"""
+    found = errors(tmp_path, Runner(tmp_path, check=True), source + MAIN, check=True)
+    if body == "loud(n)":
+        assert [(error.code, error.line) for error in found] == [("E0405", 8)]
+        assert "calls 'loud', which prints" in found[0].message
+    else:
+        assert found == []

@@ -327,3 +327,32 @@ def test_native_purity_allows_exported_lists_until_they_are_mutated(
     assert (result.returncode, result.stderr) == (0, "")
     diagnostics = json.loads(result.stdout)["diagnostics"]
     assert diagnostics == expected
+
+
+@pytest.mark.parametrize("noisy", [False, True])
+def test_check_proves_callback_before_comptime_folding(native_codegen: Path, tmp_path: Path, noisy: bool) -> None:
+    # The bootstrap check loses track of the shadowing lambda after folding
+    # and reports E0393 even when both executable paths return 4.
+    source = tmp_path / "main.sl"
+    body = "loud(n)" if noisy else "n + 1"
+    source.write_text(
+        f"""fn loud(n: int64) -> int64:
+    print(n)
+    return n
+fn ap(g: Callable[int64, int64] & {{}}, n: int64) -> int64:
+    return g(n)
+fn f() -> int64:
+    const n: int64 = 3
+    return comptime ap(lambda n: int64 => {body}, n)
+""",
+        encoding="utf-8",
+    )
+    check = subprocess.run(
+        [native_codegen, "check", "--format=json", source], text=True, capture_output=True, check=True
+    )
+    diagnostics = json.loads(check.stdout)["diagnostics"]
+    if noisy:
+        assert [(d["code"], d["line"], d["column"]) for d in diagnostics] == [("E0405", 8, 12)]
+        assert "calls 'loud', which prints" in diagnostics[0]["message"]
+    else:
+        assert diagnostics == []
