@@ -1,8 +1,10 @@
 """CLI option boundaries. Coverage program: docs/examples/01-basics/02-variables.sl."""
 
 import json
+import os
 from pathlib import Path
 import subprocess
+import sys
 
 import pytest
 
@@ -37,6 +39,29 @@ def test_invalid_arguments_stop_before_build_or_test(
     assert (result.returncode, result.stdout) == (2, "")
     assert message in result.stderr
     assert list(tmp_path.iterdir()) == [source]
+
+
+@pytest.mark.parametrize("program", ["fn main():\n    print(1)\n", "fn main():\n    print(x)\n"], ids=["ok", "error"])
+def test_check_writes_the_json_of_the_reference(native_codegen: Path, tmp_path: Path, program: str) -> None:
+    (tmp_path / "main.sl").write_text(program)
+    args = ["check", "--format=json", "main.sl"]
+    native = subprocess.run([native_codegen, *args], cwd=tmp_path, text=True, capture_output=True, timeout=20)
+    assert native.stdout == reference(tmp_path, args).stdout
+
+
+def test_a_bad_value_prints_the_usage_of_the_reference(native_codegen: Path, tmp_path: Path) -> None:
+    args = ["test", "--seed", "-1", "main.sl"]
+    native = subprocess.run([native_codegen, *args], cwd=tmp_path, text=True, capture_output=True, timeout=20)
+    expected = reference(tmp_path, args)
+    assert (native.returncode, native.stderr) == (expected.returncode, expected.stderr)
+
+
+def reference(folder: Path, args: list[str]) -> subprocess.CompletedProcess[str]:
+    env = {name: value for name, value in os.environ.items() if not name.startswith("SIGIL_NATIVE_")}
+    env["PYTHONPATH"] = str(Path(__file__).resolve().parents[2])
+    return subprocess.run(
+        [sys.executable, "-m", "src.cli", *args], cwd=folder, env=env, text=True, capture_output=True, timeout=30
+    )
 
 
 def test_json_capture_conflict_is_a_command_error(native_codegen: Path, tmp_path: Path) -> None:

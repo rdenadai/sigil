@@ -11,6 +11,7 @@ from check_command import check_failure
 from codegen_driver import IrFiles, compile_loaded_artifacts, compile_tests, compile_verified_artifacts
 from codegen_errors import CodegenError
 from command_values import property_number, separate_value
+from cli_usage import value_problem
 from codegen_libraries import runtime_libraries
 from compiler_diagnostics import Diagnostic, SourceFailure, diagnostic_text, write_report
 from compiler_dump import write_frontend
@@ -622,8 +623,11 @@ fn collect_tests(options: BuildOptions, suite: TestPlan) -> Result[None, Error]:
     return Ok(None)
 
 fn test_option_error(suite: TestPlan, message: string) -> TestPlan:
-    let _ = io.stderr().write_line(message)
-    let _ = io.stderr().write_line(TEST_USAGE)
+    if message.starts_with('argument '):
+        let _ = io.stderr().write_line(value_problem('test', message))
+    else:
+        let _ = io.stderr().write_line(message)
+        let _ = io.stderr().write_line(TEST_USAGE)
     suite.status := 2
     return suite
 

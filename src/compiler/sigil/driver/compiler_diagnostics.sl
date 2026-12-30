@@ -57,31 +57,47 @@ fn json_optional(value: string) -> string:
 fn json_position(value: int64) -> string:
     return value <= 0 ? 'null' : value.to_string()
 
+# The names and JSON values of one diagnostic, in the order of the reference.
+fn diagnostic_fields(diagnostic_file: string, issue: Diagnostic) -> list[tuple[string, string]]:
+    let fields = [
+        ('stage', json_string(issue.stage)),
+        ('severity', json_string(issue.severity)),
+        ('code', json_optional(issue.code)),
+        ('message', json_string(issue.message)),
+        ('file', json_string(issue.filename == '' ? diagnostic_file : issue.filename)),
+        ('line', json_position(issue.line)),
+        ('column', json_position(issue.column)),
+        ('endLine', json_position(issue.end_column > 0 ? issue.line : 0)),
+        ('endColumn', json_position(issue.end_column)),
+        ('note', json_optional(issue.note)),
+        ('help', json_optional(issue.help)),
+    ]
+    if issue.rule != '':
+        fields.append(('rule', json_string(issue.rule)))
+    return fields
+
 export fn diagnostic_rows(diagnostic_file: string, entries: list[Diagnostic]) -> string:
     let rows: list[string] = []
     for issue in entries:
-        let fields = [
-            ''.join(['"stage":', json_string(issue.stage)]),
-            ''.join(['"severity":', json_string(issue.severity)]),
-            ''.join(['"code":', json_optional(issue.code)]),
-            ''.join(['"message":', json_string(issue.message)]),
-            ''.join(['"file":', json_string(issue.filename == '' ? diagnostic_file : issue.filename)]),
-            ''.join(['"line":', json_position(issue.line)]),
-            ''.join(['"column":', json_position(issue.column)]),
-            ''.join(['"endLine":', json_position(issue.end_column > 0 ? issue.line : 0)]),
-            ''.join(['"endColumn":', json_position(issue.end_column)]),
-            ''.join(['"note":', json_optional(issue.note)]),
-            ''.join(['"help":', json_optional(issue.help)]),
-        ]
-        if issue.rule != '':
-            fields.append(''.join(['"rule":', json_string(issue.rule)]))
+        let fields: list[string] = []
+        for field in diagnostic_fields(diagnostic_file, issue):
+            let (name, value) = field
+            fields.append(`"{name}":{value}`)
         rows.append(''.join(['{', ','.join(fields), '}']))
     return ','.join(rows)
 
+# The envelope of one file, indented as the reference writes it.
 export fn diagnostic_json(filename: string, diagnostic_file: string, entries: list[Diagnostic]) -> string:
     let file = filename == '' ? 'null' : json_string(filename)
-    return ''.join(['{"schema":"sigilc.diagnostics/1","file":', file,
-                    ',"diagnostics":[', diagnostic_rows(diagnostic_file, entries), ']}'])
+    let rows: list[string] = []
+    for issue in entries:
+        let fields: list[string] = []
+        for field in diagnostic_fields(diagnostic_file, issue):
+            let (name, value) = field
+            fields.append(`      "{name}": {value}`)
+        rows.append(''.join(['    {\n', ',\n'.join(fields), '\n    }']))
+    let listed = rows.len() == 0 ? '[]' : ''.join(['[\n', ',\n'.join(rows), '\n  ]'])
+    return ''.join(['{\n  "schema": "sigilc.diagnostics/1",\n  "file": ', file, ',\n  "diagnostics": ', listed, '\n}'])
 
 export fn diagnostic_text(filename: string, failure: SourceFailure) -> string:
     let rows: list[string] = []

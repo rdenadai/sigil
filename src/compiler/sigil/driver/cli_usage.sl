@@ -55,6 +55,10 @@ fn failure(command: string, message: string) -> string:
     let name = command == 'sigil' ? 'sigil' : `sigil {command}`
     return `{command_usage(command)}\n{name}: error: {message}`
 
+# The text for a value that a command rejects, such as `--seed -1`.
+export fn value_problem(command: string, message: string) -> string:
+    return failure(command, message)
+
 fn negative_number(value: string) -> bool:
     return value.len() > 1 and value.slice(1, 2) >= '0' and value.slice(1, 2) <= '9'
 
