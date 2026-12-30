@@ -268,22 +268,31 @@
         self.resumable := previous
         return found
 
+    # Whether an operand that requests comes after another value of its expression.
+    fn operand_follows_value(self, node: Node, frames: ResumableFrames) -> bool:
+        if node.kind == 'ChainedComparisonExpression':
+            return self.follows_value(node.children, frames)
+        return match self.strict_operands(node):
+            Ok(items) => self.follows_value(items, frames)
+            Err(_) => true
+
+    fn follows_value(self, items: list[Node], frames: ResumableFrames) -> bool:
+        let earlier = false
+        for item in items:
+            if self.resumable_performs(item, frames, {}):
+                if earlier:
+                    return true
+                earlier := true
+            else if not self.resumable_constant(item) and item.kind != 'StringLiteral':
+                earlier := true
+        return false
+
     fn keeps_operands(self, node: Node, frames: ResumableFrames, visited: set[string]) -> bool:
         if node.kind == 'AssignmentExpression' and node.token.kind != ':=' and node.children.len() == 2:
             if self.resumable_performs(node.children.get(1), frames, {}):
                 return true
-        let operands = node.kind == 'ChainedComparisonExpression' ? Ok(node.children) : self.strict_operands(node)
-        match operands:
-            Ok(items) =>
-                let earlier = false
-                for item in items:
-                    if self.resumable_performs(item, frames, {}):
-                        if earlier:
-                            return true
-                        earlier := true
-                    else if not self.resumable_constant(item) and item.kind != 'StringLiteral':
-                        earlier := true
-            Err(_) => return true
+        if self.operand_follows_value(node, frames):
+            return true
         if node.kind == 'CallExpression' and node.value not in visited:
             let target = self.signatures.get(qualified(self.scope, node.value))
             if target is Signature and user_effects(target):
