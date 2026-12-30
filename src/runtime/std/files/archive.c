@@ -73,7 +73,10 @@ static const library *crypto(void) {
     };
     for (size_t index = 0; index < sizeof(wanted) / sizeof(*wanted); ++index) {
         void *symbol = dlsym(handle, wanted[index].name);
-        if (symbol == NULL) return NULL;
+        if (symbol == NULL) {
+            dlclose(handle);
+            return NULL;
+        }
         memcpy(wanted[index].place, &symbol, sizeof(symbol));
     }
     int nobody = 0;
@@ -81,6 +84,7 @@ static const library *crypto(void) {
         loaded = found;
         atomic_store(&state, 2);
     } else {
+        dlclose(handle);
         while (atomic_load(&state) != 2) usleep(1);
     }
     return &loaded;
@@ -521,6 +525,10 @@ sigil_list *sigil_archive_pack(packer *used, const sigil_list *data, uint8_t las
             finish_aes(&used->lock, tag);
             put(&found, &capacity, tag, AES_TAG);
         }
+    }
+    if (found.length != 0 && found.length <= capacity / 2) {
+        uint8_t *packed = realloc(found.bytes, found.length);
+        if (packed != NULL) found.bytes = packed;
     }
     return sigil_file_bytes_list(byte_ops, &found);
 }

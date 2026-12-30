@@ -71,7 +71,7 @@ static uint8_t generator_pull(void *source, void *output, sigil_pipeline_error_v
     sigil_generator *generator = source;
     if (generator->running) die("generator pulled itself while running");
     if (generator->finished) return 0;
-    if (generator->fiber == NULL) generator->fiber = sigil_fiber_new(generator_main, generator);
+    if (generator->fiber == NULL) generator->fiber = sigil_fiber_new_generator(generator_main, generator);
     generator->output = output;
     generator->status = 0;
     generator_resume(generator);

@@ -18,6 +18,9 @@ struct sigil_list {
     uint8_t *data;
 };
 
+/* Takes ownership of an already initialized, free-compatible payload. */
+sigil_list *sigil_list_adopt(const sigil_type_ops *ops, void *data, uint64_t length, uint64_t capacity);
+
 /* The runtime can call a method that the program wrote for an element, such as `to_string` or `equals`. That method can change or
  * drop the list that the runtime is reading, so a held list stays alive, and a change to it traps. */
 static inline void sigil_list_hold(const sigil_list *list) {

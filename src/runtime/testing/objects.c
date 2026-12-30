@@ -258,6 +258,12 @@ void sigil_test_finish(void) {
     static uint8_t gave_up;
     uint8_t allowed = cycles_allowed;
     cycles_allowed = 0;
+    if (allowed && living_count == 0) {
+        free(living);
+        living = NULL;
+        living_capacity = 0;
+        return;
+    }
     if (allowed) {
         /* What this case left stays, and a search after a later case would find it. An object that is not registered
            counts as an owner. The old table stays too, so the leak checker still reaches these objects. */
