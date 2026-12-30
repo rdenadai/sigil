@@ -147,6 +147,7 @@
   {"path": "04-expert/30-contracts.sl", "exit_code": 0, "stdout": "Account { owner: ana, balance: 70 }\nOk(Account { owner: ana, balance: 60 })\nErr(ana has only 100)\n9\n1\n"},
   {"path": "04-expert/30b-loop-contracts.sl", "exit_code": 0, "stdout": "5050\n9\n35\n"},
   {"path": "04-expert/30c-recursion-contracts.sl", "exit_code": 0, "stdout": "12\n3\n2\n1\ntrue\n"},
+  {"path": "04-expert/30d-tail-recursion.sl", "exit_code": 0, "stdout": "0\n50000005000000\n"},
   {"path": "04-expert/31-refinement-types.sl", "exit_code": 0, "stdout": "web:8080\nmail:25\nName requires 0 < len(value) <= 12\nPort requires 1 <= value <= 65535\n8081\n[22, 8081, 8080]\nboth are ports\n7\n3\n"},
   {"path": "04-expert/32-static-verification.sl", "exit_code": 0, "stdout": "2147483323\n100\n1\n25\n22\n22\ntrue\n5050\n"},
   {"path": "04-expert/32a-verified-lists.sl", "exit_code": 0, "stdout": "12 to 95\n1\n-1\n[2, 200]\n[4, 3]\n"},
