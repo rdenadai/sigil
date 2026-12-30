@@ -463,6 +463,8 @@
             let arguments: list[string] = []
             for part in composite.arguments:
                 arguments.append(self.substitute(part, bindings))
+            if composite.base == '$projection' and arguments.len() == 3:
+                return self.associated_member_type(arguments.get(0), arguments.get(1), arguments.get(2))
             return self.apply_type(composite.base, arguments)
         return template
 

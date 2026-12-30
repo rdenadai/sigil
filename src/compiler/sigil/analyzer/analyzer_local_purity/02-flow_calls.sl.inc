@@ -259,6 +259,15 @@
             let protocol_type = unit.layouts.protocol_layout(info.reference_name)
             if protocol_type is RecordLayout:
                 let method = protocol_type.methods.get(node.value)
+                if (method is ClassMethod and method.signature.finish_parameter == '' and frame.declared_pure and
+                    info.reference_module == '@bound-method' and info.inferred.starts_with('$projection[')):
+                    # The method is checked against its concrete implementation
+                    # separately. Keep possible result aliases until then.
+                    let held = arena.make(opaque=true)
+                    let _ = arena.join(held, receiver)
+                    for argument in arguments:
+                        let _ = arena.join(held, argument)
+                    return held
                 if method is ClassMethod and method.signature.finish_parameter == 'self':
                     let label = protocol_type.source_name
                     let target = self.info(site, module_name)

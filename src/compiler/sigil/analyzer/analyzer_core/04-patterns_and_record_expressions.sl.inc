@@ -490,6 +490,10 @@
 
     fn bound_method_signature(self, layout: RecordLayout, bound: string, method: ClassMethod, receiver: string) -> Signature:
         let bindings = self.records.protocol_bindings(layout, bound, receiver)
+        if receiver.starts_with('$'):
+            for slot in layout.associated_types:
+                if bindings.get(`${slot}`, '') == '.associated':
+                    bindings.set(`${slot}`, self.records.associated_member_type(receiver, bound, slot))
         let declared = method.signature
         let parameters: list[string] = []
         for kind in declared.parameter_types:
@@ -577,7 +581,7 @@
                     self.error(member.token, 'E0368', `Static method '{member.value}' must be called on its type`,
                                help=`Write {tick}{name}.{member.value}(...){tick}`)
                     return ''
-                if not self.associated_member_available(layout, bound, member):
+                if not receiver.starts_with('$') and not self.associated_member_available(layout, bound, member):
                     return ''
                 let signature = self.bound_method_signature(layout, bound, required, receiver)
                 self.track_blocking_call(member, signature)

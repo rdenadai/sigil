@@ -29,6 +29,23 @@
                 return None
         return enumeration
 
+    # Keep the source parameter together with the protocol and the slot.
+    # Two parameters with the same bound can choose different witnesses.
+    pub fn associated_member_type(self, receiver: string, bound: string, slot: string) -> string:
+        let layout = self.protocol_layout(bound)
+        let witness = self.class_layouts.get(self.base(receiver))
+        if layout is RecordLayout and witness is ClassLayout:
+            let fixed = self.bindings(layout, bound)
+            for name in layout.associated_types:
+                if fixed.get(`${name}`, '') == '.associated':
+                    let _ = fixed.remove(`${name}`)
+            let inferred: map[string, string] = {}
+            self.infer_class_members(layout, witness, receiver, fixed, {}, inferred)
+            let actual = inferred.get(`${slot}`)
+            if actual is string:
+                return actual
+        return self.apply_type('$projection', [receiver, bound, slot])
+
     fn associated_conformance(self, actual: string, required: string, layout: RecordLayout,
                               active: GenericParameters, visited: set[string]) -> string:
         let substitutions = self.bindings(layout, required)

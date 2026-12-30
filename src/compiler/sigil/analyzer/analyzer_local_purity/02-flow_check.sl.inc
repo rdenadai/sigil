@@ -55,7 +55,13 @@
         self.finish_flow()
         for fact in frame.facts.found:
             if fact.kind in ['bound', 'promise']:
-                let parameter = fact.subject.starts_with('$') ? fact.subject.slice(1, fact.subject.len()) : fact.subject
+                let source = fact.subject
+                let unit = self.units.get(module_name)
+                if source.starts_with('$projection[') and unit is ModuleExports:
+                    let parts = unit.layouts.arguments(source)
+                    if parts.len() == 3:
+                        source := parts.get(0)
+                let parameter = source.starts_with('$') ? source.slice(1, source.len()) : source
                 let layout = self.classes.get(owner)
                 if (not signature.pure or frame.index != 0 or
                     not signature.generics.names.contains(parameter) and
