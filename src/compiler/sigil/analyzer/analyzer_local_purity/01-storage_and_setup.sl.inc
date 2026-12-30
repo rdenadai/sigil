@@ -84,6 +84,7 @@ class LocalPurity:
     local_headers: map[string, Signature] = {}
     constructor_owners: map[int64, string] = {}
     flow_failed: bool = false
+    checking_override: bool = false
     sequence_id: int64 = 0
     sites: map[string, Token] = {}
     contexts: map[string, int64] = {}

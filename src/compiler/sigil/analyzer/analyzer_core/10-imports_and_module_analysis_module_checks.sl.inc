@@ -107,6 +107,7 @@
                 let field = layout.fields.get(name)
                 if field is ClassField:
                     fields.set(name, field.kind)
+            self.validate_inherited_pure_dispatch(layout)
             for name in layout.methods.keys():
                 let method = layout.methods.get(name)
                 if method is not ClassMethod:
@@ -126,22 +127,34 @@
                     self.check_purity(method.signature, `{layout.node.value}.{name}`, fields, owner=layout.name)
 
     fn check_pure_override(self, layout: ClassLayout, method: ClassMethod, inherited: ClassLayout,
-                           name: string, fields: map[string, string]) -> None:
+                           name: string, fields: map[string, string], receiver: Option[ClassLayout] = None) -> None:
         let routine = method.signature
-        if (method.is_abstract or method.is_static or routine.asynchronous or routine.blocking or
-            routine.effects.len() != 0 or routine.generator_element != '' or routine.generics.names.len() != 0):
-            self.skip(method.node.token)
+        let at = receiver is ClassLayout ? receiver.node.token : method.node.token
+        if method.is_static:
+            return
+        let home = layout.module_name == self.module_name ? self.exports : self.modules.get(layout.module_name)
+        if (home is not ModuleExports or method.is_abstract or routine.asynchronous or routine.blocking or
+            routine.effects.len() != 0 or routine.generator_element != ''):
+            self.skip(at)
             return
         let subject = `{layout.node.value}.{name}`
-        let quick = self.initial_purity(routine, subject, fields)
+        let quick = (layout.module_name == self.module_name and routine.generics.names.len() == 0 ?
+                     self.initial_purity(routine, subject, fields) : PurityFailure { token: routine.token })
         let failure = (quick is PurityFailure and quick.description == '' ?
-                       prove_local_purity(routine, self.module_name, self.exports, self.modules, owner=layout.name) : quick)
+                       prove_local_purity(routine, layout.module_name, home, self.modules, owner=layout.name,
+                                          checking_override=true) : quick)
         if failure is PurityFailure:
             if failure.description == '':
-                self.skip(method.node.token)
+                self.skip(at)
                 return
-            let note = `See line {failure.token.line}. A pure function is needed because '{inherited.node.value}.{name}' is declared pure`
-            self.error(method.node.token, 'E0393', `'{subject}' overrides a pure method but is not pure: it {failure.description}`, note=note)
+            let reason = `A pure function is needed because '{inherited.node.value}.{name}' is declared pure`
+            let note = layout.module_name == self.module_name ? `See line {failure.token.line}. {reason}` : reason
+            let start = (receiver is ClassLayout ? `'{receiver.node.value}' takes '{name}' from '{layout.node.value}', which is not pure` :
+                         `'{subject}' overrides a pure method but is not pure`)
+            let help = ''
+            if failure.code == 'E0393':
+                help := ''.join([`Declare '{subject}' with `, '`pure fn`', `, so that the type of '{failure.reason}' is checked where the program gives it`])
+            self.error(at, 'E0393', `{start}: it {failure.description}`, note=note, help=help)
 
     fn check_pure_callbacks(self) -> None:
         for callback in self.pure_bound_callbacks:

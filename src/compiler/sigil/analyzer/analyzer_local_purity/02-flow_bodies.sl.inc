@@ -16,7 +16,8 @@
         frame.asynchronous := signature.asynchronous
         if (signature.c_import_name != '' or
             signature.effects.len() > 0 or signature.native_intrinsic != '' or
-            signature.generics.names.len() > 0 and not signature.pure and types.len() == 0):
+            signature.generics.names.len() > 0 and not signature.pure and types.len() == 0 and
+            not (self.checking_override and frame.index == 0)):
             self.flow_failed := true
             return frame
         if owner != '':

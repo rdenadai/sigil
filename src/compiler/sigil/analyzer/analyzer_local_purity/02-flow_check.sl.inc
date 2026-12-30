@@ -53,6 +53,26 @@
         if self.flow_failed:
             return None
         self.finish_flow()
+        if self.checking_override:
+            let direct = self.first_impurity(frame)
+            if direct is PurityFailure:
+                return direct
+            # An override omitting pure has nowhere to check the effects of
+            # a future type argument. Report that open promise only after
+            # looking for a concrete effect in the overriding body itself.
+            for index in 0..frame.facts.found.len():
+                let fact = frame.facts.found.get(index)
+                if fact.kind not in ['bound', 'promise']:
+                    continue
+                let causes = frame.facts.reasons.get(index)
+                let cause = self.ordered_causes(fact, causes).get(0)
+                let at = self.sites.get(cause.site, signature.token)
+                let subject = fact.subject
+                let name = subject.starts_with('$') ? subject.slice(1, subject.len()) : subject
+                let target = fact.method
+                let action = `calls '{name}.{target}'`
+                return PurityFailure { token: at, code: 'E0393', description: action, action: action, reason: name }
+            return None
         for fact in frame.facts.found:
             if fact.kind in ['bound', 'promise']:
                 let source = fact.subject
