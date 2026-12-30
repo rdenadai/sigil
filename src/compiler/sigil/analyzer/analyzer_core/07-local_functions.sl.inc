@@ -314,7 +314,12 @@
             actual := self.records.apply_type(family, [parameter, returned])
             self.annotate(node, actual, routine.module_name, routine.name)
         else:
+            let before = self.errors.len()
             actual := self.expression_type(expression, target)
+            if (actual == '' and self.errors.len() > before and expression.kind == 'Identifier' and
+                self.lookup(expression.value) < 0 and self.functions.get(expression.value) is None):
+                # The reference also rejects the decorator that has no type.
+                self.error(expression.token, 'E0384', 'Decorator must be a unary callable')
         if actual == '':
             return ''
         let effects = callable_effects(actual)
