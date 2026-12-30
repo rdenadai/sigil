@@ -86,7 +86,10 @@ fi
     assert (checked.returncode, checked.stderr) == (0, "")
     assert json.loads(checked.stdout)["diagnostics"] == []
     query = (tmp_path / "query.smt2").read_text(encoding="utf-8")
-    assert "(=> (not (= v1 2147483647))" in query
+    # The overflow is asked about on the way past the guard only.
+    assert "(define-fun t2 () Bool (= v1 (_ bv2147483647 32)))" in query
+    assert "(define-fun t3 () Bool (not t2))" in query
+    assert "(assert t3)" in query
 
 
 @pytest.mark.e2e
@@ -116,7 +119,7 @@ fn main() -> None:
         """#!/bin/sh
 if [ "$1" = '--version' ]; then
     printf 'Z3 version 4.13.3\n'
-elif /bin/grep -Fq '(=> (< v1 2147483647)'; then
+elif /bin/grep -Fq '(bvslt v1 (_ bv2147483647 32))'; then
     printf 'unsat\n'
 else
     printf 'sat\n((v1 2147483647))\n'

@@ -278,6 +278,10 @@ export class Program:
         let enumeration = self.enumeration(unit, kind)
         if enumeration is EnumLayout:
             for variant in enumeration.variants:
+                # A variant whose declared result is another instance is never a value of this one.
+                let result = enumeration.variant_results.get(variant, '')
+                if result != '' and not self.could_be(unit, result, kind, enumeration.generics.names):
+                    continue
                 let layout = records.get(enumeration.records.get(variant, ''))
                 let short = variant.split('.').pop() ?? variant
                 if layout is RecordLayout:
@@ -290,6 +294,20 @@ export class Program:
         if layout is RecordLayout:
             found.append(self.field_shape(unit, layout, kind, ''))
         return found
+
+    # Whether a type that a variant declares, with parameters in it, can be the type `actual`.
+    fn could_be(self, unit: int64, template: string, actual: string, generics: list[string]) -> bool:
+        if template == actual or generics.contains(template.replace('$', '')):
+            return true
+        let records = self.units.get(unit).records
+        let wanted = records.arguments(template)
+        let found = records.arguments(actual)
+        if records.base(template) != records.base(actual) or wanted.len() != found.len() or wanted.len() == 0:
+            return false
+        for index in 0..wanted.len():
+            if not self.could_be(unit, wanted.get(index), found.get(index), generics):
+                return false
+        return true
 
     # Whether a comparison or the text of such a value runs no code of the program.
     pub fn runs_no_method(self, unit: int64, kind: string, seen: set[string] = {}) -> bool:
