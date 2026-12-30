@@ -127,8 +127,33 @@
         evaluator.home_safe_member_types := self.exports.safe_member_types
         return evaluator
 
+    # A completed comptime expression carries its storage type, including
+    # the type arguments of containers. Nominal field declarations stay
+    # unchanged and the evaluator still proves refinements before embedding.
+    fn embedded_type(self, kind: string) -> string:
+        if not kind.contains('.refined.'):
+            return kind
+        if kind.starts_with('.refined.'):
+            return refinement_storage(kind)
+        let arguments = self.records.arguments(kind)
+        if arguments.len() == 0:
+            return kind
+        let parts: list[string] = []
+        for argument in arguments:
+            parts.append(self.embedded_type(argument))
+        return self.records.apply_type(self.records.base(kind), parts)
+
+    fn embedded_constant(self, value: ConstantValue) -> ConstantValue:
+        let storage = self.embedded_type(value.kind)
+        if storage == value.kind:
+            return value
+        let items: list[ConstantValue] = []
+        for child in value.items:
+            items.append(self.embedded_constant(child))
+        return ConstantValue(storage, value.number, value.real, value.text, items, value.fields, value.variant, value.frozen)
+
     fn record_comptime(self, node: Node, kind: string, value: ConstantValue) -> string:
-        let converted = constant_cast(kind, value)
+        let converted = constant_cast(self.embedded_type(kind), self.embedded_constant(value))
         return match converted:
             Ok(named) => self.keep_comptime(node, named)
             Err(problem) => self.comptime_failure(node, problem)

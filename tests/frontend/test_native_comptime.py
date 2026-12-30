@@ -650,3 +650,19 @@ fn main() -> None:
     )
     result = build_and_run(native_codegen, tmp_path)
     assert (result.returncode, result.stdout, result.stderr) == (0, "name:4\n", "")
+
+
+@pytest.mark.e2e
+def test_native_comptime_embeds_refined_elements_as_storage(native_codegen: Path, tmp_path: Path) -> None:
+    (tmp_path / "main.sl").write_text(
+        """type Port = int32 where value > 0
+fn ports() -> array[Port, 2]:
+    return ![Port(4), Port(5)]
+const VALUES: array[int32, 2] = comptime ports()
+fn main() -> None:
+    print(VALUES.get(0) + VALUES.get(1))
+""",
+        encoding="utf-8",
+    )
+    result = build_and_run(native_codegen, tmp_path)
+    assert (result.returncode, result.stdout, result.stderr) == (0, "9\\n", "")
