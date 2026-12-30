@@ -367,7 +367,14 @@ export fn emit_scalar_ir(units: list[CompileUnit], library: bool = false, test_c
                 break
         # A linked host can provide main and invoke any exported C entry point.
         if script is None and exports.len() == 0:
-            return Err(CodegenError { message: 'Native codegen requires a main function or executable top-level statements' })
+            let filename = path.name(entry.filename)
+            let tick = '`'
+            let message = `'{filename}' has nothing to run: it has no {tick}fn main(){tick} and no top-level statements`
+            for node in entry.nodes:
+                if node.kind == 'TestDeclaration':
+                    message := `{message}; run its tests with {tick}sigil test {filename}{tick}`
+                    break
+            return Err(CodegenError { message: message })
     # LLVM must see sized types before parsing instructions that access their fields.
     let type_declarations: list[string] = []
     let sections = ['', global_text('.integer_overflow', 'integer overflow'),

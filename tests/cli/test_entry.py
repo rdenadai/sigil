@@ -5,11 +5,10 @@ from pathlib import Path
 
 import pytest
 
-from src.cli.command import main as sigil
 from src.cli.entry import complete_entry
 from src.lexer import Lexer
-from src.main import main
 from src.parser import ASTType, Parser
+from tests.cli.legacy_checks import legacy_command as main, public_command as sigil
 
 
 def _body(source: str) -> list:
@@ -82,3 +81,10 @@ def test_a_top_level_statement_that_needs_a_function_says_so(
     source.write_text("if true:\n    print(1)\n")
     assert main([str(source), "--check"]) == 1
     assert "Put it in a function; the program starts at `fn main()`" in capsys.readouterr().err
+
+
+def test_test_only_entry_suggests_the_test_command(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    source = tmp_path / "only_test.sl"
+    source.write_text("test 'one':\n    assert true\n")
+    assert sigil(["run", str(source)]) == 1
+    assert "run its tests with `sigil test only_test.sl`" in capsys.readouterr().err
