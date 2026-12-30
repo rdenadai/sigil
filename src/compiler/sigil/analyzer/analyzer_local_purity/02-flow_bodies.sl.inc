@@ -55,16 +55,6 @@
             self.constructor_owners.set(frame.index, owner)
             let receiver = frame.scope.get('self', -1)
             self.fill_fields(frame, layout, receiver)
-            if layout.bases.len() > 0:
-                let explicit = false
-                for statement in signature.body:
-                    if statement.kind != 'ContractClause':
-                        explicit := statement.kind == 'CallExpression' and statement.value == 'super'
-                        break
-                if not explicit:
-                    let site = Node('CallExpression', 'super', signature.token, [])
-                    let kind = self.resolved_type(layout.self_kind, module_name)
-                    self.call_parents(frame, site, module_name, layout, kind, receiver, [], {})
         self.scan_statements(frame, signature.body, module_name, true)
         # Ownership ends even if the body only reads its argument. An
         # overriding method inherits the mark from the declaring class.

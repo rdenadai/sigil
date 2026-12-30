@@ -29,8 +29,9 @@
             if parameter.children.len() < 2:
                 self.flow_failed := true
                 break
-            let name = signature.name
-            let display = `{name}' for the default of '{parameter.value}`
+            # Local defaults have their own unit named for the parameter.
+            let name = around >= 0 ? parameter.value : signature.name
+            let display = around >= 0 ? name : `{name}' for the default of '{parameter.value}`
             let key = `{module_name}:{parameter.token.line}:{parameter.token.column}`
             if not self.active_defaults.add(key):
                 self.flow_failed := true

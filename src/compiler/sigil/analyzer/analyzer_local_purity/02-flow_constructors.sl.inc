@@ -24,9 +24,20 @@
                     self.flow_failed := true
                     break
                 let index = field.node.children.get(0).kind == 'TypeAnnotation' ? 1 : 0
-                let value = self.scan_value(frame, field.node.children.get(index), owner.module_name)
+                # Follow a field initializer as an implicit call. Its effects
+                # belong to the construction site, and its result can alias
+                # the value held by this particular field.
+                let fields = self.flow.create(layout.node.value)
+                let previous = self.repeat()
+                self.give(fields, self.scan_value(fields, field.node.children.get(index), owner.module_name))
+                fields.done := true
+                self.flow.step := previous
                 let _ = self.active_defaults.remove(key)
-                let _ = self.flow.arena.join(self.flow.arena.field(made, field_name), value)
+                let site = self.reason(node, module_name, `calls '{layout.node.value}'`, `{fields.index}`)
+                let call = LocalCall(fields.index, {}, site)
+                call.created := true
+                call.result := self.flow.arena.field(made, field_name)
+                self.link_call(frame, fields, call)
         self.type_arguments := enclosing
         let constructor = layout.methods.get('new')
         if constructor is ClassMethod and not self.flow_failed:
@@ -56,6 +67,18 @@
                 self.flow_failed := true
                 return
             arguments.append(supplied)
+        # With no explicit super call, the caller supplies no arguments
+        # to the base. Its defaults belong to the construction, not to
+        # the derived constructor's own body or parameter namespace.
+        if layout.bases.len() > 0:
+            let explicit = false
+            for statement in method.signature.body:
+                if statement.kind != 'ContractClause':
+                    explicit := statement.kind == 'CallExpression' and statement.value == 'super'
+                    break
+            if not explicit:
+                let projected = unit.layouts.class_as(kind, layout.name)
+                self.call_parents(frame, node, module_name, layout, projected, receiver, [], {})
         let _ = self.core_call(frame, node, module_name, layout, method, arguments, receiver_kind=kind)
 
     # The analyzer combines required parameter names for an inherited
