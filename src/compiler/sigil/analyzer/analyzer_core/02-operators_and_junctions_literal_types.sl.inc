@@ -281,6 +281,8 @@
         let spreads = false
         let union_numbers = family == 'list' and hint.starts_with('Union[')
         let open_items: list[Node] = []
+        # The reference reports every element that fails, not only the first.
+        let failed = false
         for item in node.children:
             let spread = item.kind == 'SpreadExpression' and family == 'list'
             spreads := spreads or spread
@@ -290,7 +292,10 @@
                 item_hint := contextual_element
             let actual = spread ? self.list_spread_type(item, hint, node.token) : self.expression_type(item, item_hint)
             if actual == '':
-                return ''
+                if self.errors.len() == 0:
+                    return ''
+                failed := true
+                continue
             if spread and hint != '' and self.records.merges_collection_keys(hint, actual):
                 self.merged_key_error(item.token, hint, actual)
                 return ''
@@ -310,6 +315,8 @@
             kinds.append(placed)
             if self.records.enum_type(placed) is not None and self.records.arguments(placed).contains('Unknown'):
                 open_items.append(item)
+        if failed:
+            return ''
         # Numeric siblings in a fresh list have a common representation
         # before injection. Do not widen an unrelated mixed list or a spread.
         if not spreads and (union_numbers and self.tagged_numbers(hint) == '' or family == 'list' and hint == '' and kinds.len() > 1):
@@ -540,6 +547,7 @@
         let types: list[string] = []
         let family = self.records.base(expected)
         let hints = family in ['tuple', 'tuple...', 'Entry'] ? self.records.arguments(expected) : []
+        let failed = false
         for index in 0..node.children.len():
             let hint = family == 'tuple...' ? hints.get(0) : index < hints.len() ? hints.get(index) : ''
             let value = node.children.get(index)
@@ -549,7 +557,10 @@
             let actual = (nested is Node and nested.kind == 'TuplePattern' ? self.assignment_source(value, nested) :
                           self.expression_type(value, hint))
             if actual == '':
-                return ''
+                if self.errors.len() == 0:
+                    return ''
+                failed := true
+                continue
             # Destructuring reports lossy key conversions at the destination leaf.
             if nested is Node and nested.kind == 'IdentifierPattern' and hint != '' and self.records.merges_collection_keys(hint, actual):
                 self.merged_key_error(nested.token, hint, actual)
@@ -570,6 +581,8 @@
                 let number = self.integer_constant(value)
                 if number is int64:
                     snapshot.set(constant_site(value), number)
+        if failed:
+            return ''
         let written = self.records.apply_type('tuple', types)
         let signature = self.current_signature
         if signature is Signature and written.contains('$'):
@@ -611,12 +624,18 @@
         if family == 'map' and expected.starts_with('@search-key:'):
             key_hint := expected.slice(12, expected.len())
         let value_hint = arguments.len() > 1 ? arguments.get(1) : ''
+        let failed = false
         for entry in node.children:
             if family == 'map' and (entry.kind != 'MapEntry' or entry.children.len() != 2):
                 self.skip(entry.token)
                 return ''
             let first = family == 'map' ? entry.children.get(0) : entry
             let next = self.key_hint(key_hint, first)
+            if next == '' and self.errors.len() != 0:
+                failed := true
+                if family == 'map':
+                    let _ = self.expression_type(entry.children.get(1), value_hint)
+                continue
             if next == '' or not self.check_key_conversion(key_hint, next, first):
                 return ''
             let placed = self.collection_placement(key_hint, next, first)
@@ -628,12 +647,17 @@
                 let second = entry.children.get(1)
                 let actual = self.expression_type(second, value_hint)
                 if actual == '':
-                    return ''
+                    if self.errors.len() == 0:
+                        return ''
+                    failed := true
+                    continue
                 let stored = self.collection_placement(value_hint, actual, second)
                 if stored == '':
                     return ''
                 values.append(second)
                 value_types.append(stored)
+        if failed:
+            return ''
         self.close_open_arms(keys, key_types)
         self.close_open_arms(values, value_types)
         self.complete_hash_variants(keys, key_types)
