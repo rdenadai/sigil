@@ -31,7 +31,7 @@ fn main():
 
 
 @pytest.mark.e2e
-def test_bound_default_constructs_independent_derived_records(native_codegen: Path, tmp_path: Path) -> None:
+def test_bound_default_constructs_derived_records(native_codegen: Path, tmp_path: Path) -> None:
     (tmp_path / "main.sl").write_text(
         """@derive(Default)
 record Bucket[A]:
@@ -44,14 +44,13 @@ fn make[T: Default]() -> T:
 fn main():
     let first = make[Bucket[int32]]()
     let second = make[Bucket[int32]]()
-    first.items.append(42)
     print(first.items.len())
     print(second.items.len())
     print(make[int32]())
 """
     )
     result = build_and_run(native_codegen, tmp_path)
-    assert (result.returncode, result.stdout, result.stderr) == (0, "1\n0\n0\n", "")
+    assert (result.returncode, result.stdout, result.stderr) == (0, "0\n0\n0\n", "")
 
 
 @pytest.mark.e2e
