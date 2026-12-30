@@ -304,6 +304,27 @@
                     kinds.set(index, placed)
         self.close_open_arms(values, kinds)
         if family == 'list' and hint == '':
+            if expected_family == 'Union' and kinds.contains('none'):
+                let fitting: list[string] = []
+                for member in self.records.arguments(expected):
+                    if self.records.base(member) != 'list':
+                        continue
+                    let slot = self.records.arguments(member).get(0)
+                    let fits = true
+                    for kind in kinds:
+                        if not self.records.accepts(slot, kind):
+                            fits := false
+                            break
+                    if fits:
+                        fitting.append(member)
+                if fitting.len() == 1:
+                    return fitting.get(0)
+                if fitting.len() > 1:
+                    let examples = ' and '.join(self.pattern_names(fitting))
+                    let destination = self.records.shown(expected, source_types=true)
+                    self.error(node.token, 'E0300', `The literal fits {examples}, both in {destination}`,
+                               help='Give the literal a type of its own in a variable first')
+                    return ''
             # Infer Option[T] from the non-None siblings before attempting
             # a disjoint union, which cannot represent absence.
             if contextual_element.starts_with('Option[$') and kinds.contains('none'):

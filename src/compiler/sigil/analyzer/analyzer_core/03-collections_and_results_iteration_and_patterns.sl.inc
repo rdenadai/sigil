@@ -468,7 +468,7 @@
                         collection_hint != '' and contextual ? collection_hint : hint)
         let previous = self.copy_narrowing(self.narrowed)
         self.apply_condition_facts(node.children.get(0), true)
-        let left_context = arm_hint == '' and self.contextual_match(left_arm) ? expected : arm_hint
+        let left_context = self.choice_arm_context(left_arm, expected, arm_hint)
         let before = self.copy_integers()
         let fields = self.branch_fields()
         let left = self.expression_type(left_arm, left_context)
@@ -480,7 +480,7 @@
         let positive = self.copy_narrowing(self.narrowed)
         self.narrowed := previous
         self.apply_condition_facts(node.children.get(0), false)
-        let right_context = arm_hint == '' and self.contextual_match(right_arm) ? expected : arm_hint
+        let right_context = self.choice_arm_context(right_arm, expected, arm_hint)
         let right = self.expression_type(right_arm, right_context)
         if self.constructor:
             self.initialized_fields := self.common_fields([positive_fields, self.initialized_fields])

@@ -84,17 +84,20 @@
         return ''
 
     fn expected_enum(self, expected: string, enumeration: EnumLayout) -> string:
+        return self.expected_nominal(expected, enumeration.name)
+
+    fn expected_nominal(self, expected: string, name: string) -> string:
         let placed = self.records.base(expected) == 'Option' ? self.records.arguments(expected).get(0) : expected
         if self.records.base(placed) == 'Union':
             let candidate = ''
             for member in self.records.arguments(placed):
-                if self.records.base(member) == enumeration.name:
-                    # Two instantiations of the same enum need explicit arguments.
+                if self.records.base(member) == name:
+                    # Two instantiations of the same type need explicit arguments.
                     if candidate != '':
                         return ''
                     candidate := member
             return candidate
-        return self.records.base(placed) == enumeration.name ? placed : ''
+        return self.records.base(placed) == name ? placed : ''
 
     fn enum_access(self, node: Node, expected: string, origin: Option[Node] = None) -> Option[string]:
         let owner = node.value
@@ -301,7 +304,8 @@
     fn construct_record(self, node: Node, layout: RecordLayout, expected: string) -> string:
         let count = node.children.len()
         let generic = layout.generics.names.len() > 0
-        let contextual = generic and self.records.base(expected) == layout.name ? expected : layout.name
+        let member = generic ? self.expected_nominal(expected, layout.name) : ''
+        let contextual = member != '' ? member : layout.name
         let explicit = count > 0 and node.children.get(count - 1).kind == 'TypeArguments'
         if explicit:
             let written = node.children.get(count - 1)

@@ -42,3 +42,12 @@
         let result = self.records.union_type(remaining)
         let issue = self.records.union_issue(result, token)
         return issue is AnalysisIssue ? self.annotation_issue(issue) : result
+
+    fn choice_arm_context(self, arm: Node, expected: string, hint: string) -> string:
+        if hint != '':
+            return hint
+        if self.contextual_match(arm):
+            return expected
+        if self.records.base(expected) == 'Union' and arm.kind in ['ListLiteral', 'ArrayLiteral', 'MapLiteral', 'SetLiteral', 'TupleLiteral', 'RecordLiteral']:
+            return expected
+        return ''
