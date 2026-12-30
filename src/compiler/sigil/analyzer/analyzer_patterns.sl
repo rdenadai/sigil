@@ -508,6 +508,28 @@ class Coverage:
             if witness.len() > 0:
                 if witness.get(0) == '@limit':
                     return ['@limit']
+                # A member can be only partially covered. Expand its variants
+                # without losing the selections of qualified or typed arms.
+                let family = self.records.base(kind)
+                let member = family == 'Union' ? choice : (family == 'Option' and choice == 'present' ? self.records.arguments(kind).get(0) : '')
+                let owner = self.records.enum_type(member)
+                if owner is EnumLayout:
+                    let prior_count = missing.len()
+                    let nested: list[list[Node]] = []
+                    for pattern in patterns:
+                        let alternatives: list[Node] = []
+                        gather_choices(pattern, alternatives)
+                        for part in alternatives:
+                            if self.selects(part, kind, choice):
+                                nested.append(self.parts(part, kind, [], 1))
+                    for variant in owner.variants:
+                        let absent = self.split([member], nested, variant, 1)
+                        if absent.len() > 0:
+                            if absent.get(0) == '@limit':
+                                return ['@limit']
+                            missing.append(`{owner.source_name}.{absent.get(0)}`)
+                    if missing.len() > prior_count:
+                        continue
                 missing.append(witness.get(0))
         return missing
 

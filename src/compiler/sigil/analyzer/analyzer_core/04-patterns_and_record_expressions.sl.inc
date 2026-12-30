@@ -444,11 +444,18 @@
             if missing.len() == 0:
                 covered := true
             else if missing.get(0) != '@limit' and missing.get(0) != '_':
-                let category = enumeration is EnumLayout ? 'variant' : (family == 'Option' ? 'member' : 'case')
-                let shown = self.records.shown(subject, source_types=true)
+                let category = enumeration is EnumLayout ? 'variant' : (family in ['Option', 'Union'] ? 'member' : 'case')
+                let shown = self.pattern_subject(subject)
                 let plural = missing.len() == 1 ? category : `{category}s`
                 let detail = `missing {plural}: {', '.join(missing)}`
                 let example = enumeration is EnumLayout ? self.missing_variant_example(enumeration, missing.get(0)) : missing.get(0)
+                if family in ['Option', 'Union'] and example.contains('.'):
+                    for member in self.records.arguments(subject):
+                        let owner = self.records.enum_type(member)
+                        if owner is EnumLayout and example.starts_with(`{owner.source_name}.`):
+                            let variant = example.slice(owner.source_name.len() + 1, example.len())
+                            example := `{owner.source_name}.{self.missing_variant_example(owner, variant)}`
+                            break
                 let hint = ''.join(['Add an arm such as `', example, ' => ...`, or a final `_` arm'])
                 self.error(node.token, 'E0320', `match does not cover every {category} of {shown}`, note=detail, help=hint)
                 return ''
