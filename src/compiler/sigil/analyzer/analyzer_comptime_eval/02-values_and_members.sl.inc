@@ -16,9 +16,9 @@
         let count: int64 = 0
         for child in node.children:
             let value = try self.evaluate(child, locals, depth)
-            let object = self.constant_class(value.kind)
+            let display_layout = self.constant_class(value.kind)
             let shown = value
-            if object is ClassLayout and object.methods.get('to_string') is ClassMethod:
+            if display_layout is ClassLayout and display_layout.methods.get('to_string') is ClassMethod:
                 let member = Node('CallExpression', 'to_string', child.token, [])
                 shown := try self.member_call(value, member, locals, depth + 1, false)
             let text = try constant_text(shown)
@@ -318,12 +318,24 @@
                 'TAU' => floating_value('float64', math.TAU)
                 'E' => floating_value('float64', math.E)
                 _ => Err(unsupported(member))
-        let args: list[ConstantValue] = []
-        for argument in member.children:
-            let source = argument.kind == 'NamedArgument' ? argument.children.get(0) : argument
-            let value = try self.evaluate(source, locals, depth, 'float64')
-            args.append(try constant_cast('float64', value))
-        return self.scalar_math(member, member.value, args)
+        for entry in math_intrinsics():
+            if entry.name != member.value or entry.parameters.len() != member.children.len():
+                continue
+            let args: list[ConstantValue] = []
+            for parameter in entry.parameters:
+                args.append(ConstantValue('float64'))
+            for index in 0..member.children.len():
+                let argument = member.children.get(index)
+                let position = index
+                if argument.kind == 'NamedArgument':
+                    for slot in 0..entry.parameters.len():
+                        if entry.parameters.get(slot) == argument.value:
+                            position := slot
+                    argument := argument.children.get(0)
+                let value = try self.evaluate(argument, locals, depth, 'float64')
+                args.set(position, try constant_cast('float64', value))
+            return self.scalar_math(member, member.value, args)
+        return Err(unsupported(member))
 
     fn scalar_math(self, node: Node, name: string, args: list[ConstantValue]) -> Result[ConstantValue, ConstantProblem]:
         if args.len() == 2:

@@ -1,3 +1,4 @@
+from analyzer_standard_math import math_intrinsics
 from std.formats.binary import Reader, Writer
 import std.files.digest as digest
 import std.chrono.time as comptime_clock
