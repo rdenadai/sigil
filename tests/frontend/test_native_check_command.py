@@ -422,12 +422,19 @@ def test_standalone_check_rejects_invalid_arguments(
     assert list(tmp_path.iterdir()) == []
 
 
-@pytest.mark.parametrize("impure", [False, True])
-def test_pure_calls_on_locally_allocated_objects(native_check_binary: Path, tmp_path: Path, impure: bool) -> None:
+@pytest.mark.parametrize(("impure_override", "direct_call"), [(False, False), (True, False), (True, True)])
+def test_pure_calls_on_locally_allocated_objects(
+    native_check_binary: Path,
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+    impure_override: bool,
+    direct_call: bool,
+) -> None:
     entry = tmp_path / "main.sl"
-    tail = "    Loud().bump()\n" if impure else ""
+    tail = "    Loud().bump()\n" if direct_call else ""
+    override = "print(99)" if impure_override else "self.count += 2"
     entry.write_text(
-        """class Counter:
+        f"""class Counter:
     pub count: int32 = 0
 
     pub fn bump(self) -> None:
@@ -435,7 +442,7 @@ def test_pure_calls_on_locally_allocated_objects(native_check_binary: Path, tmp_
 
 class Loud(Counter):
     pub override fn bump(self) -> None:
-        print(99)
+        {override}
 
 fn bump_on(counter: Counter) -> int32:
     counter.bump()
@@ -451,14 +458,21 @@ pure fn make(value: int32) -> int32:
     checked = run_check(native_check_binary, tmp_path, "--format=json", "main.sl")
     assert (checked.returncode, checked.stderr) == (0, "")
     diagnostics = json.loads(checked.stdout)["diagnostics"]
-    if impure:
+    assert main(["check", "--format=json", str(entry)]) == 0
+    assert diagnostics == json.loads(capsys.readouterr().out)["diagnostics"]
+    # A Counter parameter can dispatch to Loud.bump even when this call passes a fresh Counter.
+    if impure_override:
         assert [diagnostic["code"] for diagnostic in diagnostics] == ["E0390"]
         assert "prints" in diagnostics[0]["message"]
+        if not direct_call:
+            assert "override 'Loud.bump'" in diagnostics[0]["note"]
     else:
         assert diagnostics == []
 
 
-def test_local_purity_rejects_objects_that_alias_module_state(native_check_binary: Path, tmp_path: Path) -> None:
+def test_local_purity_rejects_objects_that_alias_module_state(
+    native_check_binary: Path, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
     (tmp_path / "storage.sl").write_text(
         """module storage
 let outside: list[int32] = [1]
@@ -482,7 +496,9 @@ pure fn write(value: int32) -> None:
     assert (checked.returncode, checked.stderr) == (0, "")
     [diagnostic] = json.loads(checked.stdout)["diagnostics"]
     assert diagnostic["code"] == "E0390"
-    assert "reads the module variable 'outside'" in diagnostic["message"]
+    assert main(["check", "--format=json", str(tmp_path / "main.sl")]) == 0
+    assert [diagnostic] == json.loads(capsys.readouterr().out)["diagnostics"]
+    assert "changes the module variable 'outside'" in diagnostic["message"]
 
 
 def test_local_purity_distinguishes_caller_collections_from_fresh_storage(
