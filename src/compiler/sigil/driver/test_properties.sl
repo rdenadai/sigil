@@ -1,3 +1,5 @@
+import std.concurrent.worker as worker
+from std.concurrent.worker import WorkerError
 from property_cache import FailureFile, SavedProperty, is_decimal, parse_failures, render_failures
 import std.chrono.time as time
 import std.files.path as path
@@ -285,10 +287,18 @@ fn legacy_failure(filename: string) -> Option[SavedProperty]:
 
 # Do not replace a symlink or truncate the saved cases of other properties
 # when the cache is larger than the reader can safely consume.
-fn failure_entries(file: FailureFile) -> Option[map[string, SavedProperty]]:
-    let size: int64 = match fs.info(file.path, follow=false):
+fn cache_size(filename: string) -> int64:
+    return match fs.info(filename, follow=false):
         Ok(info) => info.kind == 'file' ? info.size : -1
         Err(problem) => problem.reason == IoReason.NotFound ? 0 : -1
+
+async fn cache_size_async(filename: string) -> Result[int64, WorkerError]:
+    return await worker.join(try worker.spawn(cache_size, filename))
+
+async fn failure_entries(file: FailureFile) -> Option[map[string, SavedProperty]]:
+    let size = match await cache_size_async(file.path):
+        Ok(count) => count
+        Err(_) => int64(-1)
     if size < 0 or size > 8388608:
         return None
     let bytes = read_bytes(file.path, size + 1)
@@ -318,7 +328,7 @@ async fn update_entries(file: FailureFile, entries: map[string, SavedProperty]) 
 async fn write_failure(file: FailureFile, report: PropertyReport, choices: list[int64]) -> None:
     if choices.len() >= MAX_CHOICES:
         return
-    let entries = failure_entries(file)
+    let entries = await failure_entries(file)
     if entries is not map[string, SavedProperty]:
         return
     entries.set(file.name, SavedProperty { seed: report.seed, cases: report.cases, choices: choices })
@@ -566,7 +576,7 @@ async fn shrink_property(search: ShrinkSearch) -> PropertyReplay:
 
 async fn saved_property(program: string, index: string, owner: string, settings: PropertySettings,
                         filename: FailureFile) -> Option[PropertyResult]:
-    let saved = failure_entries(filename)
+    let saved = await failure_entries(filename)
     if saved is not map[string, SavedProperty]:
         return None
     let previous = read_failure(filename, saved)
@@ -583,7 +593,7 @@ async fn saved_property(program: string, index: string, owner: string, settings:
             await write_failure(filename, report, search.best)
             return PropertyResult { process: reduced.execution.status, error: reduced.execution.error, report: report }
     # Keep a different counterexample written by another test runner.
-    let entries = failure_entries(filename)
+    let entries = await failure_entries(filename)
     if entries is not map[string, SavedProperty]:
         return None
     let latest = read_failure(filename, entries)
