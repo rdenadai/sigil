@@ -2,8 +2,11 @@
         let wanted = self.generator_type()
         let delegates = node.kind == 'YieldFromStatement'
         let label = delegates ? 'yield from' : 'yield'
+        if self.lambda_depth != 0:
+            self.error(node.token, 'E0326', `{label} is not allowed in a lambda`)
+            return
         if wanted == '':
-            if self.current_class != '' or self.lambda_depth != 0:
+            if self.current_class != '':
                 self.skip(node.token)
                 return
             let message = self.in_async_function() ? 'yield is not allowed in an async function' : `{label} is only allowed in a function body`

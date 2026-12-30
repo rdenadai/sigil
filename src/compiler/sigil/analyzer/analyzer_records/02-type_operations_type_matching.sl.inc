@@ -457,7 +457,8 @@
                 for child in node.children:
                     if child.kind == 'EffectList':
                         if child.children.len() != 0:
-                            return Err(AnalysisIssue { token: node.token, code: 'E0374', message: 'Task types cannot carry effects' })
+                            return Err(AnalysisIssue { token: node.token, code: 'E0374', message: 'Task types cannot carry effects',
+                                                       help: 'Handle the effects inside the async function body' })
                     else:
                         arguments.append(try self.annotation(child, parameters, aliases, self_type))
                 if arguments.len() == 0:

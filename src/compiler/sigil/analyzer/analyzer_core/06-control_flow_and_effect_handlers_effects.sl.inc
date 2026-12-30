@@ -182,6 +182,13 @@
             self.error(node.token, 'E0375', reason)
 
     fn handle_effect(self, node: Node, expected: string) -> string:
+        if self.lambda_depth == 0 and self.generator_type() != '':
+            let generated = first_yield(node.children)
+            if generated is Node:
+                let label = generated.kind == 'YieldFromStatement' ? 'yield from' : 'yield'
+                self.error(generated.token, 'E0328', `{label} is not allowed inside a handle in a generator`,
+                           help='Move the yield out of the handled computation and its clauses')
+                return ''
         let coverage = HandlerCoverage()
         let clauses: list[Signature] = []
         let subject = node.children.get(0)

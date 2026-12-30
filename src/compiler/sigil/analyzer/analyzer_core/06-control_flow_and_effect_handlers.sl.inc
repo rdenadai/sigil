@@ -555,6 +555,8 @@
         else if node.kind == 'OwnedDeclaration':
             let declaration = node.children.get(0)
             if self.scope == '':
+                if self.module_names.get(declaration.value, -1) == -1:
+                    self.module_names.set(declaration.value, FAILED_BINDING)
                 self.error(declaration.token, 'E0371', `'{node.value}' needs a function, and '{declaration.value}' is a variable of the module`,
                            note='The paths of a module variable go through the whole program, so they cannot be followed')
             else:

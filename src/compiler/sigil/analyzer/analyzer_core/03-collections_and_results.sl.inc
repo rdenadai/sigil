@@ -28,10 +28,10 @@
         if receiver == 'string' and member.value in ['slice', 'pad_start', 'pad_end']:
             if count == 0:
                 let required = shape.parameters.get(0)
-                self.error(member.token, 'E0306', `Missing required argument '{required.value}'`)
+                self.error(member.token, 'E0306', `Missing required argument '{required.value}'`, help=`Provide argument '{required.value}'`)
                 return ''
             if count > 2:
-                self.error(member.token, 'E0306', 'Function expects at most 2 arguments')
+                self.error(member.token, 'E0306', 'Function expects at most 2 arguments', help='Provide no more than 2 arguments')
                 return ''
         for argument in member.children:
             if argument.kind in ['SpreadExpression', 'TypeArguments']:
