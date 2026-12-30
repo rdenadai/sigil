@@ -214,6 +214,14 @@
                     return false
                 if actual.contains('.refined.') and self.widens_refined_record(target, actual):
                     return true
+                if (wanted.arguments.len() == given.arguments.len() and self.get(target) is RecordLayout and
+                    not actual.contains('.refined.') and not target.contains('.refined.')):
+                    # Generic records are values. Class type arguments, in
+                    # contrast, must still satisfy the nominal check above.
+                    for index in 0..wanted.arguments.len():
+                        if not self.accepts(wanted.arguments.get(index), given.arguments.get(index)):
+                            return false
+                    return true
                 if wanted.base == 'range':
                     return self.accepts(wanted.arguments.get(0), given.arguments.get(0))
                 if wanted.base == 'array':

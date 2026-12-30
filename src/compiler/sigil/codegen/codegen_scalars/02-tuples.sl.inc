@@ -11,8 +11,10 @@
         return Ok(result)
 
     fn convert_fixed_tuple(self, operand: Operand, target: string, node: Node) -> Result[Operand, CodegenError]:
-        let parts = tuple_parts(operand.kind)
-        let required = tuple_parts(target)
+        return self.convert_product(operand, target, tuple_parts(operand.kind), tuple_parts(target), node)
+
+    fn convert_product(self, operand: Operand, target: string, parts: list[string], required: list[string],
+                       node: Node) -> Result[Operand, CodegenError]:
         if parts.len() != required.len():
             return Err(unsupported(node))
         let source_type = self.layouts.llvm_type(operand.kind)

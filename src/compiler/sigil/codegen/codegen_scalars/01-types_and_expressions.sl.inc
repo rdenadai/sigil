@@ -494,6 +494,17 @@ class ScalarFunction:
         let family = self.layouts.reference_family(target)
         if family in ['map', 'list', 'array', 'set', 'iterator', 'tuple'] and self.layouts.reference_family(operand.kind) == family:
             return self.retype_container(operand, target, family, node)
+        if target.contains('[') and self.unit.analysis.records.base(operand.kind) == self.unit.analysis.records.base(target):
+            let source_layout = self.layouts.record_layout(operand.kind)
+            let destination = self.layouts.record_layout(target)
+            if source_layout is LoweredRecord and destination is LoweredRecord:
+                let parts: list[string] = []
+                let fields: list[string] = []
+                for field in source_layout.fields:
+                    parts.append(field.kind)
+                for field in destination.fields:
+                    fields.append(field.kind)
+                return self.convert_product(operand, target, parts, fields, node)
         let value = try self.coerce(operand, target, node)
         return Ok(Operand { kind: target, value: value, owned: operand.owned })
 
