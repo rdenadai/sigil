@@ -171,7 +171,7 @@
             if type_count == 0:
                 let wanted = signature.parameter_types.get(parameter)
                 let placed = value.kind == 'JunctionLiteral' and numeric_type(wanted) ? `@call:{wanted}` : wanted
-                let actual = is_c_callback(wanted) ? self.c_callback_argument(value, wanted) : self.expression_type(value, placed)
+                let actual = is_c_callback(wanted) ? self.c_callback_argument(value, wanted) : self.expression_type(value, placed, explicit_place=true)
                 if (actual == 'string' and wanted == 'char' and value.kind == 'StringLiteral' and
                     signature.name in ['string.pad_start', 'string.pad_end'] and single_string_scalar(value.value)):
                     self.annotate(value, 'char', '@char-literal')
@@ -284,7 +284,7 @@
                 continue
             if (actual != '' and not self.records.accepts(wanted, actual) and not self.defer_pure_callback(needed, actual, value) and
                 not self.place_container_protocols(value, actual, wanted, value.token)):
-                self.argument_type_error(value, signature, part, wanted, actual, parent_pool)
+                self.argument_type_error(self.call_argument_site(node, value), signature, part, wanted, actual, parent_pool)
                 break
         if routed.len() != 0:
             if not self.junction_method_defaults(node, signature, bound, routed_receiver != ''):

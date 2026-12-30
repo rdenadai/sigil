@@ -81,10 +81,13 @@
             let advice = ''.join(['Give it a type, as in `let empty: ', example, ' = ', text, '`'])
             self.error(node.token, 'E0373', message, note=note, help=advice)
             return true
+        let reported = false
         for child in node.children:
             if self.reject_open_literal(child, name, fitting):
-                return true
-        return false
+                if name != '':
+                    return true
+                reported := true
+        return reported
 
     fn close_open_arms(self, values: list[Node], kinds: list[string]) -> None:
         let any_open = false

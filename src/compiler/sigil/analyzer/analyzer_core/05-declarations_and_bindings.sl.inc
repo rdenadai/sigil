@@ -438,7 +438,7 @@
         let diagnostics = self.errors.len()
         let previous_name = self.open_name
         self.open_name := node.value
-        let actual = self.expression_type(initializer, written)
+        let actual = self.expression_type(initializer, written, explicit_place=annotated)
         self.open_name := previous_name
         if initializer.kind == 'LambdaExpression' and self.callable_written(actual):
             let parameters = initializer.children.get(0).children
@@ -500,7 +500,7 @@
             return
         else if not self.can_store(declared, actual, initializer, node.token):
             let wanted = self.records.shown(declared, source_types=true)
-            let supplied = self.records.shown(actual, source_types=true)
+            let supplied = self.records.shown(actual, source_types=true).replace('@open', 'Unknown')
             self.error(node.token, 'E0300', `Cannot assign {supplied} to {wanted}`,
                        note=`The declaration requires {wanted}`,
                        help=self.place_help(initializer, actual, declared, `Provide a value of type {wanted}`))

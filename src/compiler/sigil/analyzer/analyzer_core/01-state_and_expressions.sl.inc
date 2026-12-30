@@ -311,7 +311,7 @@ export class ScalarAnalysis:
                                                 inferred: inferred, reference_module: reference_module, reference_name: reference_name,
                                                 binding_index: binding_index, variant: variant, selects_member: selects_member })
 
-    fn expression_type(self, node: Node, expected: string = '') -> string:
+    fn expression_type(self, node: Node, expected: string = '', explicit_place: bool = false) -> string:
         let input = self.pipe_input
         if input is Node and node.token == input.token and node.kind == input.kind and node.value == input.value:
             return self.place_pipe_input(node, expected)
@@ -319,7 +319,7 @@ export class ScalarAnalysis:
         if conditional:
             self.conditional_value_depth += 1
         let joined = node.kind in ['TernaryExpression', 'MatchExpression', 'CoalesceExpression', 'ListLiteral', 'ArrayLiteral',
-                                    'TupleLiteral', 'SetLiteral', 'MapLiteral', 'Parenthesized']
+                                    'TupleLiteral', 'SetLiteral', 'MapLiteral', 'Parenthesized', 'RecordLiteral']
         if joined:
             self.open_depth += 1
         let inferred = self.infer_expression(node, expected)
@@ -328,13 +328,24 @@ export class ScalarAnalysis:
         if self.is_open(inferred):
             self.open_literals.set(self.open_literal_site(node), inferred)
             if self.open_depth == 0:
+                let partial = self.open_result_issue(node, inferred)
+                if partial is AnalysisIssue:
+                    self.errors.append(partial)
+                    return ''
                 let fitting: list[string] = []
                 if self.records.base(expected) == 'Union':
                     for member in self.records.arguments(expected):
                         let closed = self.close_type(inferred, member)
                         if not self.is_open(closed) and self.records.accepts(member, closed):
                             fitting.append(self.records.shown(member, source_types=true))
-                if not self.reject_open_literal(node, self.open_name, fitting):
+                # An explicit, incompatible shape is a failed assignment,
+                # not missing element evidence. Let the consuming place report it.
+                if (explicit_place and expected != '' and self.records.base(expected) not in ['Union', 'Option'] and
+                    node.kind in ['ListLiteral', 'ArrayLiteral', 'SetLiteral', 'MapLiteral'] and
+                    self.records.base(inferred) != self.records.base(expected) and not self.records.accepts(expected, inferred)):
+                    return inferred
+                let name = explicit_place and expected != '' ? '' : self.open_name
+                if not self.reject_open_literal(node, name, fitting):
                     self.skip(node.token)
                 return ''
         if self.deferred_comptime and integer_type(inferred) and integer_type(expected) and self.pending_integer(node):

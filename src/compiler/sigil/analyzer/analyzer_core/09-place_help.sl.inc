@@ -1,8 +1,20 @@
+    # A tuple spread supplies several arguments but has a single call
+    # site. Its children keep their own locations for expression errors.
+    fn call_argument_site(self, call: Node, value: Node) -> Node:
+        for argument in call.children:
+            if argument.kind == 'SpreadExpression':
+                let source = argument.children.get(0)
+                if source.kind == 'TupleLiteral':
+                    for item in source.children:
+                        if item.token == value.token:
+                            return argument
+        return value
+
     fn argument_type_error(self, value: Node, signature: Signature, position: int64, wanted: string,
                            actual: string, parent_pool: bool = false) -> None:
         let name = signature.parameters.get(position).value
         let target = self.records.shown(wanted, source_types=true)
-        let source = self.records.shown(actual, source_types=true)
+        let source = self.records.shown(actual, source_types=true).replace('@open', 'Unknown')
         let message = (parent_pool ? `Super argument '{name}' type mismatch` :
                        `Argument {position + 1} expects {target}, got {source}`)
         let help = parent_pool ? '' : self.place_help(value, actual, wanted, `Pass a value of type {target}`)
@@ -30,7 +42,7 @@
                 return '`to_list(...)` copies the elements into a list, and returns a Result'
             let expected = self.records.arguments(inner)
             let element = refinement_storage(expected.get(0))
-            if self.records.accepts(element, parts.get(0)) or numeric_type(element) and numeric_type(parts.get(0)):
+            if parts.get(0) == '@open' or self.records.accepts(element, parts.get(0)) or numeric_type(element) and numeric_type(parts.get(0)):
                 if wanted == 'array' and expected.get(1) != '?' and string(value.children.len()) != expected.get(1):
                     return `Write an array literal with {expected.get(1)} elements: {tick}![...]{tick}`
                 let elements = self.short_elements(value)

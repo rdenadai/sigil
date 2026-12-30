@@ -346,7 +346,9 @@
         if node.kind != 'CallExpression' or (node.value != 'Ok' and node.value != 'Err'):
             return None
         let missing = node.value == 'Ok' ? 'error' : 'success'
-        return AnalysisIssue { token: node.token, code: 'E0373', message: `Cannot infer the {missing} type of '{node.value}'` }
+        let tick = '`'
+        return AnalysisIssue { token: node.token, code: 'E0373', message: `Cannot infer the {missing} type of '{node.value}'`,
+            help: `Give the value a Result type, such as {tick}let value: Result[int32, string] = {node.value}(...){tick}` }
 
     fn result_constructor(self, node: Node, expected: string) -> string:
         let arguments: list[Node] = []
@@ -371,7 +373,11 @@
         let value = arguments.get(0)
         let required = typed ? kinds.get(ok ? 0 : 1) : ''
         let infer_payload = typed and self.lambda_open_result(required)
+        if not typed:
+            self.open_depth += 1
         let actual = self.expression_type(value, infer_payload ? '' : required)
+        if not typed:
+            self.open_depth -= 1
         if actual == '':
             return ''
         if infer_payload:
@@ -487,10 +493,12 @@
             right := kinds.get(1)
         self.narrowed := self.common_narrowing([positive, negative])
         if left == 'none' and node.children.get(1).kind == 'CallExpression':
-            self.error(node.children.get(1).token, 'E0300', 'This branch of the ternary has no value')
+            self.error(node.children.get(1).token, 'E0300', 'This branch of the ternary has no value',
+                       help='Use an `if` statement to choose what runs, or give the branch a value')
             return ''
         if right == 'none' and node.children.get(2).kind == 'CallExpression':
-            self.error(node.children.get(2).token, 'E0300', 'This branch of the ternary has no value')
+            self.error(node.children.get(2).token, 'E0300', 'This branch of the ternary has no value',
+                       help='Use an `if` statement to choose what runs, or give the branch a value')
             return ''
         if left == '' or right == '':
             return ''
