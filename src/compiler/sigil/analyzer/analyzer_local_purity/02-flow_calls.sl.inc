@@ -2,6 +2,8 @@
         let values: list[int64] = []
         for index in 0..self.argument_count(node):
             let argument = node.children.get(index)
+            if argument.kind == 'SourceEnd':
+                continue
             if argument.kind in ['SpreadExpression', 'TypeArguments']:
                 self.flow_failed := true
             values.append(self.scan_value(frame, argument, module_name))
@@ -67,6 +69,14 @@
             target := info.reference_module
             name := info.reference_name
         let unit = self.units.get(target)
+        if info is Annotation and info.reference_module == '@assert-comparison' and values.len() >= 2:
+            # A failed comparison formats both operands before printing them.
+            for index in 0..2:
+                let operand = node.children.get(index)
+                let kind = self.kind(operand, module_name)
+                let _ = self.operate(frame, operand, module_name, kind, 'to_string', [values.get(index)])
+            self.compare(frame, node, module_name, self.kind(node.children.get(0), module_name), values.get(0), values.get(1))
+            return -1
         if info is Annotation and info.reference_module == '@provided-clone' and values.len() == 1:
             let kind = self.kind(node.children.get(0), module_name)
             return self.operate(frame, node, module_name, kind, 'clone', values)
@@ -93,7 +103,8 @@
             return -1
         if info is Annotation and info.reference_module == '@new':
             let layout = self.classes.get(info.reference_name)
-            if layout is ClassLayout and layout.bases.len() == 0 and layout.generics.names.len() == 0:
+            if layout is ClassLayout and layout.bases.len() == 0:
+                let kind = self.resolved_type(info.inferred, module_name)
                 let made = self.flow.arena.make(fresh=self.flow.step)
                 for name, field in layout.fields:
                     if field.initialized:
@@ -102,7 +113,7 @@
                         let _ = self.flow.arena.join(self.flow.arena.field(made, name), value)
                 let constructor = layout.methods.get('new')
                 if constructor is ClassMethod:
-                    let _ = self.core_call(frame, node, module_name, layout, constructor, [made, ...values])
+                    let _ = self.core_call(frame, node, module_name, layout, constructor, [made, ...values], receiver_kind=kind)
                 return made
         if info is Annotation and info.reference_module in ['', '@local-function'] and info.binding_index >= 0:
             return self.call_value(frame, node, info, values, module_name)
@@ -135,16 +146,21 @@
                             unit.layouts.import_type(actual, source.layouts)
                             types.set(`${key}`, actual)
                         break
+            # These generic intrinsics invoke user code just as the equivalent
+            # operators do, even within a standard collection method.
+            let intrinsic = signature.native_intrinsic
+            if intrinsic in ['sigil_value_hash', 'sigil_value_secret_hash', 'sigil_value_clone'] and values.len() == 1:
+                let operation = intrinsic == 'sigil_value_clone' ? 'clone' : 'hash'
+                return self.operate(frame, node, module_name, types.get('$T', ''), operation, values)
+            if intrinsic == 'sigil_values_equal' and values.len() == 2:
+                self.compare(frame, node, module_name, types.get('$T', ''), values.get(0), values.get(1))
+                return -1
             let arguments = self.bind_arguments(frame, node, target, signature, values, types)
             let callee = self.scan_body(signature, target, '', types)
             let cause = self.reason(node, module_name, `calls '{node.value}'`, `{callee.index}`)
             let call = LocalCall(callee.index, arguments, cause)
             call.result := self.flow.arena.make(opaque=true)
-            call.recursive := not callee.done
-            if call.recursive:
-                self.flow_failed := true
-            frame.local_calls.append(call)
-            self.connect_result(callee, call)
+            self.link_call(frame, callee, call)
             return call.result
         if node.value in ['iter', 'reversed', 'to_list', 'next', 'take', 'skip'] and values.len() > 0:
             let kind = self.kind(node.children.get(0), module_name)

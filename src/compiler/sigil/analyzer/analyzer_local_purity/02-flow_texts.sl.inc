@@ -39,16 +39,19 @@
             let label = ', '.join(names)
             text := `{text} with {label}`
         let callee = self.scan_body(signature, owner.module_name, owner.name, types)
-        if not callee.done:
-            self.flow_failed := true
-            return -1
         let cause = self.reason(site, module_name, text, `{callee.index}`)
         let call = LocalCall(callee.index, arguments, cause)
         call.created := signature.name == 'new'
         call.result := self.flow.arena.make(opaque=true)
+        self.link_call(frame, callee, call)
+        return call.result
+
+    fn link_call(self, frame: Frame, callee: Frame, call: LocalCall) -> None:
+        # A named recursive function gets a distinct argument set on each
+        # turn. Resolve the unfinished result in join_calls, without merging
+        # fresh arguments into the outer parameter as for a shared closure.
         frame.local_calls.append(call)
         self.connect_result(callee, call)
-        return call.result
 
     # The next expression can immediately assign through a returned alias.
     # Apply the known paths now. The fixed point fills in later discoveries.

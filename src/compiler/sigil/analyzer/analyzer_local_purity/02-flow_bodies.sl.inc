@@ -62,6 +62,9 @@
         self.flow.step := previous_step
         self.type_arguments := enclosing
         frame.done := true
+        if frame.again >= 0:
+            for result in frame.results(self.flow.arena):
+                let _ = self.flow.arena.join(frame.again, result)
         return frame
 
     fn repeat(self) -> int64:
@@ -271,6 +274,11 @@
             return value
         if node.kind in ['BinaryExpression', 'LogicalExpression', 'StringTemplate', 'CastExpression', 'UnaryExpression']:
             return self.scan_operator(frame, node, module_name)
+        if node.kind == 'AssertMatchesCall':
+            let operand = node.children.get(0)
+            let value = self.scan_value(frame, operand, module_name)
+            let _ = self.operate(frame, operand, module_name, self.kind(operand, module_name), 'to_string', [value])
+            return -1
         if node.kind in ['CallExpression', 'IndexedCall']:
             return self.scan_call(frame, node, module_name)
         let operation = self.info(node, module_name)
