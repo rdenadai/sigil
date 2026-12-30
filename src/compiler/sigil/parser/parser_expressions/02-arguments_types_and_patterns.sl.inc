@@ -378,7 +378,7 @@
             arguments.append(try self.effects(token))
         return Ok(Node('TypeAnnotation', name, token, arguments))
 
-    fn pattern_head(self, depth: int64) -> Result[Node, ParseIssue]:
+    fn pattern_head(self, depth: int64, destructuring: bool) -> Result[Node, ParseIssue]:
         let token = self.peek()
         if depth >= 128:
             return Err(ParseIssue { message: 'pattern nesting limit exceeded', token: token })
@@ -404,7 +404,7 @@
                         let _ = self.advance()
                         comma := true
                     break
-                parts.append(try self.pattern(depth + 1))
+                parts.append(try self.pattern(depth + 1, destructuring=destructuring))
                 if self.peek().kind != ',':
                     break
                 let _ = self.advance()
@@ -412,7 +412,7 @@
             let _ = try self.take(finish)
             if token.kind == '(' and parts.len() == 1 and not comma:
                 let only = parts.get(0)
-                if only.kind == 'WildcardPattern':
+                if not destructuring and only.kind == 'WildcardPattern':
                     return Err(ParseIssue { message: 'Match wildcard \'_\' must appear bare; group \'_\' inside parens is rejected', token: token })
                 if only.kind == 'RestPattern':
                     return Err(ParseIssue { message: 'Rest-only tuple pattern requires a comma', token: token })
@@ -422,7 +422,7 @@
             let _ = self.advance()
             if (token.value == 'Ok' or token.value == 'Err') and self.peek().kind == '(':
                 let _ = self.advance()
-                let payload = try self.pattern(depth + 1)
+                let payload = try self.pattern(depth + 1, destructuring=destructuring)
                 let _ = try self.take(')')
                 return Ok(Node('ResultPattern', token.value, token, [payload]))
             let path = [token.value]
@@ -449,7 +449,7 @@
                     let subpattern = Node('ShorthandPattern', name.value, name, [])
                     if self.peek().kind == ':':
                         let _ = self.advance()
-                        subpattern := try self.pattern(depth + 1)
+                        subpattern := try self.pattern(depth + 1, destructuring=destructuring)
                     fields.append(Node('MapEntry', name.value, name, [subpattern]))
                     if self.peek().kind != ',':
                         break
@@ -461,25 +461,25 @@
             return Ok(Node('IdentifierPattern', token.value, token, []))
         return self.primary(depth + 1)
 
-    fn pattern_alternative(self, depth: int64, allow_type: bool) -> Result[Node, ParseIssue]:
-        let head = try self.pattern_head(depth)
+    fn pattern_alternative(self, depth: int64, allow_type: bool, destructuring: bool) -> Result[Node, ParseIssue]:
+        let head = try self.pattern_head(depth, destructuring)
         if allow_type and self.peek().kind == ':' and (head.kind == 'IdentifierPattern' or head.kind == 'WildcardPattern' or head.kind == 'StructPattern' or head.kind == 'TuplePattern' or head.kind == 'ListPattern'):
             let _ = self.advance()
             let pattern_type = try self.annotation()
             head := Node('TypePattern', '', head.token, [head, pattern_type])
         if self.peek().kind == '..' or self.peek().kind == '..=':
             let op = self.advance()
-            let right = try self.pattern_head(depth)
+            let right = try self.pattern_head(depth, destructuring)
             return Ok(Node('RangePattern', op.kind, op, [head, right]))
         return Ok(head)
 
-    pub fn pattern(self, depth: int64, allow_type: bool = true) -> Result[Node, ParseIssue]:
-        let first = try self.pattern_alternative(depth, allow_type)
+    pub fn pattern(self, depth: int64, allow_type: bool = true, destructuring: bool = false) -> Result[Node, ParseIssue]:
+        let first = try self.pattern_alternative(depth, allow_type, destructuring)
         let alternatives = [first]
         let anchor = first.kind == 'RangePattern' ? first.token : self.peek()
         loop self.peek().kind == 'OR':
             let _ = self.advance()
-            alternatives.append(try self.pattern_alternative(depth, allow_type))
+            alternatives.append(try self.pattern_alternative(depth, allow_type, destructuring))
         let chosen = alternatives.len() == 1 ? first : Node('OrPattern', '', anchor, alternatives)
         if self.peek().kind == 'AS':
             let _ = self.advance()

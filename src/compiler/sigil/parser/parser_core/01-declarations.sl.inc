@@ -25,7 +25,7 @@ export class Parser(ExpressionParser):
     fn variable_decl(self) -> Result[Node, ParseIssue]:
         let keyword = self.advance()
         if self.destructuring_start():
-            let binding = try self.pattern(0)
+            let binding = try self.pattern(0, destructuring=true)
             if not binding_target(binding):
                 return Err(ParseIssue { message: 'Invalid declaration binding', token: binding.token })
             let _ = try self.take('=')
@@ -66,7 +66,7 @@ export class Parser(ExpressionParser):
     fn assignment_pattern(self) -> Node:
         let start = self.position
         let indentation = self.layout_depth
-        let parsed = self.pattern(0, false)
+        let parsed = self.pattern(0, false, destructuring=true)
         let missing = Node('', '', self.tokens.get(start), [])
         let candidate = match parsed:
             Ok(pattern) => pattern

@@ -86,10 +86,10 @@
             return Ok(Node('LoopStatement', '', token, [Node('Condition', '', token, condition), Node('Block', '', token, body)]))
         if token.kind == 'FOR':
             let _ = self.advance()
-            let bindings = [try self.pattern(0, false)]
+            let bindings = [try self.pattern(0, false, destructuring=true)]
             if self.peek().kind == ',':
                 let _ = self.advance()
-                bindings.append(try self.pattern(0, false))
+                bindings.append(try self.pattern(0, false, destructuring=true))
             for binding in bindings:
                 if not binding_target(binding):
                     return Err(ParseIssue { message: 'invalid loop binding', token: binding.token })
