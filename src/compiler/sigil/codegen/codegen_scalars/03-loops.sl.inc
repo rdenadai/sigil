@@ -327,8 +327,8 @@
             let element = self.resolve_kind(details.reference_name)
             if self.layouts.object_layout(kind) is LoweredClass:
                 let cursor = try self.class_iterator_value(source, 'iter', source.token)
-                return self.iterator_for(node, source, element, supplied=cursor)
-            return self.iterator_for(node, source, element)
+                return self.iterator_for(node, source, element, supplied=cursor, split_entry=details.variant == 'entry')
+            return self.iterator_for(node, source, element, split_entry=details.variant == 'entry')
         if self.generator_kind != '' and details is Annotation and details.reference_module == '@generator-cursor':
             let element = self.resolve_kind(details.reference_name)
             if element == '':

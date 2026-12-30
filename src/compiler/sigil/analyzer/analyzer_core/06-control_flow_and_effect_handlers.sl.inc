@@ -180,12 +180,11 @@
         let junction = self.records.junction(kind)
         let range_value = self.records.base(kind) == 'range'
         let mapping = self.records.base(kind) == 'map'
-        let object_entry = object_method == 'iter' and self.records.base(self.iterator_element(kind)) == 'Entry'
+        let object_entry = (object_method == 'iter' or bound_element != '') and self.records.base(self.iterator_element(kind)) == 'Entry'
         let variadic = self.records.base(kind) == 'tuple...'
         let collection = variadic or self.records.base(kind) in ['list', 'set', 'array', 'map']
-        if variadic:
-            let storage = self.records.apply_type('list', [self.records.arguments(kind).get(0)])
-            self.annotate(source, storage, '@storage-conversion', kind)
+        # Keep tuple types on the source expression. Its branches still
+        # need tuple conversions before the loop selects a collection view.
         let iterator = self.records.base(kind) == 'Iterator'
         let consumer_runs = self.generator_type() != '' and first_yield(node.children.get(2).children) is not None
         if iterator:
@@ -199,7 +198,7 @@
                 self.annotate(node, 'none', object_entry ? '@object-entry-iterator' : '@object-iterator',
                               self.iterator_element(kind), variant=object_method)
             else if bound_element != '':
-                self.annotate(node, 'none', '@bound-iterator', bound_element)
+                self.annotate(node, 'none', '@bound-iterator', bound_element, variant=object_entry ? 'entry' : '')
         if consumer_runs and collection:
             let element = self.iterator_element(kind)
             if mapping and not self.check_iteration_element(element, node.token):
