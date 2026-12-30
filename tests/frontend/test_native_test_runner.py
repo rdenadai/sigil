@@ -1,5 +1,6 @@
 """Exercise the standalone runner for ordinary and property tests."""
 
+import hashlib
 import json
 from pathlib import Path
 import shlex
@@ -109,12 +110,26 @@ def test_standalone_replays_saved_property_failures_and_forgets_fixed_cases(
     assert seeded.returncode == 1
     original = json.loads(seeded.stdout)["results"][0]["property"]
     assert original["saved"] is False
-    (entry,) = directory.glob(".sigil-property-*.failure")
+    entry = directory / "property.test.failures.json"
+    saved = json.loads(entry.read_text())["property"]
+    assert saved["seed"] == 42 and saved["case"] == original["cases"]
+    # A previous standalone compiler stored one binary file per property.
+    key = f"{len(str(source))}:{source}property".encode()
+    legacy = directory / f".sigil-property-{hashlib.sha256(key).hexdigest()}.failure"
+    legacy.write_bytes(
+        f"sigil-property-v1\n42\n{saved['case']}\n".encode()
+        + b"".join(word.to_bytes(8, "little") for word in saved["choices"])
+    )
+    entry.unlink()
 
     replayed = invoke(standalone_linker, source, *flags, str(source))
     assert replayed.returncode == 1
     persisted = json.loads(replayed.stdout)["results"][0]["property"]
     assert persisted == {**original, "saved": True}
+    assert not legacy.exists()
+    assert json.loads(entry.read_text()) == {"property": saved}
+    other = {"seed": 2**64 - 1, "case": 7, "choices": [0, 2**63, 2**64 - 1]}
+    entry.write_text(json.dumps({"property": saved, 'é "2"': other}), encoding="utf-8")
 
     chosen = invoke(standalone_linker, source, *flags, "--seed=43", str(source))
     assert chosen.returncode == 1
@@ -126,7 +141,7 @@ def test_standalone_replays_saved_property_failures_and_forgets_fixed_cases(
     fixed = invoke(standalone_linker, source, *flags, str(source))
     assert fixed.returncode == 0
     assert json.loads(fixed.stdout)["results"][0]["property"]["cases"] == 2
-    assert not entry.exists()
+    assert json.loads(entry.read_text()) == {'é "2"': other}
 
 
 @pytest.mark.e2e

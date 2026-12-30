@@ -1,3 +1,4 @@
+from property_cache import FailureFile, SavedProperty, is_decimal, parse_failures, render_failures
 import std.chrono.time as time
 import std.files.path as path
 import std.files.io as io
@@ -87,16 +88,13 @@ record PropertyReplay:
     shown: list[PropertyArgument] = []
     failed: bool = false
 
-record SavedProperty:
-    seed: string
-    cases: int64
-    choices: list[int64]
-
-export fn property_failure_file(build_directory: string, source: string, name: string) -> string:
+export fn property_failure_file(build_directory: string, source: string, name: string) -> FailureFile:
     let key = `{source.len()}:{source}{name}`
-    return match package_sha256(key):
+    let legacy = match package_sha256(key):
         Ok(digest) => path.join(build_directory, `.sigil-property-{digest}.failure`)
         Err(_) => ''
+    let filename = path.join(build_directory, `{path.stem(source)}.test.failures.json`)
+    return FailureFile { path: filename, legacy: legacy, name: name }
 
 fn pid_text() -> string:
     unsafe:
@@ -259,15 +257,7 @@ fn encode_choices(choices: list[int64]) -> list[byte]:
             bytes.append(byte((number >> (int64(position) * 8)) & 255))
     return bytes
 
-fn is_decimal(text: string, maximum: string) -> bool:
-    if text == '' or text.len() > maximum.len() or text.len() == maximum.len() and text > maximum:
-        return false
-    for digit in text:
-        if digit < c'0' or digit > c'9':
-            return false
-    return true
-
-fn read_failure(filename: string) -> Option[SavedProperty]:
+fn legacy_failure(filename: string) -> Option[SavedProperty]:
     if filename == '':
         return None
     let bytes = read_bytes(filename, MAX_CHOICES * 8 + 64)
@@ -291,13 +281,34 @@ fn read_failure(filename: string) -> Option[SavedProperty]:
         return None
     return SavedProperty { seed: seed, cases: int64(cases), choices: used_choices(bytes, head.len()) }
 
-async fn write_failure(filename: string, report: PropertyReport, choices: list[int64]) -> None:
-    if filename == '' or choices.len() >= MAX_CHOICES:
+fn failure_entries(file: FailureFile) -> map[string, SavedProperty]:
+    return parse_failures(encoding.from_utf8_lossy(read_bytes(file.path, 8388608)))
+
+fn read_failure(file: FailureFile) -> Option[SavedProperty]:
+    let entry = failure_entries(file).get(file.name)
+    if entry is SavedProperty:
+        return entry
+    return legacy_failure(file.legacy)
+
+async fn update_entries(file: FailureFile, entries: map[string, SavedProperty]) -> None:
+    if entries.len() == 0:
+        remove_temporary(file.path)
+    else:
+        let written = await io.write_text(file.path, render_failures(entries), atomic=true)
+        let success = match written:
+            Ok(_) => true
+            Err(_) => false
+        if not success:
+            return
+    if file.legacy != '':
+        remove_temporary(file.legacy)
+
+async fn write_failure(file: FailureFile, report: PropertyReport, choices: list[int64]) -> None:
+    if choices.len() >= MAX_CHOICES:
         return
-    let bytes = encoding.utf8(`{SAVED_HEADER}\n{report.seed}\n{report.cases}\n`)
-    for part in encode_choices(choices):
-        bytes.append(part)
-    let _ = await io.write_bytes(filename, bytes, atomic=true)
+    let entries = failure_entries(file)
+    entries.set(file.name, SavedProperty { seed: report.seed, cases: report.cases, choices: choices })
+    await update_entries(file, entries)
 
 fn failure_key(run: PropertyRun) -> string:
     if run.timeout:
@@ -540,7 +551,7 @@ async fn shrink_property(search: ShrinkSearch) -> PropertyReplay:
     return await replay_property(search, search.best, true)
 
 async fn saved_property(program: string, index: string, owner: string, settings: PropertySettings,
-                        filename: string) -> Option[PropertyResult]:
+                        filename: FailureFile) -> Option[PropertyResult]:
     let previous = read_failure(filename)
     if previous is not SavedProperty:
         return None
@@ -557,11 +568,13 @@ async fn saved_property(program: string, index: string, owner: string, settings:
     # Keep a different counterexample written by another test runner.
     let latest = read_failure(filename)
     if latest is SavedProperty and latest.seed == previous.seed and latest.cases == previous.cases and latest.choices == previous.choices:
-        remove_temporary(filename)
+        let entries = failure_entries(filename)
+        let _ = entries.remove(filename.name)
+        await update_entries(filename, entries)
     return None
 
 async fn solved_property(program: string, index: string, owner: string, settings: PropertySettings,
-                         filename: string, candidates: list[list[int64]]) -> Option[PropertyResult]:
+                         filename: FailureFile, candidates: list[list[int64]]) -> Option[PropertyResult]:
     for arguments in candidates:
         let search = ShrinkSearch(program, index, owner, [], settings.max_shrinks, '')
         let initial = await replay_property(search, arguments, true, mode='try')
@@ -578,13 +591,13 @@ async fn solved_property(program: string, index: string, owner: string, settings
     return None
 
 export async fn run_property(program: string, index: int64, settings: PropertySettings, capture: bool,
-                             failures: string = '', candidates: list[list[int64]] = []) -> PropertyResult:
+                             failures: FailureFile, candidates: list[list[int64]] = []) -> PropertyResult:
     let folder = path.parent(program)
     let status_file = path.join(folder, 'property-status')
     let shown_file = path.join(folder, 'property-values')
     let index_text = index.to_string()
     let owner = pid_text()
-    if settings.replay_saved and failures != '':
+    if settings.replay_saved:
         let saved = await saved_property(program, index_text, owner, settings, failures)
         if saved is PropertyResult:
             return saved

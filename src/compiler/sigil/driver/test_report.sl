@@ -1,3 +1,4 @@
+from property_cache import FailureFile
 import std.chrono.time as time
 import std.formats.encoding as encoding
 import std.system.process as process
@@ -67,7 +68,7 @@ export async fn run_case(program: string, filename: string, name: string, index:
         Err(_) => TestOutcome { filename: filename, name: name, message: `timed out after {TIMEOUT}s` }
 
 export async fn run_property_case(program: string, filename: string, name: string, index: int64, capture: bool,
-                                  settings: PropertySettings, failures: string, candidates: list[list[int64]] = []) -> TestOutcome:
+                                  settings: PropertySettings, failures: FailureFile, candidates: list[list[int64]] = []) -> TestOutcome:
     let property = await run_property(program, index, settings, capture, failures, candidates)
     let finished = property.process
     if finished is process.ProcessResult:
