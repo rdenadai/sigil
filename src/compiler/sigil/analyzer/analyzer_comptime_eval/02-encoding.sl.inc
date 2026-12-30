@@ -7,7 +7,8 @@
             let text = try self.evaluate(source, locals, depth, 'string')
             if text.kind != 'string':
                 return Err(unsupported(argument))
-            return Ok(ConstantValue('int64', encoding.utf8_len(text.text)))
+            # The compiler that builds these sources may not know utf8_len yet.
+            return Ok(ConstantValue('int64', encoding.utf8(text.text).len()))
         if node.value == 'utf8':
             let text = try self.evaluate(source, locals, depth, 'string')
             if text.kind != 'string':
