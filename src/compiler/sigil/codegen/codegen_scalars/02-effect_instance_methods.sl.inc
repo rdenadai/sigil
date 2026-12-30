@@ -786,13 +786,13 @@
         if layout is not LoweredClass:
             return false
         for name in layout.source.order:
-            let base = self.unit.analysis.records.class_layouts.get(name)
-            if base is not ClassLayout:
+            let base = self.layouts.object_layout(name)
+            if base is not LoweredClass:
                 return false
-            let constructor = base.methods.get('new')
+            let constructor = base.source.methods.get('new')
             if constructor is ClassMethod and user_effects(constructor.signature):
                 return false
-            for field in base.fields.values():
+            for field in base.source.fields.values():
                 if suspending_default(field.initializer_effects):
                     return false
         let declared = layout.source.methods.get('new')

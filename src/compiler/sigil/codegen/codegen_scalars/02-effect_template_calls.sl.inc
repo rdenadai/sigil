@@ -119,5 +119,11 @@
                 return Err(unsupported(request))
             let field = emitter.output(`getelementptr inbounds {captures}, ptr %frame, i32 0, i32 {index + 1}`)
             let address = emitter.output(`load ptr, ptr {field}`)
-            emitter.values.set(name, StorageSlot { ...slot, address: address })
+            let saved = StorageSlot { ...slot, address: address }
+            # Enclosing variables are shared with the clause. Private
+            # bindings in a suspended call instead belong to each copy.
+            if name.starts_with('@suspended.field.'):
+                emitter.bind(name, emitter.load_slot(saved, saved.kind))
+            else:
+                emitter.values.set(name, saved)
         return Ok(None)
