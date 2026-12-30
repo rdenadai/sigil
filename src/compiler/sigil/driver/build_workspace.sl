@@ -40,3 +40,29 @@ export fn check_destination(source: string, destination: string) -> Result[None,
     if target is string and target == (canonical_path(source) ?? source):
         return Err(CodegenError { message: `build artifact '{destination}' would overwrite the source file.` })
     return Ok(None)
+
+fn build_path_kind(filename: string) -> Result[string, Error]:
+    return match fs.info(filename, follow=false):
+        Err(issue) => issue.reason == IoReason.NotFound ? Ok('missing') : Err(issue)
+        Ok(info) => Ok(info.kind)
+
+export fn check_build_source(filename: string) -> Result[None, Error]:
+    let kind = try build_path_kind(filename)
+    if kind == 'missing':
+        return Err(CodegenError { message: `File '{filename}' not found.` })
+    if kind == 'link':
+        return Err(CodegenError { message: `refusing to follow symlink '{filename}'.` })
+    if kind != 'file':
+        return Err(CodegenError { message: `File '{filename}' is not a regular file.` })
+    return Ok(None)
+
+export fn prepare_directory(directory: string) -> Result[None, Error]:
+    let kind = try build_path_kind(directory)
+    if kind == 'missing':
+        try fs.make_dir(directory, parents=true)
+        kind := (try fs.info(directory, follow=false)).kind
+    if kind == 'link':
+        return Err(CodegenError { message: `refusing to operate on symlinked build dir '{directory}'.` })
+    if kind != 'directory':
+        return Err(CodegenError { message: `build dir '{directory}' is not a directory; pass --build-dir` })
+    return Ok(None)

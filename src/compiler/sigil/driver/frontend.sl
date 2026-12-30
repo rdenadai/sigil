@@ -93,13 +93,16 @@ fn input_packet() -> Result[string, Error]:
     return Ok(try io.stdin().read_text())
 
 const packet = input_packet()
+fn known_command(name: string) -> bool:
+    return name in ['build', 'run', 'check', 'test', 'fmt', 'lint', 'legacy', 'parse-wire',
+                    'semantic-wire', 'emit-object', 'compile-object', '-h', '--help'] or is_package_command(name)
+
 fn driver_arguments(args: list[string]) -> list[string]:
     if args.len() == 0:
         return args
     let first = args.get(0)
     # A local file named after a command must not shadow that command.
-    if first in ['build', 'run', 'check', 'test', 'fmt', 'lint', 'legacy', 'parse-wire',
-                 'semantic-wire', 'emit-object', 'compile-object', '-h', '--help'] or is_package_command(first):
+    if known_command(first):
         return args
     if first.lower().ends_with('.sl') or fs.is_file(first):
         return ['run', ...args]
@@ -152,6 +155,11 @@ fn compile_before_executor() -> int32:
     if args.len() == 1 and args.get(0) in ['-h', '--help']:
         print(command_help())
         return 0
+    let command = args.get(0)
+    if not known_command(command):
+        let _ = io.stderr().write_line(command_help())
+        let _ = io.stderr().write_line(`sigil: error: invalid choice: '{command}'`)
+        return 2
     if args.len() > 0 and args.get(0) == 'fmt':
         return format_command(args, packet)
     if args.len() > 0 and args.get(0) == 'lint':

@@ -5,7 +5,7 @@ import std.files.path as path
 import std.formats.encoding as encoding
 import std.system.env as env
 import std.system.process as process
-from build_workspace import check_destination, temporary_directory
+from build_workspace import check_destination, check_build_source, prepare_directory, temporary_directory
 from check_command import check_failure
 from codegen_driver import IrFiles, compile_loaded_artifacts, compile_tests, compile_verified_artifacts
 from codegen_errors import CodegenError
@@ -293,12 +293,10 @@ fn make_plan(options: BuildOptions, tests: Option[TestCompilation] = None) -> Re
         archive := try runtime_archive()
     let source = try path.absolute(options.source)
     if tests is None:
+        try check_build_source(options.source)
         try prepare_packages_for_build(source)
     let directory = path.join(path.parent(source), options.directory)
-    try fs.make_dir(directory, parents=true)
-    let details = try fs.info(directory, follow=false)
-    if details.kind != 'directory':
-        return Err(CodegenError { message: `Build directory must be a directory: '{directory}'` })
+    try prepare_directory(directory)
     let work = try temporary_directory(directory)
     let name = tests is TestCompilation ? `{path.stem(source)}.test` : path.stem(source)
     let plan = BuildPlan()
