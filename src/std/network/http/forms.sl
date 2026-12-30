@@ -125,7 +125,7 @@ export fn is_kind(content_type: string, kind: string) -> bool:
 export fn read_form(data: list[byte], content_type: string, max_parts: int64, max_part: int64) -> Result[FormData, HttpError]:
     let kind = described(content_type)
     let boundary = kind is Described ? kind.values.get('boundary', '') : ''
-    if boundary == '' or encoding.utf8(boundary).len() > MAX_BOUNDARY or boundary.ends_with(' '):
+    if boundary == '' or encoding.utf8_len(boundary) > MAX_BOUNDARY or boundary.ends_with(' '):
         return Err(wrong('the form has no boundary'))
     let mark = encoding.utf8(`--{boundary}`)
     if not has_at(data, 0, mark):

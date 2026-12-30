@@ -314,3 +314,13 @@ fn main() -> None:
 """
     result = run_program(tmp_path, source)
     assert result.stdout == "01ff\n+w==\n-w\n251\n-3\n1\n", result.stderr
+
+
+# `utf8_len` is the size that `utf8` would have, without the list.
+def test_utf8_len_counts_the_bytes_without_the_list(tmp_path: Path) -> None:
+    texts = ["", "a", "é", "🦊", "  Maçã,AÇÚCAR,pão  "]
+    listed = ", ".join(literal(text) for text in texts)
+    source = f"{HEADER}fn main() -> None:\n    for text in [{listed}]:\n        print(`{{encoding.utf8_len(text)}} {{text.len()}} {{encoding.utf8(text).len()}}`)\n"
+    expected = "".join(f"{len(text.encode())} {len(text)} {len(text.encode())}\n" for text in texts)
+    result = run_program(tmp_path, source)
+    assert result.stdout == expected, result.stderr
