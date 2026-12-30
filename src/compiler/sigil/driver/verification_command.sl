@@ -35,14 +35,28 @@ fn query_for(proof: FunctionProof, obligation: ProofObligation) -> string:
         names.append(variable.symbol)
     return verification_question(lines, obligation.consistency ? [] : names, whole=true)
 
+# The same bit pattern denotes -1 for int8 and 255 for byte. Full-width
+# bit vectors already have their signed representation in the int64 model.
+fn model_number(value: int64, kind: string) -> int64:
+    if kind == 'int8' and value >= 128:
+        return value - 256
+    if kind == 'int32' and value >= 2147483648:
+        return value - 4294967296
+    return value
+
+fn quoted_clause(text: string) -> string:
+    let delimiter = text.contains('\'') and not text.contains('"') ? '"' : '\''
+    let escaped = text.replace('\\', '\\\\').replace('\n', '\\n').replace('\r', '\\r').replace('\t', '\\t')
+    return ''.join([delimiter, escaped.replace(delimiter, ''.join(['\\', delimiter])), delimiter])
+
 fn counterexample(proof: FunctionProof, obligation: ProofObligation, answer: SolverAnswer) -> string:
     let values: list[string] = []
     for index in 0..proof.names.len():
         let value = answer.values.get(proof.names.get(index))
         if value is int64:
-            let written = proof.kinds.get(index) == 'bool' ? (value == 0 ? 'false' : 'true') : string(value)
             let name = proof.parameters.get(index)
             let kind = proof.kinds.get(index)
+            let written = kind == 'bool' ? (value == 0 ? 'false' : 'true') : string(model_number(value, kind))
             let label = kind == 'string' or kind.starts_with('list[') ? `len({name})` : name
             values.append(`{label} = {written}`)
     let parts: list[string] = []
@@ -52,22 +66,34 @@ fn counterexample(proof: FunctionProof, obligation: ProofObligation, answer: Sol
     for variable in obligation.loop_values:
         let value = answer.values.get(variable.symbol)
         if value is int64:
-            let written = variable.kind == 'bool' ? (value == 0 ? 'false' : 'true') : string(value)
+            let written = variable.kind == 'bool' ? (value == 0 ? 'false' : 'true') : string(model_number(value, variable.kind))
             state.append(`{variable.name} = {written}`)
     if state.len() != 0:
         parts.append(`in the loop {', '.join(state)}`)
         parts.append('it is from a state in the middle of the loop, which may never occur')
         parts.append('a stronger invariant can exclude it')
-    return parts.len() == 0 ? '' : `counterexample: {'; '.join(parts)}`
+    let notes: list[string] = []
+    if parts.len() != 0:
+        notes.append(`counterexample: {'; '.join(parts)}`)
+    if obligation.clause_message != '':
+        notes.append(`the message of the clause is {quoted_clause(obligation.clause_message)}`)
+    return '; '.join(notes)
 
 fn proof_finding(proof: FunctionProof, obligation: ProofObligation, answer: SolverAnswer) -> Option[Diagnostic]:
     if answer.state == 'unknown':
         let limit = answer.timed_out ? 'time' : 'resource'
-        return verification_finding(obligation.token, 'E0426', 'the solver could not decide the obligation',
+        let prefix = 'cannot prove '
+        let reason = 'decide the obligation'
+        if obligation.consistency:
+            reason := `decide whether {obligation.message} can hold`
+        else if obligation.message.starts_with(prefix):
+            let statement = obligation.message.slice(prefix.len(), obligation.message.len())
+            reason := `prove or refute {statement}`
+        return verification_finding(obligation.token, 'E0426', `the solver could not {reason}`,
                                     note=`it reached its {limit} limit`)
     if obligation.consistency and answer.state == 'unsat':
         return verification_finding(obligation.token, 'E0428',
-                                    'the assumptions can never hold together, so everything would follow from them',
+                                    `{obligation.message} can never hold together, so everything would follow from them`,
                                     help='Change the clauses that contradict each other')
     if not obligation.consistency and answer.state == 'sat':
         return verification_finding(obligation.token, 'E0425', obligation.message, note=counterexample(proof, obligation, answer))
@@ -320,10 +346,10 @@ export async fn property_refutations(units: list[CompileUnit], names: list[strin
             if answer.state != 'sat':
                 continue
             let values: list[int64] = []
-            for name in proof.names:
-                let value = answer.values.get(name)
+            for index in 0..proof.names.len():
+                let value = answer.values.get(proof.names.get(index))
                 if value is int64:
-                    values.append(value)
+                    values.append(model_number(value, proof.kinds.get(index)))
             if values.len() == proof.names.len() and not candidates.contains(values):
                 candidates.append(values)
         findings.set(name, candidates)

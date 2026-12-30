@@ -47,7 +47,8 @@
         if node.kind == 'AssertStatement':
             let value = self.term(node.children.get(0))
             if value.kind == 'bool':
-                self.check(node.token, 'cannot prove the assertion', value.value,
+                let text = self.clause_source(node)
+                self.check(Token { ...node.token, end_column: 0 }, `cannot prove that {text} holds`, value.value,
                            arithmetic_proof_site(node.token, 'assert', 'holds'))
             return value.kind == 'bool'
         if self.comparison_checks.contains(proof_site(node.kind, node.token, node.value)):
@@ -73,8 +74,8 @@
                 let value = self.term(clause.children.get(0))
                 if value.kind != 'bool':
                     return false
-                self.check(clause.token, 'cannot prove the postcondition', value.value,
-                           arithmetic_proof_site(clause.token, 'contract', 'ensures'))
+                self.check(Token { ...clause.token, end_column: 0 }, `cannot prove that {self.clause_source(clause)} holds`, value.value,
+                           arithmetic_proof_site(clause.token, 'contract', 'ensures'), clause=clause)
             self.values := locals
             self.path_condition := 'false'
             return true
@@ -199,7 +200,8 @@
                     if value.kind != 'bool':
                         return self.result()
                     self.facts.append(`(assert {value.value})`)
-                    precondition := node.token
+                    if precondition is None:
+                        precondition := Token { ...node.token, end_column: 0 }
                     self.requirements.append(node.children.get(0))
                 else if node.value == 'decreases' and signature.measure_group != '' and signature.pure and node.children.get(0).kind == 'Identifier':
                     let measure = self.term(node.children.get(0))
@@ -217,7 +219,8 @@
             self.facts.append(`(assert (>= {self.entry_measure} 0))`)
         if precondition is Token:
             self.obligations.append(ProofObligation {
-                token: precondition, message: 'the preconditions contradict one another', facts: self.facts.len(), consistency: true,
+                token: precondition, message: `the assumptions of '{signature.name}'`,
+                facts: self.facts.len(), consistency: true,
             })
         if (self.block(signature.body, postconditions) and self.path_condition != 'false' and
             postconditions.len() != 0 and self.unsupported is None):
@@ -228,7 +231,7 @@
                     if value.kind != 'bool':
                         let _ = self.unsupported_at(clause, 'it has an unsupported lemma conclusion')
                         return self.result()
-                    self.check(clause.token, 'cannot prove the postcondition', value.value)
+                    self.check(Token { ...clause.token, end_column: 0 }, `cannot prove that {self.clause_source(clause)} holds`, value.value, clause=clause)
             else:
                 let _ = self.unsupported_at(postconditions.get(0), 'it has a postcondition on an implicit return')
         return self.result()

@@ -22,6 +22,7 @@ export record LoopVariable:
     kind: string
 
 export record ProofObligation:
+    clause_message: string = ''
     loop_values: list[LoopVariable] = []
     token: Token
     message: string
@@ -127,15 +128,19 @@ class VerificationConditions:
             self.reason := reason
         return ProofTerm { kind: '', value: '' }
 
-    fn check(self, token: Token, message: string, condition: string, removal: string = '', recursive_entry: bool = false) -> None:
+    fn check(self, token: Token, message: string, condition: string, removal: string = '',
+             recursive_entry: bool = false, clause: Option[Node] = None) -> None:
         let claim = self.path_condition == 'true' ? condition : `(=> {self.path_condition} {condition})`
         if self.unrun:
             # A check in an erased argument cannot stop execution. Restrict
             # the lemma's conclusion instead of assuming that it succeeded.
             self.defined := both(self.defined, claim)
             return
+        let detail = ''
+        if clause is Node and clause.children.len() > 2 and clause.children.get(2).kind == 'ContractMessage':
+            detail := clause.children.get(2).value
         self.obligations.append(ProofObligation {
-            token: token, message: message, facts: self.facts.len(), goal: claim, removal: removal,
+            token: token, message: message, clause_message: detail, facts: self.facts.len(), goal: claim, removal: removal,
             recursive_entry: recursive_entry, loop_values: self.loop_values,
         })
         self.facts.append(`(assert {claim})`)

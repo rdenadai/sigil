@@ -50,7 +50,7 @@
                 self.path_condition := both(self.path_condition, condition.value)
             else:
                 let text = self.clause_source(clause)
-                self.check(Token { ...clause.token, end_column: 0 }, `cannot prove that {text} holds {phase}`, condition.value)
+                self.check(Token { ...clause.token, end_column: 0 }, `cannot prove that {text} holds {phase}`, condition.value, clause=clause)
         return true
 
     fn iteration(self, node: Node, postconditions: list[Node]) -> bool:

@@ -14,9 +14,9 @@ import pytest
 
 import src.main as main_module
 from src import verification
-from src.cli.command import main as sigil
 from src.main import main
 from src.verification import solver as solver_module
+from tests.cli.legacy_checks import legacy_command, public_command
 
 ROOT = Path(__file__).parents[2]
 SOURCE = """pure fn next(x: int32) -> int32:
@@ -73,7 +73,7 @@ def test_a_proven_function_has_no_diagnostic(tmp_path, program, monkeypatch, cap
 
 def test_a_refuted_check_is_a_warning_with_a_counterexample(tmp_path, program, monkeypatch, capsys) -> None:
     _use_solver(tmp_path, monkeypatch, "echo sat\necho '((v1 #x7fffffff))'")
-    assert main([str(program), "--check", "--verify"]) == 0
+    assert legacy_command([str(program), "--check", "--verify"]) == 0
     assert capsys.readouterr().err == (
         "verified 0 function(s), 1 not proven, 0 not verified\n"
         "warning[E0425]: cannot prove that this sum fits int32\n"
@@ -85,19 +85,34 @@ def test_a_refuted_check_is_a_warning_with_a_counterexample(tmp_path, program, m
     )
 
 
-def test_json_has_the_verify_stage(tmp_path, program, monkeypatch, capsys) -> None:
-    _use_solver(tmp_path, monkeypatch, "echo sat\necho '((v1 #xffffffff))'")
-    assert main([str(program), "--check", "--verify", "--format=json"]) == 0
+@pytest.mark.parametrize(
+    "kind,bits,expected",
+    [
+        ("int8", "#xff", -1),
+        ("byte", "#xff", 255),
+        ("int32", "#xffffffff", -1),
+        ("int32", "#x80000000", -2147483648),
+        ("int64", "#xffffffffffffffff", -1),
+        ("int64", "#x8000000000000000", -9223372036854775808),
+    ],
+)
+def test_json_has_the_verify_stage(tmp_path, program, monkeypatch, capsys, kind, bits, expected) -> None:
+    source = SOURCE.replace("int32", kind)
+    if kind == "byte":
+        source = source.replace("return x + 1", "assert x != x\n    return x")
+    program.write_text(source)
+    _use_solver(tmp_path, monkeypatch, f"echo sat\necho '((v1 {bits}))'")
+    assert legacy_command([str(program), "--check", "--verify", "--format=json"]) == 0
     captured = capsys.readouterr()
     assert captured.err == ""
     (found,) = json.loads(captured.out)["diagnostics"]
     assert (found["stage"], found["severity"], found["code"], found["line"]) == ("verify", "warning", "E0425", 2)
-    assert found["note"] == "counterexample: x = -1"
+    assert found["note"] == f"counterexample: x = {expected}"
 
 
 def test_an_undecided_check_names_the_limit(tmp_path, program, monkeypatch, capsys) -> None:
     _use_solver(tmp_path, monkeypatch, "echo unknown\necho '(error \"model is not available\")'")
-    assert main([str(program), "--check", "--verify", "--format=json"]) == 0
+    assert legacy_command([str(program), "--check", "--verify", "--format=json"]) == 0
     (found,) = _diagnostics(capsys)
     assert (found["code"], found["note"]) == ("E0426", "it reached its resource limit")
 
@@ -122,7 +137,7 @@ def test_the_clock_is_a_safety_net(tmp_path, program, monkeypatch, capsys) -> No
 )
 def test_a_solver_that_breaks_proves_nothing(tmp_path, program, monkeypatch, capsys, script, message) -> None:
     _use_solver(tmp_path, monkeypatch, script)
-    assert main([str(program), "--check", "--verify"]) == 1
+    assert legacy_command([str(program), "--check", "--verify"]) == 1
     error = capsys.readouterr().err
     assert error.startswith("error[E0429]: the solver '")
     assert message in error
@@ -130,36 +145,36 @@ def test_a_solver_that_breaks_proves_nothing(tmp_path, program, monkeypatch, cap
 
 def test_a_missing_solver_is_named(tmp_path, program, monkeypatch, capsys) -> None:
     monkeypatch.setenv("PATH", str(tmp_path / "nowhere"))
-    assert main([str(program), "--check", "--verify"]) == 1
+    assert legacy_command([str(program), "--check", "--verify"]) == 1
     assert capsys.readouterr().err == (
         "error[E0429]: verification needs the solver `z3`, which is not on PATH\n"
         "   = help: Install z3; without `--verify` and strict code, Sigil does not need it\n"
     )
-    assert main([str(program), "--check", "--verify", "--format=json"]) == 0
+    assert legacy_command([str(program), "--check", "--verify", "--format=json"]) == 0
     (found,) = _diagnostics(capsys)
     assert (found["code"], found["severity"], found["line"]) == ("E0429", "error", None)
     # A build stops too: it was asked for a proof that it cannot try.
-    assert main([str(program), "--verify"]) == 1
+    assert legacy_command([str(program), "--verify"]) == 1
 
 
 def test_an_error_of_the_program_comes_before_any_proof(tmp_path, program, monkeypatch, capsys) -> None:
     asked = _use_solver(tmp_path, monkeypatch, "echo unsat")
     program.write_text(SOURCE + "let broken: int32 = 'text'\n")
-    assert main([str(program), "--check", "--verify"]) == 1
+    assert legacy_command([str(program), "--check", "--verify"]) == 1
     assert "E0300" in capsys.readouterr().err
     assert not asked.exists()
 
 
 def test_the_check_command_verifies(tmp_path, program, monkeypatch, capsys) -> None:
     _use_solver(tmp_path, monkeypatch, "echo unsat")
-    assert sigil(["check", "--verify", str(program)]) == 0
+    assert public_command(["check", "--verify", str(program)]) == 0
     assert capsys.readouterr().err == "verified 1 function(s), 0 not proven, 0 not verified\n"
 
 
 def test_a_check_leaves_tests_out(program, monkeypatch, capsys, tmp_path) -> None:
     _use_solver(tmp_path, monkeypatch, "echo unsat")
     program.write_text(SOURCE + "\ntest 'more'(x: int32):\n    assert next(x) > x\n")
-    assert main([str(program), "--check", "--verify"]) == 0
+    assert legacy_command([str(program), "--check", "--verify"]) == 0
     assert capsys.readouterr().err == "verified 1 function(s), 0 not proven, 0 not verified\n"
 
 
@@ -167,7 +182,7 @@ def test_a_check_leaves_tests_out(program, monkeypatch, capsys, tmp_path) -> Non
 def test_testing_with_verify_needs_a_solver(program, monkeypatch, capsys, tmp_path, options) -> None:
     monkeypatch.setenv("PATH", str(tmp_path / "nowhere"))
     program.write_text("test 'more'(x: int32):\n    assert x + 1 > x\n")
-    assert main([str(program), "--test", "--verify", *options]) == 1
+    assert legacy_command([str(program), "--test", "--verify", *options]) == 1
     captured = capsys.readouterr()
     assert "verification needs the solver `z3`" in (captured.out if options else captured.err)
     assert "E0429" in (captured.out if options else captured.err)
@@ -185,7 +200,7 @@ def test_a_check_without_verify_does_not_load_the_verifier(program) -> None:
 
 def test_a_solver_without_a_version_is_refused(tmp_path, program, monkeypatch, capsys) -> None:
     _use_solver(tmp_path, monkeypatch, "echo unsat", version="unknown")
-    assert main([str(program), "--check", "--verify"]) == 1
+    assert legacy_command([str(program), "--check", "--verify"]) == 1
     assert "does not say its version" in capsys.readouterr().err
 
 
@@ -263,7 +278,7 @@ def test_a_run_asks_each_question_once(tmp_path, program, monkeypatch, capsys, t
 
 @pytest.mark.parametrize("other", ["--check", "--test"])
 def test_only_a_build_can_remove_checks(program, capsys, other) -> None:
-    assert main([str(program), "--verify=remove", other]) == 1
+    assert legacy_command([str(program), "--verify=remove", other]) == 1
     assert "--verify=remove changes a build" in capsys.readouterr().err
 
 
@@ -347,9 +362,9 @@ def test_a_strict_function_needs_a_proof_in_a_build(tmp_path, program, monkeypat
 def test_an_editor_check_does_not_verify_strict_code(program, monkeypatch, capsys, tmp_path) -> None:
     monkeypatch.setenv("PATH", str(tmp_path / "nowhere"))
     program.write_text(STRICT)
-    assert main([str(program), "--check"]) == 0
+    assert legacy_command([str(program), "--check"]) == 0
     assert capsys.readouterr().err == ""
-    assert main([str(program)]) == 1
+    assert legacy_command([str(program)]) == 1
     assert "error[E0429]: verification needs the solver `z3`" in capsys.readouterr().err
 
 
@@ -386,7 +401,7 @@ def test_a_project_chooses_the_solver(tmp_path, program, monkeypatch, capsys, to
 def test_cvc5_writes_bits_in_a_counterexample(tmp_path, program, monkeypatch, capsys) -> None:
     _use_solver(tmp_path, monkeypatch, f"echo sat\necho '((v1 #b0{'1' * 31}))'", name="cvc5")
     _project(tmp_path, 'solver = "cvc5"')
-    assert main([str(program), "--check", "--verify"]) == 0
+    assert legacy_command([str(program), "--check", "--verify"]) == 0
     assert "counterexample: x = 2147483647" in capsys.readouterr().err
 
 
@@ -426,7 +441,7 @@ def test_strict_code_accepts_only_the_pinned_solver(
 )
 def test_a_wrong_setting_is_an_error(tmp_path, program, capsys, table, message) -> None:
     _project(tmp_path, table)
-    assert main([str(program), "--check"]) == 1
+    assert legacy_command([str(program), "--check"]) == 1
     error = capsys.readouterr().err
     assert message in error
     assert "sigil.toml:5" in error
@@ -442,3 +457,45 @@ def test_a_dependency_is_not_verified(tmp_path, program, monkeypatch, capsys, to
     program.write_text("import library.tools\n\nfn main() -> None:\n    print(1)\n")
     assert main([str(program), "--verify"]) == 0, capsys.readouterr().err
     assert not asked.exists()
+
+
+@pytest.mark.parametrize(
+    ("body", "answer", "code", "message"),
+    [
+        ("assert x != x", "sat", "E0425", "cannot prove that `assert x != x` holds"),
+        ("ensures result != x", "sat", "E0425", "cannot prove that `ensures result != x` holds"),
+        ("assert x != x", "unknown", "E0426", "the solver could not prove or refute that `assert x != x` holds"),
+        (
+            "requires x < 1\n    requires x > 1",
+            "unsat",
+            "E0428",
+            "the assumptions of 'checkme' can never hold together, so everything would follow from them",
+        ),
+        (
+            "requires x < 1",
+            "unknown",
+            "E0426",
+            "the solver could not decide whether the assumptions of 'checkme' can hold",
+        ),
+    ],
+)
+def test_solver_diagnostic_identifies_the_source_obligation(
+    tmp_path, program, monkeypatch, capsys, body, answer, code, message
+) -> None:
+    program.write_text(f"pure fn checkme(x: int32) -> int32:\n    {body}\n    return x\n")
+    _use_solver(tmp_path, monkeypatch, f"echo {answer}")
+    assert public_command(["check", "--verify", "--format=json", str(program)]) == 0
+    (found,) = _diagnostics(capsys)
+    assert (found["code"], found["message"]) == (code, message)
+    assert (found["line"], found["column"], found["endLine"], found["endColumn"]) == (2, 5, None, None)
+
+
+@pytest.mark.parametrize("message", ["must change", r"must\nchange", ""])
+def test_refuted_ensures_keeps_the_optional_message(tmp_path, program, monkeypatch, capsys, message) -> None:
+    program.write_text(f"pure fn f(x: int32) -> int32:\n    ensures result != x, '{message}'\n    return x\n")
+    _use_solver(tmp_path, monkeypatch, "echo sat\necho '((v1 0))'")
+    assert public_command(["check", "--verify", "--format=json", str(program)]) == 0
+    (found,) = _diagnostics(capsys)
+    assert found["message"] == "cannot prove that `ensures result != x` holds"
+    suffix = f"; the message of the clause is {message!r}" if message else ""
+    assert found["note"] == f"counterexample: x = 0{suffix}"
