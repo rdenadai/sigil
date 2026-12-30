@@ -211,9 +211,7 @@
             else:
                 self.release(try self.assign_object_field(node))
             return Ok(false)
-        if node.kind in ['Identifier', 'RecordLiteral', 'CallExpression', 'IndexedCall', 'AssertMatchesCall', 'ClassMemberAccess', 'ReceiverMember',
-                         'SafeMemberExpression', 'AwaitExpression', 'TryExpression', 'PipeExpression', 'HandleExpression', 'PerformExpression',
-                         'ResumeExpression', 'BinaryExpression', 'CoalesceExpression', 'TernaryExpression', 'CastExpression', 'StringTemplate']:
+        if discarded_expression(node.kind) or node.kind in ['HandleExpression', 'ResumeExpression']:
             self.release(try self.expression(node))
             return Ok(false)
         return Err(unsupported(node))

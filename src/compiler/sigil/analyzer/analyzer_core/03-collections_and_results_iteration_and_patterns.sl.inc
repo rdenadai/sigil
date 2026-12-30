@@ -77,17 +77,22 @@
             return ''
         let callback = arguments.get(count - 1)
         let anchor = anchors.get(count - 1)
+        let family = 'Callable'
         if callback.kind == 'Identifier' and self.lookup(callback.value) < 0:
             let index = self.functions.get(callback.value, -1)
             let target = index < 0 ? self.imported_functions.get(callback.value) : self.signatures.get(index)
             if target is Signature:
                 if terminal:
+                    # Eager consumers execute in the caller. Carry a
+                    # blocking callback's declared effects through type
+                    # inference instead of checking it as a pure value.
+                    family := callable_effect_family('Callable', target.effects)
                     self.track_blocking_call(node, target)
                 else if target.effects.len() > 0 or target.blocking:
                     self.error(anchor, 'E0375', `{name} callback must be effect-set pure`)
                     return ''
         let parts = reducing ? [seed, element, seed] : [element, name == 'filter' ? 'bool' : (terminal ? 'none' : '')]
-        let contextual = self.records.apply_type('Callable', parts)
+        let contextual = self.records.apply_type(family, parts)
         let kind = self.expression_type(callback, contextual)
         if kind == '':
             return ''

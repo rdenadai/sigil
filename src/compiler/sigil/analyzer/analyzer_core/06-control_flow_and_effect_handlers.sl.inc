@@ -508,10 +508,7 @@
         else if node.kind == 'HandlerTailMatch':
             let _ = self.match_value(node, '')
             return true
-        else if (node.kind in ['Identifier', 'RecordLiteral', 'CallExpression', 'AssertMatchesCall', 'IndexedCall', 'MatchStatement', 'ClassMemberAccess',
-                              'ReceiverMember', 'SafeMemberExpression', 'AwaitExpression', 'PerformExpression', 'PipeExpression', 'TryExpression',
-                              'BinaryExpression', 'CoalesceExpression', 'TernaryExpression', 'CastExpression', 'StringTemplate'] or
-                 node.kind == 'UnaryExpression' and node.token.kind in ['++', '--']):
+        else if node.kind == 'MatchStatement' or discarded_expression(node.kind):
             let result = self.expression_type(node)
             if node.kind != 'MatchStatement':
                 self.check_discarded_value(node, result)
