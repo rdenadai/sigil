@@ -104,24 +104,6 @@
         let value = kind == 'none' ? '0' : self.output(`load {self.layouts.payload_type(kind)}, ptr {result}`)
         return Ok(Operand { kind: kind, value: value, owned: self.needs_storage(kind) })
 
-    fn handle_effect(self, node: Node, kind: string) -> Result[Operand, CodegenError]:
-        if not self.in_task_body or not self.spawns_task(node):
-            return self.handle_effect_or_frames(node, kind)
-        self.native_declarations.set('sigil_task_scope_open', 'declare ptr @sigil_task_scope_open()')
-        let scope = self.output('call ptr @sigil_task_scope_open()')
-        self.task_scopes.append(scope)
-        let result = try self.handle_effect_or_frames(node, kind)
-        let _ = self.task_scopes.pop()
-        let status = self.close_task_scope(scope)
-        let cancelled = self.output(`icmp ne i8 {status}, 0`)
-        let label = self.next_label()
-        self.lines.append(`    br i1 {cancelled}, label %scope_cancel{label}, label %scope_joined{label}`)
-        self.lines.append(`scope_cancel{label}:`)
-        self.release(result)
-        try self.emit_control_exit(ControlExit { payload: Operand { kind: 'none', value: '0' }, task_cancelled: true })
-        self.lines.append(`scope_joined{label}:`)
-        return Ok(result)
-
     # A return inside a loop normally resumes a clone. The original
     # continuation must still be discarded when it owns pending cleanup.
     # Only eliminate that clone for direct computations without such work.

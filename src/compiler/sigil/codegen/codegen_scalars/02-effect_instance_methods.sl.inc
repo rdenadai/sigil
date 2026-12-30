@@ -26,7 +26,8 @@
         let signature = method.signature
         if (signature.generics.names.len() != 0 or signature.body.len() == 0 or
             not user_effects(signature) or signature.asynchronous or
-            not self.suspension_type(kind) or self.has_precondition(signature)):
+            (kind != 'none' or self.resumable is not ResumableFrames) and not self.suspension_type(kind) or
+            self.has_precondition(signature)):
             return None
         let commands = signature.body
         let receiver_kind = concrete

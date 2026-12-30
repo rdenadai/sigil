@@ -3,12 +3,87 @@
     fn resumable_admissible(self, node: Node, frames: ResumableFrames) -> bool:
         if node.kind == 'LambdaExpression':
             return not has_callable_user_effects(self.node_kind(node))
+        if self.resumable_enclosed(node, frames):
+            return true
         if node.kind in ['HandleExpression', 'AwaitExpression']:
             return self.resumable_untouched(node, frames)
         for child in node.children:
             if not self.resumable_admissible(child, frames):
                 return false
         return true
+
+    # A nested handler that answers every suspending operation keeps the requests
+    # of its subject to itself, as long as its clauses make none.
+    fn resumable_enclosed(self, node: Node, frames: ResumableFrames) -> bool:
+        if node.kind != 'HandleExpression':
+            return false
+        let handled: set[string] = {}
+        for index in 1..node.children.len():
+            let clause = node.children.get(index)
+            if clause.kind != 'HandlerClause' or not self.resumable_untouched(clause, frames):
+                return false
+            handled.add(self.effect_key(clause.children.get(clause.children.len() - 2)))
+        let unhandled: set[string] = {}
+        for operation in frames.keys:
+            if operation not in handled:
+                unhandled.add(operation)
+        return not self.may_request(node.children.get(0), unhandled, frames, {})
+
+    # Whether running this node can perform one of these operations. A call that
+    # cannot be followed counts as one that does.
+    fn may_request(self, node: Node, operations: set[string], frames: ResumableFrames,
+                   visited: set[string]) -> bool:
+        if operations.len() == 0:
+            return false
+        if node.kind == 'PerformExpression':
+            if self.effect_key(node.children.get(node.children.len() - 1)) in operations:
+                return true
+        if self.may_call_value(node, frames) or node.kind in ['IndexedCall', 'PipeExpression', 'ReceiverMember']:
+            return true
+        if node.kind == 'ClassMemberAccess' and node.children.len() != 0:
+            let call = node.children.get(0)
+            if call.kind != 'CallExpression' or self.resumable_method_reaches(call.value, frames):
+                return true
+        else if node.kind == 'CallExpression' and node.value not in visited:
+            if self.local_or_global(node.value) is StorageSlot:
+                return true
+            let target = self.signatures.get(qualified(self.scope, node.value))
+            if target is Signature and user_effects(target):
+                if target.module_name != self.scope:
+                    return true
+                visited.add(node.value)
+                for statement in target.body:
+                    if self.may_request(statement, operations, frames, visited):
+                        return true
+        for child in node.children:
+            if self.may_request(child, operations, frames, visited):
+                return true
+        return false
+
+    fn handle_effect(self, node: Node, kind: string) -> Result[Operand, CodegenError]:
+        # Nothing in an enclosed handle stops the surrounding frame.
+        let frames = self.resumable
+        if frames is ResumableFrames and self.resumable_enclosed(node, frames):
+            self.resumable := None
+            let result = self.handle_effect(node, kind)
+            self.resumable := frames
+            return result
+        if not self.in_task_body or not self.spawns_task(node):
+            return self.handle_effect_or_frames(node, kind)
+        self.native_declarations.set('sigil_task_scope_open', 'declare ptr @sigil_task_scope_open()')
+        let scope = self.output('call ptr @sigil_task_scope_open()')
+        self.task_scopes.append(scope)
+        let result = try self.handle_effect_or_frames(node, kind)
+        let _ = self.task_scopes.pop()
+        let status = self.close_task_scope(scope)
+        let cancelled = self.output(`icmp ne i8 {status}, 0`)
+        let label = self.next_label()
+        self.lines.append(`    br i1 {cancelled}, label %scope_cancel{label}, label %scope_joined{label}`)
+        self.lines.append(`scope_cancel{label}:`)
+        self.release(result)
+        try self.emit_control_exit(ControlExit { payload: Operand { kind: 'none', value: '0' }, task_cancelled: true })
+        self.lines.append(`scope_joined{label}:`)
+        return Ok(result)
 
     # The operands of an expression in evaluation order. Empty when the
     # expression does not evaluate them all unconditionally.

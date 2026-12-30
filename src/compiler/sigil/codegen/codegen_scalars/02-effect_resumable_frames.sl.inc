@@ -92,7 +92,7 @@
 
     # Whether a routine, or one that it calls, performs a suspending operation.
     fn resumable_performs(self, node: Node, frames: ResumableFrames, visited: set[string]) -> bool:
-        if self.held_operand(node) is HeldOperand:
+        if self.held_operand(node) is HeldOperand or self.resumable_enclosed(node, frames):
             return false
         if node.kind == 'ClassMemberAccess' and node.children.len() != 0:
             let call = node.children.get(0)
