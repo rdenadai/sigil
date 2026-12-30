@@ -97,3 +97,10 @@
         self.annotate(entry, callback, routine.module_name, routine.name)
         let worker = self.records.apply_type('sigil_module_3_std_10_concurrent_6_worker___Worker', [given])
         return self.records.apply_type('Result', [worker, error_type])
+
+    fn reject_worker_value(self, candidate: Signature, member: Node) -> bool:
+        if candidate.native_intrinsic not in ['sigil_worker_spawn', 'sigil_worker_channel']:
+            return false
+        let name = candidate.native_intrinsic == 'sigil_worker_spawn' ? 'spawn' : 'channel'
+        self.error(member.token, 'E0371', `'worker.{name}' can only be called: it is not a value`)
+        return true

@@ -590,7 +590,8 @@
                 return self.assignment(node)
             if operand.kind == 'Identifier':
                 return self.postfix_scalar(node, operand)
-            if operand.kind == 'ClassMemberAccess' and self.module_paths.get(operand.value) is not None:
+            if (operand.kind == 'ClassMemberAccess' and self.lookup(operand.value) < 0 and
+                (self.module_paths.get(operand.value) is not None or self.namespace_paths.contains(operand.value))):
                 return self.module_member_assignment(node, operand)
         let kind = refinement_storage(self.expression_type(node.children.get(0), expected))
         if kind == '':

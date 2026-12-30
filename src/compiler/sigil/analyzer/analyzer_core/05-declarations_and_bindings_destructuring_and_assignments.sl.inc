@@ -446,7 +446,7 @@
                 if origin < 0 and imported is Binding and self.records.junction(imported.type_name):
                     self.annotate(Node('ImportedReceiver', left.value, left.token, []), imported.type_name, imported.module_name, imported.name)
                     return self.junction_field_assignment(node, left, imported.type_name, -1)
-                if self.module_paths.get(left.value) is not None:
+                if origin < 0 and (self.module_paths.get(left.value) is not None or self.namespace_paths.contains(left.value)):
                     return self.module_member_assignment(node, left)
                 if origin >= 0 and self.records.contains(self.bindings.get(origin).type_name):
                     let member = left.children.get(0)

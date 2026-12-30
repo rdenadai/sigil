@@ -173,15 +173,6 @@
                         self.analyze_record_invariants(layout)
             else if node.kind == 'ProtocolDeclaration':
                 self.protocol_defaults(node)
-            else if node.kind == 'ClassDeclaration':
-                let layout = self.classes.get(self.records.class_types.get(node.value, ''))
-                if layout is ClassLayout:
-                    self.class_body(layout)
-                else:
-                    self.skip(node.token)
-            else if self.module_name != '' and node.kind == 'ExportDeclaration' and node.value == 'names':
-                for item in node.children:
-                    self.publish(item.value, item.token)
             else if node.kind == 'EnumDeclaration':
                 if self.records.enum_type(node.value) is None:
                     self.skip(node.token)
@@ -196,7 +187,14 @@
                 self.statics.context := ''
         if self.module_name != '':
             for declaration in exported:
-                if declaration.kind == 'DestructuringDeclaration':
+                if declaration.kind == 'LiteralDeclaration':
+                    # Literal suffixes and ordinary values have separate
+                    # namespaces and can share an exported spelling.
+                    let template = self.numeric_literals.get(declaration.value)
+                    if template is Node:
+                        self.exports.numeric_templates.set(declaration.value, template)
+                        self.publish_numeric_names(template.children.get(1))
+                else if declaration.kind == 'DestructuringDeclaration':
                     self.publish_pattern(declaration.children.get(1))
                 else if declaration.kind == 'ExternWrapper':
                     let subject = declaration.children.get(declaration.children.len() - 1)

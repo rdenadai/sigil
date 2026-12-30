@@ -64,26 +64,36 @@
             for bound in requirements:
                 self.records.import_type(bound, owner)
 
+    fn renamed_member_help(self, address: string, name: string) -> string:
+        if address == 'std.files.io':
+            if name == 'read_file':
+                return 'Use io.read_bytes, the new name of read_file'
+            if name == 'write_file':
+                return 'Use io.write_bytes, the new name of write_file'
+        return ''
+
+    fn unknown_module_member(self, address: string, member: Node) -> None:
+        self.error(member.token, 'E0362', `Unknown member '{member.value}' on module '{address}'`,
+                   help=self.renamed_member_help(address, member.value))
+
     fn import_symbol(self, alias: string, item: Node, exported: ModuleExports, address: string) -> None:
         let name = item.value
         let template = exported.numeric_templates.get(name)
-        if template is Node:
-            if self.numeric_literals.get(alias) is not None or alias == 'i':
-                self.error(item.token, 'E0360', `Numeric literal suffix '{alias}' already declared or imported`)
-            else:
-                self.import_numeric_literal(alias, template, exported)
-            return
         let namespace = exported.namespaces.get(name)
         if namespace is string:
             let child = self.modules.get(namespace)
             if self.import_conflict(alias):
                 self.error(item.token, 'E0360', `Import '{alias}' conflicts with an existing name`)
+                return
             else if child is ModuleExports:
                 self.module_paths.set(alias, namespace)
                 self.import_class_catalog(child)
                 self.import_record_namespace(alias, child)
             else:
                 self.skip(item.token)
+                return
+            if template is Node and child is ModuleExports:
+                self.import_numeric_suffix(alias, item, template, exported, address)
             return
         let fn_symbol = exported.functions.get(name)
         let binding = exported.values.get(name)
@@ -93,14 +103,19 @@
         let named_type = exported.named_types.get(name, '')
         if (fn_symbol is None and binding is None and record_type == '' and class_type == '' and named_type == '' and definition is None and
                 not exported.other_names.contains(name)):
-            if exported.incomplete:
+            if template is Node:
+                self.import_numeric_suffix(alias, item, template, exported, address)
+            else if exported.incomplete:
                 self.skip(item.token)
             else:
-                self.error(item.token, 'E0362', `Unknown symbol '{name}' in module '{address}'`)
+                self.error(item.token, 'E0362', `Unknown symbol '{name}' in module '{address}'`,
+                           help=self.renamed_member_help(address, name))
             return
         if self.import_conflict(alias):
             self.error(item.token, 'E0360', `Import '{alias}' conflicts with an existing name`)
             return
+        if template is Node:
+            self.import_numeric_suffix(alias, item, template, exported, address)
         if named_type != '':
             self.records.import_named_type(alias, named_type, exported.layouts)
             self.imported_types.add(alias)
@@ -204,16 +219,8 @@
                 self.module_paths.set(alias, address)
                 self.import_record_namespace(alias, exported)
                 return
-            let prefix = ''
-            for part in address.split('.'):
-                prefix := prefix == '' ? part : `{prefix}.{part}`
-                if self.import_conflict(prefix) and not self.namespace_paths.contains(prefix) and self.module_paths.get(prefix, '') != prefix:
-                    self.error(node.token, 'E0360', `Import '{prefix}' conflicts with an existing name`)
-                    return
-                if prefix != address:
-                    self.namespace_paths.add(prefix)
-            self.module_paths.set(address, address)
-            self.import_record_namespace(address, exported)
+            if self.register_import_path(node, address):
+                self.import_record_namespace(address, exported)
 
     fn module_member(self, node: Node, expected: string) -> string:
         let path = node.value
@@ -265,13 +272,13 @@
                     self.skip(member.token)
                 else:
                     let display = address == '' ? path : address
-                    self.error(member.token, 'E0362', `Unknown member '{member.value}' on module '{display}'`)
+                    self.unknown_module_member(display, member)
                 return ''
             address := child
             path := next
             member := member.children.get(0)
         if address == '' and self.namespace_paths.contains(path):
-            self.error(member.token, 'E0362', `Unknown member '{member.value}' on module '{path}'`)
+            self.unknown_module_member(path, member)
             return ''
         let exported = self.modules.get(address)
         if exported is ModuleExports:
@@ -318,7 +325,7 @@
                         let expanded = Node(member.kind, member.value, member.token, arguments)
                         let result = self.check_callable_arguments(expanded, kind, value.callable_required, indices)
                         if result != '' and value.mutable and arguments.len() < self.records.arguments(kind).len() - 1:
-                            self.note_callable_default(member.token, -1, address, member.value)
+                            self.note_callable_default(member.token, -1, value.module_name, value.name)
                         if indices.len() > 0:
                             self.annotate(member, result, '@junction-callable', kind, variant=','.join(indices))
                         else:
@@ -327,9 +334,15 @@
                         return result
             else if member.kind == 'ClassMemberAccess' and member.children.len() == 1 and member.children.get(0).kind == 'TypeArguments':
                 let declared = exported.functions.get(member.value)
+                if declared is Signature and self.reject_worker_value(declared, member):
+                    return ''
                 if declared is Signature and declared.name != 'main' and declared.c_import_name == '' and declared.native_intrinsic == '':
                     self.import_signature_types(declared, exported.layouts)
                     return self.specialized_function_reference(member, declared, node, expected=expected)
+                if (exported.values.get(member.value) is Binding or exported.record_types.get(member.value) is string or
+                    exported.class_names.get(member.value) is string or exported.named_types.get(member.value) is string):
+                    self.error(member.token, 'E0372', 'Type arguments require a function')
+                    return ''
             else if member.kind == 'ClassMemberAccess' and member.children.len() == 0:
                 let binding = exported.values.get(member.value)
                 if binding is Binding:
@@ -338,6 +351,10 @@
                     self.annotate(node, binding.type_name, binding.module_name, binding.name)
                     return binding.type_name
                 let declared = exported.functions.get(member.value)
+                if declared is None and self.reject_module_type_value(path, member, exported):
+                    return ''
+                if declared is Signature and self.reject_worker_value(declared, member):
+                    return ''
                 if declared is Signature and declared.c_import_name != '':
                     self.error(member.token, 'E0337', `C function '{declared.c_import_name}' can only be called directly`,
                                help='Write a function that calls it in an unsafe: block, and use that function as the value')
@@ -348,26 +365,55 @@
                     self.records.import_type(declared.return_type, exported.layouts)
                     return self.named_function_value(node, declared, expected)
             if not exported.incomplete and not exported.other_names.contains(member.value) and exported.functions.get(member.value) is None and exported.values.get(member.value) is None and exported.record_types.get(member.value) is None and exported.class_names.get(member.value) is None:
-                self.error(member.token, 'E0362', `Unknown member '{member.value}' on module '{address}'`)
+                self.unknown_module_member(address, member)
                 return ''
         self.skip(member.token)
         return ''
 
     fn module_member_assignment(self, node: Node, left: Node) -> string:
-        # A write to a member of an imported module, such as `state.VALUE := 7`.
+        # Walk lexical dotted imports and explicit re-exports just as a read
+        # does. Stop at the storage owner, leaving field selectors intact.
+        let path = left.value
+        let address = self.module_paths.get(path, '')
         let member = left.children.get(0)
-        if member.children.len() > 1:
-            self.skip(node.token)
-            return ''
-        let address = self.module_paths.get(left.value, '')
+        loop member.kind == 'ClassMemberAccess' and member.children.len() == 1:
+            let next = `{path}.{member.value}`
+            let parent = self.modules.get(address)
+            let child = self.module_paths.get(next, '')
+            if child == '' and parent is ModuleExports:
+                if parent.values.get(member.value) is Binding:
+                    break
+                child := parent.namespaces.get(member.value, '')
+                let exposed = self.modules.get(child)
+                if child != '' and exposed is ModuleExports:
+                    self.import_class_catalog(exposed)
+                    self.import_record_namespace(next, exposed)
+            if child == '' and not self.namespace_paths.contains(next):
+                let layout = self.classes.get(self.records.class_types.get(next, ''))
+                if layout is ClassLayout:
+                    return self.static_assignment(node, left, StaticTarget(layout, member.children.get(0)))
+                break
+            path := next
+            address := child
+            member := member.children.get(0)
         let exported = self.modules.get(address)
         if exported is not ModuleExports:
-            self.skip(node.token)
+            if address == '' and self.namespace_paths.contains(path):
+                self.unknown_module_member(path, member)
+            else:
+                self.skip(member.token)
             return ''
         let name = member.value
         let binding = exported.values.get(name)
-        if binding is not Binding:
-            self.error(left.token, 'E0365', `Cannot assign to non-variable module member '{name}'`)
+        if binding is not Binding or member.children.len() > 1:
+            # Resolve the target first. Missing names and malformed type
+            # arguments have their own diagnostics before mutability matters.
+            let kind = self.module_member(left, '')
+            if kind != '':
+                if node.token.kind in ['++', '--']:
+                    self.error(node.token, 'E0366', 'Postfix increment requires mutable target')
+                else:
+                    self.error(left.token, 'E0365', `Cannot assign to non-variable module member '{name}'`)
             return ''
         self.records.import_type(binding.type_name, exported.layouts)
         if binding.callable_kind != '':
@@ -393,10 +439,13 @@
         if node.token.kind == '=':
             self.error(node.token, 'E0367', `Cannot initialize an initialized variable with '='`)
             return ''
-        self.note_module_write(address, name)
+        self.note_module_write(binding.module_name, binding.name)
         self.annotate(left, binding.type_name, binding.module_name, binding.name)
         if not direct:
-            self.annotate(left.children.get(0), binding.type_name, binding.module_name, binding.name)
+            let terminal = left.children.get(0)
+            loop terminal.kind == 'ClassMemberAccess' and terminal.children.len() == 1:
+                terminal := terminal.children.get(0)
+            self.annotate(terminal, binding.type_name, binding.module_name, binding.name)
         if postfix:
             if self.records.junction(binding.type_name):
                 return self.unary_result(node, binding.type_name, 0)
@@ -423,6 +472,9 @@
             let exported = self.modules.get(address)
             if exported is ModuleExports:
                 exported.values.set(name, updated)
+            let owner = self.modules.get(binding.module_name)
+            if owner is ModuleExports and owner.values.get(binding.name) is Binding:
+                owner.values.set(binding.name, updated)
             if direct:
                 self.imported_values.set(left.value, updated)
         return binding.type_name
@@ -436,11 +488,6 @@
             self.publish_pattern(child)
 
     fn publish(self, name: string, token: Token) -> None:
-        let template = self.numeric_literals.get(name)
-        if template is Node:
-            self.exports.numeric_templates.set(name, template)
-            self.publish_numeric_names(template.children.get(1))
-            return
         let namespace = self.module_paths.get(name)
         if namespace is string:
             self.exports.namespaces.set(name, namespace)

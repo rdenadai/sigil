@@ -215,3 +215,80 @@
             return false
         self.pure_aliases.set(index, token)
         return true
+
+    # One bracketed type can also be an index. Search only visible module
+    # paths here, and leave indexing a field or a shadowing variable alone.
+    fn module_specialization(self, receiver: Node, arguments: Node, origin: Node, expected: string) -> Option[string]:
+        if self.lookup(receiver.value) >= 0:
+            return None
+        let path = receiver.value
+        let address = self.module_paths.get(path, '')
+        let member = receiver.children.get(0)
+        loop member.kind == 'ClassMemberAccess' and member.children.len() == 1:
+            let parent = self.modules.get(address)
+            path := `{path}.{member.value}`
+            address := self.module_paths.get(path, '')
+            if address == '' and parent is ModuleExports:
+                address := parent.namespaces.get(member.value, '')
+            if address == '' and not self.namespace_paths.contains(path):
+                return None
+            member := member.children.get(0)
+        let provider = self.modules.get(address)
+        if provider is not ModuleExports or member.kind != 'ClassMemberAccess' or member.children.len() != 0:
+            return None
+        let candidate = provider.functions.get(member.value)
+        if candidate is not Signature or candidate.generics.names.len() == 0:
+            return None
+        if self.reject_worker_value(candidate, member):
+            return ''
+        if candidate.native_intrinsic != '':
+            return None
+        self.import_signature_types(candidate, provider.layouts)
+        let reference = Node(member.kind, member.value, member.token, [arguments])
+        return self.specialized_function_reference(reference, candidate, origin, expected=expected)
+
+    fn reject_module_type_value(self, path: string, member: Node, exported: ModuleExports) -> bool:
+        let qualified = `{path}.{member.value}`
+        let example = ''
+        if exported.class_names.get(member.value) is string or self.records.named_refinement(qualified) is RefinementLayout:
+            example := `{qualified}(...)`
+        else if self.records.enum_type(qualified) is EnumLayout:
+            example := `{qualified}.Variant`
+        else if self.records.get(qualified) is RecordLayout:
+            example := ''.join([qualified, ' { ... }'])
+        else if exported.named_types.get(member.value) is None:
+            return false
+        let help = example == '' ? '' : ''.join(['Write `', example, '` for a value, or `value is ', qualified, '` to test one'])
+        self.error(member.token, 'E0300', `'{qualified}' names a type, not a value`, help=help)
+        return true
+
+    # A dotted import adds a child to a copy of the namespace in this
+    # scope. It must not overwrite a public value or an unrelated facade.
+    fn register_import_path(self, node: Node, address: string) -> bool:
+        let prefix = ''
+        let owner = ''
+        for part in address.split('.'):
+            let parent = self.modules.get(owner)
+            prefix := prefix == '' ? part : `{prefix}.{part}`
+            let previous = self.module_paths.get(prefix, '')
+            let conflict = self.import_conflict(prefix) and previous != prefix and not self.namespace_paths.contains(prefix)
+            if address == prefix and not address.contains('.') and self.namespace_paths.contains(prefix):
+                conflict := true
+            if owner != '' and parent is ModuleExports:
+                let child = parent.namespaces.get(part, '')
+                if child != '':
+                    conflict := conflict or child != prefix
+                    previous := child
+                else if (parent.values.get(part) is Binding or parent.functions.get(part) is Signature or
+                         parent.class_names.get(part) is string or parent.record_types.get(part) is string or
+                         parent.named_types.get(part) is string or parent.effects.get(part) is EffectOperations or
+                         parent.other_names.contains(part)):
+                    conflict := true
+            if conflict:
+                self.error(node.token, 'E0360', `Import '{prefix}' conflicts with an existing name`)
+                return false
+            if prefix != address:
+                self.namespace_paths.add(prefix)
+            owner := previous
+        self.module_paths.set(address, address)
+        return true

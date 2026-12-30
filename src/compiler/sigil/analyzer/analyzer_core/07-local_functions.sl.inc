@@ -208,7 +208,10 @@
         let substitutions: map[string, string] = {}
         let written = node.children.get(0).children
         if written.len() != parameters.len():
-            self.error(node.token, 'E0372', `Function '{node.value}' expects {parameters.len()} type argument(s), got {written.len()}`)
+            if node.kind == 'ClassMemberAccess':
+                self.error(node.token, 'E0372', `Function '{signature.name}' expects {parameters.len()} type argument(s)`)
+            else:
+                self.error(node.token, 'E0372', `Function '{node.value}' expects {parameters.len()} type argument(s), got {written.len()}`)
             return ''
         for index in 0..written.len():
             let before = self.errors.len()

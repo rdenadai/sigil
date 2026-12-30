@@ -116,6 +116,23 @@
         for child in node.children:
             self.publish_numeric_names(child)
 
+    # Two imports of the same conversion are idempotent. Identical source
+    # text from distinct modules still denotes two different conversions.
+    numeric_import_origins: map[string, string] = {}
+
+    fn import_numeric_suffix(self, alias: string, item: Node, template: Node, exported: ModuleExports, address: string) -> None:
+        let identity = `{address}:{item.value}`
+        if alias == 'i':
+            self.error(item.token, 'E0383', `Numeric literal suffix 'i' is reserved for complex literals`)
+        else if alias == '' or not valid_numeric_suffix(alias):
+            self.error(item.token, 'E0383', 'Numeric literal suffix must use identifier characters')
+        else if self.numeric_literals.get(alias) is Node:
+            if self.numeric_import_origins.get(alias, '') != identity:
+                self.error(item.token, 'E0360', `Numeric literal suffix '{alias}' already imported`)
+        else:
+            self.numeric_import_origins.set(alias, identity)
+            self.import_numeric_literal(alias, template, exported)
+
     fn import_numeric_literal(self, alias: string, template: Node, exported: ModuleExports) -> None:
         self.numeric_literals.set(alias, template)
         self.records.import_type(template.value, exported.layouts)
