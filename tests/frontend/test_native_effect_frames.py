@@ -157,3 +157,25 @@ fn main() -> None:
     expected = reference_output(tmp_path, source)
     monkeypatch.setenv("SIGIL_STANDALONE_E2E", str(native_codegen))
     run_with_asan(tmp_path, source, expected)
+
+
+def test_native_frames_reject_an_indirect_effectful_call(native_codegen: Path, tmp_path: Path) -> None:
+    program = tmp_path / "indirect.sl"
+    program.write_text(
+        PICK
+        + """
+fn ask() -> int32 & {Choice}:
+    return perform Choice.pick('ask')
+
+fn build(n: int32) -> int32 & {Choice}:
+    let chosen = ask
+    if n == 0:
+        return 0
+    return chosen()
+"""
+        + TWICE
+    )
+    command = [str(native_codegen), "build", "--build-dir", str(tmp_path / "build"), str(program)]
+    finished = subprocess.run(command, cwd=ROOT, capture_output=True, text=True, check=False, timeout=120)
+    assert finished.returncode != 0
+    assert "Native codegen has no lowering" in finished.stdout + finished.stderr

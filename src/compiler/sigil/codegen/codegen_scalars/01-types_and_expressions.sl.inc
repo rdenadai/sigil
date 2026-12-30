@@ -291,6 +291,8 @@ class ResumableState:
 
 class ResumableFrames:
     pub keys: list[string] = []
+    pub effects: set[string] = {}
+    pub unframed: bool = false
     pub operations: list[Signature] = []
     pub states: list[ResumableState] = []
     pub emitted: set[string] = {}
@@ -309,6 +311,7 @@ class ResumableFrames:
     fn nested(self) -> ResumableFrames:
         let other = ResumableFrames()
         other.keys := self.keys
+        other.effects := self.effects
         other.operations := self.operations
         other.emitted := self.emitted
         other.root := self.root

@@ -114,8 +114,24 @@
                 return true
         return false
 
-    # The routine of a call that needs a frame of its own. An effectful call
-    # that cannot be resolved is an error: its perform would find no handler.
+    # Only a callable that declares a suspending effect can perform it.
+    fn resumable_reaches(self, signature: Signature, frames: ResumableFrames) -> bool:
+        if signature.inherited_defaults.len() != 0 and user_effects(signature):
+            return true
+        for required in signature.effects:
+            let parts = required.split('.')
+            if parts.get(parts.len() - 1) in frames.effects:
+                return true
+        return false
+
+    # A call whose target is not known cannot run in a frame, and a perform in
+    # it would find no handler. The function that holds one is rejected.
+    fn mark_unframed(self, effectful: bool) -> None:
+        let frames = self.resumable
+        if effectful and frames is ResumableFrames:
+            frames.unframed := true
+
+    # The routine of a call that needs a frame of its own.
     fn resumable_callee(self, node: Node) -> Result[Option[Signature], CodegenError]:
         let frames = self.resumable
         if frames is not ResumableFrames:
@@ -124,7 +140,7 @@
             let target = self.signatures.get(qualified(self.scope, node.value))
             if self.local_or_global(node.value) is StorageSlot:
                 return Ok(None)
-            if target is not Signature or not user_effects(target) or not self.resumable_performs(node, frames, {}):
+            if target is not Signature or not self.resumable_reaches(target, frames):
                 return Ok(None)
         else:
             let slot = self.local_or_global(node.value)
@@ -134,13 +150,7 @@
             if layout is not LoweredClass:
                 return Ok(None)
             let method = layout.method(node.children.get(0).value)
-            if method is not ClassMethod or not user_effects(method.signature):
-                return Ok(None)
-            let performs = false
-            for statement in method.signature.body:
-                if self.resumable_performs(statement, frames, {}):
-                    performs := true
-            if not performs:
+            if method is not ClassMethod or not self.resumable_reaches(method.signature, frames):
                 return Ok(None)
         let routine = self.resumable_routine(node, self.node_kind(node))
         if routine is not Signature or routine.module_name != self.scope or self.has_precondition(routine):
@@ -228,6 +238,8 @@
             if single_shot_clause(clause, result_clause=kind.starts_with('Result[')) is None:
                 let reference = clause.children.get(clause.children.len() - 2)
                 frames.keys.append(self.effect_key(reference))
+                let names = reference.value.split('.')
+                frames.effects.add(names.get(names.len() - 1))
                 frames.operations.append(try self.effect_operation(reference))
                 suspending.append(clause)
             else:
@@ -315,6 +327,9 @@
             if kind != 'none':
                 return Err(CodegenError { message: `Native codegen has no lowering for a computation without a return: {routine.name}` })
             try step.emit_return_value(Operand { kind: 'none', value: '0' })
+
+        if frames.unframed:
+            return Err(CodegenError { message: `Native codegen has no lowering for an indirect effectful call in {routine.name}` })
 
         let types: list[string] = []
         let fields: map[string, int64] = {}

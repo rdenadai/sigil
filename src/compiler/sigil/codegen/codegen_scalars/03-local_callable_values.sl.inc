@@ -261,6 +261,7 @@
 
     fn call_local_default(self, signature: Signature, callee: string, environment: string, values: list[Operand],
                           index: int64, node: Node) -> Result[Operand, CodegenError]:
+        self.mark_unframed(user_effects(signature))
         let arguments = [`ptr {environment}`, `ptr {self.effect_handlers}`, `ptr {self.effect_signal}`]
         for earlier in 0..index:
             let value = values.get(earlier)

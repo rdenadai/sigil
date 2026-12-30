@@ -556,6 +556,9 @@
         if effectful:
             if self.effect_signal == 'null':
                 return Err(unsupported(node))
+            let frames = self.resumable
+            if frames is ResumableFrames:
+                self.mark_unframed(self.resumable_reaches(target, frames))
             arguments.append(`ptr {self.effect_handlers}`)
             arguments.append(`ptr {self.effect_signal}`)
         if target.measure_group != '':
