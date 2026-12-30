@@ -61,6 +61,10 @@
     fn scan_call(self, frame: Frame, node: Node, module_name: string, site: Option[Node] = None) -> int64:
         let values = self.arguments(frame, node, module_name)
         let info = self.info(site ?? node, module_name)
+        if info is Annotation and info.reference_module == '@task-builtin' and node.value == 'spawn' and values.len() == 1:
+            # The task is the same one whose body was scanned as the
+            # argument. Its delayed writes still belong to this frame.
+            return values.get(0)
         if info is Annotation and info.reference_module == '@new':
             let layout = self.classes.get(info.reference_name)
             if layout is ClassLayout:
@@ -197,7 +201,7 @@
                 let _ = self.operate(frame, child, module_name, self.kind(child, module_name), 'to_string', [values.get(index)])
         else if node.value == 'input':
             frame.facts.add(Fact { kind: 'Blocking' }, self.reason(node, module_name, `calls 'input', which reads the keyboard`))
-        else if node.value in ['Ok', 'Err', 'abs', 'min', 'max', 'spawn']:
+        else if node.value in ['Ok', 'Err', 'abs', 'min', 'max']:
             let same: int64 = -1
             for value in values:
                 same := self.flow.arena.join(same, value)

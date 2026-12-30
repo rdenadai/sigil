@@ -581,8 +581,25 @@
     fn chained_comparison(self, node: Node) -> string:
         let operators = node.children.get(0).children
         let operands = node.children.get(1).children
+        let kinds: list[string] = []
+        let literals: list[bool] = []
+        let governing = ''
+        # The first pair always runs. Each following operand runs only
+        # when every earlier comparison succeeded. Keep facts shared by
+        # all exits, including the paths that skip assignments in a suffix.
+        let branches: list[map[int64, string]] = []
+        let numbers: list[map[int64, int64]] = []
+        let pending: list[set[int64]] = []
+        let outer = self.bindings.len()
         let deferred = false
-        for operand in operands:
+        for index in 0..operands.len():
+            let operand = operands.get(index)
+            if index >= 2:
+                branches.append(self.copy_narrowing(self.narrowed))
+                numbers.append(self.copy_integers())
+                if self.deferred_comptime:
+                    pending.append(self.copy_pending(self.pending_integer_bindings))
+                self.conditional_value_depth += 1
             if self.pending_integer(operand):
                 deferred := true
             if deferred and operand.kind == 'UnaryExpression' and operand.token.kind in ['++', '--']:
@@ -590,21 +607,9 @@
                 if binding >= 0 and self.known_integers.contains(binding):
                     self.pending_integer_bindings.add(binding)
                     let _ = self.known_integers.remove(binding)
-                continue
-            let pending = [operand]
-            loop pending.len() > 0:
-                let item = pending.pop()
-                if item is Node:
-                    if item.kind == 'AssignmentExpression' or item.token.kind in ['++', '--']:
-                        self.skip(item.token)
-                        return ''
-                    for child in item.children:
-                        pending.append(child)
-        let kinds: list[string] = []
-        let literals: list[bool] = []
-        let governing = ''
-        for operand in operands:
             let kind = self.expression_type(operand)
+            if index >= 2:
+                self.conditional_value_depth -= 1
             if kind == '':
                 return ''
             # A chained comparison reads a refinement as its underlying type.
@@ -614,6 +619,13 @@
             literals.append(numeric_literal)
             if not numeric_literal and governing == '':
                 governing := storage
+        branches.append(self.narrowed)
+        numbers.append(self.known_integers)
+        self.narrowed := self.common_narrowing(branches)
+        self.known_integers := self.common_integers(numbers, outer)
+        if self.deferred_comptime:
+            pending.append(self.pending_integer_bindings)
+            self.pending_integer_bindings := self.merge_pending(pending, numbers, outer)
         if governing == '' and kinds.contains('float32'):
             governing := 'float32'
         # An operand is evaluated once, so a literal uses the same width on both sides.
