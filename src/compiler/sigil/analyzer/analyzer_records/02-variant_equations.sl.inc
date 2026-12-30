@@ -19,6 +19,11 @@
             arguments.append(bindings.get(`${name}`, 'Unknown'))
         return arguments
 
+    # Different substitutions can produce the same union, junction or
+    # callable type. Their components cannot refine an arm by position.
+    fn ambiguous_variant_type(self, kind: string) -> bool:
+        return kind.contains('$') and (self.base(kind) in ['Union', 'any', 'all'] or self.is_callable_kind(kind))
+
     fn solve_variant_arguments(self, template: string, subject: string, bindings: map[string, string], depth: int64) -> bool:
         if depth >= 32:
             return false
@@ -28,7 +33,7 @@
                 return previous == subject
             bindings.set(template, subject)
             return true
-        if template == subject and not template.contains('$'):
+        if self.ambiguous_variant_type(subject) or template == subject and not template.contains('$'):
             return true
         let shape = self.arguments(template)
         let parts = self.arguments(subject)
@@ -69,6 +74,8 @@
             if self.occurs_in_arm(known, built):
                 return false
             equations.set(known, built)
+            return true
+        if self.ambiguous_variant_type(known) or self.ambiguous_variant_type(built):
             return true
         let expected = self.arguments(known)
         let actual = self.arguments(built)
