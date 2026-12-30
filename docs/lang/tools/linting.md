@@ -32,6 +32,7 @@ compiler errors instead and exits 1.
 | `L0501` | `sql-template` | a value inside a template for the SQL of [`std.data.sqlite`](../std/data/sqlite.md#values), where a `?` belongs |
 | `L0502` | `reference-cycle` | two objects that a function makes refer to each other, so neither is ever freed; use a [`Weak`](../std/language/weak.md) |
 | `L0503` | `unconditional-recursion` | every modeled path reaches a direct self call before returning. Check the [base case](../01-basics/07-functions.md#tail-recursion) |
+| `L0504` | `print-in-server` | a module starts a server and uses `print`, whose text can wait in a buffer. Reported once per module; report with [`log`](../std/system/log.md#in-a-server) |
 
 ```sigil
 fn total(values: list[int32]) -> int32:

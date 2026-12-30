@@ -27,7 +27,8 @@ The pipeline of a line is `trim`, `split(',')`, and for each piece `lower` and `
 `template_pipeline` makes its line with a template first, and `pipeline_records` gets the same lines already made.
 `assemble` is `http.bytes` with a header over bytes that exist: the response without any JSON work.
 
-The time of `http` answers over a connection, and file I/O, are not here.
+The time of `http` answers over a connection is in [`keepalive/`](../keepalive/README.md). File I/O is in
+[`file_text/`](../file_text/README.md).
 
 ## Checks
 

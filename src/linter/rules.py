@@ -28,6 +28,7 @@ COMPTIME_CANDIDATE = Rule("L0401", "comptime-candidate")
 SQL_TEMPLATE = Rule("L0501", "sql-template")
 REFERENCE_CYCLE = Rule("L0502", "reference-cycle")
 UNCONDITIONAL_RECURSION = Rule("L0503", "unconditional-recursion")
+PRINT_IN_SERVER = Rule("L0504", "print-in-server")
 
 RULES = {
     rule.name: rule
@@ -43,6 +44,7 @@ RULES = {
         SQL_TEMPLATE,
         REFERENCE_CYCLE,
         UNCONDITIONAL_RECURSION,
+        PRINT_IN_SERVER,
     )
 }
 
