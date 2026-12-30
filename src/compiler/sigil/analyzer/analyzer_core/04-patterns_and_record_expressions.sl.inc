@@ -358,7 +358,8 @@
             let pattern = arm.children.get(0)
             if irrefutable_arm and family != 'Option' and enumeration is None:
                 let message = union_subject ? 'Match arm can never match: earlier arms cover every member it selects' : 'Match arm is unreachable after an irrefutable pattern'
-                self.error(pattern.token, 'E0321', message)
+                let help = union_subject ? 'Remove the arm, or move it before the arms that cover its members' : ''
+                self.error(pattern.token, 'E0321', message, help=help)
                 return ''
             let value = arm.children.get(arm.children.len() - 1)
             let empty = node.kind == 'MatchExpression' and self.needs_collection_context(value, direct=true)
@@ -405,7 +406,8 @@
                                help='Remove the arm, or move it before the arms that cover its members')
                     return ''
             if union_subject and self.covered_union_arm(subject, pattern, patterns):
-                self.error(pattern.token, 'E0321', 'Match arm can never match: earlier arms cover every member it selects')
+                self.error(pattern.token, 'E0321', 'Match arm can never match: earlier arms cover every member it selects',
+                           help='Remove the arm, or move it before the arms that cover its members')
                 return ''
             if enumeration is EnumLayout and unreachable_variant(pattern, subject, enumeration, patterns, self.records):
                 self.error(pattern.token, 'E0321', 'Match arm can never match: earlier arms cover every variant it selects')
@@ -450,7 +452,7 @@
                 self.error(node.token, 'E0320', `match does not cover every {category} of {shown}`, note=detail, help=hint)
                 return ''
         if union_subject and not covered:
-            self.error(node.token, 'E0320', `match does not cover every member of {self.records.shown(subject)}`)
+            self.reject_missing_members(node.token, subject, patterns)
             return ''
         if not covered and enumeration is EnumLayout:
             self.error(node.token, 'E0320', `match does not cover every variant of {self.records.shown(subject, source_types=true)}`)

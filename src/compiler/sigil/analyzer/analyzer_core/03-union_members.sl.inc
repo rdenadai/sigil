@@ -27,3 +27,58 @@
         self.error(token, 'E0322', `{requested} is not a member of {shown}`,
                    note=`members are {', '.join(members)}`,
                    help=optional ? 'Test for one of the members, or match None for absence' : 'Test for one of the members')
+
+    fn pattern_names(self, types: list[string]) -> list[string]:
+        let names: list[string] = []
+        for kind in types:
+            names.append(self.records.shown(kind, source_types=true))
+        names.sort()
+        return names
+
+    fn pattern_subject(self, subject: string) -> string:
+        if self.records.base(subject) != 'Union':
+            return self.records.shown(subject, source_types=true)
+        let names = self.pattern_names(self.union_members(subject))
+        return `Union[{', '.join(names)}]`
+
+    fn pattern_member_note(self, subject: string) -> string:
+        let names = self.pattern_names(self.union_members(subject))
+        if self.records.base(subject) == 'Option':
+            names.append('None')
+        return `members are {', '.join(names)}`
+
+    fn reject_union_literal(self, token: Token, subject: string, actual: string) -> None:
+        self.error(token, 'E0322', `No member of {self.pattern_subject(subject)} holds a {actual} literal`,
+                   note=self.pattern_member_note(subject), help='Match a literal of one of the members')
+
+    fn reject_missing_members(self, token: Token, subject: string, patterns: list[Node]) -> None:
+        let missing: list[string] = []
+        for member in self.union_members(subject):
+            if self.covered_member(member, patterns):
+                continue
+            let label = self.records.shown(member, source_types=true)
+            if member == 'bool':
+                for pattern in patterns:
+                    if pattern.kind == 'BooleanLiteral':
+                        label := pattern.value == 'true' ? 'false' : 'true'
+            missing.append(label)
+        missing.sort()
+        if self.records.base(subject) == 'Option':
+            let absent = false
+            for pattern in patterns:
+                absent := absent or pattern.kind == 'NoneLiteral'
+            if not absent:
+                missing.append('None')
+        let note = ''
+        let help = 'Add a final `_` arm'
+        if missing.len() > 0:
+            let plural = missing.len() == 1 ? 'member' : 'members'
+            note := `missing {plural}: {', '.join(missing)}`
+            let first = missing.get(0)
+            let example = first
+            if first not in ['None', 'true', 'false'] and first != '':
+                let name = first.slice(0, 1).lower()
+                example := `{name}: {first}`
+            help := ''.join(['Add an arm such as `', example, ' => ...`, or a final `_` arm'])
+        self.error(token, 'E0320', `match does not cover every member of {self.pattern_subject(subject)}`,
+                   note=note, help=help)

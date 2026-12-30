@@ -424,12 +424,16 @@
                 'ListPattern' => 'a list pattern'
                 'TuplePattern' => 'a tuple pattern'
                 _ => 'a Result pattern'
-            let shown = self.records.shown(subject)
+            let shown = self.pattern_subject(subject)
             if choices.len() == 0:
-                self.error(pattern.token, 'E0322', `{shape} matches no member of {shown}`)
+                self.error(pattern.token, 'E0322', `{shape} matches no member of {shown}`,
+                           note=self.pattern_member_note(subject), help='Match one of the members')
                 return false
             if choices.len() > 1:
-                self.error(pattern.token, 'E0324', `{shape} could match more than one member of {shown}`)
+                let candidates = self.pattern_names(choices)
+                let advice = ''.join(['Annotate the pattern with the member, such as `...: ', candidates.get(0), '`'])
+                self.error(pattern.token, 'E0324', `{shape} could match more than one member of {shown}`,
+                           note=`candidates are {', '.join(candidates)}`, help=advice)
                 return false
             let selected = choices.get(0)
             if not self.check_pattern(pattern, selected, names):
@@ -452,7 +456,7 @@
             let preferred = fits_int32(signed ?? 0) and fits_int32(upper ?? 0) ? 'int32' : 'int64'
             let selected = self.pattern_union_member(variants, preferred, pattern.children.get(0))
             if selected == '' or not integer_type(selected):
-                self.error(pattern.token, 'E0322', `No member of {self.records.shown(subject)} holds a {preferred} literal`)
+                self.reject_union_literal(pattern.token, subject, preferred)
                 return false
             self.selected_pattern_types.set(constant_site(pattern), selected)
             self.annotate(pattern, selected, selects_member=true)
@@ -464,7 +468,7 @@
                 return false
             let selected = self.pattern_union_member(variants, actual, pattern)
             if selected == '':
-                self.error(pattern.token, 'E0322', `No member of {self.records.shown(subject)} holds a {actual} literal`)
+                self.reject_union_literal(pattern.token, subject, actual)
                 return false
             if self.pattern_literal(pattern, selected) == '':
                 return false
