@@ -507,20 +507,10 @@
         self.current_statement := previous
         return terminated
 
-    fn module_initializer_kind(self, kind: string) -> bool:
-        return kind in ['AssignmentExpression', 'CallExpression', 'ClassDeclaration', 'ClassMemberAccess',
-                        'CoalesceExpression', 'ComptimeExpression', 'ConstantDeclaration', 'Decorator', 'DestructuringAssignment',
-                        'DestructuringDeclaration', 'EffectDeclaration', 'EnumDeclaration', 'ExportDeclaration',
-                        'ExternDeclaration', 'ExternWrapper', 'FunctionDeclaration', 'ImportStatement',
-                        'LiteralDeclaration', 'MainDeclaration', 'ModuleDeclaration', 'OwnedDeclaration',
-                        'ProtocolDeclaration', 'RecordDeclaration', 'RefinementDeclaration', 'SafeMemberExpression',
-                        'TernaryExpression', 'TestDeclaration', 'TypeAliasDeclaration', 'UnaryExpression',
-                        'VariableDeclaration']
-
     failed_initializers: set[int64] = {}
 
     fn analyze_statement(self, node: Node) -> bool:
-        if self.scope == '' and self.parent_scopes.len() == 0 and not self.module_initializer_kind(node.kind):
+        if self.scope == '' and self.parent_scopes.len() == 0 and not module_initializer_kind(node.kind):
             self.error(Token { ...node.token, end_column: 0 }, 'E0387', `Top-level {node.kind} is not supported during module initialization`,
                        help='Put it in a function; the program starts at `fn main()`')
             return false

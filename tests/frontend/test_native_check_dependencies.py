@@ -59,3 +59,44 @@ def test_type_growth_across_a_static_method(native_check_binary: Path, tmp_path:
         assert (error["code"], error["line"], error["column"]) == ("E0379", 8, 24)
     else:
         assert errors == []
+
+
+@pytest.mark.parametrize(
+    ("source", "subject", "line", "column"),
+    [
+        ("fn main():\n    import missing\n", "imports", 2, 5),
+        ("fn main():\n    from missing import value\n", "imports", 2, 5),
+        ("export fn f():\n    if true:\n        import missing\n", "imports", 3, 9),
+        ("fn main():\n    export fn f():\n        print(1)\n", "exports", 2, 5),
+        ("fn main():\n    import missing\n    export value\n", "exports", 3, 5),
+        ("fn main():\n    module inner\n    import missing\n", "module declarations", 2, 5),
+    ],
+)
+def test_nested_declarations_fail_in_the_module_graph(
+    native_check_binary: Path, tmp_path: Path, source: str, subject: str, line: int, column: int
+) -> None:
+    (tmp_path / "main.sl").write_text(source)
+    result = run_check(native_check_binary, tmp_path, "--format=json", "main.sl")
+    [error] = json.loads(result.stdout)["diagnostics"]
+    assert (error["stage"], error["code"], error["line"], error["column"]) == ("analyzer", "E0387", line, column)
+    assert error["message"] == f"{subject} are only allowed at module scope"
+
+
+@pytest.mark.parametrize(
+    ("source", "message", "line"),
+    [
+        ("module other\nmodule extra\n", "a module can contain only one module declaration", 2),
+        (
+            "if true:\n    import missing\n",
+            "Top-level ConditionalStatement is not supported during module initialization",
+            1,
+        ),
+    ],
+)
+def test_module_errors_keep_their_precedence(
+    native_check_binary: Path, tmp_path: Path, source: str, message: str, line: int
+) -> None:
+    (tmp_path / "main.sl").write_text(source)
+    result = run_check(native_check_binary, tmp_path, "--format=json", "main.sl")
+    [error] = json.loads(result.stdout)["diagnostics"]
+    assert (error["code"], error["message"], error["line"], error["column"]) == ("E0387", message, line, 1)

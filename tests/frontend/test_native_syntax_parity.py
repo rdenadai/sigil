@@ -37,6 +37,7 @@ def diagnostic(error: BaseException) -> tuple:
 @pytest.mark.parametrize(
     "source",
     [
+        pytest.param("import module\nfn main():\n    module.bad()\n", id="module-recovery"),
         "let x = a ? b",
         "let x = a ? b :",
         "let f = lambda x: int32 => x f(1)",
@@ -106,6 +107,7 @@ def test_lexer_rejections_keep_locations(native_check_binary: Path, source: str)
         r"let mark = c'\u{00E9}'" + "\n" + r"let slash = c'\\'",
         "fn main():\n    for Point { x, y } in points:\n        print(x)",
         "record RefinementError:\n    name: string",
+        pytest.param("fn main():\n    import missing\n    export value\n", id="module-scope"),
         "record Matrix:\n    name: string",
         "record X:\n    name: string",
         pytest.param("fn f(x: {a: {n: int32,}, b: T[Item=string], ...R,}) -> None:\n    return", id="row-nesting"),

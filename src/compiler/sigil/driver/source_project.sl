@@ -6,6 +6,7 @@ from package_git_tree import package_sha256, compiler_sha256
 import std.files.path as path
 import std.formats.encoding as encoding
 from std.files.io import IoError, IoReason
+from analyzer_core import module_initializer_kind
 from analyzer_graph import prelude_catalog
 from analyzer_records import ModuleExports
 from codegen_stdlib import standard_source
@@ -51,19 +52,54 @@ fn module_failure(message: string, filename: string, lines: list[string], line: 
 
 fn declaration(nodes: list[Node], name: string, filename: string, lines: list[string], standard: bool,
                entry: bool) -> Result[None, SourceFailure]:
-    let seen = false
+    let declared: Option[Node] = None
+    let duplicate: Option[Node] = None
     for node in nodes:
         if not entry and node.kind == 'MainDeclaration':
             return Err(module_failure('only the entry module can declare main', filename, lines, node.token.line, node.token.column))
         if node.kind == 'ModuleDeclaration':
-            if seen:
-                return Err(module_failure('a module can contain only one module declaration', filename, lines, node.token.line, node.token.column))
-            if node.value != name:
-                let message = `module declaration '{node.value}' does not match path '{name}'`
-                return Err(module_failure(message, filename, lines, node.token.line, node.token.column))
-            seen := true
-    if standard and not seen:
+            if declared is None:
+                declared := node
+            else if duplicate is None:
+                duplicate := node
+    if standard and declared is None:
         return Err(module_failure(`standard module must declare 'module {name}'`, filename, lines))
+    if duplicate is Node:
+        return Err(module_failure('a module can contain only one module declaration', filename, lines,
+                                  duplicate.token.line, duplicate.token.column))
+
+    # Visit descendants before resolving any import. A nested module is a
+    # declaration error and takes precedence over imports and exports.
+    let misplaced: Option[Node] = None
+    let pending: list[Node] = []
+    for node in nodes:
+        if node.kind in ['ModuleDeclaration', 'ImportStatement']:
+            continue
+        for child in node.children:
+            pending.append(child)
+        loop pending.len() > 0:
+            let part = pending.get(pending.len() - 1)
+            let _ = pending.pop()
+            if part.kind == 'ModuleDeclaration':
+                return Err(module_failure('module declarations are only allowed at module scope', filename, lines,
+                                          part.token.line, part.token.column))
+            if misplaced is None and part.kind in ['ImportStatement', 'ExportDeclaration']:
+                misplaced := part
+            for child in part.children:
+                pending.append(child)
+    if declared is Node and declared.value != name:
+        let message = `module declaration '{declared.value}' does not match path '{name}'`
+        return Err(module_failure(message, filename, lines, declared.token.line, declared.token.column))
+    if misplaced is Node:
+        # A disallowed initializer has priority over a misplaced import.
+        for node in nodes:
+            if not module_initializer_kind(node.kind):
+                let message = `Top-level {node.kind} is not supported during module initialization`
+                return Err(module_failure(message, filename, lines, node.token.line, node.token.column,
+                                          help='Put it in a function; the program starts at `fn main()`'))
+        let subject = misplaced.kind == 'ImportStatement' ? 'imports' : 'exports'
+        return Err(module_failure(`{subject} are only allowed at module scope`, filename, lines,
+                                  misplaced.token.line, misplaced.token.column))
     return Ok(None)
 
 fn read_source(filename: string, max_bytes: int64) -> Result[string, Error]:

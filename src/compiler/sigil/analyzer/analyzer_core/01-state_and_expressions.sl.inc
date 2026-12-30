@@ -40,6 +40,16 @@ const REFINEMENT_ISSUE = '.refinement.Error'
 const PROPERTY_DRAW = 'std.language.testing.Draw'
 const PRIVATE_DRAW = '.test.Draw'
 
+export fn module_initializer_kind(kind: string) -> bool:
+    return kind in ['AssignmentExpression', 'CallExpression', 'ClassDeclaration', 'ClassMemberAccess',
+                    'CoalesceExpression', 'ComptimeExpression', 'ConstantDeclaration', 'Decorator', 'DestructuringAssignment',
+                    'DestructuringDeclaration', 'EffectDeclaration', 'EnumDeclaration', 'ExportDeclaration',
+                    'ExternDeclaration', 'ExternWrapper', 'FunctionDeclaration', 'ImportStatement',
+                    'LiteralDeclaration', 'MainDeclaration', 'ModuleDeclaration', 'OwnedDeclaration',
+                    'ProtocolDeclaration', 'RecordDeclaration', 'RefinementDeclaration', 'SafeMemberExpression',
+                    'TernaryExpression', 'TestDeclaration', 'TypeAliasDeclaration', 'UnaryExpression',
+                    'VariableDeclaration']
+
 class ContractProofRequest:
     pub clause: Node
     pub subject: string

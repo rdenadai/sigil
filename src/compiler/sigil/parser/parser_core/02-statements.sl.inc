@@ -27,13 +27,13 @@
             return self.enum_decl()
         if token.kind == 'TYPE':
             return self.type_declaration()
-        if not function_body:
-            if token.kind == 'MODULE':
-                return self.module_declaration()
-            if token.kind == 'IMPORT' or token.kind == 'FROM':
-                return self.import_statement()
-            if token.kind == 'EXPORT':
-                return self.export_declaration(depth)
+        # The module graph checks placement after the entire file parses.
+        if token.kind == 'MODULE':
+            return self.module_declaration()
+        if token.kind == 'IMPORT' or token.kind == 'FROM':
+            return self.import_statement()
+        if token.kind == 'EXPORT':
+            return self.export_declaration(depth)
         if token.kind == 'LITERAL':
             let _ = self.advance()
             let suffix = try self.take('IDENTIFIER')
