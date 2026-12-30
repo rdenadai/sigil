@@ -299,7 +299,7 @@
         if self.records.base(kind) == 'list':
             let element = refinement_storage(self.records.arguments(kind).get(0))
             return `list[{self.records.shown(element)}]`
-        return self.records.shown(kind)
+        return self.records.shown(kind, source_types=true)
 
     fn scalar_binary(self, node: Node, left_kind: string, right_kind: string, distributed: bool = false) -> string:
         let lhs = node.children.get(0)
@@ -543,7 +543,7 @@
         let receiver = self.classes.get(self.records.base(left))
         let other = self.classes.get(self.records.base(right))
         if receiver is not ClassLayout or other is not ClassLayout:
-            self.error(node.token, 'E0300', `Cannot compare {self.records.shown(left)} with {self.records.shown(right)}`)
+            self.error(node.token, 'E0300', `Cannot compare {self.records.shown(left, source_types=true)} with {self.records.shown(right, source_types=true)}`)
             return ''
         if equality:
             for layout in (receiver.name == other.name ? [receiver] : [receiver, other]):
@@ -730,7 +730,7 @@
                 self.skip(operator.token)
                 return ''
             if left != right and governing != '':
-                self.error(operator.token, 'E0300', `Cannot compare {self.records.shown(left)} with {self.records.shown(right)}`)
+                self.error(operator.token, 'E0300', `Cannot compare {self.records.shown(left, source_types=true)} with {self.records.shown(right, source_types=true)}`)
                 return ''
             if index == 0 and self.ordered_comparison(operator.token, left) == '':
                 return ''

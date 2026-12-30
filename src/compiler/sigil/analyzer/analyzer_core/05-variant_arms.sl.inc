@@ -222,6 +222,10 @@
             text := text.replace(fresh, path).replace(describe_record_type(fresh), path)
         let known: list[string] = []
         for variable, kind in self.gadt_equalities:
+            # A refinement check already reports its public name. The
+            # name alone is not an occurrence of its internal type.
+            if kind.starts_with('.refined.') and not message.contains(kind):
+                continue
             let shown = self.records.shown(kind, source_types=true)
             for fresh, path in names:
                 shown := shown.replace(describe_record_type(fresh), path)

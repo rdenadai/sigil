@@ -246,7 +246,7 @@
                 let path: set[string] = {}
                 let recursive = self.records.cycle(layout.name, path)
                 if recursive != '':
-                    self.error(layout.token, 'E0379', `Recursive record field involving '{recursive}'`)
+                    self.error(layout.token, 'E0379', `Recursive record field involving '{self.records.shown(recursive, source_types=true)}'`)
                     break
         # Range checks for independent literals survive errors elsewhere in the body.
         self.report_large_floats()

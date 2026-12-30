@@ -6,14 +6,28 @@
                 children.append(child)
                 continue
             let annotation = child.children.get(0)
+            let owner = enumeration.source_name
+            let parameters = enumeration.generics.names
+            if parameters.len() == 0:
+                self.error(node.token, 'E0435', `Variant '{node.value}' has a result type, and enum '{owner}' has no type parameters`,
+                           help='Remove the `->` and the type after it')
+                return
+            if annotation.value != owner or annotation.children.len() == 0:
+                let whole = `{owner}[{', '.join(parameters)}]`
+                self.error(node.token, 'E0435', `Variant '{node.value}' must build its own enum`,
+                           help=''.join(['Write `-> ', whole, '` with a type in the place of a parameter']))
+                return
             result := self.annotation(annotation, layout.generics)
             if result == '':
                 return
-            if self.records.base(result) != enumeration.name or enumeration.generics.names.len() == 0:
-                self.error(annotation.token, 'E0435', `The result of '{node.value}' must be the enum '{enumeration.source_name}' applied to its arguments`)
-                return
-            if not self.gadt_result_parameters(result):
-                self.error(annotation.token, 'E0435', 'An enum result type cannot hide its parameters in a union, a junction or a function type')
+            let hidden = self.ambiguous_result_part(result)
+            if hidden != '':
+                let callable_part = self.records.is_callable_kind(hidden)
+                let shown = callable_part ? 'a function type' : self.records.shown(hidden, source_types=true)
+                let reason = callable_part ? 'function type' : shown
+                self.error(node.token, 'E0435', `The result type of '{node.value}' has {shown}, which does not say what its type parameters are`,
+                           note=`Two different types can give the same {reason}`,
+                           help='Use a list, a tuple, a record or another type that holds its parts at fixed places')
                 return
         let fields = result == '' ? node : Node(node.kind, node.value, node.token, children)
         self.define_record(fields, layout)
@@ -24,22 +38,27 @@
         for field in layout.fields:
             let variables: set[string] = {}
             self.gadt_parameters(field.kind, variables)
-            for variable in variables:
-                if not used.contains(variable):
-                    self.error(layout.token, 'E0435', `Type parameter '{variable}' in field '{field.name}' must appear in the result of '{node.value}'`)
+            for index in 0..enumeration.generics.names.len():
+                let variable = enumeration.generics.names.get(index)
+                if variables.contains(variable) and not used.contains(variable):
+                    let instead = self.records.shown(self.records.arguments(result).get(index), source_types=true)
+                    self.error(layout.token, 'E0435', `Field '{field.name}' of '{node.value}' uses {variable}, which its result type leaves out`,
+                               note=`The type of such a value does not say what {variable} is, so no match could read the field`,
+                               help=`Use {instead} in the field, or {variable} in the result type`)
                     return
         let path = node.value.split('.')
         enumeration.variant_results.set(path.get(path.len() - 1), result)
 
-    fn gadt_result_parameters(self, kind: string) -> bool:
+    fn ambiguous_result_part(self, kind: string) -> string:
         if not kind.contains('$'):
-            return true
+            return ''
         if self.records.base(kind) in ['Union', 'any', 'all'] or self.records.is_callable_kind(kind):
-            return false
+            return kind
         for argument in self.records.arguments(kind):
-            if not self.gadt_result_parameters(argument):
-                return false
-        return true
+            let hidden = self.ambiguous_result_part(argument)
+            if hidden != '':
+                return hidden
+        return ''
 
     fn gadt_parameters(self, template: string, found: set[string]) -> None:
         if template.starts_with('$'):

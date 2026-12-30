@@ -640,9 +640,9 @@
             return actual
         if not self.can_store(kind, actual, initializer):
             let noun = self.records.owner_of_variant(layout.name) is not None ? 'Variant' : 'Record'
-            self.error(member.token, 'E0303', `Cannot assign {self.records.shown(actual)} to {self.records.shown(kind)}`,
-                       note=`{noun} field '{member.value}' is declared as {self.records.shown(kind)}`,
-                       help=self.place_help(initializer, actual, kind, `Provide a value of type {self.records.shown(kind)}`))
+            self.error(member.token, 'E0303', `Cannot assign {self.records.shown(actual, source_types=true)} to {self.records.shown(kind, source_types=true)}`,
+                       note=`{noun} field '{member.value}' is declared as {self.records.shown(kind, source_types=true)}`,
+                       help=self.place_help(initializer, actual, kind, `Pass a value of type {self.records.shown(kind, source_types=true)}`))
             return ''
         return kind
 

@@ -169,7 +169,9 @@
                 return false
         if layout is RecordLayout:
             if pattern.kind == 'ShorthandPattern':
-                self.error(pattern.token, 'E0324', `'{variant}' names the field and a variant of {enumeration.name}`)
+                let owner = enumeration.source_name
+                let advice = ''.join(['Write `', variant, ': other` to bind the field, or `', variant, ': ', owner, '.', variant, '` to match the variant'])
+                self.error(pattern.token, 'E0324', `'{variant}' names the field and a variant of {owner}`, help=advice)
                 return false
             if pattern.kind == 'StructPattern' and layout.fields.len() == 0:
                 self.error(pattern.token, 'E0308', `Variant '{layout.source_name}' has no fields`,
