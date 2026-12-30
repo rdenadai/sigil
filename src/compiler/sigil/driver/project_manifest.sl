@@ -35,6 +35,7 @@ export record ProjectManifest:
     version: string
     dependencies: map[string, ProjectDependency]
     members: Option[list[string]] = None
+    members_line: int64 = 0
     registries: map[string, string] = {}
     lock_root: string = ''
     lock_name: string = 'sigil.lock'
@@ -142,8 +143,7 @@ fn visible_member(text: string) -> string:
             parts.append(`{scalar}`)
     return ''.join(parts)
 
-fn workspace_members(filename: string, text: string, section: Json) -> Result[list[string], SourceFailure]:
-    let line = section_lines(text, 'workspace').get('members', 0)
+fn workspace_members(filename: string, text: string, section: Json, line: int64) -> Result[list[string], SourceFailure]:
     if section is map[string, Json] and section.len() == 1:
         let absent: Json = None
         let members = section.get('members', absent)
@@ -346,8 +346,10 @@ fn parse_manifest(folder: string, filename: string, text: string, tables: map[st
                   script: bool = false, offset: int64 = 0) -> Result[ProjectManifest, SourceFailure]:
     let absent: Json = None
     let members: Option[list[string]] = None
+    let members_line: int64 = 0
     if not script and tables.contains('workspace'):
-        members := try workspace_members(filename, text, tables.get('workspace', absent))
+        members_line := section_lines(text, 'workspace').get('members', 0)
+        members := try workspace_members(filename, text, tables.get('workspace', absent), members_line)
     let (name, version) = script ? ('', '') : try package_details(filename, text, tables)
     let registries = try read_registries(filename, text, tables, offset)
     let dependencies: map[string, ProjectDependency] = {}
@@ -360,7 +362,8 @@ fn parse_manifest(folder: string, filename: string, text: string, tables: map[st
         dependencies := try read_dependencies(filename, text, section, registries, offset)
     let (solver, strict) = script ? ('', false) : try verification_settings(filename, text, tables)
     return Ok(ProjectManifest { root: folder, filename: filename, lines: source_lines(text),
-                                name: name, version: version, dependencies: dependencies, members: members, registries: registries,
+                                name: name, version: version, dependencies: dependencies, registries: registries,
+                                members: members, members_line: members_line,
                                 verification_solver: solver, verification_strict: strict })
 
 export fn parse_script_manifest(folder: string, filename: string, text: string, offset: int64) -> Result[ProjectManifest, SourceFailure]:

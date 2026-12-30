@@ -87,7 +87,8 @@ fn lock_project(project: ProjectManifest) -> Result[ProjectManifest, SourceFailu
     return Ok(project)
 
 fn member_error(project: ProjectManifest, member: string, message: string) -> SourceFailure:
-    return manifest_failure(project.filename, `workspace member '{member}': {message}`, code='E0343')
+    return manifest_failure(project.filename, `workspace member '{member}': {message}`,
+                            line=project.members_line, code='E0343')
 
 fn workspace_roots(project: ProjectManifest, replacement: Option[ProjectManifest]) -> Result[list[ProjectManifest], SourceFailure]:
     let members = project.members
@@ -106,7 +107,7 @@ fn workspace_roots(project: ProjectManifest, replacement: Option[ProjectManifest
         if canonical_path(folder) != folder:
             return Err(member_error(project, member, 'a member cannot be reached through a symlink'))
         let manifest = replacement is ProjectManifest and (canonical_path(replacement.root) ?? replacement.root) == folder ?
-                       replacement : try read_package_manifest(folder, path.join(member, 'sigil.toml'))
+                       replacement : try read_package_manifest(folder, path.join(folder, 'sigil.toml'))
         if manifest.members is not None:
             return Err(member_error(project, member, 'a member cannot be a workspace'))
         let previous = names.get(manifest.name)
