@@ -176,7 +176,7 @@
             return kind
         if family in ['map', 'set', 'list', 'Task', 'Matrix'] or self.is_callable_kind(kind):
             return kind
-        if family in ['array', 'tuple', 'tuple...', 'Entry', 'Option', 'Result', 'Union', 'any', 'all']:
+        if self.persistent_collection(kind) or family in ['array', 'tuple', 'tuple...', 'Entry', 'Option', 'Result', 'Union', 'any', 'all']:
             for argument in self.arguments(kind):
                 let failure = self.unhashable_part(argument, seen)
                 if failure != '':
@@ -244,6 +244,11 @@
         if visited.contains(kind):
             return None
         visited.add(kind)
+        if self.persistent_collection(kind):
+            for argument in self.arguments(kind):
+                let issue = self.class_key_problem(argument, token, use, visited)
+                if issue is AnalysisIssue:
+                    return issue
         let layout = self.class_layouts.get(identity)
         if layout is ClassLayout:
             if self.root_method(kind, 'equals') is None:

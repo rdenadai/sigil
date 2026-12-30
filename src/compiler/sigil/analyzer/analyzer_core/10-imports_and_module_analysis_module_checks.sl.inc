@@ -725,6 +725,10 @@
                     let kind = self.records.substitute(check.signature.type_uses.get(index), check.bindings)
                     if self.checked_collection(kind, check.token) == '':
                         break
+                for index in check.checked_comparisons..check.signature.comparison_uses.len():
+                    let compared = self.records.substitute(check.signature.comparison_uses.get(index), check.bindings)
+                    if not self.supports_comparing_tasks(compared, check.token) or not self.require_equality(compared, check.token):
+                        break
                 for index in check.checked_hashes..check.signature.hash_uses.len():
                     let kind = self.records.substitute(check.signature.hash_uses.get(index), check.bindings)
                     if not self.check_hashed_value(kind, check.token):

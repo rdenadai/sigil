@@ -114,7 +114,8 @@
         self.collection_checks.append(CollectionCheck(signature, bindings, signature.type_uses.len(),
                                                        signature.hash_uses.len(), member.token))
         for kind in signature.comparison_uses:
-            if not self.supports_comparing_tasks(self.records.substitute(kind, bindings), member.token):
+            let compared = self.records.substitute(kind, bindings)
+            if not self.supports_comparing_tasks(compared, member.token) or not self.require_equality(compared, member.token):
                 return ''
         for kind in signature.iteration_uses:
             if not self.check_iteration_element(self.records.substitute(kind, bindings), member.token):

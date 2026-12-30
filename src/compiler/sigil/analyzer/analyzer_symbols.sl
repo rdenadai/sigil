@@ -160,6 +160,7 @@ export class CollectionCheck:
     pub bindings: map[string, string]
     pub checked: int64
     pub checked_hashes: int64
+    pub checked_comparisons: int64 = 0
     pub token: Token
 
     fn new(signature: Signature, bindings: map[string, string], checked: int64, checked_hashes: int64, token: Token):
@@ -167,6 +168,7 @@ export class CollectionCheck:
         self.bindings = bindings
         self.checked = checked
         self.checked_hashes = checked_hashes
+        self.checked_comparisons := signature.comparison_uses.len()
         self.token = token
 
 export class LexicalScope:

@@ -206,6 +206,10 @@
         for kind in signature.type_uses:
             if self.checked_collection(self.records.substitute(kind, substitutions), node.token) == '':
                 return ''
+        for kind in signature.comparison_uses:
+            let compared = self.records.substitute(kind, substitutions)
+            if not self.supports_comparing_tasks(compared, node.token) or not self.require_equality(compared, node.token):
+                return ''
         for kind in signature.hash_uses:
             if not self.check_hashed_value(self.records.substitute(kind, substitutions), node.token):
                 return ''

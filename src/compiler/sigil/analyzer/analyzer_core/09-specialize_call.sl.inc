@@ -245,7 +245,7 @@
                                                        signature.hash_uses.len(), node.token))
         for kind in signature.comparison_uses:
             let compared = self.records.substitute(kind, bindings)
-            if not self.supports_comparing_tasks(compared, node.token):
+            if not self.supports_comparing_tasks(compared, node.token) or not self.require_equality(compared, node.token):
                 return ''
         for kind in signature.iteration_uses:
             if not self.check_iteration_element(self.records.substitute(kind, bindings), node.token):
