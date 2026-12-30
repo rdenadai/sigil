@@ -5,6 +5,7 @@ import std.files.path as path
 import std.formats.encoding as encoding
 import std.system.env as env
 import std.system.process as process
+from build_workspace import temporary_directory
 from check_command import check_failure
 from codegen_driver import IrFiles, compile_loaded_artifacts, compile_tests, compile_verified_artifacts
 from codegen_errors import CodegenError
@@ -19,10 +20,6 @@ from test_properties import PropertySettings, property_failure_file, property_se
 from verification_command import needs_strict_verification, property_refutations, verify_source_units
 from test_report import TestOutcome, case_passed, report_case, report_case_failure, report_tests, run_case, run_property_case
 
-extern 'C' fn calloc(count: int64, size: int64) -> ptr[byte]
-extern 'C' fn free(memory: ptr[byte]) -> None
-extern 'C' fn snprintf(buffer: ptr[byte], size: int64, format: string, ...) -> int32
-extern 'C' fn mkdtemp(pattern: ptr[byte]) -> cstring
 extern 'C' fn rename(source: string, destination: string) -> int32
 extern 'C' fn link(source: string, destination: string) -> int32
 extern 'C' fn unlink(filename: string) -> int32
@@ -249,21 +246,6 @@ fn read_options(args: list[string]) -> Result[BuildOptions, CodegenError]:
     if options.emits.contains('exe') and (options.emits.contains('staticlib') or options.emits.contains('shared')):
         return Err(CodegenError { message: '--emit=exe and a library (staticlib, shared) need separate builds' })
     return Ok(options)
-
-fn temporary_directory(parent: string) -> Result[string, CodegenError]:
-    let pattern = path.join(parent, '.sigil-build-XXXXXX')
-    let size = encoding.utf8(pattern).len() + 1
-    unsafe:
-        let memory = calloc(size, 1)
-        if memory.is_null():
-            return Err(CodegenError { message: 'Could not allocate a build directory name' })
-        let _ = snprintf(memory, size, '%s', pattern)
-        let created = mkdtemp(memory)
-        let directory = created.is_null() ? '' : string(created)
-        free(memory)
-        if directory == '':
-            return Err(CodegenError { message: `Could not create a temporary build directory in '{parent}'` })
-        return Ok(directory)
 
 fn runtime_archive(sanitize: bool = false) -> Result[string, Error]:
     let variable = sanitize ? 'SIGIL_SANITIZED_RUNTIME_ARCHIVE' : 'SIGIL_RUNTIME_ARCHIVE'

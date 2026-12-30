@@ -1,15 +1,12 @@
 import std.chrono.time as time
 import std.files.path as path
 import std.files.io as io
-import std.files.fs as fs
-import std.concurrent.worker as worker
-from std.concurrent.worker import WorkerError
-from std.files.io import IoError
 import std.formats.encoding as encoding
 import std.system.process as process
 import std.system.env as env
 from std.system.process import ProcessError, ProcessResult
 from package_git_tree import package_sha256, sha256_bytes
+from build_workspace import temporary_directory
 
 extern 'C' fn getpid() -> int32
 extern 'C' fn sigilc_open_regular(filename: string, require_owner: int32) -> int32
@@ -17,6 +14,7 @@ extern 'C' fn read(descriptor: int32, memory: ptr[byte], count: int64) -> int64
 extern 'C' fn close(descriptor: int32) -> int32
 extern 'C' fn calloc(count: int64, size: int64) -> ptr[byte]
 extern 'C' fn free(memory: ptr[byte]) -> None
+extern 'C' fn rmdir(directory: string) -> int32
 extern 'C' fn unlink(filename: string) -> int32
 
 const OUTPUT_LIMIT: int64 = 65536
@@ -70,7 +68,6 @@ class ShrinkSearch:
     pub owner: string
     pub status_file: string = ''
     pub shown_file: string = ''
-    pub input_file: string = ''
     pub failure: string
 
     fn new(program: string, index: string, owner: string, best: list[int64], remaining: int64, failure: string):
@@ -83,7 +80,6 @@ class ShrinkSearch:
         let folder = path.parent(program)
         self.status_file := path.join(folder, 'property-status')
         self.shown_file := path.join(folder, 'property-values')
-        self.input_file := path.join(folder, 'property-choices')
 
 record PropertyReplay:
     execution: PropertyRun
@@ -339,32 +335,28 @@ fn simpler(left: list[int64], right: list[int64]) -> bool:
 fn can_try(search: ShrinkSearch) -> bool:
     return search.remaining > 0 and search.started.elapsed().seconds() < 60.0
 
-# Replay input lives in the private staging directory for exactly one child.
-# Close it before spawning that child. Only persisted failures need durable writes.
-fn write_choices(filename: string, choices: list[int64]) -> Result[None, IoError]:
-    let stream = try fs.create_new(filename)
-    let written = stream.write_bytes(encode_choices(choices))
-    let closed = stream.close()
-    try written
-    try closed
-    return Ok(None)
-
-fn stage_choices(filename: string, choices: list[int64]) -> bool:
-    return match write_choices(filename, choices):
-        Ok(_) => true
-        Err(_) => false
-
-async fn prepare_replay(filename: string, choices: list[int64]) -> Result[bool, WorkerError]:
-    return await worker.join(try worker.spawn(stage_choices, filename, choices))
+fn clear_replay(folder: string, filename: string) -> None:
+    remove_temporary(filename)
+    unsafe:
+        let _ = rmdir(folder)
 
 async fn replay_property(search: ShrinkSearch, choices: list[int64], show: bool, mode: string = 'replay') -> PropertyReplay:
-    let ready = match await prepare_replay(search.input_file, choices):
-        Ok(value) => value
+    # One private directory per attempt prevents overwriting a file left
+    # by an earlier child. Only the saved failure needs a durable write.
+    let folder = match temporary_directory(path.parent(search.program)):
+        Ok(directory) => directory
+        Err(_) => ''
+    if folder == '':
+        return PropertyReplay { execution: PropertyRun {} }
+    let input_file = path.join(folder, 'choices')
+    let ready = match await io.write_bytes(input_file, encode_choices(choices)):
+        Ok(_) => true
         Err(_) => false
     if not ready:
+        clear_replay(folder, input_file)
         return PropertyReplay { execution: PropertyRun {} }
     let shown_file = show ? search.shown_file : ''
-    let args = [search.index, mode, search.owner, shown_file, search.status_file, search.input_file]
+    let args = [search.index, mode, search.owner, shown_file, search.status_file, input_file]
     let execution = await execute(search.program, args, show ? 10 : 1, true)
     let words = read_bytes(search.status_file, (MAX_CHOICES + 1) * 8)
     let position = status_word(words, 0) ?? NO_VALUE
@@ -372,7 +364,7 @@ async fn replay_property(search: ShrinkSearch, choices: list[int64], show: bool,
     let result_key = failure_key(execution)
     remove_temporary(search.status_file)
     remove_temporary(search.shown_file)
-    remove_temporary(search.input_file)
+    clear_replay(folder, input_file)
     return PropertyReplay {
         execution: execution, used: used_choices(words), shown: values,
         failed: position >= 0 and result_key != '' and (search.failure == '' or result_key == search.failure),
