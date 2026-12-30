@@ -510,6 +510,9 @@
             # Rechecking this initializer after a shadowing let must keep its original bindings.
             self.remember_constant_names(initializer)
         self.bind_declaration(node, declared, number, callable_required=callable_required, callable_kind=callable_kind, scalar=scalar)
+        if (self.scope == '' and self.parent_scopes.len() == 0 and node.kind == 'ConstantDeclaration' and
+            node.value != '_' and not annotated and self.literal_collection(initializer)):
+            self.exports.proof_collections.set(node.value, initializer)
         if self.check_budget.checking and node.kind == 'ConstantDeclaration':
             self.constant_initializers.set(self.bindings.len() - 1, initializer)
         if integer_type(declared) and self.pending_integer(initializer):

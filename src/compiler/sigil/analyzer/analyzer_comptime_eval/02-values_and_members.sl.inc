@@ -52,6 +52,16 @@
         for index in 0..node.children.len():
             let child = node.children.get(index)
             let wanted = (family == 'tuple' and index < known.len() ? known.get(index) : element)
+            if child.kind == 'SpreadExpression' and family in ['list', 'array']:
+                let spread = try self.evaluate(child.children.get(0), locals, depth, '')
+                if self.records.base(spread.kind) not in ['list', 'array', 'tuple']:
+                    return Err(unsupported(child))
+                for source in spread.items:
+                    let entry = element == '' ? source : try self.coerce_constant(element, source, depth)
+                    items.append(try self.collection_value(entry, depth))
+                    if element == '':
+                        element := source.kind
+                continue
             let value = try self.evaluate(child, locals, depth, wanted)
             let item = wanted == '' ? value : try self.coerce_constant(wanted, value, depth)
             items.append(try self.collection_value(item, depth))

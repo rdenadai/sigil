@@ -13,7 +13,20 @@
         # Evaluate in the declaring module. A timeout or a failed evaluation
         # leaves the conversion check in the program, as required by SEP-051.
         let evaluator = self.comptime_evaluator()
-        return evaluator.evaluate_condition(predicate, owner.module_name, value)
+        let unit = owner.module_name == self.module_name ? self.exports : self.modules.get(owner.module_name)
+        let constants = unit is ModuleExports ? unit.proof_collections : {}
+        return evaluator.evaluate_condition(predicate, owner.module_name, value, constants)
+
+    # Only closed, immutable collection literals can be evaluated without
+    # replaying an initializer or borrowing the caller's local names.
+    fn literal_collection(self, node: Node) -> bool:
+        if node.kind not in ['ListLiteral', 'TupleLiteral', 'ArrayLiteral', 'SetLiteral']:
+            return false
+        for child in node.children:
+            if child.kind not in ['IntegerLiteral', 'ByteLiteral', 'CharLiteral', 'BooleanLiteral',
+                                  'FloatLiteral', 'StringLiteral'] and not self.literal_collection(child):
+                return false
+        return true
 
     fn fold_refinement_condition(self, layout: RefinementLayout, value: ConstantValue, predicate: Node) -> Option[bool]:
         if floating_type(value.kind):

@@ -6,10 +6,19 @@
         self.home_imports := imports
         self.home_paths := paths
 
-    pub fn evaluate_condition(self, predicate: Node, address: string, value: ConstantValue) -> Option[bool]:
+    pub fn evaluate_condition(self, predicate: Node, address: string, value: ConstantValue,
+                              constants: map[string, Node]) -> Option[bool]:
         let before = self.comptime_module
         self.enter_comptime_module(address)
-        let result = self.expression(predicate, {'value': value}, 'bool')
+        let globals = self.comptime_globals(address)
+        for name, initializer in constants:
+            let candidate = match self.evaluate(initializer, globals, 0, ''):
+                Ok(collection) => collection
+                Err(_) => None
+            if candidate is ConstantValue:
+                globals.values.set(name, candidate)
+        let locals = ConstantScope({'value': value}, globals, writable=false)
+        let result = self.evaluate(predicate, locals, 0, 'bool')
         self.enter_comptime_module(before)
         return match result:
             Ok(known) if known.kind == 'bool' => known.number != 0

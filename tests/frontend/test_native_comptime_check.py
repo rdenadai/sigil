@@ -228,3 +228,22 @@ fn main():
     (error,) = build_errors(native_check_binary, tmp_path)
     assert (error["code"], error["line"], error["column"]) == ("E0401", 10, 21)
     assert error["message"] == "5 is not a valid Even: requires even(value)"
+
+
+@pytest.mark.parametrize("choices", ["NAMES", "['a', ...['b']]"])
+def test_native_condition_reads_its_own_collection(native_check_binary: Path, tmp_path: Path, choices: str) -> None:
+    source = f"""const NAMES = ['a', 'b']
+type Letter = string where value in {choices}
+
+fn main():
+    let NAMES = ['x']
+    let good: Letter = 'b'
+    let bad: Letter = 'x'
+    print(good)
+    print(bad)
+    print(NAMES)
+"""
+    assert checked(native_check_binary, tmp_path, source) == []
+    (error,) = build_errors(native_check_binary, tmp_path)
+    assert (error["code"], error["line"], error["column"]) == ("E0401", 7, 23)
+    assert error["message"] == f"'x' is not a valid Letter: requires value in {choices}"

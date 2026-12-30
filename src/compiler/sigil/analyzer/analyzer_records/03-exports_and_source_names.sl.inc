@@ -60,6 +60,7 @@ export class ModuleExports:
     pub source_filename: string = ''
     pub contract_lines: list[string] = []
     pub pending_purity: bool = false
+    pub proof_collections: map[string, Node] = {}
     pub proof_initializers: list[Node] = []
     pub proof_functions: map[string, Signature] = {}
     pub comptime_imports: map[string, Signature] = {}
