@@ -317,10 +317,11 @@
             self.steps += 1
             if self.steps > MAX_STEPS or depth > MAX_DEPTH:
                 return Err(step_limit())
-            if statement.kind == 'ContractClause' and statement.value == 'requires':
-                let condition = try self.evaluate(statement.children.get(0), locals, depth + 1, 'bool')
-                if condition.number == 0:
-                    return Err(constant_failure('precondition failed'))
+            if statement.kind == 'ContractClause':
+                if statement.value == 'requires':
+                    try self.constant_condition(statement, locals, depth + 1, 'precondition')
+                else if statement.value != 'ensures':
+                    return Err(unsupported(statement))
                 continue
             if statement.kind == 'ReturnStatement' and statement.children.len() == 1:
                 let value = try self.evaluate(statement.children.get(0), locals, depth + 1, hint)
@@ -349,7 +350,7 @@
                 let condition = try self.evaluate(statement.children.get(0), locals, depth + 1)
                 if condition.number == 0:
                     return Err(constant_failure('assertion failed'))
-            else if statement.kind in ['CallExpression', 'IndexedCall', 'ClassMemberAccess', 'ReceiverMember', 'SafeMemberExpression',
+            else if statement.kind in ['PipeExpression', 'CallExpression', 'IndexedCall', 'ClassMemberAccess', 'ReceiverMember', 'SafeMemberExpression',
                                           'MatchStatement', 'TryExpression']:
                 let _ = try self.evaluate(statement, locals, depth + 1)
             else:

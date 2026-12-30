@@ -120,9 +120,16 @@
     fn run_constant_body(self, body: list[Node], locals: ConstantScope, depth: int64,
                          kind: string) -> Result[ConstantControl, ConstantProblem]:
         let evaluated = self.block(body, locals, depth, kind)
-        return match evaluated:
+        let outcome: Result[ConstantControl, ConstantProblem] = match evaluated:
             Ok(control) => Ok(control)
             Err(fault) => self.catch_constant_return(fault, kind, depth)
+        let completed = try outcome
+        for clause in body:
+            if clause.kind == 'ContractClause' and clause.value == 'ensures':
+                let result = completed.value ?? ConstantValue('none')
+                let scope = ConstantScope({'result': result}, locals, writable=false)
+                try self.constant_condition(clause, scope, depth + 1, 'postcondition')
+        return Ok(completed)
 
     fn catch_constant_return(self, fault: ConstantProblem, kind: string, depth: int64) -> Result[ConstantControl, ConstantProblem]:
         if fault.code != '@return-result':

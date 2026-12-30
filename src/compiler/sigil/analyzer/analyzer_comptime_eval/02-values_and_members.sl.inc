@@ -184,7 +184,7 @@
 
     fn record_literal(self, node: Node, locals: ConstantScope, depth: int64, hint: string) -> Result[ConstantValue, ConstantProblem]:
         let layout = self.records.get(node.value)
-        if layout is not RecordLayout or layout.invariants.len() != 0:
+        if layout is not RecordLayout:
             return Err(unsupported(node))
         let enumeration = self.records.owner_of_variant(layout.name)
         let result = enumeration is EnumLayout ? enumeration.name : layout.name
@@ -230,6 +230,13 @@
                 let kind = self.records.substitute(field.kind, bindings)
                 let source = try self.evaluate(initializer, locals, depth + 1, kind)
                 items.append(try self.snapshot(try self.coerce_constant(kind, source, depth), depth))
+        if layout.invariants.len() > 0:
+            let scope = ConstantScope({}, self.comptime_globals(self.comptime_module), writable=false)
+            scope.types := bindings
+            for index in 0..fields.len():
+                scope.values.set(fields.get(index), items.get(index))
+            for clause in layout.invariants:
+                try self.constant_condition(clause, scope, depth + 1, 'invariant')
         return Ok(ConstantValue(contextual, items=items, fields=fields, variant=variant))
 
     fn collection_value(self, value: ConstantValue, depth: int64) -> Result[ConstantValue, ConstantProblem]:
