@@ -620,6 +620,10 @@ export class ScalarAnalysis:
             let primitive = type_name(node.token.kind)
             if primitive != '' and node.children.len() == 1:
                 return self.primitive_static_member(node, primitive, expected)
+            if (receiver < 0 and self.functions.get(node.value, -1) < 0 and self.imported_functions.get(node.value) is None and
+                    not self.records.builtin_function(node.value) and self.unresolved_name(node.value)):
+                self.error(node.token, 'E0361', `Undefined variable '{node.value}'`)
+                return ''
         if node.kind == 'ReceiverMember':
             let target = node.children.get(0)
             if target.kind == 'IndexExpression' and target.children.len() == 2:
