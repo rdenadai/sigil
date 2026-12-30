@@ -383,7 +383,9 @@
                 self.bind_declaration(node, result, None, binding_name=hidden)
             return
         if node.children.len() == 0:
-            self.error(node.token, 'E0300', `Cannot infer the type of '{node.value}' from None`)
+            let name = node.value
+            let advice = ''.join(['Declare it, as in `', name, ': Option[int32] = None`, or assign it a value later'])
+            self.error(Token { ...node.token, end_column: 0 }, 'E0300', `Cannot infer the type of '{name}' from None`, help=advice)
             return
         let scoped = self.scope != '' or self.parent_scopes.len() > 0
         let names = scoped ? self.local_names : self.module_names
