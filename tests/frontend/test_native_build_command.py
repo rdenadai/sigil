@@ -296,7 +296,7 @@ def test_native_callable_values_carry_effect_handlers(
 fn ask() -> int32 & {Inquiry}:
     return perform Inquiry.query()
 
-fn fixed() -> int32:
+fn fixed() -> int32 & {Inquiry}:
     return 7
 
 fn invoke(callback: Callable[int32] & {Inquiry}) -> int32 & {Inquiry}:
