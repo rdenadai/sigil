@@ -231,7 +231,7 @@
         let info = self.kinds.get(key(target.kind, target.token, target.value))
         if receiver_expression:
             receiver := try self.expression(target.children.get(0))
-        else if info is Annotation and info.reference_module == '@static-target':
+        else if info is Annotation and (info.reference_module == '@static-target' or info.variant == '@module-target'):
             let storage = self.referenced_global(target)
             let selector = self.static_selector(target)
             if storage is not StorageSlot or selector is not Node:

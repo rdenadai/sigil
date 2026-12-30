@@ -1,3 +1,21 @@
+    # A class base is resolved before expression traversal has visited any
+    # re-exported modules. Follow only namespaces published by each facade.
+    fn imported_base(self, path: string) -> string:
+        let parts = path.split('.')
+        let prefix = ''
+        let address = ''
+        for index in 0..(parts.len() - 1):
+            let part = parts.get(index)
+            prefix := prefix == '' ? part : `{prefix}.{part}`
+            let parent = self.modules.get(address)
+            address := self.module_paths.get(prefix, '')
+            if address == '' and parent is ModuleExports:
+                address := parent.namespaces.get(part, '')
+        let exported = self.modules.get(address)
+        if exported is ModuleExports and address != '':
+            return exported.class_names.get(parts.get(parts.len() - 1), '')
+        return ''
+
     fn imported_name(self, name: string) -> bool:
         return (self.imported_functions.get(name) is not None or self.imported_values.get(name) is not None or
                 self.module_paths.get(name) is not None or self.namespace_paths.contains(name) or self.imported_types.contains(name))
@@ -214,6 +232,9 @@
             if refinement is RefinementLayout:
                 return self.refinement_member(node, access, refinement, expected)
             if record_layout is RecordLayout and record_layout.static_methods.get(access.value) is Signature:
+                if access.value == 'default' and member.children.len() == 2 and member.children.get(1).kind == 'TypeArguments':
+                    let qualified = Node('ClassMemberAccess', next, member.token, member.children)
+                    return self.aggregate_static_member(qualified, expected, origin=node)
                 return self.record_static_call(node, access, record_layout, expected)
             # Dotted imports belong to this scope. Only an explicit export
             # makes a child visible through a different alias or facade.
@@ -331,7 +352,7 @@
     fn module_member_assignment(self, node: Node, left: Node) -> string:
         # A write to a member of an imported module, such as `state.VALUE := 7`.
         let member = left.children.get(0)
-        if member.children.len() != 0:
+        if member.children.len() > 1:
             self.skip(node.token)
             return ''
         let address = self.module_paths.get(left.value, '')
@@ -347,6 +368,12 @@
         self.records.import_type(binding.type_name, exported.layouts)
         if binding.callable_kind != '':
             self.records.import_type(binding.callable_kind, exported.layouts)
+        if member.children.len() == 1:
+            let result = self.nested_field_assignment(node, left, -1, binding.type_name, first=member.children.get(0))
+            if result != '':
+                self.annotate(member, binding.type_name, '@module-storage')
+                self.annotate(left, result, binding.module_name, binding.name, variant='@module-target')
+            return result
         return self.imported_assignment(node, left, binding, address, name)
 
     fn imported_assignment(self, node: Node, left: Node, binding: Binding, address: string, name: string) -> string:

@@ -88,6 +88,10 @@
         layout.resolving := true
         let pending: list[list[string]] = []
         for parent in layout.node.children.get(1).children:
+            if parent.value.contains('.') and self.records.class_types.get(parent.value) is None:
+                let imported = self.imported_base(parent.value)
+                if imported != '':
+                    self.records.class_types.set(parent.value, imported)
             let base = self.classes.get(self.records.class_types.get(parent.value, ''))
             if base is not ClassLayout:
                 self.error(layout.node.token, 'E0361', `Unknown base class '{parent.value}'`)

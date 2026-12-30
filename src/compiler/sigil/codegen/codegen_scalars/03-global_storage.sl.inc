@@ -10,7 +10,7 @@
             if lexical is StorageSlot:
                 return lexical
         let info = self.kinds.get(key(target.kind, target.token, target.value))
-        if info is Annotation and info.reference_module not in ['@static-chain', '@static-target']:
+        if info is Annotation and info.reference_module not in ['@static-chain', '@static-target'] and info.variant != '@module-target':
             return self.referenced_global(target)
         return None
 
