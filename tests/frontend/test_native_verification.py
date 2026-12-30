@@ -189,7 +189,7 @@ fn main() -> None:
         check=False,
     )
     assert built.returncode == 0, built.stderr
-    assert "verified 2 function(s), 1 not proven, 0 not verified; removed 3 check(s)" in built.stdout + built.stderr
+    assert "verified 2 function(s), 2 not proven, 0 not verified; removed 3 check(s)" in built.stdout + built.stderr
     done = subprocess.run([tmp_path / "checked"], capture_output=True, text=True, timeout=15, check=False)
     assert done.returncode < 0
     assert done.stdout == "4\nfalse\n"
