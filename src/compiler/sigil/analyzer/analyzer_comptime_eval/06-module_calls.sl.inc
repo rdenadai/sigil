@@ -82,6 +82,11 @@
         return scope
 
     fn comptime_binding_value(self, binding: Binding) -> Option[ConstantValue]:
+        let owner = self.modules.get(binding.module_name)
+        if not binding.mutable and owner is ModuleExports:
+            let aggregate = owner.constant_aggregates.get(binding.name)
+            if aggregate is ConstantValue:
+                return aggregate
         let scalar = binding.scalar_constant
         if not binding.mutable and scalar is ScalarConstant:
             return ConstantValue(binding.type_name, scalar.number, scalar.real, scalar.text)

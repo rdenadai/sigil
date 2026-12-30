@@ -33,17 +33,19 @@
             Ok(value) => value
             Err(_) => None
 
-    module_collections: map[int64, ConstantValue] = {}
+    constant_aggregates: map[int64, ConstantValue] = {}
 
     # A read-only snapshot prevents an evaluator from changing an embedded
     # value through another name. The module write analysis still checks
     # every use of a constant after scanning the whole program.
-    fn remember_constant_collection(self, initializer: Node, kind: string) -> None:
-        if self.records.base(kind) not in ['list', 'array', 'map', 'set']:
+    fn remember_constant_aggregate(self, initializer: Node, kind: string) -> None:
+        let value = self.comptime_values.get(constant_site(initializer))
+        if value is None and initializer.kind != 'RecordLiteral' and not self.literal_collection(initializer):
+            return
+        if text_scalar(kind) or self.records.class_layouts.contains(self.records.base(kind)):
             return
         let evaluator = ConstantEvaluator({}, {}, self.records, {})
-        let value = self.comptime_values.get(constant_site(initializer))
-        if value is None and self.literal_collection(initializer):
+        if value is None:
             value := match evaluator.expression(initializer, {}, kind):
                 Ok(known) => known
                 Err(_) => None
@@ -52,7 +54,11 @@
                 Ok(frozen) => frozen
                 Err(_) => None
             if snapshot is ConstantValue:
-                self.module_collections.set(self.bindings.len() - 1, snapshot)
+                let index = self.bindings.len() - 1
+                let binding = self.bindings.get(index)
+                self.constant_aggregates.set(index, snapshot)
+                if binding.scope == 'module':
+                    self.exports.constant_aggregates.set(binding.name, snapshot)
 
     fn comptime_environment(self, only_module: bool) -> map[string, ConstantValue]:
         let values: map[string, ConstantValue] = {}
@@ -64,7 +70,7 @@
             if index < 0:
                 continue
             let known = self.bindings.get(index)
-            let collection = self.module_collections.get(index)
+            let collection = self.constant_aggregates.get(index)
             if not known.mutable and collection is ConstantValue:
                 values.set(known.name, collection)
                 continue
@@ -77,6 +83,11 @@
                 values.set(known.name, ConstantValue(known.type_name, value))
         for name, imported in self.imported_values:
             let shadow = only_module ? self.module_names.get(name, -1) : self.lookup(name)
+            let owner = self.modules.get(imported.module_name)
+            let aggregate = owner is ModuleExports ? owner.constant_aggregates.get(imported.name) : None
+            if shadow < 0 and not imported.mutable and aggregate is ConstantValue:
+                values.set(name, aggregate)
+                continue
             let scalar = imported.scalar_constant
             if shadow < 0 and not imported.mutable and scalar is ScalarConstant:
                 values.set(name, ConstantValue(imported.type_name, scalar.number, scalar.real, scalar.text))

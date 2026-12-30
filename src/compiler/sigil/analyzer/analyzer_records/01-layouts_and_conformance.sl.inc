@@ -1,3 +1,4 @@
+from analyzer_comptime_math import ConstantValue
 import std.formats.encoding as encoding
 from analyzer_ffi import is_c_pointer, is_c_scalar
 from analyzer_classes import ClassField, ClassLayout, ClassMethod
