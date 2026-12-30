@@ -600,16 +600,35 @@
 
     pub fn iteration_bound_element(self, kind: string, protocol_name: string, active: GenericParameters) -> string:
         if not kind.starts_with('$'):
-            if self.protocol_layout(kind) is RecordLayout:
-                let applied = self.protocol_ancestor(kind, protocol_name, match_family=true)
-                if applied != '':
-                    return self.arguments(applied).get(0, '')
-            return ''
+            return self.iteration_requirement(kind, kind, protocol_name)
         let name = kind.slice(1, kind.len())
         for bound in active.bounds.get(name, []):
-            let applied = self.protocol_ancestor(bound, protocol_name, match_family=true)
-            if applied != '':
-                return self.arguments(applied).get(0, '')
+            let element = self.iteration_requirement(bound, kind, protocol_name)
+            if element != '':
+                return element
+        return ''
+
+    fn iteration_requirement(self, bound: string, receiver: string, required: string) -> string:
+        let layout = self.protocol_layout(bound)
+        if layout is not RecordLayout:
+            return ''
+        let applied = self.protocol_ancestor(bound, required, match_family=true)
+        if applied != '':
+            return self.arguments(applied).get(0, '')
+        # Protocols may expose the same operation without extending a prelude protocol.
+        let name = required == CORE_CONTAINER ? 'contains' : required == CORE_REVERSIBLE ? 'reversed' : 'iter'
+        let method = layout.methods.get(name)
+        if method is not ClassMethod or method.is_static:
+            return ''
+        let signature = method.signature
+        if signature.asynchronous or signature.blocking or signature.effects.len() != 0 or signature.generics.names.len() != 0:
+            return ''
+        let bindings = self.protocol_bindings(layout, bound, receiver)
+        let result = self.substitute(signature.return_type, bindings)
+        if name == 'contains' and result == 'bool' and signature.parameter_types.len() == 1:
+            return self.substitute(signature.parameter_types.get(0), bindings)
+        if name != 'contains' and self.base(result) == 'Iterator' and signature.parameter_types.len() == 0:
+            return self.arguments(result).get(0, '')
         return ''
 
     pub fn has_open_enum(self, kind: string) -> bool:
