@@ -90,3 +90,12 @@ def test_associated_with_an_effect_is_not_pure(tmp_path: Path, program: str) -> 
 @pytest.mark.parametrize("program", GOOD.values(), ids=GOOD)
 def test_associated_without_an_effect_is_pure(tmp_path: Path, program: str) -> None:
     assert errors(tmp_path, TYPES + program) == []
+
+
+@pytest.mark.parametrize(("case", "caller", "line"), [("assoc-two", "f", 18), ("assoc-half", "g", 20)])
+def test_associated_text_uses_the_selected_receiver(tmp_path: Path, case: str, caller: str, line: int) -> None:
+    source = TYPES + BAD[case]
+    assert errors(tmp_path, source) == [("E0393", line, f"'{caller}' is declared pure but 'L.to_string' is not")]
+    # The native backend also runs the positive case (test_native_associated_purity).
+    # Python still cannot lower Item in either specialization, even without pure.
+    assert errors(tmp_path, source.replace("b.first()", "a.first()")) == []

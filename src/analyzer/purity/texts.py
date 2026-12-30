@@ -25,7 +25,7 @@ from src.analyzer.types import (
     UnionType,
     UnknownType,
 )
-from src.parser.schema import ASTNode
+from src.parser.schema import ASTNode, ASTType
 
 TO_STRING = "to_string"
 EQUALS = "equals"
@@ -52,6 +52,19 @@ def _key_type(kind: SemanticType | None) -> SemanticType | None:
     if isinstance(kind, MapType):
         return kind.key
     return kind.element if isinstance(kind, CollectionType) and kind.name.startswith("set[") else None
+
+
+def _associated_receiver(node: ASTNode) -> TypeParameterType | None:
+    """A direct method result retains the parameter that selected its associated type."""
+    if node.type == ASTType.CAST_EXPRESSION and len(node.children) == 1:
+        node = node.children[0]
+    if node.type != ASTType.CLASS_MEMBER_ACCESS or len(node.children) != 1:
+        return None
+    member = node.children[0]
+    if member.type != ASTType.CALL_EXPRESSION:
+        return None
+    receiver = member.metadata.get("default_type_substitutions", {}).get("Self")
+    return receiver if isinstance(receiver, TypeParameterType) else None
 
 
 class TextScannerMixin:
@@ -108,7 +121,11 @@ class TextScannerMixin:
                 self.add((UNKNOWN,), node, f"{shows} a value of type '{part}', which cannot be checked")
                 continue
             if isinstance(part, OPEN_TYPES):
-                condition = self.fact_name(part), operation
+                name = self.fact_name(part)
+                if operation == TO_STRING and isinstance(part, AssociatedType) and part == kind:
+                    if (receiver := _associated_receiver(node)) is not None:
+                        name = f"@{receiver.name}:{name}"
+                condition = name, operation
                 text = self.calls(f"{part}.{operation}")
                 self.add((BOUND_CALL, *condition), node, text)
                 self.leak(cells, node, f"{text}, which can change it", condition)
