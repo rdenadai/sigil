@@ -1,25 +1,168 @@
-    # A suspension drops every value that its statement already computed. The
-    # operands that run before a request are therefore evaluated first, in
-    # source order, and held in slots of the frame. The statement then reads
-    # them from there, so the order of evaluation stays the same.
-    fn resumable_root(self, node: Node) -> Option[Node]:
-        if node.kind in ['CallExpression', 'ClassMemberAccess']:
-            return node
-        if node.children.len() == 0:
-            return None
-        if node.kind == 'VariableDeclaration':
-            return node.children.get(node.children.len() - 1)
-        if node.kind == 'ReturnStatement':
-            return node.children.get(0)
-        if node.kind == 'ConditionalStatement':
-            let branch = node.children.get(0)
-            return branch.kind == 'IfStatement' ? branch.children.get(0) : None
-        if node.kind != 'AssignmentExpression' or node.children.len() != 2:
-            return None
-        let target = node.children.get(0)
-        if node.token.kind != ':=' and (target.kind != 'Identifier' or self.resumable_global(target.value)):
-            return None
-        return node.children.get(1)
+    # Whether no construct here runs a suspending operation where no frame can
+    # stop for it: a function value made inline, a nested handle or an await.
+    fn resumable_admissible(self, node: Node, frames: ResumableFrames) -> bool:
+        if node.kind == 'LambdaExpression':
+            return not has_callable_user_effects(self.node_kind(node))
+        if node.kind in ['HandleExpression', 'AwaitExpression']:
+            return self.resumable_untouched(node, frames)
+        for child in node.children:
+            if not self.resumable_admissible(child, frames):
+                return false
+        return true
+
+    # The operands of an expression in evaluation order. Empty when the
+    # expression does not evaluate them all unconditionally.
+    fn strict_operands(self, node: Node) -> Result[list[Node], CodegenError]:
+        let found: list[Node] = []
+        if node.kind == 'PerformExpression':
+            for index in 0..(node.children.len() - 1):
+                found.append(node.children.get(index))
+            return Ok(found)
+        if node.kind == 'ClassMemberAccess' and node.children.len() == 1:
+            return self.member_operands(node)
+        if node.kind == 'MatchExpression' and node.children.len() != 0:
+            found.append(node.children.get(0))
+            return Ok(found)
+        let strict = node.kind in ['BinaryExpression', 'UnaryExpression', 'ListLiteral', 'TupleLiteral', 'SetLiteral',
+                                   'ArrayLiteral', 'IndexExpression', 'StringTemplate', 'CastExpression',
+                                   'RangeExpression', 'CallExpression', 'IndexedCall', 'ReceiverMember',
+                                   'RecordLiteral', 'MapLiteral', 'PipeExpression']
+        if node.kind == 'LogicalExpression':
+            strict := not short_circuit(node)
+        if not strict:
+            return Ok(found)
+        if node.kind == 'PipeExpression':
+            found.append(node.children.get(0))
+            return Ok(found)
+        let operands = node.children
+        if node.kind == 'ReceiverMember' and node.children.len() == 2 and node.children.get(1).kind == 'CallExpression':
+            operands := [node.children.get(0), ...node.children.get(1).children]
+        for child in operands:
+            if child.kind in ['RecordField', 'MapEntry']:
+                for part in child.children:
+                    found.append(part)
+                continue
+            if child.kind == 'NamedArgument':
+                found.append(collection_argument(child))
+                continue
+            if child.kind != 'SpreadExpression':
+                found.append(child)
+                continue
+            # A spread tuple cannot change, so its parts can be held. A spread
+            # list could change while the function is suspended.
+            let source = child.children.get(0)
+            if source.kind == 'TupleLiteral':
+                for item in source.children:
+                    found.append(item)
+            else if fixed_tuple_kind(self.node_kind(source)):
+                found.append(source)
+            else:
+                found.append(child)
+        return Ok(found)
+
+    fn member_operands(self, node: Node) -> Result[list[Node], CodegenError]:
+        let call = node.children.get(0)
+        loop call.kind == 'ClassMemberAccess' and call.children.len() == 1:
+            call := call.children.get(0)
+        let found: list[Node] = []
+        if call.kind != 'CallExpression':
+            return Ok(found)
+        let direct = node.children.get(0).kind == 'CallExpression'
+        let frames = self.resumable
+        if frames is not ResumableFrames:
+            return Ok(found)
+        let requests = false
+        for argument in call.children:
+            if argument.kind == 'SpreadExpression':
+                return Err(unsupported(argument))
+            if self.resumable_performs(argument, frames, {}):
+                requests := true
+        if not requests:
+            return Ok(found)
+        # A handler can replace a field, which is read before the arguments.
+        if not direct:
+            return Err(unsupported(node))
+        # A global receiver is read before the arguments.
+        if self.resumable_global(node.value) and self.values.get(node.value) is None:
+            if self.receiver_slot(node) is not StorageSlot:
+                return Err(unsupported(node))
+            found.append(Node('EffectGlobalReceiver', node.value, node.token, [node]))
+        for argument in call.children:
+            if argument.kind != 'TypeArguments':
+                found.append(argument.kind == 'NamedArgument' ? collection_argument(argument) : argument)
+        return Ok(found)
+
+    # A value that reads the same after a suspension as before it.
+    fn resumable_stable(self, node: Node) -> bool:
+        if self.resumable_constant(node) or node.kind in ['StringLiteral', 'NoneLiteral', 'LambdaExpression']:
+            return true
+        if node.kind in ['ListLiteral', 'MapLiteral'] and node.children.len() == 0:
+            return true
+        if node.kind == 'Identifier':
+            return self.values.contains(node.value)
+        return false
+
+    fn bound_operands(self, node: Node, frames: ResumableFrames) -> Result[list[Node], CodegenError]:
+        let bound: list[Node] = []
+        if not self.resumable_performs(node, frames, {}):
+            return Ok(bound)
+        let operands = try self.strict_operands(node)
+        let last: int64 = -1
+        for index in 0..operands.len():
+            if self.resumable_performs(operands.get(index), frames, {}):
+                last := index
+        # A match keeps its subject while an arm is suspended.
+        if node.kind == 'MatchExpression' and last < 0 and operands.len() == 1:
+            last := 0
+        if last < 0:
+            return Ok(bound)
+        # A global function value is read before the arguments of its call.
+        if node.kind == 'CallExpression' and self.values.get(node.value) is None and self.resumable_global(node.value):
+            return Err(unsupported(node))
+        for index in 0..(last + 1):
+            let operand = operands.get(index)
+            if self.resumable_stable(operand) or self.held_operand(operand) is HeldOperand:
+                continue
+            # A template formats each part before it evaluates the next one.
+            if node.kind == 'StringTemplate' and not self.resumable_fixed_text(operand, frames):
+                return Err(unsupported(node))
+            bound.append(operand)
+        return Ok(bound)
+
+    fn bound_expression(self, node: Node, operands: list[Node]) -> Result[Operand, CodegenError]:
+        let start = self.resumable_held.len()
+        let slots: list[string] = []
+        for item in operands:
+            let operand = try self.held_value(item)
+            let slot = ''
+            if operand.kind != 'none' and self.needs_storage(operand.kind):
+                let value = operand.owned ? operand.value : self.retain(operand)
+                slot := self.hold_temporary(Operand { ...operand, value: value, owned: true })
+                slots.append(slot)
+            else if operand.kind != 'none':
+                let ty = self.layouts.llvm_type(operand.kind)
+                slot := self.entry_slot(ty)
+                self.lines.append(`    store {ty} {operand.value}, ptr {slot}`)
+            self.resumable_held.append(HeldOperand(item, slot, operand))
+        let result = try self.expression(node)
+        # The result can borrow from a held operand, which is released below.
+        if slots.len() != 0 and result.kind != 'none' and self.needs_storage(result.kind) and not result.owned:
+            result := Operand { ...result, value: self.retain(result), owned: true }
+        loop self.resumable_held.len() > start:
+            let held = self.resumable_held.remove(self.resumable_held.len() - 1)
+            # An operand that the lowering did not read here would run twice.
+            if not held.used:
+                return Err(unsupported(node))
+        for slot in slots:
+            for index in 0..self.managed_slots.len():
+                let kept = self.managed_slots.get(index)
+                if kept.address == slot:
+                    let ty = self.layouts.llvm_type(kept.kind)
+                    let value = self.output(`load {ty}, ptr {slot}`)
+                    self.release(Operand { kind: kept.kind, value: value, owned: true })
+                    let _ = self.managed_slots.remove(index)
+                    break
+        return Ok(result)
 
     fn resumable_global(self, name: string) -> bool:
         return self.global_slots.contains(qualified(self.scope, name))
@@ -29,113 +172,6 @@
             if held.node.kind == node.kind and held.node.token == node.token and held.node.value == node.value:
                 return held
         return None
-
-    fn resumable_statement(self, node: Node, frames: ResumableFrames) -> bool:
-        let root = self.resumable_root(node)
-        if root is not Node or self.resumable_node(root, frames, true):
-            return self.resumable_node(node, frames, true)
-        let found: list[Node] = []
-        if self.early_operands(root, frames, found) != 1:
-            return false
-        for item in found:
-            if item.kind != 'EffectGlobalReceiver' and not self.resumable_node(item, frames, true):
-                return false
-        self.resumable_needs_hold := true
-        let start = self.resumable_held.len()
-        for item in found:
-            self.resumable_held.append(HeldOperand(item, '', Operand { kind: 'none', value: '0' }))
-        let accepted = self.resumable_statement(node, frames)
-        loop self.resumable_held.len() > start:
-            let _ = self.resumable_held.pop()
-        return accepted
-
-    # The operands to hold, ending with the first request: 0 when nothing below
-    # this node suspends, 1 when the list is complete, 2 when an operand cannot
-    # move ahead of the statement.
-    fn early_operands(self, node: Node, frames: ResumableFrames, found: list[Node]) -> int64:
-        if self.held_operand(node) is HeldOperand:
-            return 0
-        if not self.resumable_performs(node, frames, {}):
-            if not self.resumable_constant(node):
-                found.append(node)
-            return 0
-        let operands: list[Node] = []
-        let request = false
-        let receiver = false
-        let mark = found.len()
-        if node.kind == 'PerformExpression':
-            request := self.effect_key(node.children.get(node.children.len() - 1)) in frames.keys
-            for index in 0..(node.children.len() - 1):
-                operands.append(node.children.get(index))
-        else if node.kind == 'CallExpression':
-            if self.resumable_global(node.value):
-                return 2
-            request := true
-            operands := node.children
-        else if node.kind == 'ClassMemberAccess' and node.children.len() == 1:
-            let call = node.children.get(0)
-            loop call.kind == 'ClassMemberAccess' and call.children.len() == 1:
-                call := call.children.get(0)
-            if call.kind != 'CallExpression':
-                return 2
-            # A handler can replace a field, which is read before the arguments.
-            if node.children.get(0).kind != 'CallExpression':
-                for argument in call.children:
-                    if self.resumable_performs(argument, frames, {}):
-                        return 2
-            # A global receiver is read before the arguments.
-            if self.resumable_global(node.value):
-                if node.children.get(0).kind != 'CallExpression' or self.receiver_slot(node) is not StorageSlot:
-                    return 2
-                receiver := true
-                found.append(Node('EffectGlobalReceiver', node.value, node.token, [node]))
-            request := true
-            operands := call.children
-        else if node.kind == 'LogicalExpression' and not short_circuit(node):
-            operands := node.children
-        else if node.kind in ['BinaryExpression', 'UnaryExpression', 'ListLiteral', 'TupleLiteral', 'IndexExpression',
-                              'StringTemplate']:
-            operands := node.children
-        else if node.kind in ['LogicalExpression', 'TernaryExpression', 'CoalesceExpression']:
-            # Only the first operand always runs.
-            return self.early_operands(node.children.get(0), frames, found) == 1 ? 1 : 2
-        else:
-            return 2
-        for written in self.written_operands(operands):
-            if written.kind == 'TypeArguments':
-                continue
-            let operand = written.kind == 'NamedArgument' ? collection_argument(written) : written
-            if operand.kind == 'SpreadExpression':
-                return 2
-            # A template formats each part before it evaluates the next one.
-            if node.kind == 'StringTemplate' and not self.resumable_fixed_text(operand, frames):
-                return 2
-            let located = self.early_operands(operand, frames, found)
-            if located != 0:
-                return located
-        # The receiver of a global cannot be held with the call that reads it.
-        if not request or receiver:
-            return 2
-        loop found.len() > mark:
-            let _ = found.pop()
-        found.append(node)
-        return 1
-
-    # A spread tuple cannot change, so its parts can be held before the call.
-    # A spread list could change while the function is suspended.
-    fn written_operands(self, operands: list[Node]) -> list[Node]:
-        let written: list[Node] = []
-        for operand in operands:
-            if operand.kind != 'SpreadExpression':
-                written.append(operand)
-                continue
-            let source = operand.children.get(0)
-            if source.kind == 'TupleLiteral':
-                for item in source.children:
-                    written.append(item)
-            else:
-                written.append(fixed_tuple_kind(self.node_kind(source)) ? source : operand)
-        return written
 
     fn held_value(self, item: Node) -> Result[Operand, CodegenError]:
         if item.kind != 'EffectGlobalReceiver':
@@ -190,43 +226,6 @@
             if not self.resumable_untouched(child, frames):
                 return false
         return true
-
-    fn held_statement(self, node: Node, root: Node) -> Result[bool, CodegenError]:
-        let frames = self.resumable
-        if frames is not ResumableFrames:
-            return Err(unsupported(node))
-        let found: list[Node] = []
-        if self.early_operands(root, frames, found) != 1:
-            return Err(unsupported(node))
-        let start = self.resumable_held.len()
-        for item in found:
-            let operand = try self.held_value(item)
-            let ty = self.layouts.llvm_type(operand.kind)
-            let slot = ''
-            if operand.kind != 'none' and self.needs_storage(operand.kind):
-                let value = operand.owned ? operand.value : self.retain(operand)
-                slot := self.hold_temporary(Operand { ...operand, value: value, owned: true })
-            else if operand.kind != 'none':
-                slot := self.entry_slot(ty)
-                self.lines.append(`    store {ty} {operand.value}, ptr {slot}`)
-            self.resumable_held.append(HeldOperand(item, slot, operand))
-        let finished = try self.statement(node)
-        loop self.resumable_held.len() > start:
-            let held = self.resumable_held.remove(self.resumable_held.len() - 1)
-            # An operand that the statement did not read here would run twice.
-            if not held.used:
-                return Err(unsupported(node))
-            if held.operand.kind == 'none' or not self.needs_storage(held.operand.kind):
-                continue
-            for index in 0..self.managed_slots.len():
-                if self.managed_slots.get(index).address == held.slot:
-                    if not finished:
-                        let ty = self.layouts.llvm_type(held.operand.kind)
-                        let value = self.output(`load {ty}, ptr {held.slot}`)
-                        self.release(Operand { ...held.operand, value: value, owned: true })
-                    let _ = self.managed_slots.remove(index)
-                    break
-        return Ok(finished)
 
     fn read_held(self, held: HeldOperand) -> Operand:
         held.used := true

@@ -109,6 +109,42 @@
         routine.effects := callable_effects(slot.kind)
         return IndirectComputation(routine, Node('CallExpression', name, subject.token, arguments))
 
+    # The computation of a handle as one routine. A subject that is not a call
+    # of a named routine becomes a routine that returns it, with the locals that
+    # it reads as parameters, so its requests run inside a frame as well.
+    fn handled_computation(self, subject: Node, kind: string) -> Option[IndirectComputation]:
+        let indirect = self.indirect_computation(subject, kind)
+        if indirect is IndirectComputation:
+            return indirect
+        let named = self.resumable_routine(subject, kind)
+        if named is Signature:
+            return IndirectComputation(named, subject)
+        let names: list[string] = []
+        self.read_locals(subject, names, {})
+        let parameters: list[Node] = []
+        let kinds: list[string] = []
+        let arguments: list[Node] = []
+        for name in names:
+            let slot = self.values.get(name)
+            if slot is not StorageSlot or self.local_callables.contains(slot.address):
+                return None
+            parameters.append(Node('Parameter', name, subject.token, []))
+            kinds.append(slot.kind)
+            arguments.append(Node('EffectValueRead', name, subject.token, []))
+        let name = `.subject.{subject.token.line}.{subject.token.column}`
+        let body = [kind == 'none' ? subject : Node('ReturnStatement', '', subject.token, [subject])]
+        let routine = Signature(name, subject.token, parameters, kinds, kind, body, GenericParameters())
+        routine.module_name := self.scope
+        return IndirectComputation(routine, Node('CallExpression', name, subject.token, arguments))
+
+    fn read_locals(self, node: Node, names: list[string], seen: set[string]) -> None:
+        if (node.kind in ['Identifier', 'CallExpression', 'ClassMemberAccess', 'IndexedCall'] and
+            self.values.contains(node.value) and node.value not in seen):
+            seen.add(node.value)
+            names.append(node.value)
+        for child in node.children:
+            self.read_locals(child, names, seen)
+
     fn frame_value_call(self, node: Node, slot: StorageSlot, closure_kind: string) -> bool:
         let frames = self.resumable
         if frames is not ResumableFrames or frames.direct or frames.blocked or node.kind != 'CallExpression':

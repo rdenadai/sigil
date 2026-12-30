@@ -1,7 +1,6 @@
     chain_input: Option[Node] = None
     chain_operand: Option[Operand] = None
     resumable_held: list[HeldOperand] = []
-    resumable_needs_hold: bool = false
 
     # Only peel stages that evaluate their receiver first. Placeholder pipes
     # can evaluate earlier arguments before the input and stay on the normal path.
@@ -55,6 +54,11 @@
             let held = self.held_operand(node)
             if held is HeldOperand:
                 return Ok(self.read_held(held))
+        let framed = self.resumable
+        if framed is ResumableFrames:
+            let operands = try self.bound_operands(node, framed)
+            if operands.len() != 0:
+                return self.bound_expression(node, operands)
         let input = self.chain_input
         if input is Node and node.kind == input.kind and node.token == input.token and node.value == input.value:
             let stored = self.chain_operand
@@ -97,9 +101,6 @@
                 let callee = try self.resumable_callee(node)
                 if callee is Signature:
                     return self.emit_resumable_call(node, callee)
-            let held = try self.resumable_binary(node)
-            if held is Operand:
-                return Ok(held)
         # Peel left-associated integer expressions without reordering operands
         # or losing individual overflow checks and proof locations.
         if node.kind == 'BinaryExpression' and node.token.kind in ['+', '-', '*']:

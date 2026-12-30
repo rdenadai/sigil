@@ -8,17 +8,13 @@
         let values = self.values
         let handlers = self.effect_handlers
         let signal = self.effect_signal
-        # Some shape-specific lowerings drop the operands that a statement
-        # computes before a request, so frames take those computations first.
-        # Frames do not keep every loop cursor, so loops stay with the shapes.
-        self.resumable_needs_hold := false
-        if self.resumable_handle(node, kind) and self.resumable_needs_hold:
-            let routine = self.resumable_routine(node.children.get(0), kind)
-            if routine is Signature and not contains_loop(routine.body):
-                let framed = self.framed_handle(node, kind)
-                if framed is Operand:
-                    return Ok(framed)
-                self.rewind_handle(marks, declared, values, handlers, signal)
+        # Frames keep every operand, so they take the computations first. The
+        # shape lowerings handle what a frame cannot hold.
+        if self.resumable_handle(node, kind):
+            let framed = self.framed_handle(node, kind)
+            if framed is Operand:
+                return Ok(framed)
+            self.rewind_handle(marks, declared, values, handlers, signal)
         return match self.handle_effect_value(node, kind):
             Ok(value) => Ok(value)
             Err(problem) => self.resumable_fallback(node, kind, problem, marks, declared, values, handlers, signal)
@@ -68,8 +64,11 @@
         return self.suspension_routine(subject, kind)
 
     fn resumable_handle(self, node: Node, kind: string) -> bool:
-        let routine = self.resumable_routine(node.children.get(0), kind)
-        if routine is not Signature or routine.module_name != self.scope or self.has_precondition(routine):
+        let computation = self.handled_computation(node.children.get(0), kind)
+        if computation is not IndirectComputation:
+            return false
+        let routine = computation.routine
+        if routine.module_name != self.scope or self.has_precondition(routine):
             return false
         let frames = ResumableFrames()
         for index in 1..node.children.len():
@@ -87,62 +86,7 @@
         if routine.name.starts_with('.indirect.'):
             frames.callables.add(routine.parameters.get(0).value)
         for statement in routine.body:
-            if statement.kind == 'ContractClause' or not self.resumable_statement(statement, frames):
-                return false
-        return true
-
-    # A value computed before a suspension does not survive it, so a request
-    # must be the first thing that its expression evaluates. A later integer
-    # operand is allowed: resumable_binary keeps the earlier one in the frame.
-    # resumable_statement holds the earlier operands of other statements.
-    fn resumable_node(self, node: Node, frames: ResumableFrames, leading: bool) -> bool:
-        if self.held_operand(node) is HeldOperand:
-            return true
-        if node.kind == 'LambdaExpression':
-            # Without user effects, its body cannot reach a suspension.
-            return not has_callable_user_effects(self.node_kind(node))
-        if node.kind in ['HandleExpression', 'AwaitExpression']:
-            return self.resumable_untouched(node, frames)
-        if node.kind == 'PerformExpression':
-            let reference = node.children.get(node.children.len() - 1)
-            if self.effect_key(reference) in frames.keys and not leading:
-                return false
-            for index in 0..(node.children.len() - 1):
-                if not self.resumable_node(node.children.get(index), frames, false):
-                    return false
-            return true
-        if node.kind in ['Block', 'ElseStatement', 'FinallyClause']:
-            for child in node.children:
-                if not self.resumable_statement(child, frames):
-                    return false
-            return true
-        if node.kind in ['CallExpression', 'ClassMemberAccess'] and not leading:
-            if self.resumable_performs(node, frames, {}):
-                return false
-        # A method loads its receiver before its arguments.
-        if node.kind == 'ClassMemberAccess' and node.children.len() != 0:
-            for argument in node.children.get(0).children:
-                if node.children.get(0).kind == 'CallExpression' and self.resumable_performs(argument, frames, {}):
-                    return false
-        # The shape lowerings split at the first of two requests only.
-        if (node.kind == 'BinaryExpression' and self.resumable_performs(node.children.get(0), frames, {}) and
-            self.resumable_performs(node.children.get(1), frames, {})):
-            self.resumable_needs_hold := true
-        let statements = node.kind in ['ConditionalStatement', 'IfStatement', 'ElseIfStatement', 'LoopStatement',
-                                       'Condition', 'ForStatement', 'TryStatement']
-        for index in 0..node.children.len():
-            let first = (statements or
-                ((node.kind in ['TernaryExpression', 'CoalesceExpression'] or short_circuit(node)) and leading) or
-                (node.kind == 'LogicalExpression' and index == 0 and leading) or
-                (node.kind == 'VariableDeclaration' and index == node.children.len() - 1) or
-                (node.kind == 'ReturnStatement' and index == 0) or
-                (node.kind == 'AssignmentExpression' and node.token.kind == ':=' and index == 1) or
-                (node.kind == 'ClassMemberAccess' and index == 0 and leading) or
-                (node.kind == 'CallExpression' and index == 0 and leading and
-                 self.signatures.contains(qualified(self.scope, node.value))) or
-                (node.kind == 'BinaryExpression' and leading and
-                 (index == 0 or node.token.kind in ['+', '-', '*'] and signed(self.node_kind(node)))))
-            if not self.resumable_node(node.children.get(index), frames, first):
+            if statement.kind == 'ContractClause' or not self.resumable_admissible(statement, frames):
                 return false
         return true
 
@@ -216,7 +160,7 @@
         if routine is not Signature or routine.module_name != self.scope or self.has_precondition(routine):
             return Err(unsupported(node))
         for statement in routine.body:
-            if statement.kind == 'ContractClause' or not self.resumable_statement(statement, frames):
+            if statement.kind == 'ContractClause' or not self.resumable_admissible(statement, frames):
                 return Err(unsupported(node))
         return Ok(routine)
 
@@ -308,32 +252,13 @@
         self.chain_operand := None
         return Ok(finished)
 
-    # `left + request`: the request leaves the function, so hold the left side.
-    fn resumable_binary(self, node: Node) -> Result[Option[Operand], CodegenError]:
-        let frames = self.resumable
-        if frames is not ResumableFrames or node.kind != 'BinaryExpression' or node.token.kind not in ['+', '-', '*']:
-            return Ok(None)
-        if not self.resumable_performs(node.children.get(1), frames, {}):
-            return Ok(None)
-        let kind = self.node_kind(node)
-        if not signed(kind):
-            return Err(unsupported(node))
-        let left = node.children.get(0)
-        let right = node.children.get(1)
-        let first = try self.coerce(try self.expression(left), kind, left)
-        let ty = self.layouts.llvm_type(kind)
-        let slot = self.entry_slot(ty)
-        self.lines.append(`    store {ty} {first}, ptr {slot}`)
-        let second = try self.coerce(try self.expression(right), kind, right)
-        let held = self.output(`load {ty}, ptr {slot}`)
-        return Ok(try self.integer_binary(node, kind, node.token.kind, held, second))
-
     fn emit_resumable_handle(self, node: Node, kind: string) -> Result[Operand, CodegenError]:
         let subject = node.children.get(0)
-        let indirect = self.indirect_computation(subject, kind)
-        let routine = self.resumable_routine(subject, kind)
-        if routine is not Signature:
+        let handled = self.handled_computation(subject, kind)
+        if handled is not IndirectComputation:
             return Err(unsupported(node))
+        let routine = handled.routine
+        let indirect = routine.name.starts_with('.indirect.')
         let id = self.next_label()
         let encoded = encoding.hex(encoding.utf8(`{self.scope}:{subject.value}:{kind}:{','.join(self.substitutions.values())}`))
         let label = `.sigil.effect.frames.{encoded}.{node.token.line}.{node.token.column}.{id}`
@@ -365,14 +290,14 @@
 
         let start = self.managed_slots.len()
         let kinds = routine.parameter_types.clone()
-        let computation = indirect is IndirectComputation ? indirect.subject : subject
+        let computation = handled.subject
         let request = EffectSuspension(routine, frames.operations.get(0), computation, [], [], [], 0, [], kinds, None)
         let arguments = try self.suspension_frame(request, computation)
         let environments: list[string] = []
         for clause in suspending:
             environments.append(try self.clause_environment(clause, outer))
         self.collect_frame_targets(frames)
-        if indirect is IndirectComputation:
+        if indirect:
             frames.callables.add(routine.parameters.get(0).value)
         frames.root := label
         try self.emit_resumable_function(label, routine, frames)
