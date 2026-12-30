@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from typing import Any
+
 from llvmlite import ir
 
 from src.analyzer.core_methods import ARITHMETIC
@@ -654,13 +656,8 @@ class MemberAccessCodegenMixin:
                 ir.FunctionType(pointer, (pointer.as_pointer(), pointer, ir.IntType(64))),
                 name="sigil_vtable_lookup",
             )
-            method_pointer = self._builder.call(
-                lookup,
-                (
-                    self._builder.bitcast(vtable, pointer.as_pointer()),
-                    self._vtable_method_key(slot_key),
-                    ir.Constant(ir.IntType(64), self._vtable_slots[layout_name][slot_key]),
-                ),
+            method_pointer = self._emit_vtable_method(
+                vtable, lookup, slot_key, self._vtable_slots[layout_name][slot_key]
             )
             method_address = self._builder.ptrtoint(method_pointer, ir.IntType(64), name="method_address")
             vtable_type = function.function_type
@@ -678,6 +675,37 @@ class MemberAccessCodegenMixin:
         if retain_receiver:
             self._release_expression_temporary(receiver, receiver_type)  # type: ignore[attr-defined]
         return self._mark_owned_typeops_result(node, result)
+
+    def _emit_vtable_method(self: Any, vtable: ir.Value, lookup: ir.Function, slot_key: str, slot: int) -> ir.Value:
+        """Indexed tables have stable slots. Named tables need lookup by key."""
+        pointer = ir.IntType(8).as_pointer()
+        integer = ir.IntType(64)
+        entries = self._builder.bitcast(vtable, pointer.as_pointer(), name="vtable_entries")
+        marker = self._vtable_marker()
+        marker_slot = self._builder.gep(entries, [ir.Constant(integer, 1)], inbounds=True)
+        marker_value = self._builder.load(marker_slot, name="vtable_marker_value")
+        marker_address = self._builder.bitcast(marker, pointer, name="vtable_marker_address")
+        named = self._builder.icmp_unsigned("==", marker_value, marker_address, name="vtable_named")
+        named_block = self._builder.function.append_basic_block("vtable_named")
+        indexed_block = self._builder.function.append_basic_block("vtable_indexed")
+        join_block = self._builder.function.append_basic_block("vtable_join")
+        self._builder.cbranch(named, named_block, indexed_block)
+        self._builder.position_at_end(indexed_block)
+        method_slot = self._builder.gep(entries, [ir.Constant(integer, slot)], inbounds=True)
+        direct = self._builder.load(method_slot, name="vtable_method")
+        self._builder.branch(join_block)
+        self._builder.position_at_end(named_block)
+        resolved = self._builder.call(
+            lookup,
+            (entries, self._vtable_method_key(slot_key), ir.Constant(integer, slot)),
+            name="vtable_named_method",
+        )
+        self._builder.branch(join_block)
+        self._builder.position_at_end(join_block)
+        method = self._builder.phi(pointer, name="vtable_method_pointer")
+        method.add_incoming(direct, indexed_block)
+        method.add_incoming(resolved, named_block)
+        return method
 
 
 __all__ = ["MemberAccessCodegenMixin"]

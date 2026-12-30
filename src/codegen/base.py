@@ -154,6 +154,7 @@ class CodegenBase(LlvmTypeMixin):
         self._displaced_fields: DisplacedFields = analysis.get("displaced_fields") or displaced_fields(
             symbol for _, symbol in iter_class_symbols(analysis)
         )
+        self._vtable_method_keys: dict[str, ir.Value] = {}
         self._vtable_slots: dict[str, dict[str, int]] = {}
         self._vtable_globals: dict[str, ir.GlobalVariable] = {}
         self._class_locals: list[ir.AllocaInstr] = []

@@ -389,16 +389,14 @@ static uint8_t sigil_map_room(sigil_map *map) {
     return map->length < map->capacity || sigil_map_grow(map);
 }
 
-/* Scratch for plain values is only read and written with memcpy. Values with ownership
- * callbacks keep allocated storage of their required alignment. */
 static uint8_t *sigil_map_scratch(const sigil_type_ops *ops, uint8_t *bytes, size_t size) {
-    if (ops->size <= size && ops->copy == NULL && ops->retain == NULL && ops->release == NULL) return bytes;
+    if (ops->size <= size && ops->alignment <= _Alignof(max_align_t)) return bytes;
     return sigil_alloc_payload(1, (size_t)ops->size, ops->alignment);
 }
 
 static uint8_t sigil_map_add(sigil_map *map, uint64_t hash, uint64_t slot, const void *key, const void *value) {
     /* The key or the value can be in the storage that changes, so copy both first. */
-    uint8_t key_scratch[64], value_scratch[64];
+    _Alignas(max_align_t) uint8_t key_scratch[64], value_scratch[64];
     uint8_t *stored_key = sigil_map_scratch(&map->key_ops, key_scratch, sizeof key_scratch);
     uint8_t *stored_value = sigil_map_scratch(&map->value_ops, value_scratch, sizeof value_scratch);
     uint8_t copied = stored_key != NULL && stored_value != NULL;
