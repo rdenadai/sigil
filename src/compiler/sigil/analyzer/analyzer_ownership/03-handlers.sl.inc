@@ -51,11 +51,7 @@
                 place.ended := None
         for index in 1..node.children.len():
             let clause = node.children.get(index)
-            let inner = OwnershipWalker(self.finishers, self.bindings, self.scope, self.records, self.builtin_clone,
-                                        self.class_memberships, self.builtin_loops, self.catalog, self.distributed_calls)
-            inner.enclosing := self.snapshot(self.enclosing)
-            for place in self.places.values():
-                inner.enclosing.set(place.name, place)
+            let inner = self.nested_walker()
             for parameter in clause.children.get(clause.children.len() - 1).children:
                 inner.local_names.add(parameter.value)
             let body: list[Node] = []
@@ -69,3 +65,15 @@
                 return
             for (token, text, name, operations) in inner.outward:
                 self.hold_for(token, text, name, operations)
+
+    fn nested_walker(self) -> OwnershipWalker:
+        let inner = OwnershipWalker(self.finishers, self.bindings, self.scope, self.records, self.builtin_clone,
+                                    self.class_memberships, self.iterator_sites, self.catalog, self.distributed_calls)
+        inner.enclosing := self.snapshot(self.enclosing)
+        for place in self.places.values():
+            inner.enclosing.set(place.name, place)
+        for name in self.local_names:
+            if self.places.get(name) is None:
+                inner.enclosing.remove(name)
+                inner.local_names.add(name)
+        return inner

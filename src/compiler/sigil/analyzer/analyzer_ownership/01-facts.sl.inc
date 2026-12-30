@@ -89,12 +89,12 @@ class OwnershipWalker:
     builtin_clone: bool
     active_generics: GenericParameters = GenericParameters()
     class_memberships: set[string]
-    builtin_loops: set[string]
+    iterator_sites: set[string]
     result: OwnershipResult = OwnershipResult {}
     additional: list[AnalysisIssue] = []
 
     fn new(finishers: map[string, Signature], bindings: list[Binding], scope: string, records: RecordLayouts,
-           builtin_clone: bool, class_memberships: set[string], builtin_loops: set[string], catalog: map[string, EffectOperations],
+           builtin_clone: bool, class_memberships: set[string], iterator_sites: set[string], catalog: map[string, EffectOperations],
            distributed_calls: set[string]):
         self.distributed_calls = distributed_calls
         self.catalog = catalog
@@ -104,7 +104,7 @@ class OwnershipWalker:
         self.records = records
         self.builtin_clone = builtin_clone
         self.class_memberships = class_memberships
-        self.builtin_loops = builtin_loops
+        self.iterator_sites = iterator_sites
 
     fn unknown(self, token: Token) -> None:
         if self.result.issue is None and self.result.unsupported is None:

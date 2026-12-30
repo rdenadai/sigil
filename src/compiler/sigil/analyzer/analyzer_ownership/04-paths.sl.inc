@@ -68,12 +68,14 @@
         return condition.kind == 'Identifier' ? ''.join(['`', condition.value, '`']) : 'this condition'
 
     fn branch(self, statements: list[Node], signature: Signature, before: map[string, OwnedPlace],
-              token: Token, reason: string) -> Option[OwnershipPath]:
+              token: Token, reason: string, bound: list[Node] = []) -> Option[OwnershipPath]:
         self.places := self.snapshot(before)
         let names = self.local_names
         let scoped: set[string] = {}
         for name in names:
             scoped.add(name)
+        for binding in bound:
+            scoped.add(binding.value)
         self.local_names := scoped
         let reaches_end = self.body(statements, signature)
         self.local_names := names
@@ -168,24 +170,31 @@
         let bounded = node.kind == 'ForStatement'
         let body = node.children.get(bounded ? 2 : 1).children
         let condition = bounded ? [] : node.children.get(0).children
-        let first = self.snapshot(self.places)
-        let cycle = OwnershipLoop(first)
+        let targets: list[Node] = bounded ? node.children.get(0).children : []
         if bounded:
             let source = node.children.get(1)
-            let range_syntax = source.kind == 'RangeExpression' or source.kind == 'CallExpression' and source.value == 'range'
-            if not self.builtin_loops.contains(purity_site(node)) or not range_syntax and self.mentions_owned(source):
-                self.unknown(source.token)
-                return false
-            for binding in node.children.get(0).children:
-                if self.places.get(binding.value) is not None or self.finishers.get(binding.value) is not None:
+            self.expression(source, 'part')
+            let has_binding = false
+            for binding in targets:
+                if self.places.get(binding.value) is not None:
                     self.unknown(binding.token)
                     return false
-            self.expression(source, 'read')
+                has_binding := has_binding or binding.value != '_'
+            if has_binding:
+                self.stored_names(source, source, false)
+            if self.result.issue is not None or self.result.unsupported is not None:
+                return false
+            if self.iterator_sites.contains(purity_site(node)):
+                # A cursor error can reach the nearest catch or escape the function.
+                self.fail(node, 'the iterator of this loop')
+                self.travel(OwnershipPath(self.snapshot(self.places), node.token, 'when the iterator of this loop fails'), -1, false, false)
+        let first = self.snapshot(self.places)
+        let cycle = OwnershipLoop(first)
         self.loops.append(cycle)
         if condition.len() != 0:
             self.expression(condition.get(0), 'read')
         let entry = self.snapshot(self.places)
-        let path = self.branch(body, signature, entry, node.token, 'when a turn of the loop ends')
+        let path = self.branch(body, signature, entry, node.token, 'when a turn of the loop ends', bound=targets)
         let _ = self.loops.pop()
         if path is OwnershipPath:
             cycle.turns.append(path)

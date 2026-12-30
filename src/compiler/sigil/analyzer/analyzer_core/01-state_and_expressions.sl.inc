@@ -191,7 +191,7 @@ export class ScalarAnalysis:
     large_floats: map[string, LargeFloat] = {}
     class_memberships: set[string] = {}
     distributed_calls: set[string] = {}
-    builtin_ownership_loops: set[string] = {}
+    ownership_iterators: set[string] = {}
     annotated_classes: map[string, Token] = {}
 
     fn skip(self, token: Token) -> None:

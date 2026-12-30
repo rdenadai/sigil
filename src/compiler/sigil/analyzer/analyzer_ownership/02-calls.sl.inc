@@ -124,14 +124,6 @@
                 place.ended := token
                 place.reason := reason
 
-    fn mentions_owned(self, node: Node) -> bool:
-        if node.kind in ['Identifier', 'ClassMemberAccess'] and self.places.get(node.value) is not None:
-            return true
-        for child in node.children:
-            if self.mentions_owned(child):
-                return true
-        return false
-
     fn owned_protocols(self, kind: string) -> list[RecordLayout]:
         let protocols: list[RecordLayout] = []
         let bounds = kind.starts_with('$') ? self.active_generics.bounds.get(kind.slice(1, kind.len()), []) : [kind]

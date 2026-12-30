@@ -52,6 +52,8 @@
     pub fn run(self, signature: Signature) -> OwnershipResult:
         self.active_generics := signature.generics
         for parameter in signature.parameters:
+            if parameter.children.len() == 2:
+                self.expression(parameter.children.get(1), 'read')
             self.local_names.add(parameter.value)
         if self.body(signature.body, signature):
             self.check_exit(signature.token, signature.name, false)
@@ -59,7 +61,7 @@
 
 export fn analyze_owned_body(signature: Signature, bindings: list[Binding], known: list[Signature],
                             records: RecordLayouts, scope: string, builtin_clone: bool,
-                            class_memberships: set[string], builtin_loops: set[string],
+                            class_memberships: set[string], iterator_sites: set[string],
                             catalog: map[string, EffectOperations], distributed_calls: set[string]) -> OwnershipResult:
     let has_ownership = false
     let pending: list[Node] = []
@@ -78,4 +80,4 @@ export fn analyze_owned_body(signature: Signature, bindings: list[Binding], know
     let finishers: map[string, Signature] = {}
     for callee in known:
         finishers.set(callee.name, callee)
-    return OwnershipWalker(finishers, bindings, scope, records, builtin_clone, class_memberships, builtin_loops, catalog, distributed_calls).run(signature)
+    return OwnershipWalker(finishers, bindings, scope, records, builtin_clone, class_memberships, iterator_sites, catalog, distributed_calls).run(signature)

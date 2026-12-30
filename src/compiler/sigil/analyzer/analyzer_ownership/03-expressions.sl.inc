@@ -1,3 +1,10 @@
+    fn fail(self, node: Node, cause: string) -> None:
+        let caught = false
+        for frame in self.tries:
+            caught := caught or frame.catches
+        let reason = caught ? `when {cause} fails` : `when {cause} leaves the function`
+        self.travel(OwnershipPath(self.snapshot(self.places), node.token, reason), -1, true, false)
+
     fn maybe(self, operand: Node, position: string, otherwise: string) -> None:
         let before = self.snapshot(self.places)
         self.expression(operand, position)
@@ -36,6 +43,18 @@
 
     fn expression(self, node: Node, position: string) -> None:
         if self.result.issue is not None or self.result.unsupported is not None:
+            return
+        if node.kind in ['FunctionDeclaration', 'LambdaExpression']:
+            if node.kind == 'FunctionDeclaration':
+                self.local_names.add(node.value)
+            let inner = self.nested_walker()
+            let headed = node.children.len() >= 3 and node.children.get(0).kind == 'Parameters'
+            let parameters: list[Node] = headed ? node.children.get(0).children : []
+            let body = headed ? node.children.get(2).children : node.children
+            let routine = Signature(node.value, node.token, parameters, [], 'none', body, self.active_generics)
+            let checked = inner.run(routine)
+            if checked.issue is not None or checked.unsupported is not None:
+                self.result := checked
             return
         if node.kind == 'Identifier':
             self.use(node, position)
@@ -77,11 +96,7 @@
         if node.kind == 'TryExpression':
             self.expression(node.children.get(0), position)
             if self.result.issue is None and self.result.unsupported is None:
-                let caught = false
-                for frame in self.tries:
-                    caught := caught or frame.catches
-                let reason = caught ? 'when this `try` fails' : 'when this `try` leaves the function'
-                self.travel(OwnershipPath(self.snapshot(self.places), node.token, reason), -1, true, false)
+                self.fail(node, 'this `try`')
             return
         if node.kind == 'Parenthesized':
             self.expression(node.children.get(0), position)
