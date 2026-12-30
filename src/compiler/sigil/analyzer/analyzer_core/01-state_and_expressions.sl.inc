@@ -764,7 +764,11 @@ export class ScalarAnalysis:
                     let selected = self.module_specialization(receiver, arguments, node, expected)
                     if selected is string:
                         return selected
+            let before_receiver = self.errors.len()
             let source = self.expression_type(receiver)
+            if source == '' and self.errors.len() > before_receiver:
+                let _ = self.expression_type(node.children.get(1))
+                return ''
             if self.records.junction(source):
                 let index = self.expression_type(node.children.get(1))
                 if index == '':

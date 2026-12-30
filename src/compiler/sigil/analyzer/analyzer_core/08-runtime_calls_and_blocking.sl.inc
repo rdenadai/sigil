@@ -271,6 +271,12 @@
             if (self.errors.len() > previous_errors and stage.value == 'collect' and self.lookup('collect') < 0 and
                 self.functions.get('collect') is None and self.imported_functions.get('collect') is None):
                 self.error(node.token, 'E0361', `Unknown callable 'collect'`)
+            else if (self.errors.len() > previous_errors and stage.kind in ['Identifier', 'CallExpression'] and
+                     self.lookup(stage.value) < 0 and self.functions.get(stage.value) is None and
+                     self.imported_functions.get(stage.value) is None and not self.records.builtin_function(stage.value) and
+                     self.unresolved_name(stage.value)):
+                # The reference still reads the stage after a piped value that fails.
+                self.error(node.token, 'E0361', `Unknown callable '{stage.value}'`)
             return ''
         if stage.kind == 'AssertMatchesCall':
             self.error(stage.token, 'E0385', 'assert_matches cannot be a pipe stage')

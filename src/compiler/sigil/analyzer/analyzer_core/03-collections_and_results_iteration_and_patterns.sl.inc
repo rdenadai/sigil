@@ -451,8 +451,13 @@
         return different and junction
 
     fn conditional_value(self, node: Node, expected: string) -> string:
+        let before_condition = self.errors.len()
         let condition = self.expression_type(node.children.get(0))
         if condition == '':
+            # The reference reads both branches after a condition that fails.
+            if self.errors.len() > before_condition:
+                let _ = self.expression_type(node.children.get(1))
+                let _ = self.expression_type(node.children.get(2))
             return ''
         if not self.records.accepts('bool', condition):
             self.error(node.token, 'E0300', 'Ternary condition requires bool')
