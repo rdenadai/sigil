@@ -26,6 +26,7 @@ Designs without a guide page are in the
 | [Chained comparisons, `a < b < c`](01-basics/05-operators.md) | [032](../proposals/032-chained-comparisons.md) | [`09-chained-comparisons.sl`](../examples/01-basics/09-chained-comparisons.sl) | implemented |
 | [`if`, `loop`, `for`](01-basics/06-control-flow.md) | [006](../proposals/006-control-flow.md) | [`06-control-flow.sl`](../examples/01-basics/06-control-flow.sl) | implemented |
 | [Functions, lambdas, `Callable`](01-basics/07-functions.md) | [007](../proposals/007-functions.md) | [`07-functions.sl`](../examples/01-basics/07-functions.sl) | implemented |
+| [Automatic tail recursion elimination](01-basics/07-functions.md#tail-recursion) | [124](../proposals/124-automatic-tail-recursion-elimination.md) | [`30d-tail-recursion.sl`](../examples/04-expert/30d-tail-recursion.sl) | implemented |
 | [Scripts without `main`](01-basics/07-functions.md#a-script-without-main) | [007](../proposals/007-functions.md) | [`11-script-without-main.sl`](../examples/01-basics/11-script-without-main.sl) | implemented |
 | [Default and named arguments](01-basics/07-functions.md#defaults-and-named-arguments) | [007](../proposals/007-functions.md) | [`07b-named-and-default-arguments.sl`](../examples/01-basics/07b-named-and-default-arguments.sl) | implemented |
 | [Local functions and captures](01-basics/07-functions.md#pass-a-function-as-a-value) | [007](../proposals/007-functions.md) | [`07c-local-functions-captures-and-generics.sl`](../examples/01-basics/07c-local-functions-captures-and-generics.sl) | implemented |
