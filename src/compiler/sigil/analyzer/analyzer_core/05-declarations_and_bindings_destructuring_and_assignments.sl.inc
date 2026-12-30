@@ -262,6 +262,9 @@
         let matrix = self.records.base(target) == 'Matrix'
         let operation = spelling.slice(0, spelling.len() - 1)
         let method = arithmetic_method(operation)
+        if target == 'bool' and actual == 'bool':
+            self.error(node.token, 'E0300', `Cannot perform operation '{operation}' between bool and bool`)
+            return ''
         let protocol_operation = method != '' and (target.starts_with('$') or
                                   self.records.record_arithmetic(target, method) is Signature or
                                   self.records.has_core_method(target, method, allow_user_effects=true))

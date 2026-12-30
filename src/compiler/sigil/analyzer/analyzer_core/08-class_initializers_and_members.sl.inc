@@ -292,9 +292,9 @@
                         if field is ClassField:
                             if field.initialized:
                                 self.note_omission(node.token, field.initializer_effects)
-                            let checked = self.records.collection_key_issue(self.records.substitute(field.kind, substitutions), node.token)
-                            if checked is AnalysisIssue:
-                                return self.annotation_issue(checked)
+                            let kind = self.records.substitute(field.kind, substitutions)
+                            if self.checked_collection(kind, node.token) == '':
+                                return ''
         self.annotate(origin ?? node, result, '@new', layout.name, variant=instance == result ? '' : instance)
         return result
 

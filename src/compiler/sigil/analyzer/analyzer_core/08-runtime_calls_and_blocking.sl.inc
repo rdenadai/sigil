@@ -267,7 +267,7 @@
             return self.assert_comparison(node)
         if index < 0 and node.value == 'len' and self.lookup(node.value) < 0:
             return self.length_type(node)
-        if index < 0 and binding < 0 and self.unresolved_name(node.value):
+        if index < 0 and binding < 0 and (self.unresolved_name(node.value) or self.records.get(node.value) is RecordLayout):
             self.error(node.token, 'E0361', `Unknown callable '{node.value}'`)
             return ''
         if index < 0 or self.lookup(node.value) >= 0 or node.value == 'main':

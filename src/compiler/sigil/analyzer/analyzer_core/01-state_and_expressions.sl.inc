@@ -491,6 +491,14 @@ export class ScalarAnalysis:
                     return self.value_member(node, imported.type_name, node.children.get(0), -1, expected)
             if receiver < 0 and node.children.len() == 1 and self.active_generics.names.contains(node.value):
                 return self.generic_static_member(node, expected)
+            if node.children.len() == 2 and node.children.get(1).kind == 'TypeArguments':
+                if node.value == 'ptr' and self.builtin_pointer_name():
+                    self.error(node.token, 'E0362', 'ptr[T] has no static members',
+                               help='Write `ptr[T]()` for a null pointer and `pointer.is_null()` to test one')
+                    return ''
+                if receiver >= 0:
+                    self.error(node.token, 'E0372', `Type arguments require a class, but '{node.value}' is not one`)
+                    return ''
             let class_name = self.records.class_types.get(node.value, '')
             let layout = self.classes.get(class_name)
             if layout is ClassLayout:
@@ -568,6 +576,11 @@ export class ScalarAnalysis:
                 self.annotate(node, imported.type_name, imported.module_name, imported.name)
                 return imported.type_name
             let index = self.functions.get(node.value, -1)
+            if self.records.class_types.get(node.value) is string or self.records.get(node.value) is RecordLayout:
+                let example = self.records.class_types.get(node.value) is string ? `{node.value}(...)` : ''.join([node.value, ' { ... }'])
+                let help = ''.join(['Write `', example, '` for a value, or `value is ', node.value, '` to test one'])
+                self.error(node.token, 'E0300', `'{node.value}' names a type, not a value`, help=help)
+                return ''
             if self.records.named_type(node.value):
                 self.error(node.token, 'E0300', `'{node.value}' names a type, not a value`)
                 return ''
