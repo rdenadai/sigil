@@ -624,8 +624,12 @@
         let repeat_loop = statements.get(count - 2)
         let returned = statements.get(count - 1)
         let kind = routine.return_type
-        if kind == 'string' and cleanup.len() == 0:
-            return self.handle_template_fold(node, clause, routine, operation, operation_key, statements)
+        for statement in cleanup:
+            if (statement.kind != 'CallExpression' or statement.value != 'print' or statement.children.len() != 1 or
+                statement.children.get(0).kind != 'StringLiteral'):
+                return Err(unsupported(statement))
+        if kind == 'string':
+            return self.handle_template_fold(node, clause, routine, operation, operation_key, statements, cleanup)
         let constant_result = initial.kind == 'EffectLoopResult'
         let scalar_cursor = constant_result and initial.value == '@scalar'
         let delegated = constant_result and initial.value == '@forward'
@@ -644,10 +648,6 @@
         let seed = initial.children.get(initial.children.len() - 1)
         if seed.kind != 'IntegerLiteral':
             return Err(unsupported(seed))
-        for statement in cleanup:
-            if (statement.kind != 'CallExpression' or statement.value != 'print' or statement.children.len() != 1 or
-                statement.children.get(0).kind != 'StringLiteral'):
-                return Err(unsupported(statement))
         let source = repeat_loop.children.get(1)
         let collection = self.fold_source_kind(source, routine)
         let element = self.fold_element(collection)
@@ -742,7 +742,7 @@
                                             environment=context, define_only=true)
         try self.emit_collection_fold(label, stage, collection, bindings, initial, request, body, cleanup, guarded)
         let ty = self.layouts.llvm_type(kind)
-        let offset = collection == 'string' ? ', i64 0' : argument_suffix
+        let offset = collection == 'string' ? `{argument_suffix}, i64 0` : argument_suffix
         let state = `ptr {items.value}, i64 0, {ty} {value.value}, ptr {self.effect_handlers}, ptr {self.effect_signal}, ptr {context}{offset}`
         let result = self.output(`call {ty} @{label}.walk({state})`)
         try self.check_effect_abort()

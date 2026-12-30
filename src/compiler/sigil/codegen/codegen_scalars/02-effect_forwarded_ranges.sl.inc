@@ -212,10 +212,15 @@
         let delegated = initial.kind == 'EffectLoopResult' and initial.value == '@forward'
         let captured = initial.kind == 'EffectLoopResult' and initial.value == '@capture'
         let tagged = captured or stage.returned == 'string' and request.children.len() == 2
+        # A tagged string fold saves both the operation input and the
+        # next UTF-8 boundary. Use the same indices for save and resume.
+        let input_slot = kinds.len()
         if tagged:
             kinds.append('string')
+        let supplied_slot = kinds.len()
         if delegated:
             kinds.append('int32')
+        let byte_slot = kinds.len()
         if collection == 'string':
             kinds.append('int64')
         let shape = self.effect_storage_type(kinds)
@@ -299,18 +304,18 @@
         walker.save_suspension_value(frame, shape, 2, item)
         walker.save_suspension_value(frame, shape, 3, Operand { kind: stage.returned, value: '%total' })
         if collection == 'string':
-            walker.save_suspension_value(frame, shape, 4, Operand { kind: 'int64', value: after })
+            walker.save_suspension_value(frame, shape, byte_slot, Operand { kind: 'int64', value: after })
         let used = walker.entry_slot('i1')
         walker.lines.append(`    store i1 false, ptr {used}`)
         let actual = EffectResumption { ...stage, frame: frame, original_used: used }
         let payload = 'null'
         if tagged:
-            walker.save_suspension_value(frame, shape, 4, Operand { kind: 'string', value: '%input' })
+            walker.save_suspension_value(frame, shape, input_slot, Operand { kind: 'string', value: '%input' })
             if not captured:
                 payload := walker.entry_slot('ptr')
                 walker.lines.append(`    store ptr %input, ptr {payload}`)
         if delegated:
-            walker.save_suspension_value(frame, shape, 4, Operand { kind: 'int32', value: supplied })
+            walker.save_suspension_value(frame, shape, supplied_slot, Operand { kind: 'int32', value: supplied })
             if request.children.len() == 2:
                 payload := walker.entry_slot('i32')
                 walker.lines.append(`    store i32 {supplied}, ptr {payload}`)
@@ -338,7 +343,9 @@
             walker.lines.append('finish:')
         walker.release(item)
         walker.lines.append(`    ret {ty} {result}`)
-        let offset = collection == 'string' ? ', i64 %bytes' : (tagged ? ', ptr %input' : '')
+        let offset = tagged ? ', ptr %input' : ''
+        if collection == 'string':
+            offset := `{offset}, i64 %bytes`
         let signature = `ptr %items, i64 %cursor, {ty} %total, ptr %handlers, ptr %signal, ptr %environment{offset}`
         let header = `internal {ty} @{label}.walk({signature})`
         self.native_declarations.set(`@{label}.walk`, '\n'.join(walker.defined_function(header, walker.lines)))
@@ -373,9 +380,9 @@
         continuation.bind_suspension_values('%frame', shape, kinds, [initial], offset=3)
         if tagged:
             let binding = captured ? initial.children.get(0) : request.children.get(0)
-            continuation.bind_suspension_values('%frame', shape, kinds, [binding], offset=4)
+            continuation.bind_suspension_values('%frame', shape, kinds, [binding], offset=input_slot)
         if delegated:
-            continuation.bind_suspension_values('%frame', shape, kinds, [initial.children.get(0)], offset=4)
+            continuation.bind_suspension_values('%frame', shape, kinds, [initial.children.get(0)], offset=supplied_slot)
         if initial.kind == 'EffectLoopResult' and initial.value == '@scalar':
             let labels = LoopLabels { entry: 'advance', exit: 'stop', scope_start: continuation.managed_slots.len(),
                                       task_scope_depth: continuation.task_scopes.len() }
@@ -405,13 +412,13 @@
         let following = stopped ? '-1' : continuation.output(`add i64 {cursor}, 1`)
         let suffix = ''
         if tagged:
-            let held = continuation.output(`getelementptr inbounds {shape}, ptr %frame, i32 0, i32 4`)
+            let held = continuation.output(`getelementptr inbounds {shape}, ptr %frame, i32 0, i32 {input_slot}`)
             let input = continuation.output(`load ptr, ptr {held}`)
             suffix := `, ptr {input}`
         if collection == 'string':
-            let address = continuation.output(`getelementptr inbounds {shape}, ptr %frame, i32 0, i32 4`)
+            let address = continuation.output(`getelementptr inbounds {shape}, ptr %frame, i32 0, i32 {byte_slot}`)
             let following_byte = continuation.output(`load i64, ptr {address}`)
-            suffix := `, i64 {following_byte}`
+            suffix := `{suffix}, i64 {following_byte}`
         let state = `ptr {items}, i64 {following}, {ty} {total.value}, ptr %handlers, ptr %signal, ptr %environment{suffix}`
         let answer = continuation.output(`call {ty} @{label}.walk({state})`)
         try continuation.check_effect_abort()
@@ -661,7 +668,7 @@
         return None
 
     fn handle_template_fold(self, node: Node, clause: Node, routine: Signature, operation: Signature,
-                            operation_key: string, statements: list[Node]) -> Result[Operand, CodegenError]:
+                            operation_key: string, statements: list[Node], cleanup: list[Node]) -> Result[Operand, CodegenError]:
         let count = statements.len()
         let subject = node.children.get(0)
         let initial = statements.get(count - 3)
@@ -670,7 +677,9 @@
         let source = iteration.children.get(1)
         let collection = self.node_kind(source)
         let bindings = iteration.children.get(0).children
-        if (source.kind != 'Identifier' or list_element(collection) == '' or bindings.len() != 1 or
+        let element = self.fold_element(collection)
+        if (source.kind != 'Identifier' or (list_element(collection) == '' and set_element(collection) == '' and collection != 'string') or
+            bindings.len() != 1 or
             bindings.get(0).kind != 'IdentifierPattern' or bindings.get(0).value == initial.value or
             initial.kind != 'VariableDeclaration' or self.node_kind(initial) != 'string' or initial.children.len() == 0 or
             returned.kind != 'ReturnStatement' or returned.children.len() != 1 or returned.children.get(0).kind != 'Identifier' or
@@ -682,7 +691,7 @@
         if seed.kind not in ['StringLiteral', 'StringTemplate'] or not self.stage_literal(seed, {}):
             return Err(unsupported(initial))
         let body = iteration.children.get(2).children
-        let request = self.template_item_request(body, bindings.get(0).value, list_element(collection), initial.value)
+        let request = self.template_item_request(body, bindings.get(0).value, element, initial.value)
         if (request is not Node or request.children.len() != operation.parameter_types.len() + 1 or
             self.effect_key(request.children.get(request.children.len() - 1)) != operation_key):
             return Err(unsupported(iteration))
@@ -696,6 +705,8 @@
                 routine.parameter_types.get(position) != 'string' or name.value == bindings.get(0).value or name.value == initial.value):
                 return Err(unsupported(name))
             input := `, ptr {arguments.get(position).value}`
+        if collection == 'string':
+            input := `{input}, i64 0`
         let items = Operand { kind: collection, value: '' }
         if count == 3:
             let position = routine.parameter_index(source.value)
@@ -707,7 +718,7 @@
             if (declaration.kind != 'VariableDeclaration' or declaration.value != source.value or declaration.children.len() == 0):
                 return Err(unsupported(declaration))
             let value = declaration.children.get(declaration.children.len() - 1)
-            if value.kind != 'ListLiteral':
+            if value.kind not in ['ListLiteral', 'SetLiteral', 'StringLiteral']:
                 return Err(unsupported(value))
             for member in value.children:
                 # Creating a closure captures its environment. It does not
@@ -734,7 +745,7 @@
             handlers: '%handlers', signal: '%signal', frame: '%frame', original_used: '%used' }
         let _ = try self.emit_split_clause(label, clause, stage, self.effect_handlers, operation, 'null',
                                            environment=context, define_only=true)
-        try self.emit_collection_fold(label, stage, collection, bindings, initial, request, body, [], false)
+        try self.emit_collection_fold(label, stage, collection, bindings, initial, request, body, cleanup, false)
         let args = `ptr {items.value}, i64 0, ptr {value.value}, ptr {self.effect_handlers}, ptr {self.effect_signal}, ptr {context}{input}`
         let result = self.output(`call ptr @{label}.walk({args})`)
         try self.check_effect_abort()

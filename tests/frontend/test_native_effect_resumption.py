@@ -596,3 +596,39 @@ fn main():
 """,
         expected,
     )
+
+
+@pytest.mark.e2e
+@pytest.mark.parametrize("source", ["list[int32] = [1, 2]", "set[int32] = {1, 2}", "string = 'é🙂'"])
+def test_multishot_template_fold_keeps_input_cursor_and_cleanup(
+    native_codegen: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, source: str
+) -> None:
+    monkeypatch.setenv("SIGIL_STANDALONE_E2E", str(native_codegen))
+    # Two requests produce four completed branches and three discarded
+    # originals. Each string iteration must advance one whole UTF-8 scalar.
+    run_with_asan(
+        tmp_path,
+        f"""effect Ask:
+    fn ask(tag: string) -> string:
+        ...
+
+fn work(tag: string) -> string & {{Ask}}:
+    try:
+        let items: {source}
+        let total: string = ''
+        for item in items:
+            total := `{{total}}{{perform Ask.ask(tag)}}`
+        return total
+    finally:
+        print('finished')
+
+fn main():
+    let result = handle work('x'):
+        effect Ask.ask(q):
+            let first = resume q
+            let second = resume `{{q}}!`
+            return `{{first}}|{{second}}`
+    print(result)
+""",
+        "finished\n" * 7 + "xx|xx!|x!x|x!x!\n",
+    )
