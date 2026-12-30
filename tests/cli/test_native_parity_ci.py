@@ -82,3 +82,31 @@ def test_cli_gate_checks_each_direct_command_including_parameterized_cases(tmp_p
     tree.write(report)
     with pytest.raises(SystemExit, match="Missing native CLI tests"):
         check_commands(report)
+
+
+def test_package_gate_requires_direct_native_operations(tmp_path: Path) -> None:
+    check_packages = run_path(str(Path(__file__).parents[2] / ".forgejo/ci/check-native-parity.py"))["check_packages"]
+    report = tmp_path / "packages.xml"
+    suite = ET.Element("testsuite")
+    for name, commands in [
+        ("test_a_changed_cache_fails", "native.fetch,native.fetch.locked"),
+        ("test_a_moved_tag_keeps_the_locked_commit", "native.fetch,native.fetch.locked"),
+        ("test_lock_is_kept_until_update", "native.fetch,native.update"),
+        ("test_every_member_uses_the_lock_file_of_the_root[app]", "native.fetch,native.check"),
+        ("test_the_root_can_be_a_package_too", "native.tree,native.check"),
+        ("test_a_version_is_published_once", "native.publish"),
+        ("test_add_and_remove_edit_the_manifest", "native.add,native.remove"),
+    ]:
+        case = ET.SubElement(suite, "testcase", name=name)
+        prop = ET.SubElement(ET.SubElement(case, "properties"), "property", name="sigil.commands", value=commands)
+    tree = ET.ElementTree(suite)
+    tree.write(report)
+    check_packages(report)
+    prop.set("value", "native.add")
+    tree.write(report)
+    with pytest.raises(SystemExit, match="Unexpected compiler commands"):
+        check_packages(report)
+    suite.remove(case)
+    tree.write(report)
+    with pytest.raises(SystemExit, match="Missing native CLI tests"):
+        check_packages(report)

@@ -30,6 +30,12 @@ project creation, test discovery, formatting and lint diagnostics. Tests
 that mock the Python toolchain exercise the reference only and cannot
 satisfy these requirements.
 
+The package suite runs with the same tracer and records a separate report.
+CI checks for native launches when editing dependencies, reading or refreshing
+locks, rejecting a changed cache, resolving workspace members and publishing
+to a local test index. A regular fetch cannot satisfy a required locked
+fetch. The fixtures use temporary repositories and caches.
+
 On Linux x86-64 the scheduled and manual builds also exercise the installed
 bundle. Python produces the initial compiler. From that point the job uses
 only the programs listed in [native-path.sh](native-path.sh). The two compiler

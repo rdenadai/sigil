@@ -56,6 +56,26 @@ def check_commands(report: Path) -> None:
         "test_compile_errors_name_the_file_by_its_path": {"native.legacy"},
         "test_test_uses_the_runner": {"native.test"},
     }
+    verify_launches(report, required)
+
+
+def check_packages(report: Path) -> None:
+    """Verify the selected compiler ran each package operation, including negative cases."""
+    verify_launches(
+        report,
+        {
+            "test_add_and_remove_edit_the_manifest": {"native.add", "native.remove"},
+            "test_a_changed_cache_fails": {"native.fetch", "native.fetch.locked"},
+            "test_a_moved_tag_keeps_the_locked_commit": {"native.fetch", "native.fetch.locked"},
+            "test_lock_is_kept_until_update": {"native.fetch", "native.update"},
+            "test_every_member_uses_the_lock_file_of_the_root": {"native.fetch", "native.check"},
+            "test_the_root_can_be_a_package_too": {"native.tree", "native.check"},
+            "test_a_version_is_published_once": {"native.publish"},
+        },
+    )
+
+
+def verify_launches(report: Path, required: dict[str, set[str]]) -> None:
     seen = set()
     for case in ET.parse(report).iter("testcase"):
         name = case.attrib["name"].partition("[")[0]
@@ -77,3 +97,5 @@ if __name__ == "__main__":
     check_report(Path(sys.argv[1]))
     if len(sys.argv) > 2:
         check_commands(Path(sys.argv[2]))
+    if len(sys.argv) > 3:
+        check_packages(Path(sys.argv[3]))

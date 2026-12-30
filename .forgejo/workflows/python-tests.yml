@@ -236,7 +236,12 @@ jobs:
               tests/cli/test_emit.py tests/cli/test_entry.py tests/cli/test_verify.py tests/cli/test_sigil_command.py tests/cli/test_test_runner.py \
               tests/formatter/test_fmt_command.py tests/linter/test_lint_command.py tests/linter/test_lint_fix.py \
               --junitxml="$workspace/commands.xml"
-          uv run python .forgejo/ci/check-native-parity.py "$workspace/parity.xml" "$workspace/commands.xml"
+          SIGIL_STANDALONE_E2E="$workspace/seed" SIGIL_STANDALONE_PACKAGES="$workspace/seed" \
+            SIGIL_RUNTIME_ARCHIVE="$workspace/seed.runtime.a" \
+            uv run python -m pytest -p tests.benchmarks.native.trace_compiler -q -rs tests/packages \
+              --junitxml="$workspace/packages.xml"
+          uv run python .forgejo/ci/check-native-parity.py \
+            "$workspace/parity.xml" "$workspace/commands.xml" "$workspace/packages.xml"
           if [[ "$NATIVE" != true ]]; then
             exit 0
           fi

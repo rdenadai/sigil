@@ -39,6 +39,8 @@ def _observe(event: str, args: tuple) -> None:
         mode = str(argv[1]) if len(argv) > 1 else ""
         if mode not in _PUBLIC_COMMANDS:
             mode = "other"
+        if mode == "fetch" and "--locked" in argv[2:]:
+            mode = "fetch.locked"
         _active.add("native." + mode)
     elif "-m" in argv and os.fsdecode(executable) == sys.executable:
         index = argv.index("-m") + 1
