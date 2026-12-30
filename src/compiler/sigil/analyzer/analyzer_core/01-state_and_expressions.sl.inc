@@ -610,8 +610,9 @@ export class ScalarAnalysis:
                 self.annotate(node, imported.type_name, imported.module_name, imported.name)
                 return imported.type_name
             let index = self.functions.get(node.value, -1)
-            if self.records.class_types.get(node.value) is string or self.records.get(node.value) is RecordLayout:
-                let example = self.records.class_types.get(node.value) is string ? `{node.value}(...)` : ''.join([node.value, ' { ... }'])
+            if self.records.class_types.get(node.value) is string or self.records.get(node.value) is RecordLayout or self.records.enum_type(node.value) is EnumLayout:
+                let example = self.records.class_types.get(node.value) is string ? `{node.value}(...)` :
+                              self.records.enum_type(node.value) is EnumLayout ? `{node.value}.Variant` : ''.join([node.value, ' { ... }'])
                 let help = ''.join(['Write `', example, '` for a value, or `value is ', node.value, '` to test one'])
                 self.error(node.token, 'E0300', `'{node.value}' names a type, not a value`, help=help)
                 return ''

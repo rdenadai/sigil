@@ -26,6 +26,15 @@
             let valid = self.enum_pattern(pattern, selected, enumeration, names, option)
             if valid is not None:
                 return valid ?? false
+        if (enumeration is None and self.records.base(selected) != 'Union' and pattern.value.contains('.') and
+            pattern.kind in ['IdentifierPattern', 'BareStructPattern', 'StructPattern']):
+            let written = self.records.get(pattern.value)
+            if written is RecordLayout:
+                let owner = self.records.owner_of_variant(written.name)
+                if owner is EnumLayout:
+                    let shown = self.records.shown(subject, source_types=true)
+                    self.error(pattern.token, 'E0300', `'{pattern.value}' is a variant of {owner.source_name}, and the subject is {shown}`)
+                    return false
         if self.records.base(selected) == 'Union' and pattern.kind in ['IdentifierPattern', 'BareStructPattern', 'StructPattern']:
             let choice = self.union_enum_choice(pattern, selected)
             if choice != '':
@@ -502,6 +511,11 @@
                     self.error(member.token, 'E0366', `Cannot mutate constant {family} '{member.value}'`)
                     return ''
                 return self.projected_member(member, kind, next, expected)
+        let enumeration = self.records.enum_type(receiver)
+        if enumeration is EnumLayout:
+            let shown = self.records.shown(receiver, source_types=true)
+            self.error(member.token, 'E0362', `Type '{shown}' has no members`, help='Use `match` to read the fields of a variant')
+            return ''
         self.skip(member.token)
         return ''
 

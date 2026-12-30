@@ -73,8 +73,10 @@
             if owner is EnumLayout:
                 self.error(node.token, 'E0362', `Enum '{owner.source_name}' has no variant '{variant}'`)
                 return ''
-        # An unresolved name may belong to an unsupported declaration, such as an enum.
-        self.skip(node.token)
+        if names.len() == 1 and self.unresolved_name(node.value):
+            self.error(node.token, 'E0361', `Unknown record '{node.value}'`)
+        else:
+            self.skip(node.token)
         return ''
 
     fn expected_enum(self, expected: string, enumeration: EnumLayout) -> string:
@@ -134,6 +136,11 @@
                     if kind == '':
                         return ''
                     arguments.append(kind)
+                if enumeration.generics.bounds.len() != 0:
+                    let applied = self.records.apply_type(enumeration.name, arguments)
+                    let failure = self.records.type_bound_issue(applied, self.active_generics, node.token)
+                    if failure is AnalysisIssue:
+                        return self.annotation_issue(failure)
                 result := self.records.variant_result(enumeration, member.value, arguments)
             else if result == '' or enumeration.variant_results.contains(member.value):
                 let possible = placed == '' ? None : self.records.variant_arguments(enumeration, member.value, placed)

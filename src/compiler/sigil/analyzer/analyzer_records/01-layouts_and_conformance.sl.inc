@@ -583,6 +583,14 @@ export class RecordLayouts:
                     return AnalysisIssue { token: token, code: 'E0372',
                         message: `A Weak refers to an object of a class, not to {shown}`,
                         help: 'Put the value in a field of a class, and refer to its object' }
+            let enumeration = self.enum_type(shape.base)
+            if enumeration is EnumLayout and enumeration.generics.bounds.len() != 0:
+                let bound: map[string, string] = {}
+                for index in 0..shape.arguments.len():
+                    let argument = shape.arguments.get(index)
+                    if argument != 'Unknown':
+                        bound.set(enumeration.generics.names.get(index), argument)
+                return self.validate_bounds(enumeration.generics, bound, active, token)
             let parameters = self.class_generics.get(shape.base)
             if parameters is GenericParameters and parameters.bounds.len() > 0:
                 return self.validate_bounds(parameters, self.class_bindings(kind), active, token)

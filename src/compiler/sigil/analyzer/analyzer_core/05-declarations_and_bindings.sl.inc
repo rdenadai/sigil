@@ -60,6 +60,7 @@
             else if node.kind == 'EnumDeclaration' and node.children.len() != 0:
                 let enumeration = self.records.enum_type(node.value)
                 if enumeration is EnumLayout:
+                    self.set_generic_bounds(node.children.get(0), node.token, enumeration.generics)
                     for index in 1..node.children.len():
                         let variant = node.children.get(index)
                         let layout = self.records.get(variant.value)
@@ -78,9 +79,6 @@
 
     fn register_enum(self, node: Node, qualified: string = '') -> None:
         let header = node.children.get(0)
-        for parameter in header.children:
-            if parameter.children.len() > 0:
-                return
         if self.records.contains(node.value) or self.records.enum_type(node.value) is not None or self.imported_name(node.value):
             self.error(node.token, 'E0360', `Enum '{node.value}' already declared`)
             return

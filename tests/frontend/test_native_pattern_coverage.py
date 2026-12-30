@@ -203,3 +203,30 @@ def test_inferred_union_cannot_store_none(native_check_binary: Path, tmp_path: P
     [error] = json.loads(result.stdout)["diagnostics"]
     assert error["code"] == "E0300"
     assert error["message"] == "Union cannot include None: Union[int32, none]"
+
+
+@pytest.mark.parametrize(
+    "source",
+    [
+        "protocol Named:\n    fn name(self) -> string\nenum E[T: Named]:\n    X -> E[int32]\n",
+        "protocol Named:\n    fn name(self) -> string\nenum E[T: Named]:\n    X\nlet x = E[int32].X\n",
+        *[
+            "enum Shape:\n    Circle { radius: float64 }\n    Empty\nfn main():\n    " + statement + "\n"
+            for statement in (
+                "let s = Shape",
+                "let s = Circle { radius: 1.0 }",
+                "print(Shape.Circle { radius: 1.0 }.radius)",
+                "let s: int32 = 3\n    let r = match s:\n        Shape.Empty => 1\n        _ => 2",
+            )
+        ],
+    ],
+)
+def test_native_enum_diagnostics(native_check_binary: Path, tmp_path: Path, source: str) -> None:
+    from tests.analyzer.purity.programs import errors
+
+    expected = errors(tmp_path, source)
+    assert expected
+    result = run_check(native_check_binary, tmp_path, "--format=json", "main.sl")
+    assert result.returncode == 0, result.stderr
+    actual = json.loads(result.stdout)["diagnostics"]
+    assert [(error["code"], error["line"], error["message"]) for error in actual] == expected
