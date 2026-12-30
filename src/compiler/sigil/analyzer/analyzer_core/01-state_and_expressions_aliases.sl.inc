@@ -165,6 +165,10 @@
         if self.bindings.get(index).callable_required < 0 and not self.bindings.get(index).mutable:
             # A frozen snapshot keeps the parameter names for the diagnostic
             # but no longer knows which default an indirect call could use.
+            let snapshot = self.snapshot_signatures.get(index)
+            if snapshot is Signature and count < snapshot.parameters.len():
+                self.arity_error(node, snapshot, count)
+                return true
             let sources = self.blocking_sources.get(index, [])
             if sources.len() > 0 and count < sources.get(0).target.parameters.len():
                 self.arity_error(node, sources.get(0).target, count)

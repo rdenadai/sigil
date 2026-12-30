@@ -542,6 +542,10 @@
         if declared == 'Option[Unknown]':
             self.inferred_options.append(self.bindings.len() - 1)
         self.track_receiver_alias(self.bindings.len() - 1, declared, initializer)
+        if actual.starts_with('tuple[') and self.records.contains_callable(actual):
+            let names = self.tuple_callable_names(initializer)
+            if names.len() > 0:
+                self.tuple_signatures.set(self.bindings.len() - 1, names)
         if self.scope != '' and self.callable_written(actual):
             self.remember_callable(self.bindings.len() - 1, initializer)
         if self.scope != '' and self.records.base(actual).starts_with('fn:'):

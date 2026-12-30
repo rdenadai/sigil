@@ -103,6 +103,12 @@
         if self.constructor and not self.constructor_pattern_reads(pattern, value):
             return
         let replacing = node.kind == 'DestructuringAssignment'
+        let signatures: map[string, Signature] = {}
+        if node.value == 'const' and not replacing and pattern.kind == 'TuplePattern' and self.records.contains_callable(kind):
+            let parameters = self.tuple_callable_names(tuple_source)
+            for index, target in parameters:
+                if index < pattern.children.len() and pattern.children.get(index).kind == 'IdentifierPattern':
+                    signatures.set(pattern.children.get(index).value, target)
         if not replacing and self.invalid_none_binding(pattern, value, kind):
             return
         if replacing:
@@ -193,6 +199,9 @@
                     self.error(pattern.token, 'E0380', `Value {number} out of range for {leaf.kind}`)
                     number := None
                 self.bind_declaration(target, leaf.kind, number, immutable_pattern=node.value == 'const')
+                let signature = signatures.get(target.value)
+                if signature is Signature:
+                    self.snapshot_signatures.set(self.bindings.len() - 1, signature)
                 if waiting.contains(target.value):
                     self.pending_integer_bindings.add(self.bindings.len() - 1)
                 if receivers.contains(target.value):
@@ -645,3 +654,28 @@
             narrowed_kind := self.records.apply_type('Option', [narrowed_kind])
         if narrowed_kind != '':
             self.narrowed.set(index, narrowed_kind)
+
+    # Destructuring keeps the callable's parameter names for diagnostics,
+    # but a mutable source cannot supply a stable set of default values.
+    tuple_signatures: map[int64, map[int64, Signature]] = {}
+    snapshot_signatures: map[int64, Signature] = {}
+
+    fn tuple_callable_names(self, source: Node) -> map[int64, Signature]:
+        let item = source
+        loop item.kind == 'Parenthesized':
+            item := item.children.get(0)
+        if item.kind == 'Identifier':
+            let index = self.lookup(item.value)
+            if not self.written_locals.contains(index):
+                return self.tuple_signatures.get(index, {})
+        let result: map[int64, Signature] = {}
+        if item.kind == 'TupleLiteral':
+            for index in 0..item.children.len():
+                let entry = item.children.get(index)
+                if entry.kind != 'Identifier':
+                    continue
+                let binding = self.lookup(entry.value)
+                let signature = self.callable_initializers.get(binding)
+                if signature is Signature:
+                    result.set(index, signature)
+        return result
