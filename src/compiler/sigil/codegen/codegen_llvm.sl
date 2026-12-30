@@ -48,6 +48,23 @@ fn message(slot: ptr[cstring], operation: string) -> CodegenError:
         LLVMDisposeMessage(error)
     return CodegenError { message: `{operation}: {text}` }
 
+fn verify_ir(module_ref: ptr[byte], operation: string) -> Result[None, CodegenError]:
+    unsafe:
+        # LLVM can allocate an empty message even on success. Keep its output
+        # separate from the slot reused for target lookup and object emission.
+        let slot = ptr[cstring](calloc(1, 8))
+        if slot.is_null():
+            return Err(CodegenError { message: 'Native LLVM codegen ran out of memory' })
+        if LLVMVerifyModule(module_ref, 2, slot) != 0:
+            let problem = message(slot, operation)
+            free(ptr[byte](slot))
+            return Err(problem)
+        let text = slot.read()
+        if not text.is_null():
+            LLVMDisposeMessage(text)
+        free(ptr[byte](slot))
+    return Ok(None)
+
 fn apply_passes(module_ref: ptr[byte], machine: ptr[byte], scratch: ptr[byte], pipeline: string,
                 operation: string) -> Result[None, CodegenError]:
     unsafe:
@@ -95,10 +112,8 @@ fn generate(module_ref: ptr[byte], machine: ptr[byte], scratch: ptr[byte], error
         try apply_passes(module_ref, machine, scratch, 'default<O3>', 'LLVM optimization')
     if sanitize:
         try instrument_addresses(module_ref, machine, scratch)
+    try verify_ir(module_ref, 'LLVM verification after optimization failed')
     unsafe:
-        if LLVMVerifyModule(module_ref, 2, ptr[cstring]()) != 0:
-            let _ = LLVMVerifyModule(module_ref, 2, error)
-            return Err(message(error, 'LLVM verification after optimization failed'))
         try save_ir(module_ref, ir_files.optimized, error)
         if LLVMTargetMachineEmitToFile(machine, module_ref, destination, 1, error) != 0:
             return Err(message(error, 'LLVM object emission failed'))
@@ -140,8 +155,9 @@ fn lower_module(context: ptr[byte], ir: string, text: ptr[byte], scratch: ptr[by
         if LLVMParseIRInContext(context, buffer, slot, error) != 0:
             return Err(message(error, 'LLVM could not read generated IR'))
         let module_ref = slot.read()
-        let result = (LLVMVerifyModule(module_ref, 2, ptr[cstring]()) == 0 ?
-            target_module(module_ref, slot, error, scratch, destination, optimized, ir_files, sanitize) : Err(CodegenError { message: 'Generated LLVM IR failed verification' }))
+        let result = match verify_ir(module_ref, 'Generated LLVM IR failed verification'):
+            Ok(_) => target_module(module_ref, slot, error, scratch, destination, optimized, ir_files, sanitize)
+            Err(problem) => Err(problem)
         LLVMDisposeModule(module_ref)
     return result
 

@@ -7,7 +7,7 @@ export fn float_constant(spelling: string) -> string:
     let text = spelling.replace('_', '').lower()
     # LLVM spells non-finite doubles as their IEEE 754 bit patterns.
     if text in ['nan', '-nan']:
-        return '0x7FF8000000000000'
+        return text == 'nan' ? '0x7FF8000000000000' : '0xFFF8000000000000'
     if text in ['inf', '-inf']:
         return text == 'inf' ? '0x7FF0000000000000' : '0xFFF0000000000000'
     if text.slice(0, min(2, text.len())) in ['0x', '0o', '0b']:
