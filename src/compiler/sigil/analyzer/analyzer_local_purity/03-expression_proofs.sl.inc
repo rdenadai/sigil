@@ -209,7 +209,7 @@
             if leaf.kind in ['CallExpression', 'IndexedCall'] and not writing:
                 return self.call(node, leaf, module_name, owner)
             return self.imported_value(info, node, writing)
-        if node.value == 'super' and owner != '' and not writing:
+        if node.value == 'super' and (owner != '' or self.contract_mode) and not writing:
             return self.selector(node.children.get(0), module_name, owner, false)
         if info.reference_module == '@static-field' and not writing:
             let layout = self.classes.get(info.reference_name)

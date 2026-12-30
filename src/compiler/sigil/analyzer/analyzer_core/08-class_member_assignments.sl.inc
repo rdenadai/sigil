@@ -90,7 +90,7 @@
             return ''
         let owner = self.find_class_owner(layout, member.value, false)
         if owner is not ClassLayout or member.children.len() != 0:
-            self.skip(left.token)
+            self.error(member.token, 'E0362', `Unknown member '{member.value}' on '{layout.node.value}'`)
             return ''
         let field = owner.fields.get(member.value)
         if field is not ClassField:

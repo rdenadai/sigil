@@ -86,7 +86,7 @@
         for parent in layout.node.children.get(1).children:
             let base = self.classes.get(self.records.class_types.get(parent.value, ''))
             if base is not ClassLayout:
-                self.skip(parent.token)
+                self.error(layout.node.token, 'E0361', `Unknown base class '{parent.value}'`)
                 return
             self.resolve_class_order(base)
             if base.order.len() == 0:

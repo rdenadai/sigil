@@ -443,7 +443,7 @@
         let receiver = self.classes.get(self.records.base(left))
         let other = self.classes.get(self.records.base(right))
         if receiver is not ClassLayout or other is not ClassLayout:
-            self.skip(node.token)
+            self.error(node.token, 'E0300', `Cannot compare {self.records.shown(left)} with {self.records.shown(right)}`)
             return ''
         if equality:
             for layout in (receiver.name == other.name ? [receiver] : [receiver, other]):

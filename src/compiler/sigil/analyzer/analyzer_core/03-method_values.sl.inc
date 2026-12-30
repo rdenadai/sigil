@@ -34,7 +34,9 @@
 
     fn bound_receiver_available(self, node: Node, receiver: string, member: Node, binding: int64) -> bool:
         if binding < 0 and node.kind != 'ReceiverMember':
-            # A projected member does not carry the original binding yet.
+            # A projected collection can be kept when it cannot retain self.
+            if not self.can_hold_receiver(receiver):
+                return true
             self.skip(member.token)
             return false
         let origin = node.kind == 'ReceiverMember' ? node.children.get(0) : Node('Identifier', node.value, node.token, [])
@@ -53,7 +55,8 @@
             return ''
         if (member.children.len() > 1 or
             (member.children.len() == 1 and member.children.get(0).kind != 'TypeArguments')):
-            self.skip(member.token)
+            self.error(member.token, 'E0371', `The method '{member.value}' is not called`,
+                       help=''.join(['Did you mean `', member.value, '()`?']))
             return ''
         let parameters = signature.parameter_types.clone()
         parameters.append(signature.return_type)

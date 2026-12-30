@@ -504,6 +504,11 @@ export class ScalarAnalysis:
                 if receiver >= 0:
                     self.error(node.token, 'E0372', `Type arguments require a class, but '{node.value}' is not one`)
                     return ''
+            if node.value == 'Self' and self.current_class != '' and node.children.len() == 1:
+                let enclosing = self.classes.get(self.current_class)
+                if enclosing is ClassLayout:
+                    return self.class_member(node, enclosing, node.children.get(0), -1, on_class=true,
+                                             receiver_kind=self.self_kind, expected=expected)
             let class_name = self.records.class_types.get(node.value, '')
             let layout = self.classes.get(class_name)
             if layout is ClassLayout:
