@@ -268,8 +268,8 @@
                 self.check_provided_purity(placement, required)
                 continue
             let checked: set[string] = {}
-            for instance in self.class_order:
-                if instance.is_abstract or not instance.order.contains(base.name):
+            for instance in self.pure_dispatch_targets(base):
+                if instance.is_abstract:
                     continue
                 if instance.generics.names.len() != 0 and instance.name != base.name:
                     self.skip(placement.token)
@@ -280,11 +280,12 @@
                     if requirement.is_static and instance.name != base.name:
                         continue
                     let owner = self.find_class_owner(instance, name, method=true)
-                    if owner is not ClassLayout or owner.module_name != self.module_name:
+                    if owner is not ClassLayout:
                         self.skip(placement.token)
                         break
+                    let home = owner.module_name == self.module_name ? self.exports : self.modules.get(owner.module_name)
                     let implementation = owner.methods.get(name)
-                    if implementation is not ClassMethod:
+                    if implementation is not ClassMethod or home is not ModuleExports:
                         self.skip(placement.token)
                         break
                     if not checked.add(`{owner.name}.{name}`):
@@ -294,7 +295,7 @@
                     if owner.generics.names.len() != types.len():
                         self.skip(placement.token)
                         break
-                    let failure = prove_local_purity(implementation.signature, self.module_name, self.exports,
+                    let failure = prove_local_purity(implementation.signature, owner.module_name, home,
                                                        self.modules, owner=owner.name, supplied=implementation.signature.parameters.len(),
                                                        types=types)
                     if failure is not PurityFailure:
@@ -304,7 +305,7 @@
                     else:
                         let display = placement.display == '' ? required.source_name : placement.display
                         let subject = `'{base.node.value}' does not fit '{display}': '{owner.node.value}.{name}' is not pure`
-                        let note = `See line {failure.token.line}. A pure function is needed because the protocol declares '{name}' pure`
+                        let note = self.witness_note(owner, home, name, failure)
                         self.error(placement.token, 'E0393', `{subject}: it {failure.description}`, note=note)
                     break
 

@@ -67,3 +67,25 @@
             message: `A value of type {name} cannot become a value of protocol '{protocol_name}'`,
             note: `{name} conforms to '{protocol_name}' as a bound only: a protocol value holds an object or a record`,
             help: `Take the value with a type parameter: [T: {protocol_name}]` }
+
+    # A protocol call can reach the concrete class or an override.
+    # class_order contains only declarations of the current module.
+    fn pure_dispatch_targets(self, base: ClassLayout) -> list[ClassLayout]:
+        let targets = [base]
+        let seen: set[string] = {base.name}
+        for layout in self.class_order:
+            if layout.order.contains(base.name) and seen.add(layout.name):
+                targets.append(layout)
+        for layout in self.classes.values():
+            if layout.order.contains(base.name) and seen.add(layout.name):
+                targets.append(layout)
+        return targets
+
+    fn witness_note(self, owner: ClassLayout, home: ModuleExports, name: string, failure: PurityFailure) -> string:
+        let place = `line {failure.token.line}`
+        if owner.module_name != self.module_name:
+            let path = home.source_filename.split('/')
+            place := `{path.get(path.len() - 1)}:{failure.token.line}`
+        if failure.note != '':
+            place := `{place}; {failure.note}`
+        return `See {place}. A pure function is needed because the protocol declares '{name}' pure`

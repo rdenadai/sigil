@@ -144,11 +144,8 @@
         if layout is not ClassLayout:
             self.skip(call.token)
             return false
-        if layout.module_name != self.module_name:
-            self.skip(call.token)
-            return false
         let checked: set[string] = {}
-        for concrete in self.class_order:
+        for concrete in self.pure_dispatch_targets(layout):
             if use.is_static and concrete.name != layout.name:
                 continue
             if concrete.is_abstract or not concrete.order.contains(layout.name):
@@ -162,7 +159,8 @@
         return true
 
     fn check_method_target(self, use: PureMethodUse, layout: ClassLayout, owner: ClassLayout, call: CopyCall) -> bool:
-        if owner.module_name != self.module_name:
+        let home = owner.module_name == self.module_name ? self.exports : self.modules.get(owner.module_name)
+        if home is not ModuleExports:
             self.skip(call.token)
             return false
         let method = owner.methods.get(use.name)
@@ -173,7 +171,7 @@
             return true
         # Protocol dispatch supplies every parameter, evaluating any
         # omitted default from the requirement in the calling context.
-        let failure = prove_local_purity(method.signature, self.module_name, self.exports, self.modules, owner=owner.name,
+        let failure = prove_local_purity(method.signature, owner.module_name, home, self.modules, owner=owner.name,
                                          supplied=method.signature.parameters.len())
         if failure is not PurityFailure:
             return true
@@ -183,7 +181,7 @@
         let target = `{owner.node.value}.{use.name}`
         if use.promised:
             let bound = self.records.shown(use.bound, source_types=true)
-            let note = `See line {failure.token.line}. A pure function is needed because the protocol declares '{use.name}' pure`
+            let note = self.witness_note(owner, home, use.name, failure)
             self.error(call.token, 'E0393', `'{layout.node.value}' does not fit '{bound}': '{target}' is not pure: it {failure.description}`, note=note)
         else:
             let routine = call.target.name

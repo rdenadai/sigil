@@ -500,8 +500,7 @@
                 return
             if method.signature.pure:
                 let implementation = self.classes.get(self.records.base(concrete))
-                if (self.module_name != '$entry' or implementation is not ClassLayout or
-                    implementation.module_name != '$entry'):
+                if implementation is not ClassLayout:
                     self.skip(node.token)
                     return
                 pure_witness := true
@@ -515,12 +514,14 @@
                 if not self.check_composite_text(concrete, anchor, 'E0305', `Type '{display}' has no text`, {}):
                     return
             self.protocol_placements.append(ProtocolPlacement(concrete, target, self.active_generics, anchor))
+            # The requested interface already contains its inherited
+            # methods. A parent witness only supplies dispatch storage.
+            if pure_witness:
+                self.pure_protocol_placements.append(ProtocolPlacement(concrete, target, self.active_generics, anchor))
         let witness = ProtocolWitness { concrete: concrete, requirement: target }
         if self.protocol_witnesses.contains(witness):
             return
         self.protocol_witnesses.append(witness)
-        if pure_witness:
-            self.pure_protocol_placements.append(ProtocolPlacement(concrete, target, self.active_generics, anchor))
         let bindings = self.records.bindings(interface_layout, target)
         for parent in interface_layout.parents:
             let requirement = self.records.substitute(parent, bindings)
