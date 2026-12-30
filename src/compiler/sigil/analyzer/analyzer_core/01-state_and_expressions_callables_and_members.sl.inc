@@ -33,7 +33,8 @@
             let kind = ''
             if type_node.kind == 'Unannotated':
                 if index + 1 >= contextual.len():
-                    self.error(node.token, 'E0373', `Cannot infer the type of parameter '{param.value}'`)
+                    self.error(node.token, 'E0373', `Cannot infer the type of parameter '{param.value}'`,
+                               help=''.join(['Write it, such as `lambda ', param.value, ': int32 => ...`']))
                     return ''
                 kind := contextual.get(index)
                 if kind.starts_with('$') and not self.active_generics.names.contains(kind.slice(1, kind.len())):
@@ -110,7 +111,7 @@
         let wraps = value.kind == 'TryExpression' and self.records.base(result) == 'Result'
         let output = wraps ? self.records.arguments(result).get(0) : result
         if result != '' and result != 'none' and not self.can_store(output, inferred, value):
-            self.error(value.token, 'E0300', `Cannot return {self.records.shown(inferred)} from lambda returning {self.records.shown(output)}`)
+            self.lambda_body_error(value, inferred, output)
             return ''
         let returned = result == '' ? inferred : result
         if pure_callback:

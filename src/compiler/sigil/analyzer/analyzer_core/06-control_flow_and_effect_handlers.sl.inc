@@ -221,7 +221,9 @@
                 return
             self.annotate(node, 'none', '@generator-cursor', element)
         if self.records.base(kind) in ['tuple', 'Entry']:
-            self.error(source.token, 'E0300', `A loop needs a tuple[T, ...], got {kind}`)
+            self.error(source.token, 'E0300', `A loop needs a tuple[T, ...], got {self.records.shown(kind, source_types=true)}`,
+                       note='The elements of a fixed tuple are positions, which may have different types',
+                       help='Take them apart with `let (first, second) = ...`, or use a list')
             return
         let text = refinement_storage(kind) == 'string'
         if iterator and bound_element == '' and object_method == '':

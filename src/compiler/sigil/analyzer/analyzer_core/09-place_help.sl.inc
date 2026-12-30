@@ -115,3 +115,9 @@
             'Result' => 'Take the value out with `try`, `catch` or `match`'
             'Option' => 'Give the value for None with `??`, or take the value out with `match`'
             _ => ''
+
+    fn lambda_body_error(self, value: Node, inferred: string, output: string) -> None:
+        let given = self.records.shown(inferred, source_types=true)
+        let wanted = self.records.shown(output, source_types=true)
+        self.error(value.token, 'E0300', `Cannot return {given} from lambda returning {wanted}`,
+                   help=self.place_help(value, inferred, output, `Use a body of type {wanted}`))
