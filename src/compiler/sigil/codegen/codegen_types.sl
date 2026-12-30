@@ -387,8 +387,13 @@ export class LoweredTypes:
         if layout_bindings(kind, bracket, source.generics.names) is None:
             return None
         let layout = EnumLayout(kind, source.source_name, source.generics)
+        layout.ordered_by_fields := source.ordered_by_fields
         let suffix = kind.slice(bracket, kind.len())
         let unit = self.modules.get(self.enum_modules.get(source.name, ''))
+        if unit is CompileUnit and source.variant_results.len() != 0:
+            # The caller can be the only module that has seen this nested
+            # application. Solve variant result equations in the owner.
+            self.register_argument_type(unit.analysis.records, kind)
         for variant in source.variants:
             let record_name = source.records.get(variant, '')
             if unit is CompileUnit and source.variant_results.contains(variant):
