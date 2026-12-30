@@ -142,9 +142,10 @@
         let clauses = leading_contracts(statements)
         let body = after_contracts(statements, clauses.len())
         self.end_repeated_narrowing(body, condition)
+        # The reference reads the condition before the contracts.
+        let actual = condition.len() > 0 ? self.expression_type(condition.get(0)) : ''
         self.check_loop_contracts(clauses)
         if condition.len() > 0:
-            let actual = self.expression_type(condition.get(0))
             if actual != '' and not self.records.accepts('bool', actual):
                 self.error(node.token, 'E0300', 'Loop condition requires bool', help=self.method_call_help(condition.get(0)))
                 return false
