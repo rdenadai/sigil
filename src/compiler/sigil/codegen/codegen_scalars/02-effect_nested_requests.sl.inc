@@ -421,6 +421,11 @@
         let call = nested.children.get(0)
         let clause = nested.children.get(1)
         let count = clause.children.len() - 2
+        if (call.kind == 'CallExpression' and count == 2 and clause.children.get(count + 1).children.len() == 0 and
+            clause.children.get(0).kind == 'ForStatement' and clause.children.get(1).kind == 'ReturnStatement'):
+            let captured = self.forward_print_capture(routine, call, clause, returned)
+            if captured.len() > 0:
+                return captured
         if (call.kind != 'CallExpression' or call.children.len() != 0 or clause.children.get(count + 1).children.len() != 0 or
             count < 1 or clause.children.get(count - 1).kind not in ['ReturnStatement', 'ResumeExpression', 'ConditionalStatement']):
             return statements
@@ -470,7 +475,11 @@
             if scoped.len() > 0:
                 return scoped
         if request.kind == 'VariableDeclaration' and source.return_type == routine.return_type:
-            if (placeholders is list[string] and count == 3 and clause.children.get(0).kind == 'VariableDeclaration' and
+            if (source.body.len() == 3 and source.body.get(1).kind == 'CallExpression' and
+                count in [3, 4] and clause.children.get(0).kind == 'VariableDeclaration'):
+                return self.forward_print_scope(source, clause, returned)
+            if (placeholders is list[string] and source.body.len() == 2 and count == 3 and
+                clause.children.get(0).kind == 'VariableDeclaration' and
                 routine.parameter_index(clause.children.get(0).value) < 0 and clause.children.get(1).kind in ['ForStatement', 'LoopStatement']):
                 return self.forwarded_range_requests(source, clause, returned, placeholders)
             if placeholders is list[string] and clause.children.get(0).kind == 'ForStatement':
@@ -652,7 +661,9 @@
             return Err(unsupported(repeat_loop))
 
         let subject = node.children.get(0)
-        let forwarded = delegated or initial.kind == 'EffectLoopResult' and initial.value == '@match.item'
+        let captured = initial.kind == 'EffectLoopResult' and initial.value == '@capture'
+        let forwarded = delegated or captured or initial.kind == 'EffectLoopResult' and initial.value == '@match.item'
+        let argument_suffix = ''
         if routine.parameters.len() != subject.children.len() or not forwarded and routine.parameters.len() > 1:
             return Err(unsupported(subject))
         let start = self.managed_slots.len()
@@ -663,6 +674,11 @@
                 return Err(unsupported(source))
             let arguments = try self.call_arguments(subject, routine, self.scope, symbol(self.scope, routine.name))
             items := arguments.get(position)
+            if captured:
+                let index = routine.parameter_index(initial.children.get(0).value)
+                if index < 0 or routine.parameter_types.get(index) != 'string':
+                    return Err(unsupported(initial))
+                argument_suffix := `, ptr {arguments.get(index).value}`
         else if routine.parameters.len() == 1:
             if (count != 3 or source.kind != 'Identifier' or routine.parameters.get(0).value != source.value or
                 routine.parameter_types.get(0) != collection):
@@ -699,10 +715,59 @@
                                             environment=context, define_only=true)
         try self.emit_collection_fold(label, stage, collection, bindings, initial, request, body, cleanup, guarded)
         let ty = self.layouts.llvm_type(kind)
-        let offset = collection == 'string' ? ', i64 0' : ''
+        let offset = collection == 'string' ? ', i64 0' : argument_suffix
         let state = `ptr {items.value}, i64 0, {ty} {value.value}, ptr {self.effect_handlers}, ptr {self.effect_signal}, ptr {context}{offset}`
         let result = self.output(`call {ty} @{label}.walk({state})`)
         try self.check_effect_abort()
         self.release_temporaries(start)
         self.effect_signal := previous
         return Ok(Operand { kind: kind, value: result })
+
+    # A direct identity helper does not change its string argument.
+    # Preserve its immutable version when a later request suspends the
+    # branch, even if the outer handler resumes more than once.
+    fn forward_identity_capture(self, routine: Signature, callback: Signature, clause: Node) -> list[Node]:
+        let returned = callback.body.get(0)
+        let iteration = clause.children.get(0)
+        let finish = clause.children.get(1)
+        let block = iteration.children.get(2)
+        if (returned.kind != 'ReturnStatement' or returned.children.len() != 1 or finish.children.len() != 1 or
+            finish.children.get(0).kind != 'IntegerLiteral' or block.children.len() != 1 or
+            block.children.get(0).kind != 'ConditionalStatement' or self.node_kind(iteration.children.get(1)) != 'list[bool]'):
+            return []
+        let first = returned.children.get(0)
+        let conditional = block.children.get(0)
+        if (first.kind != 'PerformExpression' or first.children.len() != 1 or conditional.children.len() != 1 or
+            self.effect_key(first.children.get(0)) != self.effect_key(clause.children.get(2))):
+            return []
+        let arm = conditional.children.get(0)
+        let body = arm.children.get(1).children
+        if body.len() != 4 or body.get(0).kind != 'VariableDeclaration' or body.get(1).kind != 'VariableDeclaration':
+            return []
+        let local_value = body.get(0)
+        let binding = body.get(1)
+        let action = body.get(3)
+        if (local_value.children.len() == 0 or self.node_kind(local_value) != 'string' or
+            not self.echo_identifier(body.get(2), local_value.value) or action.kind != 'ResumeExpression' or
+            action.children.len() != 1 or action.children.get(0).kind != 'Identifier' or action.children.get(0).value != binding.value):
+            return []
+        let call = local_value.children.get(local_value.children.len() - 1)
+        if call.kind != 'CallExpression' or call.children.len() != 1 or call.children.get(0).kind != 'Identifier':
+            return []
+        let argument = call.children.get(0)
+        let target = self.signatures.get(qualified(self.scope, call.value))
+        if (target is not Signature or target.module_name != self.scope or target.asynchronous or target.measure_group != '' or
+            target.parameters.len() != 1 or target.parameter_types.get(0) != 'string' or target.return_type != 'string' or
+            target.body.len() != 1 or target.body.get(0).kind != 'ReturnStatement' or target.body.get(0).children.len() != 1 or
+            target.body.get(0).children.get(0).kind != 'Identifier' or target.body.get(0).children.get(0).value != target.parameters.get(0).value or
+            routine.parameter_index(call.value) >= 0 or routine.parameter_index(argument.value) < 0 or
+            self.references_loop_index(iteration.children.get(0).children, argument.value) or binding.value == argument.value):
+            return []
+        let echo = Node('CallExpression', 'print', body.get(2).token, [argument])
+        let steps = Node('Block', '', arm.token, [binding, echo])
+        let action_arm = Node(arm.kind, arm.value, arm.token, [arm.children.get(0), steps])
+        let guarded = Node(conditional.kind, conditional.value, conditional.token, [action_arm])
+        let parts: list[Node] = [...iteration.children]
+        parts.set(2, Node(block.kind, block.value, block.token, [guarded]))
+        let seed = Node('EffectLoopResult', '@capture', finish.token, [argument, finish.children.get(0)])
+        return [seed, Node(iteration.kind, iteration.value, iteration.token, parts), finish]

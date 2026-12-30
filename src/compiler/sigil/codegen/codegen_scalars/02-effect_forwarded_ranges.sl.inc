@@ -210,7 +210,8 @@
         let ty = self.layouts.llvm_type(stage.returned)
         let kinds = [collection, 'int64', element, stage.returned]
         let delegated = initial.kind == 'EffectLoopResult' and initial.value == '@forward'
-        let tagged = stage.returned == 'string' and request.children.len() == 2
+        let captured = initial.kind == 'EffectLoopResult' and initial.value == '@capture'
+        let tagged = captured or stage.returned == 'string' and request.children.len() == 2
         if tagged:
             kinds.append('string')
         if delegated:
@@ -240,6 +241,9 @@
             more := walker.output(`icmp ult i64 {index}, {length}`)
         walker.lines.append(`    br i1 {more}, label %load_item, label %done`)
         walker.lines.append('done:')
+        if initial.kind == 'EffectLoopResult' and initial.value == '@finish':
+            if try walker.block(initial.children.get(0).children, scoped=true):
+                return Err(unsupported(initial))
         if try walker.block(cleanup, scoped=true):
             return Err(unsupported(request))
         let finished = walker.retain(Operand { kind: stage.returned, value: '%total' })
@@ -282,7 +286,7 @@
             walker.lines.append(`    store i64 {next}, ptr {position}`)
             walker.lines.append(`    br i1 {item.value}, label %request, label %skip`)
             walker.lines.append('skip:')
-            if initial.kind == 'EffectLoopResult' and initial.children.len() > 1:
+            if initial.kind == 'EffectLoopResult' and initial.children.len() > 1 and initial.value != '@finish':
                 let skipped = initial.children.get(0)
                 if try walker.block(skipped.children, scoped=true):
                     return Err(unsupported(skipped))
@@ -301,8 +305,9 @@
         let payload = 'null'
         if tagged:
             walker.save_suspension_value(frame, shape, 4, Operand { kind: 'string', value: '%input' })
-            payload := walker.entry_slot('ptr')
-            walker.lines.append(`    store ptr %input, ptr {payload}`)
+            if not captured:
+                payload := walker.entry_slot('ptr')
+                walker.lines.append(`    store ptr %input, ptr {payload}`)
         if delegated:
             walker.save_suspension_value(frame, shape, 4, Operand { kind: 'int32', value: supplied })
             if request.children.len() == 2:
@@ -357,7 +362,8 @@
         continuation.bind_suspension_values('%frame', shape, kinds, bindings, offset=3 - bindings.len())
         continuation.bind_suspension_values('%frame', shape, kinds, [initial], offset=3)
         if tagged:
-            continuation.bind_suspension_values('%frame', shape, kinds, [request.children.get(0)], offset=4)
+            let binding = captured ? initial.children.get(0) : request.children.get(0)
+            continuation.bind_suspension_values('%frame', shape, kinds, [binding], offset=4)
         if delegated:
             continuation.bind_suspension_values('%frame', shape, kinds, [initial.children.get(0)], offset=4)
         if initial.kind == 'EffectLoopResult' and initial.value == '@scalar':
@@ -376,6 +382,9 @@
             continuation.lines.append('advance:')
         else if try continuation.block(commands, scoped=false):
             return Err(unsupported(request))
+        if initial.kind == 'EffectLoopResult' and initial.value == '@after':
+            if try continuation.block(initial.children.get(0).children, scoped=true):
+                return Err(unsupported(initial))
         let slot = continuation.values.get(initial.value)
         if slot is not StorageSlot:
             return Err(unsupported(initial))

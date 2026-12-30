@@ -1,13 +1,3 @@
-    # The first straight-line suspension saves its inputs and local bindings
-    # once. Continuations get their own local slots; the unused original
-    # also runs its cleanup.
-    fn handle_single_suspension(self, original: Node, clause: Node, kind: string) -> Result[Operand, CodegenError]:
-        let placeholders: list[string] = []
-        let result = self.lower_single_suspension(original, clause, kind, placeholders)
-        for id in placeholders:
-            let _ = self.kinds.remove(id)
-        return result
-
     fn lower_single_suspension(self, original: Node, clause: Node, kind: string,
                                placeholders: list[string]) -> Result[Operand, CodegenError]:
         let node = original
@@ -119,6 +109,8 @@
             commands := self.expose_match_gates(commands, self.effect_key(target), placeholders, computation, subject)
             commands := self.expose_result_gate(commands, self.effect_key(target), placeholders)
         if forwarding is None:
+            if instance:
+                commands := self.guarded_receiver_write(commands, self.effect_key(target), placeholders)
             commands := self.normalize_effect_writes(computation, commands, self.effect_key(target), placeholders)
         # A literal argument can select a single branch before capturing
         # its operands. Only fold branches that have no entry-side effects.
@@ -170,6 +162,10 @@
                 folded.get(1).children.get(1).kind == 'RangeExpression'):
                 let operation = try self.effect_operation(reference)
                 return self.handle_fold_stage(node, clause, kind, computation, operation, operation_key, folded, cleanup)
+        if wrapped is None and forwarding is None and not instance:
+            let guarded_loop = self.conditional_counter(statements, computation, operation_key)
+            if guarded_loop is EffectSuspension:
+                return self.emit_suspension(node, clause, kind, guarded_loop)
         if node.children.len() == 2 and wrapped is None and forwarding is None and not instance:
             let feedback = self.feedback_stage(computation, statements, operation_key)
             if feedback is EffectAppendStage:
@@ -458,7 +454,7 @@
             returned: kind, handlers: self.effect_handlers, signal: self.effect_signal, original_used: original_used, frame: frame }
         let discard = `@{label}.discard`
         let staged = suspension.stages.len() != 0
-        if staged and suspension.stages.get(0).statement.kind == 'FeedbackStage':
+        if staged and suspension.stages.get(0).statement.kind in ['FeedbackStage', 'GuardFeedback']:
             resumption := try self.emit_feedback_stage(label, resumption, discard, suspension, clause)
         else if staged and suspension.stages.get(0).statement.kind == 'BindingStage':
             try self.emit_binding_stages(label, resumption, discard, suspension, provider)

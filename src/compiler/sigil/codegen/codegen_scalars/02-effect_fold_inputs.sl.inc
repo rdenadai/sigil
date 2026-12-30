@@ -19,12 +19,12 @@
 
     # The cursor is private to the caller. Check that the original step and
     # the half-open range enumerate the same values without integer overflow.
-    fn counter_range(self, counter: Node, iteration: Node) -> Option[Node]:
+    fn counter_range(self, counter: Node, iteration: Node, only_step: bool = false) -> Option[Node]:
         let zero = counter.children.get(counter.children.len() - 1)
         let condition = iteration.children.get(0)
         let block = iteration.children.get(1)
         if (zero.kind != 'IntegerLiteral' or zero.value != '0' or condition.kind != 'Condition' or
-            condition.children.len() > 1 or block.kind != 'Block' or block.children.len() < 2):
+            condition.children.len() > 1 or block.kind != 'Block' or block.children.len() < (only_step ? 1 : 2)):
             return None
         let body: list[Node] = [...block.children]
         let comparison = '<'
@@ -421,4 +421,42 @@
             let stop = self.stage_binding(upper, self.node_kind(upper), result, placeholders)
             let span = Node(domain.kind, domain.value, domain.token, [start, stop])
             result.append(Node(command.kind, command.value, command.token, [command.children.get(0), span, command.children.get(2)]))
+        return result
+
+    # The counter is branch-local. A negative answer exits without
+    # incrementing; a positive one advances to the next condition unless
+    # the bound has already been reached.
+    fn conditional_counter(self, commands: list[Node], routine: Signature, operation: string) -> Option[EffectSuspension]:
+        if commands.len() != 3 or routine.parameters.len() != 0:
+            return None
+        let counter = commands.get(0)
+        let iteration = commands.get(1)
+        let returned = commands.get(2)
+        if (counter.kind != 'VariableDeclaration' or counter.children.len() == 0 or self.node_kind(counter) != 'int32' or
+            iteration.kind != 'LoopStatement' or iteration.children.len() != 2 or iteration.children.get(0).children.len() != 1 or
+            iteration.children.get(1).children.len() != 1 or returned.kind != 'ReturnStatement' or returned.children.len() != 1 or
+            not self.tail_capture_quiet(returned.children.get(0))):
+            return None
+        let condition = iteration.children.get(0)
+        let test = condition.children.get(0)
+        if test.kind != 'LogicalExpression' or test.token.value != 'and' or test.children.len() != 2:
+            return None
+        let request = test.children.get(1)
+        if (request.kind != 'PerformExpression' or request.children.len() != 1 or self.effect_key(request.children.get(0)) != operation or
+            self.node_kind(request) != 'bool'):
+            return None
+        let check = Node(condition.kind, condition.value, condition.token, [test.children.get(0)])
+        let bounded = Node(iteration.kind, iteration.value, iteration.token, [check, iteration.children.get(1)])
+        let domain = self.counter_range(counter, bounded, only_step=true)
+        if domain is not Node:
+            return None
+        let contract = match self.effect_operation(request.children.get(0)):
+            Ok(signature) => signature
+            Err(_) => None
+        if contract is not Signature:
+            return None
+        let limit = domain.children.get(1).children.get(1)
+        let stage = Node('GuardFeedback', limit.value, test.token, iteration.children.get(1).children)
+        let result = EffectSuspension(routine, contract, request, [], [counter], [counter], 0, [returned], ['int32', 'int64'], None)
+        result.stages := [EffectAppendStage(stage, request)]
         return result

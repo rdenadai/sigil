@@ -628,3 +628,140 @@
             let tag = self.output(`load i8, ptr {address}`)
             return self.output(`icmp ne i8 {tag}, 0`)
         return self.output(`load i1, ptr {address}`)
+
+    # A declaration outside the loop outlives the temporary with the
+    # same name inside its branch. For an immutable scalar literal we can
+    # restore the outer binding by using its initializer in later prints.
+    fn forward_print_scope(self, callback: Signature, clause: Node, returned: Node) -> list[Node]:
+        let original = [returned]
+        let count = clause.children.len() - 2
+        let outside = clause.children.get(0)
+        let iteration = clause.children.get(1)
+        let finish = clause.children.get(count - 1)
+        if (outside.children.len() == 0 or self.node_kind(outside) != 'int32' or
+            iteration.kind not in ['ForStatement', 'LoopStatement'] or finish.kind != 'ReturnStatement' or
+            finish.children.len() != 1 or finish.children.get(0).kind != 'IntegerLiteral'):
+            return original
+        let initial = outside.children.get(outside.children.len() - 1)
+        if initial.kind != 'IntegerLiteral':
+            return original
+        if iteration.kind == 'LoopStatement':
+            if count != 3 or iteration.children.len() != 2:
+                return original
+            let range_loop = self.counter_range(outside, iteration)
+            if range_loop is not Node:
+                return original
+            return self.forward_print_index(callback, clause, range_loop, returned)
+        let block = iteration.children.get(2)
+        if block.children.len() != 5 - count or block.children.get(0).kind != 'ConditionalStatement':
+            return original
+        let print_call = (count == 3 ? block.children.get(1) : clause.children.get(2))
+        if (print_call.kind != 'CallExpression' or print_call.value != 'print' or print_call.children.len() != 1 or
+            print_call.children.get(0).kind != 'Identifier' or print_call.children.get(0).value != outside.value or
+            self.references_loop_index(iteration.children.get(0).children, outside.value)):
+            return original
+        let parts: list[Node] = [...iteration.children]
+        parts.set(2, Node(block.kind, block.value, block.token, [block.children.get(0)]))
+        let selected = Node(iteration.kind, iteration.value, iteration.token, parts)
+        let shorter = Node(clause.kind, clause.value, clause.token, [
+            selected, finish, clause.children.get(count), clause.children.get(count + 1)])
+        let folded = self.forwarded_collection_loop(callback, shorter, returned)
+        if folded.len() != 3 or folded.get(0).value != '@result':
+            return original
+        let after = Node(print_call.kind, print_call.value, print_call.token, [initial])
+        let trailer = Node('Block', '', after.token, [after])
+        let seed = Node('EffectLoopResult', count == 4 ? '@finish' : '@after', finish.token, [trailer, finish.children.get(0)])
+        folded.set(0, seed)
+        return folded
+
+    # A single equality guard on a private counter can select at most
+    # one call. No loop state is observable once its iteration is known.
+    fn forward_print_index(self, callback: Signature, clause: Node, iteration: Node, returned: Node) -> list[Node]:
+        let original = [returned]
+        let binding = callback.body.get(0)
+        let echo = callback.body.get(1)
+        let completed = callback.body.get(2)
+        let name = clause.children.get(0).value
+        let body = iteration.children.get(2).children
+        if (body.len() != 1 or body.get(0).kind != 'ConditionalStatement' or body.get(0).children.len() != 1 or
+            binding.children.len() == 0 or not self.echo_identifier(echo, binding.value) or
+            completed.kind != 'ReturnStatement' or completed.children.len() != 1 or
+            completed.children.get(0).kind != 'Identifier' or completed.children.get(0).value != binding.value):
+            return original
+        let first = binding.children.get(binding.children.len() - 1)
+        let branch = body.get(0).children.get(0)
+        let condition = branch.children.get(0)
+        let commands = branch.children.get(1).children
+        if (first.kind != 'PerformExpression' or first.children.len() != 1 or
+            self.effect_key(first.children.get(0)) != self.effect_key(clause.children.get(3)) or
+            not self.literal_index_test(condition, name) or commands.len() != 2):
+            return original
+        let index = condition.children.get(1)
+        let limit = iteration.children.get(1).children.get(1)
+        if (index.value != '0' and not self.positive_loop_count(index.value) or int64(index.value) >= int64(limit.value)):
+            return original
+        let item = commands.get(0)
+        let resume_node = commands.get(1)
+        if (item.kind != 'VariableDeclaration' or item.children.len() == 0 or self.node_kind(item) != self.node_kind(binding) or
+            resume_node.kind != 'ResumeExpression' or resume_node.children.len() != 1 or
+            resume_node.children.get(0).kind != 'Identifier' or resume_node.children.get(0).value != item.value):
+            return original
+        let request = item.children.get(item.children.len() - 1)
+        if (request.kind != 'PerformExpression' or request.children.len() != 1 or
+            self.effect_key(request.children.get(0)) == self.effect_key(first.children.get(0))):
+            return original
+        return [item, Node(echo.kind, echo.value, echo.token, resume_node.children), clause.children.get(2)]
+
+    fn echo_identifier(self, command: Node, name: string) -> bool:
+        return (command.kind == 'CallExpression' and command.value == 'print' and command.children.len() == 1 and
+                command.children.get(0).kind == 'Identifier' and command.children.get(0).value == name and
+                self.signatures.get(qualified(self.scope, 'print')) is None)
+
+    # A constant-result loop can carry an enclosing string through
+    # multiple resumptions. The caller owns the argument for the duration
+    # of the walk; every continuation binds its own retained copy.
+    fn forward_print_capture(self, routine: Signature, call: Node, clause: Node, returned: Node) -> list[Node]:
+        if routine.parameter_index(call.value) >= 0 or self.local_or_global(call.value) is StorageSlot:
+            return []
+        let callback = self.signatures.get(qualified(self.scope, call.value))
+        if (callback is Signature and call.children.len() == 0 and callback.parameters.len() == 0 and callback.body.len() == 1 and
+            callback.module_name == self.scope and not callback.asynchronous and callback.return_type == routine.return_type and
+            callback.generics.names.len() == 0 and callback.measure_group == ''):
+            return self.forward_identity_capture(routine, callback, clause)
+        if (callback is not Signature or callback.module_name != self.scope or callback.asynchronous or
+            callback.return_type != routine.return_type or callback.generics.names.len() != 0 or callback.measure_group != '' or
+            callback.parameters.len() != 1 or callback.parameter_types.get(0) != 'string' or call.children.len() != 1 or
+            call.children.get(0).kind != 'Identifier' or callback.body.len() != 4):
+            return []
+        let argument = call.children.get(0)
+        let position = routine.parameter_index(argument.value)
+        let prefix = callback.body.get(1)
+        let binding = callback.body.get(0)
+        if (position < 0 or routine.parameter_types.get(position) != 'string' or
+            not self.echo_identifier(prefix, callback.parameters.get(0).value) or binding.value == callback.parameters.get(0).value or
+            self.references_loop_index([clause.children.get(0)], argument.value)):
+            return []
+        let body = [binding, callback.body.get(2), callback.body.get(3)]
+        let counted = Signature(callback.name, callback.token, [], [], callback.return_type, body, GenericParameters())
+        let folded = self.forwarded_collection_loop(counted, clause, returned)
+        if folded.len() != 3 or folded.get(0).value != '@result':
+            return []
+        let iteration = folded.get(1)
+        let block = iteration.children.get(2)
+        if block.children.len() != 1 or block.children.get(0).kind != 'ConditionalStatement':
+            return []
+        let conditional = block.children.get(0)
+        let arm = conditional.children.get(0)
+        let branch = arm.children.get(1)
+        if branch.children.len() != 2:
+            return []
+        let echo = Node(prefix.kind, prefix.value, prefix.token, [argument])
+        let steps = Node(branch.kind, branch.value, branch.token, [branch.children.get(0), echo, branch.children.get(1)])
+        let action = Node(arm.kind, arm.value, arm.token, [arm.children.get(0), steps])
+        let guarded = Node(conditional.kind, conditional.value, conditional.token, [action])
+        let updated = Node(block.kind, block.value, block.token, [guarded])
+        let parts: list[Node] = [...iteration.children]
+        parts.set(2, updated)
+        let seed = folded.get(0)
+        return [Node(seed.kind, '@capture', seed.token, [argument, seed.children.get(0)]),
+                Node(iteration.kind, iteration.value, iteration.token, parts), folded.get(2)]

@@ -391,6 +391,7 @@
         continuation.effect_returns := true
         continuation.effect_handlers := '%handlers'
         continuation.effect_signal := '%signal'
+        let predicate = stage.kind == 'GuardFeedback'
         let fold = stage.children.len() != 0
         let receiver_loop = fold and suspension.bindings.len() == 0
         let arity = suspension.computation.parameters.len()
@@ -400,23 +401,35 @@
             continuation.performed_value := first.argument
             continuation.bind_suspension_values('%frame', layout, kinds, suspension.computation.parameters)
             continuation.bind_suspension_values('%frame', layout, kinds, suspension.bindings, offset=arity)
+            if predicate:
+                continuation.lines.append('    br i1 %answer, label %advance_counter, label %counter_checked')
+                continuation.lines.append('advance_counter:')
             if try continuation.block_with_frame_inputs(stage.children, suspension.bindings, kinds, arity):
                 return Err(unsupported(stage))
+            if predicate:
+                continuation.lines.append('    br label %counter_checked')
+                continuation.lines.append('counter_checked:')
             if not receiver_loop:
                 let slot = continuation.values.get(suspension.bindings.get(0).value)
                 if slot is not StorageSlot:
                     return Err(unsupported(stage))
-                answer := continuation.load_slot(slot, first.returned)
+                answer := continuation.load_slot(slot, slot.kind)
         let offset = continuation.output(`getelementptr inbounds {layout}, ptr %frame, i32 0, i32 {counter}`)
         let remaining = continuation.output(`load i64, ptr {offset}`)
         let final_answer = continuation.output(`icmp eq i64 {remaining}, 1`)
+        if predicate:
+            final_answer := continuation.output(`select i1 %answer, i1 {final_answer}, i1 true`)
         continuation.lines.append(`    br i1 {final_answer}, label %done, label %again`)
         continuation.lines.append('done:')
-        if receiver_loop:
-            answer := try continuation.expression(suspension.remainder.get(0).children.get(0))
-        if try continuation.block(suspension.cleanup, scoped=true):
-            return Err(unsupported(stage))
-        try continuation.emit_return_value(answer)
+        if receiver_loop or predicate:
+            let finished = try continuation.expression(suspension.remainder.get(0).children.get(0))
+            if try continuation.block(suspension.cleanup, scoped=true):
+                return Err(unsupported(stage))
+            try continuation.emit_return_value(finished)
+        else:
+            if try continuation.block(suspension.cleanup, scoped=true):
+                return Err(unsupported(stage))
+            try continuation.emit_return_value(answer)
         continuation.lines.append('again:')
         let next = dispatch ? '%frame' : continuation.entry_slot(layout)
         if not dispatch and fold and arity != 0:

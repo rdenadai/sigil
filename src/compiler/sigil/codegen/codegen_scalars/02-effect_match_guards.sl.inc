@@ -526,6 +526,15 @@
                 return false
         return true
 
+    fn gated_answer(self, first: Node, result: list[Node], placeholders: list[string]) -> Node:
+        let name = `@match.first.{placeholders.len()}`
+        for tag in ['VariableDeclaration', 'Identifier']:
+            let id = key(tag, first.token, name)
+            placeholders.append(id)
+            self.kinds.set(id, Annotation { kind: tag, token: first.token, value: name, inferred: self.node_kind(first) })
+        result.append(Node('VariableDeclaration', name, first.token, [first]))
+        return Node('Identifier', name, first.token, [])
+
     fn materialized_guard(self, node: Node) -> bool:
         return (node.kind == 'VariableDeclaration' and node.value.starts_with('@match.first.') or
                 node.kind == 'ReturnStatement' and node.value == '@match.result')
@@ -619,13 +628,7 @@
         placeholders.append(site)
         self.kinds.set(site, Annotation { kind: check.kind, token: check.token, value: check.value, inferred: 'bool' })
         let gate = self.stage_binding(check, 'bool', result, placeholders)
-        let name = `@match.first.{placeholders.len()}`
-        for tag in ['VariableDeclaration', 'Identifier']:
-            let id = key(tag, first.token, name)
-            placeholders.append(id)
-            self.kinds.set(id, Annotation { kind: tag, token: first.token, value: name, inferred: self.node_kind(first) })
-        result.append(Node('VariableDeclaration', name, first.token, [first]))
-        let answer = Node('Identifier', name, first.token, [])
+        let answer = self.gated_answer(first, result, placeholders)
         let next = gate
         if guard.token.value in ['and', 'or']:
             let test_node = answer

@@ -380,3 +380,55 @@
         let stage = Node('FeedbackStage', bounds.children.get(1).value, iteration.token, steps)
         frame.stages := [EffectAppendStage(stage, request)]
         return self.emit_suspension(node, clause, kind, frame)
+
+    # Select the destination arm while the receiver is still in its
+    # entry state. The condition is local to this suspended call, but the
+    # field write is visible to the handler after every resume.
+    fn guarded_receiver_write(self, commands: list[Node], operation: string, placeholders: list[string]) -> list[Node]:
+        if commands.len() != 1 or commands.get(0).kind != 'ReturnStatement' or commands.get(0).children.len() != 1:
+            return commands
+        let returned = commands.get(0)
+        let choice = returned.children.get(0)
+        if choice.kind not in ['TernaryExpression', 'MatchExpression'] or choice.children.len() != 3:
+            return commands
+        let condition = choice.children.get(0)
+        let action = choice.children.get(1)
+        let fallback = choice.children.get(2)
+        if choice.kind == 'MatchExpression':
+            if (action.children.len() != 2 or action.children.get(0).kind != 'IntegerLiteral' or
+                fallback.children.len() != 2 or fallback.children.get(0).kind != 'WildcardPattern' or
+                not self.direct_effect_target(condition) or not signed(self.node_kind(condition))):
+                return commands
+            let yes = Node('BooleanLiteral', 'true', action.token, [])
+            let no = Node('BooleanLiteral', 'false', fallback.token, [])
+            condition := Node('MatchExpression', '@match.gate', choice.token, [
+                condition, Node(action.kind, action.value, action.token, [action.children.get(0), yes]),
+                Node(fallback.kind, fallback.value, fallback.token, [fallback.children.get(0), no])])
+            action := action.children.get(1)
+            fallback := fallback.children.get(1)
+        else if (condition.kind != 'LogicalExpression' or condition.children.len() != 2 or
+                 not self.direct_effect_target(condition.children.get(0)) or condition.children.get(1).kind != 'IntegerLiteral' or
+                 not signed(self.node_kind(condition.children.get(0)))):
+            return commands
+        if (action.kind != 'AssignmentExpression' or action.token.kind != ':=' or not self.direct_effect_target(action.children.get(0)) or
+            self.count_effect_requests(commands, operation) != 1):
+            return commands
+        let request = action.children.get(1)
+        if (request.kind != 'PerformExpression' or request.children.len() != 1 or
+            self.effect_key(request.children.get(0)) != operation or not self.suspension_value(self.node_kind(request))):
+            return commands
+        if choice.kind == 'MatchExpression':
+            let id = key(condition.kind, condition.token, condition.value)
+            placeholders.append(id)
+            self.kinds.set(id, Annotation { kind: condition.kind, token: condition.token, value: condition.value, inferred: 'bool' })
+        let result: list[Node] = []
+        let input = Node('EffectWriteInput', '', condition.token, [condition])
+        let selected = self.stage_binding(input, 'bool', result, placeholders)
+        let answer = self.gated_answer(request, result, placeholders)
+        let assigned = Node(action.kind, action.value, action.token, [action.children.get(0), answer])
+        let branch = Node('TernaryExpression', '@receiver.write', choice.token, [selected, assigned, fallback])
+        let site = key(branch.kind, branch.token, branch.value)
+        placeholders.append(site)
+        self.kinds.set(site, Annotation { kind: branch.kind, token: branch.token, value: branch.value, inferred: self.node_kind(choice) })
+        result.append(Node(returned.kind, returned.value, returned.token, [branch]))
+        return result

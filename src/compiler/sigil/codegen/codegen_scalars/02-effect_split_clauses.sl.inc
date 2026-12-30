@@ -1,3 +1,13 @@
+    # The first straight-line suspension saves its inputs and local bindings
+    # once. Continuations get their own local slots; the unused original
+    # also runs its cleanup.
+    fn handle_single_suspension(self, original: Node, clause: Node, kind: string) -> Result[Operand, CodegenError]:
+        let placeholders: list[string] = []
+        let result = self.lower_single_suspension(original, clause, kind, placeholders)
+        for id in placeholders:
+            let _ = self.kinds.remove(id)
+        return result
+
     fn emit_split_clause(self, label: string, clause: Node, resumption: EffectResumption, outer: string,
                          operation: Signature, payload: string, environment: string = '',
                          define_only: bool = false, shared: list[string] = []) -> Result[Operand, CodegenError]:
