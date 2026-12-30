@@ -231,3 +231,32 @@ fn main():
     )
     result = build_and_run(native_codegen, tmp_path)
     assert (result.returncode, result.stdout, result.stderr) == (0, "50\n-24\n", "")
+
+
+@pytest.mark.e2e
+def test_native_dispatches_one_call_site_with_both_vtable_formats(native_codegen: Path, tmp_path: Path) -> None:
+    (tmp_path / "main.sl").write_text(
+        """class Base:
+    pub fn number(self) -> int32:
+        return 10
+class Single(Base):
+    pub override fn number(self) -> int32:
+        return 20
+class Extra:
+    pub fn other(self) -> int32:
+        return 99
+class Multiple(Extra, Base):
+    pub override fn number(self) -> int32:
+        return 30
+
+fn read(obj: Base) -> int32:
+    return obj.number() + 1
+
+fn main():
+    print(read(Single()))
+    print(read(Multiple()))
+    print(read(Base()))
+"""
+    )
+    result = build_and_run(native_codegen, tmp_path)
+    assert (result.returncode, result.stdout, result.stderr) == (0, "21\n31\n11\n", "")

@@ -7,7 +7,24 @@
         if self.layouts.has_multiple_inheritance:
             self.native_declarations.set('sigil_vtable_lookup', 'declare ptr @sigil_vtable_lookup(ptr, ptr, i64)')
             let methods = self.output(`getelementptr inbounds ptr, ptr {table}, i64 {CLASS_HASH_SLOT + 1}`)
-            return self.output(`call ptr @sigil_vtable_lookup(ptr {methods}, ptr {self.dispatch_key(name)}, i64 {slot - CLASS_HASH_SLOT - 1})`)
+            # A module can mix indexed tables with named tables for C3
+            # hierarchies. Only the latter need the runtime lookup.
+            self.native_declarations.set('sigil_vtable_marker', '@sigil_vtable_marker = external constant i8')
+            let marker_slot = self.output(`getelementptr inbounds ptr, ptr {methods}, i64 1`)
+            let marker = self.output(`load ptr, ptr {marker_slot}`)
+            let named = self.output(`icmp eq ptr {marker}, @sigil_vtable_marker`)
+            let label = self.next_label()
+            let index = slot - CLASS_HASH_SLOT - 1
+            self.lines.append(`    br i1 {named}, label %named_methods{label}, label %indexed_methods{label}`)
+            self.lines.append(`indexed_methods{label}:`)
+            let entry = self.output(`getelementptr inbounds ptr, ptr {methods}, i64 {index}`)
+            let direct = self.output(`load ptr, ptr {entry}`)
+            self.lines.append(`    br label %method_join{label}`)
+            self.lines.append(`named_methods{label}:`)
+            let lookup = self.output(`call ptr @sigil_vtable_lookup(ptr {methods}, ptr {self.dispatch_key(name)}, i64 {index})`)
+            self.lines.append(`    br label %method_join{label}`)
+            self.lines.append(`method_join{label}:`)
+            return self.output(`phi ptr [ {direct}, %indexed_methods{label} ], [ {lookup}, %named_methods{label} ]`)
         let address = self.output(`getelementptr inbounds ptr, ptr {table}, i64 {slot}`)
         return self.output(`load ptr, ptr {address}`)
 
