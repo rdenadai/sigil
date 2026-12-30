@@ -419,7 +419,7 @@ fn main() -> Result[None, PipelineError]:
 """,
         encoding="utf-8",
     )
-    result = build_and_run(native_codegen, tmp_path)
+    result = build_and_run(native_codegen, tmp_path, runtime=RuntimeParts(generators=True))
     assert (result.returncode, result.stdout, result.stderr) == (0, "p1v2\nv2p1\nearlyv2\n", "")
 
 
