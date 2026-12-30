@@ -119,6 +119,10 @@
         let named = self.resumable_routine(subject, kind)
         if named is Signature:
             return IndirectComputation(named, subject)
+        # A call of a local function value keeps its own lowering, and no such
+        # value moves into the routine: its requests would not stop the frame.
+        if subject.kind == 'CallExpression' and self.values.contains(subject.value):
+            return None
         let names: list[string] = []
         self.read_locals(subject, names, {})
         let parameters: list[Node] = []
@@ -126,7 +130,8 @@
         let arguments: list[Node] = []
         for name in names:
             let slot = self.values.get(name)
-            if slot is not StorageSlot or self.local_callables.contains(slot.address):
+            if (slot is not StorageSlot or self.local_callables.contains(slot.address) or
+                callable_kind(slot.kind) and has_callable_user_effects(slot.kind)):
                 return None
             parameters.append(Node('Parameter', name, subject.token, []))
             kinds.append(slot.kind)
