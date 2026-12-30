@@ -1,6 +1,6 @@
     # Shared by type tests and typed match patterns, as in unions/members.py.
     fn reject_member_subject(self, subject: string, token: Token) -> None:
-        let shown = self.records.shown(subject, source_types=true)
+        let shown = self.records.shown(refinement_storage(subject), source_types=true)
         if self.records.junction(subject):
             self.error(token, 'E0323', `Type test requires a union, Option or protocol subject, got junction {shown}`,
                        note='A junction holds several values at once; it is not a union',

@@ -355,7 +355,7 @@
                     element := 'float64'
                     continue
                 if family == 'list' and (hint == '' or spreads):
-                    element := self.inferred_member(node, family, element, placed)
+                    element := self.inferred_member(node, family, element, placed, kinds)
                     if element == '':
                         return ''
                     continue
@@ -402,18 +402,22 @@
             for child in source.children:
                 self.place_sequence_variant(child, element)
 
-    fn reject_protocol_literal(self, node: Node, family: string, left: string, right: string) -> bool:
+    fn reject_protocol_literal(self, node: Node, family: string, left: string, right: string, kinds: list[string]) -> bool:
         if self.records.protocol_layout(left) is None and self.records.protocol_layout(right) is None:
             return false
         let member = self.records.protocol_layout(left) is RecordLayout ? left : right
-        let other = member == left ? right : left
         let shown = self.records.shown(member, source_types=true)
-        let misfit = self.records.shown(other, source_types=true)
-        let union_type = self.records.shown(self.records.union_type([left, right]), source_types=true)
+        let combined = self.records.union_type(kinds)
+        let union_type = self.records.shown(combined, source_types=true)
+        let misfit = ''
+        for other in self.records.arguments(combined):
+            if other != member and self.records.value_conformance(other, member, self.active_generics) != '':
+                misfit := self.records.shown(other, source_types=true)
+                break
         let row = member.starts_with('.row.')
         let label = row ? 'row type' : 'protocol'
         let hidden = row ? 'row' : 'protocol'
-        let advice = self.records.value_conformance(other, member, self.active_generics) == '' ?
+        let advice = misfit == '' ?
             `Annotate the {family} as {family}[{shown}]` :
             `{misfit} does not satisfy {shown}, so leave it out of the {family}`
         self.error(node.token, row ? 'E0312' : 'E0300', `{union_type} has {label} member {shown}`,
@@ -433,11 +437,11 @@
                         kinds.set(index, kind)
                 return
 
-    fn inferred_member(self, node: Node, family: string, left: string, right: string) -> string:
+    fn inferred_member(self, node: Node, family: string, left: string, right: string, kinds: list[string]) -> string:
         let joined = self.common_sequence_member(left, right)
         if joined != '':
             return joined
-        if self.reject_protocol_literal(node, family, left, right):
+        if self.reject_protocol_literal(node, family, left, right, kinds):
             return ''
         # Remove subsumed members before validating storage. Otherwise a
         # derived class seen before its base makes the union appear invalid.
@@ -617,14 +621,14 @@
                 if key_hint != '':
                     self.skip(node.children.get(index).token)
                     return ''
-                key := self.inferred_member(node, family, key, placed)
+                key := self.inferred_member(node, family, key, placed, key_types)
                 if key == '':
                     return ''
             if family == 'map' and value_types.get(index) != value:
                 if value_hint != '':
                     self.skip(node.children.get(index).token)
                     return ''
-                value := self.inferred_member(node, family, value, value_types.get(index))
+                value := self.inferred_member(node, family, value, value_types.get(index), value_types)
                 if value == '':
                     return ''
         if not self.widen_stored_floats(keys, key_types, key):

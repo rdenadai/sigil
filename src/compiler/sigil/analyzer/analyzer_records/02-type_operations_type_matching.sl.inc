@@ -131,6 +131,10 @@
         let parts: list[string] = []
         for argument in shape.arguments:
             parts.append(self.shown(argument, source_types))
+        # Display unions by source names, independently of private
+        # module symbols, row identifiers and runtime tag order.
+        if source_types and shape.base == 'Union':
+            parts.sort()
         let base = source_types ? self.shown(shape.base, true) : shape.base
         return `{base}[{', '.join(parts)}]`
 

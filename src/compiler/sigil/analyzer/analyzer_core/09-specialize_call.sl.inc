@@ -327,8 +327,9 @@
         if self.records.base(specialized) == 'Union':
             for member in self.records.arguments(specialized):
                 if self.records.protocol_layout(member) is not None:
-                    self.error(node.token, 'E0300', `{self.records.shown(specialized)} has protocol member {self.records.shown(member)}`)
-                    return ''
+                    let problem = self.records.union_issue(specialized, node.token)
+                    if problem is AnalysisIssue:
+                        return self.annotation_issue(problem)
         let result = self.checked_collection(specialized, node.token)
         if result == '':
             return ''
