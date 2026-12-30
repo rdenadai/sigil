@@ -156,6 +156,7 @@ export type Size = int32 where value > 0
 export let next = lambda v: int32 -> int32 => v + 1
 """)
     source = """import doors as doors
+from doors import next as advance
 import std.numbers.math as math
 fn main() -> None:
     let n = 1
@@ -166,6 +167,7 @@ fn main() -> None:
     print(doors.same(any(`a{n}`, `b{n}`)))
     print(doors.Door(any(`a{n}`, `b{n}`)).t)
     print(doors.next(any(1, 2)))
+    print(advance(any(2, 3)))
     print(doors.Door.new(any(`a{n}`, `b{n}`)).t)
     print(doors.Size(any(1, n)))
     print(math.sqrt(any(1.0, 4.0)))
@@ -177,6 +179,7 @@ any('n1', 'n2')
 any('a1', 'b1')
 any('a1', 'b1')
 any(2, 3)
+any(3, 4)
 any('a1', 'b1')
 any(1, 1)
 any(1, 2)

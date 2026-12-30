@@ -307,7 +307,15 @@
             if value is Binding:
                 let kind = value.callable_kind != '' ? value.callable_kind : value.type_name
                 if self.records.is_callable_kind(kind):
-                    let result = self.check_callable_arguments(node, kind, value.callable_required)
+                    let indices: list[string] = []
+                    let result = self.check_callable_arguments(node, kind, value.callable_required, indices)
+                    if result != '':
+                        # A directly imported callable has no ClassMemberAccess
+                        # node. Keep its storage identity apart from the
+                        # argument positions distributed over junctions.
+                        self.annotate(Node('ImportedCallable', node.value, node.token, []), kind, value.module_name, value.name)
+                        if indices.len() > 0:
+                            self.annotate(node, result, '@junction-callable', kind, variant=','.join(indices))
                     if result != '' and value.mutable and node.children.len() < self.records.arguments(kind).len() - 1:
                         self.note_callable_default(node.token, -1, value.module_name, value.name)
                     return result

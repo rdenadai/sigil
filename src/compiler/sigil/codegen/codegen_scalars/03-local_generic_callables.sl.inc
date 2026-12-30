@@ -12,6 +12,9 @@
                 for argument in request.arguments:
                     types.append(self.resolve_kind(argument))
                 return self.values.get(self.generic_local_slot_name(info.binding_index, types))
+        let imported = self.kinds.get(key('ImportedCallable', node.token, node.value))
+        if imported is Annotation:
+            return self.global_slots.get(qualified(imported.reference_module, imported.reference_name))
         return self.local_or_global(node.value)
 
     fn generic_local_owner(self, written: string) -> int64:
