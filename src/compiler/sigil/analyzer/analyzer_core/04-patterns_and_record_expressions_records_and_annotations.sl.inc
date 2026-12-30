@@ -422,6 +422,12 @@
                     else if not self.check_record_storage(target, argument.token):
                         return ''
                 let value = argument.children.get(0)
+                # A bare sibling such as Tree.Leaf initially received the
+                # field template. Its type follows the payload inferred later.
+                if (self.is_open(target) and actual == entry.kind and value.kind == 'ClassMemberAccess' and
+                    value.children.len() == 1 and self.records.enum_type(value.value) is EnumLayout):
+                    self.open_literals.set(self.open_literal_site(value), target)
+                    actual := target
                 if self.is_open(actual):
                     self.close_literal(value, target)
                     actual := self.close_type(actual, target)
