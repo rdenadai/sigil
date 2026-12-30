@@ -166,7 +166,10 @@
         if range_value or collection or text:
             self.builtin_ownership_loops.add(purity_site(node))
         if not range_value and not collection and not iterator and not junction and not text:
-            self.error(source.token, 'E0300', 'Value is not iterable')
+            let name = self.records.shown(kind, source_types=true)
+            let help = self.records.base(kind) == 'Matrix' ? 'Use `to_flat_list()` for its elements, or `to_rows()` for its rows' :
+                       kind.starts_with('$') ? `Give '{name}' a bound such as [{name}: Iterable[int32]]` : ''
+            self.error(source.token, 'E0300', 'Value is not iterable', help=help)
             return
         if junction and targets.len() != 1:
             self.error(node.token, 'E0376', 'Junction iteration requires one binding')

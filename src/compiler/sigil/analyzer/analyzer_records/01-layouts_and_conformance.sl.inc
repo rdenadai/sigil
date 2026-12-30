@@ -425,7 +425,7 @@ export class RecordLayouts:
             if known.len() == previous or known.len() == generics.names.len():
                 return
 
-    fn infer_protocol_application(self, kind: string, actual: string, scope: GenericParameters,
+    pub fn infer_protocol_application(self, kind: string, actual: string, scope: GenericParameters,
                                   known: map[string, string], active: GenericParameters) -> None:
         if not kind.contains('$') or self.arguments(kind).len() == 0:
             return
@@ -541,9 +541,10 @@ export class RecordLayouts:
                                 return AnalysisIssue { token: token, code: 'E0304',
                                     message: `Protocol 'Hashable' requires method 'hash'`,
                                     help: `Declare {declaration} in '{owner.node.value}'` }
-                        if reason.ends_with(`does not conform to protocol 'Stringable'`):
+                        if reason.starts_with('Type ') and reason.contains(' does not conform to protocol '):
+                            let name = self.shown(self.base(required), source_types=true)
                             return AnalysisIssue { token: token, code: 'E0304', message: reason,
-                                help: `Provide a type that satisfies protocol 'Stringable'` }
+                                help: `Provide a type that satisfies protocol '{name}'` }
                         return AnalysisIssue { token: token, code: 'E0304', message: reason }
         return None
 

@@ -452,7 +452,7 @@
     fn iterator_element(self, source: string) -> string:
         return self.records.builtin_iteration_member(source)
 
-    fn list_spread_type(self, item: Node, expected_element: string) -> string:
+    fn list_spread_type(self, item: Node, expected_element: string, anchor: Token) -> string:
         let expected = expected_element == '' ? '' : self.records.apply_type('list', [expected_element])
         let expression = item.children.get(0)
         let source = self.expression_type(expression, expected)
@@ -476,7 +476,7 @@
                     selected := storage
                 else if self.records.accepts(expected_element, element) and storage == refinement_storage(expected_element):
                     selected := expected_element
-            if not self.check_iteration_element(element, item.token):
+            if not self.check_iteration_element(element, anchor):
                 return ''
             if family == 'Iterator':
                 if self.records.base(self.expected_return) != 'Result' or self.records.arguments(self.expected_return).get(1) not in [PIPELINE_ERROR_KIND, 'sigil_module_3_std_8_language_4_core___Error']:

@@ -163,7 +163,7 @@
             let spread = item.kind == 'SpreadExpression' and family == 'list'
             spreads := spreads or spread
             let item_hint = hint == '' and self.contextual_match(item) ? contextual_element : hint
-            let actual = spread ? self.list_spread_type(item, hint) : self.expression_type(item, item_hint)
+            let actual = spread ? self.list_spread_type(item, hint, node.token) : self.expression_type(item, item_hint)
             if actual == '':
                 return ''
             let placed = hint == '' ? refinement_storage(actual) : actual

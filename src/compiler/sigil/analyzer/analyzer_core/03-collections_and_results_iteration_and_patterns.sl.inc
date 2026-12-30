@@ -151,6 +151,9 @@
         let builtin = node.value
         let expected: int64 = builtin in ['take', 'skip'] ? 2 : 1
         if node.children.len() != expected:
+            if (builtin in ['iter', 'to_list'] and call.children.len() == 1 and call.children.get(0).kind == 'SpreadExpression'):
+                self.error(call.children.get(0).token, 'E0300', `{builtin} spread requires a one-element tuple`)
+                return ''
             self.error(node.token, 'E0306', `{builtin} expects {expected} argument(s), got {node.children.len()}`)
             return ''
         let source = kinds.get(0)

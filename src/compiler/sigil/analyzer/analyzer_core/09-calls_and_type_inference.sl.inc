@@ -600,6 +600,8 @@
                 if placed == '':
                     return ''
                 actual_types.set(index, placed)
+                if written.contains('$') and self.records.protocol_layout(written) is RecordLayout:
+                    self.records.infer_protocol_application(written, placed, signature.generics, bindings, self.active_generics)
                 let conflict = self.infer_call_argument(written, placed, fixed, bindings)
                 if conflict != '':
                     self.error(node.token, 'E0373', conflict)

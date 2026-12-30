@@ -494,6 +494,9 @@
                 if not matches and position < unbound.len():
                     found.set(unbound.get(position), member)
                     position += 1
+                else if not matches and unbound.len() == 1:
+                    let variable = unbound.get(0)
+                    return `Cannot infer type parameter '{variable.slice(1, variable.len())}' from heterogeneous junction`
             return ''
         if written is AppliedRecord and written.base == 'tuple...' and obtained is AppliedRecord and obtained.base in ['tuple', 'tuple...', 'Entry']:
             for kind in obtained.arguments:

@@ -388,6 +388,10 @@
         if not self.junction_callable_members(kind, members, 0) or members.len() == 0:
             self.error(node.token, 'E0364', `'{node.value}' is not callable`)
             return ''
+        for child in node.children:
+            if child.kind == 'TypeArguments':
+                self.error(node.token, 'E0382', 'Callable junctions do not accept type arguments')
+                return ''
         let parameters = self.records.arguments(members.get(0))
         let count = parameters.len() - 1
         let returns = parameters.get(count)
@@ -499,8 +503,8 @@
             self.skip(member.token)
             return ''
         let index = types.children.get(0)
-        if index.kind != 'TypeAnnotation' or index.children.len() != 0:
-            self.skip(index.token)
+        if index.kind != 'TypeAnnotation' or index.children.len() != 0 or index.token.kind != 'IDENTIFIER':
+            self.error(index.token, 'E0382', 'Callable junctions do not accept type arguments')
             return ''
         let position = self.expression_type(junction_field_index(index))
         if position == '':
