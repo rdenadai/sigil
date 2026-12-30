@@ -6,7 +6,9 @@
         return true
 
     fn pattern_literal(self, node: Node, subject: string) -> string:
-        let actual = self.infer_expression(node, '')
+        # The sign and its operand need the same width. Retyping only
+        # the outer value can emit a double operation on a float operand.
+        let actual = self.infer_expression(node, floating_type(subject) ? subject : '')
         if actual == '':
             return ''
         let integer = signed_integer_literal(node)
@@ -15,9 +17,9 @@
         if integer is not None and subject in ['int8', 'int32', 'int64', 'float32', 'float64']:
             if not self.fits_narrow_literal(subject, node):
                 return ''
-            type_name := subject
+            type_name := self.adapt_junction_operand(node, actual, subject)
         else if rank == 1 and floating_type(actual) and floating_type(subject):
-            type_name := subject
+            type_name := self.adapt_junction_operand(node, actual, subject)
         self.annotate(node, type_name)
         return type_name
 
