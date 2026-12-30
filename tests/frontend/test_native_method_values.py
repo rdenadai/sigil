@@ -260,3 +260,27 @@ fn main():
     )
     result = build_and_run(native_codegen, tmp_path)
     assert (result.returncode, result.stdout, result.stderr) == (0, "21\n31\n11\n", "")
+
+
+@pytest.mark.e2e
+def test_constructor_local_function_returns_its_own_value(native_codegen: Path, tmp_path: Path) -> None:
+    (tmp_path / "main.sl").write_text(
+        """class Counter:
+    pub value: int32
+
+    fn new(value: int32):
+        fn twice(x: int32) -> int32:
+            return x * 2
+        self.value = twice(value)
+        if value > 1:
+            return self
+        self.value := 0
+
+fn main() -> None:
+    print(Counter(3).value)
+    print(Counter(1).value)
+""",
+        encoding="utf-8",
+    )
+    result = build_and_run(native_codegen, tmp_path)
+    assert (result.returncode, result.stdout, result.stderr) == (0, "6\n0\n", "")

@@ -584,7 +584,7 @@
                     self.error(node.token, 'E0327', 'A generator cannot return a value', note='Exhausting an Iterator carries no value',
                                help='Use a bare return to finish the generator, or yield the value first')
                 return true
-            if self.constructor:
+            if self.constructor and self.local_function_floor < 0:
                 if node.children.len() != 0:
                     let value = node.children.get(0)
                     if value.kind != 'Identifier' or value.value != 'self':

@@ -37,7 +37,7 @@
                 self.set_generic_bounds(header, node.token, available, routine=true)
                 for parameter in generics.names:
                     generics.bounds.set(parameter, available.bounds.get(parameter, []))
-        if self.scope == '' or self.constructor:
+        if self.scope == '':
             self.skip(node.token)
             return
         if asynchronous and block.children.len() > 0 and block.children.get(0).kind == 'ContractClause':
@@ -86,7 +86,11 @@
                 self.error(clause.token, 'E0400', 'A local function takes no `decreases`',
                            help='Move the recursion to a function at the top of the file, and call it here')
                 return
+        # The closure can observe the current field state, but declaring it
+        # never executes its assignments on the constructor's path.
+        let fields = self.branch_fields()
         self.local_function_body(signature, available, binding)
+        self.restore_fields(fields)
 
     fn local_function_types(self, signature: Signature, returned: list[Node]) -> bool:
         let names: set[string] = {}
