@@ -445,8 +445,9 @@
             exits := exits or returns
         return exits
 
-    fn enter_scope(self) -> None:
-        self.known_integers := {}
+    fn enter_scope(self, inherit_numbers: bool = false) -> None:
+        if not inherit_numbers:
+            self.known_integers := {}
         self.parent_scopes.append(LexicalScope(self.local_names))
         self.local_names := {}
 

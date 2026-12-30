@@ -7,13 +7,20 @@
         let assigned: list[set[string]] = []
         let reachable: list[map[int64, string]] = []
         let next_branch = self.copy_narrowing(self.narrowed)
+        let next_numbers = self.copy_integers()
+        let possible = true
+        let numbers: list[map[int64, int64]] = []
+        let outer = self.bindings.len()
         for branch in node.children:
+            self.known_integers := next_numbers
+            let selected = possible
             self.narrowed := self.copy_narrowing(next_branch)
             if self.constructor:
                 self.initialized_fields := self.copy_fields(initial)
                 self.assigned_fields := self.copy_fields(initial_assigned)
             let body = branch.children
             if branch.kind == 'ElseStatement':
+                possible := false
                 exits := true
             else:
                 let predicate = branch.children.get(0)
@@ -21,6 +28,11 @@
                 if condition != '' and not self.records.accepts('bool', condition):
                     self.error(branch.token, 'E0300', 'If condition requires bool')
                     return false
+                # The condition runs on both paths. Only the body is optional.
+                next_numbers := self.copy_integers()
+                if predicate.kind == 'BooleanLiteral':
+                    selected := possible and predicate.value == 'true'
+                    possible := possible and predicate.value == 'false'
                 let before = self.copy_narrowing(self.narrowed)
                 self.apply_condition_facts(predicate, false)
                 next_branch := self.narrowed
@@ -28,13 +40,20 @@
                 self.apply_condition_facts(predicate, true)
                 body := branch.children.get(1).children
             let entry = self.copy_narrowing(self.narrowed)
-            let returns = self.scoped_statements(body)
+            self.enter_scope(inherit_numbers=true)
+            let returns = self.statements(body)
+            if selected and not returns and block_falls_through(body):
+                numbers.append(self.known_integers)
+            self.leave_scope()
             if not returns and block_falls_through(body):
                 reachable.append(self.common_narrowing([entry, self.narrowed]))
             all_return := all_return and returns
             if self.constructor:
                 outcomes.append(self.initialized_fields)
                 assigned.append(self.assigned_fields)
+        if possible:
+            numbers.append(next_numbers)
+        self.known_integers := self.common_integers(numbers, outer)
         if not exits:
             reachable.append(next_branch)
         self.narrowed := self.common_narrowing(reachable)
@@ -45,6 +64,23 @@
             self.initialized_fields := self.common_fields(outcomes)
             self.assigned_fields := self.common_fields(assigned)
         return exits and all_return
+
+    fn common_integers(self, outcomes: list[map[int64, int64]], outer: int64) -> map[int64, int64]:
+        let known: map[int64, int64] = {}
+        if outcomes.len() == 0:
+            return known
+        for binding, value in outcomes.get(0):
+            if binding >= outer:
+                continue
+            let same = true
+            for outcome in outcomes:
+                let other = outcome.get(binding)
+                if other is None or other != value:
+                    same := false
+                    break
+            if same:
+                known.set(binding, value)
+        return known
 
     fn copy_fields(self, source: set[string]) -> set[string]:
         let copied: set[string] = {}

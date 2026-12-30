@@ -183,12 +183,12 @@
             let kind = self.annotation(node.children.get(0), scope)
             self.annotate(node, kind)
             return kind
-        if self.signature_phase and node.value == 'ARRAY' and node.children.len() == 2:
+        if node.value == 'ARRAY' and node.children.len() == 2:
             let shape = node.children.get(1)
             if shape.kind == 'ArrayLength' and shape.children.len() == 1:
                 let expression = shape.children.get(0)
-                if (expression.kind == 'Identifier' and self.module_number_names.contains(expression.value) and
-                    self.module_numbers.get(expression.value) is None):
+                if (expression.kind == 'Identifier' and self.integer_constant(expression) is None and
+                    (self.signature_phase ? self.module_number_names.contains(expression.value) : self.lookup(expression.value) >= 0)):
                     self.error(node.token, 'E0380', 'Array length must be a non-negative compile-time integer')
                     return ''
         let generics = scope ?? self.active_generics
