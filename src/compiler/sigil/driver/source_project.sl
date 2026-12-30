@@ -12,6 +12,7 @@ from analyzer_records import ModuleExports
 from codegen_stdlib import standard_source
 from codegen_errors import CodegenError
 from source_unit import CompileUnit, analyze_source, parse_source
+from unused_std import SyntaxModule, without_unused_std
 from compiler_diagnostics import Diagnostic, SourceFailure
 from lexer_core import source_lines
 from parser_ast import Node
@@ -122,6 +123,17 @@ fn read_source(filename: string, max_bytes: int64) -> Result[string, Error]:
     try file.close()
     return Ok(try contents)
 
+# A module that is read and parsed. All of them are, before the first one is analyzed.
+class LoadedModule:
+    pub filename: string
+    pub lines: list[string]
+    pub syntax: SyntaxModule
+
+    fn new(filename: string, lines: list[string], syntax: SyntaxModule):
+        self.filename = filename
+        self.lines = lines
+        self.syntax = syntax
+
 record ModuleSource:
     root: string
     relative: string
@@ -211,6 +223,8 @@ class SourceProject:
     package_modules: map[string, string] = {}
     active: set[string] = {}
     analyzed: map[string, ModuleExports] = {}
+    loaded_names: set[string] = {}
+    loaded: list[LoadedModule] = []
     sources: map[string, string] = {}
     units: list[CompileUnit] = []
     bytes: int64 = 0
@@ -296,7 +310,7 @@ class SourceProject:
         if standard and not importer.starts_with('std.') and (parts.len() > 3 or name == 'std.formats.document'):
             return Err(module_failure(`unknown standard module '{name}'`, filename, lines, line, column))
         if standard:
-            if self.analyzed.get(name) is not None:
+            if self.loaded_names.contains(name):
                 return Ok(None)
             let text = standard_source(name)
             if text is not string:
@@ -304,7 +318,7 @@ class SourceProject:
             let relative = name.slice(4, name.len()).replace('.', '/')
             return self.load_text(name, `<std>/{relative}.sl`, text)
         let location = try self.import_path(importer, filename, lines, node)
-        let was_loaded = self.analyzed.get(name) is not None
+        let was_loaded = self.loaded_names.contains(name)
         if ((was_loaded or self.active.contains(name)) and
             self.package_modules.get(name, '') != location.package):
             let first = name.split('.').get(0)
@@ -347,16 +361,33 @@ class SourceProject:
         for node in nodes:
             if node.kind == 'ImportStatement':
                 try self.load_import(name, filename, lines, node)
-        if (name != MATRIX and self.analyzed.get(MATRIX) is None and (text.contains('m![') or text.contains('Matrix')) and
+        if (name != MATRIX and not self.loaded_names.contains(MATRIX) and (text.contains('m![') or text.contains('Matrix')) and
             uses_matrices(nodes)):
             let dependency = Node('ImportStatement', MATRIX, nodes.get(0).token, [])
             try self.load_import(name, filename, lines, dependency)
-        if (name != REFINEMENT and self.analyzed.get(REFINEMENT) is None and
+        if (name != REFINEMENT and not self.loaded_names.contains(REFINEMENT) and
             (text.contains('where') or text.contains('RefinementError')) and uses_refinements(nodes)):
             let dependency = Node('ImportStatement', REFINEMENT, nodes.get(0).token, [])
             try self.load_import(name, filename, lines, dependency)
-        self.restore_numbers(name, lines)
-        let compiled = try analyze_source(nodes, filename, name, lines, self.analyzed, self.prelude, self.capture_types, self.budget)
+        self.loaded_names.add(name)
+        self.loaded.append(LoadedModule(filename, lines, SyntaxModule(name, nodes)))
+        let _ = self.active.remove(name)
+        return Ok(None)
+
+    fn analyze_loaded(self) -> Result[None, Error]:
+        let modules: list[SyntaxModule] = []
+        for unit in self.loaded:
+            modules.append(unit.syntax)
+        without_unused_std(modules, self.prelude)
+        for unit in self.loaded:
+            try self.analyze(unit)
+        return Ok(None)
+
+    fn analyze(self, unit: LoadedModule) -> Result[None, Error]:
+        let name = unit.syntax.name
+        self.restore_numbers(name, unit.lines)
+        let compiled = try analyze_source(unit.syntax.body, unit.filename, name, unit.lines, self.analyzed,
+                                          self.prelude, self.capture_types, self.budget)
         self.analyzed.set(name, compiled.analysis.exports)
         if compiled.analysis.has_imported_defaults() or compiled.analysis.exports.pending_purity:
             self.deferred_readers.append(compiled)
@@ -368,7 +399,6 @@ class SourceProject:
                 compiled.verification_solver := manifest.verification_solver
                 compiled.verification_strict := manifest.verification_strict
             self.units.append(compiled)
-        let _ = self.active.remove(name)
         return Ok(None)
 
     fn entry_name(self, filename: string, nodes: list[Node]) -> string:
@@ -384,8 +414,13 @@ class SourceProject:
                     return qualified
         return written
 
+    # Load the program of an entry module with this text, and analyze it.
+    pub fn load_program(self, filename: string, text: string) -> Result[None, Error]:
+        try self.load_text(ENTRY, filename, text)
+        return self.analyze_loaded()
+
     pub fn load_entry(self, filename: string) -> Result[None, Error]:
-        return self.load_text(ENTRY, filename, try self.read_source(filename))
+        return self.load_program(filename, try self.read_source(filename))
 
     pub fn ordered(self) -> Result[list[CompileUnit], Error]:
         # Keep the reader's source location even in check-only mode.
@@ -431,7 +466,7 @@ export fn load_project(filename: string, capture_types: bool = true,
             Err(_) => []
         project.budget.warm := project.cached_rows.len() >= 2
     let entry = manifest is ProjectManifest ? absolute : source
-    let loaded = replacement is string ? project.load_text(ENTRY, entry, replacement) : project.load_entry(entry)
+    let loaded = replacement is string ? project.load_program(entry, replacement) : project.load_entry(entry)
     try mark_project_failure(loaded, manifest)
     return project.ordered()
 
@@ -472,7 +507,7 @@ fn append_diagnostics(failure: SourceFailure, filename: string, entries: list[Di
 
 export fn load_project_text(filename: string, text: string) -> Result[list[CompileUnit], Error]:
     let project = try project_with_prelude(path.parent(filename), true)
-    try project.load_text(ENTRY, filename, text)
+    try project.load_program(filename, text)
     return project.ordered()
 
 fn project_with_prelude(root: string, capture_types: bool, manifest: Option[ProjectManifest] = None) -> Result[SourceProject, Error]:
