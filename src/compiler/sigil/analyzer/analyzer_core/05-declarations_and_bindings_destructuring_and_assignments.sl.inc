@@ -405,7 +405,9 @@
         let before = self.errors.len()
         if node.children.len() > 1 and not self.needs_collection_context(node.children.get(1), direct=true):
             let _ = self.expression_type(node.children.get(1))
-        if self.errors.len() == before:
+        # A collection or a match reports its own parts and goes on to the target.
+        let recovered = node.children.len() > 1 and node.children.get(1).kind in ['ListLiteral', 'ArrayLiteral', 'TupleLiteral', 'SetLiteral', 'MapLiteral', 'MatchExpression']
+        if self.errors.len() == before or recovered:
             self.error(target.token, 'E0361', `Undefined variable '{target.value}'`)
         return ''
 
