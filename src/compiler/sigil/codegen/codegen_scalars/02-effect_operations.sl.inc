@@ -193,7 +193,9 @@
                         if deferred is Node:
                             deferred_index := index
                             break
-                if node.children.get(0).kind == 'PerformExpression':
+                let direct = node.children.get(0)
+                if (direct.kind == 'PerformExpression' or direct.kind == 'StringTemplate' and
+                    direct.children.len() > 0 and direct.children.get(0).kind == 'PerformExpression'):
                     return self.handle_direct_suspension(node, clause, kind)
                 return self.handle_single_suspension(node, clause, kind)
         let outer = self.effect_handlers

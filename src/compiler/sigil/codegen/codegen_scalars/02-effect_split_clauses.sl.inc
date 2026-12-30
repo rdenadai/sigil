@@ -75,3 +75,36 @@
         if self.staged_abort != '':
             try self.unwind_staged_abort(value)
         return Ok(value)
+
+    fn handle_direct_suspension(self, node: Node, clause: Node, kind: string) -> Result[Operand, CodegenError]:
+        let subject = node.children.get(0)
+        let request = subject
+        let names: list[string] = []
+        if subject.kind == 'StringTemplate':
+            # Only the leading request is evaluated at entry. The suffix
+            # reads enclosing locals *after* each resume, including writes
+            # by the clause between independent runs of the continuation.
+            if subject.children.len() == 0 or subject.children.get(0).kind != 'PerformExpression':
+                return Err(unsupported(clause))
+            request := subject.children.get(0)
+            for index in 1..subject.children.len():
+                let part = subject.children.get(index)
+                if part.kind == 'TemplateText':
+                    continue
+                if part.kind != 'Identifier' or self.values.get(part.value) is not StorageSlot:
+                    return Err(unsupported(clause))
+                if part.value not in names:
+                    names.append(part.value)
+        let reference = request.children.get(request.children.len() - 1)
+        let handled = clause.children.get(clause.children.len() - 2)
+        if self.effect_key(reference) != self.effect_key(handled) or not self.suspension_type(kind):
+            return Err(unsupported(clause))
+        let operation = try self.effect_operation(reference)
+        for index in 0..operation.parameter_types.len():
+            if not self.suspension_input_call(request.children.get(index)):
+                return Err(unsupported(clause))
+        let returned = Node('ReturnStatement', '', request.token, [subject])
+        let computation = Signature('', request.token, [], [], kind, [returned], GenericParameters())
+        let suspension = EffectSuspension(computation, operation, request, [], [], [], 0, [returned], [], None)
+        suspension.live_captures := names
+        return self.emit_suspension(node, clause, kind, suspension)

@@ -581,7 +581,10 @@
             let value = parts.get(parts.len() - 1)
             let pending: list[Node] = []
             let replacement = self.suspended_constructor(value, operation, pending, placeholders)
-            if value.kind == 'MatchExpression':
+            if (value.kind in ['RecordLiteral', 'ListLiteral'] and value.children.len() >= 2 and
+                value.children.get(0).kind == 'SpreadExpression'):
+                replacement := self.suspended_spread(value, operation, pending, placeholders)
+            else if value.kind == 'MatchExpression':
                 replacement := self.stage_match_subject(value, operation, pending, placeholders)
             else if value.kind == 'ListLiteral':
                 replacement := self.suspended_collection(value, operation, pending, placeholders)

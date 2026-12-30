@@ -399,21 +399,6 @@
                 suspension.remainder := self.suspension_remainder(wrapped, suspension.remainder, 0)
         return self.emit_suspension(node, clause, kind, suspension, fallback_slot=fallback_slot, optional_call=optional_call, condition=condition)
 
-    fn handle_direct_suspension(self, node: Node, clause: Node, kind: string) -> Result[Operand, CodegenError]:
-        let request = node.children.get(0)
-        let reference = request.children.get(request.children.len() - 1)
-        let handled = clause.children.get(clause.children.len() - 2)
-        if self.effect_key(reference) != self.effect_key(handled) or not self.suspension_type(kind):
-            return Err(unsupported(clause))
-        let operation = try self.effect_operation(reference)
-        for index in 0..operation.parameter_types.len():
-            if not self.suspension_input_call(request.children.get(index)):
-                return Err(unsupported(clause))
-        let returned = Node('ReturnStatement', '', request.token, [request])
-        let computation = Signature('', request.token, [], [], kind, [returned], GenericParameters())
-        let suspension = EffectSuspension(computation, operation, request, [], [], [], 0, [returned], [], None)
-        return self.emit_suspension(node, clause, kind, suspension)
-
     fn emit_suspension(self, node: Node, clause: Node, kind: string, suspension: EffectSuspension,
                           fallback_slot: int64 = -1, optional_call: bool = false,
                           provider: Option[ScalarFunction] = None, condition: Option[Node] = None) -> Result[Operand, CodegenError]:
@@ -451,8 +436,10 @@
         let shape = self.effect_argument_type(operation)
         let arguments = self.suspended_payload(operation, shape)
         let accumulator = suspension.accumulator
-        if subject.kind == 'PerformExpression':
-            try self.save_operation_arguments(subject, operation, shape, arguments)
+        if subject.kind in ['PerformExpression', 'StringTemplate']:
+            try self.save_operation_arguments(suspension.request, operation, shape, arguments)
+            if suspension.live_captures.len() > 0:
+                frame := try self.clause_environment(clause, outer, suspension.live_captures)
         else if accumulator is RecursiveAccumulator:
             frame := try self.capture_recursive_accumulator(subject, operation, shape, arguments, accumulator)
         else if suspension.capture_tail_call:
@@ -739,6 +726,17 @@
         continuation.replaced_perform := request.token
         continuation.performed_value := resumption.argument
         continuation.bind_suspension_values('%frame', frame_shape, suspension.frame_kinds, routine.parameters, offset=offset)
+        if suspension.live_captures.len() > 0:
+            let names = suspension.live_captures
+            let captures = `[{names.len() + 2} x ptr]`
+            for index in 0..names.len():
+                let name = names.get(index)
+                let slot = self.values.get(name)
+                if slot is not StorageSlot:
+                    return Err(unsupported(request))
+                let field = continuation.output(`getelementptr inbounds {captures}, ptr %frame, i32 0, i32 {index + 1}`)
+                let address = continuation.output(`load ptr, ptr {field}`)
+                continuation.values.set(name, StorageSlot { ...slot, address: address })
         continuation.prepare_postconditions(routine)
         continuation.bind_suspension_values('%frame', frame_shape, suspension.frame_kinds, suspension.bindings, offset=offset + routine.parameters.len())
         let emitted = continuation.block_with_frame_inputs(suspension.remainder, suspension.bindings, suspension.frame_kinds,

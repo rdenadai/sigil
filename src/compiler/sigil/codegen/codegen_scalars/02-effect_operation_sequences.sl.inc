@@ -53,6 +53,19 @@
         let frame = continuation.entry_slot(shape)
         let previous = continuation.output(`load {shape}, ptr %frame`)
         continuation.lines.append(`    store {shape} {previous}, ptr {frame}`)
+        # The copied frame contains the values at entry. Publish updated
+        # locals to the child frame only; sibling resumptions still start
+        # from the parent version. This callback owns the new values until
+        # its child returns, just as for declarations introduced below.
+        let existing = [...parameters, ...saved]
+        for index in 0..existing.len():
+            let name = existing.get(index).value
+            if not self.effect_factory_binding_written(body, name):
+                continue
+            let slot = continuation.values.get(name)
+            if slot is not StorageSlot or slot.kind != kinds.get(index):
+                return Err(unsupported(existing.get(index)))
+            continuation.save_suspension_value(frame, shape, index, continuation.load_slot(slot, slot.kind))
         let position = parameters.len() + saved.len() - 1
         # The current callback owns these locals until the next clause and
         # all of its resumptions return. Each child retains its own bindings.

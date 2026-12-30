@@ -56,6 +56,27 @@
             let write = Node(node.kind, node.value, node.token, [target, answer, ...saved])
             let assigned = Node('EffectWriteInput', '', write.token, [write])
             return self.stage_binding(assigned, kind, staged, placeholders)
+        # A persistent update reads the pre-suspension version and returns
+        # a new collection. A local receiver already travels in the frame,
+        # so stage its arguments without re-evaluating a global or a field.
+        if node.kind == 'ClassMemberAccess' and node.children.len() == 1:
+            let method = node.children.get(0)
+            let kind = self.node_kind(node)
+            if (method.kind != 'CallExpression' or method.value not in ['append', 'set', 'add', 'remove'] or
+                not self.unit.analysis.records.persistent_collection(kind)):
+                return None
+            let receiver = false
+            for declaration in routine.body:
+                if (declaration.kind == 'VariableDeclaration' and declaration.value == node.value and
+                    self.node_kind(declaration) == kind):
+                    receiver := true
+                    break
+            if not receiver:
+                return None
+            let member = self.stage_write_operand(routine, method, operation, staged, placeholders)
+            if member is not Node:
+                return None
+            return Node(node.kind, node.value, node.token, [member])
         if node.kind not in ['ReturnStatement', 'VariableDeclaration', 'ConstantDeclaration', 'DestructuringDeclaration',
                              'BinaryExpression', 'Parenthesized', 'StringTemplate', 'TupleLiteral', 'CallExpression']:
             return None
@@ -125,3 +146,33 @@
             return None
         let held = self.stage_binding(Node('EffectWriteInput', '', owner.token, [owner]), kind, staged, placeholders)
         return Node('ReceiverMember', '', target.token, [held, member])
+
+    # A spread is evaluated before the following field. A record is
+    # already a value, but a list needs its own sequence of elements so
+    # edits by the handler cannot change what has already been copied.
+    fn suspended_spread(self, value: Node, operation: string, pending: list[Node], placeholders: list[string]) -> Option[Node]:
+        let spread = value.children.get(0)
+        let base = spread.children.get(0)
+        let kind = self.node_kind(base)
+        if not self.suspension_type(kind) or not self.suspension_prefix_expression(base):
+            return None
+        let input = base
+        if value.kind == 'ListLiteral':
+            if not kind.starts_with('list['):
+                return None
+            input := Node('EffectListSnapshot', '', base.token, [base])
+        else if kind != self.node_kind(value):
+            return None
+        let saved = self.stage_binding(input, kind, pending, placeholders)
+        let parts = [Node(spread.kind, spread.value, spread.token, [saved])]
+        for index in 1..value.children.len():
+            let field = value.children.get(index)
+            let named = value.kind == 'RecordLiteral'
+            if named and (field.kind != 'NamedArgument' or field.children.len() != 1):
+                return None
+            let request = named ? field.children.get(0) : field
+            if request.kind != 'PerformExpression' or self.count_effect_requests([request], operation) != 1:
+                return None
+            let result = self.stage_binding(request, self.node_kind(request), pending, placeholders)
+            parts.append(named ? Node(field.kind, field.value, field.token, [result]) : result)
+        return Node(value.kind, value.value, value.token, parts)
