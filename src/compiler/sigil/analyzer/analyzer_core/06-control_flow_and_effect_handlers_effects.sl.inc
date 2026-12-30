@@ -372,25 +372,9 @@
             self.error(node.token, 'E0369', message)
             return
         self.functions.set(name, self.signatures.len())
-        let generated = first_yield(body)
-        let generator_element = ''
-        if generated is Node:
-            if asynchronous:
-                self.error(generated.token, 'E0326', 'yield is not allowed in an async function')
-                return
-            if self.records.base(result) != 'Iterator':
-                let declared = entry and not entry_result ? 'int32' : self.records.shown(result)
-                self.error(generated.token, 'E0326', `A function containing yield must return Iterator[T], not {declared}`,
-                           help='Declare the return type as Iterator[T]')
-                return
-            generator_element := self.records.arguments(result).get(0)
-            if generator_element == 'none':
-                self.error(node.token, 'E0326', 'A generator cannot produce None values')
-                return
-            if required_effects.len() > 0:
-                self.error(node.token, 'E0328', 'A generator cannot declare effects',
-                           note='Pulling a value from an Iterator cannot perform an effect')
-                return
+        let generator_element = self.generator_result(node, body, result, asynchronous, required_effects, entry and not entry_result)
+        if generator_element is not string:
+            return
         let output = asynchronous and node.kind != 'MainDeclaration' ? self.records.apply_type('Task', [result]) : result
         let signature = Signature(name, node.token, parameters, parameter_types, output, body, generics)
         signature.asynchronous := asynchronous
@@ -403,6 +387,29 @@
         signature.module_name := self.module_name
         self.signatures.append(signature)
         self.annotate(node, output)
+
+    fn generator_result(self, node: Node, body: list[Node], result: string, asynchronous: bool,
+                        required_effects: list[string], main_result: bool) -> Option[string]:
+        let generated = first_yield(body)
+        let generator_element = ''
+        if generated is Node:
+            if asynchronous:
+                self.error(generated.token, 'E0326', 'yield is not allowed in an async function')
+                return None
+            if self.records.base(result) != 'Iterator':
+                let declared = main_result ? 'int32' : self.records.shown(result)
+                self.error(generated.token, 'E0326', `A function containing yield must return Iterator[T], not {declared}`,
+                           help='Declare the return type as Iterator[T]')
+                return None
+            generator_element := self.records.arguments(result).get(0)
+            if generator_element == 'none':
+                self.error(node.token, 'E0326', 'A generator cannot produce None values')
+                return None
+            if required_effects.len() > 0:
+                self.error(node.token, 'E0328', 'A generator cannot declare effects',
+                           note='Pulling a value from an Iterator cannot perform an effect')
+                return None
+        return generator_element
 
     fn already_spawned(self, node: Node) -> bool:
         if node.kind in ['TernaryExpression', 'MatchExpression']:

@@ -135,6 +135,8 @@
         for use in self.checked_methods:
             if use.method.blocking:
                 self.error(use.token, use.code, use.message, note=use.note, help=use.help)
+        for signature in self.local_functions.values():
+            self.check_generator_blocking(signature)
         for signature in self.signatures:
             self.check_generator_blocking(signature)
         for layout in self.class_order:

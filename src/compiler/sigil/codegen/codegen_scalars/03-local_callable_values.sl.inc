@@ -145,6 +145,8 @@
         let signature = Signature(node.value, node.token, parameters, parameter_types, parts.get(parts.len() - 1), body, GenericParameters())
         signature.asynchronous := (node.children.len() > 0 and node.children.get(0).kind == 'Parameters' and
                                    node.children.get(0).value.starts_with('async+'))
+        if first_yield(body) is Node:
+            signature.generator_element := iterator_element(signature.return_type)
         return Ok(LocalCallable(signature, `@{name}`))
 
     fn local_callable_emitter(self, declared: LocalCallable, kind: string, captures: LocalCaptures,
@@ -195,21 +197,30 @@
             emitter.effect_signal := '%signal'
             emitter.effect_returns := true
         let arguments = emitter.local_parameters(signature, signature.parameters.len(), with_context=true)
-        if emitter.has_precondition(signature):
+        let generator = signature.generator_element != ''
+        if generator:
+            emitter.generator_kind := signature.generator_element
+            emitter.returns := `Result[none, {PIPELINE_ERROR_KIND}]`
+        else if emitter.has_precondition(signature):
             emitter.contract_caller := emitter.take_contract_caller()
         emitter.prepare_postconditions(signature)
         if emitter.postconditions.len() != 0:
             for name in captures.names:
                 emitter.save_postcondition_input(name)
-        if not (try emitter.block(signature.body, scoped=false)):
-            if emitter.returns == 'none':
+        let statements = generator ? emitter.deferred_body(signature) : signature.body
+        if not (try emitter.block(statements, scoped=false)):
+            if generator:
+                try emitter.generator_finished()
+            else if emitter.returns == 'none':
                 try emitter.emit_return_value(Operand { kind: 'none', value: '0' })
             else:
                 emitter.lines.append('    unreachable')
-        let body = signature.asynchronous ? `{declared.label}.body` : declared.label
+        let body = generator ? `{declared.label}.generator` : signature.asynchronous ? `{declared.label}.body` : declared.label
         let header = `internal {self.layouts.llvm_type(emitter.returns)} {body}({', '.join(arguments)})`
         self.native_declarations.set(body.slice(1, body.len()), '\n'.join(emitter.defined_function(header, emitter.lines)))
-        if signature.asynchronous:
+        if generator:
+            try self.define_local_generator(declared, kind, arguments, captures, siblings)
+        else if signature.asynchronous:
             self.define_local_task(declared, kind, arguments, body)
         for index in 0..signature.parameters.len():
             let parameter = signature.parameters.get(index)

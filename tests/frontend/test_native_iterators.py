@@ -397,3 +397,47 @@ fn main():
     )
     result = build_and_run(native_codegen, tmp_path)
     assert (result.returncode, result.stdout, result.stderr) == (0, "1\n2\n[1, 2]\nOk(1)\n", "")
+
+
+@pytest.mark.e2e
+def test_local_generator_keeps_escaped_closure_until_exhaustion_or_break(native_codegen: Path, tmp_path: Path) -> None:
+    (tmp_path / "main.sl").write_text(
+        """fn make(prefix: string) -> Iterator[string]:
+    fn twice(value: string) -> Iterator[string]:
+        yield `{prefix}{value}`
+        yield `{value}{prefix}`
+    return twice(`v{2}`)
+
+fn main() -> Result[None, PipelineError]:
+    let values = make(`p{1}`)
+    for value in values:
+        print(value)
+    for first in make('early'):
+        print(first)
+        break
+    return Ok(None)
+""",
+        encoding="utf-8",
+    )
+    result = build_and_run(native_codegen, tmp_path)
+    assert (result.returncode, result.stdout, result.stderr) == (0, "p1v2\nv2p1\nearlyv2\n", "")
+
+
+@pytest.mark.e2e
+def test_inner_yield_uses_inner_return_type(native_codegen: Path, tmp_path: Path) -> None:
+    (tmp_path / "main.sl").write_text(
+        """fn outer() -> Iterator[int32]:
+    fn helper() -> int32:
+        yield 1
+        return 1
+    yield 2
+""",
+        encoding="utf-8",
+    )
+    checked = run_check(native_codegen, tmp_path, "--format=json", "main.sl")
+    [issue] = json.loads(checked.stdout)["diagnostics"]
+    assert (issue["code"], issue["line"], issue["message"]) == (
+        "E0326",
+        3,
+        "A function containing yield must return Iterator[T], not int32",
+    )

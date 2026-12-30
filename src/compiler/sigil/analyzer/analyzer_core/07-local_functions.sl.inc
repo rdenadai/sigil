@@ -41,7 +41,7 @@
                 self.set_generic_bounds(header, node.token, available)
                 for parameter in generics.names:
                     generics.bounds.set(parameter, available.bounds.get(parameter, []))
-        if self.scope == '' or self.constructor or first_yield(block.children) is not None:
+        if self.scope == '' or self.constructor:
             self.skip(node.token)
             return
         if asynchronous and block.children.len() > 0 and block.children.get(0).kind == 'ContractClause':
@@ -61,6 +61,10 @@
         self.active_generics := before_generics
         if not complete:
             return
+        let element = self.generator_result(node, signature.body, signature.return_type, asynchronous, required, false)
+        if element is not string:
+            return
+        signature.generator_element := element
         if asynchronous:
             signature.return_type := self.records.apply_type('Task', [signature.return_type])
         let parts: list[string] = []
@@ -149,7 +153,7 @@
                                            token: parameter.token, mutable: true, parameter: true })
             self.annotate(parameter, kind, binding_index=binding)
         let exits = self.errors.len() != before or self.statements(signature.body)
-        if output != 'none' and not exits and self.errors.len() == before and self.unsupported is None:
+        if signature.generator_element == '' and output != 'none' and not exits and self.errors.len() == before and self.unsupported is None:
             self.error(signature.token, 'E0369', `Function '{signature.name}' must return {output} on all paths`)
         self.leave_scope()
         self.scope := scope

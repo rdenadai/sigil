@@ -43,13 +43,19 @@
             body.append(line)
         return Ok(body)
 
-    fn generator_entry(self, label: string, shape: string, fields: list[string], result: string) -> list[string]:
+    fn generator_entry(self, label: string, shape: string, fields: list[string], result: string, local_closure: bool = false) -> list[string]:
         let arguments: list[string] = []
         for index in 0..fields.len():
             let ty = fields.get(index)
             let address = self.output(`getelementptr inbounds {shape}, ptr %frame, i32 0, i32 {index}`)
             let value = self.output(`load {ty}, ptr {address}`)
-            arguments.append(`{ty} {value}`)
+            if local_closure and index == 0:
+                let environment = self.output(`extractvalue {CALLABLE_VALUE} {value}, 1`)
+                arguments.append(`ptr {environment}`)
+                arguments.append('ptr null')
+                arguments.append('ptr null')
+            else:
+                arguments.append(`{ty} {value}`)
         let outcome = self.output(`call {result} {label}.generator({', '.join(arguments)})`)
         let status = self.output(`extractvalue {result} {outcome}, 0`)
         let failed = self.output(`icmp eq i8 {status}, 0`)
@@ -100,3 +106,33 @@
 
     fn emit_yield_from(self, node: Node) -> Result[bool, CodegenError]:
         return self.iterator_for(node, node.children.get(0), self.generator_kind, delegate=true)
+
+    fn define_local_generator(self, declared: LocalCallable, kind: string, parameters: list[string],
+                              captures: LocalCaptures, siblings: list[LocalVariant]) -> Result[None, CodegenError]:
+        let signature = declared.signature
+        let label = declared.label
+        let factory = self.local_callable_emitter(declared, kind, captures, siblings)
+        if factory.has_precondition(signature):
+            factory.contract_caller := factory.take_contract_caller()
+            let _ = factory.local_parameters(signature, signature.parameters.len(), with_context=true)
+            for clause in leading_contracts(signature.body):
+                try factory.precondition(clause)
+            factory.release_temporaries(0)
+        # The cursor may escape the declaring function. Retain the closure
+        # in its frame so that cancellation also releases captured values.
+        let closure = factory.packed_callable(kind, label, '%environment')
+        let values = [Operand { ...closure, owned: false }]
+        let fields = [CALLABLE_VALUE]
+        for index in 0..signature.parameter_types.len():
+            let parameter = signature.parameter_types.get(index)
+            fields.append(self.layouts.payload_type(parameter))
+            values.append(Operand { kind: parameter, value: `%arg{index}` })
+        let shape = `\{ {', '.join(fields)} \}`
+        let entry = ScalarFunction(self.unit, self.signatures, self.constants, self.layouts,
+                                   self.element_types, self.native_declarations, self.global_slots)
+        let result = self.layouts.llvm_type(`Result[none, {PIPELINE_ERROR_KIND}]`)
+        let sections = entry.generator_entry(label, shape, fields, result, local_closure=true)
+        for line in factory.generator_factory(label, shape, parameters, values, signature.generator_element):
+            sections.append(line)
+        self.native_declarations.set(label.slice(1, label.len()), '\n'.join(sections))
+        return Ok(None)
