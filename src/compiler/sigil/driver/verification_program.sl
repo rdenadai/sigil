@@ -356,7 +356,40 @@ export class Program:
                 let callee = self.find(target.unit, node.value)
                 if callee is Target:
                     found.append(callee)
+                    continue
+            self.condition_callees(target.unit, node, found, {})
         return found
+
+    # A conversion to a refined type, or a literal of a record with an `invariant`, runs the functions of the condition.
+    fn condition_callees(self, unit: int64, node: Node, found: list[Target], seen: set[string]) -> None:
+        if node.kind != 'CallExpression' and node.kind != 'RecordLiteral':
+            return
+        let kind = self.units.get(unit).kinds.get(node_site(node), '')
+        if kind == '' or seen.contains(kind):
+            return
+        seen.add(kind)
+        let conditions: list[Node] = []
+        let name = ''
+        if node.kind == 'CallExpression' and kind.starts_with('.refined.'):
+            for layout in self.refinements(unit, kind):
+                conditions.append(layout.node.children.get(1))
+                name := layout.node.value
+        else if node.kind == 'RecordLiteral':
+            let layout = self.record(unit, kind)
+            if layout is RecordLayout:
+                for clause in layout.invariants:
+                    conditions.append(clause)
+                name := layout.source_name
+        if conditions.len() == 0:
+            return
+        let owner = self.declaring(unit, name)
+        for part in nodes_of(conditions):
+            if part.kind == 'CallExpression':
+                let callee = self.find(owner, part.value)
+                if callee is Target:
+                    found.append(callee)
+                    continue
+            self.condition_callees(owner, part, found, seen)
 
     pub fn reaches(self, start: Target, wanted: string) -> bool:
         let pending: list[Target] = [start]

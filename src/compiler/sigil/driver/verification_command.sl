@@ -40,7 +40,8 @@ fn is_pure_method(method: Node) -> bool:
 
 # Methods are not followed. One that is pure, has a contract, or is strict
 # says so, because nothing shows that it keeps its promise.
-fn method_findings(unit: CompileUnit, strict: bool, only_strict: bool) -> list[Diagnostic]:
+fn method_findings(program: Program, index: int64, strict: bool, only_strict: bool) -> list[Diagnostic]:
+    let unit = program.units.get(index).unit
     let found: list[Diagnostic] = []
     for node in unit.nodes:
         let declaration = node
@@ -56,7 +57,8 @@ fn method_findings(unit: CompileUnit, strict: bool, only_strict: bool) -> list[D
         let clauses: list[Diagnostic] = []
         for member in declaration.children:
             let clause = first_contract(member)
-            if member.kind != 'ClassMethod' or not (requires_proof or is_pure_method(member) or clause is Node):
+            let obliged = requires_proof or is_pure_method(member) or clause is Node or has_obligation(program, index, member)
+            if member.kind != 'ClassMethod' or not obliged:
                 continue
             found.append(apply_verification_severity(
                 verification_finding(member.token, 'E0427', `'{declaration.value}.{member.value}' is not verified: it is a method`),
@@ -109,6 +111,11 @@ fn has_obligation(program: Program, unit: int64, node: Node) -> bool:
                 return true
     return false
 
+const DECLARATIONS: list[string] = [
+    'ClassDeclaration', 'TestDeclaration', 'RecordDeclaration', 'EnumDeclaration', 'RefinementDeclaration',
+    'ProtocolDeclaration', 'ImportStatement', 'ExternDeclaration',
+]
+
 # The functions of one file to verify, in the order of the source.
 fn planned_subjects(program: Program, index: int64, strict: bool) -> list[Planned]:
     let unit = program.units.get(index).unit
@@ -120,6 +127,8 @@ fn planned_subjects(program: Program, index: int64, strict: bool) -> list[Planne
             decorated := decorated or node.kind == 'Decorator'
             node := node.children.get(node.children.len() - 1)
         if node.kind != 'FunctionDeclaration' and node.kind != 'MainDeclaration':
+            if node.kind not in DECLARATIONS and has_obligation(program, index, node):
+                found.append(Planned(Subject('', index, node), strict))
             continue
         if node.value.starts_with('$') or node.value.starts_with('.'):
             continue
@@ -212,7 +221,7 @@ fn report_unit(program: Program, index: int64, planned: list[Planned], proofs: P
             entries.append(apply_verification_severity(finding, item.strict))
     # Keep the findings in the order of the source.
     let at_start: int64 = 0
-    for finding in method_findings(unit, strict, only_strict):
+    for finding in method_findings(program, index, strict, only_strict):
         loop at_start < entries.len() and entries.get(at_start).line < finding.line:
             at_start += 1
         entries.insert(at_start, finding)

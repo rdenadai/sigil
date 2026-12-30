@@ -559,9 +559,13 @@ export class Follower:
 
     # A condition of a contract, which the reference compiles into a function of its own.
     fn clause_truth(self, node: Node) -> Result[string, Gap]:
+        let path = self.path
         self.clauses += 1
         let found = self.truth(node)
         self.clauses -= 1
+        # A check in it that fails stops the program, so the way after it is the one that led there.
+        if not self.unrun:
+            self.path := path
         return found
 
     fn trusted_truth(self, node: Node) -> Result[string, Gap]:

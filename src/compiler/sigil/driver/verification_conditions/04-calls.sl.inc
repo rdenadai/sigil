@@ -324,7 +324,9 @@
         if not self.has_contract(routine):
             returned := try self.result_of(node, target, arguments)
         else:
-            if is_lemma:
+            # A lemma that calls itself takes its own contract; `doubt` says when that gives no fact.
+            let subject = self.subject_target
+            if is_lemma and (subject is not Target or self.program.source_of(subject) != called):
                 try self.rest_on(called, node)
             if measure is Node:
                 let trusting = self.trusting
