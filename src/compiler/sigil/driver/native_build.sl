@@ -5,7 +5,7 @@ from std.files.io import IoReason
 import std.files.path as path
 import std.system.env as env
 import std.system.process as process
-from build_workspace import check_destination, check_build_source, prepare_directory, temporary_directory
+from build_workspace import check_destination, check_library_entry, check_build_source, prepare_directory, temporary_directory
 from check_command import check_failure
 from codegen_driver import IrFiles, compile_loaded_artifacts, compile_tests, compile_verified_artifacts
 from codegen_errors import CodegenError
@@ -154,9 +154,12 @@ fn property_option(options: BuildOptions, flag: string, text: string) -> Result[
         _ => PropertySettings { ...settings, max_shrinks: int64(value) }
     return Ok(None)
 
-fn read_options(args: list[string]) -> Result[BuildOptions, CodegenError]:
+fn read_options(args: list[string], legacy: bool = false) -> Result[BuildOptions, CodegenError]:
     let options = BuildOptions()
     options.run := args.get(0) == 'run'
+    # The runner executes the first artifact even when sigilc requests the header first.
+    if options.run:
+        options.emits.append('exe')
     let testing = args.get(0) == 'test'
     let index: int64 = 1
     let positional = false
@@ -234,7 +237,7 @@ fn read_options(args: list[string]) -> Result[BuildOptions, CodegenError]:
                 options.libraries.append(`-l{value}`)
             else if flag == '--link-arg':
                 options.link_args.append(value)
-            else if options.run or value not in ['exe', 'staticlib', 'shared', 'header']:
+            else if (options.run and not legacy) or value not in ['exe', 'staticlib', 'shared', 'header']:
                 return Err(CodegenError { message: 'Expected --emit=exe, --emit=staticlib, --emit=shared or --emit=header for build' })
             else if not options.emits.contains(value):
                 options.emits.append(value)
@@ -360,6 +363,8 @@ fn validate_artifacts(plan: BuildPlan, source: string) -> Result[None, Error]:
 fn make_artifacts(plan: BuildPlan, source: string, archive: string, options: BuildOptions, library: bool,
                   header_file: string, ir_files: IrFiles, cache_object: bool) -> Result[None, Error]:
     let units = try load_project(source)
+    if library:
+        try check_library_entry(units.get(units.len() - 1).nodes, options.source, options.emits)
     if options.legacy:
         let directory = path.parent(plan.work)
         let name = path.stem(source)
@@ -408,7 +413,7 @@ fn bad_options(message: string, running: bool) -> BuildPlan:
 export fn prepare_build(args: list[string], legacy: bool = false) -> BuildPlan:
     if args.len() == 0 or args.get(0) not in ['build', 'run']:
         return stopped(0)
-    let plan = match read_options(args):
+    let plan = match read_options(args, legacy=legacy):
         Ok(options) => help_or_build(options, legacy)
         Err(issue) => bad_options(issue.message, args.get(0) == 'run')
     plan.legacy_run := legacy and plan.run
@@ -496,7 +501,7 @@ export async fn finish_build(plan: BuildPlan) -> int32:
             let artifact = plan.artifacts.get(0)
             let program = artifact.staged
             for extra in plan.artifacts:
-                if extra.kind == 'intermediate':
+                if extra.kind in ['intermediate', 'header']:
                     status := publish(extra)
                     if status != 0:
                         break

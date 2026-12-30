@@ -231,7 +231,7 @@ def test_standalone_build_rejects_an_entry_point_in_a_c_library(
     source.write_text("fn main():\n    print(1)\n", encoding="utf-8")
     built = invoke(standalone_linker, source, "build", "--emit=shared", "--emit=header", str(source))
     assert built.returncode == 1
-    assert "library for C cannot declare main" in built.stderr
+    assert built.stderr == f"Error: --emit=shared builds a library for C; remove main from '{source}'.\n"
     assert list((tmp_path / "build").iterdir()) == []
 
 

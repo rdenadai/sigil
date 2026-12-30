@@ -38,6 +38,11 @@ def check_report(report: Path) -> None:
 def check_commands(report: Path) -> None:
     """Check the public CLI fixtures separately from Python-only toolchain mocks."""
     required = {
+        "test_invalid_emit_combinations": {"native.legacy"},
+        "test_library_rejects_main": {"native.legacy"},
+        "test_library_rejects_what_ends_the_program": {"native.legacy"},
+        "test_header_only_skips_codegen": {"native.legacy"},
+        "test_header_renames_parameters_that_c_reserves": {"native.legacy"},
         "test_a_library_module_checks_but_does_not_build": {"native.legacy"},
         "test_test_only_entry_suggests_the_test_command": {"native.run"},
         "test_solver_diagnostic_identifies_the_source_obligation": {"native.check"},

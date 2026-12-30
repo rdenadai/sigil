@@ -43,6 +43,11 @@ def test_cli_gate_checks_each_direct_command_including_parameterized_cases(tmp_p
     report = tmp_path / "commands.xml"
     suite = ET.Element("testsuite")
     for name, modes in [
+        ("test_invalid_emit_combinations", "legacy"),
+        ("test_library_rejects_main", "legacy"),
+        ("test_library_rejects_what_ends_the_program", "legacy"),
+        ("test_header_only_skips_codegen", "legacy"),
+        ("test_header_renames_parameters_that_c_reserves", "legacy"),
         ("test_a_library_module_checks_but_does_not_build", "legacy"),
         ("test_test_only_entry_suggests_the_test_command", "run"),
         ("test_solver_diagnostic_identifies_the_source_obligation[assert]", "check"),

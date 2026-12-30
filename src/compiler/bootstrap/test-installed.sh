@@ -31,6 +31,7 @@ workspace=docs/examples/02-intermediate/21b-workspace
 "$compiler" fetch --locked "$package"
 "$compiler" fetch --locked "$workspace"
 bash tests/frontend/standalone/packages.sh "$compiler" "$output/package-cli"
+bash tests/frontend/standalone/exports.sh "$output/installed/sigilc" "$output/exports"
 "$compiler" build --build-dir "$output/tools" tests/e2e/run_examples.sl
 "$output/tools/run_examples" "$compiler" "$output/examples"
 diagnostics=$("$output/installed/sigilc" --check --format=json "$repo/tests/frontend/standalone/cases/greeting.sl")

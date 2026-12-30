@@ -25,9 +25,10 @@ read-only directory. Unsupported architectures fail this step explicitly.
 The CLI selection runs separately with the Python frontend adapters unset.
 The [pytest tracer](../../tests/benchmarks/native/trace_compiler.py) records
 which executable each test launches. CI requires direct native calls for
-selected legacy and modern commands, verification, project creation, test
-discovery, formatting and lint diagnostics. Tests that mock the Python
-toolchain exercise the reference only and cannot satisfy these requirements.
+selected legacy and modern commands, C headers and library errors, verification,
+project creation, test discovery, formatting and lint diagnostics. Tests
+that mock the Python toolchain exercise the reference only and cannot
+satisfy these requirements.
 
 On Linux x86-64 the scheduled and manual builds also exercise the installed
 bundle. Python produces the initial compiler. From that point the job uses

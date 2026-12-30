@@ -67,6 +67,8 @@ export fn legacy_request(args: list[string]) -> LegacyRequest:
                 format := value
                 check_options := [`--format={value}`]
             else if flag == '--emit':
+                if value not in ['exe', 'staticlib', 'shared', 'header']:
+                    return legacy_error(`sigilc: error: argument --emit: invalid choice: '{value}' (choose from exe, staticlib, shared, header)`, 2)
                 emits.append(value)
             else:
                 sanitize := sanitize or flag == '--sanitize'
@@ -115,7 +117,7 @@ export fn legacy_request(args: list[string]) -> LegacyRequest:
             return legacy_error('Error: --no-capture cannot be combined with --format=json')
         options.append('--keep-intermediates')
         options.append(`--format={format}`)
-    else if not running:
+    else:
         for value in emits:
             options.append(`--emit={value}`)
     for option in checking ? check_options : options:

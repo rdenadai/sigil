@@ -4,6 +4,7 @@ import std.files.path as path
 import std.formats.encoding as encoding
 from codegen_errors import CodegenError
 from project_paths import canonical_path
+from parser_ast import Node
 
 extern 'C' fn calloc(count: int64, size: int64) -> ptr[byte]
 extern 'C' fn free(memory: ptr[byte]) -> None
@@ -28,6 +29,13 @@ export fn temporary_directory(parent: string) -> Result[string, CodegenError]:
         let directory = string(created)
         free(memory)
         return Ok(directory)
+
+export fn check_library_entry(nodes: list[Node], source: string, emits: list[string]) -> Result[None, Error]:
+    for node in nodes:
+        if node.kind == 'MainDeclaration':
+            let kind = 'shared' in emits ? 'shared' : 'staticlib'
+            return Err(CodegenError { message: `--emit={kind} builds a library for C; remove main from '{source}'.` })
+    return Ok(None)
 
 export fn check_destination(source: string, destination: string) -> Result[None, Error]:
     # A script may have no extension, so its executable may name the script itself.
