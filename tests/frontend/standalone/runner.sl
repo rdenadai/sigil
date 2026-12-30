@@ -21,6 +21,9 @@ fn smoke_cases() -> list[SmokeTest]:
         SmokeTest { name: 'direct_resume', command: 'run', status: 0, stdout: '-4294967294\n' },
         SmokeTest { name: 'forwarded_resume', command: 'run', status: 0, stdout: 'saved\n25\n' },
         SmokeTest { name: 'pipe_worker_result', command: 'run', status: 0, stdout: '1\n' },
+        SmokeTest { name: 'captured_field', command: 'run', status: 0, stdout: '7\n6\n3\n4\n7\n' },
+        SmokeTest { name: 'captured_postfix', command: 'check', status: 1, stdout: '', diagnostic: 'Cannot assign to captured variable \'value\'' },
+        SmokeTest { name: 'captured_junction', command: 'check', status: 1, stdout: '', diagnostic: 'Cannot assign to captured variable \'values\'' },
         SmokeTest { name: 'runtime_overflow', command: 'run', status: 132, stdout: '', diagnostic: 'overflow' },
         SmokeTest { name: 'invalid_return_type', command: 'check', status: 1, stdout: '', diagnostic: 'Cannot return bool from function returning int32' },
     ]
