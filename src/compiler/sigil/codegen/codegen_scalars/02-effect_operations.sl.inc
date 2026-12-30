@@ -314,7 +314,7 @@
                 let next = emitter.output(`add i64 {depth}, 1`)
                 emitter.lines.append(`    store i64 {next}, ptr {slot}`)
             else:
-                emitter.values.set(capture_names.get(index), StorageSlot { kind: captures.get(index).kind, address: slot })
+                self.install_capture(emitter, capture_names.get(index), captures.get(index), slot)
         let argument_type = self.effect_argument_type(contract)
         for index in 0..bindings.len():
             let parameter = contract.parameter_types.get(index)

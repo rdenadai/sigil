@@ -2,10 +2,14 @@
         for index in 0..names.len():
             let captured = slots.get(index)
             let address = emitter.output(`getelementptr inbounds {shape}, ptr %environment, i32 0, i32 {index}`)
-            emitter.values.set(names.get(index), StorageSlot { kind: captured.kind, address: address })
-            let declared = self.local_callables.get(captured.address)
-            if declared is LocalCallable:
-                emitter.local_callables.set(address, declared)
+            self.install_capture(emitter, names.get(index), captured, address)
+
+    fn install_capture(self, emitter: ScalarFunction, name: string, captured: StorageSlot, address: string) -> None:
+        emitter.values.set(name, StorageSlot { kind: captured.kind, address: address })
+        # An omitted argument calls the default attached to the captured declaration.
+        let declared = self.local_callables.get(captured.address)
+        if declared is LocalCallable:
+            emitter.local_callables.set(address, declared)
 
     fn bind_local_callable(self, name: string, value: Operand, declaration: LocalCallable) -> None:
         self.bind(name, value)
