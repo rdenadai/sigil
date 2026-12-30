@@ -71,7 +71,7 @@ async fn main() -> Result[None, Error]:
             id="discarded-requirement",
         ),
         pytest.param(
-            "class Box:\n    fn new(value: int32):\n        pass\nfn main():\n    let _ = Box.new\n",
+            "class Box:\n    fn new(value: int32):\n        print(value)\nfn main():\n    let _ = Box.new\n",
             "E0362",
             id="constructor-as-value",
         ),
