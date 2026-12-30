@@ -80,7 +80,8 @@
                     if reason is PurityFailure:
                         let name = read.callback_name
                         let why = 'A pure function is needed because the type that receives it ends with `& {}`'
-                        let note = `See line {reason.token.line}. {why}`
+                        let path = reason.note == '' ? '' : `; {reason.note}`
+                        let note = `See line {reason.token.line}{path}. {why}`
                         self.error(callback, 'E0393', `{name} is not pure: it {reason.description}`, note=note)
                 else:
                     self.report_purity(read.signature, read.result, read.previous.token)
@@ -114,6 +115,29 @@
                 let help = failure.help == '' ? 'Remove the statement' : failure.help
                 self.error(failure.token, 'E0390', `{subject} {failure.description}`,
                            note=failure.note, help=''.join([help, ', or drop `pure`']))
+
+    # Function, callback, witness and override proofs run separately.
+    # Coalesce reports for the same obligation and emit in source order.
+    fn order_purity_issues(self, start: int64) -> None:
+        if self.errors.len() - start < 2:
+            return
+        let found: map[string, AnalysisIssue] = {}
+        loop self.errors.len() > start:
+            let issue = self.errors.pop()
+            if issue is AnalysisIssue:
+                let key = `{issue.code}:{issue.token.line}:{issue.token.column}`
+                if not found.contains(key):
+                    found.set(key, issue)
+        for item in found.values():
+            let at = self.errors.len()
+            self.errors.append(item)
+            loop at > start:
+                let previous = self.errors.get(at - 1)
+                if previous.token.line < item.token.line or (previous.token.line == item.token.line and previous.token.column < item.token.column):
+                    break
+                self.errors.set(at, previous)
+                at -= 1
+            self.errors.set(at, item)
 
     fn check_purity_promises(self) -> None:
         for signature in self.local_functions.values():
@@ -230,14 +254,15 @@
                 else if failure.description == '':
                     self.skip(reference.token)
                 else:
-                    let where = address == self.module_name ? `See line {failure.token.line}. ` : ''
+                    let path = failure.note == '' ? '' : `; {failure.note}`
+                    let where = address == self.module_name ? `See line {failure.token.line}{path}. ` : ''
                     self.error(reference.token, 'E0393', `{name} is not pure: it {failure.description}`, note=`{where}{note}`)
 
     # A compiler-provided witness visits every object inside the value.
     # For equality of sets and maps that includes hashing their keys again.
-    fn check_provided_purity(self, placement: ProtocolPlacement, required: RecordLayout) -> None:
+    fn check_provided_purity(self, placement: ProtocolPlacement, required: RecordLayout, only: string = '') -> None:
         for name, method in required.methods:
-            if not method.signature.pure:
+            if not method.signature.pure or only != '' and only != name:
                 continue
             let label = match name:
                 'to_string' => 'text'
@@ -300,6 +325,12 @@
                     if not requirement.signature.pure:
                         continue
                     if requirement.is_static and instance.name != base.name:
+                        continue
+                    if self.find_class_owner(base, name, method=true) is None:
+                        # The base uses a supplied operation. Subclasses can
+                        # replace it, so follow their implicit calls together.
+                        if checked.add(name):
+                            self.check_provided_purity(placement, required, only=name)
                         continue
                     let owner = self.find_class_owner(instance, name, method=true)
                     if owner is not ClassLayout:

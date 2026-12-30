@@ -287,7 +287,8 @@
                 return -1
         if info is Annotation and info.reference_module == '@matrix-member':
             if node.value == 'set':
-                self.flow.write(frame, receiver, self.reason(site, module_name, `calls 'set' on it`))
+                let at = site.kind == 'SafeMemberExpression' ? node : site
+                self.flow.write(frame, receiver, self.reason(at, module_name, `calls 'set' on it`))
             # sort, transpose and arithmetic all produce new storage.
             return arena.make(fresh=self.flow.step)
         if info is Annotation and info.reference_module == '@collection-iterator':
@@ -312,6 +313,8 @@
             let protocol_type = unit.layouts.protocol_layout(info.reference_name)
             if protocol_type is RecordLayout:
                 let method = protocol_type.methods.get(node.value)
+                if node.value == 'to_string' and protocol_type.name == CORE_STRINGABLE:
+                    return self.operate(frame, node, module_name, info.reference_name, 'to_string', [receiver])
                 if (method is ClassMethod and method.signature.finish_parameter == '' and frame.declared_pure and
                     info.reference_module == '@bound-method' and method.signature.effects.len() == 0 and
                     method.signature.parameters.len() == arguments.len() and not self.can_change(info.inferred)):

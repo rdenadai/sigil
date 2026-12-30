@@ -283,7 +283,8 @@
                 cells.append(value)
                 types.append(kind)
                 if node.kind == 'StringTemplate' or node.kind == 'CastExpression' and node.value in ['string', 'STRING']:
-                    let _ = self.operate(frame, child, module_name, kind, 'to_string', [value])
+                    let site = node.kind == 'CastExpression' ? node : child
+                    let _ = self.operate(frame, site, module_name, kind, 'to_string', [value])
         if node.kind == 'StringTemplate' or node.kind == 'CastExpression' and node.value in ['string', 'STRING']:
             return -1
         let operation = self.info(node, module_name)

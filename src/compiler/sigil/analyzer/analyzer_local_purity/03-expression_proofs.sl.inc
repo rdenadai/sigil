@@ -66,6 +66,9 @@
                     if method is ClassMethod:
                         if method.signature.pure or info.reference_module == '@bound-method':
                             return self.protocol_defaults(node, method.signature, module_name)
+                        if node.value == 'to_string' and interface_layout.name == CORE_STRINGABLE:
+                            # Core text operations dispatch to all conforming classes.
+                            return PurityFailure { token: node.token }
                         let target = interface_layout.source_name
                         let action = `calls '{target}.{node.value}', which the protocol does not declare pure`
                         let tick = '`'
