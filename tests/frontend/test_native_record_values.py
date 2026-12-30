@@ -86,7 +86,9 @@ fn main():
     issues = json.loads(result.stdout)["diagnostics"]
     assert len(issues) == 1
     assert issues[0]["code"] == "E0410"
-    assert issues[0]["note"].startswith("Field 'Key.items'")
+    assert issues[0]["message"] == "'Key' cannot derive Comparable: the field 'items' does not have it"
+    assert issues[0]["note"] == "Values of type list[int32] have no order"
+    assert (issues[0]["line"], issues[0]["column"], issues[0]["endColumn"]) == (3, 5, 10)
 
 
 @pytest.mark.e2e

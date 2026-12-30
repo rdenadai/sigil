@@ -91,7 +91,9 @@ fn stored[T](entry: Value[T]) -> int32:
     assert (checked.returncode, checked.stderr) == (0, "")
     (diagnostic,) = json.loads(checked.stdout)["diagnostics"]
     assert diagnostic["code"] == "E0373"
-    assert "known only inside one of its arms" in diagnostic["message"]
+    assert diagnostic["message"] == "The type of the match would be list[T.element], and only the arm knows T.element"
+    assert diagnostic["help"] == "Give it a type without this part, or use it only in the arm"
+    assert (diagnostic["line"], diagnostic["column"], diagnostic["endColumn"]) == (6, 19, 24)
 
 
 @pytest.mark.e2e
