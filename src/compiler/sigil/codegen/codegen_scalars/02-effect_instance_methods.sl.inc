@@ -105,8 +105,7 @@
     fn handle_constructor_suspension(self, node: Node, clause: Node, kind: string,
                                      placeholders: list[string]) -> Result[Operand, CodegenError]:
         let layout = self.layouts.object_layout(kind)
-        if (layout is not LoweredClass or layout.source.module_name != self.scope or
-            layout.parent_constructor != '' or layout.named_dispatch or self.effectful_fields(layout)):
+        if layout is not LoweredClass or layout.source.module_name != self.scope:
             return Err(unsupported(clause))
         let constructor = layout.source.methods.get('new')
         if constructor is not ClassMethod or not constructor.available:
@@ -121,32 +120,48 @@
             if not self.suspension_input_call(argument):
                 return Err(unsupported(argument))
             supplied += 1
-        if supplied != signature.parameters.len() or not user_effects(signature):
+        if supplied != signature.parameters.len():
             return Err(unsupported(subject))
         let target = clause.children.get(clause.children.len() - 2)
         let operation = self.effect_key(target)
         let prefix: list[Node] = []
         let remainder: list[Node] = []
         let request: Option[Node] = None
-        for statement in signature.body:
-            if statement.kind != 'AssignmentExpression' or statement.children.len() != 2:
+        let commands = try self.constructor_commands(layout, constructor, placeholders)
+        let saved: list[Node] = []
+        let kinds = [kind, ...signature.parameter_types]
+        for command in commands:
+            let statement = command
+            let declaration = statement.kind in ['VariableDeclaration', 'ConstantDeclaration']
+            let value = statement
+            if statement.kind == 'AssignmentExpression' and statement.children.len() == 2:
+                let field = statement.children.get(0)
+                if field.kind != 'ClassMemberAccess' or field.value != 'self' or field.children.len() != 1:
+                    return Err(unsupported(field))
+                value := statement.children.get(1)
+            else if declaration and statement.children.len() > 0:
+                value := statement.children.get(statement.children.len() - 1)
+            else if statement.kind != 'CallExpression' or statement.value != 'print':
                 return Err(unsupported(statement))
-            let field = statement.children.get(0)
-            if field.kind != 'ClassMemberAccess' or field.value != 'self' or field.children.len() != 1:
-                return Err(unsupported(field))
-            let value = statement.children.get(1)
-            if value.kind == 'PerformExpression' and request is None:
-                let reference = value.children.get(value.children.len() - 1)
-                if self.effect_key(reference) != operation:
-                    return Err(unsupported(reference))
-                request := value
-            else if not self.suspension_input_call(value):
+            if request is None and self.count_effect_requests([value], operation) != 0:
+                if value.kind == 'PerformExpression':
+                    request := value
+                else:
+                    let stage = self.capture_expression_prefix(statement, value, saved, kinds)
+                    if stage is not EffectAppendStage:
+                        return Err(unsupported(statement))
+                    request := stage.request
+                    statement := stage.statement
+            else if not self.suspension_input_call(value) and not self.suspension_prefix_expression(value):
                 return Err(unsupported(value))
             if request is None:
                 prefix.append(statement)
+                if declaration:
+                    saved.append(statement)
+                    kinds.append(self.node_kind(statement))
             else:
                 remainder.append(statement)
-        if request is not Node or self.count_effect_requests(signature.body, operation) != 1:
+        if request is not Node or self.count_effect_requests(commands, operation) != 1:
             return Err(unsupported(clause))
         let receiver = Node('Parameter', 'self', signature.token, [])
         let returned = Node('Identifier', 'self', signature.token, [])
@@ -163,8 +178,71 @@
         let provider = self.suspension_emitter(None)
         provider.substitutions := layout.bindings
         let contract = try self.effect_operation(target)
-        let frame = EffectSuspension(entry, contract, request, [], prefix, [], 0, remainder, entry.parameter_types, None)
+        let frame = EffectSuspension(entry, contract, request, [], prefix, saved, 0, remainder, kinds, None)
         return self.emit_suspension(node, clause, kind, frame, provider=provider)
+
+    # Construct the linear part of the concrete C3 chain. A parent's
+    # default arguments are local bindings, so a suspension saves earlier
+    # managed values without evaluating their expressions on each resume.
+    fn constructor_commands(self, layout: LoweredClass, method: ClassMethod,
+                            placeholders: list[string]) -> Result[list[Node], CodegenError]:
+        let commands: list[Node] = []
+        for index in 0..layout.fields.len():
+            let field = layout.fields.get(index)
+            if not suspending_default(field.initializer_effects):
+                continue
+            if index + 1 != layout.fields.len() or layout.field_owners.get(index) != layout.source.name:
+                return Err(unsupported(field.node))
+            let value = field.node.children.get(field.node.children.get(0).kind == 'TypeAnnotation' ? 1 : 0)
+            let member = Node('ClassMemberAccess', field.node.value, field.node.token, [])
+            let target = Node('ClassMemberAccess', 'self', field.node.token, [member])
+            let token = Token { ...field.node.token, kind: ':=', value: ':=' }
+            commands.append(Node('AssignmentExpression', '', token, [target, value]))
+        let body = method.signature.body
+        if layout.parent_constructor == '':
+            return Ok([...commands, ...body])
+        let first: int64 = 0
+        let supplied: list[Node] = []
+        if body.len() > 0 and body.get(0).kind == 'CallExpression' and body.get(0).value == 'super':
+            first := 1
+            supplied := body.get(0).children
+        else if method.synthetic and method.signature.parameters.len() != 0:
+            return Err(unsupported(method.node))
+        let names: set[string] = {}
+        for parameter in method.signature.parameters:
+            names.add(parameter.value)
+        let position: int64 = 0
+        for index in 1..layout.source.order.len():
+            let owner = self.layouts.object_layout(layout.source.order.get(index))
+            if owner is not LoweredClass or owner.source.module_name != self.scope:
+                return Err(unsupported(method.node))
+            let parent = owner.source.methods.get('new')
+            if parent is not ClassMethod or parent.synthetic:
+                continue
+            if owner.parent_constructor != '' or owner.bindings.len() > 0:
+                return Err(unsupported(parent.node))
+            let signature = parent.signature
+            for slot in 0..signature.parameters.len():
+                let parameter = signature.parameters.get(slot)
+                if not names.add(parameter.value) or (position >= supplied.len() and parameter.children.len() != 2):
+                    return Err(unsupported(parameter))
+                let argument = position < supplied.len() ? supplied.get(position) : parameter.children.get(1)
+                position += 1
+                let binding = Node('VariableDeclaration', parameter.value, parameter.token, [parameter.children.get(0), argument])
+                let id = key(binding.kind, binding.token, binding.value)
+                if self.kinds.get(id) is not None:
+                    return Err(unsupported(binding))
+                self.kinds.set(id, Annotation { kind: binding.kind, value: binding.value, token: binding.token,
+                                                inferred: signature.parameter_types.get(slot) })
+                placeholders.append(id)
+                commands.append(binding)
+            for statement in signature.body:
+                commands.append(statement)
+        if position < supplied.len():
+            return Err(unsupported(method.node))
+        for index in first..body.len():
+            commands.append(body.get(index))
+        return Ok(commands)
 
     fn save_constructor_frame(self, subject: Node, kind: string, frame: string, shape: string) -> Result[None, CodegenError]:
         let layout = self.layouts.object_layout(kind)
@@ -177,7 +255,7 @@
         let callee = class_symbol(kind, 'factory')
         let arguments = try self.call_arguments(subject, signature, self.scope, callee, bindings=signature.class_bindings)
         let instance = self.hold_argument(self.allocate_instance(layout))
-        try self.initialize_fields(instance, layout)
+        try self.initialize_fields(instance, layout, pause_at_request=true)
         self.save_suspension_value(frame, shape, 0, instance)
         for index in 0..arguments.len():
             self.save_suspension_value(frame, shape, index + 1, arguments.get(index))

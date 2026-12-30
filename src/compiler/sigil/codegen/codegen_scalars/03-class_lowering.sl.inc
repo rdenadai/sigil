@@ -385,13 +385,15 @@
                 return true
         return false
 
-    fn initialize_fields(self, holder: Operand, layout: LoweredClass) -> Result[None, CodegenError]:
+    fn initialize_fields(self, holder: Operand, layout: LoweredClass, pause_at_request: bool = false) -> Result[None, CodegenError]:
         let instance = holder.value
         for index in 0..layout.fields.len():
             let field = layout.fields.get(index)
             if field.initialized:
                 let callee = class_symbol(layout.field_owners.get(index), `default.{field.node.value}`)
                 let suspends = suspending_default(field.initializer_effects)
+                if pause_at_request and suspends:
+                    return Ok(None)
                 let value = self.object_invoke(callee, field.kind, [], instance, suspends)
                 if suspends:
                     try self.check_effect_abort()
