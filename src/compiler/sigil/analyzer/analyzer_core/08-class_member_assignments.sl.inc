@@ -57,7 +57,11 @@
             return ''
         return self.field_update_type(node, kind)
 
+    field_receiver_count: int64 = 0
+
     fn nested_field_assignment(self, node: Node, left: Node, binding: int64, receiver_kind: string, first: Option[Node] = None) -> string:
+        self.field_receiver_count += 1
+        let mutable = true
         let receiver = receiver_kind
         let member = first ?? left.children.get(0)
         let own = first is None and self.constructor and left.value == 'self'
@@ -73,6 +77,7 @@
                     return ''
                 if own and not self.constructor_can_read(left, member):
                     return ''
+                mutable := not field.constant
                 receiver := self.projected_field(receiver, owner, field)
             else:
                 let record_layout = self.records.get(receiver)
@@ -80,6 +85,7 @@
                 if field is not RecordField or record_layout is not RecordLayout:
                     self.skip(member.token)
                     return ''
+                mutable := false
                 receiver := self.records.substitute(field.kind, self.records.bindings(record_layout, receiver))
             self.annotate(member, receiver)
             if self.records.junction(receiver):
@@ -93,6 +99,27 @@
         let layout = self.classes.get(self.records.base(receiver))
         if layout is ClassLayout:
             return self.class_assignment(node, left, layout, binding, receiver, projected=member)
+        let interface_layout = self.records.protocol_layout(receiver)
+        if interface_layout is RecordLayout:
+            let field = interface_layout.field(member.value)
+            if field is not RecordField:
+                self.error(left.token, 'E0362', `Unknown protocol field '{member.value}'`)
+                return ''
+            if not mutable or not field.mutable:
+                if node.token.kind in ['++', '--']:
+                    self.error(node.token, 'E0366', 'Postfix increment requires mutable target')
+                else if not mutable:
+                    self.error(left.token, 'E0366', `Cannot assign through constant variable '.sigil.field.receiver.{self.field_receiver_count}'`)
+                else:
+                    self.error(left.token, 'E0366', `Cannot assign to constant protocol field '{member.value}'`)
+                return ''
+            let kind = self.records.substitute(field.kind, self.records.bindings(interface_layout, receiver))
+            let result = self.field_update_type(node, kind)
+            if result != '':
+                self.annotate(member, result)
+                if binding >= 0:
+                    self.annotate(left, result, '@field-target', receiver_kind, binding_index=binding, variant=self.narrowed.get(binding, ''))
+            return result
         let record_layout = self.records.get(receiver)
         if record_layout is RecordLayout and record_layout.field(member.value) is RecordField:
             self.error(left.token, 'E0366', `Cannot assign to immutable record field '{member.value}'`)

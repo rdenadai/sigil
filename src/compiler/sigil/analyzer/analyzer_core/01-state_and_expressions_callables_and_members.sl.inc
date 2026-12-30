@@ -532,6 +532,8 @@
             let target = self.static_target(operand)
             if target is StaticTarget:
                 return self.static_assignment(node, operand, target)
+            if operand.kind == 'ReceiverMember' and operand.children.len() == 2:
+                return self.assignment(node)
             if operand.kind == 'Identifier':
                 return self.postfix_scalar(node, operand)
             if operand.kind == 'ClassMemberAccess' and self.module_paths.get(operand.value) is not None:

@@ -9,6 +9,7 @@ import pytest
 from src import main as compiler
 from src.cli.toolchain import LinkOptions
 from src.runtime_sources import RuntimeParts
+from tests.analyzer.test_field_targets import CLASSES
 
 
 def build_and_run(
@@ -539,3 +540,19 @@ fn main() -> None:
     )
     run = build_and_run(native_codegen, tmp_path)
     assert (run.returncode, run.stdout, run.stderr) == (0, "42\n", "")
+
+
+@pytest.mark.e2e
+def test_projected_writes_and_postfix_on_method_result(native_codegen: Path, tmp_path: Path) -> None:
+    source = CLASSES + """fn main() -> None:
+    let outer = Outer()
+    let old = outer.get().leaf.n++
+    print(old)
+    print(outer.inner.leaf.n)
+    outer.inner.open.n := 8
+    outer.inner.open.n += 2
+    print(outer.inner.open.n)
+"""
+    (tmp_path / "main.sl").write_text(source, encoding="utf-8")
+    run = build_and_run(native_codegen, tmp_path)
+    assert (run.returncode, run.stdout, run.stderr) == (0, "1\n2\n10\n", "")
