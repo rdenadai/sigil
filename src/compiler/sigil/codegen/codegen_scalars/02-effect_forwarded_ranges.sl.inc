@@ -239,7 +239,7 @@
             # The public index counts scalars; the runtime cursor counts
             # UTF-8 bytes. Each branch must start from the same boundary.
             character := walker.entry_slot('i32')
-            after := walker.output(`call i64 @sigil_string_next_scalar(ptr %items, i64 %bytes, ptr {character})`)
+            after := walker.next_string_scalar('%items', '%bytes', character)
             more := walker.output(`icmp ne i64 {after}, 0`)
         else:
             let length = fixed.len() == 2 ? fixed.get(1) : (variadic_tuple_element(collection) != '' ?

@@ -33,6 +33,8 @@ from lexer_core import Token
 from parser_ast import Node
 
 const EFFECT_HANDLER = '{ ptr, ptr, ptr, ptr }'
+# sigil_string in containers_internal.h, shared by literals and loop reads.
+const STRING_HEADER = '{ ptr, i64, i64, i64, i8 }'
 const MATRIX_HEADER = '{ i64, i64, i64, i8, i8, ptr, [0 x i64] }'
 
 fn signed(kind: string) -> bool:

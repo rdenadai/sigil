@@ -18,9 +18,8 @@ fn global_text(name: string, value: string) -> string:
         return data
     # A sigil_string with zero owners is immutable and lives for the
     # program's lifetime. Byte length excludes the trailing terminator.
-    let shape = '{ ptr, i64, i64, i64, i8 }'
     let cell = `\{ ptr @{name}, i64 {length - 1}, i64 {value.len()}, i64 0, i8 0 \}`
-    return `{data}\n@{name}.cell = private constant {shape} {cell}`
+    return `{data}\n@{name}.cell = private constant {STRING_HEADER} {cell}`
 
 fn module_initializer(name: string) -> string:
     return `@.sigil_init_{encoding.hex(encoding.utf8(name))}`

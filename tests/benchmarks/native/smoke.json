@@ -15,6 +15,7 @@
   {"name": "text_parse", "size": 200, "expected": "931771537"},
   {"name": "text_parse_cached", "size": 200, "expected": "938506604"},
   {"name": "text_parse_repeated", "size": 200, "expected": "938506604"},
+  {"name": "text_scan", "size": 3, "expected": "252337729"},
   {"name": "trees", "size": 20, "expected": "193666335 536854528"},
   {"name": "word_count", "size": 2000, "expected": "1645 118650734"}
 ]

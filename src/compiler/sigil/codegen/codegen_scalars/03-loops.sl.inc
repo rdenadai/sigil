@@ -95,6 +95,34 @@
     fn range_number(self, node: Node) -> Result[string, CodegenError]:
         return self.coerce(try self.expression(node), 'int64', node)
 
+    # A zero next offset ends iteration. Guard the byte load by the byte
+    # length, not a terminator: a NUL inside the text is a valid character.
+    fn next_string_scalar(self, text: string, offset: string, storage: string) -> string:
+        let label = self.next_label()
+        let present = self.output(`icmp ne ptr {text}, null`)
+        self.lines.append(`    br i1 {present}, label %scalar_bounds{label}, label %scalar_runtime{label}`)
+        self.lines.append(`scalar_bounds{label}:`)
+        let length_ptr = self.output(`getelementptr inbounds {STRING_HEADER}, ptr {text}, i32 0, i32 1`)
+        let length = self.output(`load i64, ptr {length_ptr}`)
+        let inside = self.output(`icmp ult i64 {offset}, {length}`)
+        self.lines.append(`    br i1 {inside}, label %scalar_byte{label}, label %scalar_runtime{label}`)
+        self.lines.append(`scalar_byte{label}:`)
+        let data = self.output(`load ptr, ptr {text}`)
+        let address = self.output(`getelementptr inbounds i8, ptr {data}, i64 {offset}`)
+        let first = self.output(`load i8, ptr {address}`)
+        let ascii = self.output(`icmp ult i8 {first}, 128`)
+        self.lines.append(`    br i1 {ascii}, label %scalar_ascii{label}, label %scalar_runtime{label}`)
+        self.lines.append(`scalar_ascii{label}:`)
+        let scalar = self.output(`zext i8 {first} to i32`)
+        self.lines.append(`    store i32 {scalar}, ptr {storage}`)
+        let advanced = self.output(`add i64 {offset}, 1`)
+        self.lines.append(`    br label %scalar_done{label}`)
+        self.lines.append(`scalar_runtime{label}:`)
+        let decoded = self.output(`call i64 @sigil_string_next_scalar(ptr {text}, i64 {offset}, ptr {storage})`)
+        self.lines.append(`    br label %scalar_done{label}`)
+        self.lines.append(`scalar_done{label}:`)
+        return self.output(`phi i64 [ {advanced}, %scalar_ascii{label} ], [ {decoded}, %scalar_runtime{label} ]`)
+
     fn string_for(self, node: Node, source: Node) -> Result[bool, CodegenError]:
         let initial = try self.expression(source)
         let owned = Operand { kind: 'string', value: self.retain(initial), owned: true }
@@ -115,7 +143,7 @@
         self.lines.append(`{condition}:`)
         try self.check_loop_header(checks)
         let position = self.output(`load i64, ptr {offset}`)
-        let next = self.output(`call i64 @sigil_string_next_scalar(ptr {owned.value}, i64 {position}, ptr {storage})`)
+        let next = self.next_string_scalar(owned.value, position, storage)
         let more = self.output(`icmp ne i64 {next}, 0`)
         self.lines.append(`    br i1 {more}, label %{body}, label %{done}`)
         self.lines.append(`{body}:`)
