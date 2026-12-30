@@ -6,6 +6,21 @@
     pending_module_values: set[string] = {}
     constant_initializers: map[int64, Node] = {}
     read_constants: map[string, Token] = {}
+    initializer_bindings: map[string, int64] = {}
+
+    fn remember_constant_names(self, node: Node) -> None:
+        if node.kind in ['Identifier', 'ClassMemberAccess', 'CallExpression', 'IndexedCall']:
+            self.initializer_bindings.set(constant_site(node), self.lookup(node.value))
+        for child in node.children:
+            self.remember_constant_names(child)
+
+    fn comptime_pattern_names(self, pattern: Node, names: set[string]) -> None:
+        if pattern.kind in ['IdentifierPattern', 'BindingPattern', 'ShorthandPattern', 'RestPattern']:
+            if pattern.value != '' and pattern.value != '_':
+                names.add(pattern.value)
+        for child in pattern.children:
+            self.comptime_pattern_names(child, names)
+
 
     fn check_changed_constants(self) -> None:
         if self.read_constants.len() == 0:
@@ -104,6 +119,24 @@
         if node.kind == 'ComptimeExpression' and node is site:
             self.error(site.token, 'E0405', 'the value of this `comptime` expression needs the value itself')
             return false
+        if node.kind == 'MatchArm':
+            # Only the guard and result see names introduced by this pattern.
+            if not self.check_constant_reads(node.children.get(0), site, at_site, visited, address, locals, subject, caller):
+                return false
+            let inner = self.copy_fields(locals)
+            self.comptime_pattern_names(node.children.get(0), inner)
+            for index in 1..node.children.len():
+                if not self.check_constant_reads(node.children.get(index), site, at_site, visited, address, inner, subject, caller):
+                    return false
+            return true
+        if node.kind == 'ReceiverMember' and node.children.len() == 2:
+            if not self.check_constant_reads(node.children.get(0), site, at_site, visited, address, locals, subject, caller):
+                return false
+            # The selector belongs to the receiver. Its arguments still read lexical names.
+            for argument in node.children.get(1).children:
+                if not self.check_constant_reads(argument, site, at_site, visited, address, locals, subject, caller):
+                    return false
+            return true
         let owner = self.modules.get(address)
         let bound_here = locals.contains(node.value)
         if not bound_here and node.kind == 'Identifier':
@@ -113,7 +146,8 @@
                 self.error(site.token, 'E0405', `{tick}comptime{tick} cannot read '{node.value}', because a {tick}let{tick} of a module can change`)
                 return false
         if not bound_here and node.kind in ['Identifier', 'ClassMemberAccess'] and address in ['', self.module_name]:
-            let index = at_site ? self.lookup(node.value) : self.module_names.get(node.value, -1)
+            let index = at_site ? self.initializer_bindings.get(constant_site(node), self.lookup(node.value)) :
+                                  self.module_names.get(node.value, -1)
             if index >= 0 and (self.bindings.get(index).mutable or self.bindings.get(index).parameter or
                                self.bindings.get(index).pattern_name or node.value == 'self'):
                 let name = node.value
@@ -153,7 +187,7 @@
                 return self.check_constant_reads(member, site, at_site, visited, imported, subject=subject, caller=caller)
         if not bound_here and node.kind in ['CallExpression', 'IndexedCall']:
             let name = node.value
-            if at_site and address == '' and self.lookup(name) >= 0:
+            if at_site and address == '' and self.initializer_bindings.get(constant_site(node), self.lookup(name)) >= 0:
                 self.error(site.token, 'E0405', `the value of '{name}' is not known at compile time`,
                            help='`comptime` can read literals, functions and constants of a module, and a local `const` made of them')
                 return false

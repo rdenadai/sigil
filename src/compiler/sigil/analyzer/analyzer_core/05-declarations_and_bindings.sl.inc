@@ -508,6 +508,9 @@
                 scalar := match constant_cast(declared, known):
                     Ok(value) => ScalarConstant { number: value.number, real: value.real, text: value.text }
                     Err(_) => None
+        if self.check_budget.checking and node.kind == 'ConstantDeclaration':
+            # Rechecking this initializer after a shadowing let must keep its original bindings.
+            self.remember_constant_names(initializer)
         self.bind_declaration(node, declared, number, callable_required=callable_required, callable_kind=callable_kind, scalar=scalar)
         if self.check_budget.checking and node.kind == 'ConstantDeclaration':
             self.constant_initializers.set(self.bindings.len() - 1, initializer)

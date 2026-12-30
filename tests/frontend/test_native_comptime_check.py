@@ -144,3 +144,28 @@ fn main() -> None:
     )
     assert result.returncode != 0
     assert "E0405" in result.stderr and "the value of 'B' is not known at compile time" in result.stderr
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        "const saved: int64 = B\n    let B: int64 = 9\n    return comptime same(saved)",
+        "let size: int64 = 9\n    return comptime (Point { size: 4 }).size",
+        "let a: int64 = 9\n    return comptime (match Val.C { a: 4 }:\n        C { a } => a\n        _ => 0\n    )",
+    ],
+)
+def test_comptime_uses_declaration_and_pattern_scopes(native_check_binary: Path, tmp_path: Path, body: str) -> None:
+    source = f"""enum Val:
+    B
+    C {{ a: int64 }}
+record Point:
+    size: int64
+const B: int64 = 4
+fn same(x: int64) -> int64:
+    return x
+fn f() -> int64:
+    {body}
+fn main() -> None:
+    print(f())
+"""
+    assert checked(native_check_binary, tmp_path, source) == []
