@@ -29,6 +29,9 @@ export enum Locale:
 
 const SECOND: int64 = 1000000000  # in nanoseconds
 
+# Most parts of a date with two digits are not here, and need no padding.
+const SMALL = ['00', '01', '02', '03', '04', '05', '06', '07', '08', '09']
+
 const MONTHS = [
     'January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November',
     'December'
@@ -506,6 +509,8 @@ pure fn is_exact(part: TimeUnit) -> bool:
     return part == TimeUnit.Hour or part == TimeUnit.Minute or part == TimeUnit.Second
 
 pure fn padded(number: int64, width: int64) -> string:
+    if width == 2 and 0 <= number < 10:
+        return SMALL.get(number)
     let text = string(number)
     loop text.len() < width:
         text := `0{text}`
