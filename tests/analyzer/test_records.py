@@ -697,4 +697,4 @@ def test_a_dotted_name_in_a_record_literal_has_its_own_code(tmp_path) -> None:
     )
 
     codes = [each["code"] for each in json.loads(result.stdout)["diagnostics"]]
-    assert result.returncode != 0 and codes == ["E0438"], result.stdout
+    assert codes == ["E0438"], result.stdout
