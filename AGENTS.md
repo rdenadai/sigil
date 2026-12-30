@@ -57,6 +57,23 @@ Notes on the block:
   See [Python CI](.forgejo/ci/README.md) for updating the baseline.
 - Stop on first failure. While iterating, rerun only the failing tool.
 
+## Versions and roadmap
+
+Decided on 2026-12-30.
+
+- Once the migration in PR #657 is merged, the compiler written in Sigil becomes
+  the default compiler of the language, in a PR of its own. The Python compiler
+  then stays only as history. Until that PR lands, the Python compiler is the
+  default and the reference.
+- Versions are `vMAJOR.MINOR.PATCH`. The first published one is `v0.1.0`, the
+  first build of the compiler written in Sigil. It also seeds later builds.
+  Publish it only after the switch of the default.
+- Before `v1.0.0`, raise `MINOR` for a new feature or an incompatible change and
+  `PATCH` for a fix.
+- `v1.0.0` follows three stages, in this order: implement every `accepted` SEP,
+  port the tests that are still in Python to Sigil, then a larger stage of fine
+  tuning.
+
 ## Layout
 
 ```
