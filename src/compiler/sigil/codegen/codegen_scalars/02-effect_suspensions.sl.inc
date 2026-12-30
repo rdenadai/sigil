@@ -119,6 +119,11 @@
             return Err(unsupported(clause))
         let reference = clause.children.get(count - 2)
         let operation_key = self.effect_key(reference)
+        if (node.children.len() == 2 and forwarding is None and not instance and statements.len() in [3, 4] and
+            statements.get(statements.len() - 2).kind == 'ForStatement' and
+            list_element(self.node_kind(statements.get(statements.len() - 2).children.get(1))) != ''):
+            let operation = try self.effect_operation(reference)
+            return self.handle_list_fold(node, clause, computation, operation, operation_key, statements, cleanup)
         if node.children.len() == 2 and wrapped is None and forwarding is None and not instance:
             if statements.len() == 3 and statements.get(1).kind == 'ForStatement' and computation.parameters.len() == 0:
                 let operation = try self.effect_operation(reference)
@@ -690,7 +695,8 @@
         return arguments
 
     fn emit_split_clause(self, label: string, clause: Node, resumption: EffectResumption, outer: string,
-                         operation: Signature, payload: string, environment: string = '') -> Result[Operand, CodegenError]:
+                         operation: Signature, payload: string, environment: string = '',
+                         define_only: bool = false) -> Result[Operand, CodegenError]:
         let staged = environment != ''
         let written: list[Node] = []
         let bindings = clause.children.get(clause.children.len() - 1).children
@@ -733,6 +739,8 @@
         let callback = `@{label}.clause`
         let header = `internal {returned} {callback}({', '.join(parameters)})`
         self.native_declarations.set(callback, '\n'.join(emitter.defined_function(header, emitter.lines)))
+        if define_only:
+            return Ok(Operand { kind: resumption.returned, value: '' })
         let value = self.invoke_split(returned, callback, ', '.join(arguments))
         return Ok(Operand { kind: resumption.returned, value: value, owned: self.needs_storage(resumption.returned) })
 
