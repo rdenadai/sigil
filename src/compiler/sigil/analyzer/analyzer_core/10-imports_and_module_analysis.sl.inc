@@ -596,6 +596,8 @@
                 parameters.append(Node('Parameter', name, anchor, [Node('TypeAnnotation', 'FLOAT64', anchor, [])]))
                 kinds.append('float64')
             let signature = Signature(entry.name, anchor, parameters, kinds, 'float64', [], self.empty_generics)
+            # The scalar math registry contains only pure float64 operations.
+            signature.pure := true
             self.register_intrinsic(signature, entry.implementation)
 
     fn register_encoders(self, anchor: Token) -> None:

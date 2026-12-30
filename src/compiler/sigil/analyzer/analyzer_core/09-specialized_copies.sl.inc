@@ -15,7 +15,7 @@
             for call in self.copy_calls:
                 let caller = call.caller
                 let target = call.target
-                let tuples = target.tuple_copies.len()
+                let tuples = call.overrides_only ? 0 : target.tuple_copies.len()
                 for index in call.tuples..tuples:
                     let template = self.records.substitute(target.tuple_copies.get(index), target.class_bindings)
                     let kind = self.records.substitute(template, call.bindings)
@@ -29,7 +29,7 @@
                             self.error(call.token, 'E0379', `Recursive class field involving '{cycle}'`)
                             return
                 call.tuples := tuples
-                let fields = target.stored_fields.len()
+                let fields = call.overrides_only ? 0 : target.stored_fields.len()
                 for index in call.fields..fields:
                     let template = self.records.substitute(target.stored_fields.get(index), target.class_bindings)
                     let kind = self.records.substitute(template, call.bindings)
@@ -40,3 +40,67 @@
                     else if not self.check_record_storage(kind, call.token):
                         return
                 call.fields := fields
+                let methods = target.pure_methods.len()
+                for index in call.methods..methods:
+                    let use = target.pure_methods.get(index)
+                    let template = self.records.substitute(use.receiver, target.class_bindings)
+                    let kind = self.records.substitute(template, call.bindings)
+                    if kind.contains('$') and caller is Signature:
+                        let inherited = PureMethodUse { ...use, receiver: kind }
+                        if not caller.pure_methods.contains(inherited):
+                            caller.pure_methods.append(inherited)
+                            changed := true
+                    else if not self.check_specialized_method(use, kind, call):
+                        return
+                call.methods := methods
+
+    fn check_specialized_method(self, use: PureMethodUse, kind: string, call: CopyCall) -> bool:
+        let layout = self.classes.get(self.records.base(kind))
+        if layout is not ClassLayout:
+            self.skip(call.token)
+            return false
+        if layout.module_name != self.module_name:
+            self.skip(call.token)
+            return false
+        let checked: set[string] = {}
+        for concrete in self.class_order:
+            if concrete.is_abstract or not concrete.order.contains(layout.name):
+                continue
+            let owner = self.find_class_owner(concrete, use.name, true)
+            if owner is not ClassLayout:
+                self.skip(call.token)
+                return false
+            if checked.add(owner.name) and not self.check_method_target(use, layout, owner, call):
+                return false
+        return true
+
+    fn check_method_target(self, use: PureMethodUse, layout: ClassLayout, owner: ClassLayout, call: CopyCall) -> bool:
+        if owner.module_name != self.module_name:
+            self.skip(call.token)
+            return false
+        let method = owner.methods.get(use.name)
+        if method is not ClassMethod or method.is_abstract or method.is_static:
+            self.skip(call.token)
+            return false
+        if method.signature.pure:
+            return true
+        # Protocol dispatch supplies every parameter, evaluating any
+        # omitted default from the requirement in the calling context.
+        let failure = prove_local_purity(method.signature, self.module_name, self.exports, self.modules, owner=owner.name,
+                                         supplied=method.signature.parameters.len())
+        if failure is not PurityFailure:
+            return true
+        if failure.description == '':
+            self.skip(call.token)
+            return false
+        let target = `{owner.node.value}.{use.name}`
+        if use.promised:
+            let bound = self.records.shown(use.bound, source_types=true)
+            let note = `See line {failure.token.line}. A pure function is needed because the protocol declares '{use.name}' pure`
+            self.error(call.token, 'E0393', `'{layout.node.value}' does not fit '{bound}': '{target}' is not pure: it {failure.description}`, note=note)
+        else:
+            let routine = call.target.name
+            let note = use.subject == routine or use.subject.ends_with(`.{routine}`) ? '' : `'{routine}' calls '{use.subject}'`
+            self.error(call.token, 'E0393', `'{use.subject}' is declared pure but '{target}' is not`,
+                       note=note, help=`Remove the effects of '{target}', or use another type`)
+        return false

@@ -40,6 +40,10 @@ class LocalPurity:
     active_defaults: set[string] = {}
     type_arguments: map[string, string] = {}
     method_mode: bool = false
+    checking_pure_body: bool = false
+    owns_receiver: bool = false
+    local_callbacks: set[string] = {}
+    fresh_instances: map[string, string] = {}
     constructor_owner: string = ''
 
     fn new(home: string, entry: ModuleExports, imports: map[string, ModuleExports]):
@@ -219,8 +223,10 @@ class LocalPurity:
                 let value = node.children.get(initializer)
                 let name = `{module_name}:{info.binding_index}`
                 let collection_literal = value.kind in ['ListLiteral', 'MapLiteral', 'SetLiteral', 'ArrayLiteral']
-                let invocation = value.kind == 'CallExpression' ? self.info(value, module_name) : None
-                let instance = invocation is Annotation and invocation.reference_module == '@new'
+                let instance = (value.kind == 'CallExpression' and self.classes.get(info.inferred) is ClassLayout and
+                                self.fresh_instance(value, module_name, info.inferred, {}))
+                if instance:
+                    self.fresh_instances.set(name, info.inferred)
                 if instance or collection_literal or (info.inferred.starts_with('list[') and self.fresh_list_source(value, module_name, {}, {})):
                     self.fresh_literals.add(name)
                 else if value.kind == 'Identifier':
@@ -252,6 +258,36 @@ class LocalPurity:
                     self.assigned.add(`{module_name}:{info.binding_index}`)
         for child in node.children:
             self.collect_local_storage(child, module_name)
+
+    # A factory is fresh only when every path constructs the returned
+    # object and the remaining statements initialize its own fields.
+    fn fresh_instance(self, node: Node, module_name: string, kind: string, seen: set[string]) -> bool:
+        let info = self.info(node, module_name)
+        if node.kind != 'CallExpression' or info is not Annotation or info.inferred != kind:
+            return false
+        if info.reference_module == '@new':
+            return true
+        if info.binding_index >= 0 or info.reference_module != module_name:
+            return false
+        let unit = self.units.get(module_name)
+        if unit is not ModuleExports or not seen.add(info.reference_name):
+            return false
+        let factory = unit.proof_functions.get(info.reference_name)
+        if factory is not Signature or factory.body.len() < 2:
+            return false
+        let temporary = factory.body.get(0)
+        let last = factory.body.get(factory.body.len() - 1)
+        if (temporary.kind != 'VariableDeclaration' or temporary.children.len() == 0 or last.kind != 'ReturnStatement' or
+            last.children.len() != 1 or last.children.get(0).kind != 'Identifier' or last.children.get(0).value != temporary.value):
+            return false
+        for index in 1..factory.body.len() - 1:
+            let statement = factory.body.get(index)
+            if statement.kind != 'AssignmentExpression':
+                return false
+            let target = statement.children.get(0)
+            if target.kind != 'ClassMemberAccess' or target.value != temporary.value:
+                return false
+        return self.fresh_instance(temporary.children.get(temporary.children.len() - 1), module_name, kind, seen)
 
     fn pattern_storage(self, token: Token, name: string) -> string:
         return `{token.line}:{token.column}:{name}`
@@ -317,7 +353,7 @@ class LocalPurity:
             name := original
         return false
 
-    pub fn prove(self, signature: Signature, module_name: string, owner: string) -> Option[PurityFailure]:
+    pub fn prove(self, signature: Signature, module_name: string, owner: string, supplied: int64 = 0) -> Option[PurityFailure]:
         if signature.class_callable and owner == '':
             return PurityFailure { token: signature.token }
         self.method_mode := owner != ''
@@ -341,6 +377,6 @@ class LocalPurity:
         loop true:
             let count = self.allocated.len()
             self.checked := {}
-            let failure = self.routine(signature, module_name, owner)
+            let failure = self.routine(signature, module_name, owner, supplied=supplied)
             if failure is PurityFailure or self.allocated.len() == count:
                 return failure

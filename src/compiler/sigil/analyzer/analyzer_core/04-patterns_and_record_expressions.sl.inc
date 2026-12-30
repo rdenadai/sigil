@@ -523,9 +523,14 @@
                 let required = layout.methods.get(member.value)
                 if required is not ClassMethod or required.is_static:
                     continue
-                if required.signature.pure and self.current_signature is Signature and (self.current_signature ?? required.signature).pure:
-                    self.skip(member.token)
-                    return ''
+                let caller = self.current_signature
+                if caller is Signature and caller.pure:
+                    # Protocol values dispatch dynamically. A type parameter
+                    # instead has a concrete method at every specialization.
+                    let use = PureMethodUse { receiver: receiver, bound: bound, name: member.value,
+                                              subject: self.scope, promised: required.signature.pure }
+                    if not caller.pure_methods.contains(use):
+                        caller.pure_methods.append(use)
                 if not self.associated_member_available(layout, bound, member):
                     return ''
                 let signature = self.bound_method_signature(layout, bound, required, receiver)

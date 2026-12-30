@@ -29,7 +29,7 @@ from analyzer_standard_math import math_intrinsics
 
 const SETTINGS_TYPE = 'sigil_module_3_std_6_system_8_settings___Settings'
 const SETTINGS_MODULE = 'std.system.settings'
-from analyzer_symbols import AnalysisIssue, Annotation, Binding, CallPlacement, CallableDefaultCheck, CollectionCheck, CopyCall, LargeFloat, SpecializedCall, GenericParameters, LexicalScope, OpenVariant, ProtocolWitness, Signature
+from analyzer_symbols import AnalysisIssue, Annotation, Binding, CallPlacement, CallableDefaultCheck, CollectionCheck, CopyCall, PureMethodUse, LargeFloat, SpecializedCall, GenericParameters, LexicalScope, OpenVariant, ProtocolWitness, Signature
 
 const REFINEMENT_ISSUE = '.refinement.Error'
 const PROPERTY_DRAW = 'std.language.testing.Draw'

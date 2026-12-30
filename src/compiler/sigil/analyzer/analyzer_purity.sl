@@ -13,6 +13,7 @@ export record PurityFailure:
     note: string = ''
     code: string = ''
     copied: bool = false
+    help: string = ''
 
 fn scalar(kind: string) -> bool:
     return kind in ['int8', 'int32', 'int64', 'byte', 'char', 'bool', 'float32', 'float64', 'complex', 'string', 'none']

@@ -90,6 +90,9 @@
                 let info = self.annotations.get(index)
                 let binding = info.binding_index
                 if binding >= 0 and binding < first_binding and self.bindings.get(binding).scope != 'module':
+                    let capture = self.bindings.get(binding)
+                    if capture.parameter and self.records.base(capture.type_name) == 'PureCallable':
+                        continue
                     self.skip(info.token)
                     return ''
             let name = `<lambda:{node.token.line}:{node.token.column}>`

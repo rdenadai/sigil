@@ -36,7 +36,8 @@
                 else:
                     if node.children.len() == 0:
                         return None
-                    return self.selector(node.children.get(0), module_name, owner, false, field)
+                    let fresh = owned_collection and self.own_list_field(receiver, node.value)
+                    return self.selector(node.children.get(0), module_name, owner, false, field, fresh)
         if unit is ModuleExports and node.kind == 'ClassMemberAccess':
             let layout = unit.layouts.get(receiver)
             if layout is RecordLayout:
@@ -55,12 +56,19 @@
             let failure = self.sequence(node.children, module_name, owner)
             if failure is PurityFailure:
                 return failure
-            if info.reference_module == '@protocol-method' and unit is ModuleExports:
+            if (info.reference_module == '@protocol-method' or
+                info.reference_module == '@bound-method' and self.checking_pure_body) and unit is ModuleExports:
                 let interface_layout = unit.layouts.protocol_layout(self.resolved_type(info.reference_name, module_name))
                 if interface_layout is RecordLayout:
                     let method = interface_layout.methods.get(node.value)
-                    if method is ClassMethod and method.signature.pure:
-                        return self.protocol_defaults(node, method.signature)
+                    if method is ClassMethod:
+                        if method.signature.pure or info.reference_module == '@bound-method':
+                            return self.protocol_defaults(node, method.signature, module_name)
+                        let target = interface_layout.source_name
+                        let action = `calls '{target}.{node.value}', which the protocol does not declare pure`
+                        let tick = '`'
+                        let help = `Declare '{node.value}' with {tick}pure fn{tick} in the protocol '{target}', or drop {tick}pure{tick}`
+                        return PurityFailure { token: node.token, description: action, action: action, reason: action, help: help }
             if info.reference_module in ['@method', '@method-fallback', '@super']:
                 return self.dispatch(node, info, module_name)
             if (info.reference_module == '@provided-clone' and node.value == 'clone' and
@@ -90,7 +98,7 @@
             return PurityFailure { token: node.token }
         return node.children.len() == 0 ? None : self.selector(node.children.get(0), module_name, owner, writing, info.inferred)
 
-    fn protocol_defaults(self, call: Node, method: Signature) -> Option[PurityFailure]:
+    fn protocol_defaults(self, call: Node, method: Signature, caller: string) -> Option[PurityFailure]:
         # Omitted expressions belong to the requirement, not the concrete
         # implementation. They execute in the caller's purity context.
         let supplied: set[int64] = {}
@@ -107,7 +115,16 @@
             let key = `{method.module_name}:{template.token.line}:{template.token.column}`
             if not self.active_defaults.add(key):
                 return PurityFailure { token: call.token }
+            let previous = self.owned_parameters
+            let owned = self.owned_arguments(call, method, caller)
+            if owned.len() > 0:
+                self.owned_parameters := previous.clone()
+                for position in owned:
+                    let slot = self.info(method.parameters.get(position), method.module_name)
+                    if slot is Annotation and slot.binding_index >= 0:
+                        self.owned_parameters.add(`{method.module_name}:{slot.binding_index}`)
             let failure = self.node(template, method.module_name, '')
+            self.owned_parameters := previous
             let _ = self.active_defaults.remove(key)
             if failure is not PurityFailure:
                 continue
@@ -121,6 +138,27 @@
             return PurityFailure { token: call.token, code: failure.code, description: description,
                                    reason: failure.reason, action: action, note: note }
         return None
+
+    fn own_list_field(self, kind: string, name: string) -> bool:
+        let layout = self.classes.get(kind)
+        if layout is not ClassLayout or layout.bases.len() != 0:
+            return false
+        let field = layout.fields.get(name)
+        if field is not ClassField or not field.initialized:
+            return false
+        let start = field.node.children.get(0).kind == 'TypeAnnotation' ? 1 : 0
+        if field.node.children.get(start).kind != 'ListLiteral':
+            return false
+        let ctor = layout.methods.get('new')
+        if ctor is ClassMethod:
+            for statement in ctor.signature.body:
+                if statement.kind != 'AssignmentExpression':
+                    return false
+                let target = statement.children.get(0)
+                if (target.kind != 'ClassMemberAccess' or target.value != 'self' or target.children.len() != 1 or
+                    target.children.get(0).value == name):
+                    return false
+        return true
 
     fn borrowed_class_field_type(self, unit: ModuleExports, receiver: string, name: string) -> string:
         let kind = self.classes.get(unit.layouts.base(receiver))
@@ -184,6 +222,9 @@
         let subject = self.binding(info.binding_index, module_name)
         if subject is not Binding:
             return PurityFailure { token: node.token }
+        if (subject.scope == 'module' and node.children.len() == 1 and node.children.get(0).kind == 'CallExpression' and
+            mutates_collection(node.children.get(0).value)):
+            return impurity_at(node, `changes the module variable '{subject.name}'`)
         let failure = self.storage(subject, node, writing)
         if failure is PurityFailure:
             return failure
@@ -199,8 +240,22 @@
             # Record invariants borrow the enclosing record as a whole.
             let name = subject.scope.starts_with('.record.invariant.') ? '.contract.record' : subject.name
             parameter := BorrowedParameter { token: node.token, name: name }
+        let key = `{module_name}:{info.binding_index}`
+        let fresh = not self.assigned.contains(key) and self.fresh_instances.get(key, '') == subject.type_name
+        if fresh and not writing and selection.kind == 'CallExpression':
+            let selected = self.info(selection, module_name)
+            let layout = self.classes.get(subject.type_name)
+            if (selected is Annotation and selected.reference_module == '@method' and
+                selected.reference_name == subject.type_name and layout is ClassLayout):
+                let method = layout.methods.get(selection.value)
+                if method is ClassMethod and not method.is_static:
+                    let failure = self.sequence(selection.children, module_name, owner)
+                    if failure is PurityFailure:
+                        return failure
+                    return self.through_call(method.signature, layout.module_name, layout.name, selection, owned_self=true)
+        let owns = self.local_collection(info.binding_index, module_name) or self.owns_receiver and node.value == 'self'
         return self.selector(selection, module_name, owner, writing, self.resolved_type(subject.type_name, module_name),
-                             self.local_collection(info.binding_index, module_name), parameter)
+                             owns, parameter)
 
     fn identifier(self, node: Node, module_name: string, writing: bool) -> Option[PurityFailure]:
         let info = self.info(node, module_name)
@@ -298,7 +353,61 @@
                 return part
         return None
 
+    fn scalar_closure(self, closure: Node, module_name: string, owner: string) -> Option[PurityFailure]:
+        let unit = self.units.get(module_name)
+        let info = self.info(closure, module_name)
+        if (unit is not ModuleExports or info is not Annotation or
+            unit.layouts.base(info.inferred) not in ['Callable', 'Lambda', 'PureCallable']):
+            return PurityFailure { token: closure.token }
+        for kind in unit.layouts.arguments(info.inferred):
+            if not text_scalar(kind):
+                return PurityFailure { token: closure.token }
+        for parameter in closure.children.get(0).children:
+            if parameter.children.len() != 1:
+                return PurityFailure { token: parameter.token }
+        return self.sequence(closure.children.get(2).children, module_name, owner)
+
+    fn pipeline(self, node: Node, module_name: string, owner: string) -> Option[PurityFailure]:
+        let source = node.children.get(0)
+        let stage = node.children.get(1)
+        let invocation = Node('CallExpression', stage.value, node.token, [])
+        let target = self.info(invocation, module_name)
+        let unit = self.units.get(module_name)
+        if (unit is not ModuleExports or target is not Annotation or target.binding_index >= 0 or target.reference_module != '' or
+            stage.value not in ['transform', 'filter', 'reduce', 'to_list'] or
+            unit.proof_functions.get(stage.value) is Signature):
+            return PurityFailure { token: stage.token }
+        if source.kind != 'PipeExpression' and unit.layouts.base(self.kind(source, module_name)) not in ['list', 'array']:
+            return PurityFailure { token: source.token }
+        let count: int64 = stage.value == 'reduce' ? 2 : stage.value == 'to_list' ? 0 : 1
+        if stage.children.len() != count or count > 0 and stage.children.get(count - 1).kind != 'LambdaExpression':
+            # A callable variable may refer to impure code even when its
+            # initializer is pure. Only prove inline lambdas here.
+            return PurityFailure { token: stage.token }
+        let failure = self.node(source, module_name, owner)
+        if failure is PurityFailure:
+            return failure
+        for argument in stage.children:
+            let problem = argument.kind == 'LambdaExpression' ? self.scalar_closure(argument, module_name, owner) :
+                          self.node(argument, module_name, owner)
+            if problem is PurityFailure:
+                return problem
+        return None
+
     fn node(self, node: Node, module_name: string, owner: string) -> Option[PurityFailure]:
+        if node.kind == 'PipeExpression':
+            return self.pipeline(node, module_name, owner)
+        if (node.kind == 'FunctionDeclaration' or node.kind == 'VariableDeclaration' and node.children.len() > 0 and
+            node.children.get(node.children.len() - 1).kind == 'LambdaExpression'):
+            let info = self.info(node, module_name)
+            if info is not Annotation or info.binding_index < 0:
+                return PurityFailure { token: node.token }
+            let closure = node.kind == 'FunctionDeclaration' ? node : node.children.get(node.children.len() - 1)
+            let failure = self.scalar_closure(closure, module_name, owner)
+            if failure is PurityFailure:
+                return failure
+            self.local_callbacks.add(`{module_name}:{info.binding_index}`)
+            return None
         if (node.kind == 'CustomNumericLiteral' or node.kind == 'UnaryExpression' and node.token.kind == '-' and
             node.children.get(0).kind == 'CustomNumericLiteral'):
             let unit = self.units.get(module_name)
@@ -387,6 +496,13 @@
                 let field = target.children.get(0).value
                 return PurityFailure { token: node.token, description: 'changes `self`', code: 'E0391',
                                        note: `The function assigns the field '{field}'` }
+            if (target.kind == 'ClassMemberAccess' and target.children.len() == 1 and target.children.get(0).kind == 'Identifier'
+                and node.children.len() == 2 and node.children.get(1).kind == 'ListLiteral' and node.token.kind == ':='):
+                let info = self.info(target, module_name)
+                if info is Annotation:
+                    let key = `{module_name}:{info.binding_index}`
+                    if self.fresh_instances.get(key) is string and not self.assigned.contains(key):
+                        return self.node(node.children.get(1), module_name, owner)
             let failure = target.kind == 'Identifier' ? self.identifier(target, module_name, true) :
                 self.member(target, module_name, owner, true, node.token)
             if failure is PurityFailure or node.children.len() == 1:
@@ -504,10 +620,11 @@
         return self.sequence(node.children, module_name, owner)
 
 export fn prove_local_purity(signature: Signature, module_name: string, unit: ModuleExports,
-                             imports: map[string, ModuleExports], allowed_effect: string = '', owner: string = '') -> Option[PurityFailure]:
+                             imports: map[string, ModuleExports], allowed_effect: string = '', owner: string = '',
+                             supplied: int64 = 0) -> Option[PurityFailure]:
     let proof = LocalPurity(module_name, unit, imports)
     proof.allowed_effect := allowed_effect
-    return proof.prove(signature, module_name, owner)
+    return proof.prove(signature, module_name, owner, supplied)
 
 fn contract_write(node: Node) -> Option[PurityFailure]:
     if node.kind == 'AssignmentExpression' or node.kind == 'UnaryExpression' and node.token.kind in ['++', '--']:

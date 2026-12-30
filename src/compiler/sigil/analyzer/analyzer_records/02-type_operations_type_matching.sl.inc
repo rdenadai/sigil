@@ -63,7 +63,9 @@
                 if enumeration is EnumLayout:
                     return enumeration.source_name
             return describe_record_type(kind)
-        if shape.base in ['Callable', 'PureCallable'] or shape.base.starts_with('Callable!'):
+        if shape.base == 'PureCallable':
+            return 'callable & {}'
+        if shape.base == 'Callable' or shape.base.starts_with('Callable!'):
             return 'callable'
         if shape.base == 'Lambda':
             return '<lambda>'
@@ -151,7 +153,8 @@
                 return self.accepts(payload, actual)
             if given is AppliedRecord and given.base == wanted.base:
                 if (wanted.base in ['list', 'array', 'set', 'map'] and
-                    (target.contains('.refined.') or actual.contains('.refined.'))):
+                    (target.contains('.refined.') or actual.contains('.refined.') or
+                     target.contains('PureCallable[') or actual.contains('PureCallable['))):
                     return false
                 if actual.contains('.refined.') and self.widens_refined_record(target, actual):
                     return true

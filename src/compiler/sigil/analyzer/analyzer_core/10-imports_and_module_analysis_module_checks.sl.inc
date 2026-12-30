@@ -75,7 +75,7 @@
                            note=failure.note, help='Change a copy that has a name of its own, or finish the changes of a new object before you store it, or drop `pure`')
             else:
                 self.error(failure.token, 'E0390', `{subject} {failure.description}`,
-                           note=failure.note, help='Remove the statement, or drop `pure`')
+                           note=failure.note, help=failure.help == '' ? 'Remove the statement, or drop `pure`' : failure.help)
 
     fn check_purity_promises(self) -> None:
         for signature in self.signatures:

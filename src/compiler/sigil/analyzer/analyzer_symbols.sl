@@ -75,6 +75,13 @@ export class GenericParameters:
     pub bounds: map[string, list[string]] = {}
     pub aliases: map[string, string] = {}
 
+export record PureMethodUse:
+    receiver: string
+    bound: string
+    name: string
+    subject: string
+    promised: bool
+
 export class Signature:
     pub name: string
     pub token: Token
@@ -91,6 +98,7 @@ export class Signature:
     pub type_uses: list[string] = []
     pub tuple_copies: list[string] = []
     pub stored_fields: list[string] = []
+    pub pure_methods: list[PureMethodUse] = []
     pub hash_uses: list[string] = []
     pub boxed_records: list[tuple[string, string]] = []
     pub print_uses: list[string] = []
@@ -135,6 +143,8 @@ export class CopyCall:
     pub target: Signature
     pub bindings: map[string, string]
     pub token: Token
+    pub methods: int64 = 0
+    pub overrides_only: bool = false
     pub tuples: int64 = 0
     pub fields: int64 = 0
 

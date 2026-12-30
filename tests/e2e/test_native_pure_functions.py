@@ -430,3 +430,49 @@ fn main() -> None:
     else:
         assert result.returncode == 0, result.stderr
         assert result.stdout == "2\n"
+
+
+@pytest.mark.parametrize("noisy", [False, True])
+def test_generic_purity_follows_overrides_through_a_forwarder(tmp_path: Path, noisy: bool) -> None:
+    action = "print(2)" if noisy else "let _ = 2"
+    source = f"""\
+protocol Sized:
+    pure fn size(self) -> int32
+class Base:
+    pub fn size(self) -> int32:
+        return 1
+class Sub(Base):
+    pub override fn size(self) -> int32:
+        {action}
+        return 2
+pure fn size[T: Sized](x: T) -> int32:
+    return x.size()
+pure fn forward[T: Sized](x: T) -> int32:
+    return size(x)
+fn main() -> None:
+    let x: Base = Sub()
+    print(forward(x))
+"""
+    result = run_program(tmp_path, source, capture_native_output=True)
+    if noisy:
+        assert result.returncode != 0
+        assert "E0393" in result.stderr
+        assert "'Sub.size' is not pure" in result.stderr
+    else:
+        assert result.returncode == 0, result.stderr
+        assert result.stdout == "2\n"
+
+
+def test_mutable_list_cannot_drop_a_pure_callback_promise(tmp_path: Path) -> None:
+    source = """\
+pure fn identity(x: int32) -> int32:
+    return x
+fn main() -> None:
+    let promised: list[Callable[int32, int32] & {}] = [identity]
+    let ordinary: list[Callable[int32, int32]] = promised
+    print(ordinary.len())
+"""
+    result = run_program(tmp_path, source, capture_native_output=True)
+    assert result.returncode != 0
+    assert "E0300" in result.stderr
+    assert "Cannot assign list[callable & {}] to list[callable]" in result.stderr

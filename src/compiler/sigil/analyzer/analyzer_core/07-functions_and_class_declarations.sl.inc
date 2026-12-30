@@ -233,6 +233,7 @@
         # when the generic class body is visited later.
         signature.tuple_copies := template.tuple_copies
         signature.stored_fields := template.stored_fields
+        signature.pure_methods := template.pure_methods
         signature.class_bindings := bound
         signature.class_instantiation := receiver
         signature.asynchronous := template.asynchronous

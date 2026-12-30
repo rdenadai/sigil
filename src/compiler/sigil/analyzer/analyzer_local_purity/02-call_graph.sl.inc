@@ -1,5 +1,6 @@
     fn routine(self, signature: Signature, module_name: string, owner: string,
-               types: map[string, string] = {}, owned: list[int64] = [], pulled: bool = false) -> Option[PurityFailure]:
+               types: map[string, string] = {}, owned: list[int64] = [], supplied: int64 = 0,
+               owned_self: bool = false, pulled: bool = false) -> Option[PurityFailure]:
         let previous = self.type_arguments
         let caller_storage = self.owned_parameters
         self.type_arguments := types
@@ -8,15 +9,22 @@
             let parameter = self.info(signature.parameters.get(index), module_name)
             if parameter is Annotation and parameter.binding_index >= 0:
                 self.owned_parameters.add(`{module_name}:{parameter.binding_index}`)
-        let result = self.check_routine(signature, module_name, owner, owned, pulled)
+        let previous_pure = self.checking_pure_body
+        self.checking_pure_body := signature.pure
+        let previous_receiver = self.owns_receiver
+        self.owns_receiver := owned_self
+        let result = self.check_routine(signature, module_name, owner, owned, supplied, pulled)
+        self.owns_receiver := previous_receiver
+        self.checking_pure_body := previous_pure
         self.owned_parameters := caller_storage
         self.type_arguments := previous
         return result
 
-    fn check_routine(self, signature: Signature, module_name: string, owner: string, owned: list[int64], pulled: bool) -> Option[PurityFailure]:
+    fn check_routine(self, signature: Signature, module_name: string, owner: string, owned: list[int64], supplied: int64, pulled: bool) -> Option[PurityFailure]:
         if signature.native_intrinsic != '':
             let unit = self.units.get(module_name)
-            if signature.pure and unit is ModuleExports and self.structural(signature.return_type, unit, {}):
+            if signature.pure and unit is ModuleExports and (signature.native_intrinsic == 'sigil_file_memory' or
+                                                            self.structural(signature.return_type, unit, {})):
                 return None
             return PurityFailure { token: signature.token }
         # A pure declaration still has to prove the body of the task or
@@ -29,7 +37,7 @@
                 if self.allowed_effect == '':
                     return PurityFailure { token: signature.token }
                 return impurity_at(Node('FunctionDeclaration', signature.name, signature.token, []), 'can perform another effect')
-        let key = `{module_name}:{owner}:{signature.name}`
+        let key = `{module_name}:{owner}:{signature.name}:{supplied}:{self.owns_receiver}`
         for index in owned:
             key := `{key}:owned={index}`
         if self.type_arguments.len() != 0:
@@ -40,13 +48,23 @@
                 key := `{key}:{name}={resolved}`
         if self.checked.contains(key) or not self.active.add(key):
             return None
-        if self.borrowed_inputs:
-            for statement in signature.body:
-                self.collect_local_storage(statement, module_name)
+        for index in 0..signature.body.len():
+            let statement = signature.body.get(index)
+            # An unconditional empty-list rebind before any alias can
+            # escape owns its new storage. Later writes cancel that proof.
+            if (index == 0 and statement.kind == 'AssignmentExpression' and statement.token.kind == ':=' and
+                statement.children.get(0).kind == 'Identifier' and statement.children.get(1).kind == 'ListLiteral' and
+                statement.children.get(1).children.len() == 0):
+                let target = self.info(statement.children.get(0), module_name)
+                if target is Annotation and target.binding_index >= 0:
+                    self.fresh_literals.add(`{module_name}:{target.binding_index}`)
+                    continue
+            self.collect_local_storage(statement, module_name)
         let previous_constructor = self.constructor_owner
         self.constructor_owner := signature.name == 'new' ? owner : ''
         # Check defaults in the callee's scope too, including calls that omit an argument.
-        for param in signature.parameters:
+        for index in supplied..signature.parameters.len():
+            let param = signature.parameters.get(index)
             if param.children.len() > 1:
                 let failure = self.node(param.children.get(1), module_name, owner)
                 if failure is PurityFailure:
@@ -69,8 +87,8 @@
 
     fn through_call(self, signature: Signature, module_name: string, owner: string, site: Node,
                     types: map[string, string] = {}, owned: list[int64] = [], display: string = '',
-                    overriding: bool = false, pulled: bool = false) -> Option[PurityFailure]:
-        let failure = self.routine(signature, module_name, owner, types, owned, pulled)
+                    overriding: bool = false, supplied: int64 = 0, owned_self: bool = false, pulled: bool = false) -> Option[PurityFailure]:
+        let failure = self.routine(signature, module_name, owner, types, owned, supplied, owned_self, pulled)
         if failure is not PurityFailure:
             return None
         if failure.description == '':
@@ -89,6 +107,7 @@
             return PurityFailure { token: site.token }
         let previous = self.type_arguments
         self.allocated.add(layout.name)
+        let invocation: Option[Node] = site
         for ancestor in layout.order:
             let part = self.classes.get(ancestor)
             if part is not ClassLayout:
@@ -106,7 +125,20 @@
                         return failure
             let method = part.methods.get('new')
             if method is ClassMethod:
-                let failure = self.through_call(method.signature, part.module_name, part.name, site, types)
+                # A single parent receives the actual arguments of super,
+                # not the defaults of an unrelated constructor invocation.
+                let supplied: int64 = 0
+                if invocation is Node and invocation.kind == 'CallExpression':
+                    for argument in invocation.children:
+                        if argument.kind in ['NamedArgument', 'SpreadExpression', 'TypeArguments'] or supplied >= method.signature.parameters.len():
+                            break
+                        supplied += 1
+                let failure = self.through_call(method.signature, part.module_name, part.name, site, types, supplied=supplied)
+                invocation := None
+                if part.bases.len() == 1 and method.signature.body.len() > 0:
+                    let first = method.signature.body.get(0)
+                    if first.kind == 'CallExpression' and first.value == 'super':
+                        invocation := first
                 if failure is PurityFailure:
                     self.type_arguments := previous
                     return failure
@@ -332,6 +364,10 @@
             return self.refinement_check(site, self.resolved_type(info.inferred, module_name), module_name)
         if address == '@alias-cast':
             return self.cast_arguments(invocation, module_name)
+        if address in ['', '@local-function'] and info.binding_index >= 0:
+            let key = `{module_name}:{info.binding_index}`
+            if self.local_callbacks.contains(key) and not self.assigned.contains(key):
+                return None
         if address == '' and info.binding_index >= 0:
             let binding = self.binding(info.binding_index, module_name)
             let unit = self.units.get(module_name)
