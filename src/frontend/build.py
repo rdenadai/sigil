@@ -116,9 +116,18 @@ def _self_host(source: Path, stage_one: Path, llvm_args: tuple[str, ...], build_
         print("Stage 1 could not build stage 2.", file=sys.stderr)
         return None
 
-    # The driver uses libuv, environment variables, the regex parser for source patterns, and matrices at comptime.
+    # The driver uses libuv, environment variables and the regex parser for source patterns. Its comptime evaluation
+    # calls the matrices, files, digests and passwords of the standard library.
     parts = RuntimeParts(
-        async_runtime=True, event_loop=True, environment=True, patterns=True, matrices=True, optimize=True
+        async_runtime=True,
+        event_loop=True,
+        environment=True,
+        patterns=True,
+        matrices=True,
+        files=True,
+        digests=True,
+        passwords=True,
+        optimize=True,
     )
     if not link_program(stage_two_object, stage_two, build_dir, LinkOptions(args=llvm_args), parts):
         return None
