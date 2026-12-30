@@ -45,20 +45,27 @@
                         return true
         return false
 
+    # Match original operands before introducing any of the new names.
+    # A rest binding retains a tuple, so it is never a direct receiver alias.
+    fn unpacked_receivers(self, pattern: Node, source: Node, receivers: set[string]) -> None:
+        let value = source
+        loop value.kind == 'Parenthesized':
+            value := value.children.get(0)
+        if pattern.kind == 'IdentifierPattern' and value.kind == 'Identifier':
+            let origin = self.lookup(value.value)
+            if value.value == 'self' or self.receiver_aliases.contains(origin):
+                receivers.add(pattern.value)
+        else if pattern.kind == 'TuplePattern' and value.kind == 'TupleLiteral':
+            for i in 0..pattern.children.len():
+                if i < value.children.len():
+                    self.unpacked_receivers(pattern.children.get(i), value.children.get(i), receivers)
+
     fn destructure(self, node: Node) -> None:
         let value = node.children.get(0)
         let pattern = node.children.get(1)
-        let pending = [value]
-        loop pending.len() != 0:
-            let part = pending.pop()
-            if part is Node:
-                let receiver_pattern = part is value and pattern.kind in ['StructPattern', 'IdentifierPattern']
-                if part.kind == 'Identifier' and part.value == 'self' and not receiver_pattern:
-                    # Nested receiver aliases require a path through the aggregate.
-                    self.skip(part.token)
-                    return
-                for child in part.children:
-                    pending.append(child)
+        let receivers: set[string] = {}
+        if self.current_class != '':
+            self.unpacked_receivers(pattern, value, receivers)
         # An unpacked prefix is passed directly to the bindings. Only a
         # retained rest tuple takes a frozen snapshot of its elements.
         let tuple_source = value
@@ -140,6 +147,9 @@
                     self.merged_key_error(target.token, binding.type_name, leaf.kind)
                     return
                 self.note_local_write(index)
+                if receivers.contains(target.value):
+                    self.receiver_aliases.add(index)
+                    self.receiver_values.add(index)
                 let _ = self.known_integers.remove(index)
                 let assigned = integers.get(target.value)
                 if assigned is int64 and binding.scope != 'module' and integer_type(binding.type_name):
@@ -161,7 +171,10 @@
                 self.bind_declaration(target, leaf.kind, number, immutable_pattern=node.value == 'const')
                 if waiting.contains(target.value):
                     self.pending_integer_bindings.add(self.bindings.len() - 1)
-                if target is pattern:
+                if receivers.contains(target.value):
+                    self.receiver_aliases.add(self.bindings.len() - 1)
+                    self.receiver_values.add(self.bindings.len() - 1)
+                else if target is pattern:
                     self.track_receiver_alias(self.bindings.len() - 1, leaf.kind, tuple_source)
 
     fn unpacked_integers(self, pattern: Node, value: Node, captured: map[string, int64], integers: map[string, int64]) -> None:

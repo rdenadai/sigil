@@ -305,7 +305,7 @@
         if family == 'Option':
             self.error(node.token, 'E0362', `Type '{self.records.shown(receiver)}' has no members`)
             return ''
-        if family == 'tuple...' and member.kind == 'CallExpression' and member.value in ['contains', 'get']:
+        if family == 'tuple...' and member.kind == 'CallExpression' and member.value in ['contains', 'get', 'len']:
             let element = self.records.arguments(receiver).get(0)
             if member.value == 'contains' and not self.require_equality(element, member.token):
                 return ''
