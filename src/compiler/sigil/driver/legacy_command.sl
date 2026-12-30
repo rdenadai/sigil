@@ -111,6 +111,8 @@ export fn legacy_request(args: list[string]) -> LegacyRequest:
     if verbose and not checking and not testing:
         options.append('--verbose')
     if testing:
+        if format == 'json' and '--no-capture' in options:
+            return legacy_error('Error: --no-capture cannot be combined with --format=json')
         options.append('--keep-intermediates')
         options.append(`--format={format}`)
     else if not running:

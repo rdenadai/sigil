@@ -1,6 +1,7 @@
 import std.chrono.time as time
 import std.files.fs as fs
 import std.files.io as io
+from std.files.io import IoReason
 import std.files.path as path
 import std.system.env as env
 import std.system.process as process
@@ -221,7 +222,7 @@ fn read_options(args: list[string]) -> Result[BuildOptions, CodegenError]:
                 options.output_format := value
             else if test_sanitizer:
                 if value != 'address':
-                    return Err(CodegenError { message: 'Expected --sanitize=address' })
+                    return Err(CodegenError { message: `argument --sanitize: invalid choice: '{value}' (choose from 'address')` })
                 options.sanitize := true
             else if test_filter:
                 options.test_filter := value
@@ -544,15 +545,22 @@ fn test_source(filename: string) -> Result[bool, Error]:
                 return Ok(true)
     return Ok(false)
 
-fn discover_tests(target: string) -> Result[list[string], Error]:
-    let info = try fs.info(target, follow=false)
-    if info.kind == 'directory':
+fn test_target_kind(target: string) -> Result[string, Error]:
+    return match fs.info(target, follow=false):
+        Err(issue) => issue.reason == IoReason.NotFound ? Ok('missing') : Err(issue)
+        Ok(info) => Ok(info.kind)
+
+fn discover_tests(target: string, supplied: string) -> Result[list[string], Error]:
+    let kind = try test_target_kind(target)
+    if kind == 'missing':
+        return Err(CodegenError { message: `No such file or directory: '{supplied}'.` })
+    if kind == 'directory':
         let found: list[string] = []
         for filename in try directory_sources(target):
             if try test_source(filename):
                 found.append(filename)
         return Ok(found)
-    if info.kind != 'file' or path.extension(target).lower() != '.sl':
+    if kind != 'file' or path.extension(target).lower() != '.sl':
         return Err(CodegenError { message: `Expected a regular .sl file or directory: '{target}'` })
     return Ok([target])
 
@@ -585,13 +593,11 @@ fn collect_file(options: BuildOptions, suite: TestPlan, target: string) -> Resul
             if relative is not string or relative == '..' or relative.starts_with('../'):
                 return Err(CodegenError { message: `Test source outside suite: '{source}'` })
             let folder = directory
-            try fs.make_dir(folder, parents=true)
+            try prepare_directory(folder)
             for component in relative.split('/'):
-                if (try fs.info(folder, follow=false)).kind != 'directory':
-                    return Err(CodegenError { message: `Build directory must be a directory: '{folder}'` })
                 if component != '' and component != '.':
                     folder := path.join(folder, component)
-                    try fs.make_dir(folder, parents=true)
+                    try prepare_directory(folder)
             options.directory := folder
         let plan = try make_plan(options, tests=TestCompilation(units, names))
         let file = NativeTestFile(test_display(source), source, cases, plan)
@@ -603,7 +609,7 @@ fn collect_file(options: BuildOptions, suite: TestPlan, target: string) -> Resul
 fn collect_tests(options: BuildOptions, suite: TestPlan) -> Result[None, Error]:
     let target = try path.absolute(options.source)
     let directory = options.directory
-    for source in try discover_tests(target):
+    for source in try discover_tests(target, options.source):
         options.source := source
         options.directory := directory
         try collect_file(options, suite, target)
@@ -624,9 +630,14 @@ fn test_display(filename: string) -> string:
     return relative is string and relative != '..' and not relative.starts_with('../') ? relative : filename
 
 fn bad_test_source(suite: TestPlan, filename: string, problem: Error) -> int32:
-    if suite.json and problem is SourceFailure:
-        suite.diagnostics := problem.entries
-        suite.diagnostic_file := test_display(problem.filename)
+    if problem is SourceFailure:
+        let display = test_display(problem.filename)
+        if suite.json:
+            suite.diagnostics := problem.entries
+            suite.diagnostic_file := display
+        else:
+            let failure = SourceFailure { ...problem, filename: display }
+            write_report(2, diagnostic_text(display, failure))
         return 1
     return check_failure(filename, 'text', problem)
 

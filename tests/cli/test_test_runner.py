@@ -16,6 +16,7 @@ from src.cli import sanitizers
 from src.cli.command import main as sigil
 from src.cli.project import display_path
 from src.test_runner import discover
+from tests.cli.legacy_checks import legacy_command, public_command
 
 
 def run_main(monkeypatch, *arguments: str) -> int:
@@ -33,24 +34,39 @@ def test_discover_finds_test_files_and_files_with_tests(tmp_path) -> None:
     assert discover(tmp_path) == [tmp_path / "empty_test.sl", tmp_path / "nested/with_tests.sl"]
 
 
+def test_public_discovery_checks_declarations_outside_test_suffix(tmp_path, monkeypatch, capsys) -> None:
+    monkeypatch.chdir(tmp_path)
+    (tmp_path / "nested").mkdir()
+    (tmp_path / ".hidden").mkdir()
+    (tmp_path / ".hidden/broken_test.sl").write_text("fn (")
+    (tmp_path / "broken.sl").write_text("fn (\n# test 'only a comment'\n")
+    (tmp_path / "nested/sample.sl").write_text("test 'wrong':\n    assert_eq(1, 'one')\n")
+    assert public_command(["test", ".", "--format=json"]) == 1
+    captured = capsys.readouterr()
+    assert captured.err == ""
+    [diagnostic] = json.loads(captured.out)["diagnostics"]
+    assert (diagnostic["file"], diagnostic["code"]) == ("nested/sample.sl", "E0300")
+    assert not (tmp_path / "build").exists()
+
+
 def test_discover_returns_a_file_as_is(tmp_path) -> None:
     program = tmp_path / "plain.sl"
     assert discover(program) == [program]
 
 
 @pytest.mark.parametrize("option", ["--check", "--run"])
-def test_test_mode_rejects_other_modes(tmp_path, monkeypatch, capsys, option) -> None:
+def test_test_mode_rejects_other_modes(tmp_path, capsys, option) -> None:
     program = tmp_path / "a_test.sl"
     program.write_text("test 'x':\n    assert true\n")
-    assert run_main(monkeypatch, str(program), "--test", option) == 1
+    assert legacy_command([str(program), "--test", option]) == 1
     assert "--test cannot be combined" in capsys.readouterr().err
 
 
 @pytest.mark.parametrize("option", ["--filter=x", "--no-capture", "--fail-fast", "--sanitize=address"])
-def test_runner_options_require_test_mode(tmp_path, monkeypatch, capsys, option) -> None:
+def test_runner_options_require_test_mode(tmp_path, capsys, option) -> None:
     program = tmp_path / "a.sl"
     program.write_text("fn main():\n    pass\n")
-    assert run_main(monkeypatch, str(program), option) == 1
+    assert legacy_command([str(program), option]) == 1
     assert re.search("requires? --test", capsys.readouterr().err)
 
 
@@ -83,30 +99,32 @@ def test_sanitize_says_what_is_missing(tmp_path, monkeypatch, capsys, platform, 
 
 
 def test_address_is_the_only_sanitizer(tmp_path, capsys) -> None:
-    with pytest.raises(SystemExit) as stopped:
-        sigil(["test", str(tmp_path), "--sanitize=thread"])
-    assert stopped.value.code == 2
+    try:
+        status = public_command(["test", str(tmp_path), "--sanitize=thread"])
+    except SystemExit as stopped:  # argparse on the reference path
+        status = stopped.code
+    assert status == 2
     assert "invalid choice: 'thread'" in capsys.readouterr().err
 
 
 @pytest.mark.parametrize("name", ["missing.sl", "missing_dir"])
-def test_missing_file_is_reported(tmp_path, monkeypatch, capsys, name) -> None:
-    assert run_main(monkeypatch, str(tmp_path / name), "--test") == 1
+def test_missing_file_is_reported(tmp_path, capsys, name) -> None:
+    assert legacy_command([str(tmp_path / name), "--test"]) == 1
     assert f"No such file or directory: '{tmp_path / name}'" in capsys.readouterr().err
 
 
-def test_compile_error_stops_before_building(tmp_path, monkeypatch, capsys) -> None:
+def test_compile_error_stops_before_building(tmp_path, capsys) -> None:
     program = tmp_path / "bad_test.sl"
     program.write_text("test 'same':\n    assert true\n\ntest 'same':\n    assert true\n")
     build = tmp_path / "build"
-    assert run_main(monkeypatch, str(program), "--test", "--build-dir", str(build)) == 1
+    assert legacy_command([str(program), "--test", "--build-dir", str(build)]) == 1
     captured = capsys.readouterr()
     assert captured.out == ""
     assert "Duplicate test name 'same'" in captured.err
     assert not build.exists()
 
 
-def test_file_in_place_of_the_build_folder_is_reported(tmp_path, monkeypatch, capsys) -> None:
+def test_file_in_place_of_the_build_folder_is_reported(tmp_path, capsys) -> None:
     program = tmp_path / "nested/some_test.sl"
     program.parent.mkdir()
     program.write_text("test 'a':\n    assert true\n")
@@ -115,18 +133,18 @@ def test_file_in_place_of_the_build_folder_is_reported(tmp_path, monkeypatch, ca
     (tmp_path / "out").mkdir()
     (tmp_path / "out/nested").write_text("")
 
-    assert run_main(monkeypatch, str(program), "--test") == 1
+    assert legacy_command([str(program), "--test"]) == 1
     taken = program.parent / "build"
     assert f"Error: build dir '{taken}' is not a directory; pass --build-dir" in capsys.readouterr().err
-    assert run_main(monkeypatch, str(tmp_path), "--test", "--build-dir", str(tmp_path / "out")) == 1
+    assert legacy_command([str(tmp_path), "--test", "--build-dir", str(tmp_path / "out")]) == 1
     taken = tmp_path / "out/nested"
     assert f"Error: build dir '{taken}' is not a directory; pass --build-dir" in capsys.readouterr().err
 
 
-def test_check_reports_errors_inside_tests(tmp_path, monkeypatch, capsys) -> None:
+def test_check_reports_errors_inside_tests(tmp_path, capsys) -> None:
     program = tmp_path / "a_test.sl"
     program.write_text("test 'wrong':\n    assert_eq(1, 'one')\n")
-    assert run_main(monkeypatch, str(program), "--check", "--format=json") == 0
+    assert legacy_command([str(program), "--check", "--format=json"]) == 0
     assert "Cannot compare int32 with string" in capsys.readouterr().out
 
 
@@ -153,7 +171,7 @@ def test_compile_errors_name_the_file_by_its_path(tmp_path, monkeypatch, capsys)
     (tmp_path / "tests").mkdir()
     (tmp_path / "tests/bad_test.sl").write_text("test 'wrong':\n    assert_eq(1, 'one')\n")
     monkeypatch.chdir(tmp_path)
-    assert run_main(monkeypatch, "tests", "--test") == 1
+    assert legacy_command(["tests", "--test"]) == 1
     assert "--> tests/bad_test.sl:2:5" in capsys.readouterr().err
 
 
@@ -239,7 +257,7 @@ def test_json_puts_compile_errors_in_diagnostics(tmp_path, monkeypatch, capsys) 
     (tmp_path / "tests").mkdir()
     (tmp_path / "tests/bad_test.sl").write_text("test 'wrong':\n    assert_eq(1, 'one')\n")
     monkeypatch.chdir(tmp_path)
-    assert sigil(["test", "tests", "--format=json", "--build-dir", str(tmp_path / "build")]) == 1
+    assert public_command(["test", "tests", "--format=json", "--build-dir", str(tmp_path / "build")]) == 1
     captured = capsys.readouterr()
     envelope = json.loads(captured.out)
     assert envelope["schema"] == "sigilc.tests/1"
@@ -252,15 +270,15 @@ def test_json_puts_compile_errors_in_diagnostics(tmp_path, monkeypatch, capsys) 
     assert not (tmp_path / "build").exists()
 
 
-def test_json_keeps_other_errors_on_stderr(tmp_path, monkeypatch, capsys) -> None:
-    assert run_main(monkeypatch, str(tmp_path / "missing.sl"), "--test", "--format=json") == 1
+def test_json_keeps_other_errors_on_stderr(tmp_path, capsys) -> None:
+    assert legacy_command([str(tmp_path / "missing.sl"), "--test", "--format=json"]) == 1
     captured = capsys.readouterr()
     assert json.loads(captured.out) == {"schema": "sigilc.tests/1", "results": [], "diagnostics": []}
     assert "No such file or directory" in captured.err
 
 
-def test_json_rejects_no_capture(tmp_path, monkeypatch, capsys) -> None:
-    assert run_main(monkeypatch, str(tmp_path), "--test", "--format=json", "--no-capture") == 1
+def test_json_rejects_no_capture(tmp_path, capsys) -> None:
+    assert legacy_command([str(tmp_path), "--test", "--format=json", "--no-capture"]) == 1
     captured = capsys.readouterr()
     assert captured.out == ""
     assert "--no-capture cannot be combined with --format=json" in captured.err
