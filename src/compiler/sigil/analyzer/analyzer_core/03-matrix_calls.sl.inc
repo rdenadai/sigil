@@ -157,3 +157,57 @@
                    ''.join(['Convert them first, as in `', element, '(value)`'])
         self.error(node.token, 'E0307', `matrix.{name} {message}`, help=help)
         return false
+
+    fn known_matrix_shape(self, node: Node) -> Option[list[int64]]:
+        if node.kind == 'MatrixLiteral':
+            return literal_matrix_shape(node)
+        if node.kind == 'Parenthesized':
+            return self.known_matrix_shape(node.children.get(0))
+        return self.matrix_shapes.get(purity_site(node))
+
+    fn check_matrix_shapes(self, node: Node, operands: list[Node], matrices: list[bool], product: bool) -> bool:
+        let shapes: list[list[int64]] = []
+        for index in 0..operands.len():
+            if not matrices.get(index):
+                shapes.append([])
+                continue
+            let shape = self.known_matrix_shape(operands.get(index))
+            if shape is not list[int64]:
+                return true
+            shapes.append(shape)
+        if product:
+            let first = shapes.get(0)
+            let second = shapes.get(1)
+            if first.len() == 0 or second.len() == 0 or first.get(first.len() - 1) != second.get(max(0, second.len() - 2)):
+                self.error(node.token, 'E0398', `The shapes {first} and {second} do not fit together`,
+                           help='A row of the first matrix must be as long as a column of the second')
+                return false
+            return true
+        let left: list[int64] = []
+        for right in shapes:
+            if not broadcast_shapes(left, right):
+                self.error(node.token, 'E0398', `The shapes {left} and {right} do not fit together`,
+                           help='Lined up at the last dimension, two lengths must be equal, or one of them must be 1')
+                return false
+            let rank = max(left.len(), right.len())
+            let joined: list[int64] = []
+            for axis in 0..rank:
+                let a = axis < rank - left.len() ? int64(1) : left.get(axis - rank + left.len())
+                let b = axis < rank - right.len() ? int64(1) : right.get(axis - rank + right.len())
+                joined.append(b == 1 ? a : b)
+            left := joined
+        self.matrix_shapes.set(purity_site(node), left)
+        return true
+
+    fn matrix_call_shapes(self, node: Node, name: string, arguments: list[Node], positions: list[int64],
+                          types: list[string]) -> bool:
+        let count = name == 'where' ? 3 : name in ['is_nan', 'is_finite'] ? 1 : 2
+        let operands: list[Node] = []
+        let matrices: list[bool] = []
+        for index in 0..count:
+            let position = positions.get(index, -1)
+            if position < 0:
+                return true
+            operands.append(collection_argument(arguments.get(position)))
+            matrices.append(self.records.base(types.get(index)) == 'Matrix')
+        return self.check_matrix_shapes(node, operands, matrices, name == 'matmul')

@@ -118,13 +118,9 @@
         let signature = Signature(label, member.token, parameters, types, returns, [], self.empty_generics)
         let result = self.call_signature(invocation, signature, '')
         if name == 'matmul' and node.kind == 'ReceiverMember' and member.children.len() == 1:
-            let first = literal_matrix_shape(node.children.get(0))
-            let second = literal_matrix_shape(collection_argument(member.children.get(0)))
-            if first is list[int64] and second is list[int64]:
-                if first.len() == 0 or second.len() == 0 or first.get(first.len() - 1) != second.get(max(0, second.len() - 2)):
-                    self.error(member.token, 'E0398', `The shapes {first} and {second} do not fit together`,
-                               help='A row of the first matrix must be as long as a column of the second')
-                    return ''
+            let operands = [node.children.get(0), collection_argument(member.children.get(0))]
+            if not self.check_matrix_shapes(member, operands, [true, true], true):
+                return ''
         self.annotate(member, result, '@matrix-member', receiver, variant=','.join(names))
         self.annotate(node, result, binding_index=binding)
         return result

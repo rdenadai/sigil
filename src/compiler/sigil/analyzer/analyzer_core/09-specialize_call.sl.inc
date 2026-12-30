@@ -306,6 +306,12 @@
                 let help = signature.native_intrinsic == '' ? '' : `Pass a value of type {wanted}`
                 self.error(value.token, 'E0307', `Argument {index + 1} expects {wanted}, got {actual}`, note=note, help=help)
                 return ''
+        if matrix and self.matrix_operation(signature.name):
+            if not self.matrix_call_shapes(node, signature.name, arguments, positions, actual_types):
+                return ''
+            let shape = self.matrix_shapes.get(purity_site(node))
+            if shape is list[int64]:
+                self.matrix_shapes.set(purity_site(origin), shape)
         if self.capture_types or self.capture_purity or origin.kind in ['WorkerEntryCall', 'DecoratorValue']:
             let resolved: list[string] = []
             let types: list[string] = []

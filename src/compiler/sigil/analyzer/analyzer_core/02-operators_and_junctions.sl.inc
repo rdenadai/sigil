@@ -185,11 +185,10 @@
         if left != right:
             self.error(node.token, 'E0300', message, help='Both operands need the same element type; convert one of them explicitly')
             return ''
-        let first = literal_matrix_shape(lhs)
-        let second = literal_matrix_shape(rhs)
-        if first is list[int64] and second is list[int64] and not broadcast_shapes(first, second):
-            self.error(node.token, 'E0398', `The shapes {first} and {second} do not fit together`,
-                       help='Lined up at the last dimension, two lengths must be equal, or one of them must be 1')
+        if operator == '/' and not right_matrix and self.zero_divisor(rhs):
+            self.error(node.token, 'E0380', 'Division by zero')
+            return ''
+        if not self.check_matrix_shapes(node, [lhs, rhs], [left_matrix, right_matrix], false):
             return ''
         let element = operator == '/' and not floating_type(left) ? 'float64' : left
         return self.records.apply_type('Matrix', [element])
@@ -371,19 +370,9 @@
             self.error(node.token, 'E0300', `Operator '{operator}' does not support complex operands`)
             return ''
         if operator == '/' or operator == '//' or operator == '%':
-            let sign_literal = rhs.kind == 'UnaryExpression' and rhs.token.kind == '-' and rhs.children.get(0).kind == 'IntegerLiteral'
-            let divisor = rhs.kind == 'IntegerLiteral' or sign_literal ? self.integer_constant(rhs) : None
-            if divisor is not None and (divisor ?? 1) == 0:
+            if self.zero_divisor(rhs):
                 self.error(node.token, 'E0380', 'Division by zero')
                 return ''
-            if rhs.kind == 'FloatLiteral':
-                let spelling = rhs.value.replace('_', '')
-                let zero = match float64.parse(spelling):
-                    Ok(number) => number == 0.0
-                    Err(_) => false
-                if zero:
-                    self.error(node.token, 'E0380', 'Division by zero')
-                    return ''
             if operator == '/' and integer_type(left):
                 return left == 'int64' ? 'float64' : 'float32'
         return left
@@ -613,3 +602,11 @@
             if index == 0 and self.ordered_comparison(operator.token, left) == '':
                 return ''
         return 'bool'
+
+    fn zero_divisor(self, rhs: Node) -> bool:
+        if rhs.kind == 'FloatLiteral':
+            return match float64.parse(rhs.value.replace('_', '')):
+                Ok(number) => number == 0.0
+                Err(_) => false
+        let negative = rhs.kind == 'UnaryExpression' and rhs.token.kind == '-' and rhs.children.get(0).kind == 'IntegerLiteral'
+        return (rhs.kind == 'IntegerLiteral' or negative) and (self.integer_constant(rhs) ?? 1) == 0
