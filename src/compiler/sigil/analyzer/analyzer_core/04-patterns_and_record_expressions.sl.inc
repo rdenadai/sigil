@@ -31,6 +31,8 @@
             if choice != '':
                 let owner = self.records.enum_type(choice)
                 if owner is EnumLayout:
+                    if self.ambiguous_variant_pattern(pattern, subject, selected, owner):
+                        return false
                     self.selected_pattern_types.set(constant_site(pattern), choice)
                     return self.enum_pattern(pattern, choice, owner, names, true) ?? false
         if var_pattern(pattern):

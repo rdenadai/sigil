@@ -520,3 +520,29 @@
             if not self.covered_member(candidate, patterns):
                 return false
         return true
+
+    fn ambiguous_variant_pattern(self, pattern: Node, subject: string, union_kind: string, owner: EnumLayout) -> bool:
+        if pattern.kind != 'StructPattern' or pattern.value.contains('.'):
+            return false
+        let nominal = self.pattern_nominal_kind(pattern)
+        if nominal == '':
+            return false
+        for candidate in self.records.arguments(union_kind):
+            if self.records.base(candidate) != nominal:
+                continue
+            let fields: list[string] = []
+            for field in pattern.children:
+                fields.append(field.kind == 'RestPattern' ? '..._' : field.value)
+            let contents = fields.len() == 0 ? '{}' : ''.join(['{ ', ', '.join(fields), ' }'])
+            let name = pattern.value
+            let written = `{name} {contents}`
+            let member = self.records.shown(candidate, source_types=true)
+            let shown = self.records.shown(subject, source_types=true)
+            let variant = self.records.get(owner.records.get(name, ''))
+            let prefix = variant is RecordLayout and variant.fields.len() != 0 ?
+                ''.join(['`', owner.source_name, '.', written, '` for the variant, or ']) : ''
+            let advice = ''.join(['Write ', prefix, '`', written, ': ', member, '`'])
+            self.error(pattern.token, 'E0324', `{name} could match more than one member of {shown}`,
+                       note=`candidates are the variant {owner.source_name}.{name} and {member}`, help=advice)
+            return true
+        return false
