@@ -65,7 +65,7 @@
                 # The reference compiler builds a record only from a plain name, and the native one agrees.
                 let parts = layout.source_name.split('.')
                 let plain = parts.get(parts.len() - 1)
-                self.error(node.token, 'E0388', `'{node.value}' is not a plain name`,
+                self.error(node.token, 'E0438', `'{node.value}' is not a plain name`,
                            help=`A record literal takes a plain name: import '{plain}' by name to build it`)
                 return ''
             return self.construct_record(node, layout, alias == '' ? expected : alias)
