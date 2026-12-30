@@ -125,6 +125,18 @@
     fn spread_request(self, node: Node, saved: set[string]) -> Option[Node]:
         if node.kind in ['SpreadExpression', 'ReceiverMember'] and node.children.len() != 0:
             return self.first_effect_suspension(node.children.get(0), saved)
+        if node.kind in ['CallExpression', 'ListLiteral', 'RecordLiteral']:
+            for part in node.children:
+                if part.kind == 'SpreadExpression' and part.children.len() == 1:
+                    let value = part.children.get(0)
+                    if value.kind == 'PerformExpression':
+                        return value
+                    if value.kind == 'Identifier' and saved.contains(value.value) and fixed_tuple_kind(self.node_kind(value)):
+                        continue
+                if part.kind == 'PerformExpression' and node.children.get(0).kind == 'SpreadExpression':
+                    return part
+                if part.kind not in ['IntegerLiteral', 'FloatLiteral', 'StringLiteral', 'BooleanLiteral']:
+                    break
         if node.kind != 'CallExpression' or node.value != 'print' or node.children.len() < 2:
             return None
         for part in node.children:

@@ -388,7 +388,7 @@
         if node.kind == 'CallExpression' and self.suspension_input_call(node):
             return true
         if node.kind not in ['Identifier', 'IntegerLiteral', 'BooleanLiteral', 'FloatLiteral', 'CharLiteral', 'ByteLiteral',
-                             'StringLiteral', 'StringTemplate', 'ListLiteral', 'ArrayLiteral', 'TupleLiteral', 'CastExpression',
+                             'StringLiteral', 'StringTemplate', 'ListLiteral', 'ArrayLiteral', 'TupleLiteral', 'JunctionLiteral', 'CastExpression',
                              'UnaryExpression', 'BinaryExpression', 'Parenthesized', 'LogicalExpression']:
             return false
         if not self.suspension_type(self.node_kind(node)):

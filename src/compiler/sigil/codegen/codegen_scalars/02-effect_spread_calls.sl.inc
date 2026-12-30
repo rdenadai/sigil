@@ -17,16 +17,19 @@
                 continue
             if self.project_match_inputs(step, operation, pending, placeholders):
                 continue
-            if (step.kind == 'DestructuringDeclaration' and step.value == 'const' and step.children.len() == 2 and
+            if (step.kind == 'DestructuringDeclaration' and step.children.len() == 2 and
                 pos + 1 < commands.len() and self.count_effect_requests(commands, operation) == 1):
                 let source = step.children.get(0)
                 let pattern = step.children.get(1)
                 let next_step = commands.get(pos + 1)
                 if (next_step.kind == 'VariableDeclaration' and next_step.children.len() == 1 and
                     next_step.children.get(0).kind == 'PerformExpression' and
-                    next_step.children.get(0).children.get(0).children.len() == 1 and
+                    next_step.children.get(0).children.len() == 1 and
                     ((source.kind == 'TupleLiteral' and pattern.kind == 'TuplePattern') or
-                     (source.kind == 'CallExpression' and pattern.kind == 'StructPattern' and source.value == pattern.value)) and
+                     (source.kind == 'Identifier' and pattern.kind == 'StructPattern' and
+                      self.layouts.record_layout(self.node_kind(source)) is LoweredRecord) or
+                     (step.value == 'const' and source.kind == 'CallExpression' and pattern.kind == 'StructPattern' and
+                      source.value == pattern.value)) and
                     self.suspension_type(self.node_kind(source))):
                     let input = Node('EffectWriteInput', '', source.token, [source])
                     let saved = self.stage_binding(input, self.node_kind(source), pending, placeholders)
@@ -42,10 +45,15 @@
                     if (spread.kind == 'SpreadExpression' and spread.children.len() == 1 and
                         request.kind == 'PerformExpression' and self.count_effect_requests([call], operation) == 1):
                         let tuple_value = spread.children.get(0)
-                        if (tuple_value.kind == 'TupleLiteral' and self.suspension_type(self.node_kind(tuple_value)) and
-                            self.suspension_type(self.node_kind(request))):
-                            let input = Node('EffectWriteInput', '', tuple_value.token, [tuple_value])
-                            let saved = self.stage_binding(input, self.node_kind(tuple_value), pending, placeholders)
+                        if (tuple_value.kind == 'TupleLiteral' and self.suspension_type(self.node_kind(request)) and
+                            self.save_spread_values(tuple_value)):
+                            # Tuple literal spreads may carry types only on their
+                            # expanded operands. Capture those in source order.
+                            let fields: list[Node] = []
+                            for inner in tuple_value.children:
+                                let input = Node('EffectWriteInput', '', inner.token, [inner])
+                                fields.append(self.stage_binding(input, self.node_kind(inner), pending, placeholders))
+                            let saved = Node(tuple_value.kind, tuple_value.value, tuple_value.token, fields)
                             let answer = self.stage_binding(request, self.node_kind(request), pending, placeholders)
                             let unpack = Node(spread.kind, spread.value, spread.token, [saved])
                             let resumed = Node(call.kind, call.value, call.token, [unpack, answer])
@@ -86,14 +94,16 @@
         if (source.kind == 'IntegerLiteral' and pattern.kind == source.kind and pattern.value == source.value and
             arm.children.len() == 3 and arm.children.get(1).kind == 'PerformExpression' and arm.children.get(1).children.len() == 1):
             answer := self.stage_binding(arm.children.get(1), 'bool', pending, placeholders)
-        if (source.kind == 'Identifier' and self.node_kind(source) == 'list[string]' and pattern.kind == 'ListPattern' and
+        let sequence = list_element(self.node_kind(source)) != '' and pattern.kind == 'ListPattern'
+        let fields_match = pattern.kind == 'StructPattern' and self.layouts.record_layout(self.node_kind(source)) is LoweredRecord
+        if (source.kind == 'Identifier' and (sequence or fields_match) and
             (arm.children.len() == 2 and (path.len() != 0 or step.kind != 'ReturnStatement') or
              arm.children.len() == 3 and arm.children.get(1).kind == 'PerformExpression')):
-            let request = self.match_action_request(arm.children.get(1))
+            let request = self.match_spread_action(arm.children.get(1), pattern)
             if request is not Node or self.effect_key(request.children.get(0)) != operation:
                 return false
-            let snapshot = Node('EffectListSnapshot', '', source.token, [source])
-            let held = self.stage_binding(snapshot, 'list[string]', pending, placeholders)
+            let snapshot = sequence ? Node('EffectListSnapshot', '', source.token, [source]) : source
+            let held = self.stage_binding(snapshot, self.node_kind(source), pending, placeholders)
             parts.set(0, held)
             let yes = Node('BooleanLiteral', 'true', arm.token, [])
             let no = Node('BooleanLiteral', 'false', arm.token, [])
@@ -269,3 +279,28 @@
             if not self.suspension_input_call(arg):
                 return false
         return true
+
+    fn save_spread_values(self, source: Node) -> bool:
+        for field in source.children:
+            if not self.suspension_type(self.node_kind(field)) or not self.suspension_input_call(field):
+                return false
+        return true
+
+    fn match_spread_action(self, action: Node, pattern: Node) -> Option[Node]:
+        let node = action
+        loop node.kind in ['CallExpression', 'CastExpression'] and node.children.len() == 1:
+            node := node.children.get(0)
+        if node.kind not in ['ListLiteral', 'RecordLiteral']:
+            return self.match_action_request(action)
+        for part in node.children:
+            let field = part.kind in ['SpreadExpression', 'NamedArgument'] ? part.children.get(0) : part
+            if field.kind == 'PerformExpression' and field.children.len() == 1:
+                return field
+            if (part.kind == 'SpreadExpression' and pattern.kind == 'ListPattern' and field.kind == 'Identifier' and
+                pattern.children.len() > 0 and pattern.children.get(pattern.children.len() - 1).kind == 'RestPattern' and
+                pattern.children.get(pattern.children.len() - 1).value == field.value):
+                continue
+            if (field.kind != 'Identifier' or not fixed_tuple_kind(self.node_kind(field)) and
+                self.layouts.record_layout(self.node_kind(field)) is not LoweredRecord):
+                return None
+        return None
