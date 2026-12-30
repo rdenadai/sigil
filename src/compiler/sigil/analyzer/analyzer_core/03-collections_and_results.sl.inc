@@ -655,6 +655,11 @@
         let family = self.records.base(source)
         if refinement_storage(source) == 'string' or family in ['list', 'set', 'array', 'range', 'tuple...', 'Iterator']:
             let element = self.iterator_element(source)
+            if (self.records.base(expected_element) == 'PureCallable' and self.records.base(element) == 'Callable' and
+                self.records.arguments(expected_element) == self.records.arguments(element)):
+                self.error(anchor, 'E0393', 'This function is not pure: its type does not end with `& {}`',
+                           note='A pure function is needed because the type that receives it ends with `& {}`')
+                return ''
             let storage = refinement_storage(element)
             let selected = element
             if storage != element:

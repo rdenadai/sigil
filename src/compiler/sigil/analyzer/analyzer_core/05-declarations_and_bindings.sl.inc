@@ -548,6 +548,8 @@
                 self.tuple_signatures.set(self.bindings.len() - 1, names)
         if self.scope != '' and self.callable_written(actual):
             self.remember_callable(self.bindings.len() - 1, initializer)
+            if initializer.kind in ['Parenthesized', 'TernaryExpression']:
+                self.remember_callback_choice(self.bindings.len() - 1, initializer)
         if self.scope != '' and self.records.base(actual).starts_with('fn:'):
             let target = self.top_level_routine(initializer)
             if target is Signature and target.generics.names.len() == 0:

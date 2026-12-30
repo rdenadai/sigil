@@ -475,10 +475,7 @@
                 let detail = 'its type does not end with `& {}`'
                 self.error(source.token, 'E0393', `'{source.value}' is not pure: {detail}`, note=note)
                 return true
-            let initializer = self.callable_initializers.get(index)
-            if initializer is Signature:
-                self.pure_aliases.set(index, source.token)
-                self.pure_callbacks.append(FunctionReference(initializer, source.token))
+            if self.request_alias_purity(index, source.token):
                 return true
         if family == 'Callable' and source.children.len() > 0 and self.method_value_reads.get(purity_site(source)) is string:
             let member = source.children.get(source.children.len() - 1)

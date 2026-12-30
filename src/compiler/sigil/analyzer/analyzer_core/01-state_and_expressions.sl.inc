@@ -231,7 +231,7 @@ export class ScalarAnalysis:
         self.written_locals.add(index)
         if value is Node and self.blocking_sources.contains(index):
             self.remember_callable(index, value)
-        if not self.callable_initializers.contains(index):
+        if not self.callable_initializers.contains(index) and not self.callback_choices.contains(index):
             return
         if value is Node:
             let target = self.top_level_routine(value)

@@ -174,3 +174,44 @@
                 self.arity_error(node, sources.get(0).target, count)
                 return true
         return false
+
+    # Preserve both named alternatives. Neither can serve as the
+    # initializer for resolving defaults or for dispatching the call.
+    callback_choices: map[int64, list[Signature]] = {}
+
+    fn remember_callback_choice(self, index: int64, initializer: Node) -> None:
+        let pending = [initializer]
+        let choices: list[Signature] = []
+        loop pending.len() > 0:
+            let item = pending.pop()
+            if item is not Node:
+                return
+            if item.kind == 'Parenthesized':
+                pending.append(item.children.get(0))
+            else if item.kind == 'TernaryExpression':
+                pending.append(item.children.get(2))
+                pending.append(item.children.get(1))
+            else:
+                let target = self.top_level_routine(item)
+                if target is not Signature or target.generics.names.len() != 0:
+                    return
+                choices.append(target)
+        if choices.len() > 1:
+            self.callback_choices.set(index, choices)
+
+    fn request_alias_purity(self, index: int64, token: Token) -> bool:
+        let routine = self.local_functions.get(index)
+        if routine is Signature and routine.generics.names.len() == 0:
+            self.pure_callbacks.append(FunctionReference(routine, token))
+            return true
+        let initializer = self.callable_initializers.get(index)
+        let choices = self.callback_choices.get(index, [])
+        if initializer is Signature:
+            self.pure_callbacks.append(FunctionReference(initializer, token))
+        else if choices.len() > 0:
+            for option in choices:
+                self.pure_callbacks.append(FunctionReference(option, token))
+        else:
+            return false
+        self.pure_aliases.set(index, token)
+        return true
