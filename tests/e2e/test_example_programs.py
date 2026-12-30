@@ -55,7 +55,7 @@ def test_runnable_example_without_expectation_fails_collection(monkeypatch: pyte
 
 
 def _compile_and_run(path: Path, build_dir: Path, *options: str) -> subprocess.CompletedProcess[str]:
-    native = os.environ.get("SIGIL_STANDALONE_EXAMPLES")
+    native = os.environ.get("SIGIL_STANDALONE_EXAMPLES") or os.environ.get("SIGIL_STANDALONE_E2E")
     build_options = ["--build-dir", str(build_dir), *options, str(path)]
     arguments = (
         [str(Path(native).resolve()), "build", *build_options]

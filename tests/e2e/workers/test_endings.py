@@ -9,12 +9,11 @@ import os
 import resource
 import signal
 import subprocess
-import sys
 from pathlib import Path
 
 import pytest
 
-from tests.e2e.native_harness import E2E_SKIP, asan_binary, require_asan, run_limited
+from tests.e2e.native_harness import compiler_command, E2E_SKIP, asan_binary, require_asan, run_limited
 from tests.e2e.workers.programs import build, run, run_everywhere, run_with_tsan
 
 ROOT = Path(__file__).parents[3]
@@ -448,7 +447,7 @@ def _c_program(tmp_path: Path, library: Path, driver: str, kind: str) -> Path:
     """Build a Sigil library and a C program that calls it."""
     build_dir = tmp_path / "build"
     # The harness has a runtime for programs only: a library needs position-independent code.
-    command = [sys.executable, "-m", "src.main", str(library), "--build-dir", str(build_dir), f"--emit={kind}"]
+    command = [*compiler_command(legacy=True), str(library), "--build-dir", str(build_dir), f"--emit={kind}"]
     result = subprocess.run(command, cwd=ROOT, capture_output=True, text=True, check=False, timeout=60)
     assert result.returncode == 0, result.stderr
     source = tmp_path / "driver.c"

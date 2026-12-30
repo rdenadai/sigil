@@ -292,6 +292,14 @@ def _compiler() -> subprocess.Popen[str]:
     )
 
 
+def compiler_command(*, legacy: bool = False, unbuffered: bool = False) -> list[str]:
+    """Select the command before a fixture changes the subprocess working directory."""
+    standalone = os.environ.get("SIGIL_STANDALONE_E2E")
+    if standalone:
+        return [str(Path(standalone).resolve()), *(["legacy"] if legacy else [])]
+    return [sys.executable, *(["-u"] if unbuffered else []), "-m", "src.main" if legacy else "src.cli"]
+
+
 def compile_program(
     program: Path, build_dir: Path, *options: str, input_data: str = "", limits: tuple[float, float] | None = None
 ) -> subprocess.CompletedProcess[str]:

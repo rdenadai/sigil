@@ -100,6 +100,7 @@ export fn legacy_request(args: list[string]) -> LegacyRequest:
     if verbose and not checking and not testing:
         options.append('--verbose')
     if testing:
+        options.append('--keep-intermediates')
         options.append(`--format={format}`)
     else if not running:
         for value in emits:

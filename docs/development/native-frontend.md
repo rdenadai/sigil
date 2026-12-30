@@ -117,7 +117,12 @@ build/sigil-native run example.sl -- 'example argument'
 
 The compiler performs source loading, analysis and LLVM object emission in its
 own process. `build` places the executable in the source file's `build` directory
-by default. `run` inherits the terminal and returns the program's exit status.
+by default. `run` publishes the executable in the same place and runs a private
+copy so concurrent builds cannot change which program executes. It inherits
+the terminal and returns the program's exit status. A script can also be run
+directly with `sigil tool.sl -- arg` or `sigil ./tool`. An existing command name
+takes precedence over a script with the same name. An output path that would
+replace the source or a symbolic link is rejected.
 Both accept `--build-dir`, `--link-search`, `--link-lib` and `--link-arg`.
 Set `SIGIL_RUNTIME_ARCHIVE` to use a runtime archive installed elsewhere.
 The driver also builds C libraries and headers from `export extern 'C'` definitions.
@@ -132,6 +137,12 @@ supports C scalar types, `cstring`, typed pointers, `None`, and records with
 explicit `@repr(C)` layouts. The native backend can pass named functions and
 non-capturing lambdas as callbacks to imported C functions. Exported functions
 must be effect-pure. Library state is initialized on the first call from C.
+
+The legacy `sigilc` command writes `NAME_tokens.txt` and `NAME_ast.txt` for a
+successful build or run. These human-readable dumps use native token and node
+names. Their debug text differs from the Python dataclass representation.
+Use `sigilc --check --format=json` for machine-readable diagnostics.
+`sigilc --test` retains the test executable and its intermediate files.
 
 ### Test and manage projects with the native CLI
 
@@ -200,7 +211,7 @@ runner remains available in both runs.
 ```sh
 compiler="$PWD/build/installed/sigil"
 test -x "$compiler" && test -s "$compiler.runtime.asan.a" || exit 1
-unset SIGIL_NATIVE_FRONTEND SIGIL_NATIVE_CODEGEN SIGIL_STANDALONE_E2E
+unset SIGIL_NATIVE_FRONTEND SIGIL_NATIVE_CODEGEN SIGIL_STANDALONE_E2E SIGIL_STANDALONE_EXAMPLES
 unset SIGIL_STANDALONE_PACKAGES SIGIL_RUNTIME_ARCHIVE SIGIL_SANITIZED_RUNTIME_ARCHIVE
 uv run pytest tests/e2e tests/packages -n 2 -m 'not performance' --junitxml=build/reference.xml
 SIGIL_STANDALONE_E2E="$compiler" SIGIL_STANDALONE_PACKAGES="$compiler" \
@@ -208,8 +219,10 @@ SIGIL_STANDALONE_E2E="$compiler" SIGIL_STANDALONE_PACKAGES="$compiler" \
     uv run pytest tests/e2e tests/packages -n 2 -m 'not performance' --junitxml=build/standalone.xml
 ```
 
-The two variables route the end-to-end compiler helper and package command
-helper to the native executable. Tests that call Python APIs directly still
+The two variables route the end-to-end compiler helper, runnable examples,
+direct CLI invocations that use `compiler_command` and the package command
+helper to the native executable. `SIGIL_STANDALONE_EXAMPLES` can select a
+different executable for examples alone. Leave it unset for a matched run. Tests that call Python APIs directly still
 exercise those APIs. Inspect the collected cases and skips as well as failures.
 Run the [isolated bootstrap](../../src/compiler/bootstrap/README.md#validate-a-distribution-without-python)
 separately to verify the installed toolchain in an environment without Python.

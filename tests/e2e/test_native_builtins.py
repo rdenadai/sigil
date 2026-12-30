@@ -13,12 +13,11 @@ import re
 import shutil
 import signal
 import subprocess
-import sys
 from pathlib import Path
 
 import pytest
 
-from tests.e2e.native_harness import E2E_SKIP, run_program
+from tests.e2e.native_harness import E2E_SKIP, compiler_command, run_program
 
 
 pytestmark = [pytest.mark.e2e, E2E_SKIP]
@@ -565,7 +564,7 @@ def test_print_runtime_is_linked(tmp_path: Path) -> None:
     build_dir = tmp_path / "build"
     program.write_text("fn main() -> None:\n    print('x')\n")
     subprocess.run(
-        [sys.executable, "-m", "src.main", str(program), "--build-dir", str(build_dir)],
+        [*compiler_command(legacy=True), str(program), "--build-dir", str(build_dir)],
         cwd=ROOT,
         capture_output=True,
         check=True,
@@ -590,7 +589,7 @@ def test_cli_runs_deep_coalesce(tmp_path: Path, options: list[str]) -> None:
     program.write_text(f"fn main() -> None:\n    let value: Option[int32] = None\n    print({chain})\n")
 
     result = subprocess.run(
-        [sys.executable, "-u", "-m", "src.main", str(program), "--run", *options],
+        [*compiler_command(legacy=True, unbuffered=True), str(program), "--run", *options],
         cwd=ROOT,
         capture_output=True,
         text=True,

@@ -5,11 +5,12 @@ import std.files.path as path
 import std.formats.encoding as encoding
 import std.system.env as env
 import std.system.process as process
-from build_workspace import temporary_directory
+from build_workspace import check_destination, temporary_directory
 from check_command import check_failure
 from codegen_driver import IrFiles, compile_loaded_artifacts, compile_tests, compile_verified_artifacts
 from codegen_errors import CodegenError
 from compiler_diagnostics import Diagnostic, SourceFailure, diagnostic_text, write_report
+from compiler_dump import write_frontend
 from lexer_core import source_lines
 from package_fetch import prepare_packages_for_build
 from project_manifest import read_metadata
@@ -53,6 +54,7 @@ class BuildOptions:
     pub properties: PropertySettings = PropertySettings {}
     pub keep_intermediates: bool = false
     pub verbose: bool = false
+    pub legacy: bool = false
 
 record BuildArtifact:
     kind: string
@@ -346,13 +348,29 @@ fn make_plan(options: BuildOptions, tests: Option[TestCompilation] = None) -> Re
     let cache_object = not options.keep_intermediates and options.emits == ['exe']
     let compiled = (tests is TestCompilation ? compile_tests(tests.units, plan.object_file, tests.names, options.optimize, options.sanitize, ir_files) :
                     make_artifacts(plan, source, archive, options, library, header_file, ir_files, cache_object))
-    return match compiled:
+    let checked: Result[None, Error] = match compiled:
+        Ok(_) => validate_artifacts(plan, source)
+        Err(issue) => Err(issue)
+    return match checked:
         Ok(_) => Ok(plan)
         Err(issue) => failed_compilation(plan, issue)
+
+fn validate_artifacts(plan: BuildPlan, source: string) -> Result[None, Error]:
+    for artifact in plan.artifacts:
+        try check_destination(source, artifact.destination)
+    return Ok(None)
 
 fn make_artifacts(plan: BuildPlan, source: string, archive: string, options: BuildOptions, library: bool,
                   header_file: string, ir_files: IrFiles, cache_object: bool) -> Result[None, Error]:
     let units = try load_project(source)
+    if options.legacy:
+        let directory = path.parent(plan.work)
+        let name = path.stem(source)
+        let tokens = path.join(plan.work, 'tokens.txt')
+        let ast = path.join(plan.work, 'ast.txt')
+        plan.artifacts.append(BuildArtifact { kind: 'intermediate', staged: tokens, destination: path.join(directory, `{name}_tokens.txt`) })
+        plan.artifacts.append(BuildArtifact { kind: 'intermediate', staged: ast, destination: path.join(directory, `{name}_ast.txt`) })
+        try write_frontend(units.get(units.len() - 1), tokens, ast)
     if options.verify or needs_strict_verification(units):
         plan.verification_units := units
         plan.verification_source := source
@@ -376,7 +394,8 @@ fn stopped(status: int32) -> BuildPlan:
     result.status := status
     return result
 
-fn help_or_build(options: BuildOptions) -> BuildPlan:
+fn help_or_build(options: BuildOptions, legacy: bool) -> BuildPlan:
+    options.legacy := legacy
     if options.help:
         print(options.run ? RUN_USAGE : BUILD_USAGE)
         return stopped(0)
@@ -393,7 +412,7 @@ export fn prepare_build(args: list[string], legacy: bool = false) -> BuildPlan:
     if args.len() == 0 or args.get(0) not in ['build', 'run']:
         return stopped(0)
     let plan = match read_options(args):
-        Ok(options) => help_or_build(options)
+        Ok(options) => help_or_build(options, legacy)
         Err(issue) => bad_options(issue.message, args.get(0) == 'run')
     plan.legacy_run := legacy and plan.run
     return plan
@@ -491,15 +510,21 @@ export async fn finish_build(plan: BuildPlan) -> int32:
         if plan.run:
             let artifact = plan.artifacts.get(0)
             let program = artifact.staged
-            if plan.legacy_run:
-                status := await publish_legacy_program(artifact)
-                if status == 0:
+            for extra in plan.artifacts:
+                if extra.kind == 'intermediate':
+                    status := publish(extra)
+                    if status != 0:
+                        break
+            if status == 0:
+                status := await publish_program(artifact)
+            if status == 0:
+                if plan.legacy_run:
                     let result = await time.timeout(invoke(program, plan.program_args, legacy=true), time.seconds(10.0))
                     status := match result:
                         Ok(code) => code
                         Err(_) => legacy_timeout(program, plan.program_args)
-            else:
-                status := await invoke(program, plan.program_args)
+                else:
+                    status := await invoke(program, plan.program_args)
         else:
             for artifact in plan.artifacts:
                 status := publish(artifact)
@@ -508,7 +533,7 @@ export async fn finish_build(plan: BuildPlan) -> int32:
     cleanup(plan)
     return status
 
-async fn publish_legacy_program(artifact: BuildArtifact) -> int32:
+async fn publish_program(artifact: BuildArtifact) -> int32:
     let staged = `{artifact.staged}.public`
     # Keep the private executable so a concurrent build can publish to the
     # same destination without changing the program this invocation runs.
@@ -691,7 +716,7 @@ async fn link_test_files(files: list[NativeTestFile]) -> int32:
         if status != 0:
             return status
         if file.build.artifacts.len() > 1:
-            status := await publish_legacy_program(executable)
+            status := await publish_program(executable)
             if status != 0:
                 return status
             for artifact in file.build.artifacts:

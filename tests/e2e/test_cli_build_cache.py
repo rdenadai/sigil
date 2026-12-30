@@ -1,7 +1,6 @@
 """Builds that reuse the object file of an earlier one."""
 
 import subprocess
-import sys
 from pathlib import Path
 
 import pytest
@@ -9,7 +8,7 @@ import pytest
 from src import build_cache
 from src.build_cache import CACHE_FOLDER
 from src.cli.command import main as sigil
-from tests.e2e.native_harness import E2E_SKIP, ROOT
+from tests.e2e.native_harness import compiler_command, E2E_SKIP, ROOT
 
 pytestmark = [pytest.mark.e2e, E2E_SKIP]
 
@@ -97,7 +96,7 @@ def test_builds_at_the_same_time_share_one_build_folder(tmp_path: Path) -> None:
     names = [f"p{index}" for index in range(3)]
     for name in names:
         (tmp_path / f"{name}.sl").write_text(f"print('{name}')\n")
-    commands = [[sys.executable, "-m", "src.cli", "run", str(tmp_path / f"{name}.sl")] for name in names * 2]
+    commands = [[*compiler_command(), "run", str(tmp_path / f"{name}.sl")] for name in names * 2]
     running = [
         subprocess.Popen(command, cwd=ROOT, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
         for command in commands
@@ -116,7 +115,7 @@ def test_programs_with_one_name_in_one_build_folder_keep_apart(tmp_path: Path, m
 
     def command(name: str) -> list[str]:
         options = [mode, "--build-dir", str(tmp_path / "shared"), *(["--no-capture"] if mode == "--test" else [])]
-        return [sys.executable, "-m", "src.main", str(tmp_path / name / "m.sl"), *options]
+        return [*compiler_command(legacy=True), str(tmp_path / name / "m.sl"), *options]
 
     def start(name: str) -> subprocess.Popen[str]:
         return subprocess.Popen(command(name), cwd=ROOT, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)

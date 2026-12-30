@@ -1,3 +1,4 @@
+import std.files.fs as fs
 import std.files.io as io
 import std.formats.encoding as encoding
 import std.system.env as env
@@ -92,7 +93,19 @@ fn input_packet() -> Result[string, Error]:
     return Ok(try io.stdin().read_text())
 
 const packet = input_packet()
-const written_args = env.args()
+fn driver_arguments(args: list[string]) -> list[string]:
+    if args.len() == 0:
+        return args
+    let first = args.get(0)
+    # A local file named after a command must not shadow that command.
+    if first in ['build', 'run', 'check', 'test', 'fmt', 'lint', 'legacy', 'parse-wire',
+                 'semantic-wire', 'emit-object', 'compile-object', '-h', '--help'] or is_package_command(first):
+        return args
+    if first.lower().ends_with('.sl') or fs.is_file(first):
+        return ['run', ...args]
+    return args
+
+const written_args = driver_arguments(env.args())
 const legacy = written_args.len() > 0 and written_args.get(0) == 'legacy'
 const legacy_call = legacy ? legacy_request(written_args) : LegacyRequest {}
 const command_args = legacy ? legacy_call.args : written_args
@@ -110,7 +123,7 @@ fn object_status(source: string, filename: string, destination: string) -> int32
 
 fn command_help() -> string:
     return '\n'.join([
-        'usage: sigil <command> [options]', '',
+        'usage: sigil <command> [options]', '       sigil <script> [--] [args...]', '',
         '  build   Compile a Sigil program or C library',
         '  run     Compile and run a Sigil program',
         '  check   Check a Sigil source file',
