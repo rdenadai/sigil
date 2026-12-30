@@ -32,7 +32,8 @@
         if names.len() == 0:
             return
         for param in params.children:
-            self.register_signature_rows(param.children.get(0), names, generics)
+            if param.children.len() != 0:
+                self.register_signature_rows(param.children.get(0), names, generics)
         for result in returns.children:
             self.register_signature_rows(result, names, generics)
         for parameter in header.children:

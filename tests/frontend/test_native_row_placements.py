@@ -13,6 +13,8 @@ from tests.frontend.native_check import run_check
 @pytest.mark.parametrize(
     "declaration",
     [
+        "class Box[R: row]:\n    x: int32 = 0",
+        "fn g[R: row](p: { name: string, ...R }) -> None:\n    p.name := 'b'",
         "record Holder:\n    p: { name: string, ... }",
         "class Holder:\n    p: list[{ name: string, ... }] = []",
         "fn g(p: { tags: list[string], ... }) -> None:\n    p.tags.append('z')",

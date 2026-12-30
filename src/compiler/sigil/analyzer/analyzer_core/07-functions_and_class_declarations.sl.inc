@@ -327,7 +327,8 @@
             return
         self.shadow_generic_names(layout.generics, method_types)
         let generics = self.combined_generics(layout.generics, method_types)
-        self.set_generic_bounds(header.get(3), member.token, generics)
+        self.function_row_bounds(header.get(3), params, header.get(1), generics)
+        self.set_generic_bounds(header.get(3), member.token, generics, routine=true)
         if layout.generics.names.len() > 0:
             for name in method_types.names:
                 if generics.bounds.contains(name):
@@ -342,13 +343,13 @@
             if parameter.value == 'self' and not static_method and parameters.len() == 0 and not explicit_self:
                 explicit_self := true
                 continue
-            let kind = self.annotation(parameter.children.get(0), generics)
+            let kind = self.annotation(self.rewrite_signature_row(parameter.children.get(0), generics), generics)
             if kind == '':
                 return
             parameters.append(parameter)
             kinds.append(kind)
         let returns = header.get(1).children
-        let result = returns.len() == 0 ? (constructor ? layout.self_kind : 'none') : self.annotation(returns.get(0), generics)
+        let result = returns.len() == 0 ? (constructor ? layout.self_kind : 'none') : self.annotation(self.rewrite_signature_row(returns.get(0), generics), generics)
         if result == '':
             return
         if constructor and result != layout.self_kind and result != 'none':

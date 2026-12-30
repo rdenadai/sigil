@@ -38,7 +38,8 @@
                 generics := self.generic_names(header, node.token)
                 self.shadow_generic_names(available, generics)
                 available := self.combined_generics(available, generics)
-                self.set_generic_bounds(header, node.token, available)
+                self.function_row_bounds(header, node.children.get(0), node.children.get(1), available)
+                self.set_generic_bounds(header, node.token, available, routine=true)
                 for parameter in generics.names:
                     generics.bounds.set(parameter, available.bounds.get(parameter, []))
         if self.scope == '' or self.constructor:
@@ -94,11 +95,11 @@
             if not names.add(parameter.value):
                 self.error(signature.token, 'E0360', `Parameter '{parameter.value}' already declared`)
                 return false
-            let kind = self.annotation(parameter.children.get(0))
+            let kind = self.annotation(self.rewrite_signature_row(parameter.children.get(0), self.active_generics))
             if kind == '':
                 return false
             signature.parameter_types.append(kind)
-        signature.return_type := returned.len() == 0 ? 'none' : self.annotation(returned.get(0))
+        signature.return_type := returned.len() == 0 ? 'none' : self.annotation(self.rewrite_signature_row(returned.get(0), self.active_generics))
         return signature.return_type != ''
 
     fn local_function_body(self, signature: Signature, available: GenericParameters, binding: int64) -> None:

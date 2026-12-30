@@ -668,13 +668,15 @@
                     return
                 required.set(name, description)
 
-    fn set_generic_bounds(self, header: Node, owner: Token, generics: GenericParameters) -> None:
+    fn set_generic_bounds(self, header: Node, owner: Token, generics: GenericParameters, routine: bool = false) -> None:
         for parameter in header.children:
             if parameter.children.len() == 0:
                 continue
             let written = parameter.children.get(0)
             let name = generics.aliases.get(parameter.value, parameter.value)
-            if written.value == 'row' and generics.bounds.contains(name):
+            if written.value == 'row':
+                if not routine:
+                    self.error(owner, 'E0314', `Row tail parameters ('R: row') are only valid on functions and methods`)
                 continue
             let entries = written.kind == 'BoundTypes' ? written.children : [written]
             let bounds: list[string] = []

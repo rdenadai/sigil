@@ -398,6 +398,10 @@
                     if self.records.base(receiver) == 'Entry':
                         self.error(left.token, 'E0365', 'Invalid assignment target')
                         return ''
+                    let selected = left.children.get(0)
+                    if selected.children.len() == 0 and self.bound_row_field(receiver, selected.value) is RecordField:
+                        self.error(left.token, 'E0366', `Cannot assign to read-only row field '{selected.value}'`)
+                        return ''
                     let interface_layout = self.records.protocol_layout(receiver)
                     if interface_layout is RecordLayout:
                         return self.protocol_assignment(node, left, receiver, interface_layout, origin)
