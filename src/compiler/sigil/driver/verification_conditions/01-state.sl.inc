@@ -19,8 +19,9 @@ from verification_script import tag_of, length_of, same_term, literal_number, lo
 
 # Enough for a long function, and a bound for calls that repeat their work in each other.
 const MOST_STEPS: int64 = 20000
-# A follower runs on the stack of a task, which holds about this many expressions inside each other.
-const MOST_NESTING: int64 = 900
+# A follower runs on the 1 MiB stack of a task. A compiler built without optimization overflows it near 800
+# expressions inside each other, so stop well before that.
+const MOST_NESTING: int64 = 600
 const CALL_DEPTH: int64 = 2
 const TOO_DEEP: string = 'an expression that nests too deeply'
 # Where a list of which only the type is known is: a variable, a record, or
