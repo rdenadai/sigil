@@ -104,6 +104,8 @@
         return Ok(false)
 
     fn statement(self, node: Node) -> Result[bool, CodegenError]:
+        if node.kind == 'EllipsisLiteral':
+            return Ok(false)
         if node.kind == 'EffectCleanup':
             return self.block(node.children, scoped=true)
         if node.kind == 'EffectBoundTry' and node.children.len() == 4:

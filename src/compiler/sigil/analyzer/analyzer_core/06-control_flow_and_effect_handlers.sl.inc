@@ -480,6 +480,9 @@
             self.error(node.token, 'E0387', `Top-level {node.kind} is not supported during module initialization`,
                        help='Put it in a function; the program starts at `fn main()`')
             return false
+        if node.kind == 'EllipsisLiteral':
+            self.annotate(node, 'ellipsis')
+            return false
         if node.kind == 'ContractClause':
             self.contract_depth += 1
             if node.value == 'ensures':
