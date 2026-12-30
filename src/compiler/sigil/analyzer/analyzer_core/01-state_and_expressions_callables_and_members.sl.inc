@@ -380,6 +380,12 @@
                 return true
         if self.place_container_protocols(value, actual, target, placement ?? value.token):
             return true
+        if (target != actual and value.kind in ['ListLiteral', 'SetLiteral', 'ArrayLiteral', 'MapLiteral'] and
+            self.records.forgets_promise(target, actual)):
+            let parts = self.records.arguments(actual).clone()
+            let position = self.records.base(target) == 'map' ? 1 : 0
+            parts.set(position, self.records.without_promise(parts.get(position)))
+            return self.records.accepts(target, self.records.apply_type(self.records.base(actual), parts))
         if self.defer_pure_callback(needed, actual, value):
             return true
         if self.records.accepts(target, actual):

@@ -23,6 +23,28 @@
                 return false
         return true
 
+    # Mutable containers can acquire a new member through either alias.
+    # Dropping a promise here would let an impure value reach the pure alias.
+    pub fn forgets_promise(self, target: string, actual: string) -> bool:
+        let family = self.base(target)
+        if family not in ['list', 'set', 'map', 'array'] or family != self.base(actual):
+            return false
+        let position: int64 = family == 'map' ? 1 : 0
+        let expected = self.arguments(target).get(position)
+        let stored = self.arguments(actual).get(position)
+        return self.is_callable_kind(expected) and self.base(expected) != 'PureCallable' and self.base(stored) == 'PureCallable'
+
+    pub fn without_promise(self, kind: string) -> string:
+        let family = self.base(kind)
+        if family == 'PureCallable':
+            return self.apply_type('Callable', self.arguments(kind))
+        if family not in ['Option', 'Result', 'tuple', 'tuple...', 'Union']:
+            return kind
+        let parts: list[string] = []
+        for part in self.arguments(kind):
+            parts.append(self.without_promise(part))
+        return self.apply_type(family, parts)
+
     pub fn contains_callable(self, kind: string) -> bool:
         if kind == JSON_TYPE:
             return false
@@ -153,8 +175,7 @@
                 return self.accepts(payload, actual)
             if given is AppliedRecord and given.base == wanted.base:
                 if (wanted.base in ['list', 'array', 'set', 'map'] and
-                    (target.contains('.refined.') or actual.contains('.refined.') or
-                     target.contains('PureCallable[') or actual.contains('PureCallable['))):
+                    (target.contains('.refined.') or actual.contains('.refined.') or self.forgets_promise(target, actual))):
                     return false
                 if actual.contains('.refined.') and self.widens_refined_record(target, actual):
                     return true
