@@ -60,6 +60,11 @@
     fn reportable_assertion_value(self, kind: string, seen: set[string]) -> bool:
         if scalar(kind) or kind in ['none', 'complex'] or matrix_element_kind(kind) != '':
             return true
+        let instance = self.layouts.object_layout(kind)
+        if instance is LoweredClass:
+            return instance.method('to_string') is None or instance.text_method() is ClassLayout
+        if self.layouts.protocol_layout(kind) is LoweredProtocol:
+            return self.supports_protocol_text(kind, seen)
         if not seen.add(kind):
             return true
         let record_layout = self.layouts.record_layout(kind)
