@@ -199,6 +199,11 @@
                               self.iterator_element(kind), variant=object_method)
             else if bound_element != '':
                 self.annotate(node, 'none', '@bound-iterator', bound_element, variant=object_entry ? 'entry' : '')
+        # The LLVM bridge iterates a variadic tuple through its frozen
+        # list representation. Keep the producer's tuple annotation too.
+        if variadic and not consumer_runs:
+            let storage = self.records.apply_type('list', self.records.arguments(kind))
+            self.annotate(source, storage, '@iterator-conversion', kind)
         if consumer_runs and collection:
             let element = self.iterator_element(kind)
             if mapping and not self.check_iteration_element(element, node.token):
