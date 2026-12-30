@@ -41,3 +41,32 @@ def test_deep_option_annotations(
         assert json.loads(capsys.readouterr().out)["diagnostics"] == diagnostics
     finally:
         sys.setrecursionlimit(previous)
+
+
+@pytest.mark.e2e
+@pytest.mark.parametrize(
+    ("declaration", "depth", "expected"),
+    [
+        ("record Box[T]:\n    item: T", 33, None),
+        ("record Box[T]:\n    item: T", 34, "Box"),
+        ("record Box[T]:\n    item: T", 1100, "Box"),
+        ("enum Box[T]:\n    Item { item: T }", 34, "Box.Item"),
+        ("class Box[T]:\n    pub item: T\n    fn new(item: T):\n        self.item = item", 34, "new"),
+        ("protocol Box[T]:\n    fn read(self) -> T", 34, None),
+    ],
+)
+def test_nested_specializations(
+    native_check_binary: Path, tmp_path: Path, declaration: str, depth: int, expected: str | None
+) -> None:
+    annotation = "Box[" * depth + "int32" + "]" * depth
+    (tmp_path / "main.sl").write_text(f"{declaration}\nfn read(x: {annotation}) -> None:\n    return\n")
+    result = run_check(native_check_binary, tmp_path, "--format=json", "main.sl")
+    assert result.returncode == 0, result.stderr
+    diagnostics = json.loads(result.stdout)["diagnostics"]
+    if expected is None:
+        assert diagnostics == []
+    else:
+        [error] = diagnostics
+        assert error["code"] == "E0379"
+        assert error["message"] == f"Generic specialization of '{expected}' recursively expands type arguments"
+        assert error["line"] == (5 if expected == "new" else None)

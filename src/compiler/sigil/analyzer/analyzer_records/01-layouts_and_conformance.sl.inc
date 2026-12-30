@@ -4,7 +4,7 @@ from analyzer_ffi import is_c_pointer, is_c_scalar
 from analyzer_classes import ClassField, ClassLayout, ClassMethod
 from analyzer_effects import EffectOperations, callable_effect_family, callable_effects
 from lexer_core import Token
-from parser_ast import Node
+from parser_ast import Node, absent_location
 from analyzer_scalars import compatible, integer_literal, fits_int32, floating_type, minimum_integer_magnitude, numeric_type, refinement_name, refinement_storage, type_name
 from analyzer_symbols import AnalysisIssue, Annotation, Binding, GenericParameters, Signature, SpecializedCall
 
@@ -624,6 +624,36 @@ export class RecordLayouts:
                         return AnalysisIssue { token: token, code: 'E0304', message: reason, note: notes.get(0, '') }
         return None
 
+    # The specialization limit applies to arguments of user declarations.
+    # Built-in containers do not by themselves request any specialization.
+    fn specialization_issue(self, shape: AppliedRecord, token: Token) -> Option[AnalysisIssue]:
+        if shape.depth <= MAX_SPECIALIZATION_DEPTH and shape.parts <= MAX_SPECIALIZATION_PARTS:
+            return None
+        let expanded = false
+        for argument in shape.arguments:
+            if self.specialization_grows(argument):
+                expanded := true
+                break
+        if not expanded:
+            return None
+        let name = ''
+        let place = absent_location(token)
+        let enumeration = self.enum_type(shape.base)
+        let object_type = self.class_layouts.get(shape.base)
+        let layout = self.get(shape.base)
+        if enumeration is EnumLayout and enumeration.variants.len() > 0:
+            name := `{enumeration.source_name}.{enumeration.variants.get(0)}`
+        else if object_type is ClassLayout and object_type.generics.names.len() != 0:
+            name := object_type.node.value
+            if object_type.methods.get('new') is ClassMethod:
+                name := 'new'
+                place := token
+        else if layout is RecordLayout and layout.generics.names.len() != 0:
+            name := layout.source_name
+        if name == '':
+            return None
+        return AnalysisIssue { token: place, code: 'E0379', message: `Generic specialization of '{name}' recursively expands type arguments` }
+
     pub fn type_bound_issue(self, kind: string, active: GenericParameters, token: Token) -> Option[AnalysisIssue]:
         if kind == JSON_TYPE:
             return None
@@ -631,6 +661,9 @@ export class RecordLayouts:
             return None
         let shape = self.applications.get(kind)
         if shape is AppliedRecord:
+            let expansion = self.specialization_issue(shape, token)
+            if expansion is AnalysisIssue:
+                return expansion
             for argument in shape.arguments:
                 let issue = self.type_bound_issue(argument, active, token)
                 if issue is not None:

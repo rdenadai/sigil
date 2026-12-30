@@ -274,23 +274,41 @@
             message: `Type argument '{written}' has a name, but only the associated types of a protocol have names`,
             help: `Write '{type_source(argument.children.get(0))}'` }
 
-    # Only unwrap ordinary one-argument applications. Named types, classes,
-    # associated bindings and constrained constructors keep their own checks.
+    # Unwrap ordinary one-argument applications only after resolving the
+    # constructor. Associated arguments and special forms keep their checks.
     fn unary_application(self, node: Node) -> string:
         if node.kind != 'TypeAnnotation' or node.children.len() != 1 or node.children.get(0).kind != 'TypeAnnotation':
             return ''
         let name = node.value
         if name == 'option' or name == 'iterator':
             name := name == 'option' ? 'Option' : 'Iterator'
-        if name not in ['Option', 'Iterator', 'LIST', 'SET', 'TUPLE', 'ptr']:
+        if self.named_type(name) or name.lower() == 'classvalue':
             return ''
-        if self.named_type(name) or self.class_types.get(name) is not None or self.contains(name):
-            return ''
-        if self.protocol_layout(self.value_protocol_name(name)) is RecordLayout:
-            return ''
+        let protocol_name = self.value_protocol_name(name)
+        let interface_layout = self.protocol_layout(protocol_name)
+        if interface_layout is RecordLayout and interface_layout.name == protocol_name:
+            if interface_layout.associated_types.len() != 0 or interface_layout.generics.names.len() != 1:
+                return ''
+            return protocol_name
+        let object_type = self.class_types.get(name)
+        if object_type is string:
+            let generics = self.class_generics.get(object_type)
+            return generics is GenericParameters and generics.names.len() == 1 ? object_type : ''
         if name == 'TUPLE' and node.children.get(0).value == 'ELLIPSIS':
             return ''
-        return name in ['LIST', 'SET', 'TUPLE'] ? name.lower() : name
+        if name in ['LIST', 'SET', 'TUPLE']:
+            return name.lower()
+        if name == 'Iterator' or (name in ['Option', 'ptr'] and not self.contains(name)):
+            return name
+        if name in ['Range', 'range', 'Matrix', 'Task', 'Result']:
+            return ''
+        let enumeration = self.enum_type(name)
+        if enumeration is EnumLayout:
+            return enumeration.generics.names.len() == 1 ? enumeration.name : ''
+        let layout = self.get(name)
+        if layout is RecordLayout and layout.generics.names.len() == 1 and self.owner_of_variant(layout.name) is None:
+            return layout.name
+        return ''
 
     pub fn annotation(self, node: Node, parameters: list[string] = [], aliases: map[string, string] = {},
                       self_type: string = '') -> Result[string, AnalysisIssue]:
