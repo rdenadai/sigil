@@ -102,6 +102,8 @@ export class ScalarAnalysis:
     pure_callbacks: list[FunctionReference] = []
     pure_bound_callbacks: list[Annotation] = []
     callable_initializers: map[int64, Signature] = {}
+    blocking_sources: map[int64, list[Signature]] = {}
+    indirect_calls: map[int64, list[FunctionReference]] = {}
     pure_aliases: map[int64, Token] = {}
     callable_writes: map[int64, list[Signature]] = {}
     unresolved_writes: set[int64] = {}
@@ -223,6 +225,8 @@ export class ScalarAnalysis:
 
     fn note_local_write(self, index: int64, value: Option[Node] = None) -> None:
         self.written_locals.add(index)
+        if value is Node and self.blocking_sources.contains(index):
+            self.remember_callable(index, value)
         if not self.callable_initializers.contains(index):
             return
         if value is Node:

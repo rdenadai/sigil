@@ -83,6 +83,36 @@
             self.error(signature.token, 'E0328', 'A generator cannot call a function with effects {Blocking}',
                        note='Pulling a value from an Iterator cannot block or perform an effect')
 
+    fn remember_callable(self, index: int64, value: Node) -> None:
+        if value.kind == 'Parenthesized':
+            self.remember_callable(index, value.children.get(0))
+            return
+        if value.kind == 'TernaryExpression':
+            self.remember_callable(index, value.children.get(1))
+            self.remember_callable(index, value.children.get(2))
+            return
+        let target = self.top_level_routine(value)
+        let sources = self.blocking_sources.get(index, [])
+        if target is Signature:
+            sources.append(target)
+        else if value.kind == 'Identifier':
+            let original = self.lookup(value.value)
+            if original != index:
+                for source in self.blocking_sources.get(original, []):
+                    sources.append(source)
+        self.blocking_sources.set(index, sources)
+
+    fn link_indirect_calls(self) -> None:
+        # Collect writes before linking. A later assignment can reach an
+        # earlier call on the next iteration, including through nested loops.
+        for index in self.indirect_calls.keys():
+            let linked: set[string] = {}
+            for target in self.blocking_sources.get(index, []):
+                if not linked.add(`{target.module_name}:{target.name}`):
+                    continue
+                for call in self.indirect_calls.get(index, []):
+                    self.blocking_calls.append(BlockingEdge(call.target, target, call.token, true))
+
     fn validate_blocking_calls(self) -> None:
         infer_blocking(self.blocking_calls)
         self.validate_blocking_overrides()

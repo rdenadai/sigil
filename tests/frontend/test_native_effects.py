@@ -497,3 +497,32 @@ fn main() -> None:
     assert result.returncode == 0, result.stderr
     diagnostics = json.loads(result.stdout)["diagnostics"]
     assert [(d["code"], d["message"]) for d in diagnostics] == [(code, message) for code, _, message in reference]
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        "let action = choose ? blocked : blocked\n    return action()",
+        "for action in [blocked]:\n        return action()\n    return ''",
+        "let action = blocked\n    let alias = action\n    return alias()",
+    ],
+)
+def test_native_blocking_through_indirect_calls(native_check_binary: Path, tmp_path: Path, body: str) -> None:
+    from tests.analyzer.purity.programs import errors
+
+    source = f"""async fn run() -> string:
+    return tail(true)
+
+fn tail(choose: bool) -> string:
+    {body}
+
+fn blocked() -> string:
+    return input()
+"""
+    reference = errors(tmp_path, source)
+    assert [code for code, _, _ in reference] == ["E0374"]
+    (tmp_path / "main.sl").write_text(source)
+    result = run_check(native_check_binary, tmp_path, "--format=json", "main.sl")
+    assert result.returncode == 0, result.stderr
+    diagnostics = json.loads(result.stdout)["diagnostics"]
+    assert [(d["code"], d["line"], d["message"]) for d in diagnostics] == reference

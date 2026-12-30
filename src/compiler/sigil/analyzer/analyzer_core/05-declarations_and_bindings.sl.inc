@@ -511,6 +511,8 @@
         if declared == 'Option[Unknown]':
             self.inferred_options.append(self.bindings.len() - 1)
         self.track_receiver_alias(self.bindings.len() - 1, declared, initializer)
+        if self.scope != '' and self.callable_written(actual):
+            self.remember_callable(self.bindings.len() - 1, initializer)
         if self.scope != '' and self.records.base(actual).starts_with('fn:'):
             let target = self.top_level_routine(initializer)
             if target is Signature and target.generics.names.len() == 0:

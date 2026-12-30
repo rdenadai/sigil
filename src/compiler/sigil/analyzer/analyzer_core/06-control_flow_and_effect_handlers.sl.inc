@@ -261,6 +261,10 @@
                     bound := false
                     break
                 self.bind_declaration(target, binding_type, None)
+                if (self.callable_written(binding_type) and index == targets.len() - 1 and
+                    source.kind in ['ListLiteral', 'ArrayLiteral', 'SetLiteral']):
+                    for item in source.children:
+                        self.remember_callable(self.bindings.len() - 1, item)
                 continue
             let leaves: list[DestructuredLeaf] = []
             if not self.destructured_leaves(target, binding_type, leaves, names):

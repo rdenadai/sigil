@@ -68,6 +68,7 @@
                     break
 
     fn check_omitted_effects(self) -> None:
+        self.link_indirect_calls()
         # Nested defaults can call later declarations. Propagate their
         # requirements until the finite sets stop growing.
         let changed = true
