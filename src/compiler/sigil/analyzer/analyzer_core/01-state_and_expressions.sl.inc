@@ -328,6 +328,10 @@ export class ScalarAnalysis:
         let inferred = self.infer_expression(node, expected)
         if joined:
             self.open_depth -= 1
+        return self.finish_expression(node, expected, explicit_place, inferred, conditional)
+
+    fn finish_expression(self, node: Node, expected: string, explicit_place: bool, result: string, conditional: bool) -> string:
+        let inferred = result
         if self.is_open(inferred):
             self.open_literals.set(self.open_literal_site(node), inferred)
             if self.open_depth == 0:
@@ -364,7 +368,36 @@ export class ScalarAnalysis:
         # Keep the large dispatch frame off the stack for long operator chains.
         if node.kind == 'BinaryExpression' or node.kind == 'LogicalExpression':
             return self.binary_type(node, expected)
+        if node.kind in ['ReceiverMember', 'PipeExpression'] and node.children.get(0).kind == node.kind:
+            return self.infer_chain(node, expected)
         return self.infer_nonbinary(node, expected)
+
+    # Intermediate receivers and pipe inputs have no expected type. Complete
+    # each one before dispatching the next stage, including its annotations.
+    fn infer_chain(self, node: Node, expected: string) -> string:
+        let pending: list[Node] = []
+        let current = node
+        loop current.children.get(0).kind == node.kind:
+            pending.append(current)
+            current := current.children.get(0)
+        let errors = self.errors.len()
+        let kind = self.expression_type(current)
+        loop pending.len() > 0:
+            let stage = pending.remove(pending.len() - 1)
+            let hint = pending.len() == 0 ? expected : ''
+            if node.kind == 'PipeExpression':
+                kind := self.pipe_step(stage, hint, kind, errors)
+            else:
+                kind := self.receiver_step(stage, hint, kind)
+            if pending.len() > 0:
+                kind := self.finish_expression(stage, '', false, kind, false)
+        return kind
+
+    fn receiver_step(self, node: Node, expected: string, receiver: string) -> string:
+        let layout = self.classes.get(self.records.base(receiver))
+        if layout is ClassLayout:
+            return self.class_member(node, layout, node.children.get(1), -1, receiver_kind=receiver, expected=expected)
+        return receiver == '' ? '' : self.value_member(node, receiver, node.children.get(1), -1, expected)
 
     fn infer_nonbinary(self, node: Node, expected: string) -> string:
         if node.kind == 'ClassValueExpression':
@@ -555,10 +588,7 @@ export class ScalarAnalysis:
                                 return self.aggregate_static_member(access, expected, origin=node)
                             return self.enum_access(access, expected, node) ?? ''
             let receiver = self.expression_type(node.children.get(0))
-            let layout = self.classes.get(self.records.base(receiver))
-            if layout is ClassLayout:
-                return self.class_member(node, layout, node.children.get(1), -1, receiver_kind=receiver, expected=expected)
-            return receiver == '' ? '' : self.value_member(node, receiver, node.children.get(1), -1, expected)
+            return self.receiver_step(node, expected, receiver)
         if node.kind == 'Identifier' and node.children.len() == 1 and node.children.get(0).kind == 'TypeArguments':
             let binding = self.lookup(node.value)
             let routine = self.local_functions.get(binding)

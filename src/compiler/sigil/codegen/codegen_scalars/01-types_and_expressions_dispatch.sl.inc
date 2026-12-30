@@ -1,4 +1,41 @@
+    chain_input: Option[Node] = None
+    chain_operand: Option[Operand] = None
+
+    # Only peel stages that evaluate their receiver first. Placeholder pipes
+    # can evaluate earlier arguments before the input and stay on the normal path.
+    fn chain_link(self, node: Node) -> bool:
+        if node.kind == 'ReceiverMember':
+            return node.children.len() == 2 and node.children.get(1).kind == 'CallExpression'
+        return node.kind == 'PipeExpression' and node.children.get(1).kind == 'Identifier'
+
+    fn emit_chain(self, node: Node) -> Result[Operand, CodegenError]:
+        let pending: list[Node] = []
+        let current = node
+        loop self.chain_link(current):
+            pending.append(current)
+            current := current.children.get(0)
+        let value = try self.expression(current)
+        loop pending.len() > 0:
+            let stage = pending.remove(pending.len() - 1)
+            let previous = self.chain_input
+            let saved = self.chain_operand
+            self.chain_input := current
+            self.chain_operand := value
+            let result = self.general_expression(stage)
+            self.chain_operand := saved
+            self.chain_input := previous
+            value := try result
+            current := stage
+        return Ok(value)
+
     fn expression(self, node: Node) -> Result[Operand, CodegenError]:
+        let input = self.chain_input
+        if input is Node and node.kind == input.kind and node.token == input.token and node.value == input.value:
+            let stored = self.chain_operand
+            if stored is Operand:
+                return Ok(stored)
+        if self.chain_link(node) and self.chain_link(node.children.get(0)):
+            return self.emit_chain(node)
         if node.kind in ['EffectOperandScope', 'EffectOperandFinally']:
             return self.operand_scope(node)
         if node.kind == 'EffectReceiver':

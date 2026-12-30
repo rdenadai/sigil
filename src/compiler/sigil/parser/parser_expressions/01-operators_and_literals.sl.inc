@@ -262,7 +262,7 @@ export class ExpressionParser:
 
     fn primary(self, depth: int64) -> Result[Node, ParseIssue]:
         let token = self.peek()
-        if depth >= 128:
+        if depth >= 512:
             return Err(ParseIssue { message: 'expression nesting limit exceeded', token: token })
         if token.kind == '(':
             return self.grouped(token, depth)

@@ -177,6 +177,14 @@
             return ''
         let previous_errors = self.errors.len()
         let kind = self.expression_type(left)
+        return self.pipe_step(node, expected, kind, previous_errors)
+
+    fn pipe_step(self, node: Node, expected: string, kind: string, previous_errors: int64) -> string:
+        let left = node.children.get(0)
+        let stage = node.children.get(1)
+        if stage.kind == 'Identifier' and stage.value == '_':
+            self.skip(stage.token)
+            return ''
         if kind == '':
             if (self.errors.len() > previous_errors and stage.value == 'collect' and self.lookup('collect') < 0 and
                 self.functions.get('collect') is None and self.imported_functions.get('collect') is None):
