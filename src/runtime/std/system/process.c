@@ -578,30 +578,27 @@ int32_t sigilc_property_signals(int32_t enable) {
     return sigilc_property_signal();
 }
 
+/* Git owns a process group. Stop its helpers too if we cannot enforce the deadline. */
+static int sigilc_stop_git(pid_t child, int error) {
+    (void)kill(-child, SIGKILL);
+    while (waitpid(child, NULL, 0) < 0 && errno == EINTR) {}
+    return -error;
+}
+
 /* The synchronous compiler driver passes Git arguments through argv.
  * Its redirections live inside a private work directory. The caller supplies
  * packed NUL-terminated arguments, excluding argv[0]. */
 static int sigilc_wait_git(pid_t child) {
     int status;
     struct timespec start;
-    int has_clock = clock_gettime(CLOCK_MONOTONIC, &start) == 0;
+    if (clock_gettime(CLOCK_MONOTONIC, &start) != 0) return sigilc_stop_git(child, errno);
     for (;;) {
-        pid_t done = waitpid(child, &status, has_clock ? WNOHANG : 0);
+        pid_t done = waitpid(child, &status, WNOHANG);
         if (done == child) break;
-        if (done < 0) {
-            if (errno == EINTR) continue;
-            return -errno;
-        }
+        if (done < 0 && errno != EINTR) return -errno;
         struct timespec now;
-        if (clock_gettime(CLOCK_MONOTONIC, &now) != 0) {
-            has_clock = 0;
-            continue;
-        }
-        if (now.tv_sec - start.tv_sec >= 600) {
-            (void)kill(-child, SIGKILL);
-            while (waitpid(child, &status, 0) < 0 && errno == EINTR) {}
-            return -ETIMEDOUT;
-        }
+        if (clock_gettime(CLOCK_MONOTONIC, &now) != 0) return sigilc_stop_git(child, errno);
+        if (now.tv_sec - start.tv_sec >= 600) return sigilc_stop_git(child, ETIMEDOUT);
         (void)nanosleep(&(struct timespec){.tv_nsec = 10000000}, NULL);
     }
     return WIFEXITED(status) ? WEXITSTATUS(status) : WIFSIGNALED(status) ? 128 + WTERMSIG(status) : -ECHILD;
