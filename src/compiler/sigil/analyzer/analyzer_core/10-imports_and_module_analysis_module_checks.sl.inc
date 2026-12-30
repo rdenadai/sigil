@@ -2,6 +2,8 @@
         if self.module_name != '$entry':
             return self.module_name != ''
         for unit in self.modules.values():
+            if unit.pending_purity:
+                return true
             for signature in unit.functions.values():
                 for parameter in signature.parameter_types:
                     if parameter.contains('PureCallable['):
@@ -29,7 +31,7 @@
         let effects = node.children.get(4)
         return effects.value == 'explicit' and effects.children.len() == 0
 
-    fn publish_purity(self) -> None:
+    fn publish_purity(self, nodes: list[Node]) -> None:
         if not self.capture_purity and not self.capture_types:
             return
         for signature in self.signatures:
@@ -37,6 +39,9 @@
         self.exports.comptime_imports := self.imported_functions
         self.exports.comptime_values := self.imported_values
         self.exports.comptime_paths := self.module_paths
+        for node in nodes:
+            if node.kind in ['VariableDeclaration', 'ConstantDeclaration', 'DestructuringDeclaration', 'TestDeclaration']:
+                self.exports.proof_initializers.append(node)
         self.exports.proof_bindings := self.bindings
         self.exports.proof_annotations := self.annotations
         self.exports.proof_specializations := self.specialized_calls
@@ -59,10 +64,23 @@
         if original is not PurityFailure:
             return
         let failure = original.description == '' ? prove_local_purity(signature, self.module_name, self.exports, self.modules, owner=owner) : original
+        if failure is PurityFailure and failure.code == 'E0392' and not signature.proof_only:
+            self.pending_reads.append(PendingRead(signature, owner, failure))
+            self.exports.pending_purity := true
+            return
+        self.report_purity(signature, failure, original.token)
+
+    pub fn report_module_reads(self) -> None:
+        if self.pending_reads.len() > 0:
+            resolve_module_reads(self.pending_reads, self.module_name, self.exports, self.modules)
+            for read in self.pending_reads:
+                self.report_purity(read.signature, read.result, read.previous.token)
+
+    fn report_purity(self, signature: Signature, failure: Option[PurityFailure], at: Token) -> None:
         if failure is PurityFailure:
             let subject = signature.proof_only ? `The lemma '{signature.name}' is only a proof, but it` : `'{signature.name}' is declared pure but`
             if failure.description == '':
-                self.skip(original.token)
+                self.skip(at)
             else if signature.proof_only:
                 self.error(failure.token, failure.code == '' ? 'E0390' : failure.code, `{subject} {failure.description}`,
                            note=failure.note, help='Remove the statement: no program runs a lemma')
@@ -71,8 +89,10 @@
                            help=failure.copied ? 'Pass the value as an argument, or change a copy of it where it changes' :
                            'Pass the value as an argument, or make the variable a `const`')
             else if failure.code == 'E0391':
+                let change = (failure.help != '' ? failure.help :
+                             'Change a copy that has a name of its own, or finish the changes of a new object before you store it')
                 self.error(failure.token, failure.code, `{subject} {failure.description}`,
-                           note=failure.note, help='Change a copy that has a name of its own, or finish the changes of a new object before you store it, or drop `pure`')
+                           note=failure.note, help=''.join([change, ', or drop `pure`']))
             else:
                 self.error(failure.token, 'E0390', `{subject} {failure.description}`,
                            note=failure.note, help=failure.help == '' ? 'Remove the statement, or drop `pure`' : failure.help)
@@ -764,7 +784,7 @@
             self.check_owned_bodies()
             if self.module_name != '':
                 self.publish_readonly_lists(nodes)
-                self.publish_purity()
+                self.publish_purity(nodes)
                 self.check_pure_callbacks()
                 self.check_pure_protocol_dispatch()
                 self.check_purity_promises()

@@ -14,6 +14,22 @@
                     result := self.flow.arena.join(result, value)
         return result
 
+    fn consume(self, frame: Frame, node: Node, value: int64, module_name: string) -> None:
+        let site = self.reason(node, module_name, 'reads from an iterator, which moves it')
+        let cause = Cause { ...site, help: 'Take a list and make the iterator in the function' }
+        self.flow.write(frame, value, cause, stores=false)
+
+    fn iterator_cell(self, source: int64, entries: bool = false) -> int64:
+        let arena = self.flow.arena
+        let iterator = arena.make(fresh=self.flow.step)
+        if source >= 0:
+            let item = arena.field(iterator, '*')
+            # A map yields a new entry. The key and value alias the
+            # original element, but the entry itself is fresh.
+            let inner = entries ? arena.field(item, '*') : item
+            let _ = arena.join(inner, arena.field(source, '*'))
+        return iterator
+
     fn scan_for(self, frame: Frame, node: Node, module_name: string) -> None:
         let unit = self.units.get(module_name)
         let source = node.children.get(1)
@@ -22,7 +38,9 @@
             self.flow_failed := true
             return
         let family = unit.layouts.base(self.kind(source, module_name))
-        if family not in ['range', 'list', 'map', 'set', 'array', 'string']:
+        if family == 'Iterator' and value >= 0:
+            self.consume(frame, source, value, module_name)
+        if family not in ['range', 'list', 'map', 'set', 'array', 'string', 'Iterator']:
             self.flow_failed := true
             return
         let element = value >= 0 ? self.flow.arena.field(value, '*') : -1

@@ -494,6 +494,13 @@
         if self.records.base(expected) == 'PureCallable':
             if self.can_store(expected, left, left_arm) and self.can_store(expected, right, right_arm):
                 return expected
+        if (left != right and self.records.is_callable_kind(left) and self.records.is_callable_kind(right)
+            and self.records.arguments(left) == self.records.arguments(right)
+            and callable_effects(left) == callable_effects(right)):
+            # A choice of two routines retains the signature. Neither
+            # parameter names nor defaults belong to the common type.
+            let family = callable_effect_family('Callable', callable_effects(left))
+            return self.records.apply_type(family, self.records.arguments(left))
         if left == right:
             return left
         if self.records.base(left) == 'Result' or self.records.enum_type(left) is not None:

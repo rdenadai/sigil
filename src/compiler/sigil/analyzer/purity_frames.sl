@@ -23,6 +23,7 @@ export class LocalCall:
     pub site: Cause
     pub bindings: map[string, string] = {}
     pub recursive: bool = false
+    pub created: bool = false
     pub late: bool = false
     pub applied: list[Fact] = []
     pub captured: set[string] = {}
@@ -354,6 +355,8 @@ export class Frames:
             for root in self.roots_of(cell):
                 if root.kind == 'module':
                     names.append(root.owner)
+            if names.len() < 2:
+                continue
             names.sort()
             for index in 1..names.len():
                 let alias = ModuleAlias { left: names.get(0), right: names.get(index) }
@@ -491,7 +494,7 @@ export class Frames:
                 continue
             call.applied.append(fact)
             let cause = Cause { ...call.site, fact: fact }
-            self.apply_effect(frame, fact, call.arguments, cause, result)
+            self.apply_effect(frame, fact, call.arguments, cause, result, created=call.created)
         if not callee.declared_pure:
             for key, change in callee.captured_writes:
                 if not call.captured.add(key):

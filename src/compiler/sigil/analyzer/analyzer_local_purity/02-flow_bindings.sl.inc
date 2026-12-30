@@ -80,9 +80,12 @@
         if target.kind != 'ClassMemberAccess' or target.children.len() != 1:
             self.flow_failed := true
             return
-        let holder = frame.scope.get(self.variable(target, module_name), -1)
+        let holder = self.read_name(frame, target, module_name, writing=true)
         let part = target.children.get(0)
-        if holder < 0 or part.kind != 'Identifier':
+        loop holder >= 0 and part.kind == 'ClassMemberAccess' and part.children.len() == 1:
+            holder := self.flow.arena.field(holder, part.value)
+            part := part.children.get(0)
+        if holder < 0 or part.kind not in ['Identifier', 'ClassMemberAccess'] or part.children.len() != 0:
             self.flow_failed := true
             return
         self.flow.write(frame, holder, self.reason(node, module_name, `assigns the field '{part.value}'`))
@@ -94,7 +97,7 @@
     fn parameter(self, frame: Frame, parameter: Node, kind: string, module_name: string) -> None:
         let cell: int64 = -1
         let unit = self.units.get(module_name)
-        if unit is not ModuleExports or self.mutable_part(kind, unit, {}):
+        if unit is not ModuleExports or self.mutable_part(kind, unit, {}) or unit.layouts.get(kind) is RecordLayout:
             let root = AliasRoot { kind: 'parameter', frame: frame.index, owner: parameter.value }
             cell := self.flow.arena.make([root])
             self.flow.rooted.append(cell)

@@ -47,7 +47,7 @@ class PurityProof:
         self.text_evaluations = text_evaluations
 
     fn check(self, signature: Signature, scope: string, fields: map[string, string], visiting: set[string]) -> Option[PurityFailure]:
-        if signature.asynchronous or signature.generics.names.len() > 0:
+        if signature.asynchronous or signature.generics.names.len() > 0 or signature.finish_parameter != '':
             return PurityFailure { token: signature.token }
         if visiting.contains(scope):
             return None
@@ -134,7 +134,7 @@ class PurityProof:
                                   'BreakStatement', 'ContinueStatement', 'MatchExpression', 'MatchStatement',
                                   'MatchArm', 'ResultPattern', 'IdentifierPattern', 'WildcardPattern', 'BindingPattern',
                                   'JunctionLiteral', 'IndexExpression',
-                                  'RecordLiteral', 'NamedArgument', 'ListLiteral', 'StringTemplate', 'TemplateText',
+                                  'NamedArgument', 'ListLiteral', 'StringTemplate', 'TemplateText',
                                   'RangeExpression', 'ForBindings']:
             return PurityFailure { token: node.token }
         for child in node.children:

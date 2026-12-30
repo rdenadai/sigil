@@ -53,7 +53,8 @@
             if (not_effect(fact) or fact.kind in ['bound', 'promise'] or
                 frame.name == 'new' and fact.kind == 'parameter' and fact.subject == 'self'):
                 continue
-            if fact.kind == 'read' and facts.found.contains(Fact { kind: 'GlobalWrite', subject: fact.subject }):
+            if fact.kind == 'read' and (self.collecting_writers and self.writers.get(fact.subject) is None or
+                facts.found.contains(Fact { kind: 'GlobalWrite', subject: fact.subject })):
                 continue
             if choice < 0:
                 choice := index
@@ -98,3 +99,76 @@
                     return true
             return false
         return true
+
+    # A later importer can write through an alias returned by a function.
+    # Scan the closed program before deciding whether a module read is pure.
+    pub fn solve_reads(self, pending: list[PendingRead], home: string) -> None:
+        self.collecting_writers := true
+        let readers: list[Frame] = []
+        for read in pending:
+            readers.append(self.scan_body(read.signature, home, read.owner))
+        for name, unit in self.units:
+            if name.starts_with('std.') and name != home:
+                continue
+            for signature in unit.proof_functions.values():
+                let _ = self.scan_body(signature, name, '')
+            for owner in unit.class_catalog.values():
+                if owner.module_name != name:
+                    continue
+                for method in owner.methods.values():
+                    if not method.is_abstract and method.derived == '':
+                        let _ = self.scan_body(method.signature, name, owner.name)
+            let initialization = self.flow.create('<module>')
+            for node in unit.proof_initializers:
+                if node.kind not in ['VariableDeclaration', 'ConstantDeclaration']:
+                    self.flow_failed := true
+                    return
+                if node.children.len() == 0:
+                    continue
+                let last = node.children.get(node.children.len() - 1)
+                if last.kind != 'TypeAnnotation':
+                    let value = self.scan_value(initialization, last, name)
+                    if value >= 0:
+                        let cell = self.flow.outside(AliasRoot { kind: 'module', owner: `{name}:{node.value}` })
+                        let _ = self.flow.arena.join(cell, value)
+            initialization.done := true
+            if self.flow_failed:
+                return
+        self.finish_flow()
+        if self.flow_failed:
+            return
+        self.find_writers()
+        for index in 0..pending.len():
+            let frame = readers.get(index)
+            for fact in frame.facts.found:
+                if fact.kind == 'read':
+                    let read = pending.get(index)
+                    read.result := self.first_impurity(frame)
+                    break
+
+    fn find_writers(self) -> None:
+        # Close the alias relation before assigning a writer to each group.
+        let aliases = self.flow.module_aliases()
+        for category in ['GlobalWrite', 'escape']:
+            for frame in self.flow.frames:
+                for fact in frame.facts.found:
+                    if fact.kind != category or self.writers.get(fact.subject) is Cause:
+                        continue
+                    let reasons = frame.facts.causes(fact)
+                    for cause in self.ordered_causes(fact, reasons):
+                        if cause.fact == fact:
+                            continue
+                        let path = self.chain(cause, reasons)
+                        let writer = path.get(path.len() - 1)
+                        let names: set[string] = {}
+                        names.add(fact.subject)
+                        let count: int64 = -1
+                        loop count != names.len():
+                            count := names.len()
+                            for pair in aliases:
+                                if names.contains(pair.left) or names.contains(pair.right):
+                                    names.add(pair.left)
+                                    names.add(pair.right)
+                        for name in names:
+                            self.writers.set(name, writer)
+                        break

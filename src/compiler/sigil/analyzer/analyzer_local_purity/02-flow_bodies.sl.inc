@@ -13,7 +13,8 @@
         let layout = self.classes.get(owner)
         self.names.set(frame.index, layout is ClassLayout ? `{layout.node.value}.{signature.name}` : signature.name)
         frame.declared_pure := signature.pure
-        if (signature.asynchronous or signature.generator_element != '' or signature.c_import_name != '' or
+        frame.asynchronous := signature.asynchronous
+        if (signature.c_import_name != '' or
             signature.blocking or signature.effects.len() > 0 or signature.native_intrinsic != '' or
             signature.generics.names.len() > 0 and not signature.pure and types.len() == 0):
             self.flow_failed := true
@@ -26,7 +27,7 @@
         self.type_arguments := types
         for index in 0..signature.parameters.len():
             let parameter = signature.parameters.get(index)
-            if parameter.children.len() > 1:
+            if parameter.children.len() > 1 and self.collecting_writers:
                 self.type_arguments := enclosing
                 self.flow_failed := true
                 return frame
@@ -41,6 +42,20 @@
         if signature.name == 'new' and layout is ClassLayout:
             self.fill_fields(frame, layout, frame.scope.get('self', -1))
         self.scan_statements(frame, signature.body, module_name, true)
+        # Ownership ends even if the body only reads its argument. An
+        # overriding method inherits the mark from the declaring class.
+        let finished = signature.finish_parameter
+        if layout is ClassLayout and finished == '':
+            for ancestor in layout.order:
+                let parent = self.classes.get(ancestor)
+                if parent is ClassLayout:
+                    let method = parent.methods.get(signature.name)
+                    if method is ClassMethod and method.signature.finish_parameter == 'self':
+                        finished := 'self'
+                        break
+        if finished != '':
+            let site = Node('FunctionDeclaration', signature.name, signature.token, [])
+            frame.facts.add(Fact { kind: 'parameter', subject: finished }, self.reason(site, module_name, 'finishes it'))
         self.handled := saved_handlers
         self.handles := saved_results
         self.caught := saved_errors
@@ -93,20 +108,40 @@
                 return
             let _ = self.scan_value(frame, statement, module_name, always)
 
-    fn read_name(self, frame: Frame, node: Node, module_name: string) -> int64:
+    fn read_name(self, frame: Frame, node: Node, module_name: string, writing: bool = false) -> int64:
         let info = self.info(node, module_name)
         if info is Annotation:
+            if (node.kind == 'Identifier' and info.binding_index < 0 and info.reference_module != ''
+                and not info.reference_module.starts_with('@')):
+                let source = self.units.get(info.reference_module)
+                if source is ModuleExports:
+                    let signature = source.proof_functions.get(info.reference_name)
+                    if signature is Signature:
+                        let callee = self.scan_body(signature, info.reference_module, '')
+                        let key = `{callee.index}`
+                        let names: list[string] = []
+                        for parameter in signature.parameters:
+                            names.append(parameter.value)
+                        # A variable can select another callee on the next loop turn.
+                        # Settle every target before treating a fresh write as local.
+                        self.flow.has_closures := true
+                        self.flow.functions.set(key, callee.index)
+                        self.parameters.set(key, names)
+                        return self.flow.arena.of_function(key)
             let global_value = self.binding(info.binding_index, module_name)
             if global_value is Binding and global_value.scope == 'module':
                 let name = global_value.name
                 let key = `{module_name}:{name}`
                 self.flow.variables.set(key, `module variable '{name}'`)
-                if (node.kind == 'ClassMemberAccess' and node.children.len() == 1 and
+                if writing or (node.kind == 'ClassMemberAccess' and node.children.len() == 1 and
                     node.children.get(0).kind == 'CallExpression' and mutates_collection(node.children.get(0).value)):
                     return self.flow.outside(AliasRoot { kind: 'module', owner: key })
-                if self.storage(global_value, node, false) is PurityFailure:
-                    self.flow_failed := true
-                    return -1
+                let problem = self.storage(global_value, node, false)
+                if self.collecting_writers or problem is PurityFailure:
+                    if not global_value.mutable:
+                        self.constants.add(key)
+                    let read = self.reason(node, module_name, `reads the module variable '{name}'`)
+                    frame.facts.add(Fact { kind: 'read', subject: key }, read)
                 return self.flow.outside(AliasRoot { kind: 'module', owner: key })
         let binding = self.variable(node, module_name)
         let value = self.lookup_cell(frame, binding)
@@ -182,6 +217,18 @@
                          'Condition', 'LoopCondition', 'AssertStatement', 'UnsafeBlock', 'RangeExpression']:
             self.scan_statements(frame, node.children, module_name, false)
             return -1
+        if node.kind == 'PipeExpression' and node.children.len() == 2:
+            let info = self.info(node, module_name)
+            let operation = node.children.get(1)
+            let source = self.scan_value(frame, node.children.get(0), module_name)
+            if (info is Annotation and info.reference_module == '@pipe-call' and
+                info.reference_name in ['take', 'skip'] and operation.kind == 'CallExpression'):
+                let _ = self.arguments(frame, operation, module_name)
+                return source
+            self.flow_failed := true
+            return -1
+        if node.kind == 'RecordLiteral':
+            return self.scan_record(frame, node, module_name)
         if node.kind == 'MatrixLiteral':
             for child in node.children:
                 if child.kind != 'MatrixShape':
@@ -198,15 +245,22 @@
                 let _ = arena.join(arena.field(value, name), cell)
             if node.kind in ['MapLiteral', 'SetLiteral']:
                 let unit = self.units.get(module_name)
-                if unit is not ModuleExports or not self.structural(self.kind(node, module_name), unit, {}):
+                if unit is not ModuleExports:
                     self.flow_failed := true
+                    return -1
+                let key = self.key_type(self.kind(node, module_name), unit)
+                if key == '':
+                    self.flow_failed := true
+                else if node.children.len() > 0:
+                    let key_cell = arena.field(value, '*')
+                    self.look_up(frame, node, module_name, key, key_cell, key_cell)
             return value
         if node.kind in ['IndexExpression', 'SpreadExpression']:
             let held = self.scan_value(frame, node.children.get(0), module_name)
             for index in 1..node.children.len():
                 let _ = self.scan_value(frame, node.children.get(index), module_name)
             return held < 0 ? -1 : arena.field(held, '*')
-        if node.kind in ['Parenthesized', 'NamedArgument']:
+        if node.kind in ['Parenthesized', 'NamedArgument', 'AwaitExpression']:
             return self.scan_value(frame, node.children.get(0), module_name)
         if node.kind in ['TernaryExpression', 'CoalesceExpression', 'MapEntry']:
             let value: int64 = -1
@@ -227,6 +281,59 @@
                 node.children.len() == 1 and node.children.get(0).kind in ['CallExpression', 'IndexedCall']):
                 return self.scan_call(frame, node.children.get(0), module_name, node)
             let held = direct ? self.read_name(frame, node, module_name) : self.scan_value(frame, node.children.get(0), module_name)
-            return self.scan_member(frame, node.children.get(direct ? 0 : 1), held, module_name, node)
+            let result = self.scan_member(frame, node.children.get(direct ? 0 : 1), held, module_name, node)
+            return info is Annotation and not self.can_change(info.inferred) ? -1 : result
         self.flow_failed := true
         return -1
+
+    fn scan_record(self, frame: Frame, node: Node, module_name: string) -> int64:
+        let unit = self.units.get(module_name)
+        let info = self.info(node, module_name)
+        if unit is not ModuleExports or info is not Annotation:
+            self.flow_failed := true
+            return -1
+        let kind = self.resolved_type(info.inferred, module_name)
+        let enumeration = unit.layouts.enum_type(kind)
+        if enumeration is EnumLayout:
+            kind := enumeration.records.get(info.variant, '')
+        let layout = unit.layouts.get(kind)
+        if layout is not RecordLayout:
+            self.flow_failed := true
+            return -1
+        let arena = self.flow.arena
+        let result = arena.make(fresh=self.flow.step)
+        let supplied: set[string] = {}
+        let spread = false
+        for child in node.children:
+            if child.kind == 'SpreadExpression':
+                spread := true
+                let _ = arena.join(result, self.scan_value(frame, child.children.get(0), module_name))
+            else if child.kind == 'NamedArgument':
+                supplied.add(child.value)
+                let value = self.scan_value(frame, child.children.get(0), module_name)
+                let _ = arena.join(arena.field(result, child.value), value)
+            else:
+                self.flow_failed := true
+        if not spread:
+            for name, initializer in layout.defaults:
+                if supplied.contains(name):
+                    continue
+                let key = `{kind}.{name}`
+                if not self.active_defaults.add(key):
+                    self.flow_failed := true
+                    return result
+                let routine = layout.default_routines.get(name)
+                let target = routine is Signature and routine.module_name != '' ? routine.module_name : module_name
+                let default_frame = self.flow.create(layout.source_name)
+                let previous = self.repeat()
+                self.give(default_frame, self.scan_value(default_frame, initializer, target))
+                default_frame.done := true
+                self.flow.step := previous
+                let _ = self.active_defaults.remove(key)
+                let why = `calls '{layout.source_name}' for the default of '{name}'`
+                let site = self.reason(node, module_name, why, `{default_frame.index}`)
+                let call = LocalCall(default_frame.index, {}, site)
+                call.result := arena.field(result, name)
+                frame.local_calls.append(call)
+                self.connect_result(default_frame, call)
+        return result

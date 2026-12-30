@@ -21,6 +21,18 @@ record BorrowedParameter:
     token: Token
     name: string
 
+export class PendingRead:
+    pub signature: Signature
+    pub owner: string
+    pub previous: PurityFailure
+    pub result: Option[PurityFailure] = None
+
+    fn new(signature: Signature, owner: string, previous: PurityFailure):
+        self.signature = signature
+        self.owner = owner
+        self.previous = previous
+        self.result := previous
+
 class ValueCall:
     pub frame: int64
     pub value: int64
@@ -73,6 +85,10 @@ class LocalPurity:
     sites: map[string, Token] = {}
     contexts: map[string, int64] = {}
     names: map[int64, string] = {}
+    collecting_writers: bool = false
+    writers: map[string, Cause] = {}
+    constants: set[string] = {}
+    derived_calls: set[string] = {}
     caught: list[int64] = []
     handled: list[set[string]] = []
     handles: list[int64] = []

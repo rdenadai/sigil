@@ -80,7 +80,7 @@ record ModuleSource:
     package: string = ''
 
 class SourceProject:
-    default_readers: list[CompileUnit] = []
+    deferred_readers: list[CompileUnit] = []
     root: string
     prelude: map[string, Node]
     capture_types: bool
@@ -235,8 +235,8 @@ class SourceProject:
             try self.load_import(name, filename, lines, dependency)
         let compiled = try analyze_source(nodes, filename, name, lines, self.analyzed, self.prelude, self.capture_types)
         self.analyzed.set(name, compiled.analysis.exports)
-        if compiled.analysis.has_imported_defaults():
-            self.default_readers.append(compiled)
+        if compiled.analysis.has_imported_defaults() or compiled.analysis.exports.pending_purity:
+            self.deferred_readers.append(compiled)
         if self.capture_types:
             compiled.is_dependency := name.starts_with('std.') or self.package_modules.get(name, '') != ''
             let manifest = self.manifest
@@ -266,14 +266,16 @@ class SourceProject:
 
     pub fn ordered(self) -> Result[list[CompileUnit], Error]:
         # Keep the reader's source location even in check-only mode.
-        for reader in self.default_readers:
-            reader.analysis.report_stale_callable_defaults()
+        for reader in self.deferred_readers:
+            if reader.analysis.has_imported_defaults():
+                reader.analysis.report_stale_callable_defaults()
+            reader.analysis.report_module_reads()
             if reader.analysis.errors.len() > 0:
                 let issue = reader.analysis.errors.get(0)
                 let token = issue.token
                 let entry = Diagnostic {
                     stage: 'analyzer', message: issue.message, code: issue.code, line: token.line,
-                    column: token.column, end_column: token.end_column,
+                    column: token.column, end_column: token.end_column, note: issue.note, help: issue.help,
                 }
                 return Err(SourceFailure {
                     message: issue.message, filename: reader.filename, lines: reader.source, entries: [entry]

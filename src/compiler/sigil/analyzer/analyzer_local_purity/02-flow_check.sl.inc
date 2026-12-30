@@ -21,6 +21,19 @@
             note := note == '' ? step : `{note}; {step}`
         let description = first.site == last.site ? first.text : `{first.text}, which {last.text}`
         let code = 'E0390'
+        if fact.kind == 'read':
+            let writer = self.writers.get(fact.subject)
+            if writer is Cause:
+                let place = `line {writer.line}`
+                if writer.home != first.home:
+                    let source = self.units.get(writer.home)
+                    let filename = source is ModuleExports ? source.source_filename : ''
+                    let parts = filename.split('/')
+                    place := `{parts.get(parts.len() - 1)}:{writer.line}`
+                let prefix = `It changes at {place}`
+                note := note == '' ? prefix : `{prefix}; {note}`
+            return PurityFailure { token: token, description: `{description}, which can change`, code: 'E0392',
+                                   action: first.text, reason: last.text, note: note, copied: self.constants.contains(fact.subject) }
         if fact.kind in ['parameter', 'capture', 'handler']:
             code := 'E0391'
             if fact.kind == 'parameter':

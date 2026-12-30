@@ -4,6 +4,8 @@
                  cells: list[int64], overriding: bool = false, receiver_kind: string = '') -> int64:
         let signature = method.signature
         let offset: int64 = method.is_static ? 0 : 1
+        if method.derived != '' and signature.name in ['add', 'negate', 'subtract', 'clone', 'equals', 'hash', 'compare', 'to_string']:
+            return self.derived_operation(frame, site, module_name, owner, signature.name, receiver_kind, cells)
         if method.is_abstract or method.derived != '' or cells.len() != signature.parameters.len() + offset:
             self.flow_failed := true
             return -1
@@ -42,9 +44,49 @@
             return -1
         let cause = self.reason(site, module_name, text, `{callee.index}`)
         let call = LocalCall(callee.index, arguments, cause)
+        call.created := signature.name == 'new'
         call.result := self.flow.arena.make(opaque=true)
         frame.local_calls.append(call)
+        self.connect_result(callee, call)
         return call.result
+
+    # The next expression can immediately assign through a returned alias.
+    # Apply the known paths now. The fixed point fills in later discoveries.
+    fn connect_result(self, callee: Frame, call: LocalCall) -> None:
+        if not callee.done or self.flow_failed:
+            return
+        let _ = self.flow.settle(callee)
+        let facts = self.flow.summary(callee)
+        call.structure := facts
+        let _ = self.flow.apply_structure(facts, call.arguments, call.result)
+
+    fn derived_operation(self, frame: Frame, site: Node, module_name: string, owner: ClassLayout,
+                          name: string, kind: string, cells: list[int64]) -> int64:
+        let unit = self.units.get(module_name)
+        let arena = self.flow.arena
+        let result = arena.make()
+        if unit is not ModuleExports or owner.bases.len() != 0 or self.derived_calls.contains(kind):
+            self.flow_failed := true
+            return result
+        self.derived_calls.add(kind)
+        let bindings = unit.layouts.class_bindings(kind)
+        for part in owner.derived_fields:
+            let field = owner.fields.get(part)
+            if field is not ClassField:
+                self.flow_failed := true
+                break
+            let field_kind = unit.layouts.substitute(field.kind, bindings)
+            let args: list[int64] = []
+            for item in cells:
+                args.append(item < 0 ? -1 : arena.field(item, part))
+            if name == 'equals' and args.len() == 2:
+                self.compare(frame, site, module_name, field_kind, args.get(0), args.get(1))
+            else:
+                let computed = self.operate(frame, site, module_name, field_kind, name, args)
+                if name in ['clone', 'add', 'subtract', 'negate']:
+                    let _ = arena.join(arena.field(result, part), computed)
+        self.derived_calls.remove(kind)
+        return result
 
     fn text_parts(self, kind: string, unit: ModuleExports) -> list[string]:
         let family = unit.layouts.base(kind)
@@ -125,7 +167,7 @@
                 if method is ClassMethod:
                     if seen.add(owner.name):
                         let value = self.core_call(frame, site, module_name, owner, method, cells, receiver_kind=kind)
-                        if operation == 'clone':
+                        if operation in ['clone', 'add', 'subtract', 'negate', 'multiply', 'divide']:
                             let _ = arena.join(result, value)
                     break
         return result
@@ -160,6 +202,9 @@
         if unit is not ModuleExports:
             self.flow_failed := true
             return -1
+        if node.kind == 'UnaryExpression' and node.token.kind in ['++', '--']:
+            self.assign(frame, node, -1, module_name, false)
+            return -1
         let cells: list[int64] = []
         let types: list[string] = []
         for child in node.children:
@@ -172,8 +217,10 @@
                     let _ = self.operate(frame, child, module_name, kind, 'to_string', [value])
         if node.kind == 'StringTemplate' or node.kind == 'CastExpression' and node.value in ['string', 'STRING']:
             return -1
-        if node.kind == 'UnaryExpression' and node.token.kind in ['++', '--']:
-            self.assign(frame, node, -1, module_name, false)
+        let operation = self.info(node, module_name)
+        if (operation is Annotation and operation.reference_module in
+            ['@generic-arithmetic', '@class-arithmetic', '@record-arithmetic'] and types.len() > 0):
+            return self.operate(frame, node, module_name, types.get(0), operation.reference_name, cells)
         if node.kind in ['BinaryExpression', 'LogicalExpression'] and cells.len() == 2:
             let left = cells.get(0)
             let right = cells.get(1)

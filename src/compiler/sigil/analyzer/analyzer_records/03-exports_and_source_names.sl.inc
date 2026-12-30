@@ -58,6 +58,8 @@ export class ModuleExports:
     pub incomplete: bool = false
     pub source_filename: string = ''
     pub contract_lines: list[string] = []
+    pub pending_purity: bool = false
+    pub proof_initializers: list[Node] = []
     pub proof_functions: map[string, Signature] = {}
     pub comptime_imports: map[string, Signature] = {}
     pub comptime_values: map[string, Binding] = {}

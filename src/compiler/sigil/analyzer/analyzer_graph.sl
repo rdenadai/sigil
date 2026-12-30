@@ -297,7 +297,7 @@ export async fn analyze_graph(plan: string, in_memory: bool = false) -> Result[i
         analysis.analyze(lowered)
         analysis.validate_open_options()
         analysis.exports.incomplete := analysis.unsupported is not None or analysis.errors.len() != 0
-        if pending.len() > 0 or analysis.has_imported_defaults():
+        if pending.len() > 0 or analysis.has_imported_defaults() or analysis.exports.pending_purity:
             pending.append(analysis)
         else:
             emit_module(name, analysis)
@@ -320,5 +320,7 @@ export async fn analyze_graph(plan: string, in_memory: bool = false) -> Result[i
     for reader in pending:
         if reader.errors.len() == 0 and reader.has_imported_defaults():
             reader.report_stale_callable_defaults()
+        if reader.errors.len() == 0:
+            reader.report_module_reads()
         emit_module(reader.module_name, reader, reader.module_name not in ['std.core', 'std.language.core'])
     return Ok(0)

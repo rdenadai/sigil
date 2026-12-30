@@ -2,20 +2,74 @@
         let values: list[int64] = []
         for index in 0..self.argument_count(node):
             let argument = node.children.get(index)
-            if argument.kind in ['NamedArgument', 'SpreadExpression', 'TypeArguments']:
+            if argument.kind in ['SpreadExpression', 'TypeArguments']:
                 self.flow_failed := true
             values.append(self.scan_value(frame, argument, module_name))
         return values
 
+    # Resolve the supplied arguments before evaluating defaults. A default
+    # runs in its declaration module, with only earlier parameters visible.
+    fn bind_arguments(self, frame: Frame, node: Node, module_name: string, signature: Signature,
+                      values: list[int64], types: map[string, string]) -> map[string, int64]:
+        let given: map[string, int64] = {}
+        for index in 0..values.len():
+            let child = node.children.get(index)
+            if index >= signature.parameters.len():
+                self.flow_failed := true
+                return given
+            let name = child.kind == 'NamedArgument' ? child.value : signature.parameters.get(index).value
+            given.set(name, values.get(index))
+        for index in 0..signature.parameters.len():
+            let parameter = signature.parameters.get(index)
+            if given.get(parameter.value) is int64:
+                continue
+            if parameter.children.len() < 2:
+                self.flow_failed := true
+                break
+            let name = signature.name
+            let display = `{name}' for the default of '{parameter.value}`
+            let key = `{module_name}:{parameter.token.line}:{parameter.token.column}`
+            if not self.active_defaults.add(key):
+                self.flow_failed := true
+                return given
+            let callee = self.flow.create(name)
+            self.names.set(callee.index, display)
+            let outer = self.type_arguments
+            self.type_arguments := types
+            for previous in 0..index:
+                let prior = signature.parameters.get(previous)
+                let kind = self.resolved_type(signature.parameter_types.get(previous), module_name)
+                self.parameter(callee, prior, kind, module_name)
+            let last = parameter.children.get(parameter.children.len() - 1)
+            let previous_step = self.repeat()
+            self.give(callee, self.scan_value(callee, last, module_name))
+            self.flow.step := previous_step
+            self.type_arguments := outer
+            let _ = self.active_defaults.remove(key)
+            callee.done := true
+            let site = self.reason(node, module_name, `calls '{display}'`, `{callee.index}`)
+            let call = LocalCall(callee.index, given.clone(), site)
+            call.result := self.flow.arena.make(opaque=true)
+            frame.local_calls.append(call)
+            given.set(parameter.value, call.result)
+        return given
+
     fn scan_call(self, frame: Frame, node: Node, module_name: string, site: Option[Node] = None) -> int64:
         let values = self.arguments(frame, node, module_name)
         let info = self.info(site ?? node, module_name)
+        for child in node.children:
+            if child.kind == 'NamedArgument' and (info is not Annotation or info.reference_module == '' or info.reference_module.starts_with('@')):
+                self.flow_failed := true
+                return -1
         let target = module_name
         let name = node.value
         if info is Annotation and info.reference_module != '' and not info.reference_module.starts_with('@'):
             target := info.reference_module
             name := info.reference_name
         let unit = self.units.get(target)
+        if info is Annotation and info.reference_module == '@provided-clone' and values.len() == 1:
+            let kind = self.kind(node.children.get(0), module_name)
+            return self.operate(frame, node, module_name, kind, 'clone', values)
         if info is Annotation and info.reference_module == '@provided-hash' and values.len() == 1:
             let kind = self.resolved_type(info.reference_name, module_name)
             let _ = self.operate(frame, node, module_name, kind, 'hash', values)
@@ -58,18 +112,12 @@
         if signature is Signature:
             if signature.pure and signature.native_intrinsic != '':
                 return self.flow.arena.make(fresh=self.flow.step)
-            if signature.pure and signature.generics.names.len() > 0:
+            if signature.pure and signature.generics.names.len() > 0 and not self.can_change(info.inferred):
                 # Concrete instantiations are checked after every body has
                 # collected its operations. Structural results need aliases.
-                if self.can_change(info.inferred) or signature.parameters.len() != values.len():
+                if signature.parameters.len() != values.len():
                     self.flow_failed := true
                 return -1
-            if signature.parameters.len() != values.len():
-                self.flow_failed := true
-                return -1
-            let arguments: map[string, int64] = {}
-            for index in 0..values.len():
-                arguments.set(signature.parameters.get(index).value, values.get(index))
             let types: map[string, string] = {}
             let source = self.units.get(module_name)
             if signature.generics.names.len() > 0 and source is ModuleExports:
@@ -85,6 +133,7 @@
                             unit.layouts.import_type(actual, source.layouts)
                             types.set(`${key}`, actual)
                         break
+            let arguments = self.bind_arguments(frame, node, target, signature, values, types)
             let callee = self.scan_body(signature, target, '', types)
             let cause = self.reason(node, module_name, `calls '{node.value}'`, `{callee.index}`)
             let call = LocalCall(callee.index, arguments, cause)
@@ -93,7 +142,20 @@
             if call.recursive:
                 self.flow_failed := true
             frame.local_calls.append(call)
+            self.connect_result(callee, call)
             return call.result
+        if node.value in ['iter', 'reversed', 'to_list', 'next', 'take', 'skip'] and values.len() > 0:
+            let kind = self.kind(node.children.get(0), module_name)
+            let family = unit.layouts.base(kind)
+            if family not in ['list', 'array', 'set', 'map', 'range', 'string', 'tuple...', 'Iterator']:
+                self.flow_failed := true
+                return -1
+            let source = values.get(0)
+            if family == 'Iterator' and source >= 0 and node.value != 'iter':
+                self.consume(frame, node, source, module_name)
+            if node.value == 'next':
+                return source < 0 ? -1 : self.flow.arena.field(source, '*')
+            return self.iterator_cell(source, family == 'map')
         if node.value in ['assert_eq', 'assert_ne'] and values.len() >= 2:
             self.compare(frame, node, module_name, self.kind(node.children.get(0), module_name), values.get(0), values.get(1))
         else if node.value == 'hash' and values.len() == 1:
@@ -101,9 +163,20 @@
             let _ = self.operate(frame, node, module_name, kind, 'hash', values)
         else if node.value == 'print':
             frame.facts.add(Fact { kind: 'Console' }, self.reason(node, module_name, 'prints'))
-        else if node.value in ['Ok', 'Err']:
-            return values.len() == 1 ? values.get(0) : -1
-        else if node.value not in ['len', 'range', 'abs', 'min', 'max']:
+            for index in 0..values.len():
+                let child = node.children.get(index)
+                let _ = self.operate(frame, child, module_name, self.kind(child, module_name), 'to_string', [values.get(index)])
+        else if node.value == 'input':
+            frame.facts.add(Fact { kind: 'Blocking' }, self.reason(node, module_name, `calls 'input', which reads the keyboard`))
+        else if node.value in ['Ok', 'Err', 'abs', 'min', 'max', 'spawn']:
+            let same: int64 = -1
+            for value in values:
+                same := self.flow.arena.join(same, value)
+            if node.value in ['min', 'max'] and values.len() > 0:
+                let kind = self.kind(node.children.get(0), module_name)
+                let _ = self.operate(frame, node, module_name, kind, 'compare', [same, same])
+            return same
+        else if node.value not in ['len', 'range', 'assert_matches']:
             self.flow_failed := true
         return -1
 
@@ -118,12 +191,24 @@
             self.flow_failed := true
             return -1
         let arguments = self.arguments(frame, node, module_name)
+        for part in node.children:
+            if part.kind == 'NamedArgument':
+                self.flow_failed := true
+                return -1
         let info = self.info(node, module_name)
         if info is Annotation and info.reference_module == '@matrix-member':
             if node.value == 'set':
                 self.flow.write(frame, receiver, self.reason(site, module_name, `calls 'set' on it`))
             # sort, transpose and arithmetic all produce new storage.
             return arena.make(fresh=self.flow.step)
+        if info is Annotation and info.reference_module == '@collection-iterator':
+            let binding = self.info(site, module_name)
+            let source = binding is Annotation ? self.binding(binding.binding_index, module_name) : None
+            let entries = source is Binding and source.type_name.starts_with('map[')
+            return self.iterator_cell(receiver, entries)
+        if info is Annotation and info.reference_module == '@provided-arithmetic':
+            let kind = self.resolved_type(info.inferred, module_name)
+            return self.operate(frame, node, module_name, kind, node.value, [receiver, ...arguments])
         if info is Annotation and info.reference_module in ['@provided-equals', '@provided-hash', '@provided-compare', '@provided-clone']:
             if node.value == 'equals' and arguments.len() == 1:
                 self.compare(frame, node, module_name, self.resolved_type(info.reference_name, module_name), receiver, arguments.get(0))
@@ -132,6 +217,22 @@
         if info is Annotation and info.reference_module == '@text-member':
             return arena.make()
         let unit = self.units.get(module_name)
+        if info is Annotation and info.reference_module in ['@bound-method', '@protocol-method'] and unit is ModuleExports:
+            let protocol_type = unit.layouts.protocol_layout(info.reference_name)
+            if protocol_type is RecordLayout:
+                let method = protocol_type.methods.get(node.value)
+                if method is ClassMethod and method.signature.finish_parameter == 'self':
+                    let label = protocol_type.source_name
+                    let target = self.info(site, module_name)
+                    if target is Annotation:
+                        let binding = self.binding(target.binding_index, module_name)
+                        if binding is Binding:
+                            label := unit.layouts.shown(binding.type_name, source_types=true)
+                    let why = `calls '{label}.{node.value}', which finishes it`
+                    self.flow.write(frame, receiver, self.reason(node, module_name, why))
+                    return -1
+            self.flow_failed := true
+            return -1
         if info is Annotation and info.reference_module == '@method' and unit is ModuleExports and receiver >= 0:
             let layout = self.classes.get(info.reference_name)
             if layout is ClassLayout:
@@ -166,13 +267,17 @@
             self.flow_failed := true
             return -1
         let element = arena.field(receiver, '*')
-        let key = self.key_type(info.reference_name, unit)
+        let key = self.key_type(self.resolved_type(info.reference_name, module_name), unit)
         let family = unit.layouts.base(info.reference_name)
-        let parts = unit.layouts.arguments(info.reference_name)
+        let parts = unit.layouts.arguments(self.resolved_type(info.reference_name, module_name))
         if key != '' and node.value in ['add', 'contains', 'get', 'remove', 'set'] and arguments.len() > 0:
             self.look_up(frame, node, module_name, key, element, arguments.get(0))
         else if node.value == 'contains' and family in ['array', 'list'] and arguments.len() > 0:
             self.compare(frame, node, module_name, parts.get(0), element, arguments.get(0))
+        else if family == 'list' and node.value == 'sort' and arguments.len() == 0:
+            let _ = self.operate(frame, node, module_name, parts.get(0), 'compare', [element, element])
+        else if family == 'list' and node.value == 'search' and arguments.len() == 1:
+            let _ = self.operate(frame, node, module_name, parts.get(0), 'compare', [element, arguments.get(0)])
         else if not self.collection(node, info.reference_name, module_name):
             self.flow_failed := true
             return -1

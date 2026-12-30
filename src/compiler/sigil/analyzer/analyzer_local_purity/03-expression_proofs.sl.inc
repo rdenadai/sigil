@@ -655,3 +655,8 @@ export fn prove_contract_conditions(conditions: list[Node], module_name: string,
         let written = contract_write(condition)
         failures.append(written is PurityFailure ? written : proof.node(condition, module_name, ''))
     return failures
+
+export fn resolve_module_reads(pending: list[PendingRead], module_name: string, unit: ModuleExports,
+                               imports: map[string, ModuleExports]) -> None:
+    let proof = LocalPurity(module_name, unit, imports)
+    proof.solve_reads(pending, module_name)
