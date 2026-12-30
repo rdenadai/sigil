@@ -191,7 +191,7 @@
                 return ''
             values.append(item)
             kinds.append(placed)
-            if not spread and self.records.enum_type(placed) is not None and self.records.arguments(placed).contains('Unknown'):
+            if self.records.enum_type(placed) is not None and self.records.arguments(placed).contains('Unknown'):
                 open_items.append(item)
         self.close_open_arms(values, kinds)
         for index in 0..kinds.len():
@@ -216,9 +216,24 @@
             self.skip(node.token)
             return ''
         for item in open_items:
-            self.place_enum_choice(item, element)
+            self.place_sequence_variant(item, element)
         let shape = family == 'array' ? [element, string(node.children.len())] : [element]
         return self.checked_collection(self.records.apply_type(family, shape), node.token)
+
+    fn place_sequence_variant(self, item: Node, element: string) -> None:
+        if item.kind != 'SpreadExpression':
+            self.place_enum_choice(item, element)
+            return
+        let source = item.children.get(0)
+        let concrete = self.records.apply_type('list', [element])
+        self.place_enum_choice(item, concrete)
+        loop source.kind == 'Parenthesized':
+            self.place_enum_choice(source, concrete)
+            source := source.children.get(0)
+        if source.kind == 'ListLiteral':
+            self.place_enum_choice(source, concrete)
+            for child in source.children:
+                self.place_sequence_variant(child, element)
 
     fn reject_protocol_literal(self, node: Node, family: string, left: string, right: string) -> bool:
         if self.records.protocol_layout(left) is None and self.records.protocol_layout(right) is None:
@@ -277,7 +292,7 @@
         let joined = self.records.union_type([left, right])
         let members = self.records.arguments(joined)
         for member in members:
-            if (self.records.base(member) not in ['list', 'set', 'map', 'tuple'] and
+            if (self.records.enum_type(member) is None and self.records.base(member) not in ['list', 'set', 'map', 'tuple'] and
                 member not in ['bool', 'byte', 'char', 'int8', 'int32', 'int64', 'float32', 'float64', 'string']):
                 return ''
             for other in members:
@@ -361,6 +376,12 @@
             return expected
         return written
 
+    fn complete_hash_variants(self, nodes: list[Node], kinds: list[string]) -> None:
+        let whole = self.close_enum_choices(nodes, kinds)
+        if whole is string:
+            for index in 0..kinds.len():
+                kinds.set(index, whole)
+
     fn hash_collection_type(self, node: Node, expected: string) -> string:
         let family = node.kind == 'MapLiteral' ? 'map' : 'set'
         if node.children.len() == 0:
@@ -402,6 +423,8 @@
                 value_types.append(stored)
         self.close_open_arms(keys, key_types)
         self.close_open_arms(values, value_types)
+        self.complete_hash_variants(keys, key_types)
+        self.complete_hash_variants(values, value_types)
         let key = key_types.get(0)
         let value = family == 'map' ? value_types.get(0) : ''
         for index in 1..keys.len():
