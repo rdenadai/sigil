@@ -214,8 +214,51 @@ fn main() -> None:
         "7\n",
     )
     instrumented = (tmp_path / "effect-asan_checked.ll").read_text()
-    continuations = re.findall(r"^define[^\n]*\.effect\.stage[^\n]*\{(.*?)^\}", instrumented, re.MULTILINE | re.DOTALL)
-    assert any(re.search(r"call void @__asan_report_(?:load|store)", body) for body in continuations)
+    if os.environ.get("SIGIL_STANDALONE_E2E"):
+        # The native tail path writes its answer directly into the handler
+        # slot. It must not manufacture a continuation for this program.
+        assert ".sigil.effect.split." not in instrumented
+        _assert_instrumented_handler(instrumented, r"\.sigil\.effect\.action")
+    else:
+        _assert_instrumented_handler(instrumented, r"\.effect\.stage")
+
+
+def _assert_instrumented_handler(instrumented: str, symbol: str) -> None:
+    bodies = re.findall(r"^define[^\n]*" + symbol + r"[^\n]*\{(.*?)^\}", instrumented, re.MULTILINE | re.DOTALL)
+    assert any(re.search(r"call void @__asan_report_(?:load|store)", body) for body in bodies)
+
+
+def test_asan_instruments_resumed_continuation_frame(tmp_path: Path, monkeypatch) -> None:
+    monkeypatch.delenv(native_harness.ASAN_CACHE_ENV, raising=False)
+    run_with_asan(
+        tmp_path,
+        """effect Choice:
+    fn pick() -> int32:
+        ...
+
+fn choose(value: int32) -> int32 & {Choice}:
+    let picked: int32 = perform Choice.pick()
+    return picked + value
+
+fn main() -> None:
+    let result: int32 = handle choose(5):
+        effect Choice.pick():
+            let first = resume 2
+            let second = resume 3
+            return first + second
+    print(result)
+""",
+        "15\n",
+    )
+    instrumented = (tmp_path / "effect-asan_checked.ll").read_text()
+    # Both answers read the captured parameter. Check the callback itself,
+    # excluding the dispatcher and any unrelated runtime instrumentation.
+    symbol = (
+        r"\.sigil\.effect\.split\.[^\n]*\.resumption\("
+        if os.environ.get("SIGIL_STANDALONE_E2E")
+        else r"\.effect\.stage"
+    )
+    _assert_instrumented_handler(instrumented, symbol)
 
 
 def test_asan_detects_invalid_access_in_instrumented_ir(tmp_path: Path) -> None:
