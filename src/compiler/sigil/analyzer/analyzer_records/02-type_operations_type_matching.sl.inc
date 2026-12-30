@@ -514,6 +514,10 @@
             let arguments: list[string] = []
             for part in composite.arguments:
                 arguments.append(self.substitute(part, bindings))
+            # Substitution can merge alternatives or insert a nested union.
+            # Keep the same tags and layout as the concrete argument.
+            if composite.base == 'Union' and arguments != composite.arguments:
+                return self.union_type(arguments)
             if composite.base == '$projection' and arguments.len() == 3:
                 return self.associated_member_type(arguments.get(0), arguments.get(1), arguments.get(2))
             return self.apply_type(composite.base, arguments)
@@ -549,6 +553,9 @@
             return ''
         let written = self.applications.get(template)
         let obtained = self.applications.get(actual)
+        if written is AppliedRecord and written.base == 'Option' and actual != 'none' and self.base(actual) != 'Option':
+            # A nested Option in a map, tuple or record can receive a plain payload.
+            return self.infer(written.arguments.get(0), actual, fixed, found)
         if written is AppliedRecord and written.base in ['any', 'all'] and obtained is AppliedRecord and written.base == obtained.base:
             # A junction can repeat an alternative and need not follow the
             # declaration's order. Match concrete alternatives first.

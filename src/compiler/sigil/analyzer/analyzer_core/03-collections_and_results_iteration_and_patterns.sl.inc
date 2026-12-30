@@ -370,9 +370,12 @@
         let kinds = typed ? self.records.arguments(result) : []
         let value = arguments.get(0)
         let required = typed ? kinds.get(ok ? 0 : 1) : ''
-        let actual = self.expression_type(value, required)
+        let infer_payload = typed and self.lambda_open_result(required)
+        let actual = self.expression_type(value, infer_payload ? '' : required)
         if actual == '':
             return ''
+        if infer_payload:
+            return self.records.apply_type('Result', ok ? [actual, kinds.get(1)] : [kinds.get(0), actual])
         if not typed:
             let kind = self.records.apply_type('Result', ok ? [actual, 'Unknown'] : ['Unknown', actual])
             let issue = self.open_result_issue(node, kind)
@@ -538,6 +541,11 @@
             return self.records.apply_type(family, self.records.arguments(left))
         if left == right:
             return left
+        if self.records.base(left) == 'Result' and self.records.base(right) == 'Result' and self.lambda_open_result(expected):
+            if self.lambda_open_result(left) and not self.lambda_open_result(right) and self.close_result_choice(left_arm, left, right):
+                return right
+            if self.lambda_open_result(right) and not self.lambda_open_result(left) and self.close_result_choice(right_arm, right, left):
+                return left
         if self.records.base(left) == 'Result' or self.records.enum_type(left) is not None:
             let joined = self.close_result_choices([left_arm, right_arm], [left, right], node.token)
             if joined is string:

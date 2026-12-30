@@ -78,7 +78,12 @@
                 # Integer match arms contribute width before we commit to a
                 # sibling's default literal type. Context-dependent arms wait.
                 let defer_match = self.contextual_match(value) and argument_rank(value) < 2
-                if infer_remaining and (value.kind == 'LambdaExpression' or
+                # Sibling arguments may provide the missing Result variant or
+                # the element type of an empty success payload.
+                let variant = (resolved.starts_with('Result[') and resolved.contains('$') and
+                    (value.kind == 'CallExpression' and value.value in ['Ok', 'Err'] or value.kind == 'TernaryExpression'))
+                let results = (value.kind == 'ListLiteral' and resolved.starts_with('list[Result[') and resolved.contains('$'))
+                if infer_remaining and (variant or results or value.kind == 'LambdaExpression' or
                     value.kind == 'JunctionLiteral' and value.children.len() == 0 and self.records.junction(written) or
                     not json and written.contains('$') and (self.needs_collection_context(value) or defer_match or self.needs_variant_context(value))):
                     dependent.append(index)
@@ -133,12 +138,24 @@
             # a protocol member even when it does not name its type directly.
             if dependent.len() != 0:
                 self.records.infer_protocol_arguments(signature.generics, bindings, self.active_generics)
+                # A bare payload can give an empty sibling or a deferred
+                # lambda its context before the missing-parameter pass.
+                for position in 0..actual_types.len():
+                    let written = signature.parameter_types.get(position)
+                    let actual = actual_types.get(position)
+                    if self.records.base(written) != 'Option' or actual in ['', 'none'] or self.is_open(actual) or self.records.base(actual) == 'Option':
+                        continue
+                    let payload = self.records.arguments(written).get(0)
+                    if payload.starts_with('$') and bindings.get(payload) is None and contextual.get(payload) is None:
+                        contextual.set(payload, actual)
             for index in dependent:
                 let argument = arguments.get(positions.get(index))
                 let value = argument.kind == 'NamedArgument' ? argument.children.get(0) : argument
                 let template = signature.parameter_types.get(index)
                 let inferred = self.records.substitute(template, bindings)
                 let wanted = self.records.substitute(inferred, contextual)
+                if self.records.base(wanted) == 'Option' and value.kind in ['ListLiteral', 'MapLiteral', 'SetLiteral', 'TupleLiteral', 'ArrayLiteral']:
+                    wanted := self.records.arguments(wanted).get(0)
                 let actual = actual_types.get(index)
                 if self.is_open(actual):
                     # Two arguments of the same parameter type may each

@@ -499,6 +499,10 @@
         let positive = false
         let negative = false
         for pattern in patterns:
+            if pattern.kind in ['BindingPattern', 'OrPattern']:
+                if self.covered_member(candidate, pattern.children, literal_coverage):
+                    return true
+                continue
             let selected = self.selected_pattern_types.get(constant_site(pattern), '')
             if pattern.kind != 'TypePattern' and self.records.enum_type(selected) is not None:
                 continue
