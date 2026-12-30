@@ -189,3 +189,45 @@
         self.gadt_equalities := previous
         self.active_generics := outer
         return not compatible ? '' : place ? expected : result
+
+    # The solver uses fresh names for the components revealed by an arm.
+    # Keep them private and describe their path from the original parameter.
+    fn arm_component_names(self, kind: string, path: string, names: map[string, string]) -> None:
+        if not kind.contains('$__variant_'):
+            return
+        if kind.starts_with('$__variant_'):
+            if not names.contains(kind):
+                names.set(kind, path)
+            return
+        let base = self.records.base(kind)
+        let parts = self.records.arguments(kind)
+        for index in 0..parts.len():
+            let step = `{index}`
+            if base in ['list', 'set', 'array', 'Matrix', 'Tensor']:
+                step := 'element'
+            else if base == 'Option':
+                step := 'inner'
+            else if base == 'map':
+                step := index == 0 ? 'key' : 'value'
+            else if base == 'Result':
+                step := index == 0 ? 'success' : 'error'
+            self.arm_component_names(parts.get(index), `{path}.{step}`, names)
+
+    fn arm_diagnostic(self, message: string, note: string) -> tuple[string, string]:
+        let names: map[string, string] = {}
+        for variable, kind in self.gadt_equalities:
+            self.arm_component_names(kind, describe_record_type(variable), names)
+        let text = message
+        for fresh, path in names:
+            text := text.replace(fresh, path).replace(describe_record_type(fresh), path)
+        let known: list[string] = []
+        for variable, kind in self.gadt_equalities:
+            let shown = self.records.shown(kind, source_types=true)
+            for fresh, path in names:
+                shown := shown.replace(describe_record_type(fresh), path)
+            if shown != '' and text.contains(shown):
+                known.append(`{describe_record_type(variable)} is {shown}`)
+        if known.len() == 0 or note.contains('In this arm'):
+            return (text, note)
+        let prefix = note == '' ? '' : `{note}. `
+        return (text, `{prefix}In this arm { ' and '.join(known) }`)
