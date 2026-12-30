@@ -45,6 +45,8 @@
             self.bind_name(frame, pattern, value, module_name, declaration, always)
             return
         if pattern.kind == 'RestPattern':
+            if pattern.value == '_':
+                return
             let rest = self.flow.arena.make()
             let _ = self.flow.arena.join(self.flow.arena.field(rest, '*'), value)
             self.bind_name(frame, pattern, value < 0 ? -1 : rest, module_name, declaration, always)

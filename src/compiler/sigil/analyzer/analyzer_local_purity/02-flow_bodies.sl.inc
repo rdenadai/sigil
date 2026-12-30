@@ -144,7 +144,10 @@
         for statement in nodes:
             if self.flow_failed:
                 return
-            let _ = self.scan_value(frame, statement, module_name, always)
+            # Clauses have their own purity requests and run at the call
+            # boundary, outside the function's parameter and result aliases.
+            if statement.kind != 'ContractClause':
+                let _ = self.scan_value(frame, statement, module_name, always)
 
     fn read_name(self, frame: Frame, node: Node, module_name: string, writing: bool = false) -> int64:
         let info = self.info(node, module_name)
