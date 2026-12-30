@@ -135,6 +135,16 @@
                 return true
         return false
 
+    # A field dimension can depend on a preceding comptime call. Keep its
+    # nominal declaration early, then resolve fields in the signature pass.
+    fn record_needs_lengths(self, node: Node) -> bool:
+        if node.kind != 'RecordDeclaration':
+            return false
+        for field in node.children:
+            if field.kind == 'RecordField' and field.children.len() > 0 and self.has_array_length(field.children.get(0)):
+                return true
+        return false
+
     fn signature_needs_lengths(self, item: Node) -> bool:
         if item.kind not in ['MainDeclaration', 'FunctionDeclaration', 'ExternWrapper']:
             return false

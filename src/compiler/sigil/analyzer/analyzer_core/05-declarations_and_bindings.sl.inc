@@ -56,7 +56,7 @@
         for node in nodes:
             if node.kind == 'RecordDeclaration':
                 let layout = self.records.get(node.value)
-                if layout is RecordLayout:
+                if layout is RecordLayout and not self.record_needs_lengths(node):
                     self.define_record(node, layout)
             else if node.kind == 'EnumDeclaration' and node.children.len() != 0:
                 let enumeration = self.records.enum_type(node.value)

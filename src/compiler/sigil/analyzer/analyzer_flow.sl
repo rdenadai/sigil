@@ -215,7 +215,7 @@ export fn loop_break_names(body: list[Node]) -> set[string]:
 export fn discarded_expression(kind: string) -> bool:
     return kind in ['ArrayLiteral', 'AssertMatchesCall', 'AwaitExpression', 'BinaryExpression', 'BooleanLiteral',
                     'ByteLiteral', 'CallExpression', 'CastExpression', 'ChainedComparisonExpression', 'CharLiteral',
-                    'ClassMemberAccess', 'CoalesceExpression', 'ComplexLiteral', 'CustomNumericLiteral', 'FloatLiteral',
+                    'ClassMemberAccess', 'CoalesceExpression', 'ComplexLiteral', 'ComptimeExpression', 'CustomNumericLiteral', 'FloatLiteral',
                     'Identifier', 'IndexedCall', 'IndexExpression', 'IntegerLiteral', 'JunctionLiteral', 'LambdaExpression',
                     'ListLiteral', 'LogicalExpression', 'MapLiteral', 'MatrixLiteral', 'NoneLiteral', 'PerformExpression',
                     'PipeExpression', 'RangeExpression', 'ReceiverMember', 'RecordLiteral', 'SafeMemberExpression',

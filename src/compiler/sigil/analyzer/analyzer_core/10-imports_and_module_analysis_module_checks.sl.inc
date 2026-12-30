@@ -633,6 +633,10 @@
         for node in nodes:
             if node.kind in ['MainDeclaration', 'FunctionDeclaration', 'ExternWrapper']:
                 self.register_with_lengths(node, final_numbers)
+            else if self.record_needs_lengths(node):
+                let layout = self.records.get(node.value)
+                if layout is RecordLayout:
+                    self.define_record(node, layout)
             else if node.kind == 'Decorator':
                 let subject = node
                 loop subject.kind == 'Decorator':

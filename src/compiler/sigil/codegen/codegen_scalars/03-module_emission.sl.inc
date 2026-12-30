@@ -31,7 +31,7 @@ fn collect_pattern_bindings(pattern: Node, leaves: list[Node]) -> None:
 
 fn executable_module_statement(node: Node) -> bool:
     return (node.kind in ['AssignmentExpression', 'DestructuringAssignment', 'CallExpression', 'IndexedCall',
-                          'ClassMemberAccess', 'ReceiverMember', 'CoalesceExpression', 'SafeMemberExpression', 'TernaryExpression'] or
+                          'ClassMemberAccess', 'ReceiverMember', 'CoalesceExpression', 'ComptimeExpression', 'SafeMemberExpression', 'TernaryExpression'] or
             node.kind == 'UnaryExpression' and node.token.kind in ['++', '--'])
 
 fn source_declaration(parsed: Node) -> Node:

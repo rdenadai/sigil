@@ -359,6 +359,9 @@
                 return self.module_numbers.get(node.value)
             let index = self.lookup(node.value)
             if index < 0:
+                let imported = self.imported_values.get(node.value)
+                if imported is Binding and not imported.mutable and integer_type(imported.type_name):
+                    return imported.integer_value
                 return None
             let constant = self.bindings.get(index).integer_value
             return constant is not None ? constant : self.known_integers.get(index)

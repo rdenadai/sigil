@@ -470,7 +470,7 @@
 
     fn module_initializer_kind(self, kind: string) -> bool:
         return kind in ['AssignmentExpression', 'CallExpression', 'ClassDeclaration', 'ClassMemberAccess',
-                        'CoalesceExpression', 'ConstantDeclaration', 'Decorator', 'DestructuringAssignment',
+                        'CoalesceExpression', 'ComptimeExpression', 'ConstantDeclaration', 'Decorator', 'DestructuringAssignment',
                         'DestructuringDeclaration', 'EffectDeclaration', 'EnumDeclaration', 'ExportDeclaration',
                         'ExternDeclaration', 'ExternWrapper', 'FunctionDeclaration', 'ImportStatement',
                         'LiteralDeclaration', 'MainDeclaration', 'ModuleDeclaration', 'OwnedDeclaration',
