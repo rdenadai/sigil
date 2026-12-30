@@ -3,6 +3,7 @@ import std.numbers.math as math
 import std.formats.encoding as encoding
 import std.formats.regex as regex
 from std.formats.regex import Match, Regex, RegexError
+from analyzer_effects import single_shot_clause
 from analyzer_pipes import lower_pipe_stage, replace_pipe_placeholder
 from analyzer_classes import ClassLayout, ClassMethod
 from analyzer_comptime_math import ConstantProblem, ConstantValue, boolean_value, constant_binary, constant_cast, constant_failure, constant_text, constant_unary, floating_value, string_value
@@ -120,7 +121,19 @@ export class CheckBudget:
         self.started := comptime_clock.monotonic()
         return false
 
+class ConstantHandler:
+    pub clauses: map[string, Node] = {}
+    pub effects: set[string] = {}
+    pub scope: ConstantScope
+    pub address: string
+    pub aborted: Option[ConstantValue] = None
+
+    fn new(scope: ConstantScope, address: string):
+        self.scope = scope
+        self.address = address
+
 export class ConstantEvaluator:
+    handlers: list[ConstantHandler] = []
     tail_function: Option[Signature] = None
     tail_entries: int64 = 0
     tail_started: comptime_clock.Instant = comptime_clock.monotonic()
@@ -285,6 +298,10 @@ export class ConstantEvaluator:
             return self.function_call(node, locals, depth + 1)
         if node.kind in ['ClassMemberAccess', 'ReceiverMember']:
             return self.member_expression(node, locals, depth + 1, hint)
-        if node.kind in ['AwaitExpression', 'PerformExpression', 'HandleExpression']:
+        if node.kind == 'HandleExpression':
+            return self.evaluate_handle(node, locals, depth, hint)
+        if node.kind == 'PerformExpression':
+            return self.evaluate_operation(node, locals, depth, hint)
+        if node.kind == 'AwaitExpression':
             return Err(effectful())
         return Err(unsupported(node))

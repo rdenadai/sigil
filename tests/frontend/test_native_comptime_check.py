@@ -169,3 +169,43 @@ fn main() -> None:
     print(f())
 """
     assert checked(native_check_binary, tmp_path, source) == []
+
+
+@pytest.mark.e2e
+@pytest.mark.parametrize(("action", "expected"), [("resume value * 2", "9"), ("abort value * 2", "8")])
+def test_comptime_handles_local_operation(native_codegen: Path, tmp_path: Path, action: str, expected: str) -> None:
+    from tests.frontend.test_native_objects import build_and_run
+
+    source = f"""effect Ask:
+    fn next(n: int64) -> int64:
+        ...
+fn read() -> int64 & {{Ask}}:
+    let answer = perform Ask.next(4)
+    return answer + 1
+fn compute() -> int64:
+    return handle read():
+        effect Ask.next(value):
+            return {action}
+const VALUE = comptime compute()
+fn main() -> None:
+    print(VALUE)
+"""
+    (tmp_path / "main.sl").write_text(source)
+    result = build_and_run(native_codegen, tmp_path)
+    assert (result.returncode, result.stdout, result.stderr) == (0, expected + "\n", "")
+
+
+def test_comptime_handler_cannot_hide_print(native_check_binary: Path, tmp_path: Path) -> None:
+    source = """effect Ask:
+    fn read() -> int64:
+        ...
+fn request() -> int64 & {Ask}:
+    return perform Ask.read()
+fn compute() -> int64:
+    return handle request():
+        effect Ask.read():
+            print(4)
+            return resume 4
+const VALUE = comptime compute()
+"""
+    assert "E0406" in checked(native_check_binary, tmp_path, source)

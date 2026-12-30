@@ -13,7 +13,7 @@
             return Ok(ConstantValue('none'))
         if signature.c_import_name != '':
             return Err(ConstantProblem { message: `comptime cannot call '{signature.name}', because the compiler does not have the C function` })
-        if signature.asynchronous or signature.blocking or signature.effects.len() != 0 or signature.generator_element != '':
+        if signature.asynchronous or signature.blocking or not self.effects_handled(signature.effects) or signature.generator_element != '':
             return Err(effectful())
         let target = self.call_layouts(defining_module)
         let types = fixed.clone()

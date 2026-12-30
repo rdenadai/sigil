@@ -380,6 +380,12 @@
                 else if statement.value != 'ensures':
                     return Err(unsupported(statement))
                 continue
+            if statement.kind == 'ReturnStatement' and statement.value in ['@handler.resume', '@handler.abort']:
+                let payload = ConstantValue('none')
+                if statement.children.len() != 0:
+                    payload := try self.evaluate(statement.children.get(0), locals, depth + 1,
+                                                 statement.value == '@handler.resume' ? hint : '')
+                return Ok(ConstantControl(statement.value, payload))
             if statement.kind == 'ReturnStatement' and statement.children.len() == 1:
                 let routine = self.tail_function
                 if routine is Signature:

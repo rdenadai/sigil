@@ -114,11 +114,40 @@
 
     # Inspect calls even in unselected branches. Only the operand can refer
     # to local bindings in the surrounding scope. A callee owns its parameters.
+    comptime_handlers: set[string] = {}
+
+    fn comptime_handled(self, signature: Signature) -> bool:
+        for effect in signature.effects:
+            if not self.comptime_handlers.contains(effect):
+                return false
+        return true
+
     fn check_constant_reads(self, node: Node, site: Node, at_site: bool, visited: set[string], address: string = '',
                             locals: set[string] = {}, subject: string = 'this expression', caller: string = '') -> bool:
         if node.kind == 'ComptimeExpression' and node is site:
             self.error(site.token, 'E0405', 'the value of this `comptime` expression needs the value itself')
             return false
+        if node.kind == 'HandleExpression':
+            let outer = self.comptime_handlers
+            let covered = self.copy_fields(outer)
+            let unit = self.modules.get(address)
+            let layouts = unit is ModuleExports ? unit.layouts : self.records
+            for index in 1..node.children.len():
+                let clause = node.children.get(index)
+                let parts = clause.children
+                let operation = parts.get(parts.len() - 2)
+                covered.add(layouts.effect_names.get(operation.value, operation.value))
+                let inner = self.copy_fields(locals)
+                for binding in parts.get(parts.len() - 1).children:
+                    inner.add(binding.value)
+                for position in 0..(parts.len() - 2):
+                    if not self.check_constant_reads(parts.get(position), site, at_site, visited, address, inner, subject, caller):
+                        return false
+            self.comptime_handlers := covered
+            let valid = self.check_constant_reads(node.children.get(0), site, at_site, self.copy_fields(visited),
+                                                 address, locals, subject, caller)
+            self.comptime_handlers := outer
+            return valid
         if node.kind == 'MatchArm':
             # Only the guard and result see names introduced by this pattern.
             if not self.check_constant_reads(node.children.get(0), site, at_site, visited, address, locals, subject, caller):
@@ -205,7 +234,7 @@
                 if signature.asynchronous:
                     self.error(site.token, 'E0406', 'async code cannot run at compile time')
                     return false
-                forbidden := signature.blocking or signature.effects.len() != 0 or signature.generator_element != ''
+                forbidden := signature.blocking or not self.comptime_handled(signature) or signature.generator_element != ''
                 let target = signature.module_name == '' ? address : signature.module_name
                 if not forbidden or not target.starts_with('std.'):
                     let first_call = caller == '' ? name : caller
