@@ -67,3 +67,27 @@ test 'string loop snapshots separate UTF-8 byte position and scalar ordinal':
             let b = resume 2
             return a + b
     assert_eq(result, 16)
+
+class Box[T]:
+    pub items: list[T]
+    pub fn new(items: list[T]):
+        self.items = items
+    pub fn contains(self, item: T) -> bool:
+        return item in self.items
+
+effect Prompt:
+    fn text() -> string:
+        ...
+
+fn asks(box: Box[string]) -> string & {Prompt}:
+    return match perform Prompt.text():
+        name if any(name, perform Prompt.text()) in all(box, box) => `{name}!`
+        _ => 'none'
+
+test 'guard and subject retain independent answers and a generic constructor argument':
+    let result = handle asks(Box(['yes'])):
+        effect Prompt.text():
+            let a = resume 'yes'
+            let b = resume 'no'
+            return `{a}|{b}`
+    assert_eq(result, 'yes!|yes!|no!|none')

@@ -273,7 +273,9 @@
                     request_node := split.request
                     resumed_call := split.statement
                     break
-            let prefix_perform = self.suspension_prefix_perform(value, prefix_operations)
+            let prefix_perform = (self.suspension_prefix_perform(value, prefix_operations) or
+                wrapped is None and forwarding is None and self.effect_handlers != 'null' and
+                self.intervening_operation(value, operation_key))
             if request is Node and not prefix_perform:
                 request_node := request
                 break

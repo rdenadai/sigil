@@ -118,9 +118,9 @@
 
     # Only constructor calls with a complete, non-suspending declaration
     # may be evaluated as arguments before the handler is active.
-    fn suspension_constructor_input(self, node: Node, identity: string) -> bool:
+    fn suspension_constructor_input(self, node: Node) -> bool:
         let layout = self.layouts.object_layout(self.node_kind(node))
-        if layout is not LoweredClass or layout.source.name != identity or layout.source.bases.len() != 0:
+        if layout is not LoweredClass or layout.source.bases.len() != 0:
             return false
         let constructor = layout.source.methods.get('new')
         return constructor is not ClassMethod or not user_effects(constructor.signature)
@@ -562,7 +562,7 @@
         if node.kind == 'CallExpression':
             let reference = self.kinds.get(key(node.kind, node.token, node.value))
             if reference is Annotation and reference.reference_module == '@new':
-                if not self.suspension_constructor_input(node, reference.reference_name):
+                if not self.suspension_constructor_input(node):
                     return false
             else:
                 if reference is Annotation and reference.reference_module != '' and reference.reference_module != self.scope:
