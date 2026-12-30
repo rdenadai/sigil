@@ -8,7 +8,7 @@ To build a development seed with the reference compiler, run
 uv run python -m src.frontend.build build/sigil-frontend
 export SIGIL_NATIVE_FRONTEND="$PWD/build/sigil-frontend"
 uv run sigil check docs/examples/01-basics/02-variables.sl
-uv run pytest tests/frontend -q
+uv run pytest -xq tests/frontend/test_native_syntax_parity.py::test_lexer_rejections_keep_locations
 ```
 
 The environment variable selects the experimental frontend adapter for
@@ -150,6 +150,27 @@ build/sigil-native test --filter 'split then join' --format=json tests/propertie
 ```
 
 Coverage of package, test runner and program behavior is tracked in #466.
+
+### Choose the smallest migration check
+
+During development, reproduce the changed behavior with a single input or
+pytest case. Include a nearby valid case when fixing a rejection. For example,
+to compare parser errors, spans and recovery advice with the reference, run
+
+```sh
+SIGIL_NATIVE_FRONTEND="$PWD/build/installed/sigil" \
+    uv run pytest -xq tests/frontend/test_native_syntax_parity.py::test_parser_diagnostics_keep_spans_and_help
+```
+
+The parser adapter reads packets from both the original bootstrap executable
+(`sigil-native-parse/1`) and the current driver (`sigil-native-parse/2`).
+Version 2 carries source flags, lexer error kinds and parser advice. Use the
+current driver when testing these fields.
+
+Run broader comparisons when preparing a batch for Forgejo. Follow the
+[repository checks](../../AGENTS.md) for the full suite on the final diff.
+Record the compiler revision for each comparison. A targeted rerun does
+not replace the paired measurements required for promotion.
 
 ### Audit runnable examples with Sigil
 
