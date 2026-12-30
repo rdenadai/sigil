@@ -292,7 +292,7 @@
 
     fn lower_method(self, layout: LoweredClass, method: ClassMethod,
                     specialization: Option[FunctionSpecialization] = None) -> Result[list[string], CodegenError]:
-        if method.derived != '':
+        if method.derived != '' or not method.available:
             return self.lower_derived_method(layout, method)
         let signature = specialization is FunctionSpecialization ? specialization.signature : method.signature
         self.substitutions := specialization is FunctionSpecialization ? specialization.bindings : layout.bindings

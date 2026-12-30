@@ -497,6 +497,8 @@
                     if member.children.len() == 2 or optional_values and collection_only_key(member):
                         invocation := collection_get_fallback(member)
         let name = invocation.value
+        if not on_class and calling and name == 'clone' and self.records.persistent_collection(receiver):
+            return self.clone_member(node, receiver, member, binding)
         let fallback = name != member.value
         let storage = self.static_owner(layout, name)
         if storage is ClassLayout and member.kind == 'ClassMemberAccess':

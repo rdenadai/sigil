@@ -2,7 +2,7 @@ from analyzer_scalars import refinement_storage
 import std.formats.encoding as encoding
 from analyzer_classes import ClassLayout, ClassMethod
 from analyzer_ffi import is_c_callback, is_c_pointer
-from analyzer_records import EnumLayout, RecordField, RecordLayout, JSON_TYPE, JSON_PAYLOAD, MAX_SPECIALIZATION_DEPTH, MAX_SPECIALIZATION_PARTS
+from analyzer_records import RecordLayouts, EnumLayout, RecordField, RecordLayout, JSON_TYPE, JSON_PAYLOAD, MAX_SPECIALIZATION_DEPTH, MAX_SPECIALIZATION_PARTS
 from analyzer_symbols import Annotation, GenericParameters, ProtocolWitness, Signature, SpecializedCall
 from codegen_defaults import DefaultExpression
 from codegen_objects import LoweredClass, specialize_class
@@ -441,6 +441,36 @@ export class LoweredTypes:
         let template = self.object_sources.get(name)
         return template is ClassLayout and template.generics.names.len() > 0
 
+    # A generic class is emitted in the module that declares it. Its arguments
+    # can come from a caller that the declaring module does not import.
+    fn register_argument_type(self, records: RecordLayouts, kind: string) -> None:
+        let bracket = kind.find('[') ?? -1
+        let base = bracket < 0 ? kind : kind.slice(0, bracket)
+        if bracket >= 0 and kind.ends_with(']'):
+            let parts = type_arguments(kind, bracket + 1)
+            for part in parts:
+                self.register_argument_type(records, part)
+            let _ = records.apply_type(base, parts)
+        let owner = self.object_sources.get(base)
+        if owner is not ClassLayout or records.class_layouts.contains(base):
+            return
+        let unit = self.modules.get(owner.module_name)
+        if unit is not CompileUnit:
+            return
+        let source = unit.analysis.records
+        records.class_layouts.set(base, owner)
+        records.class_ancestors.set(base, source.class_ancestors.get(base, []))
+        records.class_generics.set(base, owner.generics)
+        records.class_bases.set(base, owner.base_types)
+        records.import_type(owner.self_kind, source)
+        for parent in owner.base_types:
+            records.import_type(parent, source)
+            self.register_argument_type(records, parent)
+        for field in owner.fields.values():
+            records.import_type(field.kind, source)
+        for method in owner.methods.values():
+            records.import_type(method.signature.return_type, source)
+
     pub fn object_layout(self, kind: string) -> Option[LoweredClass]:
         let loaded = self.objects.get(kind)
         if loaded is LoweredClass:
@@ -455,6 +485,8 @@ export class LoweredTypes:
         if unit is not CompileUnit or bindings is not map[string, string]:
             return None
         let records = unit.analysis.records
+        if bindings.len() > 0:
+            self.register_argument_type(records, kind)
         let concrete = specialize_class(template, kind, bindings, records)
         let projections: map[string, string] = { base: kind }
         for parent in template.base_types:

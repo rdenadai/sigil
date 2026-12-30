@@ -21,6 +21,12 @@
             let name = kind.slice(1, kind.len())
             return CloneProblem { note: `'{name}' can be a type without a copy`,
                                   help: `Declare it as [{name}: Cloneable]` }
+        if self.persistent_collection(kind):
+            for part in self.arguments(kind):
+                let failure = self.clone_problem(part, active, frozen, seen)
+                if failure is CloneProblem:
+                    return failure
+            return None
         let object_layout = self.class_layouts.get(shape)
         if object_layout is ClassLayout:
             return frozen ? None : self.class_clone_problem(kind, object_layout, active, seen)

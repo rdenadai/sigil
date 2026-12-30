@@ -126,6 +126,8 @@ export fn specialize_class(template: ClassLayout, kind: string, bindings: map[st
     return concrete
 
 fn derived_method_available(records: RecordLayouts, owner: ClassLayout, method: ClassMethod, kind: string) -> bool:
+    if method.signature.name == 'clone' and records.persistent_collection(kind):
+        return records.clone_problem(kind, GenericParameters()) is None
     if method.derived == '':
         return true
     let concrete = GenericParameters()

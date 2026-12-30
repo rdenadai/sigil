@@ -38,7 +38,7 @@
         if parts.len() != 0:
             return self.clone_tagged(operand, parts, node)
         # Tuples, records, and enums already own frozen copies of their fields.
-        if scalar(kind) or kind in ['none', 'complex'] or fixed_tuple_kind(kind) or self.layouts.record_layout(kind) is LoweredRecord or family == 'enum':
+        if scalar(kind) or kind in ['none', 'complex'] or fixed_tuple_kind(kind) or self.layouts.record_layout(kind) is LoweredRecord or family in ['range', 'enum']:
             return Ok(Operand { kind: kind, value: self.retain(operand), owned: self.needs_storage(kind) })
         return Err(unsupported(node))
 
