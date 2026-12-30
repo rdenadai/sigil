@@ -228,7 +228,7 @@
             self.error(duplicate.token, 'E0360', `Loop name '{duplicate.value}' is bound more than once`)
             return
         let element = junction ? kind : text ? 'char' : self.records.arguments(kind).get(0)
-        if not self.check_iteration_element(element, node.token):
+        if not iterator and not self.check_iteration_element(element, node.token):
             return
         let statements = node.children.get(2).children
         let clauses = leading_contracts(statements)
