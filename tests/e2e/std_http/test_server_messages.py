@@ -142,6 +142,22 @@ def test_request_target_escapes_utf8_and_preserves_existing_percent_escapes(serv
 
 
 @pytest.mark.parametrize(
+    ("target", "found"),
+    [
+        ("/show", "GET|/show|[]|"),
+        ("/show?", "GET|/show|[]|"),
+        ("/show?a=&b&a=2+3&c=%26", "GET|/show|[(a, ), (a, 2 3), (b, ), (c, &)]|"),
+        ("/sh%6Fw?x=[1]", "GET|/sh%6Fw|[(x, [1])]|"),
+        ("http://h/show?a=1", "GET|/show|[(a, 1)]|"),
+        ("http://h/sh%6Fw", "GET|/sh%6Fw|[]|"),
+    ],
+)
+def test_targets(server: Server, target: str, found: str) -> None:
+    answer = talk(server.port, f"GET {target} HTTP/1.1\r\nHost: h\r\n".encode() + LAST)
+    assert body(answer).startswith(found), answer
+
+
+@pytest.mark.parametrize(
     "ending",
     [
         b"Content-Length: 4\r\n" + LAST + b"abcd",

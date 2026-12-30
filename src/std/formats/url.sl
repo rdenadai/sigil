@@ -131,7 +131,9 @@ class Text:
         if found.host == '' and (scheme in PORTS or found.user != '' or found.password != ''):
             return Err(problem(self.data, self.host_start < 0 ? self.path_start : self.host_start, 'expected a host'))
         found.path := try self.path()
-        found.query := try self.query()
+        # A new Url has an empty query already.
+        if self.query_start >= 0:
+            found.query := try self.query()
         found.fragment := try self.fragment()
         return Ok(found)
 
@@ -213,6 +215,8 @@ export pure fn encode(text: string) -> string:
     return escaped(text, '')
 
 export pure fn decode(text: string) -> Result[string, UrlError]:
+    if not text.contains('%'):
+        return Ok(text)
     let data = encoding.utf8(text)
     return decoded(data, 0, data.len())
 
