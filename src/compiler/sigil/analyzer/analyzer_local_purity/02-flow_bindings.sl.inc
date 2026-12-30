@@ -27,6 +27,11 @@
 
     fn bind_name(self, frame: Frame, target: Node, cell: int64, module_name: string, declaration: bool,
                  always: bool) -> None:
+        if declaration and frame.name == '<module>' and target.value != '_':
+            if cell >= 0:
+                let root = self.flow.outside(AliasRoot { kind: 'module', owner: `{module_name}:{target.value}` })
+                let _ = self.flow.arena.join(root, cell)
+            return
         let key = self.variable(target, module_name)
         let current = declaration ? None : self.lookup_cell(frame, key)
         if declaration or current is int64 and always and not self.flow.has_closures:

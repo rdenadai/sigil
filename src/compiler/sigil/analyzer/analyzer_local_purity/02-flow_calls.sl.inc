@@ -335,6 +335,13 @@
                     let why = `calls '{label}.{node.value}', which finishes it`
                     self.flow.write(frame, receiver, self.reason(node, module_name, why))
                     return -1
+                if self.collecting_writers and method is ClassMethod:
+                    # A protocol receiver can give any reachable part to an
+                    # implementation that changes it after this call.
+                    let held = [receiver, ...arguments]
+                    let why = self.reason(node, module_name, `calls '{protocol_type.source_name}.{node.value}'`)
+                    self.flow.leak(frame, held, why)
+                    return self.can_change(info.inferred) ? self.unfollowed(frame, held, why, false) : -1
             self.flow_failed := true
             return -1
         if info is Annotation and info.reference_module in ['@method', '@method-fallback', '@super'] and receiver >= 0:

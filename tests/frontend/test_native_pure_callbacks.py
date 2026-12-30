@@ -251,3 +251,49 @@ pure fn p() -> int32:
     checked = run_check(native_check_binary, tmp_path, "--format=json", "main.sl")
     assert (checked.returncode, checked.stderr) == (0, "")
     assert json.loads(checked.stdout)["diagnostics"] == expected
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        """let (a, b) = (G, G)
+fn main():
+    a.append(2)
+""",
+        """fn apply(f: Callable[list[int32], None], xs: list[int32]):
+    f(xs)
+fn main():
+    apply(push, G)
+""",
+        """protocol Sink:
+    fn take(self, xs: list[int32]) -> None
+fn drain(s: Sink):
+    s.take(G)
+""",
+    ],
+)
+def test_module_mutation_is_attributed_to_the_alias_or_escape(
+    native_check_binary: Path, tmp_path: Path, capsys: pytest.CaptureFixture[str], body: str
+) -> None:
+    from src.cli.command import main
+    from tests.frontend.native_check import run_check
+
+    entry = tmp_path / "main.sl"
+    entry.write_text(
+        """let G: list[int32] = [1]
+fn push(xs: list[int32]) -> None:
+    xs.append(1)
+pure fn p() -> int64:
+    return G.len()
+"""
+        + body,
+        encoding="utf-8",
+    )
+    assert main(["check", "--format=json", str(entry)]) == 0
+    expected = json.loads(capsys.readouterr().out)["diagnostics"]
+    (error,) = expected
+    assert (error["code"], error["line"]) == ("E0392", 5)
+    assert error["note"] == f"It changes at line {len(entry.read_text().splitlines())}"
+    checked = run_check(native_check_binary, tmp_path, "--format=json", "main.sl")
+    assert (checked.returncode, checked.stderr) == (0, "")
+    assert json.loads(checked.stdout)["diagnostics"] == expected

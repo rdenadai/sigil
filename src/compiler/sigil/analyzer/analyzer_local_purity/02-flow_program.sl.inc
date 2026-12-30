@@ -124,6 +124,9 @@
                         let _ = self.scan_body(method.signature, name, owner.name)
             let initialization = self.flow.create('<module>')
             for node in unit.proof_initializers:
+                if node.kind == 'DestructuringDeclaration':
+                    let _ = self.scan_value(initialization, node, name)
+                    continue
                 if node.kind not in ['VariableDeclaration', 'ConstantDeclaration']:
                     self.flow_failed := true
                     return
@@ -177,7 +180,9 @@
                         if cause.fact == fact:
                             continue
                         let path = self.chain(cause, reasons)
-                        let writer = path.get(path.len() - 1)
+                        # When a callback keeps a reference the transfer is
+                        # the first point the module can no longer trust it.
+                        let writer = cause.fact.kind in ['leak', 'late'] ? cause : path.get(path.len() - 1)
                         let names: set[string] = {}
                         names.add(fact.subject)
                         let count: int64 = -1

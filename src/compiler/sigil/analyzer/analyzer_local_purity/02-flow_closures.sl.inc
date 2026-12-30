@@ -158,6 +158,11 @@
             if not self.mutable_part(info.inferred, unit, {}):
                 return -1
             return self.unfollowed(frame, arguments, self.reason(node, module_name, `calls '{node.value}'`), true)
+        if (self.collecting_writers and value is None and binding is Binding and unit is ModuleExports and
+            unit.layouts.is_callable_kind(binding.type_name)):
+            let why = self.reason(node, module_name, `calls '{node.value}'`)
+            self.flow.leak(frame, arguments, why)
+            return self.can_change(info.inferred) ? self.unfollowed(frame, arguments, why, false) : -1
         if value is not int64 or value < 0 or binding is not Binding or unit is not ModuleExports:
             self.flow_failed := true
             return -1
