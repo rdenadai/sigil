@@ -439,7 +439,9 @@
 
     fn lower_class_copy(self, layout: LoweredClass) -> list[string]:
         let name = layout.source.name
-        if name.starts_with(`{WEAK_TYPE}[`):
+        # Consult the concrete vtable's copy function, since a mutable
+        # subclass may be held through an immutable persistent base type.
+        if name.starts_with(`{WEAK_TYPE}[`) or self.unit.analysis.records.immutable_collection_contents(name):
             self.lines.append('    call void @sigil_class_retain(ptr %source)')
             self.lines.append('    ret ptr %source')
             return self.defined_function(`ptr {class_symbol(name, 'copy')}(ptr %source, i1 %freeze)`, self.lines)

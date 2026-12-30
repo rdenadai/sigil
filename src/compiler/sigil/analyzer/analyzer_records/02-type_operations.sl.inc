@@ -160,7 +160,11 @@
     pub fn immutable_collection_contents(self, kind: string) -> bool:
         if kind in ['bool', 'byte', 'char', 'complex', 'float32', 'float64', 'int8', 'int32', 'int64', 'none', 'string'] or self.standard_value_class(kind):
             return true
-        if not self.persistent_collection(kind) and self.base(kind) not in ['tuple', 'Entry', 'Option', 'Result', 'Union', 'range']:
+        # These values already snapshot their fields at construction.
+        let family = self.base(kind)
+        if family in ['tuple', 'tuple...', 'Entry', 'range'] or self.get(kind) is RecordLayout:
+            return true
+        if not self.persistent_collection(kind) and family not in ['Option', 'Result', 'Union']:
             return false
         for part in self.arguments(kind):
             if not self.immutable_collection_contents(part):
