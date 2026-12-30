@@ -291,14 +291,16 @@ sigil_string *sigil_string_concat(const sigil_string *const *values, uint64_t co
         scalars += values[index]->scalar_length;
     }
     if (bytes > SIZE_MAX) sigil_abort_oom();
-    uint8_t *joined = malloc((size_t)(bytes == 0 ? 1 : bytes));
+    sigil_string *result = sigil_string_unwritten(bytes, scalars);
+    uint8_t *joined = result->bytes;
     uint64_t offset = 0;
-    if (joined == NULL) sigil_abort_oom();
     for (uint64_t index = 0; index < count; index++) {
-        memcpy(joined + offset, values[index]->bytes, (size_t)values[index]->byte_length);
+        if (values[index]->byte_length != 0) {
+            memcpy(joined + offset, values[index]->bytes, (size_t)values[index]->byte_length);
+        }
         offset += values[index]->byte_length;
     }
-    return string_handle(joined, bytes, scalars, SIGIL_BYTES_APART);
+    return result;
 }
 
 /* UTF-8 text never matches inside a scalar value, so byte positions found here are scalar boundaries. */
@@ -333,7 +335,7 @@ int64_t sigil_string_find_last(const sigil_string *value, const sigil_string *te
     for (uint64_t start = value->byte_length - size + 1; start-- > 0;) {
         if (value->bytes[start] == text->bytes[0] && value->bytes[start + size - 1] == text->bytes[size - 1] &&
             memcmp(value->bytes + start, text->bytes, (size_t)size) == 0) {
-            return (int64_t)count_scalars(value->bytes, start);
+            return (int64_t)(value->byte_length == value->scalar_length ? start : count_scalars(value->bytes, start));
         }
     }
     return -1;
@@ -342,7 +344,10 @@ int64_t sigil_string_find_last(const sigil_string *value, const sigil_string *te
 int64_t sigil_string_find(const sigil_string *value, const sigil_string *text) {
     if (text->byte_length == 0) return 0;
     const uint8_t *start = find_bytes(value->bytes, value->byte_length, text);
-    return start == NULL ? -1 : (int64_t)count_scalars(value->bytes, (uint64_t)(start - value->bytes));
+    if (start == NULL) return -1;
+    uint64_t at = (uint64_t)(start - value->bytes);
+    /* A text of one byte per scalar needs no count: the byte offset is the scalar one. */
+    return (int64_t)(value->byte_length == value->scalar_length ? at : count_scalars(value->bytes, at));
 }
 
 sigil_list *sigil_string_split(const sigil_string *value, const sigil_string *separator, const sigil_type_ops *ops) {
@@ -413,9 +418,9 @@ sigil_string *sigil_string_replace(const sigil_string *value, const sigil_string
     uint64_t kept = value->byte_length - count * old->byte_length;
     if (replacement->byte_length != 0 && count > (SIZE_MAX - kept) / replacement->byte_length) sigil_abort_oom();
     uint64_t total = kept + count * replacement->byte_length;
-    uint8_t *result = malloc((size_t)(total == 0 ? 1 : total));
-    if (result == NULL) sigil_abort_oom();
-    uint8_t *target = result;
+    uint64_t scalars = value->scalar_length - count * old->scalar_length + count * replacement->scalar_length;
+    sigil_string *result = sigil_string_unwritten(total, scalars);
+    uint8_t *target = result->bytes;
     bytes = value->bytes;
     length = value->byte_length;
     for (uint64_t index = 0; index < count; ++index) {
@@ -428,8 +433,7 @@ sigil_string *sigil_string_replace(const sigil_string *value, const sigil_string
         length -= size + old->byte_length;
     }
     if (length != 0) memcpy(target, bytes, (size_t)length);
-    uint64_t scalars = value->scalar_length - count * old->scalar_length + count * replacement->scalar_length;
-    return string_handle(result, total, scalars, SIGIL_BYTES_APART);
+    return result;
 }
 
 static sigil_string *trimmed(sigil_string *value, int from_start, int from_end) {

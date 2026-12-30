@@ -462,7 +462,7 @@ export class ArchiveWriter:
         self, name: string, kind: EntryKind, mode: int64, modified_ms: int64, size: int64, data: list[byte],
         file: Option[File]
     ) -> Result[None, ArchiveError]:
-        if encoding.utf8(name).len() > 65535:
+        if encoding.utf8_len(name) > 65535:
             return Err(failed(ArchiveReason.Other, `'{name}' is too long for a ZIP`))
         let locks = self.password != '' and kind != EntryKind.Folder
         let packs = self.level > 0 and kind == EntryKind.File and size > 0

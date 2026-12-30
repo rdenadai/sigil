@@ -321,9 +321,7 @@ fn further(step: string, error: JsonError) -> JsonError:
     let what = error.message
     if error.path != '':
         # The message begins with the path so far.
-        let parts = what.split(`{error.path}: `)
-        parts.remove(0)
-        what := `{error.path}: `.join(parts)
+        what := what.slice(error.path.len() + 2)
     return JsonError { message: `{path}: {what}`, line: error.line, column: error.column, path: path }
 
 # `T.from_json` as a function.

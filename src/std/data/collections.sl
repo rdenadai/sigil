@@ -709,9 +709,9 @@ export class MultiMap[K, V]:
         return key in self.entries
 
     pub fn add(self, key: K, value: V) -> None:
-        let values: list[V] = self.entries.get(key, [])
-        values.append(value)
-        self.entries.set(key, values)
+        match self.entries.get(key):
+            None => self.entries.set(key, [value])
+            values: list[V] => values.append(value)
         self.size := self.size + 1
 
     pub fn get(self, key: K) -> Option[V]:
@@ -728,7 +728,9 @@ export class MultiMap[K, V]:
         return values.get(0)
 
     pub fn get_all(self, key: K) -> list[V]:
-        return [...self.entries.get(key, [])]
+        return match self.entries.get(key):
+            None => []
+            values: list[V] => [...values]
 
     pub fn set(self, key: K, value: V) -> None:
         let values = self.entries.get(key)

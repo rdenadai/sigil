@@ -19,6 +19,13 @@ static uint8_t is_in(const unicode_range *ranges, size_t count, uint32_t scalar)
 
 uint8_t sigil_char_is_letter(uint32_t scalar) {
     if (scalar < 0x80) return (scalar | 0x20) - 'a' < 26;
+    /* The letters of Latin-1, which carry most of the accented text, need no search. */
+    if (scalar < 0x100) {
+        if (scalar >= 0xC0 && scalar <= 0xD6) return 1;
+        if (scalar >= 0xD8 && scalar <= 0xF6) return 1;
+        if (scalar >= 0xF8) return 1;
+        return scalar == 0xAA || scalar == 0xB5 || scalar == 0xBA;
+    }
     return is_in(ALPHABETIC, COUNT(ALPHABETIC), scalar);
 }
 

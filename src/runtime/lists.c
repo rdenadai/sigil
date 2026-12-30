@@ -586,9 +586,76 @@ uint8_t sigil_list_sort_by(sigil_list *list, sigil_compare compare, uint8_t desc
     return sorted;
 }
 
+/* A sort of plain numbers: the order is that of the C value, without a call for each comparison. It keeps the
+ * same rules as sigil_merge: it is stable, it allocates nothing when the order is already right, and it bumps the
+ * mutation version only when an element moves. */
+#define SIGIL_MERGE_PLAIN(name, type)                                                                             \
+    static uint8_t name(sigil_list *list, uint8_t descending) {                                                   \
+        if (list == NULL || sigil_refuse_change(list->frozen, list->held, "list")) return 0;                      \
+        uint64_t length = list->length;                                                                           \
+        if (length < 2) return 1;                                                                                 \
+        type *source = (type *)list->data;                                                                        \
+        uint64_t ordered = 1;                                                                                     \
+        while (ordered < length &&                                                                                \
+               (descending ? source[ordered - 1] >= source[ordered] : source[ordered - 1] <= source[ordered]))    \
+            ++ordered;                                                                                            \
+        if (ordered == length) return 1;                                                                          \
+        sigil_list_hold(list);                                                                                    \
+        type *merged = (type *)sigil_payload_alloc(&list->ops, length);                                           \
+        if (merged == NULL) {                                                                                     \
+            sigil_list_drop(list);                                                                                \
+            return 0;                                                                                             \
+        }                                                                                                         \
+        type *original = source;                                                                                  \
+        for (uint64_t width = 1; width < length; width = width > length / 2 ? length : width * 2) {              \
+            for (uint64_t start = 0; start < length;) {                                                           \
+                uint64_t middle = length - start > width ? start + width : length;                                \
+                uint64_t end = length - middle > width ? middle + width : length;                                 \
+                uint64_t left = start;                                                                            \
+                uint64_t right = middle;                                                                          \
+                for (uint64_t target = start; target < end; ++target) {                                           \
+                    uint8_t taken = right >= end ||                                                               \
+                            (left < middle && (descending ? source[left] >= source[right]                         \
+                                                          : source[left] <= source[right]))                       \
+                        ? 1                                                                                       \
+                        : 0;                                                                                      \
+                    merged[target] = taken ? source[left++] : source[right++];                                    \
+                }                                                                                                 \
+                start = end;                                                                                      \
+            }                                                                                                     \
+            type *swap = source;                                                                                  \
+            source = merged;                                                                                      \
+            merged = swap;                                                                                        \
+        }                                                                                                         \
+        if (source != original) {                                                                                 \
+            memcpy(original, source, (size_t)length * sizeof(type));                                              \
+            free(source);                                                                                         \
+        } else {                                                                                                  \
+            free(merged);                                                                                         \
+        }                                                                                                         \
+        ++list->mutation_version;                                                                                 \
+        sigil_list_drop(list);                                                                                    \
+        return 1;                                                                                                 \
+    }
+
+SIGIL_MERGE_PLAIN(sigil_merge_byte, uint8_t)
+SIGIL_MERGE_PLAIN(sigil_merge_int8, int8_t)
+SIGIL_MERGE_PLAIN(sigil_merge_int32, int32_t)
+SIGIL_MERGE_PLAIN(sigil_merge_int64, int64_t)
+SIGIL_MERGE_PLAIN(sigil_merge_char, uint32_t)
+
 uint8_t sigil_list_sort(sigil_list *list, uint8_t element, uint8_t descending) {
     sigil_compare compare = sigil_list_order(element);
-    return compare == NULL ? 0 : sigil_list_sort_by(list, compare, descending);
+    if (compare == NULL) return 0;
+    if (list != NULL && list->ops.copy == NULL && list->ops.retain == NULL && list->ops.release == NULL) {
+        uint64_t size = list->ops.size;
+        if (element == 0 && size == sizeof(uint8_t)) return sigil_merge_byte(list, descending);
+        if (element == 1 && size == sizeof(int8_t)) return sigil_merge_int8(list, descending);
+        if (element == 2 && size == sizeof(int32_t)) return sigil_merge_int32(list, descending);
+        if (element == 3 && size == sizeof(int64_t)) return sigil_merge_int64(list, descending);
+        if (element == 6 && size == sizeof(uint32_t)) return sigil_merge_char(list, descending);
+    }
+    return sigil_list_sort_by(list, compare, descending);
 }
 
 typedef uint8_t (*sigil_list_key)(const void *function, void *environment, const void *element, void *key);

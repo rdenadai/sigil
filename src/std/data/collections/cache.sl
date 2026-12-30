@@ -24,11 +24,13 @@ export class LruCache[K, V]:
     pub fn get(self, key: K) -> Option[V]:
         return match self.entries.remove(key):
             None => None
-            value: V => self.used(key, value)
+            value: V => self.put_last(key, value)
 
     # The compiler calls it for `get(key, fallback)`.
     fn get_or(self, key: K, fallback: V) -> V:
-        return key in self.entries ? self.used(key, self.entries.get(key, fallback)) : fallback
+        return match self.entries.remove(key):
+            None => fallback
+            value: V => self.put_last(key, value)
 
     pub fn set(self, key: K, value: V) -> None:
         self.used(key, value)
@@ -57,11 +59,15 @@ export class LruCache[K, V]:
 
     fn used(self, key: K, value: V) -> V:
         self.entries.remove(key)
+        return self.put_last(key, value)
+
+    # The key is not in the map: put it at the end, after the entries used before it.
+    fn put_last(self, key: K, value: V) -> V:
         self.entries.set(key, value)
         return value
 
     fn drop_first(self) -> Result[None, PipelineError]:
-        for entry in iter(self.entries):
-            self.entries.remove(entry.key)
+        for key, _ in self.entries:
+            self.entries.remove(key)
             break
         return Ok(None)

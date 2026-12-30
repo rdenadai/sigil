@@ -474,16 +474,17 @@ class ControlFlowCodegenMixin(OwnershipCodegenMixin):
         self._trap_on_runtime_failure(next_offset, "string_next_scalar")
         self._builder.store(next_offset, byte_offset_slot)
 
-    def _emit_string_next_scalar_inline(self, source, byte_offset_slot, scalar):
+    def _emit_string_next_scalar_inline(self, source, byte_offset_slot, scalar, bytes_pointer, byte_length):
         """Read the next character of the text in the program, when the byte is ASCII.
 
         The runtime decodes UTF-8, which is a call for every character of the text. Most text is ASCII, so the
         program reads the byte itself and only calls the runtime when the byte is not ASCII or when the text has
-        ended, which keeps the error of the runtime the same.
+        ended, which keeps the error of the runtime the same. The caller passes the bytes and their length of the
+        text, which do not change while the loop runs, so it reads them once. A caller never passes a null text:
+        the loop body runs only while its scalar length is over zero. `inside` is the fallback that keeps the
+        error of the runtime when a text has a scalar length longer than its bytes.
         """
         offset = self._builder.load(byte_offset_slot, name="next_scalar_offset")
-        bytes_pointer = self._builder.load(string_field(self._builder, source, "bytes"), name="next_scalar_bytes")
-        byte_length = self._builder.load(string_field(self._builder, source, "byte_length"), name="next_scalar_length")
         inside = self._builder.icmp_unsigned("<", offset, byte_length, name="next_scalar_inside")
         inside_block = self._builder.function.append_basic_block("string_next_scalar_inside")
         runtime_block = self._builder.function.append_basic_block("string_next_scalar_runtime")
@@ -515,7 +516,8 @@ class ControlFlowCodegenMixin(OwnershipCodegenMixin):
         self._builder.store(string_value, string_slot)
         self._track_managed_local(string_slot, STRING)
         self._drain_expression_temporaries()  # type: ignore[attr-defined]
-        # The text does not change while the loop runs, so its length is read once, before the loop.
+        # The text does not change while the loop runs, so its bytes, their length and its scalar length are read
+        # once, before the loop.
         length_runtime = self.module.globals.get("sigil_string_scalar_length") or ir.Function(
             self.module,
             ir.FunctionType(ir.IntType(64), [ir.IntType(8).as_pointer()]),
@@ -524,6 +526,25 @@ class ControlFlowCodegenMixin(OwnershipCodegenMixin):
         length = self._builder.call(length_runtime, (string_value,), name="for_len")
         length_slot = self._entry_alloca(ir.IntType(64), "for_string_length")
         self._builder.store(length, length_slot)
+        # A null text has no length and never enters the loop, so its fields stay as the entry allocas left
+        # them instead of being read.
+        bytes_slot = self._entry_alloca(ir.IntType(8).as_pointer(), "for_string_bytes")
+        byte_length_slot = self._entry_alloca(ir.IntType(64), "for_string_byte_length")
+        present = self._builder.icmp_unsigned(
+            "!=", string_value, ir.Constant(string_value.type, None), name="for_text_present"
+        )
+        fields_block = self._builder.function.append_basic_block("for_string_fields")
+        fields_done = self._builder.function.append_basic_block("for_string_fields_done")
+        self._builder.cbranch(present, fields_block, fields_done)
+        self._builder.position_at_end(fields_block)
+        bytes_pointer = self._builder.load(string_field(self._builder, string_value, "bytes"), name="for_bytes")
+        self._builder.store(bytes_pointer, bytes_slot)
+        byte_length = self._builder.load(
+            string_field(self._builder, string_value, "byte_length"), name="for_byte_length"
+        )
+        self._builder.store(byte_length, byte_length_slot)
+        self._builder.branch(fields_done)
+        self._builder.position_at_end(fields_done)
         index_slot = self._entry_alloca(ir.IntType(64), "for_index")
         self._builder.store(ir.Constant(ir.IntType(64), 0), index_slot)
         byte_offset = self._entry_alloca(ir.IntType(64), "for_string_byte_offset")
@@ -544,7 +565,13 @@ class ControlFlowCodegenMixin(OwnershipCodegenMixin):
         saved_scope = self._save_local_scope()
         self._loop_targets.append((step_block, exit_block, body_snapshot))
         scalar = self._entry_alloca(ir.IntType(32), "for_scalar")
-        self._emit_string_next_scalar_inline(string_value, byte_offset, scalar)
+        self._emit_string_next_scalar_inline(
+            string_value,
+            byte_offset,
+            scalar,
+            self._builder.load(bytes_slot, name="next_scalar_bytes"),
+            self._builder.load(byte_length_slot, name="next_scalar_length"),
+        )
         if len(iterators) == 2:
             idx_slot = self._entry_alloca(ir.IntType(64), iterators[0].value)
             self._builder.store(current_index, idx_slot)
