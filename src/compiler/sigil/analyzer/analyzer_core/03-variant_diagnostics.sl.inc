@@ -111,3 +111,59 @@
             if best != '':
                 return ''.join(['`', binding.name, '` is not a variant, so it names every value: did you mean `', best, '`?'])
         return fallback
+
+    # SEP-061 changed the standard error records. A user-defined record
+    # with the same spelling must keep the ordinary unknown-field help.
+    compared_error_codes: map[string, string] = {}
+
+    fn remember_error_code(self, expression: Node) -> None:
+        let lhs = expression.children.get(0)
+        let rhs = expression.children.get(1)
+        if (lhs.kind == 'StringLiteral') == (rhs.kind == 'StringLiteral'):
+            return
+        let literal = lhs.kind == 'StringLiteral' ? lhs : rhs
+        let member = lhs.kind == 'StringLiteral' ? rhs : lhs
+        loop member.kind == 'ClassMemberAccess' and member.children.len() > 0:
+            member := member.children.get(0)
+        if member.kind == 'ClassMemberAccess' and member.value == 'code':
+            self.compared_error_codes.set(purity_site(member), literal.value)
+
+    fn record_field_help(self, layout: RecordLayout, field: Node) -> string:
+        let fallback = `Use one of the record's declared fields`
+        if field.value != 'code':
+            return fallback
+        let domain = match layout.name:
+            'sigil_module_3_std_5_files_2_io___IoError' => 'io'
+            'sigil_module_3_std_7_network_3_net___NetError' => 'net'
+            'sigil_module_3_std_6_system_7_process___ProcessError' => 'process'
+            'sigil_module_3_std_6_system_6_shared___SharedError' => 'shared'
+            'sigil_module_3_std_10_concurrent_6_worker___WorkerError' => 'worker'
+            'sigil_module_3_std_7_numbers_6_matrix___MatrixError' => 'matrix'
+            'sigil_module_3_std_7_numbers_6_random___RandomError' => 'random'
+            _ => ''
+        if domain == '':
+            return fallback
+        let field_type = layout.field('reason')
+        if field_type is not RecordField:
+            return fallback
+        let reason = self.records.enum_type(field_type.kind)
+        if reason is not EnumLayout or reason.variants.len() == 0:
+            return fallback
+        let code = self.compared_error_codes.get(purity_site(field), '')
+        let parts: list[string] = []
+        for word in code.split('_'):
+            if word.len() > 0:
+                parts.append(word.slice(0, 1).upper())
+                parts.append(word.slice(1, word.len()).lower())
+        let variant = ''.join(parts)
+        let name = reason.source_name
+        if reason.records.get(variant) is not None:
+            return `Compare 'reason' with {name}.{variant} instead, and import {name}`
+        if code == `{domain}_failure` and reason.records.get('Other') is not None:
+            return ''.join(['Match \'reason\' instead, with `Other { errno }` of ', name, ' for this code'])
+        return `Use 'reason', a value of the enum {name}, such as {name}.{reason.variants.get(0)}`
+
+    fn unknown_record_field(self, layout: RecordLayout, field: Node, message: string) -> None:
+        self.error(field.token, 'E0308', message,
+                   note=`Record '{layout.source_name}' does not declare a field named '{field.value}'`,
+                   help=self.record_field_help(layout, field))

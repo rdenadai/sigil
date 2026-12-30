@@ -109,7 +109,7 @@
                 self.unknown_variant_field(field.token, layout, field.value, `Unknown variant field '{field.value}'`)
                 return false
             else:
-                self.error(field.token, 'E0308', `Unknown record field '{field.value}'`)
+                self.unknown_record_field(layout, field, `Unknown record field '{field.value}'`)
                 return false
         return true
 

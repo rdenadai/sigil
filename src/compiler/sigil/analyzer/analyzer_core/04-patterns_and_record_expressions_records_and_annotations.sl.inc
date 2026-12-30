@@ -384,9 +384,7 @@
                 if self.records.owner_of_variant(layout.name) is not None:
                     self.unknown_variant_field(argument.token, layout, name, `Unknown field '{name}'`)
                 else:
-                    self.error(argument.token, 'E0308', `Unknown field '{name}'`,
-                               note=`Record '{layout.source_name}' does not declare a field named '{name}'`,
-                               help=`Use one of the record's declared fields`)
+                    self.unknown_record_field(layout, argument, `Unknown field '{name}'`)
                 return ''
             if entry is RecordField:
                 # Initializers run through generated functions after the full layout

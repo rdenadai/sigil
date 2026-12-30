@@ -308,9 +308,7 @@
             seen.add(name)
             let member = symbol.field(name)
             if member is not RecordField:
-                self.error(field.token, 'E0308', `Unknown record field '{name}'`,
-                    note=`Record '{symbol.source_name}' does not declare a field named '{name}'`,
-                    help='Use one of the record\'s declared fields')
+                self.unknown_record_field(symbol, field, `Unknown record field '{name}'`)
                 return false
             if not self.destructured_leaves(field.children.get(0), self.records.substitute(member.kind, arguments), leaves, names):
                 return false

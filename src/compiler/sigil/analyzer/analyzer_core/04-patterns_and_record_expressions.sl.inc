@@ -629,7 +629,7 @@
         if layout is RecordLayout and member.kind == 'ClassMemberAccess':
             let entry = layout.field(member.value)
             if entry is None:
-                self.error(member.token, 'E0308', `Unknown member '{member.value}' on '{layout.source_name}'`)
+                self.unknown_record_field(layout, member, `Unknown member '{member.value}' on '{layout.source_name}'`)
                 return ''
             if entry is RecordField:
                 let kind = receiver == layout.name ? entry.kind : self.records.substitute(entry.kind, self.records.bindings(layout, receiver))
