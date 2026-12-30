@@ -459,8 +459,10 @@
                                 return cycle
             let _ = path.remove(key)
             done.add(key)
-        else if family in ['tuple', 'map', 'set', 'list', 'array', 'Option', 'Result']:
-            let immutable = frozen or family == 'tuple'
+        else if family in ['tuple', 'tuple...', 'map', 'set', 'list', 'array', 'Option', 'Result', 'Iterator', 'Union']:
+            # Both tuple representations freeze their members. Containers
+            # preserve the enclosing snapshot state across every alternative.
+            let immutable = frozen or family in ['tuple', 'tuple...']
             for part in self.arguments(kind):
                 let cycle = self.frozen_class_cycle(part, immutable, path, done, depth + 1)
                 if cycle != '':
