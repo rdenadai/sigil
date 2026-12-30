@@ -426,6 +426,10 @@
         return false
 
     pub fn frozen_class_cycle(self, kind: string, frozen: bool = false, path: set[string] = {}, done: set[string] = {}, depth: int64 = 0) -> string:
+        # Json is a closed recursive union over scalars, lists and maps.
+        # It cannot contain a user class and expanding it never terminates.
+        if kind == JSON_TYPE:
+            return ''
         let family = self.base(kind)
         let layout = self.class_layouts.get(family)
         if layout is ClassLayout:
