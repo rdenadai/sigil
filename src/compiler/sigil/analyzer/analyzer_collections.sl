@@ -101,7 +101,7 @@ export fn sort_arguments(member: Node) -> Result[SortArguments, AnalysisIssue]:
 export fn collection_argument(node: Node) -> Node:
     return node.kind == 'NamedArgument' ? node.children.get(0) : node
 
-export fn collection_method(family: string, name: string, element: string, value: string, supplied: int64, token: Token) -> Option[Signature]:
+export fn collection_method(family: string, name: string, element: string, value: string, supplied: int64, token: Token, by_value: bool = false) -> Option[Signature]:
     let types: list[string] = []
     let returns = ''
     let owner = family
@@ -164,7 +164,7 @@ export fn collection_method(family: string, name: string, element: string, value
         let annotation = Node('TypeAnnotation', kind, token, [])
         let parameter = 'value'
         if parameters.len() == 0:
-            if family == 'map':
+            if family == 'map' and not by_value:
                 parameter := 'key'
             else if family != 'set' and name in ['get', 'set', 'insert', 'remove']:
                 parameter := 'index'

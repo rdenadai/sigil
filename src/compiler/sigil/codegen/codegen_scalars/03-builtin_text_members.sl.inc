@@ -55,6 +55,25 @@
             Annotation { ...info, reference_module: '@text-member', inferred: projected } : info)
         if annotation.reference_module != '@text-member':
             return Err(unsupported(member))
+        if prepared.len() == 0:
+            for child in member.children:
+                if child.kind == 'SpreadExpression':
+                    let start = self.managed_slots.len()
+                    let stable = self.hold_argument(receiver)
+                    let values = [stable]
+                    let origins: list[Node] = []
+                    for argument in member.children:
+                        if argument.kind == 'SpreadExpression':
+                            let part = Node(member.kind, member.value, member.token, [argument])
+                            for value in (try self.builtin_operands(part, origins=origins)):
+                                values.append(value)
+                        else:
+                            values.append(self.hold_argument(try self.expression(collection_argument(argument))))
+                            origins.append(argument)
+                    let call = Node(member.kind, member.value, member.token, origins)
+                    let result = try self.lower_text_member(stable, call, token, projected, values)
+                    self.release_temporaries(start)
+                    return Ok(result)
         if receiver.kind == 'string':
             return self.lower_string_member(receiver, member, annotation, token, prepared)
         if receiver.kind == 'char':

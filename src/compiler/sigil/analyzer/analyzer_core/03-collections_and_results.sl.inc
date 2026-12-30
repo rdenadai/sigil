@@ -10,6 +10,17 @@
 
     fn text_member(self, node: Node, receiver: string, member: Node, shape: Signature, binding: int64,
                    routed_receiver: string = '') -> string:
+        for argument in member.children:
+            if argument.kind == 'SpreadExpression':
+                let expanded: list[Node] = []
+                if not self.callable_operands(member, expanded):
+                    return ''
+                let resolved = text_method(receiver, member.value, expanded.len(), member.token)
+                if resolved is not Signature:
+                    self.skip(member.token)
+                    return ''
+                let call = Node(member.kind, member.value, member.token, expanded)
+                return self.text_member(node, receiver, call, resolved, binding, routed_receiver)
         let count = member.children.len()
         if shape.parameters.len() == 0 and count != 0:
             self.error(member.token, 'E0306', `{shape.name} expects no arguments`)
@@ -357,7 +368,7 @@
         let map_contains = family == 'map' and member.value == 'contains'
         let mode = 'key'
         let arguments = member.children
-        if family in ['list', 'array']:
+        if family in ['list', 'array', 'map', 'set']:
             for argument in member.children:
                 if argument.kind == 'SpreadExpression':
                     arguments := []
@@ -392,7 +403,7 @@
         let needle = map_contains and mode == 'value' ? value : element
         if member.value == 'contains' and not self.require_equality(needle, member.token):
             return ''
-        let shape = collection_method(family, member.value, needle, value, arguments.len(), member.token)
+        let shape = collection_method(family, member.value, needle, value, arguments.len(), member.token, by_value=map_contains and mode == 'value')
         if shape is not Signature:
             let noun = family == 'map' ? 'map' : 'collection'
             if member.value == 'get_or':
@@ -419,7 +430,7 @@
             let actual = self.key_hint(element, argument)
             if actual == '' or not self.check_key_conversion(element, actual, argument):
                 return ''
-        let implicit_absent = family == 'map' and member.value == 'get' and self.records.base(value) == 'Option' and member.children.len() == 1
+        let implicit_absent = family == 'map' and member.value == 'get' and self.records.base(value) == 'Option' and arguments.len() == 1
         if arguments.len() != shape.parameter_types.len() and shape.parameter_types.len() == 0:
             self.error(member.token, 'E0306', `{shape.name} expects no arguments`)
             return ''

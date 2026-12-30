@@ -104,7 +104,19 @@
             self.release_temporaries(start)
             return Ok(result)
         let supplied: list[Operand] = []
-        if member.value != 'contains':
+        let spread = false
+        for argument in member.children:
+            spread := spread or argument.kind == 'SpreadExpression'
+        if spread:
+            let sources: list[Node] = []
+            for argument in member.children:
+                if member.value == 'contains' and argument.kind == 'NamedArgument' and argument.value == 'by':
+                    continue
+                sources.append(collection_argument(argument))
+            supplied.append(owner)
+            for value in (try self.builtin_operands(Node(member.kind, member.value, member.token, sources))):
+                supplied.append(value)
+        else if member.value != 'contains':
             for argument in member.children:
                 if argument.kind == 'NamedArgument':
                     supplied.append(owner)
@@ -176,7 +188,7 @@
             return Err(unsupported(member))
         let storage = self.layouts.element_storage_type(kind)
         let slot = self.entry_slot(storage)
-        let filled = member.children.len() == 2
+        let filled = supplied.len() > 0 ? supplied.len() == 3 : member.children.len() == 2
         if filled:
             let value = (supplied.len() > 2 ? try self.convert(supplied.get(2), kind, member) :
                          try self.element_argument(member.children.get(1), kind))
