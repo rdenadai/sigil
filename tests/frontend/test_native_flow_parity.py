@@ -162,6 +162,213 @@ fn main() -> None:
 """,
             [],
         ),
+        (
+            """import std.numbers.matrix as matrix
+fn main() -> None:
+    print(matrix.less(m![1, 2], m![1, 2, 3]))
+""",
+            [("E0398", "The shapes [2] and [3] do not fit together")],
+        ),
+        (
+            """import std.numbers.matrix as matrix
+fn main() -> None:
+    print(matrix.where(m![true, false], 1, m![1, 2, 3]))
+""",
+            [("E0398", "The shapes [2] and [3] do not fit together")],
+        ),
+        (
+            """import std.numbers.matrix as matrix
+fn main() -> None:
+    print(matrix.matmul(m![1, 2], m![[1, 2]]))
+""",
+            [("E0398", "The shapes [2] and [1, 2] do not fit together")],
+        ),
+        (
+            """import std.numbers.matrix as matrix
+fn main() -> None:
+    print(matrix.isclose(m![1, 2], m![1, 2, 3]))
+""",
+            [("E0398", "The shapes [2] and [3] do not fit together")],
+        ),
+        (
+            """import std.numbers.matrix as matrix
+fn main() -> None:
+    let i: Matrix[int32] = m![[1, 2], [3, 4]]
+    print(i / 0)
+""",
+            [("E0380", "Division by zero")],
+        ),
+        (
+            """import std.numbers.matrix as matrix
+fn main() -> None:
+    print(m![[1], [2]] * m![1, 2, 3] - m![[1, 2]])
+""",
+            [("E0398", "The shapes [2, 3] and [1, 2] do not fit together")],
+        ),
+        (
+            """enum S:
+    Rect { w: int32 }
+    Dot
+record Rect:
+    w: int32
+fn f(v: Union[S, Rect]) -> int32:
+    return match v:
+        Rect { w } => w
+        _ => 0
+""",
+            [("E0324", "Rect could match more than one member of Union[Rect, S]")],
+        ),
+        (
+            """enum S:
+    Rect { w: int32 }
+    Dot
+class Rect:
+    pub w: int32 = 0
+fn f(v: Union[S, Rect]) -> int32:
+    return match v:
+        Rect { w } => w
+        _ => 0
+""",
+            [("E0324", "Rect could match more than one member of Union[Rect, S]")],
+        ),
+        (
+            """enum S:
+    Rect { w: int32 }
+    Dot
+record Rect[T]:
+    w: T
+fn f(v: Union[S, Rect[string]]) -> int32:
+    return match v:
+        Rect { w: 1 } => 1
+        _ => 0
+""",
+            [("E0324", "Rect could match more than one member of Union[Rect[string], S]")],
+        ),
+        (
+            """enum S:
+    Rect { w: int32 }
+    Dot
+record Rect:
+    w: int32
+fn f(v: Union[S, Rect]) -> int32:
+    return match v:
+        Rect { ..._ } => 1
+        _ => 0
+""",
+            [("E0324", "Rect could match more than one member of Union[Rect, S]")],
+        ),
+        (
+            """enum S:
+    Rect { w: int32 }
+    Dot
+record Dot:
+    w: int32
+fn f(v: Union[S, Dot]) -> int32:
+    return match v:
+        Dot { w } => w
+        _ => 0
+""",
+            [("E0324", "Dot could match more than one member of Union[Dot, S]")],
+        ),
+        (
+            """record Point:
+    x: int32
+fn main() -> int32:
+    return match (Point { x: 1 }, 2):
+        (Point { x }, y) => x
+        _ => 0
+""",
+            [("E0321", "Match arm is unreachable after an irrefutable pattern")],
+        ),
+        (
+            """record Point:
+    x: int32
+fn main() -> int32:
+    return match (Point { x: 1 }, 2):
+        (Point { x } as point, y) => x
+        _ => 0
+""",
+            [("E0321", "Match arm is unreachable after an irrefutable pattern")],
+        ),
+        (
+            """class Point:
+    pub x: int32 = 1
+fn main() -> None:
+    match (Point(), 1):
+        (Point { x }, y) => print(x)
+        _ => print(0)
+""",
+            [],
+        ),
+        (
+            """import std.numbers.matrix as matrix
+from std.numbers.matrix import MatrixError
+
+fn build[T, S](values: list[S]) -> Result[Matrix[T], MatrixError]:
+    return matrix.from_list(values)
+
+fn main() -> None:
+    print(build[int32, float64]([]))
+""",
+            [("E0307", "matrix.from_list cannot convert float64 values to int32")],
+        ),
+        (
+            """import std.numbers.matrix as matrix
+fn main() -> None:
+    let a: Matrix[int8] = m![1, 2] * 2 + m![3, 4]
+""",
+            [],
+        ),
+        (
+            """import std.numbers.matrix as matrix
+fn main() -> None:
+    let a: Matrix[int8] = matrix.stack([m![1], m![2]], axis=0)
+""",
+            [],
+        ),
+        (
+            """import std.numbers.matrix as matrix
+fn main() -> None:
+    let i: Matrix[int32] = m![[1, 2], [3, 4]]
+    let a: Matrix[int32] = matrix.concatenate([m![1], i, i + 1], 0)
+""",
+            [],
+        ),
+        (
+            """import std.numbers.matrix as matrix
+fn main() -> None:
+    let i: Matrix[int32] = m![[1, 2], [3, 4]]
+    let n: int32 = 3
+    n += i
+""",
+            [("E0300", "Cannot assign Matrix[int32] to int32")],
+        ),
+        (
+            """fn twice[T](m: Matrix[T]) -> Matrix[T]:
+    return m + m
+
+fn main() -> None:
+    print(1)
+""",
+            [("E0300", "Cannot perform operation '+' between Matrix[T] and Matrix[T]")],
+        ),
+        (
+            """import std.numbers.matrix as matrix
+fn main() -> None:
+    let f = m![1.5, 2.5]
+    print(-f)
+""",
+            [("E0300", "Unary operator requires numeric operand, got Matrix[float64]")],
+        ),
+        (
+            """import std.numbers.matrix as matrix
+fn main() -> None:
+    let i: Matrix[int32] = m![[1, 2], [3, 4]]
+    let f = m![1.5, 2.5]
+    print(matrix.concatenate([i, f], 0))
+""",
+            [("E0373", "Could not infer type parameter 'T'")],
+        ),
     ],
 )
 def test_native_flow_diagnostics(
