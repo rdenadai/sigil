@@ -453,6 +453,17 @@
         let result = (self.joins_junction_arms(expected, results) ? expected :
                       self.close_result_choices(values, results, node.token) ?? self.join_match_types(results))
         if result == '' and self.errors.len() == 0 and self.unsupported is None:
+            let owner = self.records.enum_type(subject)
+            if expected == '' and subject.contains('$') and owner is EnumLayout and owner.variant_results.len() != 0:
+                let distinct: list[string] = []
+                for kind in results:
+                    let shown = self.records.shown(kind, source_types=true)
+                    if not distinct.contains(shown):
+                        distinct.append(shown)
+                self.error(node.token, 'E0373', `The arms of this match have different types: {', '.join(distinct)}`,
+                           note='Each arm knows more about the type parameters than the match does, so the arms are not joined',
+                           help='Give the match a type, as in `let value: T = match ...`, or return it')
+                return ''
             result := self.join_disjoint_branches(results, node.token)
         if result == '':
             return ''
