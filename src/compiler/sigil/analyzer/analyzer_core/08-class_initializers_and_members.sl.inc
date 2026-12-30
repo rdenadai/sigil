@@ -633,19 +633,16 @@
                 let field = opposite.fields.get(name)
                 if field is ClassField:
                     let kind = self.projected_field(receiver, opposite, field)
-                    if self.records.is_callable_kind(kind) or self.records.junction(kind):
+                    if (self.records.junction(kind) and member.children.len() > 0 and
+                        member.children.get(member.children.len() - 1).kind == 'TypeArguments'):
                         if not self.can_access_class_member(opposite, field.public, member, 'attribute'):
                             return ''
                         if self.constructor and node.value == 'self' and not self.constructor_can_read(node, member):
                             return ''
-                        if self.records.junction(kind):
-                            let selected = self.indexed_junction_field(member, kind)
-                            self.annotate(node, selected, binding_index=binding)
-                            return selected
-                        let result = self.check_callable_arguments(member, kind)
-                        self.annotate(member, result, '@callable-field')
-                        self.annotate(node, result, binding_index=binding)
-                        return result
+                        let selected = self.indexed_junction_field(member, kind)
+                        self.annotate(node, selected, binding_index=binding)
+                        return selected
+                    return self.field_called_as_method(member, layout.node.value, kind)
             if not calling and name != 'new':
                 let method = opposite.methods.get(name)
                 if method is ClassMethod:

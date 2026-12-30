@@ -103,6 +103,15 @@
                     return false
         return true
 
+    fn field_called_as_method(self, member: Node, owner: string, kind: string) -> string:
+        let name = member.value
+        let help = `'{name}' is a field, not a method`
+        if self.records.is_callable_kind(kind):
+            let tick = '`'
+            help := `{help}. To call its function, name it first: {tick}let {name} = ...{tick}`
+        self.error(member.token, 'E0362', `Unknown member '{name}' on '{owner}'`, help=help)
+        return ''
+
     fn protocol_member(self, node: Node, receiver: string, member: Node, interface_layout: RecordLayout, binding: int64) -> string:
         if not self.associated_member_available(interface_layout, receiver, member):
             return ''
@@ -112,10 +121,12 @@
                 let field = interface_layout.field(member.value)
                 if field is RecordField:
                     let kind = self.records.substitute(field.kind, self.records.bindings(interface_layout, receiver))
-                    if self.records.junction(kind):
+                    if (self.records.junction(kind) and member.children.len() > 0 and
+                        member.children.get(member.children.len() - 1).kind == 'TypeArguments'):
                         let selected = self.indexed_junction_field(member, kind)
                         self.annotate(node, selected, binding_index=binding)
                         return selected
+                    return self.field_called_as_method(member, interface_layout.source_name, kind)
                 if member.value == 'to_string' and field is None:
                     return self.provided_text_member(node, receiver, member, binding)
                 if member.value in ['equals', 'hash'] and interface_layout.field(member.value) is None:
