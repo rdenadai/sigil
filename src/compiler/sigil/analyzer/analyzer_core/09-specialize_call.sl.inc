@@ -24,7 +24,7 @@
         if signature.class_constructor and type_arguments.len() == 0 and expected != '' and not matrix:
             let chosen = self.expected_class_arguments(signature.return_type, expected)
             for name, kind in chosen:
-                if not self.is_open(kind) and kind != 'Unknown':
+                if not self.is_open(kind) and kind != 'Unknown' and not kind.contains('$'):
                     fixed.set(name, kind)
                     bindings.set(name, kind)
         let infer_remaining = bindings.len() < signature.generics.names.len()
