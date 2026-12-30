@@ -207,3 +207,29 @@
             return []
         let pair = Node('EffectReceiver', 'self', last.token, [])
         return [first, Node(last.kind, last.value, last.token, [pair])]
+
+    # Only a leading interpolation can be expanded without evaluating a
+    # prefix. A direct request independent of self has no receiver state to
+    # retain. All later interpolations belong to the resumed continuation.
+    fn expose_template_receiver(self, subject: Node) -> Node:
+        for index in 0..subject.children.len():
+            let part = subject.children.get(index)
+            if part.kind == 'TemplateText':
+                continue
+            if part.kind != 'Identifier':
+                return subject
+            let member = Node('CallExpression', 'to_string', part.token, [])
+            let call = Node('ClassMemberAccess', part.value, part.token, [member])
+            let method = self.suspension_method(call, 'string')
+            if method is not Signature or method.body.len() != 1:
+                return subject
+            let returned = method.body.get(0)
+            if returned.kind != 'ReturnStatement' or returned.children.len() != 1:
+                return subject
+            let request = returned.children.get(0)
+            if request.kind != 'PerformExpression' or request.children.len() != 1:
+                return subject
+            let parts: list[Node] = [...subject.children]
+            parts.set(index, request)
+            return Node(subject.kind, subject.value, subject.token, parts)
+        return subject

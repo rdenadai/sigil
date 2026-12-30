@@ -17,8 +17,12 @@
                 return self.handle_delegated_branch(node, clause, kind)
             return self.handle_match_suspension(node, clause, kind)
         let explicit = self.explicit_default_call(subject)
+        if subject.kind == 'StringTemplate':
+            explicit := self.expose_template_receiver(subject)
+        let method_input = (subject.kind == 'ClassMemberAccess' and self.values.get(subject.value) is StorageSlot and
+                            self.first_effect_suspension(subject, {subject.value}) is Node)
         if (subject.kind in ['TupleLiteral', 'ListLiteral', 'ArrayLiteral', 'RecordLiteral', 'BinaryExpression', 'Parenthesized', 'CastExpression'] or
-            explicit is not subject):
+            explicit is not subject or method_input):
             let expression = Node('EffectBranch', '@expression', subject.token, [explicit])
             let parts: list[Node] = [...node.children]
             parts.set(0, expression)
@@ -174,7 +178,14 @@
             for index in 1..node.children.len():
                 if node.children.get(index) is not clause:
                     remaining.append(node.children.get(index))
-            return self.handle_effect_value(Node(node.kind, node.value, node.token, remaining), kind)
+            let reduced = Node(node.kind, node.value, node.token, remaining)
+            if (instance and remaining.len() == 2 and last.kind == 'ReturnStatement' and
+                last.children.len() == 1 and last.children.get(0).kind == 'EffectReceiver'):
+                let active = remaining.get(1)
+                let reference = active.children.get(active.children.len() - 2)
+                if self.count_effect_requests(commands, self.effect_key(reference)) == 1:
+                    return self.handle_single_suspension(reduced, active, kind)
+            return self.handle_effect_value(reduced, kind)
         let request_node: Option[Node] = None
         let fallback_slot: int64 = -1
         let optional_call = false
@@ -249,6 +260,11 @@
                     break
             if statement.kind == 'CallExpression':
                 request_node := self.first_effect_suspension(statement, used)
+                break
+            if (statement.kind in ['TryStatement', 'ForStatement'] and wrapped is None and forwarding is None and
+                self.count_effect_requests(commands, operation_key) == 1):
+                request_node := self.protected_entry_request(statement, used, cleanup)
+                outer_bindings := saved.len()
                 break
             let source = self.suspended_statement_value(statement, used)
             if source is not Node:
@@ -611,7 +627,7 @@
                 return self.first_effect_suspension(member.children.get(0), saved)
         if node.kind == 'PerformExpression':
             return node
-        if node.kind in ['CallExpression', 'TupleLiteral', 'ListLiteral', 'ArrayLiteral', 'CastExpression', 'CoalesceExpression'] and node.children.len() != 0:
+        if node.kind in ['CallExpression', 'NamedArgument', 'TupleLiteral', 'ListLiteral', 'ArrayLiteral', 'CastExpression', 'CoalesceExpression'] and node.children.len() != 0:
             # Only descend into the first argument. Later arguments may
             # depend on side effects which must happen before suspension.
             return self.first_effect_suspension(node.children.get(0), saved)

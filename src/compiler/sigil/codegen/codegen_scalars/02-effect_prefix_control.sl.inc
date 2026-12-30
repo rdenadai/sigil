@@ -471,6 +471,8 @@
             parameters.append(Node('Identifier', name, body.token, []))
             kinds.append(slot.kind)
         let request = self.aggregate_stage_request(body, captures)
+        if request is None and body.kind == 'ClassMemberAccess':
+            request := self.first_effect_suspension(body, captures)
         let reference = clause.children.get(clause.children.len() - 2)
         if self.count_effect_requests([body], self.effect_key(reference)) != 1:
             return Err(unsupported(body))
@@ -761,7 +763,12 @@
                     return false
                 continue
             else if node.kind == 'CallExpression':
-                if node.value not in ['len', 'int32'] or self.signatures.get(qualified(self.scope, node.value)) is Signature:
+                if node.value == 'print':
+                    if node.children.len() != 1 or self.node_kind(node.children.get(0)) != 'string':
+                        return false
+                else if node.value not in ['len', 'int32']:
+                    return false
+                if self.signatures.get(qualified(self.scope, node.value)) is Signature:
                     return false
             else if node.kind in ['ConstantDeclaration', 'VariableDeclaration']:
                 if constants.contains(node.value):
@@ -769,7 +776,14 @@
             else if node.kind == 'AssignmentExpression':
                 if node.children.get(0).kind != 'Identifier' or constants.contains(node.children.get(0).value):
                     return false
-            else if node.kind not in ['TypeAnnotation', 'ReturnStatement', 'Identifier', 'StringTemplate', 'TemplateText',
+            else if node.kind == 'ForStatement':
+                if node.children.len() != 3 or self.node_kind(node.children.get(1)) not in ['list[string]', 'string']:
+                    return false
+            else if node.kind == 'IdentifierPattern':
+                if constants.contains(node.value):
+                    return false
+            else if node.kind not in ['EffectReceiver', 'EffectCleanup', 'TryStatement', 'FinallyClause', 'EffectBoundTry', 'ForBindings',
+                                  'TypeAnnotation', 'ReturnStatement', 'Identifier', 'StringTemplate', 'TemplateText',
                                   'LogicalExpression', 'BinaryExpression', 'IntegerLiteral', 'BooleanLiteral', 'StringLiteral',
                                   'LoopStatement', 'Condition', 'Block', 'OperationReference', 'OperationName']:
                 return false

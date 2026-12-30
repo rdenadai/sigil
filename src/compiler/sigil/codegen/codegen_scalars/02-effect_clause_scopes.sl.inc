@@ -24,13 +24,25 @@
                 return statements
             let clause = expression.children.get(1)
             let call = expression.children.get(0)
-            if (call.kind != 'CallExpression' or call.children.len() != 0 or clause.children.len() != 3 or
-                clause.children.get(2).children.len() != 0):
+            if (call.kind != 'CallExpression' or call.children.len() != 0 or clause.children.len() not in [3, 4] or
+                clause.children.get(clause.children.len() - 1).children.len() != 0):
                 return statements
             let action = clause.children.get(0)
             let wrapped = action.kind == 'TryStatement' and action.children.len() == 2 and action.children.get(1).kind == 'FinallyClause'
             let binding: Option[Node] = None
-            if wrapped:
+            let completed: Option[Node] = None
+            if clause.children.len() == 4:
+                # A try entered after resume runs its cleanup only when the
+                # callback finishes. Discarding the suspension must skip it.
+                let follow = clause.children.get(1)
+                if (action.kind != 'VariableDeclaration' or follow.kind != 'TryStatement' or
+                    follow.children.len() != 2 or follow.children.get(1).kind != 'FinallyClause' or
+                    follow.children.get(0).children.len() != 1 or statement.kind == 'ReturnStatement' or
+                    self.references_loop_index(follow.children.get(1).children, action.value)):
+                    return statements
+                binding := self.delegated_answer([action, follow.children.get(0).children.get(0)])
+                completed := follow.children.get(1)
+            else if wrapped:
                 binding := self.delegated_answer(action.children.get(0).children)
             else if action.kind == 'ResumeExpression' and action.children.len() == 1:
                 binding := action.children.get(0)
@@ -56,7 +68,7 @@
                 last.kind != 'ReturnStatement' or last.children.len() != 1):
                 return statements
             let first = initial.children.get(initial.children.len() - 1)
-            let operation = self.effect_key(clause.children.get(1))
+            let operation = self.effect_key(clause.children.get(clause.children.len() - 2))
             if (first.kind != 'PerformExpression' or first.children.len() != 1 or
                 self.effect_key(first.children.get(0)) != operation or
                 self.count_effect_requests(callback.body, operation) != 1 or
@@ -85,6 +97,8 @@
                     extra.append(statements.get(index))
                 if extra.len() == 0:
                     return statements
+            if completed is Node:
+                body.append(Node('EffectCleanup', '', completed.token, completed.children))
             if not wrapped:
                 return [...outer, ...body, ...extra]
             let cleanup = action.children.get(1)
@@ -152,3 +166,47 @@
         let signature = Signature(subject.value, subject.token, [first], kinds, kind, body, GenericParameters())
         let suspension = EffectSuspension(signature, operation, request, [], [], [], 0, body, kinds, None)
         return self.emit_suspension(node, clause, kind, suspension)
+
+    # No prefix of a protected region may be replayed. Descend only through
+    # guaranteed entries and the first evaluated operand. Keep the entire
+    # try in the continuation so ordinary catch, break and continue lowering
+    # applies. A discarded frame has only the pending finally blocks.
+    fn protected_entry_request(self, statement: Node, saved: set[string], cleanup: list[Node]) -> Option[Node]:
+        if statement.kind == 'ForStatement' and statement.children.len() == 3:
+            let domain = statement.children.get(1)
+            let body = statement.children.get(2).children
+            if (domain.kind != 'RangeExpression' or domain.value != '..' or domain.children.len() != 2 or
+                domain.children.get(0).kind != 'IntegerLiteral' or domain.children.get(1).kind != 'IntegerLiteral' or
+                domain.children.get(0).value != '0' or domain.children.get(1).value != '1' or body.len() == 0 or
+                body.get(0).kind != 'TryStatement'):
+                return None
+            for binding in statement.children.get(0).children:
+                if binding.kind != 'IdentifierPattern' or self.references_loop_index(body, binding.value):
+                    return None
+            return self.protected_entry_request(body.get(0), saved, cleanup)
+        if statement.kind == 'TryStatement':
+            let body = statement.children.get(0).children
+            if body.len() == 0:
+                return None
+            let request = self.protected_entry_request(body.get(0), saved, cleanup)
+            let final_clause = statement.children.get(statement.children.len() - 1)
+            if final_clause.kind == 'FinallyClause':
+                if not self.effect_append_cleanup(final_clause.children, saved):
+                    return None
+                for command in final_clause.children:
+                    cleanup.append(command)
+            return request
+        let expression = statement
+        if statement.kind == 'AssignmentExpression':
+            if statement.token.value != ':=' or statement.children.get(0).kind != 'Identifier':
+                return None
+            expression := statement.children.get(1)
+        else if statement.kind in ['ReturnStatement', 'VariableDeclaration', 'ConstantDeclaration'] and statement.children.len() > 0:
+            expression := statement.children.get(statement.children.len() - 1)
+        let request = self.first_effect_suspension(expression, saved)
+        if request is not Node:
+            return None
+        for index in 0..(request.children.len() - 1):
+            if not self.stage_literal(request.children.get(index), saved):
+                return None
+        return request

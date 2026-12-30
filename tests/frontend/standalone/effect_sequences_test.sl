@@ -309,3 +309,73 @@ test 'a protocol self result retains the witness of the concrete generic receive
             return first
     assert_eq(result.n, 42)
     assert_eq(source.n, 42)
+
+fn suffix_value() -> int32:
+    return 10
+
+class Render:
+    fn to_string(self) -> string & {Prompt}:
+        return perform Prompt.text()
+    fn join(self, left: int32, right: int32) -> int32:
+        return left + right
+
+test 'a leading interpolation resumes into every suffix':
+    let render = Render()
+    let text = handle `{render}{suffix_value()}`:
+        effect Prompt.text():
+            let a = resume 'a'
+            let b = resume 'b'
+            return `{a}:{b}`
+    assert_eq(text, 'a10:b10')
+
+test 'a method suspends in source order before arranging named inputs':
+    let render = Render()
+    let total = handle render.join(right=perform Step.number(), left=suffix_value()):
+        effect Step.number():
+            let a = resume 1
+            let b = resume 2
+            return a + b
+    assert_eq(total, 23)
+
+fn finish(callback: Callable[int32] & {Choice}, events: list[int32]) -> int32 & {Choice}:
+    let result = handle callback():
+        effect Choice.first():
+            let branch = resume 1
+            try:
+                return branch
+            finally:
+                events.append(1)
+    return result
+
+test 'a finally entered after resume belongs only to completed continuations':
+    let events: list[int32] = []
+    let result = handle finish(choose, events):
+        effect Choice.first() => resume 0
+        effect Choice.second():
+            let a = resume 2
+            let b = resume 3
+            return a + b
+    assert_eq(result, 7)
+    assert_eq(events, [1, 1])
+
+fn reject(n: int32) -> Result[int32, string]:
+    return Err(`bad {n}`)
+
+fn recover() -> Result[int32, string] & {Step}:
+    let out: int32 = 0
+    try:
+        let answer = perform Step.number()
+        out := try reject(answer)
+    catch error:
+        out := int32(len(error))
+    return Ok(out)
+
+test 'a catch receives each resumed branch error in its own frame':
+    let answer = handle recover():
+        effect Step.number():
+            let first = resume 9
+            let second = resume 10
+            return second
+    match answer:
+        Ok(n) => assert_eq(n, 6)
+        Err(reason) => assert_eq(reason, 'unreachable')
