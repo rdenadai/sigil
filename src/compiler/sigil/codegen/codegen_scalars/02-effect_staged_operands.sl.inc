@@ -86,25 +86,37 @@
 
     fn stage_module_operands(self, node: Node, operation: string, pending: list[Node],
                              placeholders: list[string]) -> Option[Node]:
-        if not self.direct_module_operand(node):
+        let aggregate = node.kind in ['ListLiteral', 'ArrayLiteral', 'TupleLiteral']
+        if not aggregate and not self.direct_module_operand(node):
             return None
-        let call = node.children.get(0)
+        let call = aggregate ? node : node.children.get(0)
         let parts: list[Node] = []
+        let remaining = self.count_effect_requests(call.children, operation)
         for child in call.children:
+            # The suffix belongs to the continuation, even when it contains
+            # calls that cannot be evaluated while assembling the frame.
+            if remaining == 0:
+                parts.append(child)
+                continue
             let kind = self.node_kind(child)
             if child.kind in ['TypeArguments', 'NamedArgument', 'SpreadExpression'] or not self.suspension_type(kind):
                 return None
             let value = child
+            let requests = self.count_effect_requests([child], operation)
             if child.kind == 'PerformExpression':
                 if child.children.len() != 1 or self.effect_key(child.children.get(0)) != operation:
                     return None
-            else if self.count_effect_requests([child], operation) > 0:
+            else if requests > 0:
                 let inner = self.stage_module_operands(child, operation, pending, placeholders)
                 if inner is not Node:
                     return None
                 value := inner
             else if not self.suspension_input_call(child):
                 return None
-            parts.append(self.stage_binding(value, kind, pending, placeholders))
+            remaining -= requests
+            if remaining == 0 and child.kind != 'PerformExpression':
+                parts.append(value)
+            else:
+                parts.append(self.stage_binding(value, kind, pending, placeholders))
         let invocation = Node(call.kind, call.value, call.token, parts)
-        return Node(node.kind, node.value, node.token, [invocation])
+        return aggregate ? invocation : Node(node.kind, node.value, node.token, [invocation])
