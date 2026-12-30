@@ -95,8 +95,7 @@
             return Err(unsupported(member))
         if member.kind == 'CallExpression':
             let method = layout.source.methods.get(member.value)
-            if (method is not ClassMethod or method.is_static or method.signature.asynchronous or
-                method.signature.generics.names.len() != 0):
+            if method is not ClassMethod or method.is_static or method.signature.generics.names.len() != 0:
                 return Err(unsupported(member))
             let start = self.managed_slots.len()
             let held = Operand { ...receiver, value: self.retain(receiver), owned: true }

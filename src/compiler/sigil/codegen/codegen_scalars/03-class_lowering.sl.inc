@@ -170,11 +170,7 @@
                 return Err(unsupported(node))
             owner := projected
         else if annotation.reference_module == '@bound-static':
-            for class_kind in layout.source.order:
-                let candidate = self.layouts.object_layout(class_kind)
-                if candidate is LoweredClass and candidate.source.methods.get(invocation.value) is ClassMethod:
-                    owner := candidate
-                    break
+            owner := self.bound_static_owner(layout, invocation.value)
         let method = owner.source.methods.get(creating ? 'new' : invocation.value)
         let callee = class_symbol(owner.source.name, creating ? 'factory' : `method.{invocation.value}`)
         if method is not ClassMethod:

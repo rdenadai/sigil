@@ -15,7 +15,9 @@
         return self.output(`call i8 @sigil_task_scope_close(ptr {scope}, i8 0)`)
 
     fn await_task(self, node: Node) -> Result[Operand, CodegenError]:
-        let task = try self.expression(node.children.get(0))
+        return self.await_operand(try self.expression(node.children.get(0)), node)
+
+    fn await_operand(self, task: Operand, node: Node) -> Result[Operand, CodegenError]:
         let kind = task_result(task.kind)
         if kind == '':
             return Err(unsupported(node))

@@ -681,11 +681,11 @@
                     return result
         let opposite = self.find_class_owner(layout, name, not calling)
         if opposite is ClassLayout:
-            if calling and not on_class:
+            if calling:
                 let field = opposite.fields.get(name)
                 if field is ClassField:
                     let kind = self.projected_field(receiver, opposite, field)
-                    if (self.records.junction(kind) and member.children.len() > 0 and
+                    if (not on_class and self.records.junction(kind) and member.children.len() > 0 and
                         member.children.get(member.children.len() - 1).kind == 'TypeArguments'):
                         if not self.can_access_class_member(opposite, field.public, member, 'attribute'):
                             return ''
@@ -699,8 +699,6 @@
                 let method = opposite.methods.get(name)
                 if method is ClassMethod:
                     return self.class_method_value(node, receiver, member, binding, opposite, method, on_class, expected)
-            self.skip(member.token)
-            return ''
         if not on_class and calling and name == 'clone' and storage is None:
             return self.clone_member(node, receiver, member, binding)
         if not on_class and calling and name == 'to_string' and storage is None:

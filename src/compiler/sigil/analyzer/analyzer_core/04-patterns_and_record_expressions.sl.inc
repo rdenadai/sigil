@@ -691,20 +691,26 @@
             if method is not ClassMethod:
                 continue
             if not method.is_static:
+                if member.kind != 'CallExpression':
+                    continue
                 self.error(member.token, 'E0368', `Method '{member.value}' must be called on a value of type '{node.value}'`)
-                return ''
-            if member.kind != 'CallExpression':
-                self.skip(member.token)
                 return ''
             if not self.associated_member_available(layout, bound, member):
                 return ''
+            let signature = self.bound_method_signature(layout, bound, method, receiver)
+            if member.kind != 'CallExpression':
+                # A static requirement has no captured receiver. Keep the bound
+                # for dispatch and specialize Self when the caller supplies T.
+                let kind = self.method_value_type(node, member, method.signature, signature, expected)
+                self.annotate(member, kind, '@bound-static', bound, variant=receiver)
+                self.annotate(node, kind, '@static-method-value', receiver, variant=receiver)
+                return kind
             let caller = self.current_signature
             if caller is Signature and caller.pure:
                 let use = PureMethodUse { receiver: receiver, bound: bound, name: member.value, subject: self.scope,
                                           promised: method.signature.pure, is_static: true }
                 if not caller.pure_methods.contains(use):
                     caller.pure_methods.append(use)
-            let signature = self.bound_method_signature(layout, bound, method, receiver)
             self.track_blocking_call(member, signature)
             let result = self.call_signature(member, signature, expected)
             self.annotate(member, result, '@bound-static', bound, variant=receiver)
@@ -766,8 +772,18 @@
             let field = self.records.bounded_field(receiver, member.value, self.active_generics)
             if field != '':
                 return member.children.len() == 0 ? field : self.record_member(field, member.children.get(0), member.token)
-        if self.active_generics.bounds.get(receiver.slice(1, receiver.len())) is None:
-            self.error(anchor, 'E0362', `Type '{receiver}' has no members`)
+        let bounds = self.active_generics.bounds.get(receiver.slice(1, receiver.len()), [])
+        if bounds.len() == 0:
+            self.error(anchor, 'E0362', `Type '{self.records.shown(receiver)}' has no members`)
+        else if member.kind == 'CallExpression':
+            let names: list[string] = []
+            for bound in bounds:
+                let layout = self.records.protocol_layout(bound)
+                if layout is not RecordLayout:
+                    self.skip(member.token)
+                    return ''
+                names.append(bounds.len() == 1 ? layout.source_name : self.records.shown(bound, source_types=true))
+            self.error(member.token, 'E0362', `Unknown member '{member.value}' on '{' & '.join(names)}'`)
         else:
             self.skip(member.token)
         return ''

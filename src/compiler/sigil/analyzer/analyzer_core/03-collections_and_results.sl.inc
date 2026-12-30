@@ -156,7 +156,7 @@
                     return result
                 self.error(member.token, 'E0362', `Unknown member '{member.value}' on '{interface_layout.source_name}'`)
                 return ''
-            if method.is_static or method.signature.asynchronous and method.signature.return_type.contains('$Self'):
+            if method.is_static:
                 self.skip(member.token)
                 return ''
             let signature = self.bound_method_signature(interface_layout, receiver, method, receiver)

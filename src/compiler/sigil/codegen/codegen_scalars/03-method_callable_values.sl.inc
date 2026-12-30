@@ -31,17 +31,61 @@
         let environment = self.capture_environment(name, shape, operands)
         return Ok(self.packed_callable(kind, `@{name}`, environment))
 
+    # The protocol names the requirement. Resolve its implementation only
+    # after specialization, just as for an immediate T.method(...) call.
+    fn bound_static_owner(self, layout: LoweredClass, name: string) -> LoweredClass:
+        for class_kind in layout.source.order:
+            let candidate = self.layouts.object_layout(class_kind)
+            if candidate is LoweredClass and candidate.source.methods.get(name) is ClassMethod:
+                return candidate
+        return layout
+
+    fn bound_static_value(self, node: Node, member: Node, receiver: string, kind: string,
+                          requirement: string) -> Result[Operand, CodegenError]:
+        let callee = ''
+        if requirement == FROM_JSON and self.json_reader_name(receiver) != '':
+            let reader = self.signatures.get(qualified(JSON_MODULE, self.json_reader_name(receiver)))
+            if reader is not Signature:
+                return Err(unsupported(member))
+            let codec = self.specialize_derived_function(reader, receiver)
+            callee := codec.label
+        else if member.value == 'default' or self.unit.analysis.records.has_primitive_static(receiver):
+            return self.primitive_method_value(node, receiver, kind)
+        else:
+            let template = self.layouts.record_layout(receiver)
+            let refined = self.unit.analysis.records.refinements.get(receiver)
+            if template is LoweredRecord:
+                let routine = record_static_name(template.source_name, member.value)
+                let signature = self.signatures.get(qualified(template.scope, routine))
+                if signature is Signature:
+                    let selected = self.specialize_derived_function(signature, receiver)
+                    callee := selected.label
+            else if requirement == CORE_PARSABLE and refined is RefinementLayout:
+                let parse = refined.parsing
+                if parse is Signature:
+                    callee := symbol(parse.module_name, parse.name)
+        if callee == '':
+            return Err(unsupported(member))
+        let name = try self.method_value_thunk(kind, '', '', callee, member)
+        return Ok(self.packed_callable(kind, `@{name}`, 'null'))
+
     fn static_method_value(self, node: Node, info: Annotation, kind: string) -> Result[Operand, CodegenError]:
-        let layout = self.layouts.object_layout(self.resolve_kind(info.variant))
-        if layout is not LoweredClass:
-            return Err(unsupported(node))
-        let owner_name = layout.projections.get(info.reference_name, layout.source.name)
-        let owner = self.layouts.object_layout(owner_name)
-        if owner is not LoweredClass:
-            return Err(unsupported(node))
         let member = node
         loop member.kind == 'ClassMemberAccess' and member.children.len() > 0 and member.children.get(0).kind == 'ClassMemberAccess':
             member := member.children.get(0)
+        let reference = self.kinds.get(key(member.kind, member.token, member.value))
+        let receiver = self.resolve_kind(info.variant)
+        let layout = self.layouts.object_layout(receiver)
+        if layout is not LoweredClass:
+            if reference is Annotation and reference.reference_module == '@bound-static':
+                return self.bound_static_value(node, member, receiver, kind, reference.reference_name)
+            return Err(unsupported(node))
+        let owner_name = layout.projections.get(info.reference_name, layout.source.name)
+        let owner = self.layouts.object_layout(owner_name)
+        if reference is Annotation and reference.reference_module == '@bound-static':
+            owner := self.bound_static_owner(layout, member.value)
+        if owner is not LoweredClass:
+            return Err(unsupported(node))
         let callee = class_symbol(owner.source.name, `method.{member.value}`)
         let method = owner.source.methods.get(member.value)
         if method is ClassMethod and method.signature.generics.names.len() != 0:

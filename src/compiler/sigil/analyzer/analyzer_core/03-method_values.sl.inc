@@ -38,7 +38,9 @@
 
     fn protocol_method_value(self, node: Node, receiver: string, member: Node, binding: int64,
                              interface_layout: RecordLayout, method: ClassMethod) -> string:
-        if method.is_static or method.signature.asynchronous or method.signature.generics.names.len() != 0:
+        # An async method already returns Task[T] in its declared signature.
+        # Binding the protocol witness constructs a callable, not a running task.
+        if method.is_static or method.signature.generics.names.len() != 0:
             self.skip(member.token)
             return ''
         if not self.bound_receiver_available(node, receiver, member, binding):
@@ -73,8 +75,9 @@
             return ''
         if (member.children.len() > 1 or
             (member.children.len() == 1 and member.children.get(0).kind != 'TypeArguments')):
+            let call = signature.parameter_types.len() == 0 ? `{member.value}()` : `{member.value}(...)`
             self.error(member.token, 'E0371', `The method '{member.value}' is not called`,
-                       help=''.join(['Did you mean `', member.value, '()`?']))
+                       help=''.join(['Did you mean `', call, '`?']))
             return ''
         let parameters = signature.parameter_types.clone()
         parameters.append(signature.return_type)

@@ -31,7 +31,7 @@
             for method_name in layout.methods:
                 let required = layout.source.methods.get(method_name)
                 let adapter = `{witness}.method.{encoding.hex(encoding.utf8(method_name))}`
-                if required is not ClassMethod or required.is_static or required.signature.asynchronous:
+                if required is not ClassMethod or required.is_static:
                     return Err(CodegenError { message: `Native codegen cannot lower protocol method {concrete}.{method_name}` })
                 let text_protocol = layout.name == CORE_STRINGABLE or layout.parents.contains(CORE_STRINGABLE)
                 let provided_text = (method_name == 'to_string' and required.signature.parameter_types.len() == 0 and
@@ -44,8 +44,8 @@
                     let actual = concrete_class.method(method_name)
                     if actual is not ClassMethod or not self.witness_method_matches(concrete_class, required.signature, actual):
                         return Err(CodegenError { message: `Native codegen cannot lower protocol method {concrete}.{method_name}` })
-                    self.emit_protocol_class_method(sections, adapter, witness, concrete_class,
-                                                    required.signature, actual.signature, layout.name)
+                    try self.emit_protocol_class_method(sections, adapter, witness, concrete_class,
+                                                        required.signature, actual.signature, layout.name, required.node)
                     entries.append(`ptr {adapter}`)
                 else if (not user_effects(required.signature) and method_name == 'clone' and
                          required.signature.parameter_types.len() == 0 and required.signature.return_type == '$Self'):
@@ -113,7 +113,7 @@
 
     fn witness_method_matches(self, concrete: LoweredClass, required: Signature, method: ClassMethod) -> bool:
         let actual = method.signature
-        if (method.is_static or actual.asynchronous or actual.generics.names.len() != 0 or
+        if (method.is_static or actual.asynchronous != required.asynchronous or actual.generics.names.len() != 0 or
             (user_effects(actual) and not user_effects(required)) or
             actual.return_type != protocol_return_kind(required.return_type, concrete.source.name) or
             actual.parameter_types.len() != required.parameter_types.len()):
@@ -126,7 +126,7 @@
         return true
 
     fn emit_protocol_class_method(self, sections: list[string], adapter: string, witness: string, concrete: LoweredClass,
-                                  required: Signature, signature: Signature, protocol_kind: string) -> None:
+                                  required: Signature, signature: Signature, protocol_kind: string, node: Node) -> Result[None, CodegenError]:
         self.lines := []
         let parameters = ['ptr %data']
         if user_effects(required):
@@ -149,10 +149,43 @@
         let result = self.object_invoke(callee, signature.return_type, arguments, '%data', effectful)
         let kind = protocol_return_kind(required.return_type, protocol_kind)
         let ty = self.layouts.llvm_type(kind)
-        let value = self.rebox_protocol_result(result, required.return_type, protocol_kind, witness)
+        let value = ''
+        if required.return_type in ['Task[$Self]', 'Task[Option[$Self]]']:
+            let factory = `{adapter}.wrap`
+            try self.emit_protocol_task(sections, factory, result.kind, task_result(required.return_type), protocol_kind, witness, node)
+            value := self.output(`call ptr {factory}(ptr {result.value})`)
+            self.release(result)
+        else:
+            value := self.rebox_protocol_result(result, required.return_type, protocol_kind, witness)
         self.lines.append(kind == 'none' ? '    ret void' : `    ret {ty} {value}`)
         for line in self.defined_function(`internal {ty} {adapter}({', '.join(parameters)})`, self.lines):
             sections.append(line)
+        return Ok(None)
+
+    # A concrete task stores a class pointer. A protocol task stores both
+    # that pointer and its witness. Keep the task cold and adapt its payload
+    # only after await succeeds, using normal task cancellation and cleanup.
+    fn emit_protocol_task(self, sections: list[string], factory: string, task: string, declared: string,
+                          protocol_kind: string, witness: string, node: Node) -> Result[None, CodegenError]:
+        let body = `{factory}.body`
+        let entry = `{factory}.enter`
+        let drop_frame = `{factory}.drop_frame`
+        let drop_value = `{factory}.drop_result`
+        let kind = protocol_return_kind(declared, protocol_kind)
+        let ty = self.layouts.llvm_type(kind)
+        let emitter = self.suspension_emitter(None)
+        emitter.returns := kind
+        emitter.in_task_body := true
+        let ready = try emitter.await_operand(Operand { kind: task, value: '%inner' }, node)
+        let boxed = emitter.rebox_protocol_result(ready, declared, protocol_kind, witness)
+        emitter.lines.append(`    ret {ty} {boxed}`)
+        for line in emitter.defined_function(`internal {ty} {body}(ptr %inner)`, emitter.lines):
+            sections.append(line)
+        let wrapper = self.suspension_emitter(None)
+        wrapper.emit_task_factory(sections, factory, 'ptr %inner', ['ptr'], [task], ['%inner'], '{ ptr }',
+                                  entry, drop_frame, drop_value)
+        wrapper.emit_task_callbacks(sections, body, entry, drop_frame, drop_value, kind, '{ ptr }', [task])
+        return Ok(None)
 
     fn rebox_protocol_result(self, result: Operand, declared: string, protocol_kind: string, witness: string) -> string:
         if declared == '$Self':

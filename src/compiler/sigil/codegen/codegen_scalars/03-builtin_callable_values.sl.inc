@@ -42,10 +42,12 @@
             if member.value == 'parse':
                 parameters := `{parameters}, ptr %text`
                 value := try emitter.parse_primitive(Operand { kind: 'string', value: '%text' }, primitive, result, member)
+            else if member.value == 'default':
+                value := try emitter.default_operand(primitive, member)
             else:
                 value := try emitter.primitive_static_value(node, primitive, result)
             let ty = self.layouts.llvm_type(result)
-            emitter.lines.append(`    ret {ty} {value.value}`)
+            emitter.lines.append(result == 'none' ? '    ret void' : `    ret {ty} {value.value}`)
             let header = `internal {ty} @{name}({parameters})`
             self.native_declarations.set(name, '\n'.join(emitter.defined_function(header, emitter.lines)))
         return Ok(self.packed_callable(kind, `@{name}`, 'null'))
