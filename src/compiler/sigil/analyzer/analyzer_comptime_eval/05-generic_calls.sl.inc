@@ -13,7 +13,7 @@
             return Ok(ConstantValue('none'))
         if signature.c_import_name != '':
             return Err(ConstantProblem { message: `comptime cannot call '{signature.name}', because the compiler does not have the C function` })
-        if signature.native_intrinsic in ['sigil_entropy_seed', 'sigil_clock_monotonic', 'sigil_clock_system']:
+        if signature.native_intrinsic in ['sigil_entropy_seed', 'sigil_entropy_uuid', 'sigil_clock_monotonic', 'sigil_clock_system']:
             return Err(effectful())
         if signature.asynchronous or signature.blocking or not self.effects_handled(signature.effects) or signature.generator_element != '':
             return Err(effectful())

@@ -501,7 +501,9 @@
             let signature = text_method(receiver.kind, member.value, count, member.token)
             if signature is Signature:
                 return self.evaluate_text_method(receiver, member, signature, locals, depth)
-        if family in ['list', 'array', 'tuple'] and member.value == 'get' and count == 1:
+        if family in ['list', 'array'] and member.value in ['set', 'insert', 'get', 'remove']:
+            return self.constant_indexed(receiver, member, locals, depth, writable)
+        if family == 'tuple' and member.value == 'get' and count == 1:
             let index = try self.evaluate(member.children.get(0), locals, depth)
             if index.number < 0 or index.number >= receiver.items.len():
                 return Err(constant_failure('collection index is out of bounds'))
