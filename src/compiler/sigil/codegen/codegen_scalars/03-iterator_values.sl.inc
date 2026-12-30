@@ -180,7 +180,9 @@
 
     fn iterator_for(self, node: Node, source: Node, element: string, delegate: bool = false,
                     supplied: Option[Operand] = None, split_entry: bool = false) -> Result[bool, CodegenError]:
-        if not self.returns.starts_with('Result['):
+        let output = self.effect_clause_output
+        let result_kind = output is EffectClauseOutput ? output.computation_kind : self.returns
+        if not result_kind.starts_with('Result['):
             return Err(unsupported(node))
         let iterator = supplied is Operand ? supplied : try self.source_iterator(source, element)
         self.hold_temporary(iterator)

@@ -51,7 +51,7 @@ export class HandlerCoverage:
 
 # Single-shot clauses can execute statements before a tail resume. A tagged
 # return keeps ordinary scope and exit handling for each conditional branch.
-export fn single_shot_clause(clause: Node, direct_loops: bool = false) -> Option[list[Node]]:
+export fn single_shot_clause(clause: Node, direct_loops: bool = false, result_clause: bool = false) -> Option[list[Node]]:
     let count = clause.children.len() - 2
     if count < 1:
         return None
@@ -69,7 +69,7 @@ export fn single_shot_clause(clause: Node, direct_loops: bool = false) -> Option
     for statement in body:
         if has_resume(statement, consuming):
             return None
-    return single_shot_body(body)
+    return single_shot_body(body, result_clause)
 
 fn single_shot_body(body: list[Node], allow_try: bool = false) -> Option[list[Node]]:
     let statements: list[Node] = []

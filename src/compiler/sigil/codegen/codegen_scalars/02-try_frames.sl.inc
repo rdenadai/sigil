@@ -10,12 +10,25 @@
                                                task_scope_depth: frame.task_scope_depth }
                 return self.emit_control_exit(destination)
             depth -= 1
-        let parts = sum_parts(self.returns)
+        let output = self.effect_clause_output
+        let result_kind = output is EffectClauseOutput ? output.computation_kind : self.returns
+        let parts = sum_parts(result_kind)
         if parts.len() != 2:
             return Err(unsupported(node))
         let converted = try self.convert(error, parts.get(1), node)
-        let result = self.pack_result(self.returns, self.retain(converted), success=false)
-        return self.emit_return_value(Operand { kind: self.returns, value: result, owned: true })
+        let result = self.pack_result(result_kind, self.retain(converted), success=false)
+        let payload = Operand { kind: result_kind, value: result, owned: true }
+        if output is EffectClauseOutput:
+            # A direct handler returns void to the dispatcher. Propagation
+            # must finish its own cleanup before signaling that the handled
+            # expression, not the resumed operation, receives this Err.
+            let label = `handler_error{self.next_label()}`
+            try self.emit_control_exit(ControlExit { payload: payload, label: label, address: output.result_slot })
+            self.lines.append(`{label}:`)
+            self.lines.append(`    store ptr {output.key}, ptr {self.effect_signal}`)
+            self.lines.append('    ret void')
+            return Ok(None)
+        return self.emit_return_value(payload)
 
     fn emit_loop_exit(self, breaking: bool) -> Result[None, CodegenError]:
         let depth = self.loops.len()
