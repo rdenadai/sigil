@@ -463,6 +463,9 @@
             source := self.class_iterator(expression, source, layout, 'iter', 'List spread requires a list or an iterable source')
             if source == '':
                 return ''
+        let bound = self.records.iteration_bound_element(source, CORE_ITERABLE, self.active_generics)
+        if bound != '':
+            source := self.records.apply_type('Iterator', [bound])
         let family = self.records.base(source)
         if refinement_storage(source) == 'string' or family in ['list', 'set', 'array', 'range', 'tuple...', 'Iterator']:
             let element = self.iterator_element(source)

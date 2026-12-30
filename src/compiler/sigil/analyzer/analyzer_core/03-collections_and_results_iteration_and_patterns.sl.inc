@@ -164,7 +164,7 @@
             if source == '':
                 return ''
         let element = self.iterator_element(source)
-        if builtin != 'next' and source.starts_with('$'):
+        if builtin != 'next' and element == '':
             element := self.records.iteration_bound_element(source, CORE_ITERABLE, self.active_generics)
         if builtin == 'next':
             if self.records.base(source) != 'Iterator':
@@ -213,16 +213,13 @@
         let layout = self.classes.get(family)
         if layout is ClassLayout:
             return self.class_iterator(node, kind, layout, 'reversed', `reversed does not support {self.records.shown(kind, source_types=true)}`, 'E0307')
-        if kind.starts_with('$'):
+        if kind.starts_with('$') or self.records.protocol_layout(kind) is RecordLayout:
             let bound = self.records.iteration_bound_element(kind, CORE_REVERSIBLE, self.active_generics)
             if bound != '':
                 return self.check_iteration_element(bound, node.token) ? self.records.apply_type('Iterator', [bound]) : ''
             let name = self.records.shown(kind)
             self.error(node.token, 'E0307', `reversed does not support {name}`,
                        help=`Give '{name}' a bound such as [{name}: Reversible[int32]]`)
-            return ''
-        if self.records.protocol_layout(kind) is RecordLayout:
-            self.skip(node.token)
             return ''
         let help = family == 'Matrix' ? 'Use `to_flat_list()` for its elements, or `to_rows()` for its rows' :
                    'Use a list, an array, a tuple[T, ...], a string, or a range'

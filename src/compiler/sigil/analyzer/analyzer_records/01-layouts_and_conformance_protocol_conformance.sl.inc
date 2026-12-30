@@ -562,6 +562,10 @@
 
     pub fn iteration_bound_element(self, kind: string, protocol_name: string, active: GenericParameters) -> string:
         if not kind.starts_with('$'):
+            if self.protocol_layout(kind) is RecordLayout:
+                let applied = self.protocol_ancestor(kind, protocol_name, match_family=true)
+                if applied != '':
+                    return self.arguments(applied).get(0, '')
             return ''
         let name = kind.slice(1, kind.len())
         for bound in active.bounds.get(name, []):

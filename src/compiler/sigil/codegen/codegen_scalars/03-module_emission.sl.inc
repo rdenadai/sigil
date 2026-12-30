@@ -393,8 +393,6 @@ export fn emit_scalar_ir(units: list[CompileUnit], library: bool = false, test_c
         sections.append(global_text('.protocol_self_mismatch', 'the two values of a protocol method have different types'))
         for line in protocol_runtime():
             sections.append(line)
-    sections.append('declare void @sigil_iterator_retain(ptr)')
-    sections.append('declare void @sigil_iterator_release(ptr)')
     sections.append('declare ptr @sigil_tuple_new(ptr, ptr, i64)')
     sections.append('declare void @sigil_tuple_retain(ptr)')
     sections.append('declare void @sigil_tuple_release(ptr)')
@@ -588,6 +586,14 @@ export fn emit_scalar_ir(units: list[CompileUnit], library: bool = false, test_c
         sections.append(declaration)
     for name, value in constants:
         sections.append(global_text(name, value))
+    let cursor_arc = false
+    for section in sections:
+        if section.contains('@sigil_iterator_retain(') or section.contains('@sigil_iterator_release('):
+            cursor_arc := true
+            break
+    if cursor_arc:
+        sections.append('declare void @sigil_iterator_retain(ptr)')
+        sections.append('declare void @sigil_iterator_release(ptr)')
     sections.set(0, '\n'.join(type_declarations))
     sections.append('')
     return Ok('\n'.join(sections))

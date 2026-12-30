@@ -47,15 +47,21 @@
             return self.expression(source)
         if source_element != '' and self.unit.analysis.records.accepts(element, source_element):
             return self.convert(try self.expression(source), kind, item)
-        if list_element(self.node_kind(item)) != element:
+        # The cursor writes the source representation. Convert only after
+        # collecting it, since Option and Union elements have a different ABI.
+        let spread = self.node_kind(item)
+        let actual = list_element(spread)
+        if actual == '':
             return Err(unsupported(item))
-        let iterator = try self.source_iterator(source, element)
-        if iterator_element(source_kind) != '' or self.layouts.object_layout(source_kind) is LoweredClass:
-            let collected = self.collect_iterator(iterator, `Result[{kind}, {PIPELINE_ERROR_KIND}]`, element, item.token)
-            return self.propagate_result(collected, item)
+        self.element_types.add(actual)
+        let iterator = try self.source_iterator(source, actual)
+        if (iterator_element(source_kind) != '' or self.layouts.object_layout(source_kind) is LoweredClass or
+            self.layouts.protocol_layout(source_kind) is LoweredProtocol):
+            let collected = self.collect_iterator(iterator, `Result[{spread}, {PIPELINE_ERROR_KIND}]`, actual, item.token)
+            return self.convert(try self.propagate_result(collected, item), kind, item)
         self.native_declarations.set('sigil_iterator_to_list', 'declare ptr @sigil_iterator_to_list(ptr, ptr)')
-        let value = self.output(`call ptr @sigil_iterator_to_list(ptr {iterator.value}, ptr @{element_operations(element)})`)
-        return Ok(Operand { kind: kind, value: value, owned: true })
+        let value = self.output(`call ptr @sigil_iterator_to_list(ptr {iterator.value}, ptr @{element_operations(actual)})`)
+        return self.convert(Operand { kind: spread, value: value, owned: true }, kind, item)
 
     fn list_literal(self, node: Node, kind: string) -> Result[Operand, CodegenError]:
         let element = list_element(kind)
