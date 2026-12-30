@@ -57,3 +57,28 @@ fn f(x: Option[Color]) -> int32:
         other => 2
 """
     check_patterns(native_check_binary, tmp_path, capsys, source, [])
+
+
+@pytest.mark.parametrize(
+    ("members", "pattern", "codes"),
+    [
+        ("int8, string", "0..200", ["E0322"]),
+        ("int8, float32", "0..200", ["E0322"]),
+        ("int8, string", "-129..0", ["E0322"]),
+        ("int8, string", "-128..=127", []),
+        ("int8, float32", "0..127", []),
+        ("int32, string", "0..2147483648", ["E0322"]),
+        ("int64, string", "0..2147483648", []),
+        ("int8, string", "30..10", ["E0376"]),
+    ],
+)
+def test_range_requires_one_integer_member_for_both_endpoints(
+    native_check_binary: Path,
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+    members: str,
+    pattern: str,
+    codes: list[str],
+) -> None:
+    source = f"fn f(x: Union[{members}]):\n    match x:\n        {pattern} => print(1)\n        _ => print(2)\n"
+    check_patterns(native_check_binary, tmp_path, capsys, source, codes)

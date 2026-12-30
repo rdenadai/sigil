@@ -462,10 +462,16 @@
             if signed is None or upper is None:
                 self.skip(pattern.token)
                 return false
-            let preferred = fits_int32(signed ?? 0) and fits_int32(upper ?? 0) ? 'int32' : 'int64'
-            let selected = self.pattern_union_member(variants, preferred, pattern.children.get(0))
-            if selected == '' or not integer_type(selected):
-                self.reject_union_literal(pattern.token, subject, preferred)
+            # Both endpoints must fit the same integer member. A floating
+            # member may accept a literal, but cannot select a range.
+            let selected = ''
+            for candidate in ['int32', 'int64', 'int8']:
+                if variants.contains(candidate) and fits_integer(candidate, signed) and fits_integer(candidate, upper):
+                    selected := candidate
+                    break
+            if selected == '':
+                self.error(pattern.token, 'E0322', `No integer member of {self.pattern_subject(subject)} holds this range`,
+                           help='Match a range on an integer member')
                 return false
             self.selected_pattern_types.set(constant_site(pattern), selected)
             self.annotate(pattern, selected, selects_member=true)
