@@ -194,3 +194,8 @@ text_parse           0.67 better      1.00 noise      1.14 worse
 
 [Compare explicit loops with direct and checked tail calls](tail_recursion/README.md)
 in both build modes, including stack displacement under a reduced stack limit.
+
+### Collections and virtual calls
+
+[Compare list, map and dynamic dispatch costs](collections/README.md)
+in both build modes, including allocator calls during map insertion.

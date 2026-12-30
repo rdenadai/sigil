@@ -308,6 +308,15 @@ uint8_t sigil_list_append(sigil_list *list, const void *value) {
         ++list->mutation_version;
         return 1;
     }
+    if (list->length < list->capacity && list->ops.copy == NULL && list->ops.retain == NULL &&
+        list->ops.release == NULL) {
+        /* A value that owns nothing goes straight into the storage it already has: no temporary,
+           no call through the type operations, and no second copy. */
+        memmove(sigil_list_at(list, list->length), value, (size_t)list->ops.size);
+        ++list->length;
+        ++list->mutation_version;
+        return 1;
+    }
     /* The value can be an element of this list, so it is copied before the elements move. */
     _Alignas(max_align_t) uint8_t small[64];
     int fits = list->ops.size <= sizeof(small) && list->ops.alignment <= _Alignof(max_align_t);

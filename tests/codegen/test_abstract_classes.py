@@ -175,3 +175,28 @@ fn main() -> None:
     adapter = ir_text.split('define i32 @"sigil.protocol.Source.Base.fetch"', 1)[1].split("}", 1)[0]
     assert "sigil_vtable_lookup" in adapter
     assert '@"Base.fetch"' not in adapter
+
+
+def test_calls_share_named_keys_and_keep_indexed_fast_path() -> None:
+    """Coverage program: docs/examples/02-intermediate/11-classes.sl."""
+    text = _generate("""class Base:
+    fn read(self) -> int32:
+        return 1
+
+class Extra:
+    n: int32 = 0
+
+class Both(Base, Extra):
+    override fn read(self) -> int32:
+        return 2
+
+fn twice(item: Base) -> int32:
+    return item.read() + item.read()
+
+fn main() -> None:
+    print(twice(Both()))
+""")
+    binding.parse_assembly(text).verify()
+    assert text.count(' = private constant [5 x i8] c"read') == 1
+    assert "vtable_indexed" in text and "vtable_named" in text
+    assert "sigil_vtable_lookup" in text
