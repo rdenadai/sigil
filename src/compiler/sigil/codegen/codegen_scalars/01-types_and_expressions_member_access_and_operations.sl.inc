@@ -117,7 +117,7 @@
             return Ok(result)
         if family == 'matrix':
             return self.matrix_member(receiver, member, token)
-        if family in ['list', 'array'] or family == 'tuple' and member.value == 'get':
+        if family in ['list', 'array'] or family == 'tuple' and member.value in ['get', 'len']:
             return self.sequence_member(receiver, member, token, family)
         if self.layouts.reference_family(receiver.kind) in ['map', 'set']:
             return self.hashed_member(receiver, member, token)
