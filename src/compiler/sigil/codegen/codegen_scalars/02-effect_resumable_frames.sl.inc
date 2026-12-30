@@ -439,8 +439,10 @@
         step.allocations.append('    %cps.args = alloca ptr')
         step.allocations.append('    %cps.payload = alloca ptr')
         step.allocations.append('    %cps.incoming = alloca ptr')
+        # The environments follow the header as one array, which `frame_header` indexes.
         for index in 0..frames.keys.len():
             step.allocations.append(`    %cps.environment{index} = alloca ptr`)
+        for index in 0..frames.keys.len():
             step.allocations.append(`    %cps.request{index} = alloca {step.effect_argument_type(frames.operations.get(index))}`)
         let arguments = step.output('load ptr, ptr %cps.args')
         step.bind_suspension_values(arguments, step.effect_storage_type(routine.parameter_types),
