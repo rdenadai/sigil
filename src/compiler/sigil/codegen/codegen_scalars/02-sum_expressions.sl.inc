@@ -115,28 +115,51 @@
         return Ok(Operand { kind: kind, value: self.output(`load {ty}, ptr {slot}`), owned: true })
 
     fn coalesce(self, node: Node, kind: string) -> Result[Operand, CodegenError]:
-        let left = node.children.get(0)
-        let right = node.children.get(1)
-        let option = try self.expression(left)
-        let parts = sum_parts(option.kind)
-        if parts.len() != 1:
-            return Err(unsupported(node))
-        let label = self.next_label()
-        let slot = `%coalesced{label}`
-        let join_label = `coalesce_join{label}`
-        let ty = self.layouts.payload_type(kind)
-        let option_type = self.layouts.llvm_type(option.kind)
-        self.allocations.append(`    {slot} = alloca {ty}`)
-        let tag = self.output(`extractvalue {option_type} {option.value}, 0`)
-        self.lines.append(`    br i1 {tag}, label %some{label}, label %none{label}`)
-        self.lines.append(`some{label}:`)
-        let payload = self.output(`extractvalue {option_type} {option.value}, 1`)
-        try self.store_choice(slot, kind, Operand { kind: parts.get(0), value: payload, owned: option.owned }, left, join_label)
-        self.lines.append(`none{label}:`)
-        self.release(option)
-        try self.store_choice(slot, kind, try self.expression(right), right, join_label)
-        self.lines.append(`{join_label}:`)
-        return Ok(Operand { kind: kind, value: self.output(`load {ty}, ptr {slot}`), owned: true })
+        # Emit one branch per option. Preserve each destination type so
+        # a nested fallback is converted at its own join before its parent.
+        let sites: list[Node] = []
+        let labels: list[string] = []
+        let types: list[string] = []
+        let current = node
+        let target = kind
+        loop current.kind == 'CoalesceExpression':
+            let left = current.children.get(0)
+            let option = try self.expression(left)
+            let parts = sum_parts(option.kind)
+            if parts.len() != 1:
+                return Err(unsupported(current))
+            let label = self.next_label()
+            let slot = `%coalesced{label}`
+            let ty = self.layouts.payload_type(target)
+            let option_type = self.layouts.llvm_type(option.kind)
+            self.allocations.append(`    {slot} = alloca {ty}`)
+            let tag = self.output(`extractvalue {option_type} {option.value}, 0`)
+            self.lines.append(`    br i1 {tag}, label %some{label}, label %none{label}`)
+            self.lines.append(`some{label}:`)
+            let payload = self.output(`extractvalue {option_type} {option.value}, 1`)
+            let selected = Operand { kind: parts.get(0), value: payload, owned: option.owned }
+            try self.store_choice(slot, target, selected, left, `coalesce_join{label}`)
+            self.lines.append(`none{label}:`)
+            self.release(option)
+            labels.append(label)
+            types.append(target)
+            current := current.children.get(1)
+            sites.append(current)
+            if current.kind == 'CoalesceExpression':
+                target := self.node_kind(current)
+        let value = try self.expression(current)
+        let index = sites.len()
+        loop index > 0:
+            index -= 1
+            let label = labels.get(index)
+            let slot = `%coalesced{label}`
+            let join_label = `coalesce_join{label}`
+            target := types.get(index)
+            try self.store_choice(slot, target, value, sites.get(index), join_label)
+            self.lines.append(`{join_label}:`)
+            let loaded = self.output(`load {self.layouts.payload_type(target)}, ptr {slot}`)
+            value := Operand { kind: target, value: loaded, owned: true }
+        return Ok(value)
 
     fn safe_member(self, node: Node, kind: string) -> Result[Operand, CodegenError]:
         let base = node.children.get(0)

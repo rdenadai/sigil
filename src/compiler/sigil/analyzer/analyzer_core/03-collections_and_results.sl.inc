@@ -498,23 +498,54 @@
         return kind
 
     fn coalesce_expression(self, node: Node, expected: string) -> string:
-        let left = self.option_storage_type(node.children.get(0))
-        if left == '':
-            return ''
-        if self.records.base(left) != 'Option':
-            self.error(node.token, 'E0300', 'Left operand of ?? must be Option')
-            return ''
-        let payload = self.records.arguments(left).get(0)
-        let place = expected
-        loop self.records.base(place) == 'Option':
-            place := self.records.arguments(place).get(0)
-        let kind = (place.starts_with('.refined.') and self.records.accepts(place, payload) ? place : refinement_storage(payload))
-        let fallback = node.children.get(1)
+        # Visit the right spine in evaluation order without consuming the
+        # host stack. Only the first left operand runs unconditionally.
+        let first = self.option_storage_type(node.children.get(0))
         let fields = self.branch_fields()
-        let actual = self.expression_type(fallback, self.is_open(kind) ? place : kind)
+        let result = self.coalesce_chain(node, expected, first)
         self.restore_fields(fields)
-        if actual == '':
-            return ''
+        return result
+
+    fn coalesce_chain(self, node: Node, expected: string, first: string) -> string:
+        let sites: list[Node] = []
+        let payloads: list[string] = []
+        let places: list[string] = []
+        let kinds: list[string] = []
+        let current = node
+        let left = first
+        let place = expected
+        loop current.kind == 'CoalesceExpression':
+            if left == '':
+                return ''
+            if self.records.base(left) != 'Option':
+                self.error(current.token, 'E0300', 'Left operand of ?? must be Option')
+                return ''
+            let payload = self.records.arguments(left).get(0)
+            loop self.records.base(place) == 'Option':
+                place := self.records.arguments(place).get(0)
+            let kind = (place.starts_with('.refined.') and self.records.accepts(place, payload) ? place : refinement_storage(payload))
+            sites.append(current)
+            payloads.append(payload)
+            places.append(place)
+            kinds.append(kind)
+            place := self.is_open(kind) ? place : kind
+            current := current.children.get(1)
+            if current.kind == 'CoalesceExpression':
+                left := self.option_storage_type(current.children.get(0))
+        let actual = self.expression_type(current, place)
+        let index = sites.len()
+        loop index > 0 and actual != '':
+            index -= 1
+            let site = sites.get(index)
+            actual := self.coalesce_result(site, payloads.get(index), places.get(index), kinds.get(index), actual)
+            if index != 0 and actual != '':
+                if self.is_open(actual):
+                    self.open_literals.set(self.open_literal_site(site), actual)
+                self.annotate(site, actual)
+        return actual
+
+    fn coalesce_result(self, node: Node, payload: string, place: string, kind: string, actual: string) -> string:
+        let fallback = node.children.get(1)
         if self.is_open(kind):
             let target = place != '' ? place : actual
             kind := self.close_type(kind, target)

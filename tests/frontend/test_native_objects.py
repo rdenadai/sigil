@@ -556,3 +556,21 @@ def test_projected_writes_and_postfix_on_method_result(native_codegen: Path, tmp
     (tmp_path / "main.sl").write_text(source, encoding="utf-8")
     run = build_and_run(native_codegen, tmp_path)
     assert (run.returncode, run.stdout, run.stderr) == (0, "1\n2\n10\n", "")
+
+
+@pytest.mark.e2e
+def test_deep_coalesce_preserves_short_circuit_and_string_ownership(native_codegen: Path, tmp_path: Path) -> None:
+    chain = "empty ?? " * 1200
+    (tmp_path / "main.sl").write_text(
+        "fn fallback() -> string:\n"
+        "    print('fallback')\n"
+        "    return 'last'\n"
+        "fn main() -> None:\n"
+        "    let empty: Option[string] = None\n"
+        "    let held: Option[string] = `kept {42}`\n"
+        f"    print({chain}held ?? fallback())\n"
+        "    print(empty ?? empty ?? fallback())\n",
+        encoding="utf-8",
+    )
+    result = build_and_run(native_codegen, tmp_path)
+    assert (result.returncode, result.stdout, result.stderr) == (0, "kept 42\nfallback\nlast\n", "")
