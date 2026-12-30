@@ -340,6 +340,13 @@
             return Ok(Matched(self.script.both(found.condition, matched.condition), matched.names))
         if kind == 'TuplePattern':
             return self.tuple_pattern(pattern, value)
+        # A variant without fields can be written as its name alone.
+        if kind == 'IdentifierPattern' and value.form == FORM_SUM:
+            if self.program.enumeration(unit, value.kind) is not None:
+                let cases = self.program.cases(unit, value.kind)
+                for index in 0..cases.len():
+                    if cases.get(index).name == pattern.value:
+                        return self.case_pattern(value, index, [], [], pattern)
         if kind == 'WildcardPattern':
             return Ok(Matched('true', []))
         if kind == 'IdentifierPattern' or kind == 'ShorthandPattern':
@@ -504,6 +511,7 @@
             else:
                 let made = try self.field_default(node, kind, variant, name, shape.kinds.get(place))
                 fields.append(made)
+        try self.run_condition(node, node.value)
         try self.check_invariant(node, kind, fields)
         return Ok(self.built(kind, index, fields))
 

@@ -288,6 +288,8 @@
             self.cells.set(cell, value)
             return Ok(value)
         let right = try self.value_of(source)
+        if right.kind != old.kind and width_of(right.kind) != 0 and width_of(old.kind) != 0:
+            right := try self.widened(right, old.kind, source)
         if (old.form != FORM_VALUE or operator not in ['+=', '-=', '*=', '//=', '%='] or right.kind != old.kind or
                 old.kind == 'byte'):
             return Err(gap_at(node, `{operator_text(operator)} here`))

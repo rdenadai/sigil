@@ -205,7 +205,10 @@ export class Program:
         let base = records.base(kind)
         if records.class_layouts.contains(base) or records.protocols.contains(base):
             return None
-        return records.get(kind)
+        let found = records.get(kind)
+        if found is None and base != kind:
+            return records.get(base)  # An instance of a generic record has the fields of its declaration.
+        return found
 
     pub fn enumeration(self, unit: int64, kind: string) -> Option[EnumLayout]:
         if kind.starts_with('.'):
@@ -359,6 +362,15 @@ export class Program:
                     continue
             self.condition_callees(target.unit, node, found, {})
         return found
+
+    # Whether the condition that a conversion or a literal runs may not end.
+    pub fn condition_may_not_end(self, unit: int64, node: Node) -> bool:
+        let found: list[Target] = []
+        self.condition_callees(unit, node, found, {})
+        for target in found:
+            if self.may_not_end(target):
+                return true
+        return false
 
     # A conversion to a refined type, or a literal of a record with an `invariant`, runs the functions of the condition.
     fn condition_callees(self, unit: int64, node: Node, found: list[Target], seen: set[string]) -> None:

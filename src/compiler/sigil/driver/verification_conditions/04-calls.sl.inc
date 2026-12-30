@@ -76,6 +76,27 @@
             return Err(gap_at(node, `the call of '{node.value}'`))
         let wide = try self.modelled(kind, node)
         let value = try self.convert(node.children.get(0), wide)
+        try self.run_condition(node, node.value)
+        let found: Option[Gap] = match self.check_conversion(node, kind, value):
+            Ok(_) => None
+            Err(problem) => problem
+        if found is Gap:
+            if self.site is not None or found.site == node_site(node):
+                return Err(found)
+            let reason = found.reason.contains(node.value) ? found.reason : `{found.reason}, in '{node.value}'`
+            return Err(gap_at(node, reason))
+        return Ok(value)
+
+    # The condition of a type is code of its own: when it may not end, a clause cannot run it.
+    fn run_condition(self, node: Node, name: string) -> Result[None, Gap]:
+        if not self.program.condition_may_not_end(self.frame.unit, node):
+            return Ok(None)
+        if self.in_clause():
+            return Err(gap_at(node, `'{name}' in a condition, which may not end`))
+        self.partial := true
+        return Ok(None)
+
+    fn check_conversion(self, node: Node, kind: string, value: Term) -> Result[None, Gap]:
         let frame = self.frame
         let path = self.path
         for layout in self.program.refinements(frame.unit, kind):
@@ -83,7 +104,10 @@
             let clause = layout.node.children.get(1)
             self.frame := Frame(unit, 'none')
             self.declare_name('value', value)
-            let holds = try self.clause_truth(clause.children.get(0))
+            let path = self.path
+            let holds = try self.truth(clause.children.get(0))
+            if not self.unrun:
+                self.path := path
             let start = clause_part(clause, 'SourceStart')
             let end = clause_part(clause, 'SourceEnd')
             let text = ''
@@ -92,7 +116,7 @@
             self.frame := frame
             let tick = '`'
             self.oblige(holds, `{tick}{layout.source_name} requires {text}{tick}`, node, clause_message(clause))
-        return Ok(value)
+        return Ok(None)
 
     fn call_target(self, node: Node, target: Target) -> Result[Option[Term], Gap]:
         let routine = target.routine
