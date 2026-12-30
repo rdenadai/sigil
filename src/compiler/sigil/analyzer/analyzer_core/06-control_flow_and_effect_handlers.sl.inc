@@ -756,6 +756,7 @@
                     Ok(kind) => kind
                     Err(problem) => self.annotation_issue(problem)
                 if name == '':
+                    self.failed_bounds.add(generics.aliases.get(parameter.value, parameter.value))
                     return
                 if bounds.contains(name):
                     self.error(entry.token, 'E0386', `Bound '{type_source(entry)}' is repeated`)

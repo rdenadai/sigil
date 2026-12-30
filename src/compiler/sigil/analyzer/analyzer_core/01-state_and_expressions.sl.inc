@@ -225,6 +225,7 @@ export class ScalarAnalysis:
     distributed_calls: set[string] = {}
     ownership_iterators: set[string] = {}
     annotated_classes: map[string, Token] = {}
+    failed_bounds: set[string] = {}
 
     fn skip(self, token: Token) -> None:
         if self.unsupported is None:

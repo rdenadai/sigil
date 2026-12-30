@@ -809,6 +809,8 @@
             if field != '':
                 return member.children.len() == 0 ? field : self.record_member(field, member.children.get(0), member.token)
         let bounds = self.active_generics.bounds.get(receiver.slice(1, receiver.len()), [])
+        if bounds.len() == 0 and self.failed_bounds.contains(receiver.slice(1, receiver.len())):
+            return ''
         if bounds.len() == 0:
             self.error(anchor, 'E0362', `Type '{self.records.shown(receiver)}' has no members`)
         else if member.kind in ['CallExpression', 'ClassMemberAccess']:
