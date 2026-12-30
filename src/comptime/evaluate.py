@@ -100,9 +100,14 @@ class Evaluator:
         while pending:
             waiting, ready = [], []
             for site in pending:
-                needed = [*site.inner, *(inner.node for inner in slice_of(self.modules, [site]).sites())]
+                part = slice_of(self.modules, [site])
+                needed = [*site.inner, *(inner.node for inner in part.sites())]
                 if any(PROBLEM in node.metadata for node in needed if node is not site.node):
-                    site.node.metadata[PROBLEM] = None  # The error of the other expression explains it.
+                    # A cold check can defer the initializer without losing the
+                    # fact that this operand reads a mutable collection.
+                    if self.check:
+                        self.read.update(dict.fromkeys(part.constants(), (site.module, site.node)))
+                    site.node.metadata[PROBLEM] = None
                 elif any(VALUE_TYPE not in node.metadata for node in needed):
                     waiting.append(site)
                 else:

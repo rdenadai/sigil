@@ -132,3 +132,19 @@ fn main() -> None:
 """
     assert errors(tmp_path, Runner(tmp_path, check=True), source, check=True) == []
     assert [error.code for error in errors(tmp_path, runner, source)] == ["E0380"]
+
+
+@pytest.mark.parametrize("literal", ["[1, 2]", "![1, 2]"])
+def test_deferred_constant_still_tracks_alias_writes(tmp_path: Path, literal: str) -> None:
+    source = f"""const SHARED = comptime {literal}
+fn change() -> None:
+    let other = SHARED
+    other.set(0, 5)
+fn read() -> int32:
+    return comptime (SHARED.get(0) + 1)
+"""
+    runner = Runner(tmp_path, check=True)
+    found = errors(tmp_path, runner, source, check=True)
+    assert [(error.code, error.line) for error in found] == [("E0405", 6)]
+    assert errors(tmp_path, runner, source.replace("other.set(0, 5)", "print(other)"), check=True) == []
+    assert sorted(path.name for path in tmp_path.iterdir()) == ["main.sl"]

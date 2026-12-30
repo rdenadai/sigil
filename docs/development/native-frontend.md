@@ -288,10 +288,11 @@ has run again on the same compiler revision.
 #### Reproduce known differences from the reference
 
 The following checks use the same stage 2 binary as the comparison above.
-Keep the Python oracle unchanged so that differences remain visible.
+Pin both revisions and retain earlier results when fixing a reference bug.
 
 ```sh
-uv run pytest tests/comptime/test_names.py::test_the_names_of_the_function_around_an_expression \
+uv run pytest tests/comptime/test_check.py::test_deferred_constant_still_tracks_alias_writes \
+    tests/comptime/test_names.py::test_the_names_of_the_function_around_an_expression \
     tests/comptime/test_evaluation.py::test_a_collection_that_the_program_changes_is_not_known
 SIGIL_NATIVE_CODEGEN="$compiler" SIGIL_NATIVE_FRONTEND="$compiler" \
     SIGIL_STANDALONE_E2E="$compiler" SIGIL_SANITIZED_RUNTIME_ARCHIVE="$compiler.runtime.asan.a" \
@@ -308,16 +309,16 @@ as `main.sl`. With the adapter variables unset, compare
 `uv run sigilc --build-dir build/reference main.sl` with
 `"$compiler" build --build-dir build/native main.sl`.
 
-Three differences concern the Python checker's view of `comptime`. Full
-Python evaluation and the native compiler agree in all three cases.
+The Python checker reports E0393 when the pure lambda in
+`ap(lambda n: int64 => n + 1, n)` shadows the enclosing constant `n`.
+Both builds produce `4`. Replacing the body with a call that prints gives
+E0405 in both compilers.
 
-- A pure lambda in `ap(lambda n: int64 => n + 1, n)` shadows the enclosing
-  constant `n`. Python check reports E0393. Both builds produce `4`. Replacing
-  the body with a call that prints gives E0405 in both compilers.
-- For each of `[1, 2]` and `![1, 2]`, a write through an alias changes the
-  contents of `SHARED`. Python check misses the write. Full evaluation and
-  native check report E0405 at the compile-time read. Replacing the write
-  with a read lets the native program print `2`.
+For both `comptime [1, 2]` and `comptime ![1, 2]`, a write through an alias
+changes the contents of `SHARED`. Earlier cold Python checks missed the
+write while deferring the initializer. Both checkers now track the read
+and report E0405 even without a build cache. Replacing the write with a
+read lets the program print `2`.
 
 Three other differences affect both check and build. The native compiler
 keeps the type information needed to distinguish these cases.
