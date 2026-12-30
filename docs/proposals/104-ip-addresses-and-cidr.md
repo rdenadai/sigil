@@ -1,9 +1,9 @@
 ---
 sep: 104
-status: accepted
+status: implemented
 proposed: 2026-12-27
 approved: 2026-12-29
-implemented:
+implemented: 2026-12-30
 superseded-by:
 categories: [networking]
 depends-on: [018, 028]
@@ -12,7 +12,9 @@ related: [064, 081]
 
 # IP Addresses and CIDR Networks
 
-> **Status:** accepted on 2026-12-29. Implementation tracked in [#740](https://git.rdenadai.dev/rdenadai/sigil/issues/740).
+> **Status:** implemented on 2026-12-30 ([#740](https://git.rdenadai.dev/rdenadai/sigil/issues/740)).
+
+**Guide:** [std.network.ip](../lang/std/network/ip.md). **Example:** [`41-ip-addresses.sl`](../examples/02-intermediate/41-ip-addresses.sl).
 
 ## Motivation
 
@@ -223,3 +225,7 @@ scoped literals to separate designs.
 ### Update — 2026-12-29
 
 - Accepted the IP and CIDR APIs. Existing network calls are unchanged.
+- Implemented in `std.network.ip`, written in Sigil. `IpError` has the fields `reason: IpReason`,
+  `message` and `offset`. The offset is `None` for `HostBitsSet` and for a numeric prefix.
+- A constructor is always public ([SEP-012](012-classes.md)), so `IpAddress` and `Cidr` can be called.
+  Their `requires` clauses refuse a value that no parse function or `network` would give.

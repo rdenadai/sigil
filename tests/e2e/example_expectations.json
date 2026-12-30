@@ -87,6 +87,7 @@
   {"path": "02-intermediate/38-more-collections.sl", "exit_code": 0, "stdout": "Zoe\n[Ana, Bia]\n[3, 4, 5]\nJob { name: email, due: 2 }\n2026-12-01: 12\n2026-12-24: 70\n(2026-11-02, 5)\n[marcos, maria]\nhome\nforgotten\n[home, park, shop, port]\n{home: 0, shop: 2, park: 5, port: 6}\n"},
   {"path": "02-intermediate/39-clusters.sl", "exit_code": 0, "stdout": "row 0, distance 0.54\nrow 3, distance 2.60\n3\n[0, 0, 1, 0, 1]\n[[4, 47],\n [32, 105]]\n77.8\ntrue\n1\n[0, 0, 1, 0, 2]\n"},
   {"path": "02-intermediate/40-series.sl", "exit_code": 0, "stdout": "200\n[300, 350]\n200\n3300 watt hours\n390\n[3, 8, 1]\n[5, 5.5, 5, 5.5]\n[2.75, 5.25, 5.25, 5.25, 3.5]\n2\n"},
+  {"path": "02-intermediate/41-ip-addresses.sl", "exit_code": 0, "stdout": "192.168.10.7 private\n2001:db8::1 other\n::ffff:7f00:1 loopback\n'192.168.010.7': a number of an address has no leading zero, at 8\nthe address has bits after the /24 prefix\n192.168.10.0/24\ntrue\nfalse\ntrue\n2001:db8::\n2001:db8::1\n2001:db8::2\n2001:db8::3\n::1\n::2\n"},
   {"path": "03-advanced/15-records.sl", "exit_code": 0, "stdout": "Ana: 30\nBia: 0\ntrue\n"},
   {"path": "03-advanced/15b-generic-records-as-protocol-values.sl", "exit_code": 20, "stdout": null},
   {"path": "03-advanced/15c-hashable-record-keys.sl", "exit_code": 22, "stdout": null},

@@ -146,6 +146,7 @@ Control over when and how a program runs.
 **Network**
 
 - [`std.network.http`](std/network/http.md): an HTTP client and server, also without async
+- [`std.network.ip`](std/network/ip.md): IP addresses and CIDR networks
 - [`std.network.net`](std/network/net.md): names, TCP clients and servers
 
 ### [Tools](tools/README.md)
