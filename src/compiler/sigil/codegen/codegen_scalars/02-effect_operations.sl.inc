@@ -148,13 +148,19 @@
         let direct_loops = self.direct_loop_handler(node.children.get(0))
         let deferred: Option[Node] = None
         let delayed: list[Node] = []
+        let settled: list[Node] = []
+        let deferred_index: int64 = -1
         for index in 1..node.children.len():
             let clause = node.children.get(index)
             if single_shot_clause(clause, direct_loops) is None:
-                if direct_loops and node.children.len() == 2 and self.suspension_value(kind):
-                    deferred := self.deferred_loop_head(node.children.get(0), clause, kind, delayed)
-                    if deferred is Node:
-                        break
+                if self.suspension_value(kind) and self.direct_siblings(node, index):
+                    if not direct_loops:
+                        settled := self.loop_discard_actions(node.children.get(0), clause)
+                    if direct_loops or settled.len() != 0:
+                        deferred := self.deferred_loop_head(node.children.get(0), clause, kind, delayed, settled.len() != 0)
+                        if deferred is Node:
+                            deferred_index := index
+                            break
                 if node.children.get(0).kind == 'PerformExpression':
                     return self.handle_direct_suspension(node, clause, kind)
                 return self.handle_single_suspension(node, clause, kind)
@@ -175,9 +181,10 @@
         let pending = deferred is Node ? self.entry_slot('i64') : ''
         if deferred is Node:
             self.lines.append(`    store i64 0, ptr {pending}`)
-            self.effect_handlers := try self.install_effect_handler(deferred, kind, outer, identity, storage, pending=pending)
-        else:
-            for index in 1..node.children.len():
+        for index in 1..node.children.len():
+            if index == deferred_index and deferred is Node:
+                self.effect_handlers := try self.install_effect_handler(deferred, kind, outer, identity, storage, pending=pending)
+            else:
                 let clause = node.children.get(index)
                 self.effect_handlers := try self.install_effect_handler(clause, kind, outer, identity, storage, direct_loops)
         let subject = node.children.get(0)
@@ -187,12 +194,14 @@
         self.lines.append(`    br label %{done}`)
         self.lines.append(`{aborted}:`)
         self.lines.append(`    store ptr null, ptr {self.effect_signal}`)
+        if deferred is Node and node.children.len() > 2:
+            try self.discard_deferred_loop(pending, settled)
         self.lines.append(`    br label %{done}`)
         self.lines.append(`{done}:`)
         let _ = self.effect_exits.pop()
         self.effect_handlers := outer
         if deferred is Node:
-            try self.finish_deferred_loop(delayed.get(0), kind, pending, storage)
+            try self.finish_deferred_loop(delayed.get(0), kind, pending, storage, settled)
         self.effect_signal := previous_signal
         return Ok(Operand { kind: kind, value: self.output(`load {ty}, ptr {storage}`), owned: self.needs_storage(kind) })
 
@@ -307,13 +316,13 @@
     # state to retain at a leading, unconditional resume. Every pending
     # clause has the same suffix and the same outer bindings. Count those
     # suffixes rather than nesting calls on the machine stack.
-    fn deferred_loop_head(self, subject: Node, clause: Node, kind: string, delayed: list[Node]) -> Option[Node]:
+    fn deferred_loop_head(self, subject: Node, clause: Node, kind: string, delayed: list[Node], protected_loop: bool) -> Option[Node]:
         if subject.kind != 'CallExpression' or clause.children.len() < 3:
             return None
         let target = self.signatures.get(qualified(self.scope, subject.value))
         if target is not Signature or target.generics.names.len() != 0:
             return None
-        let looping = false
+        let looping = protected_loop
         for statement in target.body:
             if statement.kind in ['LoopStatement', 'ForStatement']:
                 looping := true
@@ -354,7 +363,7 @@
                 return false
         return true
 
-    fn finish_deferred_loop(self, clause: Node, kind: string, pending: string, storage: string) -> Result[None, CodegenError]:
+    fn finish_deferred_loop(self, clause: Node, kind: string, pending: string, storage: string, settled: list[Node]) -> Result[None, CodegenError]:
         let first = clause.children.get(0)
         let tail: list[Node] = []
         let captures: set[string] = {}
@@ -410,6 +419,8 @@
         let result = self.output(`call {ty} {callback}({ty} {value}, {', '.join(arguments)})`)
         try self.check_effect_abort()
         self.lines.append(`    store {ty} {result}, ptr {storage}`)
+        if settled.len() != 0 and try self.block(settled, scoped=true):
+            return Err(unsupported(clause))
         self.lines.append(`    br label %deferred_check{id}`)
         self.lines.append(`deferred_done{id}:`)
         return Ok(None)
@@ -660,3 +671,65 @@
             delayed.append(Node(clause.kind, clause.value, clause.token, [...suffix, reference, bindings]))
             return entry
         return None
+
+    # A deferred clause can share its dynamic scope with direct answers.
+    # A second parked suffix would need its own place in the unwind order.
+    fn direct_siblings(self, handler: Node, active: int64) -> bool:
+        for index in 1..handler.children.len():
+            if index == active:
+                continue
+            let sibling = handler.children.get(index)
+            if sibling.children.len() != 3 or sibling.children.get(2).value != 'short':
+                return false
+            let action = sibling.children.get(0)
+            if (action.kind not in ['ResumeExpression', 'AbortExpression'] or action.children.len() != 1 or
+                not self.tail_capture_quiet(action.children.get(0))):
+                return false
+        return true
+
+    # A single outer try with no captured cleanup can reuse the pending
+    # count. The active copy runs its own finally in the original routine.
+    # Each parked nonterminal resume owns one additional abandoned copy.
+    fn loop_discard_actions(self, subject: Node, clause: Node) -> list[Node]:
+        if (subject.kind != 'CallExpression' or self.local_or_global(subject.value) is StorageSlot or
+            clause.children.len() < 4 or clause.children.get(0).kind not in ['VariableDeclaration', 'ConstantDeclaration']):
+            return []
+        let binding = clause.children.get(0)
+        if binding.children.len() == 0 or binding.children.get(binding.children.len() - 1).kind != 'ResumeExpression':
+            return []
+        let target = self.signatures.get(qualified(self.scope, subject.value))
+        if (target is not Signature or target.module_name != self.scope or target.body.len() != 1 or
+            target.asynchronous or target.generics.names.len() != 0):
+            return []
+        let protected_body = target.body.get(0)
+        if (protected_body.kind != 'TryStatement' or protected_body.children.len() != 2 or protected_body.children.get(1).kind != 'FinallyClause' or
+            not self.direct_loop_body(protected_body.children.get(0).children)):
+            return []
+        let cleanup = protected_body.children.get(1).children
+        if not self.effect_append_cleanup(cleanup, {}):
+            return []
+        for action in cleanup:
+            if action.children.get(0).kind != 'StringLiteral':
+                return []
+        for step in protected_body.children.get(0).children:
+            if step.kind in ['LoopStatement', 'ForStatement']:
+                return cleanup
+        return []
+
+    fn discard_deferred_loop(self, pending: string, cleanup: list[Node]) -> Result[None, CodegenError]:
+        if cleanup.len() != 0:
+            let id = self.next_label()
+            self.lines.append(`    br label %discard_check{id}`)
+            self.lines.append(`discard_check{id}:`)
+            let depth = self.output(`load i64, ptr {pending}`)
+            let done = self.output(`icmp eq i64 {depth}, 0`)
+            self.lines.append(`    br i1 {done}, label %discard_done{id}, label %discard_step{id}`)
+            self.lines.append(`discard_step{id}:`)
+            let remaining = self.output(`sub i64 {depth}, 1`)
+            self.lines.append(`    store i64 {remaining}, ptr {pending}`)
+            if try self.block(cleanup, scoped=true):
+                return Err(unsupported(cleanup.get(0)))
+            self.lines.append(`    br label %discard_check{id}`)
+            self.lines.append(`discard_done{id}:`)
+        self.lines.append(`    store i64 0, ptr {pending}`)
+        return Ok(None)

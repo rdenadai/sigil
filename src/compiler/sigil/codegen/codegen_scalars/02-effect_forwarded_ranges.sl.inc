@@ -88,3 +88,66 @@
             action.children.get(0).kind != 'Identifier' or action.children.get(0).value != name):
             return []
         return selected
+
+    # The loop belongs to a partial handler. A discarded resume runs the
+    # callback's remaining prints before advancing to the next element.
+    # The enclosing return is independent of the discarded callback result.
+    fn forwarded_collection_loop(self, callback: Signature, clause: Node, returned: Node) -> list[Node]:
+        let original = [returned]
+        if callback.body.len() != 3 or clause.children.len() != 4:
+            return original
+        let binding = callback.body.get(0)
+        let echo = callback.body.get(1)
+        let completed = callback.body.get(2)
+        let iteration = clause.children.get(0)
+        let finish = clause.children.get(1)
+        if (binding.kind != 'VariableDeclaration' or binding.children.len() == 0 or completed.kind != 'ReturnStatement' or
+            completed.children.len() != 1 or completed.children.get(0).kind != 'Identifier' or
+            completed.children.get(0).value != binding.value or echo.kind != 'CallExpression' or echo.value != 'print' or
+            echo.children.len() != 1 or echo.children.get(0).kind != 'Identifier' or echo.children.get(0).value != binding.value or
+            self.signatures.get(qualified(self.scope, 'print')) is Signature or iteration.kind != 'ForStatement' or
+            finish.kind != 'ReturnStatement' or finish.children.len() != 1 or finish.children.get(0).kind != 'IntegerLiteral'):
+            return original
+        let first = binding.children.get(binding.children.len() - 1)
+        if (first.kind != 'PerformExpression' or first.children.len() != 1 or
+            self.effect_key(first.children.get(0)) != self.effect_key(clause.children.get(2)) or
+            self.fold_element(self.node_kind(iteration.children.get(1))) != 'bool'):
+            return original
+        let block = iteration.children.get(2)
+        let body = block.children
+        let guard: Option[Node] = None
+        if body.len() == 1 and body.get(0).kind == 'ConditionalStatement' and body.get(0).children.len() == 1:
+            let branch = body.get(0).children.get(0)
+            guard := branch
+            body := branch.children.get(1).children
+        if body.len() < 2 or body.get(0).kind != 'VariableDeclaration':
+            return original
+        let item = body.get(0)
+        let next = item.children.get(item.children.len() - 1)
+        if (next.kind != 'PerformExpression' or next.children.len() != 1 or
+            self.effect_key(next.children.get(0)) == self.effect_key(first.children.get(0))):
+            return original
+        let last = body.len() - 1
+        let stopped = body.get(last).kind == 'BreakStatement'
+        if stopped or body.get(last).kind == 'ContinueStatement':
+            last -= 1
+        let action = body.get(last)
+        if (action.kind != 'ResumeExpression' or action.children.len() != 1 or action.children.get(0).kind != 'Identifier' or
+            action.children.get(0).value != item.value or self.node_kind(item) != self.node_kind(binding)):
+            return original
+        let commands = [item]
+        for index in 1..last:
+            let command = body.get(index)
+            if (command.kind != 'CallExpression' or command.value != 'print' or command.children.len() != 1 or
+                command.children.get(0).kind != 'Identifier'):
+                return original
+            commands.append(command)
+        commands.append(Node(echo.kind, echo.value, echo.token, [action.children.get(0)]))
+        if guard is Node:
+            let nested = Node('Block', '', guard.token, commands)
+            let arm = Node(guard.kind, guard.value, guard.token, [guard.children.get(0), nested])
+            commands := [Node('ConditionalStatement', '', guard.token, [arm])]
+        let transformed = Node(block.kind, block.value, block.token, commands)
+        let parts = [iteration.children.get(0), iteration.children.get(1), transformed]
+        let seed = Node('EffectLoopResult', stopped ? '@stop' : '@result', finish.token, finish.children)
+        return [seed, Node(iteration.kind, iteration.value, iteration.token, parts), finish]

@@ -41,7 +41,15 @@
                     if argument.kind in ['NamedArgument', 'SpreadExpression', 'TypeArguments']:
                         return Err(unsupported(argument))
                 let parts: list[Node] = [...node.children]
-                parts.set(0, Node(subject.kind, fixed.name, subject.token, subject.children))
+                let known_call = Node(subject.kind, fixed.name, subject.token, subject.children)
+                let site = key(known_call.kind, known_call.token, known_call.value)
+                if self.kinds.get(site) is None:
+                    # The zero-iteration path executes the original invocation
+                    # directly and needs the same target as the split path.
+                    self.kinds.set(site, Annotation { kind: known_call.kind, value: known_call.value, token: known_call.token,
+                        inferred: kind, reference_name: fixed.name, reference_module: self.scope })
+                    placeholders.append(site)
+                parts.set(0, known_call)
                 return self.handle_single_suspension(Node(node.kind, node.value, node.token, parts), clause, kind)
             return self.handle_lambda_suspension(node, clause, kind, binding)
         let entry = instance ? self.suspension_method(subject, kind) : self.suspension_routine(subject, kind)
@@ -134,15 +142,19 @@
             return Err(unsupported(clause))
         let reference = clause.children.get(count - 2)
         let operation_key = self.effect_key(reference)
-        if (node.children.len() == 2 and forwarding is None and not instance and statements.len() in [3, 4] and
+        if ((node.children.len() == 2 or statements.len() == 3 and statements.get(0).kind == 'EffectLoopResult') and
+            forwarding is None and not instance and statements.len() in [3, 4] and
             statements.get(statements.len() - 2).kind == 'ForStatement' and
             self.fold_element(self.node_kind(statements.get(statements.len() - 2).children.get(1))) != ''):
             let operation = try self.effect_operation(reference)
             return self.handle_collection_fold(node, clause, computation, operation, operation_key, statements, cleanup)
-        if (node.children.len() == 2 and forwarding is None and not instance and statements.len() == 3 and
-            statements.get(1).kind == 'ForStatement' and statements.get(1).children.get(1).kind == 'RangeExpression'):
-            let operation = try self.effect_operation(reference)
-            return self.handle_fold_stage(node, clause, kind, computation, operation, operation_key, statements, cleanup)
+        if node.children.len() == 2 and forwarding is None and not instance:
+            let folded = self.fold_string_input(self.counted_effect_fold(statements))
+            folded := self.flatten_range_folds(folded)
+            if (folded.len() == 3 and folded.get(1).kind == 'ForStatement' and
+                folded.get(1).children.get(1).kind == 'RangeExpression'):
+                let operation = try self.effect_operation(reference)
+                return self.handle_fold_stage(node, clause, kind, computation, operation, operation_key, folded, cleanup)
         if node.children.len() == 2 and wrapped is None and forwarding is None and not instance:
             let feedback = self.feedback_stage(computation, statements, operation_key)
             if feedback is EffectAppendStage:

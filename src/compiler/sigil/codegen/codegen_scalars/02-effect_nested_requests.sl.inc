@@ -443,6 +443,8 @@
         let request = source.body.get(0)
         if request.kind == 'VariableDeclaration' and source.return_type == routine.return_type:
             if placeholders is list[string] and clause.children.get(0).kind == 'ForStatement':
+                if source.body.len() == 3:
+                    return self.forwarded_collection_loop(source, clause, returned)
                 return self.forwarded_range_requests(source, clause, returned, placeholders)
             return self.delegate_request_prefix(routine, source, returned, nested, clause)
         let suffix: Option[Node] = None
@@ -521,10 +523,13 @@
         let repeat_loop = statements.get(count - 2)
         let returned = statements.get(count - 1)
         let kind = routine.return_type
+        let constant_result = initial.kind == 'EffectLoopResult'
         if (not self.suspension_value(kind) or operation.parameter_types.len() != 0 or not self.suspension_value(operation.return_type) or
-            initial.kind != 'VariableDeclaration' or self.node_kind(initial) != kind or initial.children.len() == 0 or
+            initial.children.len() == 0 or routine.measure_group != '' or routine.asynchronous):
+            return Err(unsupported(clause))
+        if not constant_result and (initial.kind != 'VariableDeclaration' or self.node_kind(initial) != kind or
             returned.kind != 'ReturnStatement' or returned.children.len() != 1 or returned.children.get(0).kind != 'Identifier' or
-            returned.children.get(0).value != initial.value or routine.measure_group != '' or routine.asynchronous):
+            returned.children.get(0).value != initial.value):
             return Err(unsupported(clause))
         let seed = initial.children.get(initial.children.len() - 1)
         if seed.kind != 'IntegerLiteral':
@@ -560,8 +565,8 @@
         let request = declaration.children.get(declaration.children.len() - 1)
         let step = body.get(body.len() - 1)
         if (request.kind != 'PerformExpression' or request.children.len() != 1 or self.effect_key(request.children.get(0)) != operation_key or
-            step.kind != 'AssignmentExpression' or step.children.get(0).kind != 'Identifier' or
-            step.children.get(0).value != initial.value or not self.suspension_input_call(step.children.get(1))):
+            not constant_result and (step.kind != 'AssignmentExpression' or step.children.get(0).kind != 'Identifier' or
+            step.children.get(0).value != initial.value or not self.suspension_input_call(step.children.get(1)))):
             return Err(unsupported(repeat_loop))
 
         let subject = node.children.get(0)
@@ -710,7 +715,10 @@
         if slot is not StorageSlot:
             return Err(unsupported(initial))
         let total = continuation.load_slot(slot, slot.kind)
-        let following = continuation.output(`add i64 {cursor}, 1`)
+        # The walker compares indices as unsigned. A break must select
+        # its normal exit even if the handler grew the list meanwhile.
+        let stopped = initial.kind == 'EffectLoopResult' and initial.value == '@stop'
+        let following = stopped ? '-1' : continuation.output(`add i64 {cursor}, 1`)
         let suffix = ''
         if collection == 'string':
             let address = continuation.output(`getelementptr inbounds {shape}, ptr %frame, i32 0, i32 4`)
