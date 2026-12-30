@@ -3,6 +3,9 @@
             return Err(step_limit())
         if kind == value.kind or kind == value.proven_refinement or kind in ['', 'Unknown']:
             return Ok(value)
+        let refinement = self.records.refinements.get(kind)
+        if refinement is RefinementLayout:
+            return self.prove_constant_refinement(refinement.node, refinement, value, depth + 1)
         let family = self.records.base(kind)
         let source = self.records.base(value.kind)
         let types = self.records.arguments(kind)

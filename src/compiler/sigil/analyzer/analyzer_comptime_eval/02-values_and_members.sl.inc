@@ -55,8 +55,10 @@
             let value = try self.evaluate(child, locals, depth, wanted)
             let item = wanted == '' ? value : try self.coerce_constant(wanted, value, depth)
             items.append(try self.collection_value(item, depth))
-            item_types.append(item.kind)
-            if family != 'tuple':
+            # A proven refinement stores its scalar payload. Keep the declared
+            # element type for the whole aggregate and every subsequent item.
+            item_types.append(wanted == '' ? item.kind : wanted)
+            if family != 'tuple' and element == '':
                 element := item.kind
         if family != 'tuple' and element == '':
             return Err(unsupported(node))

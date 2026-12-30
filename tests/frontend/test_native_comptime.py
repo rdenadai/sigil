@@ -555,3 +555,25 @@ fn main() -> None:
     )
     result = build_and_run(native_codegen, tmp_path)
     assert (result.returncode, result.stdout, result.stderr) == (0, "725\n", "")
+
+
+@pytest.mark.e2e
+def test_native_comptime_aggregate_refinements(native_codegen: Path, tmp_path: Path) -> None:
+    (tmp_path / "main.sl").write_text(
+        """type Port = int32 where value > 0
+record Route:
+    port: Port
+fn make() -> array[Port, 2]:
+    return ![Port(4), Port(5)]
+fn route() -> Route:
+    return Route { port: 80 }
+const PORTS = comptime make()
+const ROUTE = comptime route()
+fn main() -> None:
+    print(PORTS.get(1))
+    print(ROUTE.port)
+""",
+        encoding="utf-8",
+    )
+    result = build_and_run(native_codegen, tmp_path)
+    assert (result.returncode, result.stdout, result.stderr) == (0, "5\n80\n", "")

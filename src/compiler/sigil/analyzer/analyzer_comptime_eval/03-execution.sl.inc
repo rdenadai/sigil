@@ -121,6 +121,11 @@
     fn constant_refinement(self, node: Node, layout: RefinementLayout, caller: ConstantScope, depth: int64) -> Result[ConstantValue, ConstantProblem]:
         let storage = refinement_storage(layout.kind)
         let source = try self.evaluate(node.children.get(0), caller, depth + 1, storage)
+        return self.prove_constant_refinement(node, layout, source, depth)
+
+    fn prove_constant_refinement(self, node: Node, layout: RefinementLayout, source: ConstantValue,
+                                 depth: int64) -> Result[ConstantValue, ConstantProblem]:
+        let storage = refinement_storage(layout.kind)
         let value = try self.coerce_constant(storage, source, depth + 1)
         let checks = [layout]
         let parent = self.records.refinements.get(layout.parent)
