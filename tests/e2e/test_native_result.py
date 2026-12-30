@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import os
 import re
 from pathlib import Path
 
@@ -12,6 +13,8 @@ pytestmark = [pytest.mark.e2e, E2E_SKIP]
 
 
 def _llvm_function(ir_text: str, name: str) -> str:
+    if os.environ.get("SIGIL_STANDALONE_E2E"):
+        name = "sigil_" + ("$entry:" + name.removeprefix("sigil__")).encode().hex()
     match = re.search(
         rf'^define\b[^\n]*@"?{re.escape(name)}"?\([^\n]*\) \{{.*?^\}}',
         ir_text,
@@ -602,7 +605,13 @@ def test_native_unhandled_try_releases_protected_managed_local(tmp_path: Path) -
     assert result.returncode == 0, result.stderr
     assert result.stdout == "finally\ntrue\n"
     compute_ir = _llvm_function((tmp_path / "build" / "program.ll").read_text(), "sigil__compute")
-    error_finally_ir = compute_ir.split("try_finally_error:", 1)[1].split("try_merge:", 1)[0]
+    if os.environ.get("SIGIL_STANDALONE_E2E"):
+        # The native backend emits the finally inline on the propagation edge.
+        edge = re.search(r"^try_err\d+:[^\n]*\n(?:  [^\n]*\n)*?^  ret [^\n]+", compute_ir, re.MULTILINE | re.DOTALL)
+        assert edge is not None and "call void @sigil_print_string(" in edge.group()
+        error_finally_ir = edge.group()
+    else:
+        error_finally_ir = compute_ir.split("try_finally_error:", 1)[1].split("try_merge:", 1)[0]
     assert re.search(r'call void @"?sigil_list_release"?\(', error_finally_ir)
 
 
@@ -1081,7 +1090,15 @@ def test_native_catch_return_releases_managed_locals_created_before_error(tmp_pa
     assert result.returncode == 0, result.stderr
     assert result.stdout == "true\n"
     compute_ir = _llvm_function((tmp_path / "build" / "program.ll").read_text(), "sigil__compute")
-    catch_ir = compute_ir.split("try_catch_0:", 1)[1].split("try_next_catch_0:", 1)[0]
+    if os.environ.get("SIGIL_STANDALONE_E2E"):
+        # The protected scope is cleaned up before branching to the catch.
+        edge = re.search(
+            r"^try_err\d+:[^\n]*\n(?:  [^\n]*\n)*?^  br label %try_catch\d+", compute_ir, re.MULTILINE | re.DOTALL
+        )
+        assert edge is not None
+        catch_ir = edge.group()
+    else:
+        catch_ir = compute_ir.split("try_catch_0:", 1)[1].split("try_next_catch_0:", 1)[0]
     assert re.search(r'call void @"?sigil_list_release"?\(', catch_ir)
 
 
