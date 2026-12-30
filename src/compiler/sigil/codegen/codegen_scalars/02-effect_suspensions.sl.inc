@@ -112,6 +112,8 @@
             commands := self.split_range_bounds(commands, self.effect_key(target), placeholders)
             commands := self.local_suspension_calls(computation, commands, placeholders)
             commands := self.expose_record_requests(commands, self.effect_key(target), placeholders)
+            if node.children.len() > 2:
+                commands := self.inline_literal_answers(node, clause, commands)
             commands := self.expose_match_gates(commands, self.effect_key(target), placeholders, computation, subject)
             commands := self.expose_result_gate(commands, self.effect_key(target), placeholders)
         if forwarding is None:
@@ -271,6 +273,11 @@
                 prefix.append(statement)
                 prefix_performs := true
                 continue
+            if self.materialized_guard(statement) and wrapped is None and forwarding is None:
+                request_node := statement.children.get(0)
+                fallback_slot := frame_kinds.len() - 1
+                optional_call := true
+                break
             if statement.kind == 'EffectTryGate' and wrapped is None and forwarding is None:
                 request_node := statement.children.get(0)
                 resumed_call := statement.children.get(1)
@@ -382,7 +389,8 @@
         if count_requests != 1:
             if wrapped is Node:
                 suspension.remainder := self.suspension_remainder(None, statements, prefix.len(), replacement=resumed_call)
-            let gated = suspension.remainder.len() > 0 and suspension.remainder.get(0).kind == 'MatchStatement'
+            let gated = suspension.remainder.len() > 0 and (suspension.remainder.get(0).kind == 'MatchStatement' or
+                        self.materialized_guard(suspension.remainder.get(0)))
             if (count_requests == 0 or forwarding is EffectForward or optional_call and not gated or
                 wrapped is None and prefix_operations.len() != node.children.len() - 2 or
                 not self.plan_binding_stages(suspension, operation_key, count_requests, used, direct=prefix_operations)):
@@ -597,17 +605,6 @@
                 let value = self.output(`load {self.layouts.payload_type(kind)}, ptr {address}`)
                 self.save_suspension_value(frame, frame_type, arity + index, Operand { kind: kind, value: value })
         return Ok(None)
-
-    fn save_suspension_value(self, frame: string, shape: string, index: int64, value: Operand) -> None:
-        let slot = self.output(`getelementptr inbounds {shape}, ptr {frame}, i32 0, i32 {index}`)
-        self.lines.append(`    store {self.layouts.payload_type(value.kind)} {value.value}, ptr {slot}`)
-
-    fn bind_suspension_values(self, frame: string, shape: string, kinds: list[string], bindings: list[Node], offset: int64 = 0) -> None:
-        for index in 0..bindings.len():
-            let kind = kinds.get(index + offset)
-            let address = self.output(`getelementptr inbounds {shape}, ptr {frame}, i32 0, i32 {index + offset}`)
-            let value = self.output(`load {self.layouts.payload_type(kind)}, ptr {address}`)
-            self.bind(bindings.get(index).value, Operand { kind: kind, value: value })
 
     fn operation_payload(self, label: string, frame: string, suspension: EffectSuspension,
                          shape: string, payload: string, provider: Option[ScalarFunction] = None) -> Result[None, CodegenError]:

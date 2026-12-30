@@ -216,3 +216,14 @@
         try self.emit_return_value(result)
         self.lines.append(`staged_resume{label}:`)
         return Ok(None)
+
+    fn save_suspension_value(self, frame: string, shape: string, index: int64, value: Operand) -> None:
+        let slot = self.output(`getelementptr inbounds {shape}, ptr {frame}, i32 0, i32 {index}`)
+        self.lines.append(`    store {self.layouts.payload_type(value.kind)} {value.value}, ptr {slot}`)
+
+    fn bind_suspension_values(self, frame: string, shape: string, kinds: list[string], bindings: list[Node], offset: int64 = 0) -> None:
+        for index in 0..bindings.len():
+            let kind = kinds.get(index + offset)
+            let address = self.output(`getelementptr inbounds {shape}, ptr {frame}, i32 0, i32 {index + offset}`)
+            let value = self.output(`load {self.layouts.payload_type(kind)}, ptr {address}`)
+            self.bind(bindings.get(index).value, Operand { kind: kind, value: value })

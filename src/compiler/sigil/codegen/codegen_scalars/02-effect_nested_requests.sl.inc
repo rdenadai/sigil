@@ -605,11 +605,12 @@
             return Err(unsupported(repeat_loop))
 
         let subject = node.children.get(0)
-        if routine.parameters.len() != subject.children.len() or not delegated and routine.parameters.len() > 1:
+        let forwarded = delegated or initial.kind == 'EffectLoopResult' and initial.value == '@match.item'
+        if routine.parameters.len() != subject.children.len() or not forwarded and routine.parameters.len() > 1:
             return Err(unsupported(subject))
         let start = self.managed_slots.len()
         let items = Operand { kind: collection, value: '' }
-        if delegated:
+        if forwarded:
             let position = routine.parameter_index(source.value)
             if position < 0 or routine.parameter_types.get(position) != collection:
                 return Err(unsupported(source))

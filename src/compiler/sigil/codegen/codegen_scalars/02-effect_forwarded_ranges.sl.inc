@@ -639,8 +639,13 @@
             if (declaration.kind != 'VariableDeclaration' or declaration.value != source.value or declaration.children.len() == 0):
                 return Err(unsupported(declaration))
             let value = declaration.children.get(declaration.children.len() - 1)
-            if value.kind != 'ListLiteral' or not self.suspension_input_call(value):
+            if value.kind != 'ListLiteral':
                 return Err(unsupported(value))
+            for member in value.children:
+                # Creating a closure captures its environment. It does not
+                # execute the closure's body until the resumed suffix.
+                if member.kind != 'LambdaExpression' and not self.suspension_input_call(member):
+                    return Err(unsupported(member))
             let outside = self.values
             self.values := {}
             for index in 0..arguments.len():

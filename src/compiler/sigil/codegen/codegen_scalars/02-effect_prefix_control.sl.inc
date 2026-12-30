@@ -1,4 +1,6 @@
     fn suspension_prefix_control(self, statement: Node, saved: list[Node]) -> bool:
+        if statement.kind == 'MatchStatement':
+            return self.quiet_print_match(statement)
         if statement.kind not in ['LoopStatement', 'ForStatement', 'ConditionalStatement', 'AssignmentExpression']:
             return false
         let local_names: set[string] = {}

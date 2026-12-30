@@ -6,6 +6,9 @@
     fn expose_match_gates(self, commands: list[Node], operation: string, placeholders: list[string], routine: Signature, invocation: Node) -> list[Node]:
         let result: list[Node] = []
         let selected_body = self.select_guard_branch(commands, routine, invocation)
+        let items = self.match_item_fold(selected_body, operation, placeholders)
+        if items.len() != 0:
+            return items
         for raw in self.expand_guard_iterations(selected_body, operation, placeholders):
             let statement = raw
             if statement.kind == 'DestructuringDeclaration' and self.save_tuple_fields(statement, result, placeholders):
@@ -36,6 +39,14 @@
                     changed.set(1, Node(arm.kind, arm.value, arm.token, [pattern, staged, action]))
                     result.append(Node(statement.kind, statement.value, statement.token, changed))
                     continue
+            if arm.children.len() == 3 and self.paired_guard(statement, operation, result, placeholders):
+                continue
+            if (arm.children.len() == 3 and subject.kind == 'IntegerLiteral' and pattern.kind == subject.kind and
+                subject.value == pattern.value and guard.kind == 'BooleanLiteral' and guard.value == 'true' and
+                action.kind == 'CoalesceExpression' and action.children.get(0).kind == 'Identifier' and
+                action.children.get(1).kind == 'PerformExpression' and self.count_effect_requests([action], operation) == 1):
+                let _ = self.stage_binding(action, self.node_kind(action), result, placeholders)
+                continue
             let body_gate = action.kind == 'PerformExpression'
             let request = body_gate ? action : self.gated_operation(guard)
             if (not body_gate and arm.children.len() != 3 or request is not Node or request.children.len() != 1 or
@@ -158,6 +169,8 @@
         if guard.kind != 'LogicalExpression' or guard.children.len() != 2:
             return None
         let left = guard.children.get(0)
+        if left.kind == 'Identifier' and left.value.starts_with('@match.first.') and guard.children.get(1).kind == 'PerformExpression':
+            return guard.children.get(1)
         if guard.token.value not in ['and', 'or']:
             return left.kind == 'PerformExpression' ? left : None
         let right = guard.children.get(1)
@@ -382,3 +395,104 @@
             self.kinds.set(id, Annotation { kind: slot.kind, token: slot.token, value: slot.value, inferred: self.node_kind(slot.children.get(0)) })
             pending.append(slot)
         return true
+
+
+    fn quiet_print_match(self, statement: Node) -> bool:
+        if (statement.value != '' or statement.children.len() < 2 or
+            not self.suspension_prefix_expression(statement.children.get(0))):
+            return false
+        for index in 1..statement.children.len():
+            let arm = statement.children.get(index)
+            let action = arm.children.get(arm.children.len() - 1)
+            if (action.kind != 'CallExpression' or action.value != 'print' or not self.suspension_input_call(action) or
+                arm.children.len() == 3 and not self.pure_guard_operand(arm.children.get(1))):
+                return false
+        return true
+
+    fn materialized_guard(self, node: Node) -> bool:
+        return node.kind == 'VariableDeclaration' and node.value.starts_with('@match.first.')
+
+    # The match runs once per answer against the original list snapshot.
+    # A failed pattern skips both calls. For short-circuit operators the
+    # first answer also controls entry into the second continuation.
+    fn paired_guard(self, statement: Node, operation: string, result: list[Node], placeholders: list[string]) -> bool:
+        let subject = statement.children.get(0)
+        let arm = statement.children.get(1)
+        let pattern = arm.children.get(0)
+        let guard = arm.children.get(1)
+        if (pattern.kind != 'ListPattern' or self.node_kind(subject) != 'list[string]' or
+            not self.suspension_prefix_expression(subject) or guard.kind != 'LogicalExpression' or
+            guard.children.len() != 2 or self.count_effect_requests([statement], operation) != 2):
+            return false
+        for request in guard.children:
+            if (request.kind != 'PerformExpression' or request.children.len() != 1 or
+                self.effect_key(request.children.get(0)) != operation):
+                return false
+        let first = guard.children.get(0)
+        let snapshot = Node('EffectListSnapshot', '', subject.token, [subject])
+        let held = self.stage_binding(snapshot, self.node_kind(subject), result, placeholders)
+        let yes = Node('BooleanLiteral', 'true', statement.token, [])
+        let no = Node('BooleanLiteral', 'false', statement.token, [])
+        let wildcard = Node('WildcardPattern', '_', statement.token, [])
+        let fallback = Node('MatchArm', '', arm.token, [wildcard, no])
+        let check = Node('MatchExpression', '@match.gate', statement.token, [
+            held, Node('MatchArm', '', arm.token, [pattern, yes]), fallback])
+        let site = key(check.kind, check.token, check.value)
+        placeholders.append(site)
+        self.kinds.set(site, Annotation { kind: check.kind, token: check.token, value: check.value, inferred: 'bool' })
+        let gate = self.stage_binding(check, 'bool', result, placeholders)
+        let name = `@match.first.{placeholders.len()}`
+        for tag in ['VariableDeclaration', 'Identifier']:
+            let id = key(tag, first.token, name)
+            placeholders.append(id)
+            self.kinds.set(id, Annotation { kind: tag, token: first.token, value: name, inferred: self.node_kind(first) })
+        result.append(Node('VariableDeclaration', name, first.token, [first]))
+        let answer = Node('Identifier', name, first.token, [])
+        let next = gate
+        if guard.token.value in ['and', 'or']:
+            let test_node = answer
+            if guard.token.value == 'or':
+                test_node := Node('TernaryExpression', '@match.or', guard.token, [answer, no, yes])
+                let id = key(test_node.kind, test_node.token, test_node.value)
+                placeholders.append(id)
+                self.kinds.set(id, Annotation { kind: test_node.kind, token: test_node.token, value: test_node.value, inferred: 'bool' })
+            next := Node(check.kind, check.value, check.token, [held, Node('MatchArm', '', arm.token, [pattern, test_node]), fallback])
+        let _ = self.stage_binding(next, 'bool', result, placeholders)
+        let comparison = Node(guard.kind, guard.value, guard.token, [answer, guard.children.get(1)])
+        let parts: list[Node] = [...statement.children]
+        parts.set(0, held)
+        parts.set(1, Node(arm.kind, arm.value, arm.token, [pattern, comparison, arm.children.get(2)]))
+        result.append(Node(statement.kind, '@match.gated', statement.token, parts))
+        return true
+
+    # An irrefutable item binding is available before the guard. Keep it
+    # in the collection frame until every branch leaves this iteration.
+    fn match_item_fold(self, commands: list[Node], operation: string, placeholders: list[string]) -> list[Node]:
+        if commands.len() != 2 or commands.get(0).kind != 'ForStatement' or commands.get(1).kind != 'ReturnStatement':
+            return []
+        let iteration = commands.get(0)
+        let returned = commands.get(1)
+        let source = iteration.children.get(1)
+        let bindings = iteration.children.get(0).children
+        let body = iteration.children.get(2)
+        if (source.kind != 'Identifier' or self.node_kind(source) != 'list[string]' or bindings.len() != 1 or
+            bindings.get(0).kind != 'IdentifierPattern' or body.children.len() != 1 or returned.children.len() != 1 or
+            returned.children.get(0).kind != 'IntegerLiteral'):
+            return []
+        let statement = body.children.get(0)
+        if (statement.kind != 'MatchStatement' or statement.children.len() != 3 or statement.children.get(0).kind != 'Identifier' or
+            statement.children.get(0).value != bindings.get(0).value or self.count_effect_requests([statement], operation) != 1):
+            return []
+        let arm = statement.children.get(1)
+        if arm.children.len() != 3 or arm.children.get(0).kind != 'IdentifierPattern':
+            return []
+        let guard = arm.children.get(1)
+        if guard.kind != 'PerformExpression' or guard.children.len() != 1 or self.effect_key(guard.children.get(0)) != operation:
+            return []
+        let steps: list[Node] = []
+        let answer = self.stage_binding(guard, 'bool', steps, placeholders)
+        let changed = Node(arm.kind, arm.value, arm.token, [arm.children.get(0), answer, arm.children.get(2)])
+        steps.append(Node(statement.kind, statement.value, statement.token, [statement.children.get(0), changed, statement.children.get(2)]))
+        let block = Node(body.kind, body.value, body.token, steps)
+        let seed = Node('EffectLoopResult', '@match.item', returned.token, returned.children)
+        return [seed, Node(iteration.kind, iteration.value, iteration.token, [iteration.children.get(0), source, block]), returned]
