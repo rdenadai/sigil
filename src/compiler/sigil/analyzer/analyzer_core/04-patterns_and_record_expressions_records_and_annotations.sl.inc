@@ -16,11 +16,13 @@
             let enumeration = self.records.owner_of_variant(layout.name)
             if enumeration is EnumLayout:
                 if layout.fields.len() == 0:
-                    self.error(node.token, 'E0308', `Variant '{layout.source_name}' has no fields`)
+                    self.error(node.token, 'E0308', `Variant '{layout.source_name}' has no fields`,
+                               help=self.variant_construction(layout))
                     return ''
                 for field in node.children:
                     if field.kind == 'SpreadExpression':
-                        self.error(field.token, 'E0300', `Variant '{layout.source_name}' takes no spread: the variant of a value is known only in a match`)
+                        self.error(field.token, 'E0300', `Variant '{layout.source_name}' takes no spread: the variant of a value is known only in a match`,
+                                   help='Write each field')
                         return ''
                 let parts = layout.source_name.split('.')
                 let variant = parts.get(parts.len() - 1)
@@ -64,14 +66,16 @@
             return self.construct_record(node, layout, alias == '' ? expected : alias)
         let enumeration = self.records.enum_type(node.value)
         if enumeration is EnumLayout:
-            self.error(node.token, 'E0300', `'{node.value}' is an enum: a value needs one of its variants`)
+            self.error(node.token, 'E0300', `'{node.value}' is an enum: a value needs one of its variants`,
+                       note=self.variant_names(enumeration), help=self.enum_construction(enumeration))
             return ''
         let names = node.value.split('.')
         if names.len() > 1:
             let variant = names.pop() ?? ''
             let owner = self.records.enum_type('.'.join(names))
             if owner is EnumLayout:
-                self.error(node.token, 'E0362', `Enum '{owner.source_name}' has no variant '{variant}'`)
+                self.error(node.token, 'E0362', `Enum '{owner.source_name}' has no variant '{variant}'`,
+                           help=self.variant_names(owner))
                 return ''
         if names.len() == 1 and self.unresolved_name(node.value):
             self.error(node.token, 'E0361', `Unknown record '{node.value}'`)
@@ -108,20 +112,24 @@
         if enumeration is EnumLayout:
             let layout = self.records.get(enumeration.records.get(member.value, ''))
             if layout is not RecordLayout:
-                self.error(member.token, 'E0362', `Enum '{enumeration.source_name}' has no variant '{member.value}'`)
+                self.error(member.token, 'E0362', `Enum '{enumeration.source_name}' has no variant '{member.value}'`,
+                           help=self.variant_names(enumeration))
                 return ''
             if member.kind == 'CallExpression':
                 if layout.fields.len() == 0:
-                    self.error(node.token, 'E0308', `Variant '{layout.source_name}' has no fields`)
+                    self.error(node.token, 'E0308', `Variant '{layout.source_name}' has no fields`,
+                               help=self.variant_construction(layout))
                 else:
-                    self.error(member.token, 'E0302', `Variant '{layout.source_name}' is built with braces`)
+                    self.error(member.token, 'E0302', `Variant '{layout.source_name}' is built with braces`,
+                               help=self.variant_construction(layout))
                 return ''
             let selector = member.kind == 'ClassMemberAccess' and member.children.len() == 1 ? member.children.get(0) : None
             if selector is None and member.children.len() != 0:
                 self.skip(member.token)
                 return ''
             if layout.fields.len() != 0:
-                self.error(node.token, 'E0302', `Variant '{layout.source_name}' has fields`)
+                self.error(node.token, 'E0302', `Variant '{layout.source_name}' has fields`,
+                           help=self.variant_construction(layout))
                 return ''
             let placed = selector is None ? self.expected_enum(expected, enumeration) : ''
             let result = placed
@@ -335,7 +343,10 @@
             supplied.add(name)
             let entry = layout.field(name)
             if entry is None:
-                self.error(argument.token, 'E0308', `Unknown field '{name}'`)
+                if self.records.owner_of_variant(layout.name) is not None:
+                    self.unknown_variant_field(argument.token, layout, name, `Unknown field '{name}'`)
+                else:
+                    self.error(argument.token, 'E0308', `Unknown field '{name}'`)
                 return ''
             if entry is RecordField:
                 # Initializers run through generated functions after the full layout
@@ -375,7 +386,12 @@
             for entry in layout.fields:
                 if not supplied.contains(entry.name):
                     if not entry.has_default:
-                        self.error(node.token, 'E0302', `Missing required field '{entry.name}'`)
+                        if self.records.owner_of_variant(layout.name) is not None:
+                            self.error(node.token, 'E0302', `Missing required field '{entry.name}'`,
+                                       note=`Variant '{layout.source_name}' declares '{entry.name}' without a default`,
+                                       help=`Provide a value for '{entry.name}'`)
+                        else:
+                            self.error(node.token, 'E0302', `Missing required field '{entry.name}'`)
                         return ''
                     let initializer = layout.default_routines.get(entry.name)
                     if initializer is Signature:

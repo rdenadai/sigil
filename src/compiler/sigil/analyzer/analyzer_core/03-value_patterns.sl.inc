@@ -104,9 +104,11 @@
                 let kind = self.records.substitute(entry.kind, arguments)
                 if not self.check_pattern(field.children.get(0), kind, names):
                     return false
+            else if self.records.owner_of_variant(layout.name) is not None:
+                self.unknown_variant_field(field.token, layout, field.value, `Unknown variant field '{field.value}'`)
+                return false
             else:
-                let message = self.records.owner_of_variant(layout.name) is not None ? `Unknown variant field '{field.value}'` : `Unknown record field '{field.value}'`
-                self.error(field.token, 'E0308', message)
+                self.error(field.token, 'E0308', `Unknown record field '{field.value}'`)
                 return false
         return true
 
@@ -157,7 +159,8 @@
                 let _ = parts.pop()
                 let owner = self.records.enum_type('.'.join(parts))
                 if owner is EnumLayout:
-                    self.error(pattern.token, 'E0362', `Enum '{owner.source_name}' has no variant '{variant}'`)
+                    self.error(pattern.token, 'E0362', `Enum '{owner.source_name}' has no variant '{variant}'`,
+                               help=self.variant_names(owner))
                 else:
                     self.error(pattern.token, 'E0361', `Unknown variant '{pattern.value}'`)
                 return false
@@ -166,7 +169,8 @@
                 self.error(pattern.token, 'E0324', `'{variant}' names the field and a variant of {enumeration.name}`)
                 return false
             if pattern.kind == 'StructPattern' and layout.fields.len() == 0:
-                self.error(pattern.token, 'E0308', `Variant '{layout.source_name}' has no fields`)
+                self.error(pattern.token, 'E0308', `Variant '{layout.source_name}' has no fields`,
+                           help=self.variant_construction(layout))
                 return false
             let arguments = self.records.variant_arguments(enumeration, variant, subject)
             if arguments is not list[string]:
@@ -183,7 +187,8 @@
             let record_type = self.records.apply_type(layout.name, arguments)
             return self.record_pattern_fields(pattern, record_type, layout, names)
         if pattern.kind == 'StructPattern':
-            self.error(pattern.token, 'E0362', `Enum '{enumeration.source_name}' has no variant '{variant}'`)
+            self.error(pattern.token, 'E0362', `Enum '{enumeration.source_name}' has no variant '{variant}'`,
+                       help=self.variant_names(enumeration))
             return false
         return None
 

@@ -486,8 +486,11 @@
                 return Ok(self.apply_type(enumeration.name, arguments))
             let layout = self.get(name)
             if layout is RecordLayout:
-                if self.owner_of_variant(layout.name) is not None:
-                    return Err(AnalysisIssue { token: node.token, code: 'E0300', message: `'{layout.source_name}' is a variant, not a type` })
+                let owner = self.owner_of_variant(layout.name)
+                if owner is EnumLayout:
+                    let advice = ''.join(['Use the type `', owner.source_name, '`, and `match` to select a variant'])
+                    return Err(AnalysisIssue { token: node.token, code: 'E0300',
+                                               message: `'{layout.source_name}' is a variant, not a type`, help: advice })
                 let required = layout.generics.names.len()
                 let supplied = node.children.len()
                 if required != supplied:
