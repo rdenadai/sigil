@@ -152,6 +152,8 @@ fn matches_tuple_case(pattern: Node, kind: string, bits: int64, offset: int64, r
             if matches_tuple_case(child, kind, bits, offset, records):
                 return true
         return false
+    if kind == 'none' and pattern.kind == 'NoneLiteral':
+        return true
     if refinement_storage(kind) == 'bool' and pattern.kind == 'BooleanLiteral':
         let active = ((bits >> offset) & 1) != 0
         return (pattern.value == 'true') == active
@@ -181,7 +183,7 @@ fn covers_boolean_tuple(subject: string, patterns: list[Node], records: RecordLa
     # Values in other fields must be covered by irrefutable patterns.
     # Keep the finite part bounded so a wide tuple cannot make the analysis exponential.
     let width = tuple_boolean_width(subject, records)
-    if width == 0 or width > 8:
+    if width > 8:
         return false
     for bits in 0..(1 << width):
         let covered = false
@@ -269,6 +271,8 @@ class Coverage:
         self.wildcard = wildcard
 
     fn choices(self, kind: string) -> list[string]:
+        if kind == 'none':
+            return ['None']
         if refinement_storage(kind) == 'bool':
             return ['true', 'false']
         let family = self.records.base(kind)
@@ -298,6 +302,8 @@ class Coverage:
         if self.accepts_all(kind, pattern):
             return true
         let family = self.records.base(kind)
+        if family == 'none':
+            return pattern.kind == 'NoneLiteral'
         if family == 'Option':
             return (pattern.kind == 'NoneLiteral') == (choice == 'None')
         if family == 'Union':

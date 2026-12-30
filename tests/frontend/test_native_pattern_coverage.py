@@ -230,3 +230,20 @@ def test_native_enum_diagnostics(native_check_binary: Path, tmp_path: Path, sour
     assert result.returncode == 0, result.stderr
     actual = json.loads(result.stdout)["diagnostics"]
     assert [(error["code"], error["line"], error["message"]) for error in actual] == expected
+
+
+@pytest.mark.parametrize(
+    ("kind", "arms"),
+    [
+        ("tuple[None, bool]", "(None, true) => 0\n        (_, false) => 1"),
+        ("Option[tuple[None, int32]]", "(None, _) => 0\n        None => 1"),
+    ],
+)
+def test_none_is_the_only_value_of_a_none_field(
+    native_check_binary: Path, tmp_path: Path, kind: str, arms: str
+) -> None:
+    source = f"fn inspect(value: {kind}) -> int32:\n    return match value:\n        {arms}\n"
+    (tmp_path / "main.sl").write_text(source)
+    result = run_check(native_check_binary, tmp_path, "--format=json", "main.sl")
+    assert result.returncode == 0, result.stderr
+    assert json.loads(result.stdout)["diagnostics"] == []
