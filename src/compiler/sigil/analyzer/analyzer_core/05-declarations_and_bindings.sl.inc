@@ -374,7 +374,9 @@
         self.error(Token { ...token, end_column: 0 }, 'E0338', `{owner} of type {self.records.shown(kind, source_types=true)} stores a C pointer; ptr[T] and cstring cannot be stored in collections, Option, Result, tuples, unions, fields or type arguments`)
 
     fn declaration(self, node: Node) -> None:
-        if node.value == '_' and node.kind == 'VariableDeclaration' and node.children.len() == 1:
+        let discards = node.value == '_' and node.kind == 'VariableDeclaration' and node.children.len() == 1
+        # A parameter named `_` is a name of the scope, and a `let _` there declares it again.
+        if discards and (self.scope != '' or self.parent_scopes.len() > 0 ? self.local_names : self.module_names).get('_', -1) == -1:
             let result = self.expression_type(node.children.get(0))
             if result != '':
                 let hidden = `_.{node.token.line}.{node.token.column}`
