@@ -439,7 +439,7 @@
                 let key = try self.annotation(node.children.get(0), parameters, aliases, self_type)
                 let value = try self.annotation(node.children.get(1), parameters, aliases, self_type)
                 return Ok(self.apply_type('Entry', [key, value]))
-            if name == 'range' and node.children.len() == 1:
+            if name in ['Range', 'range'] and node.children.len() == 1:
                 let kind = try self.annotation(node.children.get(0), parameters, aliases, self_type)
                 if kind not in ['int8', 'int32', 'int64', 'byte']:
                     return Err(AnalysisIssue { token: node.token, code: 'E0372', message: 'Range values require integer bounds' })

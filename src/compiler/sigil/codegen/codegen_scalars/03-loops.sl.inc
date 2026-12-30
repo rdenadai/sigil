@@ -199,18 +199,20 @@
             inclusive: source.kind == 'RangeExpression' and source.value == '..=' ? 'true' : 'false' })
 
     fn range_value(self, source: Node, kind: string) -> Result[Operand, CodegenError]:
-        let bounds = try self.range_bounds(source)
+        return Ok(self.materialize_range(try self.range_bounds(source), kind))
+
+    fn materialize_range(self, bounds: RangeBounds, kind: string) -> Operand:
         let inclusive = self.output(`zext i1 {bounds.inclusive} to i8`)
         if kind == 'range[int64]':
             self.native_declarations.set('sigil_range_new_i64', 'declare ptr @sigil_range_new_i64(i64, i64, i64, i8)')
             let result = self.output(`call ptr @sigil_range_new_i64(i64 {bounds.start}, i64 {bounds.stop}, i64 {bounds.stride}, i8 {inclusive})`)
-            return Ok(Operand { kind: kind, value: result, owned: true })
+            return Operand { kind: kind, value: result, owned: true }
         let start = self.output(`trunc i64 {bounds.start} to i32`)
         let stop = self.output(`trunc i64 {bounds.stop} to i32`)
         let stride = self.output(`trunc i64 {bounds.stride} to i32`)
         self.native_declarations.set('sigil_range_new', 'declare ptr @sigil_range_new(i32, i32, i32, i8)')
         let result = self.output(`call ptr @sigil_range_new(i32 {start}, i32 {stop}, i32 {stride}, i8 {inclusive})`)
-        return Ok(Operand { kind: kind, value: result, owned: true })
+        return Operand { kind: kind, value: result, owned: true }
 
     fn read_range_bound(self, range: Operand, index: int64) -> string:
         let wide = range.kind == 'range[int64]'

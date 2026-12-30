@@ -1,4 +1,6 @@
     fn retype_container(self, operand: Operand, target: string, family: string, node: Node) -> Result[Operand, CodegenError]:
+        if self.same_container_storage(operand.kind, target):
+            return Ok(Operand { ...operand, kind: target })
         if family == 'iterator':
             return self.retype_iterator(operand, target, node)
         let callee = `sigil_{family}_retype_preserving`
@@ -79,3 +81,24 @@
             let header = `internal void @{name}(ptr %input, ptr %output)`
             self.native_declarations.set(name, '\n'.join(emitter.defined_function(header, emitter.lines)))
         return Ok(`@{name}`)
+
+    # conversions._same_storage compares the representation after
+    # assignability has been checked. A named routine and a callable
+    # with the same signature use the same function/environment pair.
+    fn same_container_storage(self, source: string, target: string) -> bool:
+        let before = refinement_storage(source)
+        let after = refinement_storage(target)
+        if before == after or callable_kind(before) and callable_kind(after):
+            return true
+        let records = self.unit.analysis.records
+        let family = records.base(before)
+        if family != records.base(after) or family not in ['list', 'array', 'map', 'set', 'tuple', 'tuple...', 'Option', 'Result', 'Iterator']:
+            return false
+        let original = records.arguments(before)
+        let wanted = records.arguments(after)
+        if original.len() == 0 or wanted.len() != original.len():
+            return false
+        for index in 0..original.len():
+            if not self.same_container_storage(original.get(index), wanted.get(index)):
+                return false
+        return true

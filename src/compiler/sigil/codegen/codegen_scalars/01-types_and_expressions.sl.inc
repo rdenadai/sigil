@@ -361,6 +361,11 @@ class ScalarFunction:
             # All functions from a module read the same annotations.
             for annotation in unit.analysis.annotations:
                 let id = key(annotation.kind, annotation.token, annotation.value)
+                # The Python bridge records the storage conversion as a
+                # second annotation. Native declarations already call
+                # convert, so preserve the producer's actual item type.
+                if annotation.reference_module == '@iterator-conversion' and self.kinds.get(id) is not None:
+                    continue
                 if annotation.reference_module != '' or annotation.selects_member or self.kinds.get(id) is None:
                     self.kinds.set(id, annotation)
             layouts.annotation_indices.set(self.scope, self.kinds)
@@ -492,6 +497,10 @@ class ScalarFunction:
         if variadic_tuple_element(target) != '' and operand.kind.starts_with('tuple['):
             return self.widen_fixed_tuple(operand, target, node)
         let family = self.layouts.reference_family(target)
+        if family == 'range' and self.layouts.reference_family(operand.kind) == 'range':
+            if target != 'range[int64]' and operand.kind != 'range[int64]':
+                return Ok(Operand { ...operand, kind: target })
+            return Ok(self.materialize_range(self.range_operand_bounds(operand), target))
         if family in ['map', 'list', 'array', 'set', 'iterator', 'tuple'] and self.layouts.reference_family(operand.kind) == family:
             return self.retype_container(operand, target, family, node)
         if target.contains('[') and self.unit.analysis.records.base(operand.kind) == self.unit.analysis.records.base(target):
