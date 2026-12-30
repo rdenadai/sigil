@@ -449,8 +449,10 @@ export class ScalarAnalysis:
         if node.kind == 'LambdaExpression':
             return self.lambda_type(node, expected)
         if node.kind == 'ClassMemberAccess' and node.children.len() >= 1:
-            if node.token.kind == 'ARRAY' and node.children.len() == 2 and node.children.get(1).kind == 'TypeArguments':
-                return self.array_static_member(node, expected)
+            if node.children.len() == 2 and node.children.get(1).kind == 'TypeArguments' and (
+                node.token.kind in ['ARRAY', 'LIST', 'TUPLE', 'SET', 'MAP'] or
+                node.value == 'Option' or node.children.get(0).value == 'default' and self.records.get(node.value) is RecordLayout):
+                return self.aggregate_static_member(node, expected)
             if self.before_instance and node.value in ['self', 'super']:
                 self.error(node.token, 'E0361', `Undefined variable '{node.value}'`)
                 return ''

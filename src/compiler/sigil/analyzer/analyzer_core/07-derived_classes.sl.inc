@@ -245,6 +245,12 @@
         let refined = self.records.refinements.get(kind)
         if refined is RefinementLayout and refined.has_default:
             return ''
+        if self.records.base(kind) == 'tuple':
+            for part in self.records.arguments(kind):
+                let problem = self.derived_default_problem(part, pending)
+                if problem != '':
+                    return problem
+            return ''
         if self.records.base(kind) == 'array':
             let parts = self.records.arguments(kind)
             return parts.get(1) == '0' ? '' : self.derived_default_problem(parts.get(0), pending)

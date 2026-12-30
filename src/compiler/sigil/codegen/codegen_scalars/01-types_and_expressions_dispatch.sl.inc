@@ -154,8 +154,8 @@
             return self.primitive_static_value(node, object_call.reference_name, kind)
         if object_call is Annotation and object_call.reference_module == '@refined-default':
             return self.default_operand(kind, node)
-        if object_call is Annotation and object_call.reference_module == '@array-default':
-            return self.default_array(kind, node)
+        if object_call is Annotation and object_call.reference_module == '@aggregate-default':
+            return self.default_operand(kind, node)
         if object_call is Annotation and (object_call.reference_module in ['@class-arithmetic', '@record-arithmetic'] or
             object_call.reference_module == '@generic-arithmetic' and
             (self.layouts.object_layout(kind) is LoweredClass or self.layouts.record_layout(kind) is LoweredRecord)):

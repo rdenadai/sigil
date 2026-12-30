@@ -1,6 +1,7 @@
-    fn array_static_member(self, node: Node, expected: string) -> string:
+    fn aggregate_static_member(self, node: Node, expected: string) -> string:
         let member = node.children.get(0)
-        let declared = Node('TypeAnnotation', 'ARRAY', node.token, node.children.get(1).children)
+        let type_name = node.token.kind in ['ARRAY', 'LIST', 'TUPLE', 'SET', 'MAP'] ? node.token.kind : node.value
+        let declared = Node('TypeAnnotation', type_name, node.token, node.children.get(1).children)
         let kind = self.annotation(declared)
         if kind == '':
             return ''
@@ -16,7 +17,7 @@
             return ''
         let signature = Signature('default', member.token, [], [], kind, [], self.empty_generics)
         let actual = self.call_signature(member, signature, expected)
-        self.annotate(node, actual, '@array-default')
+        self.annotate(node, actual, '@aggregate-default')
         return actual
 
     fn provided_arithmetic_member(self, node: Node, member: Node, kind: string, binding: int64, expected: string) -> string:

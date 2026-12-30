@@ -228,6 +228,11 @@
             return Ok(Operand { ...base, kind: kind })
         if array_parts(kind).len() != 0:
             return self.default_array(kind, node)
+        if tuple_parts(kind).len() != 0:
+            let children: list[Node] = []
+            for part in tuple_parts(kind):
+                children.append(Node('DerivedDefaultValue', part, node.token, []))
+            return self.tuple_literal(Node('TupleLiteral', '', node.token, children), kind)
         if kind == 'string':
             return Ok(self.literal_text(''))
         if floating(kind):
@@ -246,7 +251,8 @@
             let name = record_static_name(template.source_name, 'default')
             let signature = self.signatures.get(qualified(template.scope, name))
             if signature is Signature:
-                return Ok(self.object_invoke(symbol(template.scope, name), kind, []))
+                let callee = self.specialize_derived_function(signature, kind)
+                return Ok(self.object_invoke(callee.label, kind, []))
         let target = self.layouts.object_layout(kind)
         if target is LoweredClass and target.source.methods.get('default') is ClassMethod:
             return Ok(self.object_invoke(class_symbol(kind, 'method.default'), kind, []))
