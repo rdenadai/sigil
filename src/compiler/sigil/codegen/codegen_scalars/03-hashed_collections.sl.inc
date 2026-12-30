@@ -228,5 +228,5 @@
         let ty = self.layouts.llvm_type(result_kind)
         let present = self.output(`icmp eq i8 {status}, 1`)
         let tagged = self.output(`insertvalue {ty} zeroinitializer, i1 {present}, 0`)
-        let result = self.output(`insertvalue {ty} {tagged}, {self.layouts.llvm_type(kind)} {payload}, 1`)
+        let result = self.output(`insertvalue {ty} {tagged}, {self.layouts.payload_type(kind)} {payload}, 1`)
         return Ok(Operand { kind: result_kind, value: result, owned: self.needs_storage(result_kind) })

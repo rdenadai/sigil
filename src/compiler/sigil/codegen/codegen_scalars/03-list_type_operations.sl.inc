@@ -55,7 +55,7 @@
             if self.needs_storage(kind):
                 let field = self.output(`extractvalue {ty} {operand.value}, {index + offset}`)
                 let frozen = self.snapshot(Operand { kind: kind, value: field }, freeze)
-                copy := self.output(`insertvalue {ty} {copy}, {self.layouts.llvm_type(kind)} {frozen}, {index + offset}`)
+                copy := self.output(`insertvalue {ty} {copy}, {self.layouts.payload_type(kind)} {frozen}, {index + offset}`)
         self.release(operand)
         return copy
 

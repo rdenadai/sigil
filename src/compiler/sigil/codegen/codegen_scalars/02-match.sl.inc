@@ -253,7 +253,7 @@
             if position < 0:
                 return Err(unsupported(field))
             let selected = self.output(`extractvalue {source_type} {value.value}, {position}`)
-            aggregate := self.output(`insertvalue {target_type} {aggregate}, {self.layouts.llvm_type(entry.kind)} {selected}, {index}`)
+            aggregate := self.output(`insertvalue {target_type} {aggregate}, {self.layouts.payload_type(entry.kind)} {selected}, {index}`)
         return Ok(Operand { kind: kind, value: aggregate })
 
     fn test_pattern_alternatives(self, pattern: Node, value: Operand, rejected: string,

@@ -37,9 +37,10 @@
 
     fn pack_union(self, target: string, member: Operand, index: int64) -> Operand:
         let ty = self.layouts.llvm_type(target)
-        let kind = self.layouts.llvm_type(member.kind)
+        let kind = self.layouts.payload_type(member.kind)
+        let payload = member.kind == 'none' ? '0' : member.value
         let tagged = self.output(`insertvalue {ty} zeroinitializer, i32 {index}, 0`)
-        let value = self.output(`insertvalue {ty} {tagged}, {kind} {member.value}, {index + 1}`)
+        let value = self.output(`insertvalue {ty} {tagged}, {kind} {payload}, {index + 1}`)
         return Operand { kind: target, value: value, owned: member.owned }
 
     # Retag the same payloads when flow analysis restricts the set of possible members.
@@ -55,7 +56,7 @@
             let original = self.union_member_index(source, kind)
             if original >= 0:
                 let field = self.tagged_member(value, kind, original)
-                output := self.output(`insertvalue {ty} {output}, {self.layouts.llvm_type(kind)} {field.value}, {index + 1}`)
+                output := self.output(`insertvalue {ty} {output}, {self.layouts.payload_type(kind)} {field.value}, {index + 1}`)
                 if index != 0:
                     let active = self.output(`icmp eq i32 {tag}, {original}`)
                     new_tag := self.output(`select i1 {active}, i32 {index}, i32 {new_tag}`)
@@ -83,7 +84,7 @@
             let narrowed = self.union_payload(variant, part)
             let outer = self.layouts.llvm_type(target)
             let tagged = self.output(`insertvalue {outer} zeroinitializer, i1 {self.union_tag(value)}, 0`)
-            let packed = self.output(`insertvalue {outer} {tagged}, {self.layouts.llvm_type(narrowed.kind)} {narrowed.value}, 1`)
+            let packed = self.output(`insertvalue {outer} {tagged}, {self.layouts.payload_type(narrowed.kind)} {narrowed.value}, 1`)
             return Operand { kind: target, value: packed, owned: value.owned }
         return value
 

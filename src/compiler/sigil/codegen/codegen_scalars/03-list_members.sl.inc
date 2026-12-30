@@ -255,7 +255,7 @@
         let option_ty = self.layouts.llvm_type(kind)
         let payload = self.load_element(slot, element)
         let tagged = self.output(`insertvalue {option_ty} zeroinitializer, i1 {present}, 0`)
-        let value = self.output(`insertvalue {option_ty} {tagged}, {self.layouts.llvm_type(element)} {payload}, 1`)
+        let value = self.output(`insertvalue {option_ty} {tagged}, {self.layouts.payload_type(element)} {payload}, 1`)
         return Ok(Operand { kind: kind, value: value, owned: true })
 
     # Named collection calls bind at most an index/key and a value/fallback.
