@@ -14,6 +14,13 @@
         let subject = node.children.get(0)
         if subject.kind == 'EffectBranch':
             return self.handle_match_suspension(node, clause, kind)
+        let explicit = self.explicit_default_call(subject)
+        if (subject.kind in ['TupleLiteral', 'ListLiteral', 'RecordLiteral', 'BinaryExpression', 'Parenthesized', 'CastExpression'] or
+            explicit is not subject):
+            let expression = Node('EffectBranch', '@expression', subject.token, [explicit])
+            let parts: list[Node] = [...node.children]
+            parts.set(0, expression)
+            return self.handle_match_suspension(Node(node.kind, node.value, node.token, parts), clause, kind)
         let instance = subject.kind == 'ClassMemberAccess'
         if subject.kind != 'CallExpression' and not instance:
             return Err(unsupported(clause))
@@ -70,6 +77,7 @@
             callbacks := self.confirmed_callback_requests(computation, subject)
         let commands = self.expose_forwarded_requests(computation.body, computation, callbacks=callbacks)
         if forwarding is None and not instance:
+            commands := self.expose_default_calls(commands)
             commands := self.local_suspension_calls(computation, commands, placeholders)
             commands := self.expose_record_requests(commands, self.effect_key(target), placeholders)
         # A literal argument can select a single branch before capturing

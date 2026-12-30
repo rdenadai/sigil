@@ -315,7 +315,7 @@
         else if node.kind == 'LogicalExpression':
             if node.token.value not in ['<', '>', '==', '!=', '<=', '>=']:
                 return None
-        else if node.kind not in ['BinaryExpression', 'Parenthesized', 'CastExpression', 'ListLiteral', 'RecordLiteral']:
+        else if node.kind not in ['BinaryExpression', 'Parenthesized', 'CastExpression', 'ListLiteral', 'RecordLiteral', 'TupleLiteral']:
             return None
         let parts: list[Node] = [...node.children]
         for index in 0..node.children.len():
@@ -461,15 +461,25 @@
             kinds.append(slot.kind)
         let request = self.aggregate_stage_request(body, captures)
         let reference = clause.children.get(clause.children.len() - 2)
+        if self.count_effect_requests([body], self.effect_key(reference)) != 1:
+            return Err(unsupported(body))
+        let saved: list[Node] = []
+        let frame_kinds = kinds.clone()
+        let returned = Node('ReturnStatement', '', body.token, [body])
+        if request is None:
+            let split = self.capture_expression_prefix(returned, body, saved, frame_kinds)
+            if split is not EffectAppendStage:
+                return Err(unsupported(body))
+            returned := split.statement
+            request := split.request
         if request is not Node or self.effect_key(request.children.get(request.children.len() - 1)) != self.effect_key(reference):
             return Err(unsupported(body))
         for index in 0..(request.children.len() - 1):
             if not self.suspension_input_call(request.children.get(index)):
                 return Err(unsupported(request))
         let operation = try self.effect_operation(reference)
-        let returned = Node('ReturnStatement', '', body.token, [body])
         let routine = Signature(subject.value, body.token, parameters, kinds, kind, [returned], GenericParameters())
-        let suspension = EffectSuspension(routine, operation, request, [], [], [], 0, [returned], kinds, None)
+        let suspension = EffectSuspension(routine, operation, request, [], [], saved, 0, [returned], frame_kinds, None)
         return self.emit_suspension(node, clause, kind, suspension)
 
     fn save_match_inputs(self, signature: Signature, frame: string, frame_type: string) -> Result[None, CodegenError]:

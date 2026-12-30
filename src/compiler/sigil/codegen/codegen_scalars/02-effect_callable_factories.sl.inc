@@ -592,3 +592,48 @@
                 return None
             children.append(item)
         return Node(node.kind, node.value, node.token, children)
+
+    # Expose a final omitted parameter only when the default is a direct
+    # operation with no arguments and the callee itself cannot suspend.
+    # Earlier explicit arguments stay ahead of the request in source order.
+    fn explicit_default_call(self, call: Node) -> Node:
+        if call.kind != 'CallExpression':
+            return call
+        let info = self.kinds.get(key(call.kind, call.token, call.value))
+        if info is not Annotation or info.reference_module != self.scope or info.reference_name != call.value:
+            return call
+        let target = self.signatures.get(qualified(self.scope, call.value))
+        if (target is not Signature or target.parameters.len() != call.children.len() + 1 or target.asynchronous or
+            target.generics.names.len() != 0 or user_effects(target)):
+            return call
+        let omitted = target.parameters.get(call.children.len())
+        if omitted.children.len() != 2:
+            return call
+        let request = omitted.children.get(1)
+        if request.kind != 'PerformExpression' or request.children.len() != 1:
+            return call
+        for part in call.children:
+            if part.kind in ['NamedArgument', 'SpreadExpression', 'TypeArguments'] or not self.suspension_input_call(part):
+                return call
+        return Node(call.kind, call.value, call.token, [...call.children, request])
+
+    fn expose_default_calls(self, statements: list[Node]) -> list[Node]:
+        let body: list[Node] = []
+        for statement in statements:
+            if statement.kind not in ['VariableDeclaration', 'ConstantDeclaration', 'ReturnStatement'] or statement.children.len() == 0:
+                body.append(statement)
+                continue
+            let index = statement.children.len() - 1
+            let value = statement.children.get(index)
+            let replacement = self.explicit_default_call(value)
+            if value.kind == 'BinaryExpression' and value.children.len() == 2:
+                let right = self.explicit_default_call(value.children.get(1))
+                if right is not value.children.get(1):
+                    replacement := Node(value.kind, value.value, value.token, [value.children.get(0), right])
+            if replacement is value:
+                body.append(statement)
+            else:
+                let parts: list[Node] = [...statement.children]
+                parts.set(index, replacement)
+                body.append(Node(statement.kind, statement.value, statement.token, parts))
+        return body
