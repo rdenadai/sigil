@@ -50,9 +50,32 @@ done
 (
     cd -- "$contents"
     sha256sum -- "${components[@]}" | cmp - SHA256SUMS
-    IFS= read -r source_line < BUILD-INFO
-    if [[ "$source_line" != "source_revision=$revision" ]]; then
+    mapfile -t metadata < BUILD-INFO
+    if [[ "${metadata[0]:-}" != "source_revision=$revision" ]]; then
         printf '%s\n' 'The bundle source revision does not match the pinned commit ID.' >&2
+        exit 2
+    fi
+    # The original seed contains only the first three fields.
+    if [[ ${metadata[2]:-} != target=linux-x86_64 ]]; then
+        printf '%s\n' 'Expected a Linux x86-64 bundle.' >&2
+        exit 2
+    fi
+    export LC_ALL=C
+    header=$(readelf -h -- sigil)
+    dynamic=$(readelf -d -- sigil)
+    if [[ "$header" != *ELF64* || "$header" != *X86-64* ||
+          ! "$dynamic" =~ \[(libLLVM(-20\.so|\.so\.20)(\.[0-9]+)*)\] ]]; then
+        printf '%s\n' 'Expected an x86-64 compiler linked to LLVM 20.' >&2
+        exit 2
+    fi
+    if [[ ${#metadata[@]} -gt 3 && ${metadata[3]} != "llvm_soname=${BASH_REMATCH[1]}" ]]; then
+        printf '%s\n' 'LLVM dependency differs from the bundle metadata.' >&2
+        exit 2
+    fi
+    if [[ ${#metadata[@]} -gt 4 && ( ${#metadata[@]} -ne 6 ||
+          ! ${metadata[4]} =~ ^seed_revision=([0-9a-f]{40}|[0-9a-f]{64})$ ||
+          ! ${metadata[5]} =~ ^seed_sha256=[0-9a-f]{64}$ ) ]]; then
+        printf '%s\n' 'Invalid seed provenance in BUILD-INFO.' >&2
         exit 2
     fi
     chmod 755 -- sigil

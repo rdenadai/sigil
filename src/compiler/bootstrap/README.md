@@ -19,18 +19,24 @@ bash src/compiler/bootstrap/rebuild.sh "$PWD" /path/to/seed/sigil /path/to/seed/
 
 The seed builds the Sigil source preparer. The preparer combines the compiler fragments and embeds the standard-library sources in a private directory. The seed builds stage 1 from that snapshot, and stage 1 builds stage 2. Both rebuilt compilers then emit an object from the same snapshot with an empty PATH. After the objects match, the output directory receives the stage 2 compiler and its runtime archive.
 
-The seed must be able to compile the current source and use the selected runtime archive. Compatibility across released versions and release artifact provenance still need coverage before distribution.
+The seed must be able to compile the current source and use the selected runtime archive. The isolated validation runs a program with the installed seed and its bundled runtime before rebuilding the runtime from source.
 
 Append `--portable` to omit the build machine's LLVM directory from the installed executable. The two bootstrap stages find the selected LLVM library during the build. The installed compiler uses the system library search path, so the target machine must supply the same LLVM shared-library ABI. If LLVM is installed in a private directory, include that directory in `LD_LIBRARY_PATH` when running the installed compiler.
 
-A portable install can be packaged with GNU tar, gzip, and binutils. Pass the commit and timestamp of the source used for the bootstrap.
+A portable install can be packaged with GNU tar, gzip, and binutils. Pass the source commit and timestamp followed by the output file. For a release, include the source revision and archive digest of the verified seed. The five-argument form remains available for a local build without a seed archive.
 
 ```sh
 revision=$(git rev-parse HEAD)
 epoch=$(git show -s --format=%ct "$revision")
 bash src/compiler/bootstrap/bundle.sh "$PWD" /path/to/new-install \
-    "$revision" "$epoch" ./sigil-linux-x86_64.tar.gz
+    "$revision" "$epoch" ./sigil-linux-x86_64.tar.gz "$trusted_revision" "$trusted_sha256"
 ```
+
+The checksummed `BUILD-INFO` file records the target, LLVM shared library name
+and source revision. The isolated validation always includes `seed_revision` and
+`seed_sha256` and checks them after installation. Older seeds without these
+fields remain usable. The installer checks the compiler's ELF architecture
+and LLVM 20 dependency even for those archives.
 
 Install a versioned seed from a new archive using the SHA-256 and source commit pinned by the trusted build or release metadata.
 

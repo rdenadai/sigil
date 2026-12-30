@@ -2,8 +2,13 @@
 # Package an installed Linux x86-64 compiler and its C runtime.
 set -euo pipefail
 
-if [[ $# -ne 5 ]]; then
-    printf '%s\n' 'usage: bundle.sh REPO_ROOT INSTALL_DIR SOURCE_REVISION SOURCE_DATE_EPOCH NEW_ARCHIVE' >&2
+if [[ $# -ne 5 && $# -ne 7 ]]; then
+    printf '%s\n' 'usage: bundle.sh REPO_ROOT INSTALL_DIR SOURCE_REVISION SOURCE_DATE_EPOCH NEW_ARCHIVE [SEED_REVISION SEED_SHA256]' >&2
+    exit 2
+fi
+
+if [[ $# -eq 7 && ( ! $6 =~ ^([0-9a-f]{40}|[0-9a-f]{64})$ || ! ${7,,} =~ ^[0-9a-f]{64}$ ) ]]; then
+    printf '%s\n' 'Supply the seed commit ID and archive SHA-256 together.' >&2
     exit 2
 fi
 
@@ -33,6 +38,12 @@ if [[ "$header" != *ELF64* || "$header" != *X86-64* || "$dynamic" == *'(RPATH)'*
     exit 2
 fi
 
+if [[ ! "$dynamic" =~ \[(libLLVM(-20\.so|\.so\.20)(\.[0-9]+)*)\] ]]; then
+    printf '%s\n' 'The compiler must link to the LLVM 20 shared library.' >&2
+    exit 2
+fi
+llvm_soname=${BASH_REMATCH[1]}
+
 parent=$(dirname -- "$destination")
 workspace=$(mktemp -d -- "$parent/.sigil-bundle.XXXXXXXX")
 trap 'rm -rf -- "$workspace"' EXIT
@@ -51,6 +62,10 @@ fi
     cd -- "$contents"
     umask 022
     printf 'source_revision=%s\nsource_date_epoch=%s\ntarget=linux-x86_64\n' "$revision" "$epoch" > BUILD-INFO
+    printf 'llvm_soname=%s\n' "$llvm_soname" >> BUILD-INFO
+    if [[ $# -eq 7 ]]; then
+        printf 'seed_revision=%s\nseed_sha256=%s\n' "$6" "${7,,}" >> BUILD-INFO
+    fi
     sha256sum -- "${components[@]}" > SHA256SUMS
 )
 

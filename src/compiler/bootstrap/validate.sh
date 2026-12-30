@@ -30,16 +30,26 @@ export XDG_CACHE_HOME="$output/cache"
 unset SIGIL_RUNTIME_ARCHIVE SIGIL_SANITIZED_RUNTIME_ARCHIVE PYTHONHOME PYTHONPATH VIRTUAL_ENV
 
 bash "$bootstrap/install-bundle.sh" "$seed_archive" "$3" "$4" "$output/seed"
+# Exercise the seed with its own installed runtime before selecting the new one.
+"$output/seed/sigil" run --build-dir="$output/seed-smoke" \
+    "$repo/tests/frontend/standalone/cases/scalar_arithmetic.sl" > "$output/seed-smoke.txt"
+printf '42\n' | cmp - "$output/seed-smoke.txt"
 bash "$bootstrap/build-runtime.sh" "$repo" "$output/runtime.a"
 bash "$bootstrap/rebuild.sh" "$repo" "$output/seed/sigil" "$output/runtime.a" "$llvm" "$output/compiler" --portable
 bash "$bootstrap/build-runtime.sh" "$repo" "$output/compiler/sigil.runtime.asan.a" --sanitize=address
 
 release="$output/sigil-linux-x86_64.tar.gz"
-bash "$bootstrap/bundle.sh" "$repo" "$output/compiler" "$revision" "$epoch" "$release"
-bash "$bootstrap/bundle.sh" "$repo" "$output/compiler" "$revision" "$epoch" "$output/repeated.tar.gz"
+bash "$bootstrap/bundle.sh" "$repo" "$output/compiler" "$revision" "$epoch" "$release" "$4" "$3"
+bash "$bootstrap/bundle.sh" "$repo" "$output/compiler" "$revision" "$epoch" "$output/repeated.tar.gz" "$4" "$3"
 cmp -- "$release" "$output/repeated.tar.gz"
 digest=$(sha256sum < "$release")
 bash "$bootstrap/install-bundle.sh" "$release" "${digest%% *}" "$revision" "$output/installed"
+
+mapfile -t info < "$output/installed/BUILD-INFO"
+if [[ ${info[4]:-} != "seed_revision=$4" || ${info[5]:-} != "seed_sha256=${3,,}" ]]; then
+    printf '%s\n' 'Installed release does not identify the verified bootstrap seed.' >&2
+    exit 1
+fi
 
 bash "$bootstrap/test-installed.sh" "$repo" "$output"
 printf '%s  %s\n' "${digest%% *}" "$release"
