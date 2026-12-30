@@ -230,7 +230,9 @@ export fn direct_tuple_plan(value: Node, patterns: list[Node]) -> Option[Node]:
         source := source.children.get(0)
     if source.kind != 'TupleLiteral':
         return None
-    let pending = patterns.clone()
+    let pending: list[Node] = []
+    for entry in patterns:
+        pending.append(entry)
     let tuples: list[Node] = []
     let count = source.children.len()
     loop pending.len() > 0:

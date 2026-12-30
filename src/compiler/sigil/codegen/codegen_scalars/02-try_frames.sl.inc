@@ -62,7 +62,10 @@
             self.loops.append(labels)
         self.pending_exits := []
         for outer in suspended:
-            if outer.loop_depth >= transfer.loop_depth:
+            # A catch entered inside this cleanup can still fall through to
+            # the pending exit. Only a transfer out of the cleanup replaces it.
+            let local_catch = transfer.address != '' and transfer.try_depth > outer.try_depth
+            if not local_catch and outer.loop_depth >= transfer.loop_depth:
                 self.release(outer.payload)
             else:
                 self.pending_exits.append(outer)
@@ -74,7 +77,8 @@
             self.values := frame.variables
             loop self.loops.len() > frame.loop_depth:
                 let _ = self.loops.pop()
-            self.pending_exits.append(ControlExit { payload: transfer.payload, loop_depth: frame.loop_depth })
+            self.pending_exits.append(ControlExit { payload: transfer.payload, loop_depth: frame.loop_depth,
+                                                    try_depth: self.try_frames.len() })
             transferred := try self.block(frame.cleanup)
             let _ = self.pending_exits.pop()
         if not transferred:
