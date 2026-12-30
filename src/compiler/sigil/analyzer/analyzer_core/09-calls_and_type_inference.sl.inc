@@ -245,7 +245,8 @@
                     return ''
                 if (parent_call or parent_pool or
                         signature.name != node.value and self.imported_functions.get(node.value) is None and
-                        not signature.name.starts_with('.refinement.') or
+                        not signature.name.starts_with('.refinement.') and signature.name != `string.{node.value}` and
+                        signature.name != 'float.to_string' or
                         signature.class_callable and not signature.class_constructor and obligation_anchor is None or
                         not self.junction_argument_fits(wanted, actual, value, 0)):
                     self.skip(value.token)

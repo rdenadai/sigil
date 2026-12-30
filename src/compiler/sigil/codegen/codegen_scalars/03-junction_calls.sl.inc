@@ -235,6 +235,10 @@
                     result := Operand { kind: 'none', value: '0' }
                 for value in placed:
                     emitter.release(value)
+            else if callee == '@text':
+                let source = values.get(0)
+                result := try emitter.lower_text_member(Operand { ...source, kind: refinement_storage(source.kind) },
+                                                         node, node.token, projected=kind, prepared=values)
             else if callee == '@hashed':
                 result := try emitter.hashed_operation(values.get(0), node, node.token, values, kind)
             else:

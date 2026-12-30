@@ -14,6 +14,8 @@
         if method_value is Annotation and method_value.reference_module == '@collection-iterator':
             let iterator = try self.iterator_operand(receiver, iterator_element(self.resolve_kind(method_value.inferred)), member)
             return Ok(member.value == 'reversed' ? self.reverse_iterator(iterator) : iterator)
+        if method_value is Annotation and method_value.reference_module == '@text-member' and junction_kind(method_value.inferred):
+            return self.distribute_text(receiver, member, self.resolve_kind(method_value.inferred))
         if junction_kind(receiver.kind):
             if method_value is Annotation and method_value.reference_module == '@junction-chain' and member.children.len() == 1:
                 let field = Node(member.kind, member.value, member.token, [])

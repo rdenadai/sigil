@@ -19,33 +19,58 @@
         self.release(receiver)
         return Ok(Operand { kind: 'int64', value: length })
 
-    fn lower_text_member(self, receiver: Operand, member: Node, token: Token, projected: string = '') -> Result[Operand, CodegenError]:
+    fn distribute_text(self, receiver: Operand, member: Node, kind: string) -> Result[Operand, CodegenError]:
+        let start = self.managed_slots.len()
+        let inputs = [self.hold_argument(receiver)]
+        let distributed: set[int64] = {}
+        let group = junction_kind(receiver.kind)
+        if group:
+            distributed.add(0)
+            for part in junction_parts(receiver.kind):
+                if junction_kind(part):
+                    group := false
+        for argument in member.children:
+            let value = self.hold_argument(try self.expression(collection_argument(argument)))
+            if junction_kind(value.kind):
+                distributed.add(inputs.len())
+                if group and self.junction_mode(receiver.kind) != self.junction_mode(value.kind):
+                    let mode = self.junction_mode(receiver.kind) == 1 ? 'all' : 'any'
+                    value := self.hold_argument(self.build_junction(`{mode}[{value.kind}]`, [value], share=true))
+            inputs.append(value)
+        let result = try self.distribute_call(member, kind, None, '@text', inputs, distributed)
+        self.release_temporaries(start)
+        return Ok(result)
+
+    fn lower_text_member(self, receiver: Operand, member: Node, token: Token, projected: string = '',
+                         prepared: list[Operand] = []) -> Result[Operand, CodegenError]:
         let info = self.kinds.get(key(member.kind, member.token, member.value))
         if info is not Annotation:
             return Err(unsupported(member))
         # A callback emits one scalar, while the shared module annotation
         # describes the whole lifted result. Do not change the shared index.
-        let annotation = (projected != '' and info.reference_module == '@junction-member' ?
+        let annotation = (projected != '' and info.reference_module in ['@junction-member', '@text-member'] ?
             Annotation { ...info, reference_module: '@text-member', inferred: projected } : info)
         if annotation.reference_module != '@text-member':
             return Err(unsupported(member))
         if receiver.kind == 'string':
-            return self.lower_string_member(receiver, member, annotation, token)
+            return self.lower_string_member(receiver, member, annotation, token, prepared)
         if receiver.kind == 'char':
             return self.lower_char_member(receiver, member.value, annotation.inferred)
         if floating(receiver.kind) and member.value == 'to_string' and member.children.len() == 1:
             let argument = collection_argument(member.children.get(0))
-            let precision = try self.coerce(try self.expression(argument), 'int64', argument)
+            let digits = prepared.len() > 0 ? prepared.get(1) : try self.expression(argument)
+            let precision = try self.coerce(digits, 'int64', argument)
             let value = try self.coerce(receiver, 'float64', member)
             let text = self.output(`call ptr @sigil_float_fixed(double {value}, i64 {precision})`)
             self.check_text_argument(self.output(`icmp eq ptr {text}, null`), 'float.to_string', precision, 100, 2, token)
             return Ok(Operand { kind: 'string', value: text, owned: true })
         return Err(unsupported(member))
 
-    fn lower_string_member(self, receiver: Operand, member: Node, annotation: Annotation, token: Token) -> Result[Operand, CodegenError]:
+    fn lower_string_member(self, receiver: Operand, member: Node, annotation: Annotation, token: Token,
+                           prepared: list[Operand]) -> Result[Operand, CodegenError]:
         let method = member.value
         if method == 'split_once':
-            return self.split_text_once(receiver, member, annotation.inferred, token)
+            return self.split_text_once(receiver, member, annotation.inferred, token, prepared)
         let start = self.managed_slots.len()
         let source = receiver.value
         if member.children.len() > 0:
@@ -71,7 +96,7 @@
                 'slice' or 'repeat' => 'int64'
                 'pad_start' or 'pad_end' => position == 0 ? 'int64' : 'char'
                 _ => 'string'
-            let operand = try self.expression(child)
+            let operand = prepared.len() > 0 ? prepared.get(index + 1) : try self.expression(child)
             let converted = try self.coerce(operand, kind, child)
             parameters.set(position + 1, `{self.layouts.llvm_type(kind)} {converted}`)
             if position == 0 and kind == 'int64':
@@ -103,10 +128,10 @@
             return Ok(self.option_index(result))
         return Ok(Operand { kind: result_kind, value: result, owned: self.needs_storage(result_kind) })
 
-    fn split_text_once(self, receiver: Operand, member: Node, kind: string, token: Token) -> Result[Operand, CodegenError]:
+    fn split_text_once(self, receiver: Operand, member: Node, kind: string, token: Token, prepared: list[Operand]) -> Result[Operand, CodegenError]:
         let start = self.managed_slots.len()
         let source = self.hold_argument(receiver)
-        let separator = try self.expression(collection_argument(member.children.get(0)))
+        let separator = prepared.len() > 0 ? prepared.get(1) : try self.expression(collection_argument(member.children.get(0)))
         let pair = sum_parts(kind).get(0)
         let pair_type = self.layouts.llvm_type(pair)
         let slot = self.entry_slot(pair_type)

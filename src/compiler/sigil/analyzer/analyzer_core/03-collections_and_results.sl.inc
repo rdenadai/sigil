@@ -1,4 +1,5 @@
-    fn text_member(self, node: Node, receiver: string, member: Node, shape: Signature, binding: int64) -> string:
+    fn text_member(self, node: Node, receiver: string, member: Node, shape: Signature, binding: int64,
+                   routed_receiver: string = '') -> string:
         let count = member.children.len()
         if shape.parameters.len() == 0 and count != 0:
             self.error(member.token, 'E0306', `{shape.name} expects no arguments`)
@@ -25,7 +26,7 @@
         let signature = Signature(shape.name, shape.token, shape.parameters, shape.parameter_types, returns, [], self.empty_generics)
         if receiver == 'string' and member.value == 'contains':
             signature.name := member.value
-        let actual = self.call_signature(member, signature, '')
+        let actual = self.call_signature(member, signature, '', routed_receiver=routed_receiver)
         let default = count == 1 and member.value == 'slice' ? 'slice-tail' : count == 1 and member.value in ['pad_start', 'pad_end'] ? 'pad-space' : ''
         self.annotate(member, actual, '@text-member', receiver, variant=default)
         self.annotate(node, actual, binding_index=binding)
@@ -171,6 +172,11 @@
                 return self.value_member(node, projected, member.children.get(0), binding, expected)
             if member.kind == 'CallExpression':
                 let before = self.errors.len()
+                let scalar = self.common_text_receiver(receiver, 0)
+                if scalar != '':
+                    let shape = text_method(scalar, member.value, member.children.len(), member.token)
+                    if shape is Signature:
+                        return self.text_member(node, scalar, member, shape, binding, routed_receiver=receiver)
                 let common = self.junction_receiver_class(receiver, member, node.token)
                 if self.errors.len() > before:
                     return ''
@@ -592,3 +598,17 @@
         if signature is Signature and kind.contains('$') and not signature.iteration_uses.contains(kind):
             signature.iteration_uses.append(kind)
         return true
+
+    fn common_text_receiver(self, receiver: string, depth: int64) -> string:
+        if depth >= 32:
+            return ''
+        if not self.records.junction(receiver):
+            let raw = refinement_storage(receiver)
+            return text_scalar(raw) ? raw : ''
+        let common = ''
+        for part in self.records.arguments(receiver):
+            let scalar = self.common_text_receiver(part, depth + 1)
+            if scalar == '' or common != '' and common != scalar:
+                return ''
+            common := scalar
+        return common
