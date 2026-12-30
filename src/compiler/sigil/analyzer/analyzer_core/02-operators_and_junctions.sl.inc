@@ -462,19 +462,20 @@
             if operator == '/':
                 return left == 'int64' or right == 'int64' ? 'float64' : 'float32'
             return left == 'int64' or right == 'int64' ? 'int64' : 'int32'
-        if left == right and left.slice(0, 1) == '$':
+        if left.starts_with('$'):
             let bound = match operator:
                 '+' => 'Addable'
                 '-' => 'Subtractable'
                 '*' => 'Multipliable'
                 '/' => 'Divisible'
                 _ => ''
-            if bound != '' and self.records.covers(left, bound, self.active_generics):
+            if left == right and bound != '' and self.records.covers(left, bound, self.active_generics):
                 self.annotate(node, left, '@generic-arithmetic', arithmetic_method(operator))
                 return left
-            if bound != '':
+            if bound != '' and not self.records.covers(left, bound, self.active_generics):
                 let parameter = self.records.shown(left, source_types=true)
-                self.error(node.token, 'E0300', `Cannot perform operation '{operator}' between {parameter} and {parameter}`,
+                let other = self.records.shown(right, source_types=true)
+                self.error(node.token, 'E0300', `Cannot perform operation '{operator}' between {parameter} and {other}`,
                            note=`'{parameter}' can be a type without '{method}'`, help=self.records.core_bound_visible(bound) ? `Declare it as [{parameter}: {bound}]` : '')
                 return ''
         if left != right or not numeric_type(left):

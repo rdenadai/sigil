@@ -301,7 +301,7 @@ export class ScalarAnalysis:
             exported.written_values.add(name)
 
     fn error(self, token: Token, code: string, message: string, note: string = '', help: string = '') -> None:
-        if code == 'E0300' and self.gadt_equalities.len() > 0:
+        if code in ['E0300', 'E0321'] and self.gadt_equalities.len() > 0:
             let (text, explanation) = self.arm_diagnostic(message, note)
             self.errors.append(AnalysisIssue { token: token, code: code, message: describe_record_type(text), note: explanation, help: help })
             return

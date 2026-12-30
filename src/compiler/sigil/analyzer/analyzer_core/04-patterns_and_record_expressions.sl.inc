@@ -359,6 +359,13 @@
         let assigned: list[set[string]] = []
         let prior_bindings: list[PatternBinding] = []
         let invalid_arm = false
+        let indexed_match = false
+        if subject.contains('$') and enumeration is EnumLayout and expected != '' and node.kind == 'MatchExpression':
+            for at in 1..node.children.len():
+                let candidate = node.children.get(at).children.get(0)
+                if enumeration.variant_results.contains(variant_name(candidate)):
+                    indexed_match := true
+                    break
         for index in 1..node.children.len():
             let arm = node.children.get(index)
             let pattern = arm.children.get(0)
@@ -398,6 +405,12 @@
                     invalid_arm := true
                     continue
                 return ''
+            if indexed_match and not self.can_store(expected, kind, value):
+                let actual = self.records.shown(kind, source_types=true)
+                let wanted = self.records.shown(expected, source_types=true)
+                self.error(value.token, 'E0300', `This arm gives {actual}, and the match has the type {wanted} here`)
+                invalid_arm := true
+                continue
             if family == 'Option' and pattern.kind == 'WildcardPattern':
                 let absent_arm = false
                 let present_arm = false
