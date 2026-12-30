@@ -211,6 +211,37 @@ const VALUE = comptime compute()
     assert "E0406" in checked(native_check_binary, tmp_path, source)
 
 
+@pytest.mark.parametrize(
+    ("target", "expression", "code"),
+    [
+        ("list[Port]", "[80, 0]", "E0401"),
+        ("map[string, Port]", "{'http': 0}", "E0401"),
+        ("Option[list[Port]]", "[0]", "E0401"),
+        ("list[Tiny]", "[300]", "E0380"),
+    ],
+)
+def test_native_refined_parts_wait_for_their_values(
+    native_check_binary: Path, tmp_path: Path, target: str, expression: str, code: str
+) -> None:
+    source = f"""type Port = int32 where 1 <= value <= 65535
+type Tiny = int8 where value > 0
+const VALUE: {target} = comptime {expression}
+fn main():
+    print(VALUE)
+"""
+    assert checked(native_check_binary, tmp_path, source) == []
+    (error,) = build_errors(native_check_binary, tmp_path)
+    assert (error["code"], error["line"]) == (code, 3)
+
+
+@pytest.mark.parametrize(("target", "expression"), [("list[Port]", "['bad']"), ("array[Port, 1]", "![1, 2]")])
+def test_native_refined_parts_still_require_the_right_shape(
+    native_check_binary: Path, tmp_path: Path, target: str, expression: str
+) -> None:
+    source = f"type Port = int32 where value > 0\nconst VALUE: {target} = comptime {expression}\n"
+    assert checked(native_check_binary, tmp_path, source) == ["E0300"]
+
+
 def test_native_refinement_runs_the_condition_during_a_build(native_check_binary: Path, tmp_path: Path) -> None:
     source = """type Even = int32 where even(value)
 

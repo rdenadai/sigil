@@ -737,3 +737,20 @@ fn main():
     (error,) = build_errors(native_check_binary, tmp_path)
     assert (error["code"], error["line"], error["column"]) == ("E0401", 6, column)
     assert error["message"] == "81 is not a valid Even: requires even(value)"
+
+
+@pytest.mark.e2e
+def test_native_comptime_widens_the_parts_of_a_refined_value(native_codegen: Path, tmp_path: Path) -> None:
+    (tmp_path / "main.sl").write_text(
+        """type Port = int32 where 1 <= value <= 65535
+type Ratio = float64 where 0.0 <= value <= 1.0
+const ports: map[int64, Port] = comptime {5: 80}
+const ratios: list[Ratio] = comptime [0.5, 0.25]
+
+fn main():
+    print(ports.len())
+    print(ratios.get(1))
+"""
+    )
+    result = build_and_run(native_codegen, tmp_path)
+    assert (result.returncode, result.stdout, result.stderr) == (0, "1\n0.25\n", "")

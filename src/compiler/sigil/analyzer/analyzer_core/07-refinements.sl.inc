@@ -234,7 +234,7 @@
                     return expected
                 if self.errors.len() != before:
                     return ''
-            else if self.deferred_comptime and self.check_budget.checking and self.embedded_type(expected) == actual:
+            else if self.deferred_comptime and self.check_budget.checking and self.can_place_constant_part(expected, actual):
                 # The check has no value to prove. A build still visits every
                 # part and reports failed predicates before emitting code.
                 return expected

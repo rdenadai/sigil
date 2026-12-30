@@ -61,12 +61,14 @@
                 values.set(name, ConstantValue(imported.type_name, value))
         return values
 
-    fn comptime_expression(self, node: Node, expected: string) -> string:
+    fn comptime_expression(self, node: Node) -> string:
         let operand = node.children.get(0)
         let errors = self.errors.len()
         let outer = self.active_comptime_site
         self.active_comptime_site := node
-        let inferred = refinement_storage(self.expression_type(operand, expected))
+        # The operand is evaluated at its own type. Place each refined part
+        # only once, at the comptime site, after its value becomes available.
+        let inferred = refinement_storage(self.expression_type(operand, ''))
         self.active_comptime_site := outer
         if inferred == '' or self.errors.len() != errors:
             return ''

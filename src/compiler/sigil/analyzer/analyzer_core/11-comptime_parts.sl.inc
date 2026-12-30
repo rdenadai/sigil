@@ -1,3 +1,40 @@
+    # A cold check knows the shape, but not the values of the leaves.
+    # Keep incompatible types, lengths and nominal identities as errors.
+    fn can_place_constant_part(self, target: string, actual: string) -> bool:
+        if self.records.accepts(target, actual):
+            return true
+        if target.starts_with('.refined.'):
+            let wide = refinement_storage(target)
+            return (self.records.accepts(wide, actual) or
+                    wide in ['int8', 'int32', 'int64'] and actual in ['int8', 'int32', 'int64'])
+        let family = self.records.base(target)
+        let source = self.records.base(actual)
+        let parts = self.records.arguments(target)
+        if family == 'Option' and source != 'Option':
+            return self.can_place_constant_part(parts.get(0), actual)
+        if family == 'Union':
+            for part in parts:
+                if part.contains('.refined.') and self.can_place_constant_part(part, actual):
+                    return true
+            return false
+        let fields = self.records.arguments(actual)
+        if family == 'tuple...' and source in ['tuple', 'tuple...']:
+            for field in fields:
+                if not self.can_place_constant_part(parts.get(0), field):
+                    return false
+            return true
+        if family != source or parts.len() == 0 or parts.len() != fields.len():
+            return false
+        for index in 0..parts.len():
+            let part = parts.get(index)
+            let field = fields.get(index)
+            if family == 'array' and index == 1:
+                if part != field:
+                    return false
+            else if not self.can_place_constant_part(part, field):
+                return false
+        return true
+
     # Rebuild the typed container without changing a constant shared by other
     # uses. Each leaf carries its own proof or a pending runtime check.
     fn place_constant_part(self, node: Node, target: string, value: ConstantValue,
@@ -28,7 +65,10 @@
         let refinement = self.records.refinements.get(target)
         if refinement is RefinementLayout:
             let raw = refinement_storage(target)
-            if value.kind != raw and not (integer_type(value.kind) and integer_type(raw)):
+            if not self.records.accepts(raw, value.kind) and not (integer_type(value.kind) and integer_type(raw)):
+                return None
+            if raw in ['int8', 'int32', 'int64'] and not fits_integer(raw, value.number):
+                self.error(node.token, 'E0380', `Value {value.number} out of range for {raw}`)
                 return None
             let scalar = match constant_cast(raw, value):
                 Ok(converted) => converted
@@ -50,8 +90,14 @@
             if proven:
                 leaf.proven_refinement := target
             return leaf
-        if self.embedded_type(target) != value.kind:
+        if not self.can_place_constant_part(target, value.kind):
             return None
+        # Non-refined siblings may widen too, for example a map's
+        # int32 key when its destination is map[int64, Port].
+        if numeric_type(target) and numeric_type(value.kind):
+            return match constant_cast(target, value):
+                Ok(converted) => converted
+                Err(_) => None
         let types: list[string] = []
         if family in ['list', 'array', 'set', 'map', 'tuple', 'tuple...', 'Option']:
             for index in 0..value.items.len():

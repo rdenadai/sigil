@@ -424,7 +424,7 @@ export class ScalarAnalysis:
             let actual = self.expression_type(node.children.get(0), refinement_storage(node.value))
             return actual == refinement_storage(node.value) ? node.value : ''
         if node.kind == 'ComptimeExpression':
-            return self.comptime_expression(node, self.refinement_storage_hint(expected))
+            return self.comptime_expression(node)
         if node.kind == 'CustomNumericLiteral':
             return self.custom_numeric_type(node, node, false)
         if node.kind == 'NumericValuePlaceholder':
