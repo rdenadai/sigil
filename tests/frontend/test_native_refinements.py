@@ -575,3 +575,25 @@ fn main():
     )
     result = build_and_run(native_codegen, tmp_path)
     assert (result.returncode, result.stdout, result.stderr) == (0, "false\ntrue\ntrue\n4\n42\n5\n18\n", "")
+
+
+@pytest.mark.e2e
+def test_refinement_predicates_read_constants_and_shadow_value(native_codegen: Path, tmp_path: Path) -> None:
+    (tmp_path / "main.sl").write_text(
+        """const NAMES = ['a']
+type Name = string where value in NAMES
+
+pure fn some(test: Callable[int64, bool] & {}) -> bool:
+    return test(4)
+
+type Bound = int64 where some(lambda value => value == 4)
+
+fn main() -> None:
+    let label: Name = 'a'
+    let n: Bound = 3
+    print(label)
+    print(n)
+"""
+    )
+    result = build_and_run(native_codegen, tmp_path)
+    assert (result.returncode, result.stdout, result.stderr) == (0, "a\n3\n", "")

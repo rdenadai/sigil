@@ -332,7 +332,7 @@
             for index in 1..node.children.len():
                 let _ = self.scan_value(frame, node.children.get(index), module_name)
             return held < 0 ? -1 : arena.field(held, '*')
-        if node.kind in ['Parenthesized', 'NamedArgument', 'AwaitExpression']:
+        if node.kind in ['Parenthesized', 'NamedArgument', 'AwaitExpression', 'VerifiedRefinement']:
             return self.scan_value(frame, node.children.get(0), module_name)
         if node.kind in ['TernaryExpression', 'CoalesceExpression', 'MapEntry']:
             let value: int64 = -1
