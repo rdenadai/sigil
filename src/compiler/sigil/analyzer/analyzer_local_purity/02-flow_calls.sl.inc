@@ -192,12 +192,30 @@
         if node.kind != 'CallExpression':
             self.flow_failed := true
             return -1
+        let info = self.info(node, module_name)
+        # MapPart is a checked selector, never a value expression. Only the
+        # needle is evaluated, and a value search omits key hashing.
+        if (info is Annotation and info.reference_module == '@collection' and
+            info.variant in ['contains-key', 'contains-value'] and receiver >= 0):
+            let source = self.units.get(module_name)
+            if source is not ModuleExports:
+                self.flow_failed := true
+                return -1
+            let types = source.layouts.arguments(self.resolved_type(info.reference_name, module_name))
+            let element = arena.field(receiver, '*')
+            let needle = self.scan_value(frame, node.children.get(0), module_name)
+            if info.variant == 'contains-value':
+                self.compare(frame, node, module_name, types.get(1), element, needle)
+            else:
+                self.look_up(frame, node, module_name, types.get(0), element, needle)
+            return -1
         let arguments = self.arguments(frame, node, module_name)
+        if info is Annotation and info.reference_module == '@text-member':
+            return arena.make()
         for part in node.children:
             if part.kind == 'NamedArgument':
                 self.flow_failed := true
                 return -1
-        let info = self.info(node, module_name)
         if info is Annotation and info.reference_module == '@matrix-member':
             if node.value == 'set':
                 self.flow.write(frame, receiver, self.reason(site, module_name, `calls 'set' on it`))
@@ -208,6 +226,10 @@
             let source = binding is Annotation ? self.binding(binding.binding_index, module_name) : None
             let entries = source is Binding and source.type_name.starts_with('map[')
             return self.iterator_cell(receiver, entries)
+        if info is Annotation and info.reference_module == '@provided-text':
+            let kind = self.resolved_type(info.reference_name, module_name)
+            let _ = self.operate(frame, node, module_name, kind, 'to_string', [receiver])
+            return -1
         if info is Annotation and info.reference_module == '@provided-arithmetic':
             let kind = self.resolved_type(info.inferred, module_name)
             return self.operate(frame, node, module_name, kind, node.value, [receiver, ...arguments])
@@ -216,8 +238,6 @@
                 self.compare(frame, node, module_name, self.resolved_type(info.reference_name, module_name), receiver, arguments.get(0))
                 return -1
             return self.operate(frame, node, module_name, self.resolved_type(info.reference_name, module_name), node.value, [receiver, ...arguments])
-        if info is Annotation and info.reference_module == '@text-member':
-            return arena.make()
         let unit = self.units.get(module_name)
         if info is Annotation and info.reference_module in ['@bound-method', '@protocol-method'] and unit is ModuleExports:
             let protocol_type = unit.layouts.protocol_layout(info.reference_name)
