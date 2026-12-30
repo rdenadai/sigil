@@ -72,8 +72,9 @@
         let inner = OwnershipWalker(self.finishers, self.bindings, self.scope, self.records, self.builtin_clone,
                                     self.member_receivers, self.iterator_sites, self.catalog, self.distributed_calls)
         inner.enclosing := self.snapshot(self.enclosing)
-        for place in self.places.values():
-            inner.enclosing.set(place.name, place)
+        for key, place in self.places:
+            if key == place.name:
+                inner.enclosing.set(place.name, place)
         for name in self.local_names:
             if self.places.get(name) is None:
                 inner.enclosing.remove(name)

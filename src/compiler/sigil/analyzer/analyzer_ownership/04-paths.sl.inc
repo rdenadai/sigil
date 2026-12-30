@@ -43,7 +43,7 @@
         for name in source.keys():
             let current = source.get(name)
             if current is OwnedPlace:
-                let copied = OwnedPlace(name, current.kind, current.word, current.declared)
+                let copied = OwnedPlace(current.name, current.kind, current.word, current.declared)
                 copied.given_to := current.given_to
                 copied.ended := current.ended
                 copied.reason := current.reason
@@ -63,6 +63,24 @@
     fn condition_name(self, condition: Node) -> string:
         return condition.kind == 'Identifier' ? ''.join(['`', condition.value, '`']) : 'this condition'
 
+    # A shadowed declaration remains subject to exits, holds and finally.
+    # Retain it under a key no source identifier can have until scope exit.
+    fn hidden_key(self, place: OwnedPlace) -> string:
+        return `@{place.name}:{place.declared.line}:{place.declared.column}`
+
+    fn bind_name(self, name: string) -> None:
+        let outer = self.places.remove(name)
+        if outer is OwnedPlace:
+            self.places.set(self.hidden_key(outer), outer)
+        self.local_names.add(name)
+
+    fn outside_key(self, place: OwnedPlace, outer: map[string, OwnedPlace]) -> string:
+        let named = outer.get(place.name)
+        if named is OwnedPlace and named.declared == place.declared:
+            return place.name
+        let hidden = self.hidden_key(place)
+        return outer.contains(hidden) ? hidden : ''
+
     fn branch(self, statements: list[Node], signature: Signature, before: map[string, OwnedPlace],
               token: Token, reason: string, bound: list[Node] = []) -> Option[OwnershipPath]:
         self.places := self.snapshot(before)
@@ -70,20 +88,21 @@
         let scoped: set[string] = {}
         for name in names:
             scoped.add(name)
-        for binding in bound:
-            scoped.add(binding.value)
         self.local_names := scoped
+        for binding in bound:
+            self.bind_name(binding.value)
         let reaches_end = self.body(statements, signature)
         self.local_names := names
         if not reaches_end:
             return None
         let after: map[string, OwnedPlace] = {}
         for place in self.places.values():
-            if before.get(place.name) is None:
+            let key = self.outside_key(place, before)
+            if key == '':
                 if place.ended is None or place.held:
                     self.report_unfinished(place, place.declared, 'at the end of its block')
             else:
-                after.set(place.name, place)
+                after.set(key, place)
         return OwnershipPath(after, token, reason)
 
     fn conditional(self, node: Node, signature: Signature) -> bool:
@@ -170,10 +189,6 @@
         if bounded:
             let source = node.children.get(1)
             self.expression(source, 'part')
-            for binding in targets:
-                if self.places.get(binding.value) is not None:
-                    self.unknown(binding.token)
-                    return false
             if targets.len() > 0:
                 self.stored_names(source, source, false)
             if self.result.unsupported is not None:

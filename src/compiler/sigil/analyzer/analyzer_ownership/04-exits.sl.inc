@@ -26,14 +26,15 @@
             cycle.breaks.append(path)
 
     fn check_leaving(self, path: OwnershipPath, outer: map[string, OwnedPlace]) -> None:
-        let names: list[string] = []
+        let remaining: map[string, OwnedPlace] = {}
         for place in path.places.values():
-            if outer.get(place.name) is None:
+            let key = self.outside_key(place, outer)
+            if key == '':
                 if place.ended is None or place.held:
                     self.report_unfinished(place, path.token, path.reason)
-                names.append(place.name)
-        for name in names:
-            path.places.remove(name)
+            else:
+                remaining.set(key, place)
+        path.places := remaining
 
     fn catches_all(self, pattern: Node) -> bool:
         if pattern.kind in ['Identifier', 'IdentifierPattern', 'WildcardPattern']:
@@ -69,7 +70,9 @@
                     continue
                 exhaustive := exhaustive or clause.children.len() == 1 or self.catches_all(clause.children.get(0))
                 let statements = clause.children.get(clause.children.len() - 1).children
-                let handled = self.branch(statements, signature, caught, clause.token, 'when an error is caught')
+                let bound: list[Node] = clause.children.len() == 1 ? [] : self.bound_names(clause.children.get(0))
+                let anchor = statements.len() == 0 ? clause.token : statements.get(0).token
+                let handled = self.branch(statements, signature, caught, anchor, 'when an error is caught', bound=bound)
                 if handled is OwnershipPath:
                     paths.append(handled)
             if frame.failures.len() > 0 and not exhaustive:
@@ -88,19 +91,21 @@
         let ended = self.places
         let before = self.snapshot(reaches_end ? ended : frame.leaving.get(0).path.places)
         for item in frame.leaving:
-            for place in item.path.places.values():
-                if place.ended is not None:
-                    before.set(place.name, place)
+            for key, place in item.path.places:
+                let previous = before.get(key)
+                if place.ended is not None and (previous is not OwnedPlace or previous.ended is None or
+                    previous.held and (not place.held or place.held_depth < previous.held_depth)):
+                    before.set(key, place)
         let after = self.branch(clause.children, signature, before, clause.token, 'when the `finally` block ends')
         if after is not OwnershipPath:
             return false
-        for place in after.places.values():
-            let prior = before.get(place.name)
-            if prior is OwnedPlace and prior.ended is None and place.ended is not None:
+        for key, place in after.places:
+            let prior = before.get(key)
+            if prior is OwnedPlace and (prior.ended != place.ended or prior.held_depth != place.held_depth):
                 if reaches_end:
-                    ended.set(place.name, place)
+                    ended.set(key, place)
                 for item in frame.leaving:
-                    item.path.places.set(place.name, place)
+                    item.path.places.set(key, place)
         for item in frame.leaving:
             self.travel(item.path, item.destination, item.failure, item.again)
         self.places := ended

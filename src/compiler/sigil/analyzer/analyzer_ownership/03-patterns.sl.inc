@@ -90,6 +90,7 @@
                 let place = self.places.remove(bound.value)
                 if place is OwnedPlace:
                     hidden.set(bound.value, place)
+                    self.places.set(self.hidden_key(place), place)
             let text = self.literal_result_pattern(pattern)
             let reason = text == '' ? 'when the match takes this arm' : ''.join(['when the match takes `', text, '`'])
             let body = arm.children.get(arm.children.len() - 1)
@@ -106,10 +107,11 @@
                 path := OwnershipPath(self.snapshot(self.places), arm.token, reason)
             self.local_names := names
             for place in hidden.values():
-                before.set(place.name, place)
-                unmatched.set(place.name, place)
+                let key = self.hidden_key(place)
+                before.set(place.name, before.remove(key) ?? place)
+                unmatched.set(place.name, unmatched.remove(key) ?? place)
                 if path is OwnershipPath:
-                    path.places.set(place.name, place)
+                    path.places.set(place.name, path.places.remove(key) ?? place)
             if path is OwnershipPath:
                 paths.append(path)
             self.places := before

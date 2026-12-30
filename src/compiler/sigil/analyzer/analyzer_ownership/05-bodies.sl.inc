@@ -2,12 +2,9 @@
         if node.kind in ['OwnedDeclaration', 'VariableDeclaration', 'ConstantDeclaration']:
             let owned = node.kind == 'OwnedDeclaration'
             let decl = owned ? node.children.get(0) : node
-            if self.places.get(decl.value) is not None:
-                self.unknown(decl.token)
-                return false
             for child in decl.children:
                 self.expression(child, 'alias')
-            self.local_names.add(decl.value)
+            self.bind_name(decl.value)
             if owned:
                 let kind = self.binding_kind(decl)
                 self.places.set(decl.value, OwnedPlace(decl.value, kind, node.value, decl.token))
@@ -22,7 +19,7 @@
                 if node.kind == 'DestructuringAssignment':
                     self.assign_name(part, node)
                 else:
-                    self.local_names.add(part.value)
+                    self.bind_name(part.value)
         else if node.kind == 'ConditionalStatement':
             return self.conditional(node, signature)
         else if node.kind == 'MatchStatement':
