@@ -208,17 +208,25 @@
         else if part.children.len() != 0:
             return None
         let parameter = self.active_generics.aliases.get(name, name)
-        let known = (self.active_generics.names.contains(parameter) or self.records.named_type(name) or
+        let known = (name == 'Error' or self.active_generics.names.contains(parameter) or self.records.named_type(name) or
                     (name == 'PipelineError' and self.records.contains(PIPELINE_ERROR_KIND)) or
                     self.records.contains(name) or self.records.enum_type(name) is not None or
                     self.records.class_types.get(name) is not None or self.records.protocol_layout(name) is not None)
         return known ? Node('TypeAnnotation', name, target.token, arguments) : None
 
     fn testable_protocol(self, kind: string) -> bool:
+        if kind.starts_with('.row.'):
+            return false
         return kind == 'sigil_module_3_std_8_language_4_core___Error' or self.records.protocol_layout(kind) is not None
 
     fn protocol_display(self, kind: string) -> string:
-        return kind == 'sigil_module_3_std_8_language_4_core___Error' ? 'Error' : self.records.shown(kind)
+        return kind == 'sigil_module_3_std_8_language_4_core___Error' ? 'Error' : self.records.shown(kind, source_types=true)
+
+    fn protocol_test_advice(self, kind: string, selected: string, subject: string) -> string:
+        if self.records.enum_type(kind) is EnumLayout:
+            return `Keep the {selected} in a field of a record, and test for the record`
+        let expected = self.testable_protocol(kind) ? self.protocol_display(kind) : subject
+        return `Test for a class or a record that conforms to {expected}`
 
     fn protocol_test_arguments(self, written: Node) -> bool:
         if written.kind != 'TypeAnnotation' or written.children.len() != 0 or self.records.named_type(written.value):
@@ -267,7 +275,7 @@
         if layout is not RecordLayout and not known_class:
             self.error(written.token, 'E0322', `A value of protocol {subject_name} cannot be tested for {concrete_name}`,
                 note='A protocol value holds an object of a class, or a record',
-                help=`Test for a class or a record that conforms to {subject_name}`)
+                help=self.protocol_test_advice(concrete, concrete_name, subject_name))
             return false
         let failure = self.records.value_conformance(concrete, subject, self.active_generics)
         if failure != '':
@@ -279,6 +287,9 @@
             return self.check_pattern(pattern.children.get(0), concrete, names)
         if layout is RecordLayout:
             return self.record_pattern_fields(pattern, concrete, layout, names)
+        let object_layout = self.classes.get(self.records.base(concrete))
+        if object_layout is ClassLayout:
+            return self.destructured_class(pattern, concrete, object_layout, [], {}, matching=names)
         self.skip(pattern.token)
         return false
 
@@ -302,11 +313,12 @@
             if self.records.get(requested) is None and self.classes.get(self.records.base(requested)) is None:
                 self.error(type_node.token, 'E0322', `A value of protocol {actual_name} cannot be tested for {requested_name}`,
                            note='A protocol value holds an object of a class, or a record',
-                           help=`Test for a class or a record that conforms to {actual_name}`)
+                           help=self.protocol_test_advice(requested, requested_name, actual_name))
                 return ''
             let failure = self.records.value_conformance(requested, held, self.active_generics)
             if failure != '':
-                self.error(type_node.token, 'E0322', `A value of protocol {actual_name} never holds {requested_name}`, note=failure)
+                self.error(type_node.token, 'E0322', `A value of protocol {actual_name} never holds {requested_name}`,
+                           note=failure, help=`Test for a type that conforms to {actual_name}`)
                 return ''
             self.annotate(node, 'bool', '@type-test', requested)
             return 'bool'

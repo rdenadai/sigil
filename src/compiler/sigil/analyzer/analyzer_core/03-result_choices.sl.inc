@@ -4,7 +4,7 @@
         if required == 'int8' and not self.fits_narrow_literal(required, value):
             return false
         if required == 'sigil_module_3_std_8_language_4_core___Error':
-            let reason = self.records.error_conformance(placed)
+            let reason = self.records.value_conformance(placed, required, self.active_generics)
             if reason != '':
                 self.error(value.token, 'E0305', reason)
                 return false

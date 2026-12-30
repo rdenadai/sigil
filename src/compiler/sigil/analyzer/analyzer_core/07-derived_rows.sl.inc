@@ -47,7 +47,7 @@
                     if not collected.add(request.value):
                         self.error(request.token, 'E0410', `'{request.value}' is already in this @derive`, help='Remove one of the two')
                         return generated
-                    for routine in self.record_arithmetic_functions(layout, request):
+                    for routine in self.record_arithmetic_functions(node, layout, request):
                         generated.append(routine)
                     continue
                 if derived_protocol is not RecordLayout or derived_protocol.name not in [
@@ -92,6 +92,18 @@
         for node in nodes:
             let record_layout = node.kind == 'RecordDeclaration' ? self.records.get(node.value) : None
             let enumeration = node.kind == 'EnumDeclaration' ? self.records.enum_type(node.value) : None
+            if record_layout is RecordLayout:
+                for request in self.derived_names.get(node.value, []):
+                    if request.value not in ['Addable', 'Subtractable', 'Negatable']:
+                        continue
+                    let method = request.value == 'Addable' ? 'add' : request.value == 'Subtractable' ? 'subtract' : 'negate'
+                    for field in record_layout.fields:
+                        if field.kind.contains('$'):
+                            continue
+                        if self.records.value_conformance(field.kind, request.value, record_layout.generics) != '':
+                            self.error(request.token, 'E0410', `'{node.value}' cannot derive {request.value}: the field '{field.name}' does not have it`,
+                                       note=`Values of type {self.records.shown(field.kind)} have no '{method}'`)
+                            return
             let kind = (record_layout is RecordLayout and record_layout.ordered_by_fields and record_layout.generics.names.len() == 0 ? record_layout.name :
                         enumeration is EnumLayout and enumeration.ordered_by_fields and enumeration.generics.names.len() == 0 ? enumeration.name : '')
             if kind == '':
@@ -101,10 +113,10 @@
                 let note = problem.note == '' ? 'The fields of the type do not have a finite order' : problem.note
                 self.error(node.token, 'E0410', `'{node.value}' cannot derive Comparable`, note=note, help=problem.help)
 
-    fn record_arithmetic_functions(self, layout: RecordLayout, request: Node) -> list[Node]:
-        if layout.generics.names.len() != 0:
-            self.skip(request.token)
-            return []
+    fn record_arithmetic_functions(self, node: Node, layout: RecordLayout, request: Node) -> list[Node]:
+        let parameters = layout.generics.names
+        let generics = parameters.len() == 0 ? '' : `[{', '.join(parameters)}]`
+        let record_type = `GeneratedRecord{generics}`
         let name = request.value == 'Addable' ? 'add' : request.value == 'Subtractable' ? 'subtract' : 'negate'
         let names = {'derive_arithmetic': record_static_name(layout.source_name, name), 'GeneratedRecord': layout.source_name}
         let fields: list[string] = []
@@ -125,9 +137,9 @@
                 names.set(parameter, alias)
                 supplied := `{parameter}({supplied})`
             fields.append(`{field.name}: {supplied}`)
-        let parameters = name == 'negate' ? 'left: GeneratedRecord' : 'left: GeneratedRecord, right: GeneratedRecord'
-        let lines = [`fn derive_arithmetic({parameters}) -> GeneratedRecord:`,
-                     `    return GeneratedRecord \{ {', '.join(fields)} \}`]
+        let operands = name == 'negate' ? `left: {record_type}` : `left: {record_type}, right: {record_type}`
+        let lines = [`fn derive_arithmetic{generics}({operands}) -> {record_type}:`,
+                     `    return {record_type} \{ {', '.join(fields)} \}`]
         let scanned = scan(lines)
         let parsed = Parser(scanned.tokens).parse()
         if scanned.errors.len() != 0 or parsed.errors.len() != 0:
@@ -135,7 +147,12 @@
             return []
         let offset = self.exports.contract_lines.len() + self.generated_positions
         self.generated_positions += lines.len() + 1
-        return [self.derived_source_node(parsed.nodes.get(0), names, {}, offset)]
+        let generated = self.derived_source_node(parsed.nodes.get(0), names, {}, offset)
+        if parameters.len() == 0:
+            return [generated]
+        let bounds = self.derived_parameters(node.children.get(0), layout.generics, request.value)
+        let children = [generated.children.get(0), generated.children.get(1), generated.children.get(2), bounds, generated.children.get(4)]
+        return [Node(generated.kind, generated.value, generated.token, children)]
 
     fn sqlite_row_functions(self, node: Node, layout: RecordLayout, request: Node) -> list[Node]:
         let library = self.modules.get('std.data.sqlite')

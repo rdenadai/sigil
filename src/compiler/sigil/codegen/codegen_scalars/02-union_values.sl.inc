@@ -101,6 +101,9 @@
                     index := child
                     break
         if index < 0:
+            let structural = self.unit.analysis.records.union_storage_member(value.kind, target)
+            index := self.union_member_index(parts, structural)
+        if index < 0:
             return Err(unsupported(node))
         return Ok(self.pack_union(target, try self.convert(value, parts.get(index), node), index))
 

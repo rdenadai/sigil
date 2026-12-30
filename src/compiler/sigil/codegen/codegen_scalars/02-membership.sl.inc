@@ -11,6 +11,8 @@
         else if annotation is Annotation and (annotation.reference_module == '@class-membership' or
             annotation.reference_module == '@bound-membership' and self.layouts.object_layout(kind) is LoweredClass):
             found := try self.class_contains(lhs, rhs, kind)
+        else if self.layouts.protocol_layout(kind) is LoweredProtocol:
+            found := try self.protocol_contains(lhs, rhs, kind)
         else if kind.starts_with('range['):
             let item = try self.range_number(lhs)
             found := self.range_contains(try self.range_source(rhs), item)
@@ -38,6 +40,25 @@
             found := self.output(`icmp ne i8 {present}, 0`)
         let value = node.value == 'not in' ? self.output(`xor i1 {found}, true`) : found
         return Ok(Operand { kind: 'bool', value: value })
+
+    fn protocol_contains(self, needle: Node, container: Node, kind: string) -> Result[string, CodegenError]:
+        let layout = self.layouts.protocol_layout(kind)
+        if layout is not LoweredProtocol:
+            return Err(unsupported(container))
+        let method = layout.source.methods.get('contains')
+        let index = layout.slot('contains')
+        if method is not ClassMethod or index < 0:
+            return Err(unsupported(container))
+        # The left operand must run before the receiver, even though the
+        # indirect call passes the receiver first.
+        let start = self.managed_slots.len()
+        let wanted = method.signature.parameter_types.get(0)
+        let item = self.hold_argument(try self.convert(try self.expression(needle), wanted, needle))
+        let receiver = self.hold_argument(try self.expression(container))
+        let target = self.protocol_slot(self.protocol_part(receiver, 1), index)
+        let found = self.object_invoke(target, 'bool', [item], self.protocol_part(receiver, 0))
+        self.release_temporaries(start)
+        return Ok(found.value)
 
     fn class_contains(self, needle: Node, container: Node, kind: string) -> Result[string, CodegenError]:
         let layout = self.layouts.object_layout(kind)

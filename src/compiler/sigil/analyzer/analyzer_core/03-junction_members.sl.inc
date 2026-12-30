@@ -207,10 +207,28 @@
             self.place_protocol(node, source, target, requirement, anchor)
             return
         let family = self.records.base(source)
-        if family != self.records.base(target):
-            return
+        let destination_family = self.records.base(target)
         let members = self.records.arguments(source)
         let destinations = self.records.arguments(target)
+        if family == 'Union':
+            for member in members:
+                self.place_junction_members(node, member, target, anchor)
+            return
+        if destination_family == 'Union':
+            let selected = self.records.union_storage_member(source, target)
+            if selected != '':
+                self.place_junction_members(node, source, selected, anchor)
+            return
+        if destination_family == 'Option' and family != 'Option':
+            if source != 'none':
+                self.place_junction_members(node, source, destinations.get(0), anchor)
+            return
+        if destination_family == 'tuple...' and family in ['tuple', 'tuple...']:
+            for member in members:
+                self.place_junction_members(node, member, destinations.get(0), anchor)
+            return
+        if family != destination_family:
+            return
         if self.records.junction(source):
             for member in members:
                 for destination in destinations:
@@ -370,6 +388,10 @@
         if not self.junction_callable_members(kind, members, 0) or members.len() == 0:
             self.error(node.token, 'E0364', `'{node.value}' is not callable`)
             return ''
+        for child in node.children:
+            if child.kind == 'TypeArguments':
+                self.error(node.token, 'E0382', 'Callable junctions do not accept type arguments')
+                return ''
         let parameters = self.records.arguments(members.get(0))
         let count = parameters.len() - 1
         let returns = parameters.get(count)
@@ -481,8 +503,8 @@
             self.skip(member.token)
             return ''
         let index = types.children.get(0)
-        if index.kind != 'TypeAnnotation' or index.children.len() != 0:
-            self.skip(index.token)
+        if index.kind != 'TypeAnnotation' or index.children.len() != 0 or index.token.kind != 'IDENTIFIER':
+            self.error(index.token, 'E0382', 'Callable junctions do not accept type arguments')
             return ''
         let position = self.expression_type(junction_field_index(index))
         if position == '':

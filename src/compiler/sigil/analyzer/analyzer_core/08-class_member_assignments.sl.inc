@@ -158,7 +158,7 @@
             let method = arithmetic_method(operation)
             let provided_operation = method != '' and (self.records.record_arithmetic(kind, method) is Signature or
                                      self.records.has_core_method(kind, method, allow_user_effects=true))
-            if not provided_operation and (not numeric_type(kind) or not numeric_type(actual)):
+            if not provided_operation and not kind.starts_with('$') and (not numeric_type(kind) or not numeric_type(actual)):
                 self.skip(node.token)
                 return ''
             let token = Token { ...node.token, kind: operation, value: operation }

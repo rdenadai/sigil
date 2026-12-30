@@ -25,7 +25,7 @@
         let declared = self.signatures.get(qualified(JSON_MODULE, name))
         if declared is not Signature:
             return Err(unsupported(node))
-        let codec = self.specialize_json_codec(declared, kind)
+        let codec = self.specialize_derived_function(declared, kind)
         let start = self.managed_slots.len()
         let values = try self.call_arguments(node, codec.signature, JSON_MODULE, codec.label)
         let result = self.object_invoke(codec.label, codec.signature.return_type, values)
@@ -52,14 +52,14 @@
         let declared = self.signatures.get(qualified(scope, target))
         if declared is not Signature:
             return Err(unsupported(node))
-        let codec = self.specialize_json_codec(declared, receiver.kind)
+        let codec = self.specialize_derived_function(declared, receiver.kind)
         let start = self.managed_slots.len()
         let input = self.hold_argument(receiver)
         let result = self.object_invoke(codec.label, codec.signature.return_type, [input])
         self.release_temporaries(start)
         return Ok(result)
 
-    fn specialize_json_codec(self, declared: Signature, kind: string) -> FunctionSpecialization:
+    fn specialize_derived_function(self, declared: Signature, kind: string) -> FunctionSpecialization:
         let callee = symbol(declared.module_name, declared.name)
         if declared.generics.names.len() == 0:
             return FunctionSpecialization(callee, declared, {})

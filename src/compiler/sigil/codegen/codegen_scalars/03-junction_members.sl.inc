@@ -92,6 +92,8 @@
             return Ok(Operand { kind: kind, value: self.pack_complex(a, b) })
         if operation == '-' and floating(kind):
             return Ok(Operand { kind: kind, value: self.output(`fneg {ty} {value}`) })
+        if operation == '-' and (self.layouts.object_layout(kind) is LoweredClass or self.layouts.record_layout(kind) is LoweredRecord):
+            return self.lower_core_arithmetic(input, 'negate', [], node)
         if operation == '-' and signed(kind):
             return Ok(Operand { kind: kind, value: self.checked('ssub', kind, '0', value, node.token) })
         return Err(unsupported(node))

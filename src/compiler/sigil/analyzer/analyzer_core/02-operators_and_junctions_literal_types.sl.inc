@@ -103,7 +103,8 @@
             return target
         if (target.contains('.refined.') or actual.contains('.refined.')) and self.records.accepts(target, actual):
             return target
-        if self.records.base(target) == 'Option' and self.records.accepts(target, actual):
+        if self.records.base(target) == 'Option' and (self.records.accepts(target, actual) or
+            self.contains_protocol_element(target) and self.can_store(target, actual, value)):
             return target
         if self.classes.get(self.records.base(target)) is ClassLayout and self.records.accepts(target, actual):
             return target
@@ -161,7 +162,7 @@
             let spread = item.kind == 'SpreadExpression' and family == 'list'
             spreads := spreads or spread
             let item_hint = hint == '' and self.contextual_match(item) ? contextual_element : hint
-            let actual = spread ? self.list_spread_type(item, hint) : self.expression_type(item, item_hint)
+            let actual = spread ? self.list_spread_type(item, hint, node.token) : self.expression_type(item, item_hint)
             if actual == '':
                 return ''
             let placed = hint == '' ? refinement_storage(actual) : actual
@@ -194,6 +195,8 @@
                     if joined != '':
                         element := joined
                         continue
+                    if self.reject_protocol_literal(node, family, element, placed):
+                        return ''
                 self.skip(item.token)
                 return ''
             element := placed
@@ -206,6 +209,25 @@
             self.place_enum_choice(item, element)
         let shape = family == 'array' ? [element, string(node.children.len())] : [element]
         return self.checked_collection(self.records.apply_type(family, shape), node.token)
+
+    fn reject_protocol_literal(self, node: Node, family: string, left: string, right: string) -> bool:
+        if self.records.protocol_layout(left) is None and self.records.protocol_layout(right) is None:
+            return false
+        let member = self.records.protocol_layout(left) is RecordLayout ? left : right
+        let other = member == left ? right : left
+        let shown = self.records.shown(member, source_types=true)
+        let misfit = self.records.shown(other, source_types=true)
+        let union_type = self.records.shown(self.records.union_type([left, right]), source_types=true)
+        let row = member.starts_with('.row.')
+        let label = row ? 'row type' : 'protocol'
+        let hidden = row ? 'row' : 'protocol'
+        let advice = self.records.value_conformance(other, member, self.active_generics) == '' ?
+            `Annotate the {family} as {family}[{shown}]` :
+            `{misfit} does not satisfy {shown}, so leave it out of the {family}`
+        self.error(node.token, row ? 'E0312' : 'E0300', `{union_type} has {label} member {shown}`,
+                   note=`A union tags each member by its concrete type, and a {hidden} value hides it`,
+                   help=`{advice}, or use the record or class types themselves as union members`)
+        return true
 
     fn common_sequence_member(self, left: string, right: string) -> string:
         if (self.records.is_callable_kind(left) and self.records.is_callable_kind(right) and

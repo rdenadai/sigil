@@ -94,6 +94,8 @@
                 if placed == '':
                     return ''
                 actual_types.set(index, placed)
+                if written.contains('$') and self.records.protocol_layout(written) is RecordLayout:
+                    self.records.infer_protocol_application(written, placed, signature.generics, bindings, self.active_generics)
                 let conflict = self.infer_call_argument(written, placed, fixed, bindings)
                 if conflict != '':
                     self.error(node.token, 'E0373', conflict)
@@ -194,6 +196,11 @@
                         return ''
         for name in signature.generics.names:
             let argument = bindings.get(`${name}`, '')
+            if refinement_storage(argument) != argument and fixed.get(`${name}`) is None:
+                for bound in signature.generics.bounds.get(name, []):
+                    if bound in ['Addable', 'Subtractable', 'Multipliable', 'Divisible', 'Negatable']:
+                        bindings.set(`${name}`, refinement_storage(argument))
+                        break
             if self.records.stores_c_pointer(argument):
                 self.error(node.token, 'E0338', `Type argument {name} of '{signature.name}' is {argument}; a C pointer cannot be a type argument`,
                            help='Pass the C pointer to a function that is not generic')

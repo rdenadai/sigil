@@ -47,15 +47,21 @@
             return self.expression(source)
         if source_element != '' and self.unit.analysis.records.accepts(element, source_element):
             return self.convert(try self.expression(source), kind, item)
-        if list_element(self.node_kind(item)) != element:
+        # The cursor writes the source representation. Convert only after
+        # collecting it, since Option and Union elements have a different ABI.
+        let spread = self.node_kind(item)
+        let actual = list_element(spread)
+        if actual == '':
             return Err(unsupported(item))
-        let iterator = try self.source_iterator(source, element)
-        if iterator_element(source_kind) != '' or self.layouts.object_layout(source_kind) is LoweredClass:
-            let collected = self.collect_iterator(iterator, `Result[{kind}, {PIPELINE_ERROR_KIND}]`, element, item.token)
-            return self.propagate_result(collected, item)
+        self.element_types.add(actual)
+        let iterator = try self.source_iterator(source, actual)
+        if (iterator_element(source_kind) != '' or self.layouts.object_layout(source_kind) is LoweredClass or
+            self.layouts.protocol_layout(source_kind) is LoweredProtocol):
+            let collected = self.collect_iterator(iterator, `Result[{spread}, {PIPELINE_ERROR_KIND}]`, actual, item.token)
+            return self.convert(try self.propagate_result(collected, item), kind, item)
         self.native_declarations.set('sigil_iterator_to_list', 'declare ptr @sigil_iterator_to_list(ptr, ptr)')
-        let value = self.output(`call ptr @sigil_iterator_to_list(ptr {iterator.value}, ptr @{element_operations(element)})`)
-        return Ok(Operand { kind: kind, value: value, owned: true })
+        let value = self.output(`call ptr @sigil_iterator_to_list(ptr {iterator.value}, ptr @{element_operations(actual)})`)
+        return self.convert(Operand { kind: spread, value: value, owned: true }, kind, item)
 
     fn list_literal(self, node: Node, kind: string) -> Result[Operand, CodegenError]:
         let element = list_element(kind)
@@ -122,7 +128,8 @@
                 held := true
                 break
         let stable = held ? self.hold_argument(receiver) : receiver
-        let element = family == 'list' ? list_element(receiver.kind) : array_parts(receiver.kind).get(0)
+        let element = family == 'list' ? list_element(receiver.kind) :
+            family == 'tuple' ? variadic_tuple_element(receiver.kind) : array_parts(receiver.kind).get(0)
         let result = try self.sequence_operation(stable, member, element, token, family)
         if not held:
             self.release(receiver)
@@ -196,7 +203,8 @@
             self.release(value)
             self.check_indexed_status(status, receiver, index, name, token)
             return Ok(Operand { kind: 'none', value: '' })
-        let access = family == 'array' ? 'sigil_array_get' : name == 'remove' ? 'sigil_list_pop' : list_access_name(element, 'get')
+        let access = family == 'array' ? 'sigil_array_get' : family == 'tuple' ? 'sigil_tuple_get' :
+            name == 'remove' ? 'sigil_list_pop' : list_access_name(element, 'get')
         let status = self.output(`call i8 @{access}({arguments})`)
         self.check_indexed_status(status, receiver, index, name, token)
         return Ok(Operand { kind: element, value: self.load_element(slot, element), owned: self.needs_storage(element) })

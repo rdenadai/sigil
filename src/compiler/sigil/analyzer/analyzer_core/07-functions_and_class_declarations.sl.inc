@@ -317,8 +317,12 @@
                 let renamed = `{name}'`
                 method_types.names.set(index, renamed)
                 method_types.aliases.set(name, renamed)
-        self.set_generic_bounds(header.get(3), member.token, method_types)
         let generics = self.combined_generics(layout.generics, method_types)
+        self.set_generic_bounds(header.get(3), member.token, generics)
+        if layout.generics.names.len() > 0:
+            for name in method_types.names:
+                if generics.bounds.contains(name):
+                    method_types.bounds.set(name, generics.bounds.get(name, []))
         if constructor and static_method:
             self.error(member.token, 'E0378', `Constructor 'new' cannot be static`)
             return

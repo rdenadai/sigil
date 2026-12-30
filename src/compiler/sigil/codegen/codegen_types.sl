@@ -222,6 +222,7 @@ export class LoweredTypes:
     protocols: map[string, LoweredProtocol] = {}
     protocol_modules: map[string, string] = {}
     pub witnesses: map[string, ProtocolWitness] = {}
+    pub protocol_class_tests: set[string] = {}
     enum_modules: map[string, string] = {}
     pub annotation_indices: map[string, map[string, Annotation]] = {}
     pub specialization_indices: map[string, map[string, SpecializedCall]] = {}

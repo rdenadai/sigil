@@ -240,6 +240,8 @@
             'Divisible' => 'divide'
             'Negatable' => 'negate'
             _ => ''
+        if arithmetic != '' and actual.starts_with('.refined.'):
+            return self.conformance(refinement_storage(actual), required, active)
         if arithmetic != '' and object_layout is ClassLayout:
             let owner = self.root_method(actual, arithmetic)
             if owner is ClassLayout and owner.name == object_layout.name and self.has_core_method(actual, arithmetic):
@@ -247,7 +249,12 @@
                 if implementation is ClassMethod and not implementation.signature.blocking and not implementation.signature.asynchronous:
                     return ''
             return bound_failure(self.shown(actual), protocol_name)
-        if arithmetic != '' and self.record_arithmetic(actual, arithmetic) is Signature:
+        if arithmetic != '' and layout is RecordLayout and self.record_arithmetic(actual, arithmetic) is Signature:
+            let bindings = self.bindings(layout, actual)
+            for field in layout.fields:
+                let kind = self.substitute(field.kind, bindings)
+                if kind == actual or self.value_conformance(kind, required, active) != '':
+                    return `Field '{layout.source_name}.{field.name}': Values of type {self.shown(kind)} have no '{arithmetic}'`
             return ''
         if arithmetic not in ['', 'negate'] and self.base(actual) == 'Matrix':
             let element = self.arguments(actual).get(0)
@@ -263,7 +270,7 @@
             'Hashable' => self.hashable(actual, active, 0)
             'Comparable' => numeric_type(actual) and actual != 'complex' or actual in ['string', 'char']
             'Sized' => actual == 'string' or self.base(actual) in ['list', 'set', 'map', 'array', 'tuple', 'tuple...']
-            'Addable' => numeric_type(actual) or actual == 'string'
+            'Addable' => numeric_type(actual)
             'Subtractable' => numeric_type(actual)
             'Multipliable' => numeric_type(actual)
             'Divisible' => floating_type(actual) or actual == 'complex'
@@ -272,7 +279,7 @@
         if accepts:
             return ''
         if layout is RecordLayout:
-            return `Record '{layout.name}' cannot conform to protocol '{protocol_name}' with methods`
+            return `Record '{layout.source_name}' cannot conform to protocol '{protocol_name}' with methods`
         return bound_failure(actual, protocol_name)
 
     pub fn protocol_bindings(self, layout: RecordLayout, kind: string, receiver: string) -> map[string, string]:
@@ -469,10 +476,26 @@
             return true
         return refinement_storage(kind) in ['none', 'bool', 'byte', 'char', 'complex', 'float32', 'float64', 'int8', 'int32', 'int64', 'string']
 
+    # Prefer an existing payload. A structural conversion must identify
+    # exactly one arm so that analysis and lowering agree on the tag.
+    pub fn union_storage_member(self, source: string, target: string) -> string:
+        let members = self.arguments(target)
+        if members.contains(source):
+            return source
+        let found = ''
+        for candidate in members:
+            if self.junction_retype(source, candidate, lifted=false):
+                if found != '':
+                    return ''
+                found := candidate
+        return found
+
     pub fn junction_retype(self, kind: string, place: string, lifted: bool = true) -> bool:
         if (kind == place or refinement_storage(kind) == place or
             self.refinements.get(place) is RefinementLayout and self.accepts(place, kind)):
             return true
+        if kind == JSON_TYPE or place == JSON_TYPE:
+            return self.accepts(place, kind)
         if self.protocol_layout(place) is RecordLayout:
             return self.value_conformance(kind, place, GenericParameters()) == ''
         if self.class_ancestors.get(self.base(kind)) is not None and self.class_as(kind, self.base(place)) == place:
@@ -482,6 +505,23 @@
         if numeric_type(kind) and numeric_type(place):
             return self.accepts(place, kind)
         let family = self.base(kind)
+        if not lifted:
+            let target = self.base(place)
+            if family == 'Union':
+                for member in self.arguments(kind):
+                    if not self.junction_retype(member, place, lifted=false):
+                        return false
+                return true
+            if target == 'Union':
+                return self.union_storage_member(kind, place) != ''
+            if target == 'Option' and family != 'Option':
+                return kind == 'none' or self.junction_retype(kind, self.arguments(place).get(0), lifted=false)
+            if target == 'tuple...' and family in ['tuple', 'tuple...']:
+                let element = self.arguments(place).get(0)
+                for part in self.arguments(kind):
+                    if not self.junction_retype(part, element, lifted=false):
+                        return false
+                return true
         if self.junction(kind) and family == self.base(place):
             for part in self.arguments(kind):
                 let supported = false
@@ -562,12 +602,35 @@
 
     pub fn iteration_bound_element(self, kind: string, protocol_name: string, active: GenericParameters) -> string:
         if not kind.starts_with('$'):
-            return ''
+            return self.iteration_requirement(kind, kind, protocol_name)
         let name = kind.slice(1, kind.len())
         for bound in active.bounds.get(name, []):
-            let applied = self.protocol_ancestor(bound, protocol_name, match_family=true)
-            if applied != '':
-                return self.arguments(applied).get(0, '')
+            let element = self.iteration_requirement(bound, kind, protocol_name)
+            if element != '':
+                return element
+        return ''
+
+    fn iteration_requirement(self, bound: string, receiver: string, required: string) -> string:
+        let layout = self.protocol_layout(bound)
+        if layout is not RecordLayout:
+            return ''
+        let applied = self.protocol_ancestor(bound, required, match_family=true)
+        if applied != '':
+            return self.arguments(applied).get(0, '')
+        # Protocols may expose the same operation without extending a prelude protocol.
+        let name = required == CORE_CONTAINER ? 'contains' : required == CORE_REVERSIBLE ? 'reversed' : 'iter'
+        let method = layout.methods.get(name)
+        if method is not ClassMethod or method.is_static:
+            return ''
+        let signature = method.signature
+        if signature.asynchronous or signature.blocking or signature.effects.len() != 0 or signature.generics.names.len() != 0:
+            return ''
+        let bindings = self.protocol_bindings(layout, bound, receiver)
+        let result = self.substitute(signature.return_type, bindings)
+        if name == 'contains' and result == 'bool' and signature.parameter_types.len() == 1:
+            return self.substitute(signature.parameter_types.get(0), bindings)
+        if name != 'contains' and self.base(result) == 'Iterator' and signature.parameter_types.len() == 0:
+            return self.arguments(result).get(0, '')
         return ''
 
     pub fn has_open_enum(self, kind: string) -> bool:

@@ -70,6 +70,13 @@
         return self.output(`load {self.layouts.llvm_type(kind)}, ptr {fields}`)
 
     fn protocol_matches(self, operand: Operand, kind: string) -> string:
+        if self.layouts.object_layout(kind) is LoweredClass:
+            # Classes preserve their dynamic receiver across upcasts. Record
+            # boxes use a distinct vtable and cannot match a class.
+            self.layouts.protocol_class_tests.add(kind)
+            let table = self.object_vtable(self.protocol_part(operand, 0))
+            let check = class_symbol(kind, 'protocol_type_test')
+            return self.output(`call i1 {check}(ptr {table})`)
         let tag = self.register_protocol_tag(kind)
         let table = self.protocol_part(operand, 1)
         let concrete = self.protocol_slot(table, 0)

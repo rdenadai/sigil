@@ -339,6 +339,7 @@ export class RecordLayouts:
             'Equatable' => CORE_EQUATABLE
             'Hashable' => CORE_HASHABLE
             'Stringable' => CORE_STRINGABLE
+            'Addable' or 'Subtractable' or 'Multipliable' or 'Divisible' or 'Negatable' => `sigil_module_3_std_8_language_4_core___{name}`
             _ => ''
         return self.protocols.get(builtin) is RecordLayout ? builtin : name
 
@@ -394,6 +395,8 @@ export class RecordLayouts:
         let pending = [provided]
         loop pending.len() > 0:
             let current = pending.pop() ?? provided
+            if current == 'Error' and expected == 'sigil_module_3_std_8_language_4_core___Error' and self.protocol_layout(current) is None:
+                return expected
             let actual_core = self.core_equality_name(current)
             let expected_core = self.core_equality_name(expected)
             if (current == expected or match_family and self.base(current) == expected or
@@ -425,7 +428,7 @@ export class RecordLayouts:
             if known.len() == previous or known.len() == generics.names.len():
                 return
 
-    fn infer_protocol_application(self, kind: string, actual: string, scope: GenericParameters,
+    pub fn infer_protocol_application(self, kind: string, actual: string, scope: GenericParameters,
                                   known: map[string, string], active: GenericParameters) -> None:
         if not kind.contains('$') or self.arguments(kind).len() == 0:
             return
@@ -526,6 +529,12 @@ export class RecordLayouts:
             if actual != '' and bounds is list[string]:
                 for bound in bounds:
                     let required = self.substitute(bound, bindings)
+                    if refinement_storage(actual) != actual and required in ['Addable', 'Subtractable', 'Multipliable', 'Divisible', 'Negatable']:
+                        let shown = self.shown(actual, source_types=true)
+                        return AnalysisIssue { token: token, code: 'E0304',
+                            message: `Type '{shown}' does not conform to protocol '{required}'`,
+                            note: `The result of an operation on two values can break the condition of '{shown}'`,
+                            help: `Use its base type {refinement_storage(actual)} as the type argument` }
                     let reason = self.conformance(actual, required, active)
                     if reason != '':
                         if required in ['Cloneable', 'sigil_module_3_std_8_language_4_core___Cloneable']:
@@ -541,9 +550,10 @@ export class RecordLayouts:
                                 return AnalysisIssue { token: token, code: 'E0304',
                                     message: `Protocol 'Hashable' requires method 'hash'`,
                                     help: `Declare {declaration} in '{owner.node.value}'` }
-                        if reason.ends_with(`does not conform to protocol 'Stringable'`):
+                        if reason.starts_with('Type ') and reason.contains(' does not conform to protocol '):
+                            let name = self.shown(self.base(required), source_types=true)
                             return AnalysisIssue { token: token, code: 'E0304', message: reason,
-                                help: `Provide a type that satisfies protocol 'Stringable'` }
+                                help: `Provide a type that satisfies protocol '{name}'` }
                         return AnalysisIssue { token: token, code: 'E0304', message: reason }
         return None
 
@@ -569,6 +579,9 @@ export class RecordLayouts:
             let parameters = self.class_generics.get(shape.base)
             if parameters is GenericParameters and parameters.bounds.len() > 0:
                 return self.validate_bounds(parameters, self.class_bindings(kind), active, token)
+            let protocol_type = self.protocol_layout(shape.base)
+            if protocol_type is RecordLayout and protocol_type.generics.bounds.len() > 0:
+                return self.validate_bounds(protocol_type.generics, self.bindings(protocol_type, kind), active, token)
             let owner = self.get(shape.base)
             if owner is RecordLayout and owner.generics.bounds.len() > 0:
                 return self.validate_bounds(owner.generics, self.bindings(owner, kind), active, token)

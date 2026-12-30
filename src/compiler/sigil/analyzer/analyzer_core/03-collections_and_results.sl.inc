@@ -235,7 +235,12 @@
                 'multiply' => 'Multipliable'
                 'divide' => 'Divisible'
                 _ => 'Negatable'
-            if (numeric_type(receiver) or self.records.record_arithmetic(receiver, member.value) is Signature or
+            let matrix = (self.records.base(receiver) == 'Matrix' and member.value != 'negate' and
+                          self.records.value_conformance(receiver, bound, self.active_generics) == '')
+            let base = refinement_storage(receiver)
+            if base != receiver and numeric_type(base):
+                return self.provided_arithmetic_member(node, member, base, binding, expected)
+            if (matrix or numeric_type(receiver) or self.records.record_arithmetic(receiver, member.value) is Signature or
                 self.records.covers(receiver, bound, self.active_generics)):
                 return self.provided_arithmetic_member(node, member, receiver, binding, expected)
         let raw = refinement_storage(receiver)
@@ -269,11 +274,11 @@
         if family == 'Option':
             self.error(node.token, 'E0362', `Type '{self.records.shown(receiver)}' has no members`)
             return ''
-        if family == 'tuple...' and member.kind == 'CallExpression' and member.value == 'contains':
+        if family == 'tuple...' and member.kind == 'CallExpression' and member.value in ['contains', 'get']:
             let element = self.records.arguments(receiver).get(0)
-            if not self.require_equality(element, member.token):
+            if member.value == 'contains' and not self.require_equality(element, member.token):
                 return ''
-            let shape = collection_method('list', 'contains', element, element, 1, member.token)
+            let shape = collection_method('list', member.value, element, element, member.children.len(), member.token)
             if shape is Signature:
                 shape.name := member.value
                 let result = self.call_signature(member, shape, '')
@@ -459,7 +464,7 @@
     fn iterator_element(self, source: string) -> string:
         return self.records.builtin_iteration_member(source)
 
-    fn list_spread_type(self, item: Node, expected_element: string) -> string:
+    fn list_spread_type(self, item: Node, expected_element: string, anchor: Token) -> string:
         let expected = expected_element == '' ? '' : self.records.apply_type('list', [expected_element])
         let expression = item.children.get(0)
         let source = self.expression_type(expression, expected)
@@ -470,6 +475,9 @@
             source := self.class_iterator(expression, source, layout, 'iter', 'List spread requires a list or an iterable source')
             if source == '':
                 return ''
+        let bound = self.records.iteration_bound_element(source, CORE_ITERABLE, self.active_generics)
+        if bound != '':
+            source := self.records.apply_type('Iterator', [bound])
         let family = self.records.base(source)
         if refinement_storage(source) == 'string' or family in ['list', 'set', 'array', 'range', 'tuple...', 'Iterator']:
             let element = self.iterator_element(source)
@@ -480,7 +488,7 @@
                     selected := storage
                 else if self.records.accepts(expected_element, element) and storage == refinement_storage(expected_element):
                     selected := expected_element
-            if not self.check_iteration_element(element, item.token):
+            if not self.check_iteration_element(element, anchor):
                 return ''
             if family == 'Iterator':
                 if self.records.base(self.expected_return) != 'Result' or self.records.arguments(self.expected_return).get(1) not in [PIPELINE_ERROR_KIND, 'sigil_module_3_std_8_language_4_core___Error']:

@@ -343,16 +343,19 @@
         return true
 
     fn contains_protocol_element(self, kind: string) -> bool:
+        # Json is recursive and contains no protocol witnesses.
+        if kind == JSON_TYPE:
+            return false
         if self.records.protocol_layout(kind) is RecordLayout:
             return true
-        if self.records.base(kind) in ['tuple', 'Option', 'Result', 'list', 'map', 'array']:
+        if self.records.base(kind) in ['tuple', 'tuple...', 'Option', 'Result', 'Union', 'list', 'set', 'map', 'array', 'Iterator']:
             for member in self.records.arguments(kind):
                 if self.contains_protocol_element(member):
                     return true
         return false
 
     fn place_container_protocols(self, node: Node, source: string, target: string, anchor: Token) -> bool:
-        if source == target or self.records.base(target) != self.records.base(source):
+        if source == target:
             return false
         if not self.contains_protocol_element(target) or not self.records.junction_retype(source, target, lifted=false):
             return false
@@ -437,12 +440,9 @@
                 self.error(anchor, 'E0305', failure)
             return
         if concrete.contains('$'):
-            if routine is not Signature or self.records.get(concrete) is None:
-                self.skip(node.token)
-                return
-            let failure = self.protocol_value_issue(concrete, target, self.active_generics, anchor)
-            if failure is AnalysisIssue:
-                let _ = self.annotation_issue(failure)
+            let issue = self.protocol_value_issue(concrete, target, self.active_generics, anchor)
+            if issue is AnalysisIssue:
+                let _ = self.annotation_issue(issue)
             return
         let pure_witness = false
         for method in interface_layout.methods.values():
@@ -618,6 +618,9 @@
             self.error(node.token, 'E0300', `Unary '-' requires signed numeric operand`)
             return ''
         if node.token.kind == '-' and (numeric_type(kind) or self.records.covers(kind, 'Negatable', self.active_generics)):
+            return kind
+        if depth > 0 and node.token.kind == '-' and (self.records.record_arithmetic(kind, 'negate') is Signature or
+                                                      self.records.has_core_method(kind, 'negate')):
             return kind
         if node.token.kind == '-' and kind.slice(0, 1) == '$':
             self.error(node.token, 'E0300', `Unary operator requires numeric operand, got {kind}`)

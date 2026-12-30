@@ -521,7 +521,7 @@
                 if layout is not RecordLayout:
                     continue
                 let required = layout.methods.get(member.value)
-                if required is not ClassMethod or required.is_static:
+                if required is not ClassMethod:
                     continue
                 let caller = self.current_signature
                 if caller is Signature and caller.pure:
@@ -531,6 +531,12 @@
                                               subject: self.scope, promised: required.signature.pure }
                     if not caller.pure_methods.contains(use):
                         caller.pure_methods.append(use)
+                if required.is_static:
+                    let tick = '`'
+                    let name = self.records.shown(receiver)
+                    self.error(member.token, 'E0368', `Static method '{member.value}' must be called on its type`,
+                               help=`Write {tick}{name}.{member.value}(...){tick}`)
+                    return ''
                 if not self.associated_member_available(layout, bound, member):
                     return ''
                 let signature = self.bound_method_signature(layout, bound, required, receiver)

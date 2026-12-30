@@ -145,7 +145,7 @@
         let annotation = self.kinds.get(key(pattern.kind, pattern.token, pattern.value))
         if (self.layouts.protocol_layout(value.kind) is LoweredProtocol and annotation is Annotation and
             annotation.reference_module == '@protocol-pattern'):
-            let kind = annotation.reference_name
+            let kind = self.resolve_kind(annotation.reference_name)
             self.require_pattern(self.protocol_matches(value, kind), rejected)
             let inner = pattern.kind == 'TypePattern' ? pattern.children.get(0) : pattern
             return self.test_pattern(inner, self.protocol_unbox(value, kind), rejected, names, rests)

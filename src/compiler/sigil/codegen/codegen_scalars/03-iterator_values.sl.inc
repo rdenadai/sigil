@@ -19,7 +19,7 @@
         let source_kind = self.node_kind(source)
         if source_kind.starts_with('range['):
             return Ok(Operand { kind: kind, value: try self.range_iterator(source, element), owned: true })
-        if self.layouts.object_layout(source_kind) is LoweredClass:
+        if self.layouts.object_layout(source_kind) is LoweredClass or self.layouts.protocol_layout(source_kind) is LoweredProtocol:
             return self.class_iterator_value(source, 'iter', source.token)
         return self.iterator_operand(try self.expression(source), element, source)
 
@@ -132,7 +132,8 @@
 
     fn iterator_builtin(self, node: Node, kind: string) -> Result[Operand, CodegenError]:
         let source = node.children.get(0)
-        if node.value in ['iter', 'reversed'] and self.layouts.object_layout(self.node_kind(source)) is LoweredClass:
+        if (node.value in ['iter', 'reversed'] and (self.layouts.object_layout(self.node_kind(source)) is LoweredClass or
+            self.layouts.protocol_layout(self.node_kind(source)) is LoweredProtocol)):
             return self.class_iterator_value(source, node.value, node.token)
         let element = iterator_element(kind)
         if node.value == 'next':
