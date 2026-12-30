@@ -12,7 +12,7 @@ from analyzer_ffi import is_c_pointer
 from analyzer_flow import after_contracts, direct_tuple_plan, match_tuple_plan, discarded_expression, leading_contracts, loop_contract_names, loop_never_exits
 from analyzer_iterators import PIPELINE_ERROR_KIND, first_yield
 from analyzer_pipes import lower_pipe_stage, replace_pipe_placeholder
-from analyzer_scalars import arithmetic_method, compatible, integer_literal, minimum_integer_magnitude, refinement_storage
+from analyzer_scalars import numeric_list_member, arithmetic_method, compatible, integer_literal, minimum_integer_magnitude, refinement_storage
 from analyzer_records import CORE_BOUNDED, CORE_DEFAULT, CORE_PARSABLE, CORE_STRINGABLE, EnumLayout, FROM_JSON, JSON_MODULE, JSON_TYPE, RecordField, RefinementLayout, TO_JSON, WEAK_TYPE, record_static_name, signed_integer_literal
 from analyzer_symbols import Annotation, GenericParameters, ProtocolWitness, Signature, SpecializedCall
 from codegen_defaults import DefaultExpression, default_uses_try

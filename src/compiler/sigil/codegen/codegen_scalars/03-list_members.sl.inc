@@ -65,6 +65,17 @@
         let value = self.output(`call ptr @sigil_iterator_to_list(ptr {iterator.value}, ptr @{element_operations(actual)})`)
         return self.convert(Operand { kind: spread, value: value, owned: true }, kind, item)
 
+    fn list_numeric_payload(self, node: Node, element: string) -> string:
+        if not element.starts_with('Union[') or node.children.len() < 2:
+            return ''
+        let kinds: list[string] = []
+        for item in node.children:
+            if item.kind == 'SpreadExpression':
+                return ''
+            kinds.append(self.node_kind(item))
+        let member = numeric_list_member(kinds)
+        return member != '' and self.unit.analysis.records.accepts(element, member) ? member : ''
+
     fn list_literal(self, node: Node, kind: string) -> Result[Operand, CodegenError]:
         let element = list_element(kind)
         if element == '':
@@ -78,6 +89,7 @@
         if node.children.len() > 0:
             self.hold_temporary(list_value)
             let slot = self.entry_slot(self.layouts.element_storage_type(element))
+            let numeric = self.list_numeric_payload(node, element)
             for item in node.children:
                 if item.kind == 'SpreadExpression':
                     let spread = try self.list_spread(item, kind, element)
@@ -86,7 +98,10 @@
                     self.release(spread)
                     self.check_status(status, item.token)
                     continue
-                let value = try self.convert(try self.expression(item), element, item)
+                let actual = try self.expression(item)
+                if numeric != '':
+                    actual := try self.convert(actual, numeric, item)
+                let value = try self.convert(actual, element, item)
                 self.store_element(slot, element, value.value)
                 let status = self.output(`call i8 @sigil_list_append(ptr {pointer}, ptr {slot})`)
                 self.release(value)

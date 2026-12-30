@@ -82,6 +82,16 @@ export fn floating_type(kind: string) -> bool:
 export fn numeric_type(kind: string) -> bool:
     return integer_type(kind) or floating_type(kind) or kind == 'complex'
 
+# Fresh numeric lists join their elements before any surrounding union is applied.
+export fn numeric_list_member(kinds: list[string]) -> string:
+    for kind in kinds:
+        if not numeric_type(kind):
+            return ''
+    for candidate in ['complex', 'float64', 'float32', 'int64', 'int32', 'int8', 'byte']:
+        if kinds.contains(candidate):
+            return candidate
+    return ''
+
 export fn finite_decimal(text: string) -> bool:
     if text.len() > 16:
         return false
