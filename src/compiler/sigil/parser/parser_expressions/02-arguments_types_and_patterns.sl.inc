@@ -279,10 +279,13 @@
             return Ok(Node('GroupedReturnType', '', open, [part]))
         return self.annotation(0, false)
 
+    fn nested_constructor(self, token: Token) -> bool:
+        return (token.kind == 'IDENTIFIER' and token.value != 'Task') or token.kind in ['LIST', 'SET', 'TUPLE']
+
     fn generic_depth(self) -> int64:
         let start = self.position
         let cursor = start
-        loop self.tokens.get(cursor).kind == 'IDENTIFIER' and self.tokens.get(cursor).value != 'Task' and self.tokens.get(cursor + 1).kind == '[':
+        loop self.nested_constructor(self.tokens.get(cursor)) and self.tokens.get(cursor + 1).kind == '[':
             cursor += 2
         let count = (cursor - start) // 2
         if count < 16:
@@ -318,14 +321,14 @@
             let _ = try self.take(']')
             index -= 1
             let name = names.get(index)
-            nested := Node('TypeAnnotation', name.value, name, [nested])
+            nested := Node('TypeAnnotation', name.kind == 'IDENTIFIER' ? name.value : name.kind, name, [nested])
         return Ok(nested)
 
     pub fn annotation(self, depth: int64 = 0, effectful: bool = true) -> Result[Node, ParseIssue]:
         let token = self.peek()
         if depth >= 128:
             return Err(ParseIssue { message: 'type nesting limit exceeded', token: token })
-        if token.kind == 'IDENTIFIER' and self.tokens.get(self.position + 1).kind == '[' and self.tokens.get(self.position + 2).kind == 'IDENTIFIER':
+        if self.nested_constructor(token) and self.tokens.get(self.position + 1).kind == '[' and self.nested_constructor(self.tokens.get(self.position + 2)):
             let count = self.generic_depth()
             if count > 0:
                 return self.nested_generics(count, depth)

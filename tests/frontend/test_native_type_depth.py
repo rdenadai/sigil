@@ -70,3 +70,36 @@ def test_nested_specializations(
         assert error["code"] == "E0379"
         assert error["message"] == f"Generic specialization of '{expected}' recursively expands type arguments"
         assert error["line"] == (5 if expected == "new" else None)
+
+
+@pytest.mark.e2e
+@pytest.mark.parametrize(
+    ("constructor", "depth", "code", "column"),
+    [
+        ("list", 1100, None, None),
+        ("tuple", 1100, None, None),
+        ("list", 2100, "E0415", 9989),
+        ("set", 1100, "E0305", 4401),
+        ("Range", 1100, "E0372", 6597),
+        ("Matrix", 1100, "E0372", 7695),
+        ("ClassValue", 1100, "E0361", 12098),
+    ],
+)
+def test_deep_type_constructor_keeps_the_error_site(
+    native_check_binary: Path,
+    tmp_path: Path,
+    constructor: str,
+    depth: int,
+    code: str | None,
+    column: int | None,
+) -> None:
+    annotation = f"{constructor}[" * depth + "int32" + "]" * depth
+    (tmp_path / "main.sl").write_text(f"fn f(x: {annotation}) -> None:\n    return\n")
+    result = run_check(native_check_binary, tmp_path, "--format=json", "main.sl")
+    assert result.returncode == 0, result.stderr
+    diagnostics = json.loads(result.stdout)["diagnostics"]
+    if code is None:
+        assert diagnostics == []
+    else:
+        [error] = diagnostics
+        assert (error["code"], error["line"], error["column"]) == (code, 1, column)

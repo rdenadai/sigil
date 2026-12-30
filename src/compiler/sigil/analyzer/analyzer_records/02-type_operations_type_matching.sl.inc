@@ -300,7 +300,11 @@
             return name.lower()
         if name == 'Iterator' or (name in ['Option', 'ptr'] and not self.contains(name)):
             return name
-        if name in ['Range', 'range', 'Matrix', 'Task', 'Result']:
+        if name in ['Range', 'range']:
+            return 'range'
+        if name == 'Matrix' and not self.contains(name):
+            return 'Matrix'
+        if name in ['Task', 'Result']:
             return ''
         let enumeration = self.enum_type(name)
         if enumeration is EnumLayout:
@@ -310,25 +314,37 @@
             return layout.name
         return ''
 
+    fn wrap_annotation(self, name: string, kind: string, token: Token) -> Result[string, AnalysisIssue]:
+        if name == 'Matrix' and not kind.starts_with('$') and kind not in ['bool', 'int8', 'int32', 'int64', 'float32', 'float64']:
+            return Err(AnalysisIssue { token: token, code: 'E0372', message: `A matrix holds bool, int8, int32, int64, float32 or float64, not {kind}` })
+        if name == 'range' and kind not in ['int8', 'int32', 'int64', 'byte']:
+            return Err(AnalysisIssue { token: token, code: 'E0372', message: 'Range values require integer bounds' })
+        if name == 'set' and self.base(kind) in ['set', 'list']:
+            let issue = self.hash_issue(kind, token, 'Set element')
+            if issue is AnalysisIssue:
+                return Err(issue)
+        return Ok(self.apply_type(name, [kind]))
+
     pub fn annotation(self, node: Node, parameters: list[string] = [], aliases: map[string, string] = {},
                       self_type: string = '') -> Result[string, AnalysisIssue]:
         # A long sequence of type constructors can be well within the
         # parser's depth limit and still exhaust the native call stack.
         if node.children.len() == 1 and node.children.get(0).children.len() == 1:
-            let wrappers: list[string] = []
+            let wrappers: list[tuple[string, Token]] = []
             let part = node
             loop:
                 let constructor = self.unary_application(part)
                 if constructor == '':
                     break
-                wrappers.append(constructor)
+                wrappers.append((constructor, part.token))
                 part := part.children.get(0)
             if wrappers.len() != 0:
                 let kind = try self.annotation(part, parameters, aliases, self_type)
                 let index = wrappers.len()
                 loop index > 0:
                     index -= 1
-                    kind := self.apply_type(wrappers.get(index), [kind])
+                    let (constructor, token) = wrappers.get(index)
+                    kind := try self.wrap_annotation(constructor, kind, token)
                 return Ok(kind)
         if node.kind == 'TypeNamedArgument':
             return Err(self.named_argument_issue(node))
@@ -349,7 +365,13 @@
             if name.lower() == 'classvalue':
                 if node.children.len() != 1:
                     return Err(AnalysisIssue { token: node.token, code: 'E0372', message: 'ClassValue expects one class type argument' })
-                let instance = try self.annotation(node.children.get(0), parameters, aliases, self_type)
+                # Inside ClassValue only ordinary class arguments are in scope.
+                let inner = node.children.get(0)
+                if inner.value.lower() == 'classvalue':
+                    loop inner.children.len() == 1 and inner.children.get(0).value.lower() == 'classvalue':
+                        inner := inner.children.get(0)
+                    return Err(self.unresolved_type(inner))
+                let instance = try self.annotation(inner, parameters, aliases, self_type)
                 if not instance.starts_with('$') and self.class_ancestors.get(self.base(instance)) is None:
                     return Err(AnalysisIssue { token: node.token, code: 'E0372', message: 'ClassValue expects a class type' })
                 return Ok(self.apply_type('ClassValue', [instance]))
@@ -493,9 +515,7 @@
                 if node.children.len() > 1:
                     return Err(AnalysisIssue { token: node.token, code: 'E0372', message: `Matrix expects one element type, got {node.children.len()}` })
                 let element = node.children.len() == 0 ? 'float64' : try self.annotation(node.children.get(0), parameters, aliases, self_type)
-                if not element.starts_with('$') and element not in ['bool', 'int8', 'int32', 'int64', 'float32', 'float64']:
-                    return Err(AnalysisIssue { token: node.token, code: 'E0372', message: `A matrix holds bool, int8, int32, int64, float32 or float64, not {element}` })
-                return Ok(self.apply_type('Matrix', [element]))
+                return self.wrap_annotation('Matrix', element, node.token)
             if name in ['Iterator', 'iterator'] and node.children.len() == 1:
                 let kind = try self.annotation(node.children.get(0), parameters, aliases, self_type)
                 return Ok(self.apply_type('Iterator', [kind]))
@@ -505,9 +525,7 @@
                 return Ok(self.apply_type('Entry', [key, value]))
             if name in ['Range', 'range'] and node.children.len() == 1:
                 let kind = try self.annotation(node.children.get(0), parameters, aliases, self_type)
-                if kind not in ['int8', 'int32', 'int64', 'byte']:
-                    return Err(AnalysisIssue { token: node.token, code: 'E0372', message: 'Range values require integer bounds' })
-                return Ok(self.apply_type('range', [kind]))
+                return self.wrap_annotation('range', kind, node.token)
             if name == 'Task' and not self.contains(name) and self.enum_type(name) is None:
                 let arguments: list[string] = []
                 for child in node.children:
