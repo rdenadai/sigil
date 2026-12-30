@@ -458,6 +458,20 @@
                 if (not self.place_numeric_literals(target, actual, value.children.get(1)) or
                     not self.place_numeric_literals(target, actual, value.children.get(2))):
                     return false
+            else if self.literal_arithmetic(value) and value.kind in ['BinaryExpression', 'Parenthesized', 'UnaryExpression']:
+                # Check the final value, not each intermediate operand (130 - 3 fits int8).
+                if integer_type(target):
+                    let fixed = self.integer_constant(value)
+                    if fixed is int64:
+                        if not fits_integer(target, fixed):
+                            self.error(value.token, 'E0380', `Value {fixed} out of range for {target}`)
+                            return false
+                        self.annotate(value, target, '@junction-number', string(fixed))
+                        return true
+                # Re-evaluate real literals at the requested precision before rounding.
+                if target == 'float64' and actual == 'float32':
+                    return self.expression_type(value, '@wide-float') == target
+                return self.fit_generic_argument(target, actual, value) == target
             else:
                 let placed = self.adapt_junction_operand(value, actual, target)
                 if placed != target:

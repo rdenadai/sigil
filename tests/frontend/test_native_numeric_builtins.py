@@ -136,3 +136,29 @@ def test_native_codegen_accepts_int64_minimum_literals(native_codegen: Path, tmp
     )
     result = build_and_run(native_codegen, tmp_path)
     assert (result.returncode, result.stdout, result.stderr) == (0, "-9223372036854775808\ntrue\ntrue\n", "")
+
+
+@pytest.mark.e2e
+def test_extrema_place_arithmetic_literals_in_either_position(native_codegen: Path, tmp_path: Path) -> None:
+    (tmp_path / "main.sl").write_text(
+        """fn main():
+    let narrow: int8 = 4
+    let wide: int64 = 8
+    let real: float64 = 5.0
+    print(max(narrow, 130 - 3))
+    print(min(1 + 2, wide))
+    print(min(real, 1 + 2) == 3.0)
+    print(max(1.0 + 2.0, real) == 5.0)
+"""
+    )
+    result = build_and_run(native_codegen, tmp_path)
+    assert (result.returncode, result.stdout, result.stderr) == (0, "127\n3\ntrue\ntrue\n", "")
+
+
+def test_extrema_reject_out_of_range_expression(native_check_binary: Path, tmp_path: Path) -> None:
+    from tests.frontend.native_check import run_check
+
+    (tmp_path / "main.sl").write_text("fn small(n: int8) -> int8:\n    return min(n, 127 + 1)\n")
+    result = run_check(native_check_binary, tmp_path, "main.sl")
+    assert result.returncode == 1
+    assert "E0380" in result.stderr and "Value 128 out of range for int8" in result.stderr
