@@ -299,7 +299,7 @@
         let required = layout.generics.names.len()
         let supplied = written.children.len()
         if required != supplied:
-            self.error(node.token, 'E0372', `Record '{layout.name}' expects {required} type argument(s), got {supplied}`)
+            self.error(node.token, 'E0372', `Record '{layout.source_name}' expects {required} type argument(s), got {supplied}`)
             return ''
         let arguments: list[string] = []
         for argument in written.children:
@@ -384,7 +384,9 @@
                 if self.records.owner_of_variant(layout.name) is not None:
                     self.unknown_variant_field(argument.token, layout, name, `Unknown field '{name}'`)
                 else:
-                    self.error(argument.token, 'E0308', `Unknown field '{name}'`)
+                    self.error(argument.token, 'E0308', `Unknown field '{name}'`,
+                               note=`Record '{layout.source_name}' does not declare a field named '{name}'`,
+                               help=`Use one of the record's declared fields`)
                 return ''
             if entry is RecordField:
                 # Initializers run through generated functions after the full layout
@@ -429,7 +431,9 @@
                                        note=`Variant '{layout.source_name}' declares '{entry.name}' without a default`,
                                        help=`Provide a value for '{entry.name}'`)
                         else:
-                            self.error(node.token, 'E0302', `Missing required field '{entry.name}'`)
+                            self.error(node.token, 'E0302', `Missing required field '{entry.name}'`,
+                                       note=`Record '{layout.source_name}' declares '{entry.name}' without a default`,
+                                       help=`Provide a value for '{entry.name}'`)
                         return ''
                     let initializer = layout.default_routines.get(entry.name)
                     if initializer is Signature:

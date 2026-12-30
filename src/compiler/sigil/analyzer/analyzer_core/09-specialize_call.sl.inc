@@ -183,6 +183,10 @@
                     else:
                         self.error(value.token, 'E0373', `Cannot infer the type of '{value.value}.{value.children.get(0).value}'`)
                         return ''
+                else if value.kind == 'JunctionLiteral' and value.children.len() == 0 and wanted.contains('$') and self.records.junction(wanted):
+                    # An empty junction contributes no constraints. Leave the
+                    # unresolved parameter for the call-site diagnostic.
+                    continue
                 else:
                     actual := self.expression_type(value, wanted)
                 if actual == '':

@@ -86,13 +86,14 @@
             return Ok(Node('LoopStatement', '', token, [Node('Condition', '', token, condition), Node('Block', '', token, body)]))
         if token.kind == 'FOR':
             let _ = self.advance()
+            let start = self.position
             let bindings = [try self.pattern(0, false, destructuring=true)]
             if self.peek().kind == ',':
                 let _ = self.advance()
                 bindings.append(try self.pattern(0, false, destructuring=true))
             for binding in bindings:
                 if not binding_target(binding):
-                    return Err(ParseIssue { message: 'invalid loop binding', token: binding.token })
+                    return Err(self.loop_binding_issue(binding, start))
             let _ = try self.take('IN')
             let iterable = try self.expression(1, 0)
             let body = try self.block(token, function_body, depth, 'loop')
@@ -401,3 +402,15 @@
                 issue: ParseIssue => self.reported.append(issue)
                 None => None
         return ParseReport(nodes, self.reported)
+
+    fn loop_binding_issue(self, binding: Node, start: int64) -> ParseIssue:
+        if binding.kind in ['TuplePattern', 'StructPattern', 'MapEntry']:
+            for child in binding.children:
+                if not binding_target(child):
+                    return self.loop_binding_issue(child, start)
+        if binding.kind == 'BareStructPattern':
+            for index in start..self.position:
+                let symbol = self.tokens.get(index)
+                if symbol.kind == '.' and symbol.line == binding.token.line and symbol.column > binding.token.column:
+                    return ParseIssue { message: `Expected 'in' but got '.'`, token: symbol }
+        return ParseIssue { message: `Expected a name but got '{binding.token.value}'`, token: binding.token }

@@ -448,7 +448,7 @@
         self.open_name := previous_name
         if annotated and initializer.kind in ['ListLiteral', 'ArrayLiteral', 'SetLiteral', 'MapLiteral'] and self.errors.len() > diagnostics:
             let issue = self.errors.get(diagnostics)
-            if issue.code == 'E0305' and issue.message.contains('cannot become a value of protocol'):
+            if issue.code in ['E0300', 'E0305'] and issue.message.contains('cannot become a value of protocol'):
                 self.errors.set(diagnostics, AnalysisIssue { ...issue, token: node.token })
         if initializer.kind == 'LambdaExpression' and self.callable_written(actual):
             let parameters = initializer.children.get(0).children

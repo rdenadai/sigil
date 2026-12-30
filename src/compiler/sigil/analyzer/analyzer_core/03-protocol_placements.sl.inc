@@ -73,9 +73,6 @@
         let notes: list[string] = []
         let failure = self.records.value_conformance(concrete, target, generics, notes)
         if failure != '':
-            if failure.starts_with('Type ') and failure.contains(' does not conform to protocol ') and self.records.protocol_layout(concrete) is RecordLayout:
-                let name = self.records.shown(target, source_types=true)
-                return AnalysisIssue { token: token, code: 'E0305', message: failure, help: `Provide a type that satisfies protocol '{name}'` }
             if failure == `Protocol 'Comparable' requires method 'compare'`:
                 let actual = self.records.shown(concrete, source_types=true)
                 let declaration = '`fn compare(self, other: Self) -> int32`'
@@ -86,6 +83,9 @@
                     let name = self.records.shown(concrete, source_types=true)
                     return AnalysisIssue { token: token, code: 'E0305', message: `'{name}' has no 'clone'`,
                                            note: problem.note, help: problem.help }
+            if failure.starts_with('Type ') and failure.contains(' does not conform to protocol ') and not concrete.starts_with('$'):
+                let name = self.records.shown(target, source_types=true)
+                return AnalysisIssue { token: token, code: 'E0305', message: failure, help: `Provide a type that satisfies protocol '{name}'` }
             return AnalysisIssue { token: token, code: 'E0305', message: failure, note: notes.get(0, '') }
         let interface_layout = self.records.protocol_layout(target)
         if (interface_layout is RecordLayout and self.classes.get(self.records.base(concrete)) is None and

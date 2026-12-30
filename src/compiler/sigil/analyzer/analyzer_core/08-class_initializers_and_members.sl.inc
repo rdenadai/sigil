@@ -535,10 +535,16 @@
         let arity = layout.generics.names.len()
         if written.len() != arity:
             let message = arity == 0 ? `Class '{namespace.value}' is not generic` : `Class '{namespace.value}' expects {arity} type argument(s), got {written.len()}`
-            self.error(namespace.token, 'E0372', message)
+            let parameters = ', '.join(layout.generics.names)
+            let access_name = `{namespace.value}[{parameters}].{member.value}`
+            let help = arity == 0 or member.kind != 'CallExpression' ? '' : ''.join(['Write `', access_name, '`, with a type in place of ', parameters])
+            self.error(namespace.token, 'E0372', message, help=help)
             return ''
         let arguments: list[string] = []
         for item in written:
+            if item.kind == 'TypeAnnotation' and item.token.kind == 'IDENTIFIER' and self.lookup(item.value) >= 0 and not self.records.named_type(item.value):
+                self.error(item.token, 'E0372', 'Generic type argument must name a type, not a value')
+                return ''
             let kind = self.annotation(item)
             if kind == '':
                 return ''
@@ -695,6 +701,8 @@
                     return self.class_method_value(node, receiver, member, binding, opposite, method, on_class, expected)
             self.skip(member.token)
             return ''
+        if not on_class and calling and name == 'clone' and storage is None:
+            return self.clone_member(node, receiver, member, binding)
         if not on_class and calling and name == 'to_string' and storage is None:
             let receiver = receiver_kind == '' ? layout.self_kind : receiver_kind
             return self.provided_text_member(node, receiver, member, binding)

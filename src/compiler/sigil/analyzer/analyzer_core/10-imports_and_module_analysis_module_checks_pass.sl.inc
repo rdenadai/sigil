@@ -115,6 +115,8 @@
             nodes.append(generated)
             self.register_with_lengths(generated, final_numbers)
         self.signature_phase := false
+        for issue in self.rejected_parameters:
+            let _ = self.annotation_issue(issue)
         # Numeric suffix templates can call the generated refinement cast.
         self.bind_refinement_functions(nodes)
         if not self.check_numeric_dependencies(nodes):

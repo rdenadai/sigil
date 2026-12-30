@@ -108,7 +108,7 @@
         self.annotate(node, result, '@junction-tags', self.records.apply_type('tuple', placed))
         return result
 
-    fn collection_placement(self, target: string, actual: string, value: Node) -> string:
+    fn collection_placement(self, target: string, actual: string, value: Node, site: Option[Token] = None) -> string:
         if target == '':
             return refinement_storage(actual)
         if self.records.merges_collection_keys(target, actual):
@@ -137,7 +137,7 @@
             let placed = self.narrow_choice_operand(target, actual, value)
             if placed == '':
                 return ''
-            if self.can_store(target, placed, value):
+            if self.can_store(target, placed, value, site):
                 return target
             self.error(value.token, 'E0300', `Cannot assign {self.records.shown(actual)} to {self.records.shown(target)}`)
             return ''
@@ -270,9 +270,12 @@
             let actual = spread ? self.list_spread_type(item, hint, node.token) : self.expression_type(item, item_hint)
             if actual == '':
                 return ''
+            if spread and hint != '' and self.records.merges_collection_keys(hint, actual):
+                self.merged_key_error(item.token, hint, actual)
+                return ''
             let placed = hint == '' ? refinement_storage(actual) : actual
             if not spread and hint != '' and not (union_numbers and numeric_type(actual)):
-                placed := self.collection_placement(hint, actual, item)
+                placed := self.collection_placement(hint, actual, item, node.token)
                 let target_family = self.records.base(hint)
                 if (placed == actual and actual != hint and target_family in ['list', 'array', 'map', 'set'] and
                     self.records.base(actual) == target_family and self.records.accepts(hint, actual)):
@@ -280,7 +283,7 @@
             if placed == '':
                 return ''
             if family == 'array' and hint != '' and not self.can_store(hint, placed, item):
-                self.error(item.token, 'E0300', `Cannot assign {placed} to {hint}`)
+                self.error(item.token, 'E0300', `Cannot assign {placed} to {hint}`, help=self.place_help(item, placed, hint, ''))
                 return ''
             values.append(item)
             kinds.append(placed)
@@ -525,6 +528,10 @@
             let actual = (nested is Node and nested.kind == 'TuplePattern' ? self.assignment_source(value, nested) :
                           self.expression_type(value, hint))
             if actual == '':
+                return ''
+            # Destructuring reports lossy key conversions at the destination leaf.
+            if nested is Node and nested.kind == 'IdentifierPattern' and hint != '' and self.records.merges_collection_keys(hint, actual):
+                self.merged_key_error(nested.token, hint, actual)
                 return ''
             let contextual = (hint.starts_with('Union[') or hint.contains('.refined.') or actual.contains('.refined.') or
                               self.records.base(actual) == 'Union' and self.records.protocol_layout(hint) is RecordLayout or

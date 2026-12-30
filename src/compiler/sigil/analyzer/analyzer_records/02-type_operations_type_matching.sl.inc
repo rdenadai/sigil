@@ -286,6 +286,8 @@
                 if argument.kind == 'TypeNamedArgument':
                     let owner = self.protocol_layout(self.value_protocol_name(name))
                     if owner is not RecordLayout:
+                        if self.class_types.get(name) is string:
+                            return Err(AnalysisIssue { token: node.token, code: 'E0372', message: `Generic class '{name}' does not accept associated type bindings` })
                         return Err(self.named_argument_issue(argument))
                     break
             if name in ['option', 'result', 'iterator']:

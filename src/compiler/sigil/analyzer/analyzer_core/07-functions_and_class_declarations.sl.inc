@@ -35,7 +35,8 @@
                                note=`Parameter '{param.value}' is declared as {kind}`, help=`Pass a value of type {kind}`)
                     break
                 if actual != '' and not self.can_store(kind, actual, default):
-                    self.error(default.token, 'E0300', `Default for parameter '{param.value}' expects {kind}, got {actual}`)
+                    self.error(default.token, 'E0300', `Default for parameter '{param.value}' expects {kind}, got {actual}`,
+                               help=self.place_help(default, actual, kind, ''))
                     break
             self.local_names.set(param.value, self.bindings.len())
             self.bindings.append(Binding {

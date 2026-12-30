@@ -10,6 +10,14 @@
                     self.records.effect_names.set(node.value, identity)
                     self.exports.effect_catalog.set(definition.canonical, definition)
 
+    fn operation_type(self, written: Node, anchor: Token) -> string:
+        let before = self.errors.len()
+        let kind = self.annotation(written)
+        if kind == '' and self.errors.len() > before and self.errors.get(before).code == 'E0361':
+            let issue = self.errors.get(before)
+            self.errors.set(before, AnalysisIssue { ...issue, token: anchor, message: `Unknown type '{type_source(written)}'` })
+        return kind
+
     fn declare_effect(self, node: Node) -> None:
         let catalog = self.effect_catalog.get(node.value)
         if catalog is not EffectOperations:
@@ -30,16 +38,13 @@
             let parameters = header.get(0).children
             let kinds: list[string] = []
             for parameter in parameters:
-                let kind = self.annotation(parameter.children.get(0))
+                let kind = self.operation_type(parameter.children.get(0), operation.token)
                 if kind == '':
                     return
                 kinds.append(kind)
             let result = header.get(1).children.get(0)
-            let before = self.errors.len()
-            let returned = self.annotation(result)
+            let returned = self.operation_type(result, operation.token)
             if returned == '':
-                if self.errors.len() > before and self.errors.get(before).code == 'E0361':
-                    self.errors.set(before, AnalysisIssue { ...self.errors.get(before), token: operation.token })
                 return
             catalog.operations.set(operation.value, Signature(operation.value, operation.token, parameters,
                                                               kinds, returned, [], self.empty_generics))
@@ -315,6 +320,8 @@
                 return false
         return true
 
+    rejected_parameters: list[AnalysisIssue] = []
+
     fn register(self, node: Node) -> None:
         let name = node.value
         if self.records.named_type(name):
@@ -365,6 +372,15 @@
                 let written = self.rewrite_signature_row(returns.children.get(0), generics)
                 result := self.annotation(written, generics)
                 if result == '':
+                    # A missing result type prevents registration, but names in
+                    # its parameters remain independent errors in the body pass.
+                    for parameter in params.children:
+                        let resolved = self.records.annotation(parameter.children.get(0), generics.names, generics.aliases, '')
+                        let failure: Option[AnalysisIssue] = match resolved:
+                            Err(issue) => issue
+                            _ => None
+                        if failure is AnalysisIssue and failure.code == 'E0361':
+                            self.rejected_parameters.append(failure)
                     return
             for param in params.children:
                 let written = self.rewrite_signature_row(param.children.get(0), generics)

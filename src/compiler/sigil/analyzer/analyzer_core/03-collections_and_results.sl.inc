@@ -340,7 +340,10 @@
                 return self.provided_text_member(node, receiver, member, binding)
             if (text_method('string', member.value, member.children.len(), member.token) is Signature or
                 text_method('char', member.value, member.children.len(), member.token) is Signature):
-                self.error(member.token, 'E0362', `Unknown {raw} member '{member.value}'`)
+                if raw in ['string', 'char']:
+                    self.error(member.token, 'E0362', `Unknown {raw} member '{member.value}'`)
+                else:
+                    self.error(node.token, 'E0362', `Type '{raw}' has no members`)
                 return ''
 
         if member.kind == 'CallExpression' and member.value == 'to_string' and self.composite_text_kind(receiver):

@@ -604,6 +604,10 @@ export class ScalarAnalysis:
             let target = node.children.get(0)
             if target.kind == 'IndexExpression' and target.children.len() == 2:
                 let root = target.children.get(0)
+                if root.kind == 'Identifier' and root.value == 'ptr' and self.lookup('ptr') < 0:
+                    self.error(root.token, 'E0362', 'ptr[T] has no static members',
+                               help='Write `ptr[T]()` for a null pointer and `pointer.is_null()` to test one')
+                    return ''
                 let base = self.bracket_type(root)
                 if base is Node and base.children.len() == 0 and self.lookup(root.value) < 0:
                     let owner = self.classes.get(self.records.class_types.get(base.value, ''))

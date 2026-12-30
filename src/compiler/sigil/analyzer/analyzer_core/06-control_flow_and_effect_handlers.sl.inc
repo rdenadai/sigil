@@ -295,10 +295,15 @@
                         self.remember_callable(self.bindings.len() - 1, item)
                 continue
             let leaves: list[DestructuredLeaf] = []
-            if not self.destructured_leaves(target, binding_type, leaves, names):
+            if not self.destructured_leaves(target, binding_type, leaves, {}):
                 bound := false
                 break
             for leaf in leaves:
+                let name = leaf.pattern.value
+                if name != '_' and not names.add(name):
+                    self.error(leaf.pattern.token, 'E0360', `Variable '{name}' already declared in this scope`)
+                    bound := false
+                    break
                 self.bind_declaration(leaf.pattern, leaf.kind, None)
         if bound:
             if not range_value:
@@ -641,6 +646,14 @@
                 return true
             let actual = node.children.len() == 0 ? 'none' : self.expression_type(node.children.get(0), self.expected_return)
             let expected = self.expected_return
+            if actual == '' and expected == 'none' and self.errors.len() > 0 and node.children.len() == 1:
+                # A failed binding hides the payload type, but the Result
+                # constructor alone is incompatible with a void return.
+                let value = node.children.get(0)
+                if value.kind == 'CallExpression' and value.value in ['Ok', 'Err'] and value.children.len() == 1:
+                    let payload = value.children.get(0)
+                    if payload.kind == 'Identifier' and self.lookup(payload.value) == FAILED_BINDING:
+                        actual := 'Result[Unknown, Unknown]'
             let narrow = expected == 'int8' and actual != '' and node.children.len() > 0
             if narrow and not self.fits_narrow_literal(expected, node.children.get(0)):
                 return true

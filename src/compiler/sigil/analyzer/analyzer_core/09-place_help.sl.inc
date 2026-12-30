@@ -110,6 +110,10 @@
             values.append(child.value)
         return ', '.join(values)
 
+    fn cast_unwrap_help(self, source: string, target: string) -> string:
+        let parts = self.records.arguments(source)
+        return parts.len() > 0 and castable(parts.get(0), target) ? self.unwrap_help(source) : ''
+
     fn unwrap_help(self, source: string) -> string:
         return match self.records.base(source):
             'Result' => 'Take the value out with `try`, `catch` or `match`'
