@@ -415,3 +415,37 @@ def test_native_script_manifest_and_own_lock(
     assert [item["code"] for item in payload["diagnostics"]] == ([] if code is None else [code])
     assert payload == json.loads(capsys.readouterr().out)
     assert sorted(tmp_path.rglob("*")) == before
+
+
+@pytest.mark.parametrize(
+    "url",
+    ["we!ird@host:path", "git@h_bad:path", "git@host:-path", "git-user@host:path", ".git@host:path", "file:///path"],
+)
+def test_scp_like_dependency_matches_the_reference(
+    native_check_binary: Path, tmp_path: Path, capsys: pytest.CaptureFixture[str], url: str
+) -> None:
+    source = tmp_path / "main.sl"
+    source.write_text("fn main():\n    print(42)\n", encoding="utf-8")
+    (tmp_path / "sigil.toml").write_text(
+        f'[package]\nname = "app"\n[dependencies]\ndemo = {{ git = "{url}", version = "^1" }}\n',
+        encoding="utf-8",
+    )
+    result = run_check(native_check_binary, tmp_path, "--format=json", str(source))
+    assert main(["check", "--format=json", str(source)]) == 0
+    assert result.returncode == 0
+    assert json.loads(result.stdout) == json.loads(capsys.readouterr().out)
+    assert "we!ird" not in result.stdout
+
+
+@pytest.mark.parametrize("url", ["https:///path", "ssh:///path"])
+def test_network_dependency_requires_a_host(native_check_binary: Path, tmp_path: Path, url: str) -> None:
+    source = tmp_path / "main.sl"
+    source.write_text("fn main():\n    print(42)\n", encoding="utf-8")
+    (tmp_path / "sigil.toml").write_text(
+        f'[package]\nname = "app"\n[dependencies]\ndemo = {{ git = "{url}", version = "^1" }}\n',
+        encoding="utf-8",
+    )
+    result = run_check(native_check_binary, tmp_path, "--format=json", str(source))
+    (issue,) = json.loads(result.stdout)["diagnostics"]
+    assert issue["code"] == "E0343"
+    assert "invalid git URL" in issue["message"]

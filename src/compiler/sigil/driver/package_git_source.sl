@@ -1,5 +1,6 @@
 import std.files.path as path
 import std.formats.encoding as encoding
+import std.formats.regex as regex
 
 export record GitRequest:
     name: string
@@ -64,12 +65,8 @@ export fn git_url_problem(url: string) -> Option[GitUrlProblem]:
         return None
     if path.is_absolute(url):
         return None
-    if at is int64 and user != '':
-        let colon = rest.find(':')
-        if colon is int64 and colon > at + 1:
-            let tail = rest.slice(colon + 1, rest.len())
-            if tail != '' and not tail.starts_with('-') and not host.starts_with('-'):
-                return None
+    if at is int64 and regex.compile(r'^[A-Za-z0-9._][A-Za-z0-9._-]*@[A-Za-z0-9][A-Za-z0-9.-]*:[^-].*$').match(url):
+        return None
     return GitUrlProblem { message: `git dependency '{shown}' must be a URL or an absolute path` }
 
 export fn quoted_folder(text: string) -> string:

@@ -158,7 +158,12 @@ Use `sigilc --check --format=json` for machine-readable diagnostics.
 The standalone CLI reads package manifests and lockfiles. It offers `new`,
 `fetch`, `add`, `remove`, `update`, `tree` and `publish` for supported project
 and registry configurations. Use `fetch --locked` to require the existing
-resolution. The native runner discovers test files and supports property
+resolution. For Git dependencies, the native CLI accepts the same
+`user@host:path` spelling as the reference. It requires a host in `ssh://`
+and `https://` addresses, including when the Python manifest reader accepts
+an empty host. Use an absolute path or `file:///path` for a local repository.
+
+The native runner discovers test files and supports property
 generators with a fixed seed, shrinking and replay of saved failures. Generators
 for supported nominal refinements check the original predicates before passing
 a sample into the property.
