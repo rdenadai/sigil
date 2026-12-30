@@ -404,3 +404,68 @@
         let result = emitter.output(`call {returned} @{label}.clause({args})`)
         emitter.lines.append(`    ret {returned} {result}`)
         return Ok(None)
+
+    # A handler that never resumes its inner computation can discard an
+    # immediate request without allocating an inner frame. There may be no
+    # earlier work, input argument, pending cleanup or conversion to skip.
+    fn terminal_handler_body(self, statements: list[Node], routine: Signature, subject: Node) -> list[Node]:
+        if statements.len() != 1 or routine.measure_group != '' or routine.asynchronous:
+            return statements
+        let returned = statements.get(0)
+        if returned.kind != 'ReturnStatement' or returned.children.len() != 1:
+            return statements
+        let nested = returned.children.get(0)
+        if nested.kind != 'HandleExpression' or nested.children.len() != 2:
+            return statements
+        let call = nested.children.get(0)
+        let clause = nested.children.get(1)
+        let count = clause.children.len() - 2
+        if (call.kind != 'CallExpression' or call.children.len() != 0 or clause.children.get(count + 1).children.len() != 0 or
+            count < 1 or clause.children.get(count - 1).kind != 'ReturnStatement'):
+            return statements
+        let invoked = call.value
+        let position = routine.parameter_index(call.value)
+        if position >= 0:
+            let supplied: list[Node] = []
+            for argument in subject.children:
+                if argument.kind != 'TypeArguments':
+                    supplied.append(argument)
+            if supplied.len() != routine.parameters.len() or supplied.get(position).kind != 'Identifier':
+                return statements
+            invoked := supplied.get(position).value
+            if self.local_or_global(invoked) is StorageSlot:
+                return statements
+        let source = self.signatures.get(qualified(self.scope, invoked))
+        if (source is not Signature or source.parameters.len() != 0 or source.asynchronous or
+            source.measure_group != '' or source.body.len() == 0 or source.generics.names.len() != 0):
+            return statements
+        let request = source.body.get(0)
+        if request.kind == 'ReturnStatement' and request.children.len() == 1:
+            request := request.children.get(0)
+        if (request.kind != 'PerformExpression' or request.children.len() != 1 or
+            self.effect_key(request.children.get(0)) != self.effect_key(clause.children.get(count))):
+            return statements
+        let body: list[Node] = []
+        for index in 0..count:
+            let statement = clause.children.get(index)
+            if not self.terminal_clause_value(statement):
+                return statements
+            body.append(statement)
+        return body
+
+    fn terminal_clause_value(self, node: Node) -> bool:
+        if node.kind in ['ResumeExpression', 'AbortExpression', 'HandleExpression', 'TryExpression', 'TryStatement']:
+            return false
+        for child in node.children:
+            if not self.terminal_clause_value(child):
+                return false
+        return true
+
+    fn plain_effect_print(self, node: Node) -> bool:
+        for argument in node.children:
+            if self.suspension_input_call(argument):
+                continue
+            if (argument.kind != 'ClassMemberAccess' or argument.children.len() != 1 or
+                argument.children.get(0).kind != 'ClassMemberAccess' or argument.children.get(0).children.len() != 0):
+                return false
+        return true

@@ -14,8 +14,11 @@
             return None
         let factory = self.signatures.get(qualified(self.scope, call.value))
         if (factory is not Signature or factory.return_type != kind or factory.generics.names.len() != 0 or
-            factory.asynchronous or user_effects(factory) or factory.body.len() < 2):
+            factory.asynchronous or user_effects(factory) or factory.body.len() == 0):
             return None
+        let immediate = self.literal_factory_tail(factory, kind)
+        if immediate is Signature:
+            return immediate
         let initial = factory.body.get(0)
         let returned = factory.body.get(factory.body.len() - 1)
         if (initial.kind not in ['VariableDeclaration', 'ConstantDeclaration'] or initial.children.len() == 0 or
@@ -292,7 +295,10 @@
             wrapped := outer
             cleanup := outer.children.get(1).children
             statements := outer.children.get(0).children
+        if wrapped is None and provider.scope == self.scope:
+            statements := self.terminal_handler_body(statements, entry, subject)
         statements := provider.expose_forwarded_requests(statements, entry)
+        let prefix: list[Node] = []
         let saved: list[Node] = []
         let kinds = entry.parameter_types.clone()
         let names: set[string] = {}
@@ -311,6 +317,9 @@
                     if provider.plan_binding_stages(frame, operation, requests, names):
                         return self.emit_suspension(node, clause, kind, frame, provider=provider)
         for statement in statements:
+            if statement.kind == 'CallExpression' and statement.value == 'print' and provider.plain_effect_print(statement):
+                prefix.append(statement)
+                continue
             if statement.kind not in ['VariableDeclaration', 'ConstantDeclaration'] or statement.children.len() == 0:
                 break
             let value = statement.children.get(statement.children.len() - 1)
@@ -322,10 +331,11 @@
                 return Err(unsupported(statement))
             names.add(statement.value)
             saved.append(statement)
+            prefix.append(statement)
             kinds.append(stored)
-        if saved.len() == statements.len():
+        if prefix.len() == statements.len():
             return Err(unsupported(clause))
-        let first = statements.get(saved.len())
+        let first = statements.get(prefix.len())
         let request = first
         if first.kind in ['ReturnStatement', 'VariableDeclaration', 'ConstantDeclaration'] and first.children.len() > 0:
             request := first.children.get(first.children.len() - 1)
@@ -339,8 +349,8 @@
             if not provider.suspension_input_call(request.children.get(index)):
                 return Err(unsupported(request))
         let contract = try self.effect_operation(target)
-        let remainder = provider.suspension_remainder(wrapped, statements, saved.len())
-        let frame = EffectSuspension(entry, contract, request, cleanup, saved, saved, 0, remainder, kinds, None)
+        let remainder = provider.suspension_remainder(wrapped, statements, prefix.len())
+        let frame = EffectSuspension(entry, contract, request, cleanup, prefix, saved, 0, remainder, kinds, None)
         return self.emit_suspension(node, clause, kind, frame, provider=provider)
 
     # Resolve an immutable parameter for this particular handle call, not
@@ -449,8 +459,9 @@
             (source is not list[Node] or self.effect_factory_binding_written(source, binding.value))):
             return None
         let body = node.children.get(2).children.get(0)
-        let request = self.branch_request(body, {}, {})
-        if request is not Node or self.count_effect_requests([body], self.effect_key(request.children.get(request.children.len() - 1))) != 1:
+        let commands = self.forwarded_lambda_body(body)
+        let request = self.lambda_stage_request(commands)
+        if request is not Node:
             return None
         let parts = callable_parts(kind)
         let parameters: list[Node] = [...node.children.get(0).children]
@@ -474,15 +485,14 @@
                 return None
             parameters.append(Node('Identifier', name, body.token, []))
             types.append(slot.kind)
-        let result = Node('ReturnStatement', '', body.token, [body])
-        return Signature('', body.token, parameters, types, returned, [result], GenericParameters())
+        return Signature('', body.token, parameters, types, returned, commands, GenericParameters())
 
     fn handle_lambda_suspension(self, node: Node, clause: Node, kind: string,
                                 binding: StorageSlot) -> Result[Operand, CodegenError]:
         let signature = self.effect_lambdas.get(binding.address)
         if signature is not Signature or signature.return_type != kind:
             return Err(unsupported(clause))
-        let request = self.branch_request(signature.body.get(0).children.get(0), {}, {})
+        let request = self.lambda_stage_request(signature.body)
         if request is not Node:
             return Err(unsupported(clause))
         let handled = clause.children.get(clause.children.len() - 2)
@@ -637,3 +647,106 @@
                 parts.set(index, replacement)
                 body.append(Node(statement.kind, statement.value, statement.token, parts))
         return body
+
+    fn lambda_stage_request(self, commands: list[Node]) -> Option[Node]:
+        if commands.len() == 0:
+            return None
+        let initial = commands.get(0)
+        let request = self.branch_request(initial.children.get(initial.children.len() - 1), {}, {})
+        if request is not Node:
+            return None
+        let key_value = self.effect_key(request.children.get(request.children.len() - 1))
+        return self.count_effect_requests(commands, key_value) == 1 ? request : None
+
+    # A closed-over argument belongs to the closure, not to the caller's
+    # current local slot. Substitute names in one pass, so forwarding two
+    # parameters in reverse order never overwrites either value.
+    fn forwarded_lambda_body(self, body: Node) -> list[Node]:
+        let call = body.kind == 'BinaryExpression' ? body.children.get(0) : body
+        if call.kind != 'CallExpression':
+            return [Node('ReturnStatement', '', body.token, [body])]
+        let target = self.suspension_routine(call, self.node_kind(call))
+        if (target is not Signature or target.asynchronous or target.parameters.len() != call.children.len() or
+            target.body.len() not in [1, 2] or target.measure_group != ''):
+            return []
+        let arguments: map[string, Node] = {}
+        for index in 0..call.children.len():
+            let source = call.children.get(index)
+            if source.kind != 'Identifier' or self.node_kind(source) != target.parameter_types.get(index):
+                return []
+            arguments.set(target.parameters.get(index).value, source)
+        let commands: list[Node] = []
+        if target.body.len() == 2:
+            let binding = target.body.get(0)
+            if binding.kind != 'VariableDeclaration' or body is not call or binding.children.len() == 0:
+                return []
+            for input in call.children:
+                if input.value == binding.value:
+                    return []
+            let request = binding.children.get(binding.children.len() - 1)
+            if request.kind != 'PerformExpression' or request.children.len() != 1:
+                return []
+            commands.append(binding)
+            arguments.set(binding.value, Node('Identifier', binding.value, binding.token, []))
+        let last = target.body.get(target.body.len() - 1)
+        if last.kind != 'ReturnStatement' or last.children.len() != 1:
+            return []
+        let mapped = self.forwarded_lambda_value(last.children.get(0), arguments)
+        if mapped is not Node or self.node_kind(mapped) != target.return_type:
+            return []
+        let value = body is call ? mapped : Node(body.kind, body.value, body.token, [mapped, body.children.get(1)])
+        commands.append(Node(last.kind, last.value, last.token, [value]))
+        return commands
+
+    fn forwarded_lambda_value(self, value: Node, arguments: map[string, Node]) -> Option[Node]:
+        if value.kind == 'Identifier':
+            let mapped = arguments.get(value.value)
+            if mapped is Node and mapped.value == value.value:
+                return value
+            return mapped
+        if value.kind not in ['BinaryExpression', 'StringTemplate', 'TemplateText', 'IntegerLiteral', 'StringLiteral',
+                              'PerformExpression', 'OperationReference', 'OperationName']:
+            return None
+        let parts: list[Node] = []
+        for part in value.children:
+            let mapped = self.forwarded_lambda_value(part, arguments)
+            if mapped is not Node:
+                return None
+            parts.append(mapped)
+        return Node(value.kind, value.value, value.token, parts)
+
+    fn forwarded_closure(self, routine: Signature, subject: Node) -> Option[Node]:
+        if (routine.body.len() != 1 or routine.parameters.len() != 1 or subject.children.len() != 1 or routine.asynchronous or
+            routine.measure_group != '' or routine.body.get(0).kind != 'ReturnStatement' or routine.body.get(0).children.len() != 1):
+            return None
+        let invoked = routine.body.get(0).children.get(0)
+        let source = subject.children.get(0)
+        if (invoked.kind != 'CallExpression' or invoked.children.len() != 0 or invoked.value != routine.parameters.get(0).value or
+            source.kind != 'Identifier' or self.node_kind(invoked) != routine.return_type):
+            return None
+        let slot = self.values.get(source.value)
+        if slot is not StorageSlot or slot.kind != routine.parameter_types.get(0) or self.effect_lambdas.get(slot.address) is None:
+            return None
+        return Node('CallExpression', source.value, source.token, [])
+
+    fn literal_factory_tail(self, factory: Signature, kind: string) -> Option[Signature]:
+        let returned = factory.body.get(factory.body.len() - 1)
+        if returned.kind != 'ReturnStatement' or returned.children.len() != 1:
+            return None
+        let source = returned.children.get(0)
+        let remaining = factory.body.len() - 1
+        loop remaining > 0:
+            remaining -= 1
+            let step = factory.body.get(remaining)
+            if (source.kind != 'Identifier' or step.kind not in ['VariableDeclaration', 'ConstantDeclaration'] or
+                step.value != source.value or step.children.len() == 0):
+                return None
+            source := step.children.get(step.children.len() - 1)
+        let tail = self.effect_factory_lambda_tail(source, kind)
+        if tail is not Node or self.effect_factory_operation(tail) == '':
+            return None
+        let returned_type = self.node_kind(tail)
+        if not self.suspension_type(returned_type):
+            return None
+        let value = Node('ReturnStatement', '', tail.token, [tail])
+        return Signature('', tail.token, [], [], returned_type, [value], GenericParameters())

@@ -448,7 +448,8 @@
 
     fn handle_match_suspension(self, node: Node, clause: Node, kind: string) -> Result[Operand, CodegenError]:
         let subject = node.children.get(0)
-        let body = subject.children.get(0)
+        let active: set[string] = {}
+        let body = self.explicit_record_defaults(subject.children.get(0), active)
         let captures: set[string] = {}
         self.collect_lambda_captures(body, {}, captures)
         let parameters: list[Node] = []

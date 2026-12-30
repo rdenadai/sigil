@@ -40,6 +40,11 @@
             return self.handle_lambda_suspension(node, clause, kind, binding)
         let entry = instance ? self.suspension_method(subject, kind) : self.suspension_routine(subject, kind)
         if entry is Signature and not instance:
+            let closure_call = self.forwarded_closure(entry, subject)
+            if closure_call is Node:
+                let parts: list[Node] = [...node.children]
+                parts.set(0, closure_call)
+                return self.handle_single_suspension(Node(node.kind, node.value, node.token, parts), clause, kind)
             let collector = self.suspended_list_call(entry, subject)
             if collector is EffectForward:
                 subject := collector.invocation
@@ -77,6 +82,7 @@
             callbacks := self.confirmed_callback_requests(computation, subject)
         let commands = self.expose_forwarded_requests(computation.body, computation, callbacks=callbacks)
         if forwarding is None and not instance:
+            commands := self.terminal_handler_body(commands, computation, subject)
             commands := self.expose_default_calls(commands)
             commands := self.local_suspension_calls(computation, commands, placeholders)
             commands := self.expose_record_requests(commands, self.effect_key(target), placeholders)

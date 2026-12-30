@@ -539,6 +539,8 @@
             let replacement = self.suspended_constructor(value, operation, pending, placeholders)
             if value.kind == 'ListLiteral':
                 replacement := self.suspended_collection(value, operation, pending, placeholders)
+            else if value.kind in ['CallExpression', 'BinaryExpression', 'TupleLiteral']:
+                replacement := self.suspended_operand_bindings(value, operation, pending, placeholders)
             if replacement is not Node or pending.len() == 0 or self.count_effect_requests(pending, operation) == 0:
                 commands.append(statement)
                 continue
@@ -641,3 +643,56 @@
             self.kinds.set(id, Annotation { kind: tag, token: value.token, value: name, inferred: kind })
         pending.append(Node('VariableDeclaration', name, value.token, [value]))
         return Node('Identifier', name, value.token, [])
+
+    fn suspended_operand_bindings(self, value: Node, operation: string, pending: list[Node],
+                                  placeholders: list[string]) -> Option[Node]:
+        if value.children.len() < 2 or self.count_effect_requests([value], operation) < 2:
+            return None
+        if value.kind == 'CallExpression':
+            let callee = self.signatures.get(qualified(self.scope, value.value))
+            if (callee is not Signature or user_effects(callee) or callee.asynchronous or callee.generics.names.len() != 0 or
+                callee.parameters.len() != value.children.len()):
+                return None
+        let parts: list[Node] = []
+        for child in value.children:
+            let kind = self.node_kind(child)
+            if (child.kind in ['NamedArgument', 'SpreadExpression', 'TypeArguments'] or not self.suspension_type(kind) or
+                self.count_effect_requests([child], operation) != 1):
+                return None
+            parts.append(self.stage_binding(child, kind, pending, placeholders))
+        return Node(value.kind, value.value, value.token, parts)
+
+    # Expanding declarations only inside the same module preserves the
+    # identities of the operations referenced by nested field defaults.
+    fn explicit_record_defaults(self, node: Node, active: set[string]) -> Node:
+        if node.kind != 'RecordLiteral':
+            return node
+        let kind = self.node_kind(node)
+        let declaration = self.kinds.get(key(node.kind, node.token, node.value))
+        let enumeration = self.layouts.enum_layout(kind)
+        if declaration is Annotation and declaration.variant != '' and enumeration is EnumLayout:
+            kind := enumeration.records.get(declaration.variant, '')
+        let layout = self.layouts.record_layout(kind)
+        if layout is not LoweredRecord or layout.scope != self.scope or active.contains(kind):
+            return node
+        let nested = active.clone()
+        nested.add(kind)
+        let fields: list[Node] = []
+        let supplied: set[string] = {}
+        for field in node.children:
+            if field.kind != 'NamedArgument' or field.children.len() != 1:
+                return node
+            let value = self.explicit_record_defaults(field.children.get(0), nested)
+            fields.append(Node(field.kind, field.value, field.token, [value]))
+            supplied.add(field.value)
+        for field in layout.fields:
+            if supplied.contains(field.name):
+                continue
+            let initial = layout.defaults.get(field.name)
+            if initial is not Node:
+                return node
+            let value = self.explicit_record_defaults(initial, nested)
+            if value.kind not in ['RecordLiteral', 'PerformExpression'] and not self.stage_literal(value, {}):
+                return node
+            fields.append(Node('NamedArgument', field.name, initial.token, [value]))
+        return Node(node.kind, node.value, node.token, fields)
