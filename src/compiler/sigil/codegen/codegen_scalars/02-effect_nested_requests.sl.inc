@@ -446,6 +446,8 @@
                 if source.body.len() == 3:
                     return self.forwarded_collection_loop(source, clause, returned)
                 return self.forwarded_range_requests(source, clause, returned, placeholders)
+            if source.body.len() == 2 and source.return_type == 'string':
+                return self.template_bound_request(source, clause, routine, subject, returned)
             return self.delegate_request_prefix(routine, source, returned, nested, clause)
         let suffix: Option[Node] = None
         if request.kind == 'ReturnStatement' and request.children.len() == 1:

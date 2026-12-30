@@ -210,3 +210,65 @@
             if not self.stage_literal(request.children.get(index), saved):
                 return None
         return request
+
+    # Turn a callback formatting its only answer into a normal local
+    # initializer. The input and all prefix bindings stay before the
+    # forwarded request; interpolation and the suffix belong to each copy.
+    fn template_bound_request(self, callback: Signature, clause: Node, routine: Signature,
+                              subject: Node, original: Node) -> list[Node]:
+        let first = callback.body.get(0)
+        let last = callback.body.get(1)
+        let count = clause.children.len() - 2
+        let request = first.children.get(first.children.len() - 1)
+        if (request.kind != 'PerformExpression' or request.children.len() != 1 or
+            self.effect_key(request.children.get(0)) != self.effect_key(clause.children.get(count)) or
+            last.kind != 'ReturnStatement' or last.children.len() != 1 or last.children.get(0).kind != 'StringTemplate'):
+            return [original]
+        let template = last.children.get(0)
+        let steps: list[Node] = []
+        for index in 0..count:
+            steps.append(clause.children.get(index))
+        if steps.len() == 2 and steps.get(0).kind == 'ConditionalStatement' and steps.get(0).children.len() == 1:
+            let branch = steps.get(0).children.get(0)
+            let test = branch.children.get(0)
+            if test.kind == 'Identifier':
+                let index = routine.parameter_index(test.value)
+                if index < 0 or routine.parameters.len() != subject.children.len():
+                    return [original]
+                test := subject.children.get(index)
+            if test.kind != 'BooleanLiteral' or test.value != 'true':
+                return [original]
+            steps := branch.children.get(1).children
+        if steps.len() == 0 or steps.get(steps.len() - 1).kind != 'ReturnStatement':
+            return [original]
+        let commands: list[Node] = []
+        let resumed = false
+        for step in steps:
+            if self.terminal_clause_value(step):
+                commands.append(step)
+                continue
+            if resumed or step.kind != 'VariableDeclaration' or step.children.len() == 0:
+                return [original]
+            let parts: list[Node] = [...step.children]
+            let action = parts.get(parts.len() - 1)
+            if action.kind != 'ResumeExpression' or action.children.len() != 1:
+                return [original]
+            let answer = action.children.get(0)
+            if answer.kind != 'PerformExpression' or self.node_kind(answer) != self.node_kind(request):
+                return [original]
+            let formatted: list[Node] = []
+            let inserted = false
+            for part in template.children:
+                if part.kind == 'TemplateText':
+                    formatted.append(part)
+                else if not inserted and part.kind == 'Identifier' and part.value == first.value:
+                    inserted := true
+                    formatted.append(answer)
+                else:
+                    return [original]
+            if not inserted:
+                return [original]
+            parts.set(parts.len() - 1, Node(template.kind, template.value, template.token, formatted))
+            commands.append(Node(step.kind, step.value, step.token, parts))
+            resumed := true
+        return resumed ? commands : [original]

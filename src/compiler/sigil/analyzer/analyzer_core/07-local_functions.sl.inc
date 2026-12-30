@@ -44,6 +44,7 @@
         let signature = Signature(name, node.token, parameters, [], 'none', block.children, generics)
         signature.module_name := self.module_name
         signature.effects := required
+        signature.blocking := required.contains('Blocking')
         signature.asynchronous := asynchronous
         let before_signature = self.current_signature
         let before_generics = self.active_generics

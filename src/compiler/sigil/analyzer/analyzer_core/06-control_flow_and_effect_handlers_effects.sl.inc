@@ -280,10 +280,12 @@
         let required: list[string] = []
         for name in effects.children:
             if name.value == 'Blocking':
-                if protocol_requirement:
-                    continue
-                self.skip(name.token)
-                return None
+                # Protocols track blocking separately when comparing
+                # implementations. Ordinary callables retain the promise
+                # even when their current body does no blocking work.
+                if not protocol_requirement and not required.contains('Blocking'):
+                    required.append('Blocking')
+                continue
             let definition = self.effect_catalog.get(name.value)
             if definition is not EffectOperations:
                 self.error(name.token, 'E0361', `Unknown effect '{name.value}'`)
@@ -337,7 +339,7 @@
             if declared is not list[string]:
                 return
             required_effects := declared
-            if node.kind == 'MainDeclaration' and required_effects.len() != 0:
+            if node.kind == 'MainDeclaration' and required_effects.len() != 0 and required_effects != ['Blocking']:
                 self.skip(node.token)
                 return
             let header = body.get(3)
@@ -396,6 +398,7 @@
         signature.pure := pure
         signature.proof_only := proof_only
         signature.effects := required_effects
+        signature.blocking := required_effects.contains('Blocking')
         signature.finish_parameter := self.finish_parameters.get(name, '')
         signature.module_name := self.module_name
         self.signatures.append(signature)

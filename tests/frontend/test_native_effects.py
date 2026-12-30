@@ -412,3 +412,55 @@ fn defaulted(n: int32 = perform Ask.next(1)) -> int32:
         (error,) = errors
         assert error["code"] == "E0430"
         assert (error["line"], error["column"]) == (11, source.splitlines()[10].index("try ") + 1)
+
+
+@pytest.mark.e2e
+def test_native_blocking_and_user_effects_keep_each_resumed_result(native_codegen: Path, tmp_path: Path) -> None:
+    (tmp_path / "main.sl").write_text(
+        """effect Prompt:
+    fn ask() -> int32:
+        ...
+    fn other() -> int32:
+        ...
+
+fn issue() -> string & {Prompt}:
+    let reply = perform Prompt.ask()
+    return `value:{reply}`
+
+fn route(label: string) -> string & {Prompt, Blocking}:
+    return handle issue():
+        effect Prompt.ask():
+            let result = resume perform Prompt.other()
+            return `{label}:{result}`
+
+fn main() -> None & {Blocking}:
+    let text = handle route('ok'):
+        effect Prompt.ask() => resume 10
+        effect Prompt.other():
+            let first = resume 2
+            let second = resume 3
+            return `{first}/{second}`
+    print(text)
+""",
+        encoding="utf-8",
+    )
+    result = build_and_run(native_codegen, tmp_path)
+    assert (result.returncode, result.stdout, result.stderr) == (0, "ok:value:2/ok:value:3\n", "")
+
+
+@pytest.mark.e2e
+def test_declared_blocking_is_checked_even_when_the_body_does_not_block(native_codegen: Path, tmp_path: Path) -> None:
+    (tmp_path / "main.sl").write_text(
+        """fn read() -> int32 & {Blocking}:
+    return 7
+
+async fn main() -> None:
+    print(read())
+""",
+        encoding="utf-8",
+    )
+    result = run_check(native_codegen, tmp_path, "--format=json", "main.sl")
+    diagnostics = json.loads(result.stdout)["diagnostics"]
+    assert [(entry["code"], entry["message"]) for entry in diagnostics] == [
+        ("E0374", "Blocking call in async fn would stop every Task"),
+    ]

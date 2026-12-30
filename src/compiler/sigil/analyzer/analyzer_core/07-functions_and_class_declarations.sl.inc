@@ -404,6 +404,7 @@
         signature.class_callable := true
         signature.pure := pure
         signature.effects := required
+        signature.blocking := required.contains('Blocking')
         let method = ClassMethod(member, signature, is_static=static_method, public=class_modifier(member, 'PUB'),
                                  explicit_self=explicit_self)
         method.is_abstract := abstract_body

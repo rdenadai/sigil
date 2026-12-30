@@ -372,6 +372,10 @@
         return kind != 'none' and self.layouts.available(kind)
 
     fn suspension_prefix_expression(self, node: Node) -> bool:
+        if node.kind == 'CallExpression' and node.value == 'input' and node.children.len() == 0:
+            let info = self.kinds.get(key(node.kind, node.token, node.value))
+            if info is Annotation and info.reference_module == '@blocking-input':
+                return true
         if node.kind in ['EffectWriteInput', 'EffectListSnapshot', 'EffectDefaultSlot']:
             return true
         if node.kind == 'MatchExpression' and node.value == '@match.gate':

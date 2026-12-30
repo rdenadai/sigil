@@ -23,6 +23,9 @@
             collecting.add('Blocking')
             self.annotate(node, 'string', '@blocking-input')
             return 'string'
+        if self.lambda_depth > 0 and self.lambda_effects.contains('Blocking'):
+            self.annotate(node, 'string', '@blocking-input')
+            return 'string'
         if self.lambda_depth > 0 or self.current_signature is None and self.current_class != '':
             self.skip(node.token)
             return ''
