@@ -93,6 +93,7 @@ class LocalPurity:
     names: map[int64, string] = {}
     collecting_writers: bool = false
     writers: map[string, Cause] = {}
+    default_values: map[int64, map[string, int64]] = {}
     constants: set[string] = {}
     derived_calls: set[string] = {}
     caught: list[int64] = []

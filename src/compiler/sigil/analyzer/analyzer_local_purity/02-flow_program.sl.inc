@@ -151,6 +151,20 @@
                     break
 
     fn find_writers(self) -> None:
+        # Include a change through a default even when no call in this
+        # module happens to omit that parameter.
+        for index, defaults in self.default_values:
+            let frame = self.flow.frames.get(index)
+            for fact in frame.facts.found.clone():
+                if fact.kind not in ['parameter', 'leak']:
+                    continue
+                let value = defaults.get(fact.subject)
+                if value is int64:
+                    for root in self.flow.roots_of(value):
+                        if root.kind == 'module':
+                            let write = Fact { kind: 'GlobalWrite', subject: root.owner }
+                            for cause in frame.facts.causes(fact):
+                                frame.facts.add(write, cause)
         # Close the alias relation before assigning a writer to each group.
         let aliases = self.flow.module_aliases()
         for category in ['GlobalWrite', 'escape']:

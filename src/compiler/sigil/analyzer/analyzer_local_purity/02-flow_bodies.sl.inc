@@ -31,9 +31,18 @@
         for index in 0..signature.parameters.len():
             let parameter = signature.parameters.get(index)
             if parameter.children.len() > 1 and self.collecting_writers:
-                self.type_arguments := enclosing
-                self.flow_failed := true
-                return frame
+                # A default has its own effects, but a write to the
+                # parameter may change the module value it returns.
+                let initial = self.flow.create(parameter.value)
+                initial.around := frame.index
+                let argument = parameter.children.get(parameter.children.len() - 1)
+                let value = self.scan_value(initial, argument, module_name)
+                self.give(initial, value)
+                initial.done := true
+                if value >= 0:
+                    let defaults = self.default_values.get(frame.index, {})
+                    defaults.set(parameter.value, value)
+                    self.default_values.set(frame.index, defaults)
             self.parameter(frame, parameter, self.resolved_type(signature.parameter_types.get(index), module_name), module_name)
         let previous_step = self.repeat()
         let saved_handlers = self.handled
