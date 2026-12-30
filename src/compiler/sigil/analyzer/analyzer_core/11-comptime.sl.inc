@@ -2,10 +2,23 @@
     # Only use immutable values available at this point. The full pass still
     # checks the expression and emits diagnostics at its original site.
     fn signature_constant(self, node: Node) -> Option[ConstantValue]:
+        if self.deferred_comptime:
+            return None
+        let cached = self.check_budget.cached.get(constant_site(node))
+        if cached is ConstantValue:
+            return cached
+        if self.check_budget.checking and self.check_budget.expired():
+            self.deferred_comptime := true
+            return None
         let evaluator = self.comptime_evaluator()
         return match evaluator.expression(node.children.get(0), self.signature_constants):
             Ok(value) => value
-            Err(_) => None
+            Err(problem) => self.missing_signature_constant(problem)
+
+    fn missing_signature_constant(self, issue: ConstantProblem) -> Option[ConstantValue]:
+        if self.check_budget.checking and issue.code == 'E0409':
+            self.deferred_comptime := true
+        return None
 
     # Fold only value syntax here. A mutable aggregate or an arbitrary
     # function call needs the separate read and effect analysis.
@@ -59,11 +72,25 @@
             self.error(node.token, 'E0407', ''.join(['a `comptime` value cannot have the type ', shown]),
                        help='Return a number, bool, byte, char or string, or a collection, tuple, record, enum or Option of them')
             return ''
+        if self.check_budget.checking:
+            if not self.check_constant_reads(operand, node, true, {}):
+                return ''
+            let cached = self.check_budget.cached.get(constant_site(node))
+            if cached is ConstantValue and cached.kind == inferred:
+                return self.keep_comptime(node, cached)
+            if self.deferred_comptime or self.check_budget.expired():
+                self.deferred_comptime := true
+                return self.embedded_type(inferred)
         let evaluator = self.comptime_evaluator()
         let result = evaluator.expression(operand, self.comptime_environment(false), inferred)
         return match result:
             Ok(value) => self.record_comptime(node, inferred, value)
+            Err(problem) if self.check_budget.checking and problem.code == 'E0409' => self.pending_comptime_value(inferred)
             Err(problem) => self.comptime_failure(node, problem)
+
+    fn pending_comptime_value(self, inferred: string) -> string:
+        self.deferred_comptime := true
+        return inferred
 
     # Check the declared shape even for empty containers and unselected variants.
     fn embeddable_constant(self, kind: string, seen: set[string], depth: int64) -> bool:
@@ -122,6 +149,8 @@
                 encoding_aliases.add(alias)
         let evaluator = ConstantEvaluator(functions, self.comptime_environment(true), self.records, math_aliases, encoding_aliases)
         evaluator.install_comptime_imports(self.module_name, self.modules, self.imported_functions, self.module_paths)
+        if self.check_budget.checking:
+            evaluator.check_budget := self.check_budget
         evaluator.home_filename := self.exports.source_filename
         evaluator.home_numeric_expansions := self.numeric_expansions
         evaluator.home_safe_member_types := self.exports.safe_member_types

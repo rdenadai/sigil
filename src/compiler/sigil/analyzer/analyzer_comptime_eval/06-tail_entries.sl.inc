@@ -31,7 +31,7 @@
             self.tail_entries += 1
             if self.tail_entries > 10000000:
                 return Err(step_limit())
-            if self.tail_entries % 1024 == 0 and self.tail_started.elapsed() > comptime_clock.seconds(10.0):
+            if self.tail_entries % 1024 == 0 and self.expired_tail_budget():
                 return Err(step_limit())
             # The expression budget limits work in one frame. A transfer
             # consumes a logical entry instead of retaining its predecessor.

@@ -9,7 +9,7 @@ from analyzer_classes import Construction, ClassDispatch, ClassField, ClassLayou
 from analyzer_text import text_method, text_scalar
 from analyzer_text_literals import string_escape_problem, byte_literal_value, char_escape_problem, single_string_scalar
 from analyzer_collections import SortArguments, collection_argument, collection_get_fallback, junction_field_index, priority_queue_ranked, collection_method, collection_only_key, mutates_collection, sort_arguments
-from analyzer_comptime_eval import ConstantEvaluator, constant_site
+from analyzer_comptime_eval import CheckBudget, ConstantEvaluator, constant_site
 from analyzer_comptime_math import ConstantProblem, ConstantValue, constant_binary, constant_cast, constant_text
 from analyzer_blocking import BlockingEdge, BoundUse, CheckedMethodUse, ClassTextUse, FunctionReference, ProtocolPlacement, infer_blocking
 from analyzer_effects import EffectOperations, HandlerCoverage, callable_effect_family, callable_effects, single_shot_clause
@@ -17,7 +17,7 @@ from analyzer_ffi import c_llvm_type, compiler_c_signature, is_c_callback, is_c_
 from analyzer_iterators import PIPELINE_ERROR_KIND, first_yield
 from analyzer_flow import after_contracts, assignment_names, block_falls_through, leading_contracts, loop_break_names, loop_has_break, loop_never_exits, loop_repeated_names
 from analyzer_purity import PurityFailure, prove_pure, purity_site
-from analyzer_local_purity import PendingRead, prove_contract_conditions, prove_local_purity, prove_operation_purity, resolve_module_reads
+from analyzer_local_purity import PendingRead, changed_constants, prove_contract_conditions, prove_local_purity, prove_operation_purity, resolve_module_reads
 from analyzer_ownership import analyze_owned_body
 from analyzer_pipes import lower_pipe_stage, replace_pipe_placeholder
 from analyzer_matrix import MATRIX_ERROR_KIND, broadcast_shapes, literal_matrix_shape, matrix_context, matrix_conversion, matrix_element, matrix_integer_exact, matrix_is_elementwise, matrix_is_reduction, matrix_method_requirement, matrix_reduction_element
@@ -318,6 +318,8 @@ export class ScalarAnalysis:
                 if not self.reject_open_literal(node, self.open_name, fitting):
                     self.skip(node.token)
                 return ''
+        if self.deferred_comptime and integer_type(inferred) and integer_type(expected) and self.pending_integer(node):
+            inferred := expected
         if expected != '' and self.records.refinements.len() != 0:
             inferred := self.refinement_literal(node, expected, inferred)
         if conditional:

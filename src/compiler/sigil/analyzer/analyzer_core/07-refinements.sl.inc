@@ -253,6 +253,8 @@
         if layout is not RefinementLayout or self.records.accepts(target, actual) or actual == 'none':
             return actual
         let raw = refinement_storage(target)
+        if self.pending_integer(node) and (raw == actual or integer_type(raw) and integer_type(actual)):
+            return target
         if node.kind == 'ComptimeExpression' and actual == raw:
             let given = self.comptime_values.get(constant_site(node))
             if given is ConstantValue and given.kind == raw:

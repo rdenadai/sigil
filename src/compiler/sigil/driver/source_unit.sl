@@ -1,5 +1,6 @@
 from analyzer_graph import verification_declaration
 from analyzer_core import ScalarAnalysis
+from analyzer_comptime_eval import CheckBudget
 from analyzer_records import ModuleExports
 from compiler_diagnostics import Diagnostic, SourceFailure, location_message
 from lexer_core import Token, scan
@@ -55,12 +56,14 @@ export fn parse_source(lines: list[string], filename: string) -> Result[list[Nod
 
 export fn analyze_source(nodes: list[Node], filename: string, name: string, lines: list[string],
                          imports: map[string, ModuleExports], prelude: map[string, Node],
-                         capture_types: bool) -> Result[CompileUnit, SourceFailure]:
+                         capture_types: bool, budget: CheckBudget) -> Result[CompileUnit, SourceFailure]:
     let analyzed = ScalarAnalysis()
     analyzed.module_name := name
     analyzed.modules := imports
     analyzed.install_prelude(prelude)
     analyzed.capture_types := capture_types
+    analyzed.check_budget := budget
+    analyzed.deferred_comptime := budget.checking and not budget.warm
     analyzed.exports.source_filename := filename
     analyzed.exports.contract_lines := lines
     let lowered: list[Node] = []
@@ -81,6 +84,7 @@ export fn analyze_source(nodes: list[Node], filename: string, name: string, line
     lowered := lower_source_decorators(lowered, identities)
     analyzed.analyze(lowered)
     analyzed.validate_open_options()
+    analyzed.check_other_constants(lowered)
     if analyzed.errors.len() != 0:
         let entries: list[Diagnostic] = []
         for issue in analyzed.errors:

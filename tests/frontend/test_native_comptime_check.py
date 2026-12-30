@@ -1,0 +1,96 @@
+"""Read-only checks defer values until a build has primed the evaluator."""
+
+import json
+from pathlib import Path
+import subprocess
+
+import pytest
+
+from tests.comptime.test_check import PROGRAM
+from tests.comptime.valid_programs import VALID_PROGRAMS
+from tests.frontend.native_check import run_check
+
+
+def checked(binary: Path, folder: Path, source: str) -> list[str]:
+    (folder / "main.sl").write_text(source, encoding="utf-8")
+    before = {p: p.stat().st_mtime_ns for p in folder.rglob("*")}
+    result = run_check(binary, folder, "--format=json", "main.sl")
+    assert result.returncode == 0, result.stderr
+    assert before == {p: p.stat().st_mtime_ns for p in folder.rglob("*")}
+    return [item["code"] for item in json.loads(result.stdout)["diagnostics"]]
+
+
+@pytest.mark.parametrize("source", VALID_PROGRAMS.values(), ids=VALID_PROGRAMS)
+def test_native_unknown_values(native_check_binary: Path, tmp_path: Path, source: str) -> None:
+    assert checked(native_check_binary, tmp_path, source) == []
+
+
+def test_native_unknown_length_still_checks_types(native_check_binary: Path, tmp_path: Path) -> None:
+    assert checked(native_check_binary, tmp_path, PROGRAM) == []
+    assert checked(native_check_binary, tmp_path, PROGRAM.replace("print(comptime square(3))", "print(missing)")) == [
+        "E0361"
+    ]
+    assert checked(native_check_binary, tmp_path, "const A: int8 = comptime 'text'\n") == ["E0300"]
+    assert checked(native_check_binary, tmp_path, "const A = comptime 4\nconst B: array[int32, A] = !['text']\n")
+
+
+def test_native_check_after_build(standalone_linker: tuple[Path, dict[str, str]], tmp_path: Path) -> None:
+    binary, environment = standalone_linker
+    valid = PROGRAM.replace("[1, 2, 3]", "[1, 2, 3, 4]")
+    assert checked(binary, tmp_path, valid) == []
+    built = subprocess.run(
+        [binary, "build", "main.sl"], cwd=tmp_path, env=environment, capture_output=True, text=True, timeout=30
+    )
+    assert built.returncode == 0, built.stderr
+    assert checked(binary, tmp_path, valid) == []
+    assert checked(binary, tmp_path, PROGRAM) == ["E0380"]
+    assert "E0408" in checked(binary, tmp_path, PROGRAM.replace("x * x", "x // (x - 3)"))
+    endless = "fn spin() -> int32:\n    loop:\n        continue\n    return 1\nconst N = comptime spin()\n"
+    assert checked(binary, tmp_path, endless) == []
+
+
+@pytest.mark.parametrize(
+    ("source", "code"),
+    [
+        ("fn f(x: int32) -> int32:\n    return comptime (x + 1)\n", "E0405"),
+        ("let N = 2\nfn read() -> int32:\n    return N\nconst V = comptime read()\n", "E0405"),
+        ("fn say() -> int32:\n    print(1)\n    return 1\nconst V = comptime say()\n", "E0406"),
+        ("const N = comptime 1\nconst B: array[int32, 2] = ![1]\n", "E0380"),
+        ("fn read(n: int32) -> int8:\n    return n + comptime 1\n", "E0300"),
+    ],
+)
+def test_native_unknown_cannot_hide_static_errors(
+    native_check_binary: Path, tmp_path: Path, source: str, code: str
+) -> None:
+    assert code in checked(native_check_binary, tmp_path, source)
+
+
+def test_native_cold_check_follows_imported_calls(native_check_binary: Path, tmp_path: Path) -> None:
+    (tmp_path / "worker.sl").write_text(
+        "fn say() -> int32:\n    print('called')\n    return 1\nexport fn run() -> int32:\n    return say()\n",
+        encoding="utf-8",
+    )
+    assert "E0406" in checked(native_check_binary, tmp_path, "from worker import run\nconst N = comptime run()\n")
+    assert "E0406" in checked(native_check_binary, tmp_path, "import worker as w\nconst N = comptime w.run()\n")
+
+
+def test_native_verify_also_defers_unknown_lengths(native_check_binary: Path, tmp_path: Path) -> None:
+    source = PROGRAM.replace("print(comptime square(3))", "print(missing)")
+    (tmp_path / "main.sl").write_text(source, encoding="utf-8")
+    result = run_check(native_check_binary, tmp_path, "--verify", "--format=json", "main.sl")
+    assert result.returncode == 0, result.stderr
+    assert [item["code"] for item in json.loads(result.stdout)["diagnostics"]] == ["E0361"]
+    assert not (tmp_path / "build").exists()
+
+
+@pytest.mark.parametrize("value", ["![1, 2]", "[1, 2]", "comptime ![1, 2]", "comptime [1, 2]"])
+def test_native_unknown_rejects_write_through_alias(native_check_binary: Path, tmp_path: Path, value: str) -> None:
+    source = f"""const SHARED = {value}
+fn change() -> None:
+    let other = SHARED
+    other.set(0, 5)
+fn read() -> int32:
+    return comptime (SHARED.get(0) + 1)
+"""
+    assert checked(native_check_binary, tmp_path, source) == ["E0405"]
+    assert checked(native_check_binary, tmp_path, source.replace("other.set(0, 5)", "print(other)")) == []

@@ -28,6 +28,8 @@
         if name == '_':
             return
         self.module_number_names.add(name)
+        if self.deferred_comptime and value is Node and self.pending_integer(value):
+            self.pending_module_values.add(name)
         if value is Node:
             let number = self.integer_constant(value)
             if number is int64:
@@ -118,6 +120,8 @@
         else if node.kind == 'DestructuringDeclaration':
             self.remember_module_tuple(node.children.get(1), node.children.get(0))
             if node.value == 'const' and node.children.get(0).kind == 'ComptimeExpression':
+                if self.deferred_comptime:
+                    self.pending_pattern(node.children.get(1), node.children.get(0), self.pending_module_values)
                 let known = self.signature_constant(node.children.get(0))
                 if known is ConstantValue:
                     self.comptime_pattern_integers(node.children.get(1), known, self.module_numbers)

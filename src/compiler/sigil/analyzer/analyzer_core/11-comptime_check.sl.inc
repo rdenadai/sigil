@@ -1,0 +1,217 @@
+    # SEP-051. A check with no runtime keeps the operand's type but never
+    # substitutes an arbitrary integer for a value that a build will compute.
+    pub deferred_comptime: bool = false
+    pub check_budget: CheckBudget = CheckBudget()
+    pending_module_values: set[string] = {}
+    constant_initializers: map[int64, Node] = {}
+    read_constants: map[string, Token] = {}
+
+    fn check_changed_constants(self) -> None:
+        if self.read_constants.len() == 0:
+            return
+        let names: list[string] = []
+        for name in self.read_constants.keys():
+            names.append(name)
+        let tick = '`'
+        for name in changed_constants(names, self.module_name, self.exports, self.modules):
+            let site = self.read_constants.get(name)
+            if site is Token:
+                self.error(site, 'E0405', `{tick}comptime{tick} cannot read '{name}', because the program changes a part of it`)
+
+    fn copy_pending(self, source: set[int64]) -> set[int64]:
+        let target: set[int64] = {}
+        for number in source:
+            target.add(number)
+        return target
+
+    # A variable retains an unknown integer through a join only when every
+    # path supplies a constant and all concrete observations agree.
+    fn merge_pending(self, snapshots: list[set[int64]], numbers: list[map[int64, int64]], outer: int64) -> set[int64]:
+        let candidates: set[int64] = {}
+        for snapshot in snapshots:
+            for index in snapshot:
+                if index < outer:
+                    candidates.add(index)
+        let result: set[int64] = {}
+        for index in candidates:
+            let concrete: Option[int64] = None
+            let available = true
+            for branch in 0..snapshots.len():
+                if snapshots.get(branch).contains(index):
+                    continue
+                let number = numbers.get(branch).get(index)
+                if number is None or concrete is not None and number != concrete:
+                    available := false
+                    break
+                concrete := number
+            if available:
+                result.add(index)
+        return result
+    pending_integer_bindings: set[int64] = {}
+
+    fn pending_integer(self, node: Node) -> bool:
+        if not self.deferred_comptime:
+            return false
+        if node.kind == 'ComptimeExpression':
+            return true
+        if node.kind == 'Identifier':
+            if self.signature_phase or self.lookup(node.value) < 0:
+                return self.pending_module_values.contains(node.value)
+            return self.pending_integer_bindings.contains(self.lookup(node.value))
+        if node.kind in ['Parenthesized', 'UnaryExpression', 'BinaryExpression']:
+            let missing = false
+            for child in node.children:
+                if self.pending_integer(child):
+                    missing := true
+                else if self.integer_constant(child) is None:
+                    return false
+            return missing
+        return false
+
+    fn pending_pattern(self, pattern: Node, source: Node, names: set[string]) -> None:
+        if source.kind == 'Parenthesized':
+            self.pending_pattern(pattern, source.children.get(0), names)
+        else if pattern.kind == 'TuplePattern':
+            for i in 0..pattern.children.len():
+                if source.kind == 'ComptimeExpression':
+                    self.pending_pattern(pattern.children.get(i), source, names)
+                else if source.kind == 'TupleLiteral' and i < source.children.len():
+                    self.pending_pattern(pattern.children.get(i), source.children.get(i), names)
+        else if self.pending_integer(source):
+            names.add(pattern.value)
+
+    # Inspect calls even in unselected branches. Only the operand can refer
+    # to local bindings in the surrounding scope. A callee owns its parameters.
+    fn check_constant_reads(self, node: Node, site: Node, at_site: bool, visited: set[string], address: string = '',
+                            locals: set[string] = {}) -> bool:
+        if node.kind == 'ComptimeExpression' and node is site:
+            self.error(site.token, 'E0405', 'the value of this `comptime` expression needs the value itself')
+            return false
+        let owner = self.modules.get(address)
+        let bound_here = locals.contains(node.value)
+        if not bound_here and node.kind == 'Identifier':
+            let imported = owner is ModuleExports ? owner.comptime_values.get(node.value) : self.imported_values.get(node.value)
+            if imported is Binding and imported.mutable and (not at_site or self.lookup(node.value) < 0):
+                let tick = '`'
+                self.error(site.token, 'E0405', `{tick}comptime{tick} cannot read '{node.value}', because a {tick}let{tick} of a module can change`)
+                return false
+        if not bound_here and node.kind in ['Identifier', 'ClassMemberAccess'] and address in ['', self.module_name]:
+            let index = at_site ? self.lookup(node.value) : self.module_names.get(node.value, -1)
+            if index >= 0 and (self.bindings.get(index).mutable or self.bindings.get(index).parameter or node.value == 'self'):
+                let name = node.value
+                if self.module_names.get(name, -1) == index:
+                    let tick = '`'
+                    self.error(site.token, 'E0405', `{tick}comptime{tick} cannot read '{name}', because a {tick}let{tick} of a module can change`,
+                               help=`Make '{name}' a {tick}const{tick}, or pass its value as an argument`)
+                else:
+                    self.error(site.token, 'E0405', `the value of '{name}' is not known at compile time`,
+                               help='`comptime` can read literals, functions and constants of a module, and a local `const` made of them')
+                return false
+            if index >= 0 and self.bindings.get(index).type_name.contains('$'):
+                for generic in self.active_generics.names:
+                    let variable = `${generic}`
+                    if self.bindings.get(index).type_name.contains(variable):
+                        self.error(site.token, 'E0405', `the value of '{generic}' is not known at compile time`)
+                        return false
+            if index >= 0 and self.module_names.get(node.value, -1) == index:
+                let kind = self.bindings.get(index).type_name
+                if not text_scalar(kind) and not self.read_constants.contains(node.value):
+                    self.read_constants.set(node.value, site.token)
+            let source = self.constant_initializers.get(index)
+            if source is Node and visited.add(`binding:{index}`):
+                if not self.check_constant_reads(source, site, at_site, visited, address):
+                    return false
+        if node.kind == 'ClassMemberAccess' and node.children.len() > 0:
+            let paths = owner is ModuleExports ? owner.comptime_paths : self.module_paths
+            let path_name = node.value
+            let member = node.children.get(0)
+            loop member.kind == 'ClassMemberAccess' and member.children.len() == 1:
+                path_name := `{path_name}.{member.value}`
+                member := member.children.get(0)
+            let imported = paths.get(path_name, '')
+            if imported != '':
+                return self.check_constant_reads(member, site, at_site, visited, imported)
+        if not bound_here and node.kind in ['CallExpression', 'IndexedCall']:
+            let name = node.value
+            if at_site and address == '' and self.lookup(name) >= 0:
+                self.error(site.token, 'E0405', `the value of '{name}' is not known at compile time`)
+                return false
+            let index = self.functions.get(name, -1)
+            let signature: Option[Signature] = index >= 0 ? self.signatures.get(index) : self.imported_functions.get(name)
+            if owner is ModuleExports:
+                signature := owner.proof_functions.get(name)
+                if signature is None:
+                    signature := owner.comptime_imports.get(name)
+            let forbidden = name in ['print', 'input', 'read_line'] and signature is None
+            if signature is Signature and visited.add(`{address}:{name}`):
+                if signature.c_import_name != '':
+                    self.error(site.token, 'E0405', `comptime cannot call '{name}', because the compiler does not have the C function`)
+                    return false
+                forbidden := signature.asynchronous or signature.blocking or signature.effects.len() != 0 or signature.generator_element != ''
+                if not forbidden:
+                    let target = signature.module_name == '' ? address : signature.module_name
+                    let shadowed: set[string] = {}
+                    for parameter in signature.parameters:
+                        shadowed.add(parameter.value)
+                    for statement in signature.body:
+                        if not self.check_constant_reads(statement, site, false, visited, target, shadowed):
+                            return false
+                        if statement.kind in ['VariableDeclaration', 'ConstantDeclaration']:
+                            shadowed.add(statement.value)
+            if forbidden:
+                self.error(site.token, 'E0406', 'this comptime expression can perform an effect')
+                return false
+        for child in node.children:
+            if not self.check_constant_reads(child, site, at_site, visited, at_site ? '' : address, locals):
+                return false
+        return true
+
+    fn comptime_length_help(self, node: Node) -> string:
+        let call = node
+        let owner = ''
+        if node.kind == 'Identifier':
+            let source = self.constant_initializers.get(self.module_names.get(node.value, -1))
+            if source is Node:
+                call := source
+                owner := ` as the value of '{node.value}'`
+        if call.kind != 'CallExpression':
+            return ''
+        let arguments: list[string] = []
+        for item in call.children:
+            arguments.append(item.kind in ['IntegerLiteral', 'Identifier'] ? item.value : '...')
+        let tick = '`'
+        return `Write {tick}comptime {call.value}({', '.join(arguments)}){tick}{owner} to compute it at compile time`
+
+    # A bad dimension in one signature can stop registration before the
+    # other bodies are visited. Report independent evaluator failures too.
+    pub fn check_other_constants(self, nodes: list[Node]) -> None:
+        if not self.check_budget.warm or self.errors.len() == 0 or self.check_budget.expired():
+            return
+        let reported: set[string] = {}
+        let invalid_length = false
+        for issue in self.errors:
+            if issue.code == 'E0380':
+                invalid_length := true
+            reported.add(`{issue.token.line}:{issue.token.column}`)
+        if not invalid_length:
+            return
+        let pending: list[Node] = []
+        for node in nodes:
+            pending.append(node)
+        loop pending.len() > 0:
+            let site = pending.remove(pending.len() - 1)
+            if site.kind != 'ComptimeExpression':
+                for child in site.children:
+                    pending.append(child)
+                continue
+            let key = constant_site(site)
+            if reported.contains(key) or self.comptime_values.contains(key) or self.check_budget.cached.contains(key):
+                continue
+            if self.check_budget.expired():
+                return
+            let evaluator = self.comptime_evaluator()
+            let issue = match evaluator.expression(site.children.get(0), self.signature_constants):
+                Err(problem) => problem
+                Ok(_) => None
+            if issue is ConstantProblem and issue.code == 'E0408':
+                self.error(site.token, issue.code, issue.message, note=issue.note)

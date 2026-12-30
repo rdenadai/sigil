@@ -11,6 +11,10 @@
                 if kind != other and not rounded and self.records.accepts(other, kind) and not self.records.accepts(kind, other):
                     covered := true
                     break
+            if not covered and kind.contains('?'):
+                for other in parts:
+                    if not other.contains('?') and self.records.same_extent_type(kind, other):
+                        covered := true
             if not covered:
                 remaining.append(kind)
         if remaining.len() == 1:

@@ -166,6 +166,8 @@
                         return Node(node.kind, string(known.number), node.token, node.children)
                 else:
                     let _ = self.expression_type(operand)
+            if self.pending_integer(operand):
+                return Node(node.kind, '?', node.token, node.children)
             let length = self.integer_constant(operand)
             return length is None ? node : Node(node.kind, string(length ?? 0), node.token, node.children)
         if node.children.len() == 0 or node.kind not in ['TypeAnnotation', 'TypeNamedArgument', 'TypeRowField']:
@@ -187,9 +189,10 @@
             let shape = node.children.get(1)
             if shape.kind == 'ArrayLength' and shape.children.len() == 1:
                 let expression = shape.children.get(0)
-                if (expression.kind == 'Identifier' and self.integer_constant(expression) is None and
+                if expression.kind == 'CallExpression' or (expression.kind == 'Identifier' and not self.pending_integer(expression) and self.integer_constant(expression) is None and
                     (self.signature_phase ? self.module_number_names.contains(expression.value) : self.lookup(expression.value) >= 0)):
-                    self.error(node.token, 'E0380', 'Array length must be a non-negative compile-time integer')
+                    self.error(node.token, 'E0380', 'Array length must be a non-negative compile-time integer',
+                               help=self.comptime_length_help(expression))
                     return ''
         let generics = scope ?? self.active_generics
         let receiver = self.current_class == '' ? '' : self.self_kind

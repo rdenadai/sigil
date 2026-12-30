@@ -5,7 +5,7 @@ from pathlib import Path
 
 import pytest
 
-from tests.frontend.native_check import run_check
+from tests.frontend.native_check import build_errors, run_check
 from tests.frontend.native_linker import invoke
 
 
@@ -55,9 +55,7 @@ fn main():
 """,
         encoding="utf-8",
     )
-    checked = run_check(native_check_binary, tmp_path, "--format=json", source.name)
-    assert (checked.returncode, checked.stderr) == (0, "")
-    [diagnostic] = json.loads(checked.stdout)["diagnostics"]
+    [diagnostic] = build_errors(native_check_binary, tmp_path)
     assert diagnostic["code"] == code
     assert message in diagnostic["message"]
     assert diagnostic["note"] == note
@@ -196,7 +194,5 @@ fn main():
 """,
         encoding="utf-8",
     )
-    checked = run_check(native_check_binary, tmp_path, "--format=json", "main.sl")
-    assert (checked.returncode, checked.stderr) == (0, "")
-    [diagnostic] = json.loads(checked.stdout)["diagnostics"]
+    [diagnostic] = build_errors(native_check_binary, tmp_path)
     assert diagnostic["code"] == "E0405"

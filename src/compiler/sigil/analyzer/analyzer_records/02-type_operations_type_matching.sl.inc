@@ -3,8 +3,26 @@
         return (family in ['Callable', 'PureCallable', 'Lambda'] or family.starts_with('fn:') or
                 family.starts_with('Callable!'))
 
-    pub fn same_callable_type(self, left: string, right: string) -> bool:
+    # Only an unresolved array dimension can match an arbitrary extent.
+    # Preserve nominal identity and every other type argument.
+    pub fn same_extent_type(self, left: string, right: string) -> bool:
         if left == right:
+            return true
+        if (not left.contains('?') and not right.contains('?')) or self.base(left) != self.base(right):
+            return false
+        let first = self.arguments(left)
+        let second = self.arguments(right)
+        if first.len() == 0 or first.len() != second.len():
+            return false
+        for i in 0..first.len():
+            if i == 1 and self.base(left) == 'array' and (first.get(i) == '?' or second.get(i) == '?'):
+                continue
+            if not self.same_extent_type(first.get(i), second.get(i)):
+                return false
+        return true
+
+    pub fn same_callable_type(self, left: string, right: string) -> bool:
+        if self.same_extent_type(left, right):
             return true
         if not (self.is_callable_kind(left) and self.is_callable_kind(right)):
             return false
@@ -182,7 +200,9 @@
                 if wanted.base == 'range':
                     return self.accepts(wanted.arguments.get(0), given.arguments.get(0))
                 if wanted.base == 'array':
-                    return wanted.arguments.get(1) == given.arguments.get(1) and self.accepts(wanted.arguments.get(0), given.arguments.get(0))
+                    let length = wanted.arguments.get(1)
+                    let actual_length = given.arguments.get(1)
+                    return (length == '?' or actual_length == '?' or length == actual_length) and self.accepts(wanted.arguments.get(0), given.arguments.get(0))
                 if wanted.base == 'Iterator':
                     return (wanted.arguments == given.arguments or
                             (wanted.arguments.get(0) != 'complex' and self.accepts(wanted.arguments.get(0), given.arguments.get(0))))
@@ -330,6 +350,8 @@
                 let element = try self.annotation(node.children.get(0), parameters, aliases, self_type)
                 let shape = node.children.get(1)
                 let expression = shape.children.get(0)
+                if shape.value == '?':
+                    return Ok(self.apply_type('array', [element, '?']))
                 let value = shape.value == '' ? signed_integer_literal(expression) : int64(shape.value)
                 if value is None:
                     return Err(AnalysisIssue { token: expression.token, code: '', message: '' })
@@ -489,6 +511,8 @@
                 return ''
             if previous != '' and previous != actual and refinement_storage(actual) == previous:
                 found.set(template, actual)
+                return ''
+            if previous != '' and previous != actual and self.same_extent_type(previous, actual):
                 return ''
             if previous != '' and previous != actual:
                 return `Conflicting inference for type parameter '{template.slice(1, template.len())}': {previous} and {actual}`

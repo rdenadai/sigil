@@ -82,6 +82,9 @@
                         if not imported.mutable:
                             self.error(target.token, 'E0366', `Cannot assign to constant variable '{target.value}'`)
                             return
+        let waiting: set[string] = {}
+        if self.deferred_comptime:
+            self.pending_pattern(pattern, value, waiting)
         let integers: map[string, int64] = {}
         if value.kind in ['ComptimeExpression', 'TupleLiteral']:
             let computed = self.literal_binding_value(value, kind)
@@ -141,6 +144,8 @@
                     self.error(target.token, 'E0380', `Value {number} out of range for {leaf.kind}`)
                     return
                 self.bind_declaration(target, leaf.kind, number, immutable_pattern=node.value == 'const')
+                if waiting.contains(target.value):
+                    self.pending_integer_bindings.add(self.bindings.len() - 1)
                 if target is pattern:
                     self.track_receiver_alias(self.bindings.len() - 1, leaf.kind, tuple_source)
 
@@ -462,6 +467,11 @@
         if not self.can_store(target.type_name, actual, value, node.token):
             self.error(node.token, 'E0300', `Cannot assign {actual} to {target.type_name}`)
             return ''
+        if self.deferred_comptime and integer_type(target.type_name):
+            if self.pending_integer(value):
+                self.pending_integer_bindings.add(index)
+            else if self.conditional_value_depth == 0:
+                let _ = self.pending_integer_bindings.remove(index)
         let number = integer_type(target.type_name) ? self.integer_constant(value) : None
         let _ = self.known_integers.remove(index)
         if number is not None and target.scope != 'module':

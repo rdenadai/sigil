@@ -1,11 +1,10 @@
 """Exercise lazy Option member access in the standalone compile-time evaluator."""
 
-import json
 from pathlib import Path
 
 import pytest
 
-from tests.frontend.native_check import run_check
+from tests.frontend.native_check import build_errors
 from tests.frontend.native_linker import invoke
 
 
@@ -90,9 +89,7 @@ fn main():
 """,
         encoding="utf-8",
     )
-    result = run_check(native_check_binary, tmp_path, "--format=json", "main.sl")
-    assert (result.returncode, result.stderr) == (0, "")
-    [diagnostic] = json.loads(result.stdout)["diagnostics"]
+    [diagnostic] = build_errors(native_check_binary, tmp_path)
     assert (diagnostic["code"], diagnostic["line"], diagnostic["column"]) == ("E0408", 8, 11)
     assert diagnostic["message"] == "the evaluation failed: division by zero"
     assert diagnostic["note"] == "in 'risky', called by 'lookup'"

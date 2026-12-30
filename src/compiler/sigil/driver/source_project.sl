@@ -1,4 +1,8 @@
 import std.files.fs as fs
+from analyzer_comptime_eval import CheckBudget
+from analyzer_comptime_math import ConstantValue
+from analyzer_scalars import integer_literal, fits_integer
+from package_git_tree import package_sha256, compiler_sha256
 import std.files.path as path
 import std.formats.encoding as encoding
 from std.files.io import IoError, IoReason
@@ -79,7 +83,80 @@ record ModuleSource:
     display: string
     package: string = ''
 
+# The native interpreter is linked into the compiler. Its build identity
+# replaces the Python evaluator's runtime-library identity. A source change
+# invalidates cached numbers, but a warm check can still evaluate new sites.
+const CACHE_NAME = '.sigil-comptime-native-v1'
+
+fn fingerprint(parts: list[string]) -> string:
+    return match package_sha256(''.join(parts)):
+        Ok(digest) => digest
+        Err(_) => ''
+
+fn source_stamp(name: string, lines: list[string]) -> string:
+    let text = '\n'.join(lines)
+    return `{name.len()}:{name}:{text.len()}:{text}`
+
+export fn save_comptime_cache(directory: string, units: list[CompileUnit]) -> Result[None, Error]:
+    let parts: list[string] = []
+    let entries: list[string] = []
+    let used = false
+    for unit in units:
+        if unit.analysis.comptime_values.len() > 0:
+            used := true
+    if not used:
+        return Ok(None)
+    for unit in units:
+        parts.append(source_stamp(unit.analysis.module_name, unit.source))
+        if unit.analysis.module_name != ENTRY:
+            continue
+        for site, value in unit.analysis.comptime_values:
+            if value.kind in ['int8', 'int32', 'int64']:
+                entries.append(`{site} {value.kind} {value.number}`)
+    let version = try compiler_sha256()
+    let digest = fingerprint(parts)
+    if digest != '':
+        let content = '\n'.join([version, digest, ...entries])
+        try fs.write_text(path.join(directory, CACHE_NAME), content, atomic=true)
+    return Ok(None)
+
+fn warm_cache(filename: string) -> Result[list[string], Error]:
+    let directory = path.join(path.parent(filename), 'build')
+    let info = try fs.info(directory, follow=false)
+    if info.kind != 'directory':
+        return Ok([])
+    let text = try read_source(path.join(directory, CACHE_NAME), 1048576)
+    let rows = text.split('\n')
+    if rows.len() < 2 or rows.get(0) != (try compiler_sha256()):
+        return Ok([])
+    return Ok(rows)
+
 class SourceProject:
+    pub budget: CheckBudget = CheckBudget()
+    pub cached_rows: list[string] = []
+    source_stamps: list[string] = []
+
+    fn restore_numbers(self, name: string, lines: list[string]) -> None:
+        if not self.budget.warm:
+            return
+        self.source_stamps.append(source_stamp(name, lines))
+        if name != ENTRY:
+            return
+        let digest = fingerprint(self.source_stamps)
+        if digest == '' or digest != self.cached_rows.get(1):
+            return
+        for index in 2..self.cached_rows.len():
+            let fields = self.cached_rows.get(index).split(' ')
+            if fields.len() == 3 and fields.get(1) in ['int8', 'int32', 'int64']:
+                let written = fields.get(2)
+                let negative = written.starts_with('-')
+                let magnitude = integer_literal(negative ? written.slice(1, written.len()) : written)
+                if magnitude is None:
+                    continue
+                let number = negative ? -(magnitude ?? 0) : magnitude ?? 0
+                if string(number) == written and fits_integer(fields.get(1), number):
+                    self.budget.cached.set(fields.get(0), ConstantValue(fields.get(1), number))
+
     deferred_readers: list[CompileUnit] = []
     root: string
     prelude: map[string, Node]
@@ -233,7 +310,8 @@ class SourceProject:
             (text.contains('where') or text.contains('RefinementError')) and uses_refinements(nodes)):
             let dependency = Node('ImportStatement', REFINEMENT, nodes.get(0).token, [])
             try self.load_import(name, filename, lines, dependency)
-        let compiled = try analyze_source(nodes, filename, name, lines, self.analyzed, self.prelude, self.capture_types)
+        self.restore_numbers(name, lines)
+        let compiled = try analyze_source(nodes, filename, name, lines, self.analyzed, self.prelude, self.capture_types, self.budget)
         self.analyzed.set(name, compiled.analysis.exports)
         if compiled.analysis.has_imported_defaults() or compiled.analysis.exports.pending_purity:
             self.deferred_readers.append(compiled)
@@ -295,12 +373,18 @@ fn filesystem_entry(filename: string) -> bool:
         Err(_) => false
 
 export fn load_project(filename: string, capture_types: bool = true,
-                       replacement: Option[string] = None) -> Result[list[CompileUnit], Error]:
+                       replacement: Option[string] = None, checking: bool = false) -> Result[list[CompileUnit], Error]:
     let source = path.normalize(filename)
     let absolute = path.normalize(try path.absolute(source))
     let manifest = try manifest_for(absolute, source)
     let root = manifest is ProjectManifest ? manifest.root : path.parent(source)
     let project = try project_with_prelude(root, capture_types, manifest)
+    if checking:
+        project.budget.checking := true
+        project.cached_rows := match warm_cache(absolute):
+            Ok(rows) => rows
+            Err(_) => []
+        project.budget.warm := project.cached_rows.len() >= 2
     let entry = manifest is ProjectManifest ? absolute : source
     let loaded = replacement is string ? project.load_text(ENTRY, entry, replacement) : project.load_entry(entry)
     try mark_project_failure(loaded, manifest)

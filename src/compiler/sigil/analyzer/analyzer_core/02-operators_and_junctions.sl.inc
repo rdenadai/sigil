@@ -560,7 +560,16 @@
     fn chained_comparison(self, node: Node) -> string:
         let operators = node.children.get(0).children
         let operands = node.children.get(1).children
+        let deferred = false
         for operand in operands:
+            if self.pending_integer(operand):
+                deferred := true
+            if deferred and operand.kind == 'UnaryExpression' and operand.token.kind in ['++', '--']:
+                let binding = self.lookup(operand.children.get(0).value)
+                if binding >= 0 and self.known_integers.contains(binding):
+                    self.pending_integer_bindings.add(binding)
+                    let _ = self.known_integers.remove(binding)
+                continue
             let pending = [operand]
             loop pending.len() > 0:
                 let item = pending.pop()

@@ -344,7 +344,7 @@
                 let wanted_type = self.substitute(wanted.parameter_types.get(index), expected)
                 let given_type = self.substitute(given.parameter_types.get(index), binding)
                 let takes_base = wanted.parameter_types.get(index) == '$Self' and self.class_as(actual, self.base(given_type)) == given_type
-                if (wanted_type != given_type and not takes_base) or wanted.parameters.get(index).value != given.parameters.get(index).value:
+                if (not self.same_extent_type(wanted_type, given_type) and not takes_base) or wanted.parameters.get(index).value != given.parameters.get(index).value:
                     return mismatch
             if self.substitute(wanted.return_type, expected) != self.substitute(given.return_type, binding):
                 return mismatch

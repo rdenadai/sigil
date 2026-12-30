@@ -1,5 +1,5 @@
     fn needs_proof_annotations(self, node: Node) -> bool:
-        if node.kind == 'ContractClause' or self.has_pure_signature(node):
+        if node.kind in ['ContractClause', 'ComptimeExpression'] or self.has_pure_signature(node):
             return true
         if node.kind == 'TypeAnnotation' and node.value == 'CALLABLE' and node.children.len() > 0:
             let written = node.children.get(node.children.len() - 1)

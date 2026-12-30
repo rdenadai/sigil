@@ -79,7 +79,7 @@
         let comparison = test.token.kind
         let limit = program.len()
         loop self.tail_entries < 10000000:
-            if self.tail_entries % 1024 == 0 and self.tail_started.elapsed() > comptime_clock.seconds(10.0):
+            if self.tail_entries % 1024 == 0 and self.expired_tail_budget():
                 return Err(step_limit())
             let a = registers.get(left)
             let b = registers.get(right)

@@ -526,6 +526,13 @@
                     self.records.declare_refinement(node, self.record_identity(node.value))
         self.register_effect_names(nodes)
         self.declare_classes(nodes)
+        if self.deferred_comptime:
+            for item in nodes:
+                if item.kind == 'ConstantDeclaration' and item.children.len() != 0:
+                    if item.children.get(item.children.len() - 1).kind == 'ComptimeExpression':
+                        self.pending_module_values.add(item.value)
+                else if item.kind == 'DestructuringDeclaration' and item.value == 'const':
+                    self.pending_pattern(item.children.get(1), item.children.get(0), self.pending_module_values)
         self.register_layouts(nodes)
         if self.errors.len() != 0 or self.unsupported is not None:
             return
@@ -697,6 +704,7 @@
             if self.module_name != '':
                 self.publish_readonly_lists(nodes)
                 self.publish_purity(nodes)
+                self.check_changed_constants()
                 self.check_pure_callbacks()
                 self.check_pure_protocol_dispatch()
                 self.check_purity_promises()

@@ -429,7 +429,7 @@
                     self.function_references.append(FunctionReference(candidate, node.token, assignment=true))
         if self.records.base(written) == 'array' and initializer.kind == 'ArrayLiteral':
             let length = self.records.arguments(written).get(1)
-            if string(initializer.children.len()) != length:
+            if length != '?' and string(initializer.children.len()) != length:
                 self.error(node.token, 'E0380', `Array literal has length {initializer.children.len()}, expected {length}`)
                 return
         let first_variant = self.open_variants.len()
@@ -502,6 +502,10 @@
                     Ok(value) => ScalarConstant { number: value.number, real: value.real, text: value.text }
                     Err(_) => None
         self.bind_declaration(node, declared, number, callable_required=callable_required, callable_kind=callable_kind, scalar=scalar)
+        if self.check_budget.checking and node.kind == 'ConstantDeclaration':
+            self.constant_initializers.set(self.bindings.len() - 1, initializer)
+        if integer_type(declared) and self.pending_integer(initializer):
+            self.pending_integer_bindings.add(self.bindings.len() - 1)
         if declared == 'Option[Unknown]':
             self.inferred_options.append(self.bindings.len() - 1)
         self.track_receiver_alias(self.bindings.len() - 1, declared, initializer)

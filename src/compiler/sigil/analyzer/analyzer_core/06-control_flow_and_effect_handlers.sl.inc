@@ -8,11 +8,15 @@
         let reachable: list[map[int64, string]] = []
         let next_branch = self.copy_narrowing(self.narrowed)
         let next_numbers = self.copy_integers()
+        let pending_paths: list[set[int64]] = []
+        let next_pending = self.pending_integer_bindings
         let possible = true
         let numbers: list[map[int64, int64]] = []
         let outer = self.bindings.len()
         for branch in node.children:
             self.known_integers := next_numbers
+            if self.deferred_comptime:
+                self.pending_integer_bindings := self.copy_pending(next_pending)
             let selected = possible
             self.narrowed := self.copy_narrowing(next_branch)
             if self.constructor:
@@ -30,6 +34,8 @@
                     return false
                 # The condition runs on both paths. Only the body is optional.
                 next_numbers := self.copy_integers()
+                if self.deferred_comptime:
+                    next_pending := self.copy_pending(self.pending_integer_bindings)
                 if predicate.kind == 'BooleanLiteral':
                     selected := possible and predicate.value == 'true'
                     possible := possible and predicate.value == 'false'
@@ -44,6 +50,7 @@
             let returns = self.statements(body)
             if selected and not returns and block_falls_through(body):
                 numbers.append(self.known_integers)
+                pending_paths.append(self.pending_integer_bindings)
             self.leave_scope()
             if not returns and block_falls_through(body):
                 reachable.append(self.common_narrowing([entry, self.narrowed]))
@@ -53,6 +60,9 @@
                 assigned.append(self.assigned_fields)
         if possible:
             numbers.append(next_numbers)
+            pending_paths.append(next_pending)
+        if self.deferred_comptime:
+            self.pending_integer_bindings := self.merge_pending(pending_paths, numbers, outer)
         self.known_integers := self.common_integers(numbers, outer)
         if not exits:
             reachable.append(next_branch)

@@ -576,7 +576,7 @@
                 if signature.parameters.get(index).value == name:
                     found := true
                     let kind = signature.parameter_types.get(index)
-                    if kind != field.kind:
+                    if not self.records.same_extent_type(kind, field.kind):
                         self.error(constructor.node.token, 'E0300', `Constructor parameter '{name}' expects {field.kind}, got {kind}`)
                         return
             if not found:
@@ -673,7 +673,7 @@
         let renamed: map[string, string] = {}
         for index in 0..a.generics.names.len():
             renamed.set(`${b.generics.names.get(index)}`, `${a.generics.names.get(index)}`)
-        if a.return_type != self.records.substitute(b.return_type, renamed):
+        if not self.records.same_extent_type(a.return_type, self.records.substitute(b.return_type, renamed)):
             return false
         for index in 0..a.generics.names.len():
             let first = a.generics.bounds.get(a.generics.names.get(index), [])
@@ -684,7 +684,7 @@
                 if first.get(part) != self.records.substitute(second.get(part), renamed):
                     return false
         for index in 0..a.parameters.len():
-            if a.parameter_types.get(index) != self.records.substitute(b.parameter_types.get(index), renamed) or a.parameters.get(index).value != b.parameters.get(index).value:
+            if not self.records.same_extent_type(a.parameter_types.get(index), self.records.substitute(b.parameter_types.get(index), renamed)) or a.parameters.get(index).value != b.parameters.get(index).value:
                 return false
         return true
 

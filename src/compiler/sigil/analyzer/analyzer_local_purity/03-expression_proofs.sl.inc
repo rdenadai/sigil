@@ -665,3 +665,15 @@ export fn resolve_module_reads(pending: list[PendingRead], module_name: string, 
                                imports: map[string, ModuleExports]) -> None:
     let proof = LocalPurity(module_name, unit, imports)
     proof.solve_reads(pending, module_name)
+
+# The same alias closure used for pure functions applies to module
+# constants reached by compile-time expressions, including indirect writes.
+export fn changed_constants(names: list[string], module_name: string, unit: ModuleExports,
+                            imports: map[string, ModuleExports]) -> list[string]:
+    let proof = LocalPurity(module_name, unit, imports)
+    proof.solve_reads([], module_name)
+    let changed: list[string] = []
+    for name in names:
+        if proof.writes_storage(module_name, name):
+            changed.append(name)
+    return changed

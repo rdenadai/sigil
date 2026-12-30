@@ -104,10 +104,27 @@ class ConstantClosure:
         self.scope = scope
         self.address = address
 
+# A check shares a single time budget across all sites and imports.
+export class CheckBudget:
+    pub warm: bool = false
+    pub checking: bool = false
+    pub cached: map[string, ConstantValue] = {}
+    started: Option[comptime_clock.Instant] = None
+
+    pub fn expired(self) -> bool:
+        if not self.checking:
+            return false
+        let mark = self.started
+        if mark is comptime_clock.Instant:
+            return mark.elapsed().nanoseconds() >= 2000000000
+        self.started := comptime_clock.monotonic()
+        return false
+
 export class ConstantEvaluator:
     tail_function: Option[Signature] = None
     tail_entries: int64 = 0
     tail_started: comptime_clock.Instant = comptime_clock.monotonic()
+    pub check_budget: Option[CheckBudget] = None
     functions: map[string, Signature]
     globals: map[string, ConstantValue]
     records: RecordLayouts
@@ -144,8 +161,17 @@ export class ConstantEvaluator:
             Err(problem) if problem.code == '@return-result' => Err(ConstantProblem { message: problem.message })
             _ => result
 
+    fn expired_tail_budget(self) -> bool:
+        let budget = self.check_budget
+        if budget is CheckBudget:
+            return budget.expired()
+        return self.tail_started.elapsed() > comptime_clock.seconds(10.0)
+
     fn evaluate(self, node: Node, locals: ConstantScope, depth: int64, hint: string = '') -> Result[ConstantValue, ConstantProblem]:
         self.steps += 1
+        let budget = self.check_budget
+        if budget is CheckBudget and self.steps % 128 == 1 and budget.expired():
+            return Err(step_limit())
         if self.steps > MAX_STEPS or depth > MAX_DEPTH:
             return Err(step_limit())
         if (node.kind == 'CustomNumericLiteral' or node.kind == 'UnaryExpression' and node.token.kind == '-' and

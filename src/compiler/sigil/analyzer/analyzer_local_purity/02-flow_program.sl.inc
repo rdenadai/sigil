@@ -172,3 +172,6 @@
                         for name in names:
                             self.writers.set(name, writer)
                         break
+
+    pub fn writes_storage(self, module_name: string, name: string) -> bool:
+        return self.writers.contains(`{module_name}:{name}`)

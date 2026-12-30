@@ -12,7 +12,7 @@ from compiler_diagnostics import Diagnostic, SourceFailure, diagnostic_text, wri
 from lexer_core import source_lines
 from package_fetch import prepare_packages_for_build
 from project_manifest import read_metadata
-from source_project import load_project
+from source_project import load_project, save_comptime_cache
 from source_targets import directory_sources
 from source_unit import CompileUnit
 from test_properties import PropertySettings, property_failure_file, property_seed
@@ -378,6 +378,8 @@ fn make_artifacts(plan: BuildPlan, source: string, archive: string, options: Bui
     else:
         try compile_loaded_artifacts(units, source, plan.object_file, options.optimize, library, header_file,
                                      plan.version_script, ir_files, cache_object, verbose=options.verbose)
+    # Caching is optional. A read-only cache cannot invalidate a build.
+    let _ = save_comptime_cache(path.parent(plan.work), units)
     for artifact in plan.artifacts:
         if artifact.kind == 'staticlib':
             try fs.copy(archive, artifact.staged)

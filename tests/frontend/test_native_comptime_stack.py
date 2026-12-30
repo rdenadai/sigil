@@ -1,10 +1,9 @@
 """Check source call chains on standalone comptime diagnostics."""
 
-import json
 import re
 from pathlib import Path
 
-from tests.frontend.native_check import run_check
+from tests.frontend.native_check import build_errors
 
 
 def test_native_comptime_failure_shows_imported_and_recursive_source_calls(
@@ -67,9 +66,7 @@ fn main():
 """,
         encoding="utf-8",
     )
-    result = run_check(native_check_binary, tmp_path, "--format=json", "main.sl")
-    assert (result.returncode, result.stderr) == (0, "")
-    diagnostics = json.loads(result.stdout)["diagnostics"]
+    diagnostics = build_errors(native_check_binary, tmp_path)
     assert [(item["line"], item["code"], item["note"]) for item in diagnostics] == [
         (36, "E0408", "in 'inner', called by 'exported'"),
         (37, "E0408", "in 'recurse' (4 calls), called by 'start'"),
@@ -90,9 +87,7 @@ def test_native_comptime_failure_keeps_the_innermost_calls_and_the_outermost_cal
     )
     functions.append("const VALUE = comptime(f10(0))\n\nfn main():\n    print(VALUE)\n")
     (tmp_path / "main.sl").write_text("\n".join(functions), encoding="utf-8")
-    result = run_check(native_check_binary, tmp_path, "--format=json", "main.sl")
-    assert (result.returncode, result.stderr) == (0, "")
-    [diagnostic] = json.loads(result.stdout)["diagnostics"]
+    [diagnostic] = build_errors(native_check_binary, tmp_path)
     assert diagnostic["code"] == "E0408"
     assert diagnostic["note"] == (
         "in 'f0', called by 'f1', called by 'f2', called by 'f3', called by 'f4', "
@@ -115,9 +110,7 @@ fn main():
 """,
         encoding="utf-8",
     )
-    result = run_check(native_check_binary, tmp_path, "--format=json", "main.sl")
-    assert (result.returncode, result.stderr) == (0, "")
-    [diagnostic] = json.loads(result.stdout)["diagnostics"]
+    [diagnostic] = build_errors(native_check_binary, tmp_path)
     assert (diagnostic["code"], diagnostic["line"], diagnostic["column"]) == ("E0409", 7, 15)
     assert re.fullmatch(r"in 'forever' \([1-9][0-9]+ calls\), called by 'start'", diagnostic["note"])
 
@@ -140,14 +133,14 @@ fn main():
 """,
         encoding="utf-8",
     )
-    result = run_check(native_check_binary, tmp_path, "--format=json", "main.sl")
-    assert (result.returncode, result.stderr) == (0, "")
-    [diagnostic] = json.loads(result.stdout)["diagnostics"]
+    [diagnostic] = build_errors(native_check_binary, tmp_path)
     assert (diagnostic["code"], diagnostic["line"], diagnostic["column"]) == ("E0409", 10, 15)
     assert diagnostic["note"] == "in 'repeat', called by 'start'"
 
 
-def test_native_comptime_checks_preconditions_before_matrix_operations(native_check_binary: Path, tmp_path: Path) -> None:
+def test_native_comptime_checks_preconditions_before_matrix_operations(
+    native_check_binary: Path, tmp_path: Path
+) -> None:
     (tmp_path / "main.sl").write_text(
         """import std.numbers.stats as stats
 
@@ -164,9 +157,7 @@ fn main():
 """,
         encoding="utf-8",
     )
-    result = run_check(native_check_binary, tmp_path, "--format=json", "main.sl")
-    assert (result.returncode, result.stderr) == (0, "")
-    diagnostics = json.loads(result.stdout)["diagnostics"]
+    diagnostics = build_errors(native_check_binary, tmp_path)
     assert [(item["line"], item["code"], item["note"]) for item in diagnostics] == [
         (8, "E0408", "in 'median', called by 'middle'"),
     ]

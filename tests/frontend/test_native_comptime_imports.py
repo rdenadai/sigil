@@ -99,7 +99,21 @@ def test_native_comptime_checks_effects_and_recursion_across_imports(
         timeout=15,
     )
     diagnostics = json.loads(checked.stdout)["diagnostics"]
-    assert [(entry["code"], entry["stage"]) for entry in diagnostics] == [(code, "analyzer")]
+    if code in {"E0408", "E0409"}:
+        assert diagnostics == []  # No build has primed the evaluator.
+    else:
+        assert [(entry["code"], entry["stage"]) for entry in diagnostics] == [(code, "analyzer")]
+    built = subprocess.run(
+        [native_codegen, "build", main],
+        cwd=tmp_path,
+        env={**os.environ, "PATH": ""},
+        capture_output=True,
+        text=True,
+        check=False,
+        timeout=30,
+    )
+    assert built.returncode == 1
+    assert f"error[{code}]" in built.stderr
 
 
 def test_native_purity_checks_effects_in_imported_generic_calls(native_codegen: Path, tmp_path: Path) -> None:

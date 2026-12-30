@@ -190,8 +190,11 @@ def test_native_comptime_rejects_unavailable_effectful_and_unbounded_values(
         timeout=15,
     )
     diagnostics = json.loads(checked.stdout)["diagnostics"]
-    assert [(entry["code"], entry["stage"]) for entry in diagnostics] == [(code, "analyzer")]
-    assert message in diagnostics[0]["message"]
+    if code in {"E0408", "E0409"}:
+        assert diagnostics == []  # No build has primed the evaluator.
+    else:
+        assert [(entry["code"], entry["stage"]) for entry in diagnostics] == [(code, "analyzer")]
+        assert message in diagnostics[0]["message"]
     assert list(tmp_path.iterdir()) == [target]
 
     # A build must report evaluation failures even if an editor check

@@ -21,7 +21,7 @@ fn check_source(input: string, format: string) -> int32:
     if path.extension(input).lower() != '.sl':
         return command_error('Error: Input file must have a .sl extension.', 1)
     let filename = path.name(input)
-    return match load_project(input, capture_types=false):
+    return match load_project(input, capture_types=false, checking=true):
         Ok(_) => check_success(filename, format)
         Err(issue) => check_failure(input, format, issue)
 
@@ -119,7 +119,7 @@ export fn prepare_verification(args: list[string]) -> VerificationPlan:
     if path.extension(request.filename).lower() != '.sl':
         plan.status := command_error('Error: Input file must have a .sl extension.', 1)
         return plan
-    let loaded = load_project(request.filename)
+    let loaded = load_project(request.filename, checking=true)
     match loaded:
         Ok(units) => plan.units := units
         Err(issue) => plan.status := check_failure(request.filename, request.format, issue)
