@@ -7,6 +7,19 @@
             Ok(value) => value
             Err(_) => None
 
+    # Fold only value syntax here. A mutable aggregate or an arbitrary
+    # function call needs the separate read and effect analysis.
+    fn literal_binding_value(self, source: Node, kind: string) -> Option[ConstantValue]:
+        if source.kind == 'ComptimeExpression':
+            return self.comptime_values.get(constant_site(source))
+        if source.kind not in ['IntegerLiteral', 'StringLiteral', 'CharLiteral', 'ByteLiteral', 'BooleanLiteral',
+                               'FloatLiteral', 'CastExpression', 'TupleLiteral', 'Parenthesized', 'UnaryExpression']:
+            return None
+        let evaluator = ConstantEvaluator({}, {}, self.records, {})
+        return match evaluator.expression(source, {}, kind):
+            Ok(value) => value
+            Err(_) => None
+
     fn comptime_environment(self, only_module: bool) -> map[string, ConstantValue]:
         let values: map[string, ConstantValue] = {}
         let seen: set[string] = {}
@@ -17,11 +30,19 @@
             if index < 0:
                 continue
             let known = self.bindings.get(index)
+            let scalar = known.scalar_constant
+            if not known.mutable and scalar is ConstantValue:
+                values.set(known.name, scalar)
+                continue
             let value = known.integer_value
             if not known.mutable and value is int64 and integer_type(known.type_name):
                 values.set(known.name, ConstantValue(known.type_name, value))
         for name, imported in self.imported_values:
             let shadow = only_module ? self.module_names.get(name, -1) : self.lookup(name)
+            let scalar = imported.scalar_constant
+            if shadow < 0 and not imported.mutable and scalar is ConstantValue:
+                values.set(name, scalar)
+                continue
             let value = imported.integer_value
             if shadow < 0 and not imported.mutable and value is int64 and integer_type(imported.type_name):
                 values.set(name, ConstantValue(imported.type_name, value))

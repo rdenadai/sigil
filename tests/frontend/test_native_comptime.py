@@ -616,3 +616,20 @@ fn main() -> None:
     )
     result = build_and_run(native_codegen, tmp_path)
     assert (result.returncode, result.stdout, result.stderr) == (0, "1\n", "")
+
+
+@pytest.mark.e2e
+def test_native_comptime_reads_scalar_and_tuple_constants(native_codegen: Path, tmp_path: Path) -> None:
+    (tmp_path / "main.sl").write_text(
+        """const (N, M) = (int64(4), 1)
+const LABEL = 'name'
+fn render() -> string:
+    return `{LABEL}:{N}`
+const TEXT = comptime render()
+fn main() -> None:
+    print(TEXT)
+""",
+        encoding="utf-8",
+    )
+    result = build_and_run(native_codegen, tmp_path)
+    assert (result.returncode, result.stdout, result.stderr) == (0, "name:4\n", "")

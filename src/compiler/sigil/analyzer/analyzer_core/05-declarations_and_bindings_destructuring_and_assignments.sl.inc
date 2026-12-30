@@ -78,8 +78,8 @@
                             self.error(target.token, 'E0366', `Cannot assign to constant variable '{target.value}'`)
                             return
         let integers: map[string, int64] = {}
-        if not replacing and node.value == 'const' and value.kind == 'ComptimeExpression':
-            let computed = self.comptime_values.get(constant_site(value))
+        if not replacing and node.value == 'const':
+            let computed = self.literal_binding_value(value, kind)
             if computed is ConstantValue:
                 self.comptime_pattern_integers(pattern, computed, integers)
         let scoped = self.scope != '' or self.parent_scopes.len() > 0
