@@ -2,16 +2,17 @@ import std.chrono.time as time
 import std.files.fs as fs
 import std.files.io as io
 import std.files.path as path
-import std.formats.encoding as encoding
 import std.system.env as env
 import std.system.process as process
 from build_workspace import check_destination, check_build_source, prepare_directory, temporary_directory
 from check_command import check_failure
 from codegen_driver import IrFiles, compile_loaded_artifacts, compile_tests, compile_verified_artifacts
 from codegen_errors import CodegenError
+from codegen_libraries import runtime_libraries
 from compiler_diagnostics import Diagnostic, SourceFailure, diagnostic_text, write_report
 from compiler_dump import write_frontend
 from lexer_core import source_lines
+from native_linker import command_timeout, invoke_linker
 from package_fetch import prepare_packages_for_build
 from project_manifest import read_metadata
 from source_project import load_project, save_comptime_cache
@@ -75,6 +76,7 @@ export class BuildPlan:
     pub version_script: string = ''
     pub artifacts: list[BuildArtifact] = []
     pub linker_args: list[string] = []
+    pub trailing_args: list[string] = []
     pub program_args: list[string] = []
     pub run: bool = false
     pub legacy_run: bool = false
@@ -336,13 +338,9 @@ fn make_plan(options: BuildOptions, tests: Option[TestCompilation] = None) -> Re
         arguments.append(flag)
     for flag in options.libraries:
         arguments.append(flag)
-    for flag in ['-Wl,--as-needed', '-luv', '-lssl', '-lcrypto', '-lsqlite3', '-lz', '-pthread', '-ldl', '-lrt']:
-        arguments.append(flag)
-    for flag in options.link_args:
-        arguments.append(flag)
-    for flag in ['-Wl,--gc-sections', '-lm']:
-        arguments.append(flag)
+    arguments.append('-Wl,--as-needed')
     plan.linker_args := arguments
+    plan.trailing_args := options.link_args
     let cache_object = not options.keep_intermediates and options.emits == ['exe']
     let compiled = (tests is TestCompilation ? compile_tests(tests.units, plan.object_file, tests.names, options.optimize, options.sanitize, ir_files) :
                     make_artifacts(plan, source, archive, options, library, header_file, ir_files, cache_object))
@@ -435,31 +433,6 @@ fn publish(artifact: BuildArtifact) -> int32:
             return report_wait_error('build', `Could not publish '{artifact.destination}'`)
     return 0
 
-fn linker_result(program: string, args: list[string], result: process.ProcessResult) -> int32:
-    let status = result.status.code ?? (128 + (result.status.signal ?? 0))
-    unsafe:
-        if status != 0:
-            let _ = dprintf(2, 'Error executing command: %s %s\n', program, ' '.join(args))
-        if result.stdout.len() != 0:
-            let out = encoding.from_utf8_lossy(result.stdout)
-            if status == 0:
-                let _ = dprintf(1, '%s', out)
-            else:
-                let _ = dprintf(2, '--- stdout ---\n%s\n', out)
-        if result.stderr.len() != 0:
-            let err = encoding.from_utf8_lossy(result.stderr)
-            if status == 0:
-                let _ = dprintf(2, '%s', err)
-            else:
-                let _ = dprintf(2, '--- stderr ---\n%s\n', err)
-    return status
-
-async fn invoke_linker(program: string, args: list[string]) -> int32:
-    let result = await process.run(program, args)
-    return match result:
-        Ok(output) => linker_result(program, args, output)
-        Err(problem) => report_wait_error(program, problem.message)
-
 async fn link_artifact(plan: BuildPlan, artifact: BuildArtifact) -> int32:
     if artifact.kind in ['header', 'intermediate']:
         return 0
@@ -468,6 +441,19 @@ async fn link_artifact(plan: BuildPlan, artifact: BuildArtifact) -> int32:
     let args: list[string] = []
     for argument in plan.linker_args:
         args.append(argument)
+    let flags: list[string] = []
+    let status: int32 = 0
+    match runtime_libraries(plan.object_file):
+        Ok(libraries) => flags := libraries
+        Err(issue) => status := report_wait_error('build', issue.message)
+    if status != 0:
+        return status
+    for flag in flags:
+        args.append(flag)
+    for flag in plan.trailing_args:
+        args.append(flag)
+    args.append('-Wl,--gc-sections')
+    args.append('-lm')
     if artifact.kind == 'shared':
         args.append('-shared')
         args.append('-Xlinker')
@@ -520,7 +506,7 @@ export async fn finish_build(plan: BuildPlan) -> int32:
                     let result = await time.timeout(invoke(program, plan.program_args, legacy=true), time.seconds(10.0))
                     status := match result:
                         Ok(code) => code
-                        Err(_) => legacy_timeout(program, plan.program_args)
+                        Err(_) => command_timeout(program, plan.program_args, 10)
                 else:
                     status := await invoke(program, plan.program_args)
         else:
@@ -543,12 +529,6 @@ async fn publish_program(artifact: BuildArtifact) -> int32:
         if status != 0:
             return status
     return publish(BuildArtifact { ...artifact, staged: staged })
-
-fn legacy_timeout(program: string, args: list[string]) -> int32:
-    let command = ' '.join([program, ...args])
-    unsafe:
-        let _ = dprintf(2, 'Error: command %s timed out after 10s\n', command)
-    return 124
 
 fn test_source(filename: string) -> Result[bool, Error]:
     if filename.ends_with('_test.sl'):

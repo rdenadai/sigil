@@ -105,8 +105,17 @@ instructions for the runtime headers and exact commands.
 
 On Linux x86-64, bootstrap with `--with-runtime` to package the C runtime
 archive beside the compiler. The bootstrap needs the development packages for
-libuv, OpenSSL, SQLite and zlib. The resulting compiler uses `cc` as the platform
-link driver and links against those native libraries.
+libuv, OpenSSL, SQLite and zlib to build the complete archive. For executables
+and shared libraries, the compiler reads the ELF object’s symbols through the
+LLVM C API and selects the runtime libraries before calling `cc`. This also
+applies to cached objects. For example, a plain integer program needs none of
+those four libraries at link time, while SQLite also pulls in libuv. Additional
+libraries requested with `--link-lib` are always passed through.
+
+Each `cc` or `ar` invocation has a 600-second timeout. A timeout returns status
+124 and reports the command on stderr. Failed builds leave the previous
+published program in place. This timeout does not limit the program launched
+by `sigil run`.
 
 ```sh
 uv run python -m src.frontend.build --self-host --unoptimized --with-runtime \
