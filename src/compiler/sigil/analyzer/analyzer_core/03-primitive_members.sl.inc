@@ -1,4 +1,4 @@
-    fn aggregate_static_member(self, node: Node, expected: string) -> string:
+    fn aggregate_static_member(self, node: Node, expected: string, origin: Option[Node] = None) -> string:
         let member = node.children.get(0)
         let type_name = node.token.kind in ['ARRAY', 'LIST', 'TUPLE', 'SET', 'MAP'] ? node.token.kind : node.value
         let declared = Node('TypeAnnotation', type_name, node.token, node.children.get(1).children)
@@ -6,18 +6,18 @@
         if kind == '':
             return ''
         if member.value != 'default':
-            self.error(member.token, 'E0362', `The type '{self.records.shown(kind)}' has no static method '{member.value}'`)
+            self.error(member.token, 'E0362', `The type '{self.records.shown(kind, source_types=true)}' has no static method '{member.value}'`)
             return ''
         if member.kind != 'CallExpression':
             self.skip(member.token)
             return ''
         let problem = self.derived_default_problem(kind, {})
         if problem != '':
-            self.error(member.token, 'E0362', `The type '{self.records.shown(kind)}' has no 'default'`, note=problem)
+            self.error(member.token, 'E0362', `The type '{self.records.shown(kind, source_types=true)}' has no 'default'`, note=problem)
             return ''
         let signature = Signature('default', member.token, [], [], kind, [], self.empty_generics)
         let actual = self.call_signature(member, signature, expected)
-        self.annotate(node, actual, '@aggregate-default')
+        self.annotate(origin ?? node, actual, '@aggregate-default')
         return actual
 
     fn provided_arithmetic_member(self, node: Node, member: Node, kind: string, binding: int64, expected: string) -> string:
@@ -73,3 +73,47 @@
         self.annotate(member, actual, '@primitive-static', kind)
         self.annotate(node, actual, '@primitive-static', kind)
         return actual
+
+    # A generic body may use the base representation of a refinement.
+    # Constructing a value there must not silently skip its predicate.
+    fn static_value_bounds(self, signature: Signature, bindings: map[string, string], token: Token) -> bool:
+        for name in signature.generics.names:
+            let actual = bindings.get(`${name}`, '')
+            if actual == '' or actual.contains('$'):
+                continue
+            for bound in signature.generics.bounds.get(name, []):
+                let requirement = self.records.protocol_layout(self.records.substitute(bound, bindings))
+                if requirement is not RecordLayout:
+                    continue
+                let refined = self.records.refinements.get(actual)
+                let shown = self.records.shown(actual, source_types=true)
+                let message = `Type '{shown}' does not conform to protocol '{requirement.source_name}'`
+                if refined is RefinementLayout:
+                    let raw = refinement_storage(actual)
+                    for method in requirement.methods.values():
+                        let operation = method.signature.name
+                        if not method.is_static:
+                            continue
+                        if operation in ['parse', 'lowest', 'highest']:
+                            let help = operation == 'parse' ? ''.join(['Call `', shown, '.parse(text)` where the type is known']) : `Use {raw}`
+                            self.error(token, 'E0304', message, note=`Generic code for '{shown}' is that of {raw}, which does not check the condition`, help=help)
+                            return false
+                        if operation == 'default' and not refined.has_default:
+                            self.error(token, 'E0304', message, note=refined.default_reason)
+                            return false
+                if requirement.name != CORE_DEFAULT:
+                    continue
+                let layout = self.records.get(actual)
+                if layout is RecordLayout and layout.static_methods.get('default') is None:
+                    self.error(token, 'E0304', message, note=`The record '{layout.source_name}' does not derive it`,
+                               help=''.join(['Add `@derive(Default)` to \'', layout.source_name, '\'']))
+                    return false
+                let owner = self.classes.get(self.records.base(actual))
+                if owner is ClassLayout and owner.methods.get('default') is ClassMethod:
+                    let problem = self.derived_default_problem(actual, {})
+                    if problem != '':
+                        let advice = problem.ends_with('has no static method \'default\'') ?
+                            'Add `@derive(Default)` to the class, or declare `static fn default() -> Self`' : ''
+                        self.error(token, 'E0304', `'{shown}' has no 'default'`, note=problem, help=advice)
+                        return false
+        return true

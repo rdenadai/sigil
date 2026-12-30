@@ -243,8 +243,12 @@
 
     fn derived_default_problem(self, kind: string, pending: set[string]) -> string:
         let refined = self.records.refinements.get(kind)
-        if refined is RefinementLayout and refined.has_default:
-            return ''
+        if refined is RefinementLayout:
+            return refined.has_default ? '' : refined.default_reason
+        if self.records.base(kind) == 'Matrix':
+            return 'A matrix needs its number of rows and columns'
+        if self.records.base(kind) == 'tuple...':
+            return `A {self.records.shown(kind, source_types=true)} has one element or more`
         if self.records.base(kind) == 'tuple':
             for part in self.records.arguments(kind):
                 let problem = self.derived_default_problem(part, pending)

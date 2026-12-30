@@ -503,13 +503,17 @@ export class ScalarAnalysis:
                 let base = self.bracket_type(root)
                 if base is Node and base.children.len() == 0 and self.lookup(root.value) < 0:
                     let owner = self.classes.get(self.records.class_types.get(base.value, ''))
-                    if owner is ClassLayout or self.records.enum_type(base.value) is not None:
+                    let aggregate = node.children.get(1).value == 'default' and (
+                        base.value in ['Option', 'Matrix'] or self.records.get(base.value) is RecordLayout)
+                    if aggregate or owner is ClassLayout or self.records.enum_type(base.value) is not None:
                         let written = self.bracket_type(target.children.get(1))
                         if written is Node:
                             let types = Node('TypeArguments', '', base.token, [written])
                             let access = Node('ClassMemberAccess', base.value, base.token, [node.children.get(1), types])
                             if owner is ClassLayout:
                                 return self.class_namespace(node, access, owner, expected)
+                            if aggregate:
+                                return self.aggregate_static_member(access, expected, origin=node)
                             return self.enum_access(access, expected, node) ?? ''
             let receiver = self.expression_type(node.children.get(0))
             let layout = self.classes.get(self.records.base(receiver))

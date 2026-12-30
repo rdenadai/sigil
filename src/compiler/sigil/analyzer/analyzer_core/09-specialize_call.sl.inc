@@ -218,6 +218,8 @@
                 self.error(node.token, 'E0338', `Type argument {name} of '{signature.name}' is {argument}; a C pointer cannot be a type argument`,
                            help='Pass the C pointer to a function that is not generic')
                 return ''
+        if not self.static_value_bounds(signature, bindings, node.token):
+            return ''
         let failure = self.records.validate_bounds(signature.generics, bindings, self.active_generics, node.token)
         if failure is AnalysisIssue:
             return self.annotation_issue(failure)
