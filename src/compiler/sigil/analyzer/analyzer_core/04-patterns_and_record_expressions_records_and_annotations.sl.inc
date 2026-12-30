@@ -158,7 +158,15 @@
 
     fn resolve_array_lengths(self, node: Node) -> Node:
         if node.kind == 'ArrayLength':
-            let length = self.integer_constant(node.children.get(0))
+            let operand = node.children.get(0)
+            if operand.kind == 'ComptimeExpression':
+                if self.signature_phase:
+                    let known = self.signature_constant(operand)
+                    if known is ConstantValue and integer_type(known.kind):
+                        return Node(node.kind, string(known.number), node.token, node.children)
+                else:
+                    let _ = self.expression_type(operand)
+            let length = self.integer_constant(operand)
             return length is None ? node : Node(node.kind, string(length ?? 0), node.token, node.children)
         if node.children.len() == 0 or node.kind not in ['TypeAnnotation', 'TypeNamedArgument', 'TypeRowField']:
             return node

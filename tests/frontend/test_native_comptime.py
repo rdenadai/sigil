@@ -598,3 +598,21 @@ fn main() -> None:
     )
     result = build_and_run(native_codegen, tmp_path)
     assert (result.returncode, result.stdout, result.stderr) == (0, "4\n", "")
+
+
+@pytest.mark.e2e
+def test_native_comptime_signature_and_local_lengths(native_codegen: Path, tmp_path: Path) -> None:
+    (tmp_path / "main.sl").write_text(
+        """fn twice(n: int32) -> int32:
+    return n * 2
+const N = comptime twice(2)
+fn first(a: array[int32, N]) -> int32:
+    return a.get(0)
+fn main() -> None:
+    let a: array[int32, comptime twice(2)] = ![1, 2, 3, 4]
+    print(first(a))
+""",
+        encoding="utf-8",
+    )
+    result = build_and_run(native_codegen, tmp_path)
+    assert (result.returncode, result.stdout, result.stderr) == (0, "1\n", "")

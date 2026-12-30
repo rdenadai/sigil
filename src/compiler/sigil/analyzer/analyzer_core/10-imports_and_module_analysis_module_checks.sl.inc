@@ -533,12 +533,26 @@
             let value = node.children.get(node.children.len() - 1)
             self.remember_module_number(node.value, value)
             if node.kind == 'ConstantDeclaration' and node.value != '_':
+                if value.kind == 'ComptimeExpression':
+                    let known = self.signature_constant(value)
+                    if known is ConstantValue:
+                        self.signature_constants.set(node.value, known)
+                        if integer_type(known.kind):
+                            self.module_numbers.set(node.value, known.number)
+                else if value.kind == 'IntegerLiteral':
+                    let number = integer_literal(value.value)
+                    if number is int64:
+                        self.signature_constants.set(node.value, ConstantValue(fits_int32(number) ? 'int32' : 'int64', number))
                 if value.kind == 'StringLiteral':
                     self.contract_argument(self.contract_constants, node.value, 'string', value)
                 else if value.kind == 'IntegerLiteral':
                     self.contract_argument(self.contract_constants, node.value, 'int64', value)
         else if node.kind == 'DestructuringDeclaration':
             self.remember_module_tuple(node.children.get(1), node.children.get(0))
+            if node.value == 'const' and node.children.get(0).kind == 'ComptimeExpression':
+                let known = self.signature_constant(node.children.get(0))
+                if known is ConstantValue:
+                    self.comptime_pattern_integers(node.children.get(1), known, self.module_numbers)
         return checked
 
     # module_compiler._validate_open_options runs after all assignments.

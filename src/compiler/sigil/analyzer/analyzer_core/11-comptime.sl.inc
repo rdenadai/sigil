@@ -1,3 +1,12 @@
+    # Signature registration precedes normal analysis of initializers.
+    # Only use immutable values available at this point. The full pass still
+    # checks the expression and emits diagnostics at its original site.
+    fn signature_constant(self, node: Node) -> Option[ConstantValue]:
+        let evaluator = self.comptime_evaluator()
+        return match evaluator.expression(node.children.get(0), self.signature_constants):
+            Ok(value) => value
+            Err(_) => None
+
     fn comptime_environment(self, only_module: bool) -> map[string, ConstantValue]:
         let values: map[string, ConstantValue] = {}
         let seen: set[string] = {}
