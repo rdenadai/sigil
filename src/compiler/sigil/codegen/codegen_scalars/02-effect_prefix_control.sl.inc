@@ -278,6 +278,12 @@
         if replacement is Node:
             remaining.set(0, replacement)
         if wrapped is Node:
+            if wrapped.kind == 'EffectBoundTry':
+                # The stored result remains in scope after cleanup. This
+                # is the same finally used by the discard callback.
+                let cleanup = wrapped.children.get(1)
+                let closed = Node('EffectCleanup', '', cleanup.token, cleanup.children)
+                return [...remaining, closed, ...wrapped.children.get(2).children]
             let body = wrapped.children.get(0)
             let resumed = Node(body.kind, body.value, body.token, remaining)
             return [Node(wrapped.kind, wrapped.value, wrapped.token, [resumed, wrapped.children.get(1)])]
@@ -662,8 +668,8 @@
     # Synchronous callbacks can borrow the enclosing slots. Share the
     # clause's lexical environment across every stage, separately from
     # both the continuation frame and the active handler chain.
-    fn clause_environment(self, clause: Node, outer: string) -> Result[string, CodegenError]:
-        let names = self.clause_capture_names(clause)
+    fn clause_environment(self, clause: Node, outer: string, shared: list[string] = []) -> Result[string, CodegenError]:
+        let names = shared.len() == 0 ? self.clause_capture_names(clause) : shared
         let shape = `[{names.len() + 1} x ptr]`
         let environment = self.entry_slot(shape)
         self.lines.append(`    store ptr {outer}, ptr {environment}`)

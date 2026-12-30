@@ -249,6 +249,8 @@ class EffectSuspension:
     pub capture_tail_call: bool
     pub accumulator: Option[RecursiveAccumulator]
     pub stages: list[EffectAppendStage] = []
+    pub stage_clauses: list[Node] = []
+    pub stage_captures: list[string] = []
 
     fn new(computation: Signature, operation: Signature, request: Node, cleanup: list[Node],
            prefix: list[Node], bindings: list[Node], outer_prefix_count: int64, remainder: list[Node], frame_kinds: list[string],

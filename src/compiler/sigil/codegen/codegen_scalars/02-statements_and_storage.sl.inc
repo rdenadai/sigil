@@ -104,6 +104,8 @@
         return Ok(false)
 
     fn statement(self, node: Node) -> Result[bool, CodegenError]:
+        if node.kind == 'EffectCleanup':
+            return self.block(node.children, scoped=true)
         if self.unit.analysis.erased_lemma_statements.contains(constant_site(node)):
             return Ok(false)
         if node.kind == 'FunctionDeclaration':

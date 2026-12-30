@@ -501,6 +501,8 @@
         return true
 
     fn fold_element(self, collection: string) -> string:
+        if collection == 'string':
+            return 'char'
         let fixed = array_parts(collection)
         return fixed.len() == 2 ? fixed.get(0) : list_element(collection)
 
@@ -543,11 +545,15 @@
                 arms.get(0).children.get(0).value != bindings.get(bindings.len() - 1).value):
                 return Err(unsupported(repeat_loop))
             body := arms.get(0).children.get(1).children
-        if body.len() != 2 or body.get(0).kind != 'VariableDeclaration' or body.get(0).value == initial.value:
+        if body.len() < 2 or body.get(0).kind != 'VariableDeclaration' or body.get(0).value == initial.value:
             return Err(unsupported(repeat_loop))
+        for index in 1..(body.len() - 1):
+            let action = body.get(index)
+            if action.kind != 'CallExpression' or action.value != 'print' or not self.suspension_input_call(action):
+                return Err(unsupported(action))
         let declaration = body.get(0)
         let request = declaration.children.get(declaration.children.len() - 1)
-        let step = body.get(1)
+        let step = body.get(body.len() - 1)
         if (request.kind != 'PerformExpression' or request.children.len() != 1 or self.effect_key(request.children.get(0)) != operation_key or
             step.kind != 'AssignmentExpression' or step.children.get(0).kind != 'Identifier' or
             step.children.get(0).value != initial.value or not self.suspension_input_call(step.children.get(1))):
@@ -572,7 +578,9 @@
                     return Err(unsupported(binding))
                 items_node := binding.children.get(binding.children.len() - 1)
             if items_node.kind not in ['ListLiteral', 'ArrayLiteral']:
-                return Err(unsupported(items_node))
+                if (collection != 'string' or items_node.kind not in ['StringLiteral', 'StringTemplate', 'CallExpression'] or
+                    not self.suspension_input_call(items_node)):
+                    return Err(unsupported(items_node))
             for child in items_node.children:
                 if not self.stage_literal(child, {}):
                     return Err(unsupported(child))
@@ -591,7 +599,8 @@
                                             environment=context, define_only=true)
         try self.emit_collection_fold(label, stage, collection, bindings, initial, request, body, cleanup, guarded)
         let ty = self.layouts.llvm_type(kind)
-        let state = `ptr {items.value}, i64 0, {ty} {value.value}, ptr {self.effect_handlers}, ptr {self.effect_signal}, ptr {context}`
+        let offset = collection == 'string' ? ', i64 0' : ''
+        let state = `ptr {items.value}, i64 0, {ty} {value.value}, ptr {self.effect_handlers}, ptr {self.effect_signal}, ptr {context}{offset}`
         let result = self.output(`call {ty} @{label}.walk({state})`)
         try self.check_effect_abort()
         self.release_temporaries(start)
@@ -602,7 +611,10 @@
                       request: Node, body: list[Node], cleanup: list[Node], guarded: bool) -> Result[None, CodegenError]:
         let element = self.fold_element(collection)
         let ty = self.layouts.llvm_type(stage.returned)
-        let shape = self.effect_storage_type([collection, 'int64', element, stage.returned])
+        let kinds = [collection, 'int64', element, stage.returned]
+        if collection == 'string':
+            kinds.append('int64')
+        let shape = self.effect_storage_type(kinds)
         let walker = self.suspension_emitter(None)
         walker.returns := stage.returned
         let position = walker.entry_slot('i64')
@@ -611,8 +623,18 @@
         walker.lines.append('test:')
         let index = walker.output(`load i64, ptr {position}`)
         let fixed = array_parts(collection)
-        let length = fixed.len() == 2 ? fixed.get(1) : walker.list_length('%items')
-        let more = walker.output(`icmp ult i64 {index}, {length}`)
+        let more = ''
+        let character = ''
+        let after = ''
+        if collection == 'string':
+            # The public index counts scalars; the runtime cursor counts
+            # UTF-8 bytes. Each branch must start from the same boundary.
+            character := walker.entry_slot('i32')
+            after := walker.output(`call i64 @sigil_string_next_scalar(ptr %items, i64 %bytes, ptr {character})`)
+            more := walker.output(`icmp ne i64 {after}, 0`)
+        else:
+            let length = fixed.len() == 2 ? fixed.get(1) : walker.list_length('%items')
+            more := walker.output(`icmp ult i64 {index}, {length}`)
         walker.lines.append(`    br i1 {more}, label %load_item, label %done`)
         walker.lines.append('done:')
         if try walker.block(cleanup, scoped=true):
@@ -620,7 +642,9 @@
         walker.lines.append(`    ret {ty} %total`)
         walker.lines.append('load_item:')
         let item = Operand { kind: element, value: '', owned: self.needs_storage(element) }
-        if fixed.len() == 2:
+        if collection == 'string':
+            item := Operand { ...item, value: walker.output(`load i32, ptr {character}`) }
+        else if fixed.len() == 2:
             # Array element loads borrow directly from storage. Keep a
             # separate reference in case the handler overwrites that slot.
             let owner = Operand { kind: collection, value: '%items' }
@@ -640,6 +664,8 @@
         walker.save_suspension_value(frame, shape, 1, Operand { kind: 'int64', value: index })
         walker.save_suspension_value(frame, shape, 2, item)
         walker.save_suspension_value(frame, shape, 3, Operand { kind: stage.returned, value: '%total' })
+        if collection == 'string':
+            walker.save_suspension_value(frame, shape, 4, Operand { kind: 'int64', value: after })
         let used = walker.entry_slot('i1')
         walker.lines.append(`    store i1 false, ptr {used}`)
         let actual = EffectResumption { ...stage, frame: frame, original_used: used }
@@ -655,7 +681,8 @@
             walker.lines.append('finish:')
         walker.release(item)
         walker.lines.append(`    ret {ty} {result}`)
-        let signature = `ptr %items, i64 %cursor, {ty} %total, ptr %handlers, ptr %signal, ptr %environment`
+        let offset = collection == 'string' ? ', i64 %bytes' : ''
+        let signature = `ptr %items, i64 %cursor, {ty} %total, ptr %handlers, ptr %signal, ptr %environment{offset}`
         let header = `internal {ty} @{label}.walk({signature})`
         self.native_declarations.set(`@{label}.walk`, '\n'.join(walker.defined_function(header, walker.lines)))
 
@@ -670,7 +697,6 @@
         let items = continuation.output(`load ptr, ptr {list_address}`)
         let cursor_address = continuation.output(`getelementptr inbounds {shape}, ptr %frame, i32 0, i32 1`)
         let cursor = continuation.output(`load i64, ptr {cursor_address}`)
-        let kinds = [collection, 'int64', element, stage.returned]
         continuation.bind_suspension_values('%frame', shape, kinds, bindings, offset=3 - bindings.len())
         continuation.bind_suspension_values('%frame', shape, kinds, [initial], offset=3)
         if try continuation.block(body, scoped=false):
@@ -680,7 +706,12 @@
             return Err(unsupported(initial))
         let total = continuation.load_slot(slot, slot.kind)
         let following = continuation.output(`add i64 {cursor}, 1`)
-        let state = `ptr {items}, i64 {following}, {ty} {total.value}, ptr %handlers, ptr %signal, ptr %environment`
+        let suffix = ''
+        if collection == 'string':
+            let address = continuation.output(`getelementptr inbounds {shape}, ptr %frame, i32 0, i32 4`)
+            let following_byte = continuation.output(`load i64, ptr {address}`)
+            suffix := `, i64 {following_byte}`
+        let state = `ptr {items}, i64 {following}, {ty} {total.value}, ptr %handlers, ptr %signal, ptr %environment{suffix}`
         let answer = continuation.output(`call {ty} @{label}.walk({state})`)
         try continuation.check_effect_abort()
         try continuation.emit_return_value(Operand { kind: stage.returned, value: answer })

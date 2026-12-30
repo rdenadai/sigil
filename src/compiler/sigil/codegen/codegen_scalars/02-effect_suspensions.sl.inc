@@ -85,6 +85,7 @@
             callbacks := self.confirmed_callback_requests(computation, subject)
         let commands = self.expose_forwarded_requests(computation.body, computation, callbacks=callbacks)
         if forwarding is None and not instance:
+            commands := self.delegated_scope(commands, computation, subject)
             commands := self.terminal_handler_body(commands, computation, subject)
             commands := self.expose_default_calls(commands)
             commands := self.local_suspension_calls(computation, commands, placeholders)
@@ -109,7 +110,8 @@
         let outer_prefix_count: int64 = 0
         let last = commands.get(commands.len() - 1)
         # A final try can surround the suspension after earlier local declarations.
-        if last.kind == 'TryStatement' and last.children.len() == 2 and last.children.get(1).kind == 'FinallyClause':
+        if (last.kind == 'EffectBoundTry' or
+            last.kind == 'TryStatement' and last.children.len() == 2 and last.children.get(1).kind == 'FinallyClause'):
             let combined: list[Node] = []
             outer_prefix_count := commands.len() - 1
             for index in 0..outer_prefix_count:
@@ -222,7 +224,7 @@
                 prefix.append(statement)
                 prefix_performs := true
                 continue
-            if statement.kind in ['ConditionalStatement', 'MatchStatement'] and wrapped is None and forwarding is None:
+            if statement.kind in ['ConditionalStatement', 'MatchStatement'] and forwarding is None:
                 if statement.value == '@match.gated':
                     request_node := statement.children.get(1).children.get(1)
                     fallback_slot := frame_kinds.len() - 1
@@ -317,7 +319,7 @@
             if wrapped is Node:
                 suspension.remainder := self.suspension_remainder(None, statements, prefix.len(), replacement=resumed_call)
             if (count_requests == 0 or forwarding is EffectForward or optional_call or
-                prefix_operations.len() != node.children.len() - 2 or
+                wrapped is None and prefix_operations.len() != node.children.len() - 2 or
                 not self.plan_binding_stages(suspension, operation_key, count_requests, used, direct=prefix_operations)):
                 return Err(unsupported(clause))
             if wrapped is Node:
@@ -368,7 +370,7 @@
         self.effect_exits.append(exit)
         for index in 1..node.children.len():
             let other = node.children.get(index)
-            if other is not clause:
+            if other is not clause and not self.stage_dispatches(suspension, other):
                 self.effect_handlers := try self.install_effect_handler(other, kind, outer, identity, result_slot)
 
         let start = self.managed_slots.len()
@@ -402,12 +404,13 @@
             try self.emit_append_suspensions(label, resumption, discard, suspension)
         else:
             try self.emit_suspended_effect(resumption, discard, suspension, provider=provider)
-        let environment = staged ? (try self.clause_environment(clause, outer)) : ''
+        let environment = staged ? (try self.clause_environment(clause, outer, suspension.stage_captures)) : ''
         let selected = fallback_slot < 0 ? '' : self.entry_slot(ty)
         if fallback_slot >= 0:
             self.emit_option_guard(suspension, fallback_slot, resumption, selected, id, optional_call,
                                    condition=condition, environment=environment)
-        let result = try self.emit_split_clause(label, clause, resumption, outer, operation, arguments, environment=environment)
+        let result = try self.emit_split_clause(label, clause, resumption, outer, operation, arguments,
+                                                environment=environment, shared=suspension.stage_captures)
         self.emit_split_discard(id, original_used, discard, frame)
         let returned = result.value
         if fallback_slot >= 0:
@@ -720,13 +723,14 @@
 
     fn emit_split_clause(self, label: string, clause: Node, resumption: EffectResumption, outer: string,
                          operation: Signature, payload: string, environment: string = '',
-                         define_only: bool = false) -> Result[Operand, CodegenError]:
+                         define_only: bool = false, shared: list[string] = []) -> Result[Operand, CodegenError]:
         let staged = environment != ''
         let written: list[Node] = []
         let bindings = clause.children.get(clause.children.len() - 1).children
         for index in 0..(clause.children.len() - 2):
             written.append(clause.children.get(index))
-        let names = self.clause_capture_names(clause)
+        let own = self.clause_capture_names(clause)
+        let names = shared.len() == 0 ? own : shared
         let emitter = ScalarFunction(self.unit, self.signatures, self.constants, self.layouts,
                                      self.element_types, self.native_declarations, self.global_slots)
         emitter.returns := resumption.returned
@@ -747,6 +751,8 @@
         let arguments = self.split_clause_arguments(resumption, staged ? environment : outer, payload, staged)
         for index in 0..names.len():
             let name = names.get(index)
+            if name not in own:
+                continue
             let slot = self.values.get(name)
             if slot is not StorageSlot:
                 return Err(unsupported(clause))

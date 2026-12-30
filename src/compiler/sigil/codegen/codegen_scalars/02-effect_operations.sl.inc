@@ -141,6 +141,10 @@
         return true
 
     fn handle_effect_value(self, node: Node, kind: string) -> Result[Operand, CodegenError]:
+        if node.children.len() > 2:
+            let sequence = self.operation_sequence(node, kind)
+            if sequence is EffectSuspension:
+                return self.emit_suspension(node, sequence.stage_clauses.get(0), kind, sequence)
         let direct_loops = self.direct_loop_handler(node.children.get(0))
         let deferred: Option[Node] = None
         let delayed: list[Node] = []
