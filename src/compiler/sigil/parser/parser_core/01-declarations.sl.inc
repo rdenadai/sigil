@@ -331,13 +331,16 @@ export class Parser(ExpressionParser):
         let flags: list[Node] = []
         let marker = self.peek()
         loop self.peek().kind == 'PUB' or self.peek().kind == 'STATIC' or self.peek().kind == 'OVERRIDE' or self.peek().kind == 'CONST':
+            # A modifier followed by a colon is the field's own name.
+            if self.tokens.get(self.position + 1).kind == ':':
+                break
             let flag = self.advance()
             for seen in flags:
                 if seen.value == flag.kind:
                     return Err(ParseIssue { message: `Duplicate modifier '{flag.value}'`, token: flag })
             flags.append(Node('Modifier', flag.kind, flag, []))
         let modifiers = Node('Modifiers', '', marker, flags)
-        if self.function_start():
+        if self.function_start() and self.tokens.get(self.position + 1).kind != ':':
             let is_static = false
             for flag in flags:
                 if flag.value == 'CONST':
@@ -352,7 +355,7 @@ export class Parser(ExpressionParser):
             return Ok(Node(kind, fn_node.value, fn_node.token, [modifiers, fn_node]))
         if category == 'EFFECT':
             let _ = try self.take('FUNCTION')
-        if category == 'PROTOCOL' and self.peek().kind == 'TYPE':
+        if category == 'PROTOCOL' and self.peek().kind == 'TYPE' and self.tokens.get(self.position + 1).kind != ':':
             let _ = self.advance()
             let name = try self.take('IDENTIFIER')
             let _ = try self.take('NEWLINE')
