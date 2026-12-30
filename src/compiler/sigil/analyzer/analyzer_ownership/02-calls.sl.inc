@@ -26,7 +26,8 @@
         return found
 
     # The call or operator uses earlier operands after the last one is ready.
-    fn together(self, values: list[Node], position: string = 'read') -> None:
+    fn together(self, values: list[Node], position: string = 'read', call: Option[Node] = None,
+                target: Option[Signature] = None, receiver: string = '') -> None:
         let ready: list[Node] = []
         for value in values:
             self.expression(value, position)
@@ -34,6 +35,9 @@
                 let place = self.places.get(variable.value)
                 if place is OwnedPlace and place.ended is None:
                     ready.append(variable)
+        if call is Node and target is Signature:
+            for omitted in self.defaults(call, target, values, ready, receiver):
+                values.append(omitted)
         for variable in ready:
             let place = self.places.get(variable.value)
             if place is OwnedPlace and place.ended is not None:
@@ -75,7 +79,7 @@
         for child in node.children:
             if child.kind != 'TypeArguments':
                 arguments.append(child)
-        self.together(arguments)
+        self.together(arguments, call=node, target=target)
         if self.records.class_layouts.get(node.value) is not None and not self.local_names.contains(node.value):
             for argument in arguments:
                 for variable in self.passed(argument):
@@ -207,7 +211,12 @@
         let family = self.records.base(selected.kind)
         let builtin = family in ['list', 'set', 'array', 'map']
         let storing = family == 'list' and member.value in ['append', 'insert', 'set'] or family == 'set' and member.value == 'add' or family in ['array', 'map'] and member.value == 'set'
-        self.together(member.children, storing ? 'store' : 'read')
+        let method = self.owned_method(selected, member.value)
+        let arguments: list[Node] = []
+        for child in member.children:
+            if child.kind != 'TypeArguments':
+                arguments.append(child)
+        self.together(arguments, storing ? 'store' : 'read', call=member, target=method, receiver=node.value)
         let receiver = self.places.get(node.value)
         if receiver is not OwnedPlace:
             return
@@ -219,7 +228,6 @@
             return
         if builtin:
             return
-        let method = self.owned_method(selected, member.value)
         if not direct or method is not Signature:
             self.unknown(member.token)
             return

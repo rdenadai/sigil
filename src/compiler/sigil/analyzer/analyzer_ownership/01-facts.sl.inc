@@ -87,6 +87,7 @@ class OwnershipWalker:
     bindings: list[Binding]
     scope: string
     records: RecordLayouts
+    evaluating: set[string] = {}
     builtin_clone: bool
     active_generics: GenericParameters = GenericParameters()
     class_memberships: set[string]
