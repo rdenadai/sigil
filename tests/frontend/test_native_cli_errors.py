@@ -57,3 +57,24 @@ def test_invalid_build_directory_preserves_existing_file(
     result = invoke(standalone_linker, source, command, str(source))
     assert result.returncode == 1 and "symlinked build dir" in result.stderr
     assert not (tmp_path / "main").exists()
+
+
+@pytest.mark.parametrize(
+    ("flags", "message"),
+    [
+        (["--verify=remove", "--check"], "--verify=remove changes a build; it cannot be combined with --check, --test"),
+        (
+            ["--verify=remove", "--test", "--run"],
+            "--verify=remove changes a build; it cannot be combined with --check, --test",
+        ),
+        (["--sanitize=address", "--filter=a"], "--sanitize requires --test"),
+        (["--seed=1", "--no-capture"], "--filter, --no-capture, and --fail-fast require --test"),
+        (["--max-shrinks=2"], "--cases, --seed, and --max-shrinks require --test"),
+        (["--emit=exe", "--emit=shared"], "--emit=exe and a library (staticlib, shared) need separate builds"),
+    ],
+)
+def test_legacy_validates_conflicting_options_before_reading_source(
+    native_codegen: Path, tmp_path: Path, flags: list[str], message: str
+) -> None:
+    result = invoke((native_codegen, os.environ.copy()), tmp_path / "unused", "legacy", "missing.sl", *flags)
+    assert (result.returncode, result.stdout, result.stderr) == (1, "", f"Error: {message}\n")

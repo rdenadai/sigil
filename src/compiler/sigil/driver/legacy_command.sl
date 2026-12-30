@@ -25,6 +25,8 @@ export fn legacy_request(args: list[string]) -> LegacyRequest:
     let format = 'text'
     let emits: list[string] = []
     let test_flags = false
+    let property_flags = false
+    let sanitize = false
     let index: int64 = 1
     loop index < args.len():
         let argument = args.get(index)
@@ -67,7 +69,9 @@ export fn legacy_request(args: list[string]) -> LegacyRequest:
             else if flag == '--emit':
                 emits.append(value)
             else:
-                test_flags := test_flags or test_option
+                sanitize := sanitize or flag == '--sanitize'
+                test_flags := test_flags or flag == '--filter'
+                property_flags := property_flags or flag in ['--cases', '--seed', '--max-shrinks']
                 options.append(`{flag}={value}`)
         else if source == '':
             source := argument
@@ -77,20 +81,27 @@ export fn legacy_request(args: list[string]) -> LegacyRequest:
         return legacy_error(USAGE, 2)
     if program.len() > 0 and not running:
         return legacy_error('Error: arguments after -- require --run')
+    if verifying == '--verify=remove' and (checking or testing):
+        return legacy_error('Error: --verify=remove changes a build; it cannot be combined with --check, --test')
     if testing and (checking or running or emits.len() > 0):
         return legacy_error('Error: --test cannot be combined with --check, --run, --emit')
-    if test_flags and not testing:
-        return legacy_error('Error: test options require --test')
+    if not testing:
+        if sanitize:
+            return legacy_error('Error: --sanitize requires --test')
+        if test_flags:
+            return legacy_error('Error: --filter, --no-capture, and --fail-fast require --test')
+        if property_flags:
+            return legacy_error('Error: --cases, --seed, and --max-shrinks require --test')
     if verifying != '':
-        if verifying == '--verify=remove' and (checking or testing):
-            return legacy_error('Error: --verify=remove requires a build or run', 2)
         if checking:
             check_options.append(verifying)
         else:
             options.append(verifying)
     if checking and emits.len() > 0:
         return legacy_error('Error: --emit cannot be combined with --check')
-    if running and emits.len() > 0 and emits != ['exe']:
+    if 'exe' in emits and ('staticlib' in emits or 'shared' in emits):
+        return legacy_error('Error: --emit=exe and a library (staticlib, shared) need separate builds')
+    if running and emits.len() > 0 and 'exe' not in emits:
         return legacy_error('Error: --run requires --emit=exe')
     if format == 'json' and not checking and not testing:
         return legacy_error('Error: --format=json requires --check or --test')
