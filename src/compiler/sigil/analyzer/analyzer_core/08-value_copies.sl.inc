@@ -21,7 +21,7 @@
             self.error(member.token, 'E0306', 'clone expects no arguments')
             return ''
         let result = self.check_clone(receiver, member.token)
-        self.annotate(member, result, '@provided-clone')
+        self.annotate(member, result, '@provided-clone', receiver)
         self.annotate(node, result, binding_index=binding)
         return result
 
