@@ -24,7 +24,7 @@
         if place.given_to != '':
             let owner = place.given_to
             let call = `{owner}({place.name})`
-            help += ''.join(['. To give it to ', owner, ', call a function with @finishes(', place.name, ') that returns `', call, '`'])
+            help := ''.join([help, '. To give it to ', owner, ', call a function with @finishes(', place.name, ') that returns `', call, '`'])
         self.problem(place, token, 'E0394', `is not finished {ending}`, help=help, suspended=suspended, same_exit=same_exit)
 
     fn check_exit(self, token: Token, function_name: string, returned: bool) -> None:
