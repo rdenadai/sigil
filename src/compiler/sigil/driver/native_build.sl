@@ -432,11 +432,36 @@ fn publish(artifact: BuildArtifact) -> int32:
             return report_wait_error('build', `Could not publish '{artifact.destination}'`)
     return 0
 
+fn linker_result(program: string, args: list[string], result: process.ProcessResult) -> int32:
+    let status = result.status.code ?? (128 + (result.status.signal ?? 0))
+    unsafe:
+        if status != 0:
+            let _ = dprintf(2, 'Error executing command: %s %s\n', program, ' '.join(args))
+        if result.stdout.len() != 0:
+            let out = encoding.from_utf8_lossy(result.stdout)
+            if status == 0:
+                let _ = dprintf(1, '%s', out)
+            else:
+                let _ = dprintf(2, '--- stdout ---\n%s\n', out)
+        if result.stderr.len() != 0:
+            let err = encoding.from_utf8_lossy(result.stderr)
+            if status == 0:
+                let _ = dprintf(2, '%s', err)
+            else:
+                let _ = dprintf(2, '--- stderr ---\n%s\n', err)
+    return status
+
+async fn invoke_linker(program: string, args: list[string]) -> int32:
+    let result = await process.run(program, args)
+    return match result:
+        Ok(output) => linker_result(program, args, output)
+        Err(problem) => report_wait_error(program, problem.message)
+
 async fn link_artifact(plan: BuildPlan, artifact: BuildArtifact) -> int32:
     if artifact.kind in ['header', 'intermediate']:
         return 0
     if artifact.kind == 'staticlib':
-        return await invoke('ar', ['rcs', artifact.staged, plan.object_file])
+        return await invoke_linker('ar', ['rcs', artifact.staged, plan.object_file])
     let args: list[string] = []
     for argument in plan.linker_args:
         args.append(argument)
@@ -448,7 +473,7 @@ async fn link_artifact(plan: BuildPlan, artifact: BuildArtifact) -> int32:
         args.append('-no-pie')
     args.append('-o')
     args.append(artifact.staged)
-    return await invoke('cc', args)
+    return await invoke_linker('cc', args)
 
 export async fn finish_build(plan: BuildPlan) -> int32:
     if plan.work == '':
