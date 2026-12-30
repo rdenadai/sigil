@@ -207,7 +207,13 @@
                     if known is ConstantValue and integer_type(known.kind):
                         return Node(node.kind, string(known.number), node.token, node.children)
                 else:
+                    let before = self.errors.len()
                     let _ = self.expression_type(operand)
+                    if self.errors.len() > before and self.errors.get(before).code == 'E0361':
+                        let failure = self.errors.get(before)
+                        loop self.errors.len() > before:
+                            let _ = self.errors.pop()
+                        self.error(operand.token, 'E0405', `cannot evaluate this expression: {failure.message}`, note=failure.note)
             if self.pending_integer(operand):
                 return Node(node.kind, '?', node.token, node.children)
             let length = self.integer_constant(operand)
