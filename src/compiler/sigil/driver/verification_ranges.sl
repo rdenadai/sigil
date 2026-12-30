@@ -265,9 +265,28 @@ class LocalProofs:
             divisor.value == tested.value and self.kind(arm) in ['int8', 'int32'] and self.kind(tested) in ['int8', 'int32']):
             self.remove(arm, self.kind(arm), 'divisor')
 
+    # Avoid evaluating interval endpoints with int64 arithmetic here.
+    # Only MIN / -1 overflows. A smaller signed width, byte, or a
+    # nonnegative literal can never supply that numerator.
+    fn wide_division(self, node: Node) -> None:
+        let numerator = node.children.get(0)
+        let divisor = literal_number(node.children.get(1))
+        if divisor is int64 and divisor > 0 and (divisor & (divisor - 1)) == 0:
+            return
+        if divisor is int64 and divisor != 0:
+            self.remove(node, 'int64', 'divisor')
+        if node.token.kind == '%':
+            return
+        let value = literal_number(numerator)
+        if (value is int64 and value >= 0 or self.kind(numerator) in ['byte', 'int8', 'int32'] or
+            divisor is int64 and divisor != -1):
+            self.remove(node, 'int64', 'quotient')
+
     fn walk(self, node: Node) -> None:
         if self.unit.analysis.erased_lemma_statements.contains(constant_site(node)):
             return
+        if node.kind == 'BinaryExpression' and node.token.kind in ['//', '%'] and self.kind(node) == 'int64':
+            self.wide_division(node)
         if node.kind == 'TernaryExpression':
             if self.split_order(node):
                 return
