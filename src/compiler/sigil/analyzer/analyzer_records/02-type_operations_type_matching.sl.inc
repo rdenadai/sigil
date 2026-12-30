@@ -135,7 +135,9 @@
             parts.append(self.shown(argument, source_types))
         # Display unions by source names, independently of private
         # module symbols, row identifiers and runtime tag order.
-        if source_types and shape.base == 'Union':
+        # Refined members are already ordered by canonical name, before
+        # rendering the local alias (including a nested collection item).
+        if source_types and shape.base == 'Union' and not kind.contains('.refined.'):
             parts.sort()
         let base = source_types ? self.shown(shape.base, true) : shape.base
         return `{base}[{', '.join(parts)}]`
