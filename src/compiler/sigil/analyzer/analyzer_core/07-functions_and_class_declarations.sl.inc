@@ -212,25 +212,37 @@
             combined.bounds.set(name, method_types.bounds.get(name, []))
         return combined
 
-    fn member_signature(self, receiver: string, owner: ClassLayout, method: ClassMethod) -> Signature:
+    fn member_signature(self, receiver: string, owner: ClassLayout, method: ClassMethod, comparison: bool = false) -> Signature:
         let template = method.signature
         let declared = self.records.class_as(receiver, owner.name)
         let bound = self.records.class_bindings(declared)
         if bound.len() == 0:
             return template
+        # An ancestor method's own type parameter can have the same
+        # spelling as a parameter in the derived receiver. Keep them
+        # separate before applying the receiver substitutions. The
+        # aliases also protect super calls inside a generic class.
+        let names: list[string] = []
         for name in template.generics.names:
-            let _ = bound.remove(`${name}`)
+            if comparison or declared.contains(`${name}`):
+                let fresh = `@method.{names.len()}`
+                bound.set(`${name}`, `${fresh}`)
+                names.append(fresh)
+            else:
+                let _ = bound.remove(`${name}`)
+                names.append(name)
         let types: list[string] = []
         for kind in template.parameter_types:
             types.append(self.records.substitute(kind, bound))
         let method_types = GenericParameters()
         for name in template.generics.names:
-            method_types.names.append(name)
+            let alias = names.get(method_types.names.len())
+            method_types.names.append(alias)
             let bounds: list[string] = []
             for limit in template.generics.bounds.get(name, []):
                 bounds.append(self.records.substitute(limit, bound))
             if bounds.len() != 0:
-                method_types.bounds.set(name, bounds)
+                method_types.bounds.set(alias, bounds)
         let signature = Signature(template.name, template.token, template.parameters, types,
                                   self.records.substitute(template.return_type, bound), template.body, method_types)
         signature.class_callable := true
@@ -553,7 +565,7 @@
                 let copied = (name == 'clone' and own.signature.return_type == layout.self_kind and
                              own.signature.parameters.len() == 0 and own.signature.generics.names.len() == 0 and
                              own.signature.effects.len() == 0 and self.records.has_core_method(ancestor.self_kind, 'clone'))
-                if not copied and not self.same_class_signature(own.signature, self.member_signature(layout.self_kind, ancestor, previous)):
+                if not copied and not self.same_class_signature(own.signature, self.member_signature(layout.self_kind, ancestor, previous, comparison=true)):
                     self.error(own.node.token, 'E0377', `Override '{name}' has incompatible signature`)
                     return
             if class_modifier(own.node, 'OVERRIDE') != overrides:
@@ -661,7 +673,7 @@
                     let earlier = first.methods.get(name)
                     let method = base.methods.get(name)
                     if earlier is ClassMethod and method is ClassMethod and not (earlier.is_static and method.is_static):
-                        if earlier.is_static != method.is_static or not self.same_class_signature(self.member_signature(layout.self_kind, first, earlier), self.member_signature(layout.self_kind, base, method)):
+                        if earlier.is_static != method.is_static or not self.same_class_signature(self.member_signature(layout.self_kind, first, earlier, comparison=true), self.member_signature(layout.self_kind, base, method, comparison=true)):
                             self.error(layout.node.token, 'E0377', `C3-selected method '{name}' has incompatible signature with base '{base.node.value}'`)
                             return
                         if layout.methods.get(name) is None and self.adds_method_effects(earlier.signature, method.signature):
