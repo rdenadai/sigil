@@ -549,6 +549,23 @@ export fn emit_scalar_ir(units: list[CompileUnit], library: bool = false, test_c
         let emitter = ScalarFunction(entry, functions, constants, layouts, element_types, external, globals)
         for line in emitter.emit_method_dispatch(dispatch):
             sections.append(line)
+    # All generic specializations have now registered their concrete
+    # classes. Match the projected ancestor, including its type arguments.
+    for kind in layouts.protocol_class_tests:
+        let check = class_symbol(kind, 'protocol_type_test')
+        sections.append(`define internal i1 {check}(ptr %table) \{`)
+        let matches = 'false'
+        let index: int64 = 0
+        for candidate in layouts.pending_objects:
+            if candidate.source.is_abstract or not candidate.source.order.contains(kind):
+                continue
+            let table = class_symbol(candidate.source.name, 'vtable')
+            sections.append(`    %is{index} = icmp eq ptr %table, {table}`)
+            sections.append(`    %seen{index} = or i1 {matches}, %is{index}`)
+            matches := `%seen{index}`
+            index += 1
+        sections.append(`    ret i1 {matches}`)
+        sections.append('}')
     if layouts.witnesses.len() != 0:
         let witnesses = ScalarFunction(units.get(last), functions, constants, layouts, element_types, external, globals)
         try witnesses.emit_protocol_witnesses(sections)

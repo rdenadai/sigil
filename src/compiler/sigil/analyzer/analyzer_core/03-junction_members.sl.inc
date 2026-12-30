@@ -207,10 +207,28 @@
             self.place_protocol(node, source, target, requirement, anchor)
             return
         let family = self.records.base(source)
-        if family != self.records.base(target):
-            return
+        let destination_family = self.records.base(target)
         let members = self.records.arguments(source)
         let destinations = self.records.arguments(target)
+        if family == 'Union':
+            for member in members:
+                self.place_junction_members(node, member, target, anchor)
+            return
+        if destination_family == 'Union':
+            let selected = self.records.union_storage_member(source, target)
+            if selected != '':
+                self.place_junction_members(node, source, selected, anchor)
+            return
+        if destination_family == 'Option' and family != 'Option':
+            if source != 'none':
+                self.place_junction_members(node, source, destinations.get(0), anchor)
+            return
+        if destination_family == 'tuple...' and family in ['tuple', 'tuple...']:
+            for member in members:
+                self.place_junction_members(node, member, destinations.get(0), anchor)
+            return
+        if family != destination_family:
+            return
         if self.records.junction(source):
             for member in members:
                 for destination in destinations:

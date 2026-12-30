@@ -241,7 +241,7 @@
             'Negatable' => 'negate'
             _ => ''
         if arithmetic != '' and actual.starts_with('.refined.'):
-            return self.conformance(refinement_storage(actual), required, active, visited)
+            return self.conformance(refinement_storage(actual), required, active)
         if arithmetic != '' and object_layout is ClassLayout:
             let owner = self.root_method(actual, arithmetic)
             if owner is ClassLayout and owner.name == object_layout.name and self.has_core_method(actual, arithmetic):
@@ -471,6 +471,20 @@
             return true
         return refinement_storage(kind) in ['none', 'bool', 'byte', 'char', 'complex', 'float32', 'float64', 'int8', 'int32', 'int64', 'string']
 
+    # Prefer an existing payload. A structural conversion must identify
+    # exactly one arm so that analysis and lowering agree on the tag.
+    pub fn union_storage_member(self, source: string, target: string) -> string:
+        let members = self.arguments(target)
+        if members.contains(source):
+            return source
+        let found = ''
+        for candidate in members:
+            if self.junction_retype(source, candidate, lifted=false):
+                if found != '':
+                    return ''
+                found := candidate
+        return found
+
     pub fn junction_retype(self, kind: string, place: string, lifted: bool = true) -> bool:
         if (kind == place or refinement_storage(kind) == place or
             self.refinements.get(place) is RefinementLayout and self.accepts(place, kind)):
@@ -484,6 +498,23 @@
         if numeric_type(kind) and numeric_type(place):
             return self.accepts(place, kind)
         let family = self.base(kind)
+        if not lifted:
+            let target = self.base(place)
+            if family == 'Union':
+                for member in self.arguments(kind):
+                    if not self.junction_retype(member, place, lifted=false):
+                        return false
+                return true
+            if target == 'Union':
+                return self.union_storage_member(kind, place) != ''
+            if target == 'Option' and family != 'Option':
+                return kind == 'none' or self.junction_retype(kind, self.arguments(place).get(0), lifted=false)
+            if target == 'tuple...' and family in ['tuple', 'tuple...']:
+                let element = self.arguments(place).get(0)
+                for part in self.arguments(kind):
+                    if not self.junction_retype(part, element, lifted=false):
+                        return false
+                return true
         if self.junction(kind) and family == self.base(place):
             for part in self.arguments(kind):
                 let supported = false
