@@ -1,3 +1,21 @@
+    # A protocol value has no concrete tag to retain inside a new union.
+    # When a destination is known, box each branch independently instead.
+    fn protocol_choice(self, expected: string, values: list[Node], kinds: list[string]) -> bool:
+        if expected == '' or self.records.protocol_layout(expected) is None or values.len() != kinds.len():
+            return false
+        let erased = false
+        for kind in kinds:
+            if kind == '' or kind == 'none':
+                return false
+            if self.records.protocol_layout(kind) is RecordLayout:
+                erased := true
+        if not erased:
+            return false
+        for index in 0..kinds.len():
+            if not self.can_store(expected, kinds.get(index), values.get(index)):
+                return false
+        return true
+
     fn join_disjoint_branches(self, kinds: list[string], token: Token) -> string:
         let parts = self.records.arguments(self.records.union_type(kinds))
         let remaining: list[string] = []

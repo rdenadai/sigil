@@ -512,6 +512,8 @@
                 right := self.adapt_junction_operand(right_arm, right, expected)
             if left == '' or right == '':
                 return ''
+        if self.protocol_choice(expected, [left_arm, right_arm], [left, right]):
+            return expected
         if self.records.base(expected) == 'PureCallable':
             if self.can_store(expected, left, left_arm) and self.can_store(expected, right, right_arm):
                 return expected

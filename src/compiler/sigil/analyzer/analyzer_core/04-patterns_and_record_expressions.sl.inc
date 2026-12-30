@@ -450,7 +450,7 @@
         if self.reject_class_equations(node, results, blocked):
             return ''
         self.close_open_arms(values, results)
-        let result = (self.joins_junction_arms(expected, results) ? expected :
+        let result = (self.protocol_choice(expected, values, results) or self.joins_junction_arms(expected, results) ? expected :
                       self.close_result_choices(values, results, node.token) ?? self.join_match_types(results))
         if result == '' and self.errors.len() == 0 and self.unsupported is None:
             let owner = self.records.enum_type(subject)

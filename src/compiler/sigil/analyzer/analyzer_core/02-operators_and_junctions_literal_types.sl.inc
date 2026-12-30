@@ -45,6 +45,11 @@
                 self.error(child.token, 'E0382', `A junction cannot hold '{self.records.shown(actual)}', because nothing can await a Task inside it`)
                 return ''
             if self.records.base(actual) == 'Union':
+                if allowed.len() == 1 and self.records.protocol_layout(hint) is RecordLayout:
+                    if not self.can_store(hint, actual, child):
+                        return ''
+                    placed.append(hint)
+                    continue
                 for allowed_kind in allowed:
                     if self.records.base(allowed_kind) != 'Union' and self.records.accepts(allowed_kind, actual):
                         self.skip(child.token)

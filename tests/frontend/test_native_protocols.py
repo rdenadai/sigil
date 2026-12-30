@@ -664,3 +664,37 @@ fn main() -> None:
     )
     result = build_and_run(native_codegen, tmp_path)
     assert (result.returncode, result.stdout, result.stderr) == (0, "8\n2.5\n", "")
+
+
+@pytest.mark.e2e
+def test_native_uses_declared_protocol_for_each_branch(native_codegen: Path, tmp_path: Path) -> None:
+    (tmp_path / "main.sl").write_text(
+        """protocol Named:
+    fn name(self) -> string:
+        ...
+class Cat:
+    fn name(self) -> string:
+        return 'cat'
+class Dog:
+    fn name(self) -> string:
+        return 'dog'
+fn show(flag: bool, one: Named, pet: Union[Cat, Dog]):
+    let a: Named = flag ? one : Dog()
+    let b: Named = match flag:
+        true => pet
+        false => one
+    let group: any[Named] = any(pet, Cat())
+    print(a.name())
+    print(b.name())
+    print(group.name())
+fn main():
+    show(true, Cat(), Dog())
+    show(false, Cat(), Cat())
+"""
+    )
+    result = build_and_run(native_codegen, tmp_path)
+    assert (result.returncode, result.stdout, result.stderr) == (
+        0,
+        "cat\ndog\nany('dog', 'cat')\ndog\ncat\nany('cat', 'cat')\n",
+        "",
+    )
