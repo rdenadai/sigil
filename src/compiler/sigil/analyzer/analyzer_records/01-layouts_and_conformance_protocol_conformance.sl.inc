@@ -69,7 +69,7 @@
             if method is not ClassMethod:
                 return false
             let signature = method.signature
-            return (method.public and not method.is_static and signature.parameter_types.len() == 0 and
+            return (not method.is_static and signature.parameter_types.len() == 0 and
                     signature.return_type == 'string' and not signature.asynchronous and not signature.blocking and
                     signature.effects.len() == 0 and signature.generics.names.len() == 0)
         if self.class_layouts.get(self.base(kind)) is ClassLayout:
