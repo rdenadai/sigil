@@ -237,6 +237,8 @@
             return Ok(self.literal_text(''))
         if floating(kind):
             return Ok(Operand { kind: kind, value: '0.0' })
+        if kind == 'complex':
+            return Ok(Operand { kind: kind, value: 'zeroinitializer' })
         if kind == 'none' or scalar(kind):
             return Ok(Operand { kind: kind, value: '0' })
         if option_part(kind) != '':
@@ -290,8 +292,8 @@
         if name == 'negate':
             if kind == 'complex':
                 let (real, imag) = self.complex_parts(receiver.value)
-                let a = self.output(`fneg double {real}`)
-                let b = self.output(`fneg double {imag}`)
+                let a = self.output(`fsub double 0.0, {real}`)
+                let b = self.output(`fsub double 0.0, {imag}`)
                 return Ok(Operand { kind: kind, value: self.pack_complex(a, b) })
             if floating(kind):
                 return Ok(Operand { kind: kind, value: self.output(`fneg {self.layouts.llvm_type(kind)} {receiver.value}`) })

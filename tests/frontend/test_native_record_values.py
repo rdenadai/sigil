@@ -289,14 +289,19 @@ fn main() -> None:
 @pytest.mark.e2e
 def test_complex_default_is_zero(native_codegen: Path, tmp_path: Path) -> None:
     (tmp_path / "main.sl").write_text(
-        """fn main() -> None:
+        """fn zero[T: Default]() -> T:
+    return T.default()
+
+fn main() -> None:
     let value: complex = complex.default()
     print(value == complex(0, 0))
+    print(zero[complex]() == value)
+    print(1i.negate())
 """,
         encoding="utf-8",
     )
     result = build_and_run(native_codegen, tmp_path)
-    assert (result.returncode, result.stdout, result.stderr) == (0, "true\n", "")
+    assert (result.returncode, result.stdout, result.stderr) == (0, "true\ntrue\n0-1i\n", "")
 
 
 def test_union_payload_checked_after_record_specialization(native_codegen: Path, tmp_path: Path) -> None:
