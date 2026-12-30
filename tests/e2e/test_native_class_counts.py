@@ -125,6 +125,8 @@ def test_a_new_object_that_a_function_reads_is_only_released_once(tmp_path: Path
     result = run_program(tmp_path, source, capture_native_output=True, optimize=True)
     assert (result.returncode, result.stdout) == (0, "7\n"), result.stderr
     optimized = (tmp_path / "build" / "program_opt.ll").read_text()
-    main = optimized[optimized.index("@main(") :]
+    # The native compiler may emit constructors after main. Count only the entry function.
+    start = optimized.index("@main(")
+    main = optimized[start : optimized.index("\n}", start)]
     assert "@sigil_class_retain" not in main
     assert len(re.findall(r"call void @sigil_class_release\w*\(", main)) == 1
