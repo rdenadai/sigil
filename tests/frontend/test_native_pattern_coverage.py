@@ -392,3 +392,36 @@ fn main() -> None:
     )
     result = build_and_run(native_codegen, tmp_path)
     assert (result.returncode, result.stdout, result.stderr) == (0, "0\n0\n[1]\n", "")
+
+
+@pytest.mark.e2e
+@pytest.mark.parametrize("fallback", ["", "        _ => 4\n"], ids=["exhaustive", "with-fallback"])
+def test_optional_gadt_arms_preserve_runtime_dispatch(native_codegen: Path, tmp_path: Path, fallback: str) -> None:
+    from tests.frontend.test_native_objects import build_and_run
+
+    (tmp_path / "main.sl").write_text(
+        DECLARATIONS
+        + """fn inspect[T](value: Option[Val[T]]) -> int32:
+    return match value:
+        None => 0
+        Num: Val[T] => 1
+        Truth { yes }: Val[T] => 2
+        Less: Val[T] => 3
+"""
+        + fallback
+        + """
+fn main() -> None:
+    let n: Option[Val[int32]] = Val.Num { value: 4 }
+    let t: Option[Val[bool]] = Val.Truth { yes: true }
+    let smaller: Option[Val[int32]] = Val.Less { inner: Val.Num { value: 3 } }
+    let missing: Option[Val[int32]] = None
+    print(inspect(n))
+    print(inspect(t))
+    print(inspect(smaller))
+    print(inspect(missing))
+"""
+    )
+    checked = run_check(native_codegen, tmp_path, "--format=json", "main.sl")
+    assert json.loads(checked.stdout)["diagnostics"] == []
+    result = build_and_run(native_codegen, tmp_path)
+    assert (result.returncode, result.stdout, result.stderr) == (0, "1\n2\n3\n0\n", "")
