@@ -284,7 +284,7 @@
         if clause.children.len() == 1:
             return true
         let written = clause.children.get(0)
-        let pattern = written.kind == 'ResultPattern' and written.value == 'Err' ? written.children.get(0) : written
+        let pattern = catch_payload_pattern(written)
         if pattern.kind == 'Identifier':
             return pattern.value == '_' or self.bind_pattern(pattern, kind, names)
         let enumeration = self.records.enum_type(kind)
@@ -341,7 +341,10 @@
         let after_protected = self.try_narrowing(outside, [node.children.get(0)])
         let result = self.try_return_kind()
         let returns_result = self.records.base(result) == 'Result'
-        if catches and not returns_result:
+        # An infallible handler can still have a catch around resume.
+        # A failed try expression in that handler is rejected separately.
+        let inert = catches and not returns_result and self.in_handler_clause()
+        if catches and not returns_result and not inert:
             self.error(node.token, 'E0300', 'catch requires the enclosing function to return Result',
                        help='Return a Result from the function, or remove the catch clause')
             self.try_scope_depth -= 1
@@ -370,7 +373,7 @@
                 self.finally_caught := previous
             else:
                 self.narrowed := self.copy_narrowing(after_protected)
-                let kind = self.records.arguments(result).get(1)
+                let kind = inert ? 'Unknown' : self.records.arguments(result).get(1)
                 let names = PatternBindings()
                 let valid = self.catch_pattern(clause, kind, names)
                 self.known_integers := catch_entry
@@ -393,7 +396,7 @@
                 self.failed_integer_paths.append(failed)
         self.known_integers := self.common_integers(continuing, outer)
         self.narrowed := self.try_narrowing(outside, prior)
-        self.annotate(node, 'none')
+        self.annotate(node, 'none', inert ? '@infallible-handler' : '')
         return all_return
 
     fn try_narrowing(self, before: map[int64, string], bodies: list[Node]) -> map[int64, string]:

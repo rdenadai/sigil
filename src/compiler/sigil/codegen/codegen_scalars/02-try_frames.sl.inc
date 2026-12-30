@@ -103,11 +103,13 @@
     fn emit_try_statement(self, node: Node) -> Result[bool, CodegenError]:
         let cleanup: list[Node] = []
         let catchers: list[Node] = []
+        let info = self.kinds.get(key(node.kind, node.token, node.value))
+        let inert = info is Annotation and info.reference_module == '@infallible-handler'
         for index in 1..node.children.len():
             let clause = node.children.get(index)
             if clause.kind == 'FinallyClause':
                 cleanup := clause.children
-            else:
+            else if not inert:
                 catchers.append(clause)
         let start = self.managed_slots.len()
         let label = self.next_label()
@@ -149,7 +151,7 @@
             let catch_all = true
             if clause.children.len() > 1:
                 let written = clause.children.get(0)
-                let pattern = written.kind == 'ResultPattern' and written.value == 'Err' ? written.children.get(0) : written
+                let pattern = catch_payload_pattern(written)
                 let annotation = self.kinds.get(key(pattern.kind, pattern.token, pattern.value))
                 if pattern.kind == 'Identifier':
                     if pattern.value != '_':

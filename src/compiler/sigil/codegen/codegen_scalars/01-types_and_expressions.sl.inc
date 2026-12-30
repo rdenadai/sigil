@@ -7,6 +7,7 @@ import std.formats.regex as regex
 from analyzer_classes import ClassField, ClassLayout, ClassMethod, has_method_postcondition
 from analyzer_collections import SortArguments, collection_argument, collection_get_fallback, junction_field_index, priority_queue_ranked, sort_arguments
 from analyzer_effects import EffectOperations, callable_effects, last_resumes, single_shot_clause
+from analyzer_patterns import catch_payload_pattern
 from analyzer_ffi import is_c_pointer
 from analyzer_flow import after_contracts, leading_contracts, loop_never_exits
 from analyzer_iterators import PIPELINE_ERROR_KIND

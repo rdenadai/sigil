@@ -509,3 +509,15 @@ export fn missing_patterns(subject: string, patterns: list[Node], records: Recor
                            selected: map[string, string]) -> list[string]:
     let coverage = Coverage(records, Node('WildcardPattern', '_', token, []), selected)
     return coverage.find(subject, patterns)
+
+# Catch clauses dispatch on the error payload. An Err wrapper belongs to
+# each alternative independently, including alternatives nested in a bind.
+export fn catch_payload_pattern(pattern: Node) -> Node:
+    if pattern.kind == 'ResultPattern' and pattern.value == 'Err':
+        return pattern.children.get(0)
+    if pattern.kind not in ['OrPattern', 'BindingPattern']:
+        return pattern
+    let children: list[Node] = []
+    for child in pattern.children:
+        children.append(catch_payload_pattern(child))
+    return Node(pattern.kind, pattern.value, pattern.token, children)
