@@ -329,6 +329,9 @@
                        self.fit_generic_argument(hint, actual, value)
             if kind == '':
                 return ''
+            if (assignment is Node and (hint == 'int8' and kind in ['int32', 'int64'] or hint == 'int32' and kind == 'int64')
+                and self.can_store(hint, kind, value)):
+                kind := hint
             types.append(kind)
             # A later element may assign to a name used in this one.
             let snapshot = self.unpacked_numbers

@@ -268,3 +268,28 @@ fn main():
     )
     result = build_and_run(native_codegen, tmp_path)
     assert (result.returncode, result.stdout, result.stderr) == (0, "Ok([])\nOk(1)\n", "")
+
+
+@pytest.mark.e2e
+def test_destructuring_narrows_only_proven_integer_expressions(native_codegen: Path, tmp_path: Path) -> None:
+    from tests.frontend.test_native_objects import build_and_run
+
+    source = """fn main():
+    const source = 2
+    let wide: int64 = 0
+    let narrow: int8 = 0
+    (wide, narrow) := (2147483648, source)
+    print(wide)
+    print(narrow)
+    (narrow,) := (source + 1,)
+    print(narrow)
+"""
+    entry = tmp_path / "main.sl"
+    entry.write_text(source)
+    result = build_and_run(native_codegen, tmp_path)
+    assert (result.returncode, result.stdout, result.stderr) == (0, "2147483648\n2\n3\n", "")
+    for invalid in ["let source = 2", "const source = 128"]:
+        entry.write_text(source.replace("const source = 2", invalid))
+        check = run_check(native_codegen, tmp_path, "--format=json", "main.sl")
+        assert check.returncode == 0, check.stderr
+        assert json.loads(check.stdout)["diagnostics"][0]["code"] in {"E0300", "E0380"}
