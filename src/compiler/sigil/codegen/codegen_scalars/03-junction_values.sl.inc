@@ -178,6 +178,8 @@
     fn junction_binary_member(self, node: Node, kind: string, left: Operand, right: Operand) -> Result[Operand, CodegenError]:
         if junction_kind(kind):
             return self.distribute_binary(node, kind, left, right)
+        if matrix_element_kind(kind) != '':
+            return self.matrix_operation(node, kind, node.token.kind, left, right)
         if node.token.kind == 'IN' or node.value == 'not in':
             let layout = self.layouts.object_layout(right.kind)
             if layout is LoweredClass:

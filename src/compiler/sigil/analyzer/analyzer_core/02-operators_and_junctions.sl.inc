@@ -98,7 +98,9 @@
         let right_json = compare ? self.json_comparison_context(left, rhs) : ''
         let right_collection = (right_json != '' ? right_json :
             compare and self.needs_collection_context(rhs, direct=true) ? self.comparison_collection_context(left, rhs) : '')
-        let right_hint = (right_matrix ? left : widen ? '@wide-float' : right_collection != '' ? right_collection :
+        let contextual_matrix = (not compare and rhs.kind in ['MatrixLiteral', 'BinaryExpression', 'Parenthesized'] and
+                                 matrix_element(matrix_context(expected, self.records)))
+        let right_hint = (right_matrix ? left : contextual_matrix ? expected : widen ? '@wide-float' : right_collection != '' ? right_collection :
                           compare ? self.optional_comparison_hint(left, rhs) :
                           left == 'float64' and (self.literal_arithmetic(rhs) or self.is_numeric_choice(rhs, left)) ? '@wide-float' : '')
         let initial = self.initialized_fields
@@ -140,7 +142,8 @@
                         (right == 'none' and self.records.base(left) != 'Union'))
         if compare and not presence and (not self.supports_comparing_tasks(left, node.token) or not self.supports_comparing_tasks(right, node.token)):
             return ''
-        if operator != 'IS' and (self.records.base(left) == 'Matrix' or self.records.base(right) == 'Matrix'):
+        if (operator != 'IS' and (self.records.base(left) == 'Matrix' or self.records.base(right) == 'Matrix') and
+            not self.records.junction(left) and not self.records.junction(right)):
             return self.matrix_binary(node, left, right)
         if self.records.junction(left) or self.records.junction(right):
             let adapted_right = self.adapt_junction_operand(rhs, right, self.homogeneous_number(left, 0))
@@ -573,6 +576,8 @@
         let left_junction = self.records.junction(left)
         let right_junction = self.records.junction(right)
         if not left_junction and not right_junction:
+            if node.token.kind != 'IS' and (self.records.base(left) == 'Matrix' or self.records.base(right) == 'Matrix'):
+                return self.matrix_binary(node, left, right)
             return self.scalar_binary(node, left, right, distributed=true)
         let left_members = left_junction ? self.records.arguments(left) : [left]
         let right_members = right_junction ? self.records.arguments(right) : [right]

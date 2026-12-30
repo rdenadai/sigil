@@ -67,3 +67,24 @@ fn main() -> Result[None, Error]:
         "float32\n[3, 2]\nfloat64\nlinalg.solve: the matrix is singular, so there is no single answer\n",
         "",
     )
+
+
+@pytest.mark.e2e
+def test_matrix_literals_take_the_element_type_of_the_expression(native_codegen: Path, tmp_path: Path) -> None:
+    (tmp_path / "main.sl").write_text(
+        """fn either(flag: bool) -> Union[Matrix[int32], string]:
+    return flag ? m![1] : 'empty'
+
+fn offset() -> Matrix[int32]:
+    return 1 + (m![2] * 3)
+
+fn main() -> None:
+    let a: Matrix[int32] = m![1]
+    print(any(a, offset()) == a)
+    print(either(true))
+    print(offset())
+""",
+        encoding="utf-8",
+    )
+    result = build_and_run(native_codegen, tmp_path, runtime=RuntimeParts(matrices=True))
+    assert (result.returncode, result.stdout, result.stderr) == (0, "any(true, false)\n[1]\n[7]\n", "")

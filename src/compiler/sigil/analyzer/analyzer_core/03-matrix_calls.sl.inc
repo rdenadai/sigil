@@ -37,7 +37,9 @@
         if name in ['add', 'subtract', 'multiply', 'matmul', 'minimum', 'maximum', 'atan2', 'where']:
             let target = self.records.base(expected) == 'Result' ? self.records.arguments(expected).get(0) : expected
             let element = matrix_context(target, self.records)
-            if element != '':
+            # A caller's unresolved Result[Matrix[T], ...] cannot fix T
+            # before the operands contribute their concrete element types.
+            if matrix_element(element):
                 return element
         return name == 'where' ? (scalar == '' ? 'float64' : scalar) : ''
 
