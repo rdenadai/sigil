@@ -280,10 +280,11 @@
                     return -1
             self.flow_failed := true
             return -1
-        if info is Annotation and info.reference_module == '@method' and unit is ModuleExports and receiver >= 0:
+        if info is Annotation and info.reference_module in ['@method', '@method-fallback'] and unit is ModuleExports and receiver >= 0:
+            let operation = info.reference_module == '@method-fallback' ? 'get_or' : node.value
             let layout = self.classes.get(info.reference_name)
             if layout is ClassLayout:
-                let declared = layout.methods.get(node.value)
+                let declared = layout.methods.get(operation)
                 if declared is ClassMethod and declared.signature.pure:
                     if self.can_change(info.inferred):
                         self.flow_failed := true
@@ -302,7 +303,7 @@
                         if owner is not ClassLayout:
                             self.flow_failed := true
                             return -1
-                        let method = owner.methods.get(node.value)
+                        let method = owner.methods.get(operation)
                         if method is ClassMethod:
                             if seen.add(name):
                                 let held = self.core_call(frame, node, module_name, owner, method, [receiver, ...arguments], overriding=name != layout.name, receiver_kind=self.resolved_type(info.variant, module_name))

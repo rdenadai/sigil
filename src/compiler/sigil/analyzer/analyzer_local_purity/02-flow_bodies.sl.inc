@@ -100,6 +100,17 @@
                         let key = `{part.module_name}:{binding.name}`
                         self.flow.variables.set(key, `module variable '{binding.name}'`)
                         cell := self.flow.outside(AliasRoot { kind: 'module', owner: key })
+                else if info is Annotation and info.reference_module == '@new':
+                    # Link a fresh nested object's aliases without counting
+                    # its initializer as part of a pure constructor body.
+                    let key = `{part.name}.{field_name}`
+                    if not self.active_defaults.add(key):
+                        self.flow_failed := true
+                        return
+                    let fields = self.flow.create(key)
+                    cell := self.scan_value(fields, initializer, part.module_name)
+                    fields.done := true
+                    let _ = self.active_defaults.remove(key)
                 if cell >= 0:
                     let _ = self.flow.arena.join(self.flow.arena.field(receiver, field_name), cell)
                 else if self.can_change(field.kind) and initializer.kind not in ['NoneLiteral', 'ListLiteral', 'SetLiteral', 'MapLiteral', 'ArrayLiteral', 'MatrixLiteral']:
