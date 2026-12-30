@@ -187,6 +187,23 @@
         let element = operator == '/' and not floating_type(left) ? 'float64' : left
         return self.records.apply_type('Matrix', [element])
 
+    fn missing_arithmetic(self, node: Node, kind: string, method: string, message: string) -> string:
+        let receiver = self.records.shown(kind, source_types=true)
+        let owner = self.records.root_method(kind, method)
+        let parameters = method == 'negate' ? 'self' : 'self, other: Self'
+        let declaration = `fn {method}({parameters}) -> Self`
+        let tick = '`'
+        if owner is ClassLayout:
+            self.error(node.token, 'E0300', message,
+                       note=`'{receiver}.{method}' does not have the signature that the operator calls`,
+                       help=`Declare it as {tick}{declaration}{tick}, or call the method`)
+        else if self.classes.get(self.records.base(kind)) is ClassLayout:
+            self.error(node.token, 'E0300', message, note=`'{receiver}' has no method '{method}'`,
+                       help=`Declare {tick}{declaration}{tick} in '{receiver}'`)
+        else:
+            self.error(node.token, 'E0300', message)
+        return ''
+
     fn scalar_binary(self, node: Node, left_kind: string, right_kind: string, distributed: bool = false) -> string:
         let lhs = node.children.get(0)
         let rhs = node.children.get(1)
@@ -260,6 +277,12 @@
                 return ''
             return 'bool'
         let method = arithmetic_method(operator)
+        if method != '' and left == right and self.records.protocol_layout(left) is RecordLayout:
+            let name = self.records.shown(left, source_types=true)
+            self.error(node.token, 'E0300', `Cannot perform operation '{operator}' between {name} and {name}`,
+                       note=`Two values of '{name}' can have different types, which have no '{method}' together`,
+                       help='Use a type parameter with a bound, whose values have one type')
+            return ''
         if method != '' and self.records.record_arithmetic(left, method) is Signature:
             if left != right:
                 self.error(node.token, 'E0300',
@@ -288,6 +311,16 @@
                         if not distributed:
                             self.annotate(node, signature.return_type, '@class-arithmetic', method)
                         return signature.return_type
+                    let expected = self.records.shown(signature.parameter_types.get(0), source_types=true)
+                    let actual = self.records.shown(right, source_types=true)
+                    let parameter = signature.parameters.get(0).value
+                    self.error(rhs.token, 'E0307', `Argument 1 expects {expected}, got {actual}`,
+                               note=`Parameter '{parameter}' is declared as {expected}`, help=`Pass a value of type {expected}`)
+                    return ''
+            if method != '':
+                let first = self.records.shown(left, source_types=true)
+                let second = self.records.shown(right, source_types=true)
+                return self.missing_arithmetic(node, left, method, `Cannot perform operation '{operator}' between {first} and {second}`)
             self.skip(node.token)
             return ''
         if self.records.base(left) == 'Union' or self.records.base(right) == 'Union':

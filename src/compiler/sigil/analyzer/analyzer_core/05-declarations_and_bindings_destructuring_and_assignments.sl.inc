@@ -264,7 +264,8 @@
         let protocol_operation = method != '' and (target.starts_with('$') or
                                   self.records.record_arithmetic(target, method) is Signature or
                                   self.records.has_core_method(target, method, allow_user_effects=true))
-        if not matrix and not protocol_operation and (not numeric_type(target) or not numeric_type(refinement_storage(actual))):
+        if (not matrix and not protocol_operation and (method == '' or not self.records.contains_class(target)) and
+            (not numeric_type(target) or not numeric_type(refinement_storage(actual)))):
             self.skip(node.token)
             return ''
         let token = Token { ...node.token, kind: operation, value: operation }
