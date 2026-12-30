@@ -1,5 +1,6 @@
 """Run the existing end-to-end fixtures against the standalone compiler."""
 
+import os
 import subprocess
 from pathlib import Path
 
@@ -13,6 +14,7 @@ def compile_program(
     input_data: str,
     timeout: float,
     cwd: Path,
+    limits: tuple[float, float] | None = None,
 ) -> subprocess.CompletedProcess[str]:
     flags = list(options)
     arguments: list[str] = []
@@ -34,8 +36,20 @@ def compile_program(
         *flags,
         str(program),
     ]
+    environment = None
+    if test and limits is not None:
+        environment = dict(os.environ)
+        environment["SIGIL_PROPERTY_CASE_MS"] = str(round(limits[0] * 1000))
+        environment["SIGIL_PROPERTY_ATTEMPT_MS"] = str(round(limits[1] * 1000))
     compiled = subprocess.run(
-        command, cwd=cwd, input=input_data if test else "", text=True, capture_output=True, timeout=timeout, check=False
+        command,
+        cwd=cwd,
+        env=environment,
+        input=input_data if test else "",
+        text=True,
+        capture_output=True,
+        timeout=timeout,
+        check=False,
     )
     if compiled.returncode != 0 or not run or test:
         return compiled

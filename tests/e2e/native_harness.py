@@ -304,7 +304,14 @@ def compile_program(
         from tests.e2e.standalone_compiler import compile_program as compile_standalone
 
         return compile_standalone(
-            Path(standalone), program, build_dir, options, input_data=input_data, timeout=HANG_SECONDS, cwd=ROOT
+            Path(standalone),
+            program,
+            build_dir,
+            options,
+            input_data=input_data,
+            timeout=HANG_SECONDS,
+            cwd=ROOT,
+            limits=limits,
         )
     arguments = [str(program), "--build-dir", str(build_dir), *options]
     with tempfile.TemporaryDirectory(prefix="sigil-compile-") as directory:

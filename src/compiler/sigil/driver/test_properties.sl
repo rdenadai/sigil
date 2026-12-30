@@ -3,6 +3,7 @@ import std.files.path as path
 import std.files.io as io
 import std.formats.encoding as encoding
 import std.system.process as process
+import std.system.env as env
 from std.system.process import ProcessError, ProcessResult
 from package_git_tree import package_sha256
 
@@ -144,9 +145,41 @@ fn remove_temporary(filename: string) -> None:
     unsafe:
         let _ = unlink(filename)
 
-async fn inherited_process(program: string, args: list[string]) -> Result[process.ProcessResult, process.ProcessError]:
+# A property may run many cases in one child. Reset the case clock
+# whenever the status word changes, leaving startup to the suite timeout.
+class CaseWatch:
+    pub expired: bool = false
+
+fn duration_ms(name: string, fallback: int64) -> int64:
+    let configured = env.get(name) ?? ''
+    if is_decimal(configured, fallback.to_string()) and int64(configured) > 0:
+        return int64(configured)
+    return fallback
+
+async fn watch_case(child: process.Child, filename: string, watch: CaseWatch, limit: int64) -> None:
+    if filename == '':
+        return
+    let last: Option[int64] = None
+    let since = time.monotonic()
+    loop true:
+        await time.sleep(time.milliseconds(250.0))
+        let current = status_word(read_bytes(filename, 8), 0)
+        if current is None or current != last:
+            last := current
+            since := time.monotonic()
+        else if since.elapsed().seconds() * 1000.0 > float64(limit):
+            let stopped = process.kill(child, process.SIGKILL)
+            watch.expired := match stopped:
+                Ok(_) => true
+                Err(_) => false
+            return
+
+async fn inherited_process(program: string, args: list[string], filename: string, watch: CaseWatch, limit: int64) -> Result[process.ProcessResult, process.ProcessError]:
     let child = try await process.start(program, args, stdin=process.Stdio.Null, kill_on_drop=true)
-    let status = try await process.wait(child)
+    let monitor = spawn(watch_case(child, filename, watch, limit))
+    let ended = await process.wait(child)
+    cancel(monitor)
+    let status = try ended
     return Ok(ProcessResult { status: status, stdout: [], stderr: [] })
 
 async fn read_output(pipe: process.Pipe) -> Result[list[byte], process.ProcessError]:
@@ -169,7 +202,7 @@ async fn read_output(pipe: process.Pipe) -> Result[list[byte], process.ProcessEr
         ordered.append(ring.get((next + index) % ring.len()))
     return Ok(ordered)
 
-async fn captured_process(program: string, args: list[string]) -> Result[process.ProcessResult, process.ProcessError]:
+async fn captured_process(program: string, args: list[string], filename: string, watch: CaseWatch, limit: int64) -> Result[process.ProcessResult, process.ProcessError]:
     let child = try await process.start(program, args, stdin=process.Stdio.Null, stdout=process.Stdio.Pipe,
                                         stderr=process.Stdio.Pipe, kill_on_drop=true)
     let output = process.stdout(child)
@@ -178,12 +211,24 @@ async fn captured_process(program: string, args: list[string]) -> Result[process
         return Err(ProcessError { reason: process.ProcessReason.Closed, message: 'Could not capture a test stream' })
     let stderr = spawn(read_output(errors))
     let stdout = spawn(read_output(output))
-    let status = try await process.wait(child)
+    let monitor = spawn(watch_case(child, filename, watch, limit))
+    let ended = await process.wait(child)
+    cancel(monitor)
+    let status = try ended
     return Ok(ProcessResult { status: status, stdout: try await stdout, stderr: try await stderr })
 
-async fn execute(program: string, args: list[string], seconds: int64, capture: bool) -> PropertyRun:
-    let task = capture ? captured_process(program, args) : inherited_process(program, args)
-    let result = await time.timeout(task, time.seconds(float64(seconds)))
+async fn execute(program: string, args: list[string], seconds: int64, capture: bool, filename: string = '') -> PropertyRun:
+    let watch = CaseWatch()
+    let limit = duration_ms('SIGIL_PROPERTY_CASE_MS', 10000)
+    let maximum = seconds == 60 ? int64(60000) : seconds == 1 ? duration_ms('SIGIL_PROPERTY_ATTEMPT_MS', 1000) : limit
+    let task = capture ? captured_process(program, args, filename, watch, limit) : inherited_process(program, args, filename, watch, limit)
+    let result = await time.timeout(task, time.milliseconds(float64(maximum)))
+    let timed_out = match result:
+        Ok(_) => false
+        Err(_) => true
+    if watch.expired or (seconds != 60 and timed_out):
+        let count = limit % 1000 == 0 ? `{limit // 1000}s` : `{limit}ms`
+        return PropertyRun { timeout: true, error: `timed out: the case takes more than {count}` }
     return match result:
         Ok(inner) => process_result(inner)
         Err(_) => PropertyRun { timeout: true, error: `timed out after {seconds}s` }
@@ -252,6 +297,8 @@ async fn write_failure(filename: string, report: PropertyReport, choices: list[i
     let _ = await io.write_bytes(filename, bytes, atomic=true)
 
 fn failure_key(run: PropertyRun) -> string:
+    if run.timeout:
+        return 'timeout'
     let finished = run.status
     if finished is not process.ProcessResult:
         return ''
@@ -525,7 +572,7 @@ export async fn run_property(program: string, index: int64, settings: PropertySe
         if solved is PropertyResult:
             return solved
     let args = [index_text, 'run', owner, '', status_file, settings.seed, '0', settings.count.to_string()]
-    let initial = await execute(program, args, 60, capture)
+    let initial = await execute(program, args, 60, capture, status_file)
     let words = read_bytes(status_file, 16)
     let state = status_word(words, 0)
     remove_temporary(status_file)
