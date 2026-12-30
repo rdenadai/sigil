@@ -102,6 +102,10 @@
             return ''
         if target != actual and self.defer_pure_callback(target, actual, value):
             return target
+        # Functions and closures retain their own annotation. Use the
+        # declared callable type for the common collection element only.
+        if self.records.is_callable_kind(target) and self.records.is_callable_kind(actual) and self.records.accepts(target, actual):
+            return target
         if target != actual and numeric_type(target) and self.records.accepts(target, actual):
             return target
         if (target.contains('.refined.') or actual.contains('.refined.')) and self.records.accepts(target, actual):
