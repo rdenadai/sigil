@@ -342,3 +342,39 @@ def test_only_proved_lemmas_supply_facts_in_either_declaration_order(
     else:
         assert {issue["code"] for issue in issues} == {"E0425", "E0427"}
         assert any("without a complete proof" in issue["message"] for issue in issues)
+
+
+@pytest.mark.e2e
+def test_implicit_strict_build_checks_proofs_without_a_summary(
+    standalone_linker: tuple[Path, dict[str, str]], tmp_path: Path
+) -> None:
+    from shutil import which
+
+    from tests.frontend.native_linker import invoke
+
+    solver = which("z3")
+    if solver is None:
+        pytest.skip("requires z3")
+    _, environment = standalone_linker
+    (Path(environment["PATH"]) / "z3").symlink_to(solver)
+    source = tmp_path / "strict.sl"
+    source.write_text(
+        """@verify(strict)
+pure fn safe(value: int32) -> int32:
+    return value + 0
+
+fn main():
+    print(safe(42))
+""",
+        encoding="utf-8",
+    )
+    implicit = invoke(standalone_linker, source, "build", str(source))
+    assert (implicit.returncode, implicit.stdout, implicit.stderr) == (0, "", "")
+    explicit = invoke(standalone_linker, source, "build", "--verify", str(source))
+    assert explicit.returncode == 0
+    assert explicit.stderr == "verified 1 function(s), 0 not proven, 0 not verified\n"
+    source.write_text(source.read_text().replace("value + 0", "value + 1"), encoding="utf-8")
+    failed = invoke(standalone_linker, source, "build", str(source))
+    assert failed.returncode == 1
+    assert "error[E0425]" in failed.stderr
+    assert "function(s)" not in failed.stderr

@@ -247,7 +247,7 @@ export async fn verify_source_units(input: string, format: string, units: list[C
             emit_verification_text(entry, filename, [problem])
         else:
             diagnostics.append(problem)
-    else if text:
+    else if text and not only_strict:
         let removed: int64 = 0
         if removes:
             for unit in units:
