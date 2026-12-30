@@ -5,7 +5,7 @@ from analyzer_records import WEAK_TYPE, RefinementLayout, record_static_name
 from lexer_core import Token, scan, valid_numeric_suffix
 from parser_ast import Node
 from parser_core import Parser
-from analyzer_classes import ClassDispatch, ClassField, ClassLayout, ClassMethod, StaticInitialization, StaticRoot, StaticTarget, class_modifier, eager_static_value, first_method_precondition, has_method_postcondition, mentions_array_type, merge_class_orders
+from analyzer_classes import Construction, ClassDispatch, ClassField, ClassLayout, ClassMethod, StaticInitialization, StaticRoot, StaticTarget, class_modifier, eager_static_value, first_method_precondition, has_method_postcondition, mentions_array_type, merge_class_orders
 from analyzer_text import text_method, text_scalar
 from analyzer_text_literals import string_escape_problem, byte_literal_value, char_escape_problem, single_string_scalar
 from analyzer_collections import SortArguments, collection_argument, collection_get_fallback, junction_field_index, priority_queue_ranked, collection_method, collection_only_key, mutates_collection, sort_arguments
@@ -553,8 +553,6 @@ export class ScalarAnalysis:
             if self.before_instance and node.value == 'self':
                 self.error(node.token, 'E0361', `Undefined variable 'self'`)
                 return ''
-            if self.constructor and node.value == 'self' and self.constructor_missing().len() != 0:
-                self.skip(node.token)
             let binding = self.lookup(node.value)
             if binding >= 0:
                 let routine = self.local_functions.get(binding)

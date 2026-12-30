@@ -537,7 +537,7 @@
                 self.skip(node.token)
                 return ''
         let layout = self.classes.get(self.records.base(held))
-        if layout is not ClassLayout or self.constructor and not self.allow_constructor_dispatch(node.token):
+        if layout is not ClassLayout:
             self.skip(node.token)
             return ''
         let owner = self.find_class_owner(layout, 'contains', true)

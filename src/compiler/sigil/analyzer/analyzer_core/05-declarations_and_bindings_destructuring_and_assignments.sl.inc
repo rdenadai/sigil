@@ -36,7 +36,8 @@
         loop pending.len() != 0:
             let part = pending.pop()
             if part is Node:
-                if part.kind == 'AssignmentExpression' or part.kind == 'Identifier' and part.value == 'self':
+                let receiver_pattern = part is value and pattern.kind == 'StructPattern'
+                if part.kind == 'AssignmentExpression' or part.kind == 'Identifier' and part.value == 'self' and not receiver_pattern:
                     # These sources require snapshots or alias tracking while the aggregate is evaluated.
                     self.skip(part.token)
                     return

@@ -172,52 +172,11 @@
                             self.error(method.node.token, 'E0378', 'Constructor must call super(...) for parent constructor arguments')
                             return
 
-    fn constructor_missing(self) -> list[string]:
-        let missing: list[string] = []
-        let layout = self.classes.get(self.current_class)
-        if layout is ClassLayout:
-            for name in layout.fields.keys():
-                if not self.initialized_fields.contains(name):
-                    missing.append(name)
-        return missing
-
-    fn constructor_dispatch_ready(self, layout: ClassLayout) -> bool:
-        if self.lambda_depth != 0:
-            return false
-        for name in layout.order:
-            let owner = self.classes.get(name)
-            if owner is not ClassLayout:
-                return false
-            for field in owner.fields.keys():
-                if not self.initialized_fields.contains(field):
-                    return false
-        return true
-
-    fn allow_constructor_dispatch(self, token: Token) -> bool:
-        let active = self.classes.get(self.current_class)
-        if active is not ClassLayout or not self.constructor_dispatch_ready(active):
-            self.skip(token)
-            return false
-        active.constructor_dispatches := true
-        return true
-
     fn validate_constructor_dispatches(self) -> None:
         for layout in self.class_order:
-            for index in 1..layout.order.len():
-                let base = self.classes.get(layout.order.get(index))
-                if base is not ClassLayout or not base.constructor_dispatches:
-                    continue
-                # A virtual call from a base can reach methods of the concrete class.
-                # Its extra fields need defaults until we can prove what those methods read.
-                for name in layout.order:
-                    if base.order.contains(name):
-                        continue
-                    let extra = self.classes.get(name)
-                    if extra is ClassLayout:
-                        for field in extra.fields.values():
-                            if not field.initialized and self.records.base(field.kind) != 'Option':
-                                self.skip(field.node.token)
-                                return
+            let construction = Construction(layout, self.classes, layout.node.token, layout.node.token)
+            for issue in construction.follow():
+                self.errors.append(issue)
 
     fn check_constructor_initialization(self, token: Token) -> None:
         let missing: list[string] = []
@@ -528,8 +487,6 @@
                         self.error(member.token, 'E0368', message)
                         return ''
                     self.depend_on_class(layout)
-                    if self.constructor and (node.value == 'self' or self.receiver_aliases.contains(binding)) and not self.allow_constructor_dispatch(member.token):
-                        return ''
                     if not self.check_derived_use(receiver, owner, method, member.token):
                         return ''
                     if name == 'to_string' and self.records.has_core_method(receiver, name):
