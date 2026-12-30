@@ -357,7 +357,9 @@
             proof_only := params.value == '+pure+lemma'
             pure := proof_only or params.value in ['+pure+', 'async+pure+'] or effects.value == 'explicit' and effects.children.len() == 0
             if asynchronous and body.get(4).children.len() != 0:
-                self.error(node.token, 'E0374', 'async functions cannot declare effects',
+                # The reference checks this after all signatures, and stops before it on an error there.
+                if self.errors.len() == 0:
+                    self.error(node.token, 'E0374', 'async functions cannot declare effects',
                            help='Handle the effects inside the async function body')
                 return
             if params.value not in ['++', '+pure+', '+pure+lemma', 'async++', 'async+pure+'] or pure and effects.children.len() != 0:
