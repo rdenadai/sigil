@@ -8,9 +8,9 @@
         let values = self.values
         let handlers = self.effect_handlers
         let signal = self.effect_signal
-        # Frames keep every operand, so they take the computations first. The
-        # shape lowerings handle what a frame cannot hold.
-        if self.resumable_handle(node, kind):
+        # The shape lowerings keep the native stack bounded, but drop what a
+        # statement computes before a request. Frames take those computations.
+        if self.resumable_handle(node, kind) and self.handle_keeps_operands(node, kind):
             let framed = self.framed_handle(node, kind)
             if framed is Operand:
                 return Ok(framed)

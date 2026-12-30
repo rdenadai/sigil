@@ -244,6 +244,69 @@
                     break
         return Ok(result)
 
+    # Whether some value must survive a request in this computation: an operand
+    # before a request, a compound write of its answer, or a second request.
+    fn handle_keeps_operands(self, node: Node, kind: string) -> bool:
+        let computation = self.handled_computation(node.children.get(0), kind)
+        if computation is not IndirectComputation:
+            return false
+        let frames = ResumableFrames()
+        for index in 1..node.children.len():
+            let clause = node.children.get(index)
+            if single_shot_clause(clause, result_clause=kind.starts_with('Result[')) is None:
+                let reference = clause.children.get(clause.children.len() - 2)
+                let names = reference.value.split('.')
+                frames.keys.append(self.effect_key(reference))
+                frames.effects.add(names.get(names.len() - 1))
+        let visited: set[string] = {computation.routine.name}
+        # The operands of a method call are only listed inside a frame.
+        let previous = self.resumable
+        self.resumable := frames
+        let found = false
+        for statement in computation.routine.body:
+            found := found or self.keeps_operands(statement, frames, visited)
+        self.resumable := previous
+        return found
+
+    fn keeps_operands(self, node: Node, frames: ResumableFrames, visited: set[string]) -> bool:
+        if node.kind == 'AssignmentExpression' and node.token.kind != ':=' and node.children.len() == 2:
+            if self.resumable_performs(node.children.get(1), frames, {}):
+                return true
+        let operands = node.kind == 'ChainedComparisonExpression' ? Ok(node.children) : self.strict_operands(node)
+        match operands:
+            Ok(items) =>
+                let earlier = false
+                for item in items:
+                    if self.resumable_performs(item, frames, {}):
+                        if earlier:
+                            return true
+                        earlier := true
+                    else if not self.resumable_constant(item) and item.kind != 'StringLiteral':
+                        earlier := true
+            Err(_) => return true
+        if node.kind == 'CallExpression' and node.value not in visited:
+            let target = self.signatures.get(qualified(self.scope, node.value))
+            if target is Signature and user_effects(target):
+                visited.add(node.value)
+                for statement in target.body:
+                    if self.keeps_operands(statement, frames, visited):
+                        return true
+        if node.kind == 'ClassMemberAccess' and node.children.len() != 0:
+            let call = node.children.get(0)
+            if call.kind == 'CallExpression' and `.{call.value}` not in visited:
+                visited.add(`.{call.value}`)
+                for unit in self.layouts.modules.values():
+                    for layout in unit.analysis.records.class_layouts.values():
+                        let method = layout.methods.get(call.value)
+                        if method is ClassMethod and self.resumable_reaches(method.signature, frames):
+                            for statement in method.signature.body:
+                                if self.keeps_operands(statement, frames, visited):
+                                    return true
+        for child in node.children:
+            if self.keeps_operands(child, frames, visited):
+                return true
+        return false
+
     fn resumable_global(self, name: string) -> bool:
         return self.global_slots.contains(qualified(self.scope, name))
 
