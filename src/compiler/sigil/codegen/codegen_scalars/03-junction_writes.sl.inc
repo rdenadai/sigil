@@ -83,7 +83,7 @@
                 return Err(unsupported(field))
             let slot = self.object_field(holder, layout, index)
             if field.children.len() == 0:
-                self.check_object_writable(holder, node.token)
+                self.check_object_writable(holder, node.token, adapter=true)
                 let child = node.children.get(1)
                 let stored = (node.token.kind == ':=' ? try self.convert(value, slot.kind, child) :
                               try self.junction_compound_value(node, slot.kind, value))

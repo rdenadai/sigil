@@ -280,15 +280,17 @@
         self.release_temporaries(start)
         return Ok(result)
 
-    fn check_object_writable(self, holder: Operand, token: Token) -> None:
+    fn check_object_writable(self, holder: Operand, token: Token, adapter: bool = false) -> None:
         let count = self.output(`load i64, ptr {holder.value}`)
         let frozen = self.output(`icmp slt i64 {count}, 0`)
         let label = self.next_label()
         self.lines.append(`    br i1 {frozen}, label %frozen{label}, label %writable{label}`)
         self.lines.append(`frozen{label}:`)
         self.release_function_values()
-        let place = (token.line << 32) | token.column
-        self.lines.append(`    call void @sigil_class_refuse_frozen(ptr @{self.source_label}, i64 {place})`)
+        # An adapter is not a user source location.
+        let place = adapter ? 0 : (token.line << 32) | token.column
+        let filename = adapter ? 'null' : `@{self.source_label}`
+        self.lines.append(`    call void @sigil_class_refuse_frozen(ptr {filename}, i64 {place})`)
         self.lines.append('    unreachable')
         self.lines.append(`writable{label}:`)
 
