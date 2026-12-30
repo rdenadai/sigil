@@ -1,12 +1,12 @@
     fn variant_names(self, enumeration: EnumLayout) -> string:
-        return 'Variants are ' + ', '.join(enumeration.variants)
+        return ''.join(['Variants are ', ', '.join(enumeration.variants)])
 
     fn variant_construction(self, layout: RecordLayout) -> string:
         if layout.fields.len() == 0:
             return ''.join(['Write `', layout.source_name, '` alone'])
         let fields: list[string] = []
         for field in layout.fields:
-            fields.append(field.name + ': ...')
+            fields.append(''.join([field.name, ': ...']))
         return ''.join(['Write `', layout.source_name, ' { ', ', '.join(fields), ' }`'])
 
     fn enum_construction(self, enumeration: EnumLayout) -> string:
