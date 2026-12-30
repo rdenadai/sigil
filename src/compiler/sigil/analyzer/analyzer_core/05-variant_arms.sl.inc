@@ -159,7 +159,10 @@
                     equalities.set(variable, effective)
         self.gadt_equalities := equalities
         let target = self.gadt_kind(expected)
-        let result = self.match_arm(arm, self.gadt_kind(subject), subject_node, target)
+        # The selected variant fixes the payload even when its equation
+        # cannot refine an enclosing class parameter in the arm body.
+        let selected_subject = class_constraint ? self.records.effective_arm_kind(subject, inferred) : self.gadt_kind(subject)
+        let result = self.match_arm(arm, selected_subject, subject_node, target)
         let value = arm.children.get(arm.children.len() - 1)
         let place = not class_constraint and target != '' and result != ''
         let compatible = not place or self.can_store(target, result, value)
