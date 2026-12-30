@@ -121,12 +121,12 @@
         let rhs = expression.children.get(1)
         if (lhs.kind == 'StringLiteral') == (rhs.kind == 'StringLiteral'):
             return
-        let literal = lhs.kind == 'StringLiteral' ? lhs : rhs
+        let quoted_side = lhs.kind == 'StringLiteral' ? lhs : rhs
         let member = lhs.kind == 'StringLiteral' ? rhs : lhs
         loop member.kind == 'ClassMemberAccess' and member.children.len() > 0:
             member := member.children.get(0)
         if member.kind == 'ClassMemberAccess' and member.value == 'code':
-            let code = match decode_source_text(literal.value):
+            let code = match decode_source_text(quoted_side.value):
                 Ok(text) => text
                 Err(_) => ''
             self.compared_error_codes.set(purity_site(member), code)
