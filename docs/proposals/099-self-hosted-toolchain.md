@@ -112,6 +112,19 @@ tests, distinguish a proof conditional on termination from a proof that
 also establishes termination. For the release gate, repeat the checks with
 the installed compiler built from a trusted native seed.
 
+For package operations, record locked fetches separately from ordinary
+fetches. Verify that a changed cache fails and a moved tag leaves the
+locked commit unchanged. For C exports, link and run a client against both
+the static and shared libraries using the generated header.
+
+Test rollback with two separate installations. Reject mismatched archive
+digests, mismatched revisions and attempts to overwrite either installation.
+Check that both installations still match their manifests. Build and run
+the same program with the candidate, the previous compiler and the candidate
+again. Give each run its own cache and build directory. During development,
+the bootstrap seed can exercise this procedure. A release must repeat it
+with the designated rollback version and the published candidate.
+
 Cold and warm builds use identified cache states. Compare process startup,
 compilation, LLVM emission, linking and the generated programs separately.
 Performance claims must name the measured corpus, platform, optimization mode and
@@ -195,3 +208,7 @@ latest evidence and rollout work in [issue #466](https://git.rdenadai.dev/rdenad
   fixes after the [paired CLI review](https://git.rdenadai.dev/rdenadai/sigil/issues/466#issuecomment-5706)
   found a test invoking the reference on both sides. This changes the
   evidence required for promotion without changing either command.
+- Extend the release checks after the [package and C export comparison](https://git.rdenadai.dev/rdenadai/sigil/issues/466#issuecomment-5805).
+  Distinguish locked fetches in the trace, run downstream C clients and
+  verify that a failed installation preserves both versions for rollback.
+  The package format and the choice of rollback version are unchanged.

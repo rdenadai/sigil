@@ -61,7 +61,11 @@ bash src/compiler/bootstrap/validate.sh "$PWD" /path/to/seed.tar.gz \
 The command archives the current Git commit, verifies the seed, rebuilds the C
 runtime, and compares the objects emitted by the two native compiler stages.
 It then packs the same compiler twice, compares the bundles, and installs the
-validated archive. The installed compiler runs the frontend smoke tests, the
+validated archive. It rejects a mismatched digest, an incorrect source
+revision and attempts to replace either installation. It runs a program with
+the new installation, switches to the seed via `SIGIL_TOOLCHAIN`, then
+switches back. Each invocation uses its own cache and build directory.
+The installed compiler runs the frontend smoke tests, the
 GADT diagnostic corpus, a seeded property-test suite, the documented examples
 and diagnostics, and the benchmark workloads. The examples and benchmarks run
 in both build modes. The package checks cover locked dependencies, formatting,

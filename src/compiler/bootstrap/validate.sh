@@ -51,5 +51,7 @@ if [[ ${info[4]:-} != "seed_revision=$4" || ${info[5]:-} != "seed_sha256=${3,,}"
     exit 1
 fi
 
+bash "$repo/tests/frontend/standalone/rollback.sh" "$repo" "$output/seed" "$output/installed" \
+    "$release" "${digest%% *}" "$revision" "$output/rollback"
 bash "$bootstrap/test-installed.sh" "$repo" "$output"
 printf '%s  %s\n' "${digest%% *}" "$release"
