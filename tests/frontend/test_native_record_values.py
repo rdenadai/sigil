@@ -238,3 +238,29 @@ fn main() -> None:
     )
     result = build_and_run(native_codegen, tmp_path)
     assert (result.returncode, result.stdout, result.stderr) == (0, "7\nab\n", "")
+
+
+@pytest.mark.e2e
+def test_specialized_aggregate_defaults(native_codegen: Path, tmp_path: Path) -> None:
+    (tmp_path / "main.sl").write_text(
+        """@derive(Default)
+record Pair[A, B]:
+    a: A
+    b: B
+
+fn make[T: Default]() -> T:
+    return T.default()
+
+fn main() -> None:
+    let pair = Pair[int32, string].default()
+    let other = make[Pair[int32, string]]()
+    let (count, names) = tuple[int32, list[string]].default()
+    print(pair.a)
+    print(other.b.len())
+    print(count)
+    print(names.len())
+"""
+    )
+    result = build_and_run(native_codegen, tmp_path)
+    assert result.returncode == 0, result.stderr
+    assert result.stdout == "0\n0\n0\n0\n"

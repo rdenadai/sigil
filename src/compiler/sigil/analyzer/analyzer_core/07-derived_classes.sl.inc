@@ -260,6 +260,18 @@
         let storage_layout = self.records.get(kind)
         if storage_layout is RecordLayout:
             if storage_layout.static_methods.get('default') is Signature:
+                if pending.len() >= 64 or pending.contains(kind):
+                    return `The default of '{storage_layout.source_name}' needs another '{storage_layout.source_name}', without an end`
+                pending.add(kind)
+                let bindings = self.records.bindings(storage_layout, kind)
+                for field in storage_layout.fields:
+                    if field.has_default:
+                        continue
+                    let part = self.records.substitute(field.kind, bindings)
+                    let problem = self.derived_default_problem(part, pending)
+                    if problem != '':
+                        return `Field '{storage_layout.source_name}.{field.name}': {problem}`
+                pending.remove(kind)
                 return ''
             for request in self.derived_names.get(storage_layout.source_name, []):
                 let shape = self.records.protocol_layout(request.value)

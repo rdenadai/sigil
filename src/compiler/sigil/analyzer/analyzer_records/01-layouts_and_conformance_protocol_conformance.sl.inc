@@ -137,6 +137,9 @@
             return bound_failure(self.shown(actual), protocol_name)
         let object_layout = self.class_layouts.get(self.base(actual))
         let refined = self.refinements.get(actual)
+        if protocol_name == CORE_DEFAULT and (self.base(actual) in ['array', 'tuple'] or
+            layout is RecordLayout and layout.static_methods.get('default') is Signature):
+            return self.aggregate_default(actual, active, {})
         if protocol_name == CORE_DEFAULT and (self.has_primitive_static(actual) or refined is RefinementLayout and refined.has_default or
                 actual == 'none' or self.base(actual) in ['Option', 'list', 'map', 'set']):
             return ''
