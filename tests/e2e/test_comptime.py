@@ -104,7 +104,10 @@ def test_a_value_is_the_same_as_at_run_time(tmp_path: Path) -> None:
     assert len(printed) == 2 * len(EXPRESSIONS)
     assert printed[::2] == printed[1::2]
     program = (tmp_path / "build/program.ll").read_text()
-    assert len(re.findall(r"= call double @[^(]*thirds", program)) == 1  # Only the call without `comptime`.
+    # Only the ordinary call remains. The native compiler encodes the qualified name as hex.
+    native = "sigil_" + b"$entry:thirds".hex()
+    symbols = re.findall(r"= call double @([^\s(]+)\(", program)
+    assert sum(name.strip('"') in ("sigil_module_6_$entry___thirds", native) for name in symbols) == 1
 
 
 def test_values_in_every_place_free_their_memory(tmp_path: Path) -> None:
