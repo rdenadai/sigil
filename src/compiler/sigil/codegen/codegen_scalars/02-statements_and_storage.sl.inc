@@ -343,7 +343,7 @@
         let bytes = encoding.utf8(text)
         let name = `.text.{encoding.hex(bytes)}`
         self.constants.set(name, text)
-        let value = self.output(`call ptr @sigil_string_new_static(ptr @{name}, i64 {bytes.len()}, i64 {text.len()})`)
+        let value = self.output(`call ptr @sigil_string_literal(ptr @{name}.cell)`)
         return Operand { kind: 'string', value: value, owned: true }
 
     fn format_text(self, operand: Operand, node: Node) -> Result[Operand, CodegenError]:

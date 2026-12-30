@@ -13,7 +13,14 @@ fn global_text(name: string, value: string) -> string:
     let length = hex.len() // 2 + 1
     bytes.append('\\00')
     let spelling = ''.join(bytes)
-    return `@{name} = private unnamed_addr constant [{length} x i8] c"{spelling}"`
+    let data = `@{name} = private unnamed_addr constant [{length} x i8] c"{spelling}"`
+    if not name.starts_with('.text.'):
+        return data
+    # A sigil_string with zero owners is immutable and lives for the
+    # program's lifetime. Byte length excludes the trailing terminator.
+    let shape = '{ ptr, i64, i64, i64, i8 }'
+    let cell = `\{ ptr @{name}, i64 {length - 1}, i64 {value.len()}, i64 0, i8 0 \}`
+    return `{data}\n@{name}.cell = private constant {shape} {cell}`
 
 fn module_initializer(name: string) -> string:
     return `@.sigil_init_{encoding.hex(encoding.utf8(name))}`
@@ -335,7 +342,8 @@ fn emit_unit(unit: CompileUnit, functions: map[string, Signature], constants: ma
             sections.append(line)
     return Ok(None)
 
-export fn emit_scalar_ir(units: list[CompileUnit], library: bool = false, test_cases: list[Signature] = []) -> Result[string, CodegenError]:
+export fn emit_scalar_ir(units: list[CompileUnit], library: bool = false, test_cases: list[Signature] = [],
+                         sanitize: bool = false) -> Result[string, CodegenError]:
     let functions: map[string, Signature] = {}
     let layouts = LoweredTypes(units)
     let last = units.len() - 1
@@ -382,7 +390,6 @@ export fn emit_scalar_ir(units: list[CompileUnit], library: bool = false, test_c
                     'declare void @sigil_print_i32(i32)', 'declare void @sigil_print_i64(i64)',
                     'declare void @sigil_print_bool(i32)', 'declare void @sigil_print_char(i32)',
                     'declare void @sigil_print_f32(float)', 'declare void @sigil_print_f64(double)',
-                    'declare ptr @sigil_string_new_static(ptr, i64, i64)',
                     'declare void @sigil_print_string(ptr)', 'declare void @sigil_string_release(ptr)',
                     'declare void @sigil_string_retain(ptr)', 'declare ptr @sigil_string_concat(ptr, i64)',
                     'declare ptr @sigil_ffi_cstring(ptr)', 'declare ptr @sigil_ffi_string(ptr)',
@@ -649,8 +656,18 @@ export fn emit_scalar_ir(units: list[CompileUnit], library: bool = false, test_c
         type_declarations.append(try emit_record_type(layout, layouts))
     for declaration in external.values():
         sections.append(declaration)
+    let has_literals = false
     for name, value in constants:
         sections.append(global_text(name, value))
+        has_literals := has_literals or name.starts_with('.text.')
+    if has_literals:
+        # Sanitized tests call the runtime to detect missing or duplicate
+        # releases. The external sanitizer can replace this identity
+        # function in saved IR using the same hook as the Python backend.
+        if sanitize:
+            sections.append('declare ptr @sigil_string_literal(ptr)')
+        else:
+            sections.append('define internal ptr @sigil_string_literal(ptr %literal) alwaysinline {\n    ret ptr %literal\n}')
     let cursor_arc = false
     for section in sections:
         if section.contains('@sigil_iterator_retain(') or section.contains('@sigil_iterator_release('):
