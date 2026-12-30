@@ -1,5 +1,7 @@
 import std.files.path as path
 from analyzer_symbols import Signature
+from analyzer_comptime_eval import constant_site
+from parser_ast import Node
 from compiler_diagnostics import Diagnostic, SourceFailure, diagnostic_json, diagnostic_text, write_report
 from lexer_core import Token
 from source_unit import CompileUnit, arithmetic_proof_site
@@ -64,6 +66,52 @@ fn verification_subject(routine: Signature, strict: bool) -> bool:
             return true
     return false
 
+record ProofVisit:
+    index: int64
+    finish: bool = false
+
+# Schedule dependencies before their callers without trusting a lemma in advance.
+# A back edge leaves the pending lemma absent from the proven map in verify_unit.
+fn verification_order(unit: CompileUnit) -> list[Signature]:
+    let routines = unit.analysis.signatures
+    let calls = unit.analysis.erased_lemma_statements
+    if calls.len() == 0:
+        return routines
+    let targets: map[string, int64] = {}
+    for index in 0..routines.len():
+        let routine = routines.get(index)
+        if routine.proof_only and not routine.class_callable:
+            targets.set(routine.name, index)
+    let ordered: list[Signature] = []
+    let visited: set[int64] = {}
+    let pending: list[ProofVisit] = []
+    let nodes: list[Node] = []
+    for index in 0..routines.len():
+        pending.append(ProofVisit { index: index })
+        loop pending.len() != 0:
+            let visit = pending.get(pending.len() - 1)
+            let _ = pending.pop()
+            let routine = routines.get(visit.index)
+            if visit.finish:
+                ordered.append(routine)
+                continue
+            if visited.contains(visit.index):
+                continue
+            visited.add(visit.index)
+            pending.append(ProofVisit { index: visit.index, finish: true })
+            for statement in routine.body:
+                nodes.append(statement)
+            loop nodes.len() != 0:
+                let node = nodes.get(nodes.len() - 1)
+                let _ = nodes.pop()
+                if node.kind == 'CallExpression' and calls.contains(constant_site(node)):
+                    let target = targets.get(node.value)
+                    if target is int64 and not visited.contains(target):
+                        pending.append(ProofVisit { index: target })
+                for child in node.children:
+                    nodes.append(child)
+    return ordered
+
 async fn verify_unit(unit: CompileUnit, solver: VerificationSolver, entries: list[Diagnostic],
                      strict: bool, only_strict: bool, resources: int64, removes: bool) -> VerificationReport:
     let report = VerificationReport {}
@@ -73,7 +121,7 @@ async fn verify_unit(unit: CompileUnit, solver: VerificationSolver, entries: lis
             kinds.set(arithmetic_proof_site(annotation.token, annotation.kind, annotation.value), annotation.inferred)
     let sequences = SequenceProofs(unit, kinds, removes)
     let lemmas: map[string, Signature] = {}
-    for routine in unit.analysis.signatures:
+    for routine in verification_order(unit):
         if removes:
             guarded_sequence_reads(unit, routine, kinds, sequences)
         let attribute = unit.strict_functions.contains(routine.name)

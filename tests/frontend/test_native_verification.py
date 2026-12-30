@@ -303,3 +303,42 @@ fn main() -> None:
         assert "list.get" in run.stderr
     access = "call i8 @.sigil.list.get.i32("
     assert [module.count(access) for module in modules] == [5, 2]
+
+
+@pytest.mark.parametrize("caller_first", [True, False])
+@pytest.mark.parametrize("valid", [True, False])
+def test_only_proved_lemmas_supply_facts_in_either_declaration_order(
+    native_check_binary: Path, tmp_path: Path, caller_first: bool, valid: bool
+) -> None:
+    import shutil
+
+    if shutil.which("z3") is None:
+        pytest.skip("requires z3")
+    caller = """lemma fn user(n: int32) -> None:
+    requires n > 0
+    ensures n > 0
+    positive(n)
+    return
+"""
+    lemma = """lemma fn positive(x: int32) -> None:
+    requires x > 0
+    ensures x > 0
+    return
+"""
+    if not valid:
+        lemma = lemma.replace("ensures x > 0", "ensures x > 1")
+    source = tmp_path / "main.sl"
+    source.write_text("\n".join([caller, lemma] if caller_first else [lemma, caller]))
+    checked = subprocess.run(
+        [native_check_binary, "check", "--verify", "--format=json", source],
+        capture_output=True,
+        text=True,
+        check=True,
+        timeout=30,
+    )
+    issues = json.loads(checked.stdout)["diagnostics"]
+    if valid:
+        assert issues == []
+    else:
+        assert {issue["code"] for issue in issues} == {"E0425", "E0427"}
+        assert any("without a complete proof" in issue["message"] for issue in issues)

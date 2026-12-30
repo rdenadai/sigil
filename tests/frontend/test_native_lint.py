@@ -139,3 +139,19 @@ def test_native_lint_config_uses_the_declaring_key(
     errors = json.loads(report.stdout)["diagnostics"]
     assert all(error["file"] == str(manifest) and error["code"] == "lint-config" for error in errors)
     assert [(item["line"], item["column"], item["endColumn"]) for item in errors] == positions
+
+
+def test_destructuring_assignment_uses_existing_names(native_codegen: Path, tmp_path: Path) -> None:
+    (tmp_path / "main.sl").write_text(
+        """fn pair() -> tuple[int32, int32]:
+    return (1, 2)
+fn main():
+    let b = 1
+    let unused = 2
+    (b, _) := pair()
+"""
+    )
+    result = run_lint(native_codegen, tmp_path, "--format=json", "main.sl")
+    assert result.returncode == 0 and not result.stderr
+    [finding] = json.loads(result.stdout)["diagnostics"]
+    assert (finding["code"], finding["message"]) == ("L0001", "unused variable `unused`")

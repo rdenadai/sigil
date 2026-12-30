@@ -213,11 +213,15 @@ class NameRules:
         self.walk(node.children.get(1))
         self.close_scope()
 
-    fn pattern_reads(self, node: Node) -> None:
-        if node.kind in READS or (node.kind == 'IdentifierPattern' and self.variants.contains(location_key(node.token))):
+    fn pattern_reads(self, node: Node, assignment: bool = false) -> None:
+        # Assignment patterns refer to existing bindings, unlike patterns that introduce names.
+        if assignment and node.kind in ['IdentifierPattern', 'ShorthandPattern', 'BindingPattern', 'RestPattern']:
+            if node.value != '_':
+                self.reference(node.value)
+        else if node.kind in READS or (node.kind == 'IdentifierPattern' and self.variants.contains(location_key(node.token))):
             self.reference(node.value)
         for child in node.children:
-            self.pattern_reads(child)
+            self.pattern_reads(child, assignment=assignment)
 
     fn pattern(self, node: Node, rule: string = UNUSED_VARIABLE) -> None:
         if node.kind in ['IdentifierPattern', 'Identifier', 'ShorthandPattern', 'BindingPattern', 'RestPattern']:
@@ -270,6 +274,7 @@ class NameRules:
             self.walk(node.children.get(1))
         else if kind == 'DestructuringAssignment':
             self.walk(node.children.get(0))
+            self.pattern_reads(node.children.get(1), assignment=true)
         else if kind == 'ClassMemberAccess':
             self.reference(node.value)
             self.member(node)
