@@ -52,6 +52,15 @@
         return Ok(constant(number, kind))
 
     fn expression(self, node: Node) -> Result[Option[Term], Gap]:
+        if self.depth >= MOST_NESTING:
+            self.too_deep := true
+            return Err(gap_at(node, TOO_DEEP))
+        self.depth += 1
+        let found = self.dispatch(node)
+        self.depth -= 1
+        return found
+
+    fn dispatch(self, node: Node) -> Result[Option[Term], Gap]:
         self.steps += 1
         if self.steps > MOST_STEPS:
             let around = self.site

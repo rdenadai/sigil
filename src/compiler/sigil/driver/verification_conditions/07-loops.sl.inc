@@ -464,6 +464,8 @@ export fn followed_conditions(program: Program, subject: Subject, proven: set[st
         Err(problem) => problem
     let found = Conditions(follower.script, follower.obligations, follower.parameters, follower.calls, follower.partial,
                            follower.has_loop, follower.uses, follower.rests, subject.unit)
+    if follower.too_deep:  # Whatever call it was in, the whole function is what has no translation.
+        return FollowResult(found, gap_at(subject.node, TOO_DEEP))
     return FollowResult(found, gap)
 
 # The conditions of a function, or why a part of it has no translation.

@@ -78,6 +78,14 @@ fn apply_verification_severity(issue: Diagnostic, strict: bool) -> Diagnostic:
     let help = issue.help == '' ? 'The code is strict, so it needs a proof of each check' : issue.help
     return Diagnostic { ...issue, severity: 'error', help: help }
 
+# Places name each file as its findings do.
+fn with_places(note: string, units: list[CompileUnit], entry: CompileUnit, filename: string, root: string) -> string:
+    let found = note
+    for unit in units:
+        let display = unit.filename == entry.filename ? filename : path.relative(unit.filename, root) ?? unit.filename
+        found := found.replace(`', at {unit.filename}:`, `', at {display}:`)
+    return found
+
 fn emit_verification_text(unit: CompileUnit, filename: string, entries: list[Diagnostic]) -> None:
     if entries.len() != 0:
         let failure = SourceFailure { message: '', filename: filename, lines: unit.source, entries: entries }
@@ -334,12 +342,15 @@ export async fn verify_source_units(input: string, format: string, units: list[C
     for unit in units:
         let entries = findings.get(unit.filename, [])
         let display = unit.filename == entry.filename ? filename : path.relative(unit.filename, root) ?? unit.filename
-        if text:
-            emit_verification_text(unit, display, entries)
+        let shown: list[Diagnostic] = []
         for issue in entries:
             failed := failed or issue.severity == 'error'
-            if not text:
-                diagnostics.append(Diagnostic { ...issue, filename: display })
+            shown.append(Diagnostic { ...issue, filename: display, note: with_places(issue.note, units, entry, filename, root) })
+        if text:
+            emit_verification_text(unit, display, shown)
+        else:
+            for issue in shown:
+                diagnostics.append(issue)
     if not text:
         print(diagnostic_json(filename, filename, diagnostics))
     return failed and text ? 1 : 0
