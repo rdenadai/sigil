@@ -44,6 +44,7 @@
         self.iterator_pull(iterator, place, item, empty, failed)
         self.lines.append(`{item}:`)
         let extracted = self.load_element(place, element)
+        self.mark_unframed(self.effect_signal != 'null')
         let operands = `ptr {environment}, ptr {self.effect_handlers}, ptr {self.effect_signal}`
         let value = ''
         if reducing:

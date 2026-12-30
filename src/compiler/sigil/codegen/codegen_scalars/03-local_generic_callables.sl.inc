@@ -182,6 +182,7 @@
             let _ = decorators.pop()
             let callee = self.output(`extractvalue {CALLABLE_VALUE} {decorator.value}, 0`)
             let env = self.output(`extractvalue {CALLABLE_VALUE} {decorator.value}, 1`)
+            self.mark_unframed(self.effect_signal != 'null')
             let args = `ptr {env}, ptr {self.effect_handlers}, ptr {self.effect_signal}, {CALLABLE_VALUE} {current}`
             let replacement = self.output(`call {CALLABLE_VALUE} {callee}({args})`)
             self.release(decorator)

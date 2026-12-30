@@ -75,6 +75,12 @@
         let reference = node.children.get(node.children.len() - 1)
         let annotation = self.kinds.get(key(node.kind, node.token, node.value))
         let identity = annotation is Annotation and annotation.reference_module == '@effect-operation' ? annotation.reference_name : ''
+        let frames = self.resumable
+        if frames is ResumableFrames:
+            let requested = self.effect_key(reference, identity)
+            for index in 0..frames.keys.len():
+                if frames.keys.get(index) == requested:
+                    return self.suspend_frame(node, index)
         let contract = try self.effect_operation(reference, identity)
         let start = self.managed_slots.len()
         let argument_type = self.effect_argument_type(contract)
@@ -100,11 +106,11 @@
 
     fn handle_effect(self, node: Node, kind: string) -> Result[Operand, CodegenError]:
         if not self.in_task_body or not self.spawns_task(node):
-            return self.handle_effect_value(node, kind)
+            return self.handle_effect_or_frames(node, kind)
         self.native_declarations.set('sigil_task_scope_open', 'declare ptr @sigil_task_scope_open()')
         let scope = self.output('call ptr @sigil_task_scope_open()')
         self.task_scopes.append(scope)
-        let result = try self.handle_effect_value(node, kind)
+        let result = try self.handle_effect_or_frames(node, kind)
         let _ = self.task_scopes.pop()
         let status = self.close_task_scope(scope)
         let cancelled = self.output(`icmp ne i8 {status}, 0`)

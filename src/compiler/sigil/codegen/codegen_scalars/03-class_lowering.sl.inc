@@ -90,6 +90,7 @@
         let arguments: list[string] = []
         if receiver != '':
             arguments.append(`ptr {receiver}`)
+        self.mark_unframed(effectful)
         if effectful:
             arguments.append(`ptr {self.effect_handlers}`)
             arguments.append(`ptr {self.effect_signal}`)

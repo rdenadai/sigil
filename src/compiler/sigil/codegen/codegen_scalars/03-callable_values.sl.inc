@@ -87,6 +87,7 @@
         let effectful = has_callable_user_effects(closure_kind)
         if effectful and self.effect_signal == 'null':
             return Err(unsupported(node))
+        self.mark_unframed(effectful)
         let arguments = [`ptr {environment}`, `ptr {self.effect_handlers}`, `ptr {self.effect_signal}`]
         let info = self.kinds.get(key(node.kind, node.token, node.value))
         if info is Annotation and info.reference_module == '@callable-signature':
