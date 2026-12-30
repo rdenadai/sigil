@@ -625,13 +625,21 @@
                 return Ok(predicate == 'eq' ? same : self.output(`xor i1 {same}, true`))
             let left_tagged = left.kind.starts_with('Union[') or option_part(left.kind) != ''
             let right_tagged = right.kind.starts_with('Union[') or option_part(right.kind) != ''
-            let left_wide = left_tagged and self.unit.analysis.records.accepts(left.kind, right.kind)
-            let right_wide = right_tagged and self.unit.analysis.records.accepts(right.kind, left.kind)
+            # A refinement is a condition on construction, not equality.
+            # Compare using its storage without constructing a refined value.
+            let a = option_part(left.kind)
+            let b = option_part(right.kind)
+            let left_type = a.starts_with('.refined.') ? `Option[{refinement_storage(a)}]` : left.kind
+            let right_type = b.starts_with('.refined.') ? `Option[{refinement_storage(b)}]` : right.kind
+            let left_wide = left_tagged and self.unit.analysis.records.accepts(left_type, right_type)
+            let right_wide = right_tagged and self.unit.analysis.records.accepts(right_type, left_type)
             if left_wide or right_wide:
                 let wide = left_wide ? left : right
                 let other = left_wide ? right : left
-                let mapped = try self.convert(other, wide.kind, left_wide ? rhs : lhs)
-                let same = self.equal_values(wide.kind, wide.value, mapped.value)
+                let target = left_wide ? left_type : right_type
+                let input = Operand { ...other, kind: left_wide ? right_type : left_type }
+                let mapped = try self.convert(input, target, left_wide ? rhs : lhs)
+                let same = self.equal_values(target, wide.value, mapped.value)
                 self.release(mapped)
                 return Ok(predicate == 'eq' ? same : self.output(`xor i1 {same}, true`))
         if refinement_storage(left.kind) == 'string' and refinement_storage(right.kind) == 'string':
