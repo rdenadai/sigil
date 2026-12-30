@@ -26,6 +26,10 @@
                                    note='A type decides what the product or the quotient of two of its values is',
                                    help='The protocols are Stringable, Equatable, Hashable, Comparable, Cloneable, Addable, Subtractable, Negatable, Default')
                         return subject
+                    if subject.kind == 'EnumDeclaration' and name == 'Default':
+                        self.error(requested.token, 'E0410', 'An enum cannot derive Default',
+                                   note='No variant is the natural default', help='Write a function that gives the variant')
+                        return subject
                     if subject.kind == 'EnumDeclaration' and name in ['Addable', 'Subtractable', 'Negatable']:
                         self.error(requested.token, 'E0410', `An enum cannot derive {name}`,
                                    note='Two values can hold different variants, which have no common fields',
@@ -220,7 +224,8 @@
             if problem != '':
                 let shown = self.records.shown(receiver, source_types=true)
                 let context = `Field '{holder.node.value}.{name}': {problem}`
-                self.error(token, 'E0305', `'{shown}' has no '{method.signature.name}'`, note=context)
+                let code = method.derived == 'Default' ? 'E0362' : 'E0305'
+                self.error(token, code, `'{shown}' has no '{method.signature.name}'`, note=context)
                 return false
         return true
 
@@ -290,11 +295,13 @@
         let owner = self.classes.get(self.records.base(kind))
         if owner is not ClassLayout:
             return `Values of type {self.records.shown(kind)} have no default`
-        let fallback = owner.methods.get('default')
-        if fallback is not ClassMethod or not fallback.is_static:
+        let provider = self.find_class_owner(owner, 'default', true)
+        let fallback = provider is ClassLayout ? provider.methods.get('default') : None
+        if fallback is not ClassMethod or provider is not ClassLayout or not fallback.is_static:
             return `The class '{owner.node.value}' has no static method 'default'`
-        if fallback.signature.parameters.len() != 0 or fallback.signature.return_type != owner.self_kind or fallback.signature.effects.len() != 0:
-            return `'{owner.node.value}.default' gives no plain '{owner.node.value}'`
+        if (provider.name != owner.name or fallback.signature.parameters.len() != 0 or
+            fallback.signature.return_type != owner.self_kind or fallback.signature.effects.len() != 0):
+            return `'{provider.node.value}.default' is default, which gives no plain '{owner.node.value}'`
         if fallback.derived != 'Default':
             return ''
         if pending.contains(kind) or pending.len() >= 64:

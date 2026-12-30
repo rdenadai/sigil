@@ -276,7 +276,7 @@
                 return self.check_fields(layout, actual, required_layout, required)
             if has_methods and required_layout.fields.len() == 0:
                 return ''
-            return bound_failure(actual, required_layout.source_name)
+            return bound_failure(self.shown(actual, source_types=true), required_layout.source_name)
         if protocol_name in ['Error', 'sigil_module_3_std_8_language_4_core___Error']:
             if object_layout is ClassLayout:
                 let shape = RecordLayout('Error', object_layout.node.token, GenericParameters())

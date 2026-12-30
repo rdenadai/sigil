@@ -1,3 +1,10 @@
+    fn default_help(self, reason: string) -> string:
+        if reason.ends_with('without an end'):
+            return 'Give one of the fields a default, or make it an `Option`'
+        if reason.ends_with('has no static method \'default\''):
+            return 'Add `@derive(Default)` to the class, or declare `static fn default() -> Self`'
+        return ''
+
     fn aggregate_static_member(self, node: Node, expected: string, origin: Option[Node] = None) -> string:
         let member = node.children.get(0)
         let type_name = node.token.kind in ['ARRAY', 'LIST', 'TUPLE', 'SET', 'MAP'] ? node.token.kind : node.value
@@ -16,7 +23,7 @@
             return self.missing_record_default(member, layout)
         let problem = self.derived_default_problem(kind, {})
         if problem != '':
-            let help = self.records.base(kind) == 'Matrix' ? 'Use `matrix.zeros([rows, columns])`' : ''
+            let help = self.records.base(kind) == 'Matrix' ? 'Use `matrix.zeros([rows, columns])`' : self.default_help(problem)
             self.error(member.token, 'E0362', `The type '{self.records.shown(kind, source_types=true)}' has no 'default'`, note=problem, help=help)
             return ''
         let signature = Signature('default', member.token, [], [], kind, [], self.empty_generics)
@@ -115,10 +122,15 @@
                     continue
                 let layout = self.records.get(actual)
                 if layout is RecordLayout and layout.static_methods.get('default') is None:
-                    self.error(token, 'E0304', message, note=`The record '{layout.source_name}' does not derive it`,
+                    self.error(token, 'E0304', `Record '{layout.source_name}' cannot conform to protocol 'Default' with methods`,
+                               note=`The record '{layout.source_name}' does not derive it`,
                                help=''.join(['Add `@derive(Default)` to \'', layout.source_name, '\'']))
                     return false
                 let owner = self.classes.get(self.records.base(actual))
+                if owner is ClassLayout and self.find_class_owner(owner, 'default', true) is None:
+                    self.error(token, 'E0304', 'Protocol \'Default\' requires method \'default\'',
+                               help=''.join(['Declare `static fn default() -> Self` in \'', owner.node.value, '\'']))
+                    return false
                 if owner is ClassLayout and owner.methods.get('default') is ClassMethod:
                     let problem = self.derived_default_problem(actual, {})
                     if problem != '':

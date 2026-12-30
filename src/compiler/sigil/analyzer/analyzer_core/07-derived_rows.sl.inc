@@ -6,6 +6,12 @@
         if member.kind != 'CallExpression' or signature is not Signature:
             self.skip(member.token)
             return ''
+        if member.value == 'default' and layout.generics.names.len() == 0:
+            let reason = self.derived_default_problem(layout.name, {})
+            if reason != '':
+                self.error(member.token, 'E0362', `The type '{layout.source_name}' has no 'default'`,
+                           note=reason, help=self.default_help(reason))
+                return ''
         let owner = self.modules.get(signature.module_name)
         if owner is ModuleExports:
             for kind in signature.parameter_types:

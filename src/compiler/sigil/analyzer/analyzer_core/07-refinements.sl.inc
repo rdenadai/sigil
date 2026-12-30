@@ -167,6 +167,12 @@
         return true
 
     fn refinement_member(self, node: Node, member: Node, layout: RefinementLayout, expected: string) -> string:
+        if member.kind == 'CallExpression' and member.value in ['lowest', 'highest']:
+            let raw = refinement_storage(layout.kind)
+            self.error(member.token, 'E0362', `The type '{layout.source_name}' has no '{member.value}'`,
+                       note=`The ends of {raw} can break the condition of '{layout.source_name}'`,
+                       help=''.join(['Use `', raw, '.', member.value, '()`']))
+            return ''
         if member.kind == 'CallExpression' and member.value == 'default':
             if not layout.has_default:
                 self.error(member.token, 'E0362', `The type '{layout.source_name}' has no 'default'`, note=layout.default_reason)

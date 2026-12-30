@@ -428,7 +428,10 @@ export class ScalarAnalysis:
         if node.kind == 'DerivedDefaultValue':
             let problem = self.derived_default_problem(node.value, {})
             if problem != '':
-                self.error(node.token, 'E0410', problem)
+                let owner = node.children.get(0).value
+                let field = node.children.get(1).value
+                self.error(node.token, 'E0410', `'{owner}' cannot derive Default: the field '{field}' does not have it`,
+                           note=problem, help=self.default_help(problem))
                 return ''
             return node.value
         if node.kind == 'VerifiedRefinement':

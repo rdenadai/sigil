@@ -8,7 +8,12 @@
         for field in layout.fields:
             if not field.has_default:
                 let name = `default_field{properties.len()}`
-                defaults.set(name, Node('DerivedDefaultValue', field.kind, node.token, []))
+                for declaration in node.children:
+                    if declaration.kind == 'RecordField' and declaration.value == field.name:
+                        let source = Node('RecordField', field.name, declaration.token, [])
+                        let owner = Node('RecordName', layout.source_name, node.token, [])
+                        defaults.set(name, Node('DerivedDefaultValue', field.kind, declaration.token, [owner, source]))
+                        break
                 properties.append(`{field.name}: {name}`)
         let lines = [`fn default_record{generics}() -> {record_type}:`,
                      `    return {record_type} \{ {', '.join(properties)} \}`]
