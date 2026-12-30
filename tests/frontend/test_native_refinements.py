@@ -670,3 +670,22 @@ fn main():
     )
     result = build_and_run(native_codegen, tmp_path)
     assert (result.returncode, result.stdout, result.stderr) == (0, "80\n443\n(80, 443)\n", "")
+
+
+@pytest.mark.e2e
+@pytest.mark.parametrize("last", [5, 3])
+def test_comptime_falls_back_to_runtime_for_unproven_elements(native_codegen: Path, tmp_path: Path, last: int) -> None:
+    (tmp_path / "main.sl").write_text(
+        f"""type Broken = int32 where 10 // (value - 3) >= 0
+fn go() -> list[Broken]:
+    return comptime [4, {last}]
+fn main():
+    print(go())
+"""
+    )
+    result = build_and_run(native_codegen, tmp_path)
+    if last == 5:
+        assert (result.returncode, result.stdout, result.stderr) == (0, "[4, 5]\n", "")
+    else:
+        assert result.returncode != 0
+        assert "division by zero" in result.stderr.lower()

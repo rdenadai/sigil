@@ -87,7 +87,11 @@
                 self.deferred_comptime := true
                 return self.embedded_type(inferred)
         let evaluator = self.comptime_evaluator()
-        let result = evaluator.expression(operand, self.comptime_environment(false), inferred)
+        # A surrounding annotation constrains the embedded value. Evaluate
+        # the storage payload first, leaving unprovable destination predicates
+        # for codegen. Explicit checks inside the operand still run here.
+        let storage = self.embedded_type(inferred)
+        let result = evaluator.expression(operand, self.comptime_environment(false), storage)
         return match result:
             Ok(value) => self.record_comptime(node, inferred, value)
             Err(problem) if self.check_budget.checking and problem.code == 'E0409' => self.pending_comptime_value(inferred)
