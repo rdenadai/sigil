@@ -74,6 +74,7 @@ async fn verify_unit(unit: CompileUnit, solver: VerificationSolver, entries: lis
             report := VerificationReport { ...report, skipped: report.skipped + 1 }
             continue
         let proved = true
+        let consistent = true
         let removable: list[string] = []
         for obligation in proof.obligations:
             let result = await ask_verification_solver(solver, query_for(proof, obligation), resources)
@@ -87,6 +88,8 @@ async fn verify_unit(unit: CompileUnit, solver: VerificationSolver, entries: lis
                 Err(_) => None
             if issue is Diagnostic:
                 proved := false
+                if obligation.consistency:
+                    consistent := false
                 entries.append(apply_verification_severity(issue, requires_proof))
             else if removes and obligation.removal != '':
                 let accepted = match result:
@@ -96,7 +99,8 @@ async fn verify_unit(unit: CompileUnit, solver: VerificationSolver, entries: lis
                     if obligation.recursive_entry:
                         # Only this edge is proved. A failing sibling retains
                         # its entry checks and its arithmetic overflow guards.
-                        unit.verified_tail_calls.add(obligation.removal)
+                        if consistent and not routine.proof_only:
+                            unit.verified_tail_calls.add(obligation.removal)
                     else:
                         removable.append(obligation.removal)
         if proved and not routine.proof_only and routine.generics.names.len() == 0:
@@ -180,7 +184,7 @@ export async fn verify_source_units(input: string, format: string, units: list[C
         let removed: int64 = 0
         if removes:
             for unit in units:
-                removed += unit.verified_arithmetic.len()
+                removed += unit.verified_arithmetic.len() + unit.verified_tail_calls.len()
         let summary = removes ? `; removed {removed} check(s)` : ''
         write_report(2, `verified {report.proven} function(s), {report.unproven} not proven, {report.skipped} not verified{summary}\n`)
     for unit in units:
