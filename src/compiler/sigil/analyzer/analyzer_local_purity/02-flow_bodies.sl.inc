@@ -273,7 +273,15 @@
                     self.look_up(frame, node, module_name, key, key_cell, key_cell)
             return value
         if node.kind in ['IndexExpression', 'SpreadExpression']:
-            let held = self.scan_value(frame, node.children.get(0), module_name)
+            let source = node.children.get(0)
+            let held = self.scan_value(frame, source, module_name)
+            if node.kind == 'SpreadExpression':
+                let kind = self.kind(source, module_name)
+                let unit = self.units.get(module_name)
+                if unit is ModuleExports and self.classes.get(unit.layouts.base(kind)) is ClassLayout:
+                    held := self.virtual_call(frame, source, module_name, kind, 'iter', [held])
+                else if held >= 0 and unit is ModuleExports and unit.layouts.base(kind) == 'Iterator':
+                    self.consume(frame, source, held, module_name)
             for index in 1..node.children.len():
                 let _ = self.scan_value(frame, node.children.get(index), module_name)
             return held < 0 ? -1 : arena.field(held, '*')
@@ -318,7 +326,8 @@
                 info.reference_module != '' and not info.reference_module.starts_with('@')) and
                 node.children.len() == 1 and node.children.get(0).kind in ['CallExpression', 'IndexedCall']):
                 return self.scan_call(frame, node.children.get(0), module_name, node)
-            let held = direct ? self.read_name(frame, node, module_name) : self.scan_value(frame, node.children.get(0), module_name)
+            let held = direct and node.value == 'super' ? frame.scope.get('self', -1) :
+                       (direct ? self.read_name(frame, node, module_name) : self.scan_value(frame, node.children.get(0), module_name))
             let result = self.scan_member(frame, node.children.get(direct ? 0 : 1), held, module_name, node)
             return info is Annotation and not self.can_change(info.inferred) ? -1 : result
         self.flow_failed := true

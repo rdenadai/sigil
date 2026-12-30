@@ -277,6 +277,11 @@
                     for argument in arguments:
                         let _ = arena.join(held, argument)
                     return held
+                if (method is ClassMethod and method.signature.pure and method.signature.finish_parameter == '' and
+                    method.signature.parameters.len() == arguments.len() and method.signature.effects.len() == 0):
+                    if not self.can_change(info.inferred):
+                        return -1
+                    return self.requirement_result(frame, node, module_name, [receiver, ...arguments])
                 if method is ClassMethod and method.signature.finish_parameter == 'self':
                     let label = protocol_type.source_name
                     let target = self.info(site, module_name)
@@ -289,37 +294,11 @@
                     return -1
             self.flow_failed := true
             return -1
-        if info is Annotation and info.reference_module in ['@method', '@method-fallback'] and unit is ModuleExports and receiver >= 0:
+        if info is Annotation and info.reference_module in ['@method', '@method-fallback', '@super'] and receiver >= 0:
             let operation = info.reference_module == '@method-fallback' ? 'get_or' : node.value
-            let layout = self.classes.get(info.reference_name)
-            if layout is ClassLayout:
-                let declared = layout.methods.get(operation)
-                if declared is ClassMethod and declared.signature.pure:
-                    if self.can_change(info.inferred):
-                        self.flow_failed := true
-                    return -1
-                let result = arena.make()
-                let seen: set[string] = {}
-                let base = unit.layouts.base(info.variant)
-                if self.classes.get(base) is None:
-                    self.flow_failed := true
-                    return -1
-                for concrete in self.classes.values():
-                    if concrete.is_abstract or not concrete.order.contains(base):
-                        continue
-                    for name in concrete.order:
-                        let owner = self.classes.get(name)
-                        if owner is not ClassLayout:
-                            self.flow_failed := true
-                            return -1
-                        let method = owner.methods.get(operation)
-                        if method is ClassMethod:
-                            if seen.add(name):
-                                let held = self.core_call(frame, node, module_name, owner, method, [receiver, ...arguments], overriding=name != layout.name, receiver_kind=self.resolved_type(info.variant, module_name))
-                                let _ = arena.join(result, held)
-                            break
-                if seen.len() > 0:
-                    return result
+            let kind = self.resolved_type(info.variant, module_name)
+            return self.virtual_call(frame, node, module_name, kind, operation, [receiver, ...arguments],
+                                     declared=info.reference_name, after=info.reference_module == '@super')
         if info is not Annotation or info.reference_module != '@collection' or receiver < 0 or unit is not ModuleExports:
             self.flow_failed := true
             return -1

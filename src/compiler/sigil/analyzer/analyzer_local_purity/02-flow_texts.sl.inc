@@ -242,6 +242,11 @@
                 let _ = self.operate(frame, node, module_name, kind, 'compare', [left, right])
                 return -1
             if node.token.kind == 'IN' or node.value == 'not in':
+                let info = self.info(node, module_name)
+                if info is Annotation and info.reference_module == '@class-membership':
+                    let _ = self.virtual_call(frame, node, module_name, types.get(1), 'contains', [right, left],
+                                              declared=info.reference_name)
+                    return -1
                 let key = self.key_type(types.get(1), unit)
                 let element = right >= 0 ? self.flow.arena.field(right, '*') : -1
                 if key != '':
