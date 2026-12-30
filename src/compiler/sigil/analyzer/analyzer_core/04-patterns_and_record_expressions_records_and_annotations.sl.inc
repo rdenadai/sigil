@@ -228,6 +228,9 @@
                   field: Option[Token] = None) -> string:
         if node.kind == 'ResolvedType':
             return node.value
+        if node.kind == 'Unannotated':
+            self.annotate(node, 'none')
+            return 'none'
         if node.kind == 'GroupedReturnType':
             let kind = self.annotation(node.children.get(0), scope)
             self.annotate(node, kind)
