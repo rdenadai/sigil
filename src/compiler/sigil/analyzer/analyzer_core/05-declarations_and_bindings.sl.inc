@@ -34,7 +34,7 @@
                             self.error(node.token, 'E0360', `Duplicate associated type '{name}'`)
                             return
                         if generics.names.contains(name):
-                            self.skip(member.token)
+                            self.error(node.token, 'E0360', `Protocol '{node.value}' associated type conflicts with type parameter '{name}'`)
                             return
                         layout.associated_types.append(name)
                         generics.names.append(name)
@@ -174,10 +174,10 @@
             let previous = required_layout.field(member.value)
             if previous is RecordField:
                 if previous.kind != kind:
-                    self.skip(member.token)
+                    self.protocol_conflict(required_layout, member.value, member.token, `a field {member.value}: {type_source(written)}`)
                     return
             else if required_layout.methods.get(member.value) is not None:
-                self.skip(member.token)
+                self.protocol_conflict(required_layout, member.value, member.token, `a field {member.value}: {type_source(written)}`)
                 return
             else:
                 # A named protocol field is a mutable requirement in the current language.
@@ -190,6 +190,36 @@
             if self.mentions_protocol_self(child):
                 return true
         return false
+
+    fn requirement_description(self, method: ClassMethod) -> string:
+        let signature = method.signature
+        let parts: list[string] = []
+        if not method.is_static:
+            parts.append('self')
+        for index in 0..signature.parameters.len():
+            let name = signature.parameters.get(index).value
+            let kind = self.records.shown(signature.parameter_types.get(index), source_types=true)
+            parts.append(`{name}: {kind}`)
+        let label = method.is_static ? 'static method' : 'method'
+        let output = self.records.shown(signature.return_type, source_types=true)
+        return `a {label} {signature.name}({', '.join(parts)}) -> {output}`
+
+    fn protocol_conflict(self, layout: RecordLayout, name: string, token: Token, second: string, origin: string = '') -> None:
+        let method = layout.methods.get(name)
+        let field = layout.field(name)
+        let first = method is ClassMethod ? self.requirement_description(method) :
+                    field is RecordField ? `a field {name}: {self.records.shown(field.kind, source_types=true)}` : name
+        let previous = 'a parent'
+        let next = 'its own body'
+        if origin != '':
+            next := `'{origin}'`
+            for ancestor in layout.parents:
+                let parent = self.records.protocol_layout(ancestor)
+                if parent is RecordLayout and (parent.field(name) is not None or parent.methods.get(name) is not None):
+                    previous := `'{parent.source_name}'`
+                    break
+        self.error(token, 'E0386', `Protocol '{layout.source_name}' gets two different requirements named '{name}'`,
+                   note=`{previous} has {first}, and {next} has {second}`, help='A type could never have both. Rename one of them')
 
     fn same_protocol_method(self, first: ClassMethod, second: ClassMethod) -> bool:
         return (first.is_static == second.is_static and first.signature.return_type == second.signature.return_type and
@@ -204,10 +234,10 @@
             let previous = target.field(field.name)
             if previous is RecordField:
                 if previous.kind != inherited:
-                    self.skip(token)
+                    self.protocol_conflict(target, field.name, token, `a field {field.name}: {self.records.shown(inherited, source_types=true)}`, parent.source_name)
                     return
             else if target.methods.get(field.name) is not None:
-                self.skip(token)
+                self.protocol_conflict(target, field.name, token, `a field {field.name}: {self.records.shown(inherited, source_types=true)}`, parent.source_name)
                 return
             else:
                 target.add(RecordField { ...field, kind: inherited })
@@ -216,7 +246,7 @@
             if method is not ClassMethod:
                 continue
             if target.field(name) is not None:
-                self.skip(token)
+                self.protocol_conflict(target, name, token, self.requirement_description(method), parent.source_name)
                 return
             let signature = method.signature
             let parameters: list[string] = []
@@ -238,7 +268,7 @@
             let inherited = ClassMethod(method.node, substituted, is_static=method.is_static, public=true, explicit_self=method.explicit_self)
             let existing = target.methods.get(name)
             if existing is ClassMethod and not self.same_protocol_method(existing, inherited):
-                self.skip(token)
+                self.protocol_conflict(target, name, token, self.requirement_description(inherited), parent.source_name)
                 return
             if existing is None or inherited.signature.pure or existing is ClassMethod and existing.signature.blocking and not inherited.signature.blocking:
                 target.methods.set(name, inherited)
@@ -273,9 +303,6 @@
             blocking := blocking or item.value == 'Blocking'
         if not static_method and (params.children.len() == 0 or params.children.get(0).value != 'self'):
             self.error(method.token, 'E0386', `Protocol method '{method.value}' must declare 'self' as its first parameter`)
-            return
-        if layout.field(method.value) is not None:
-            self.skip(method.token)
             return
         let scope = GenericParameters()
         for name in layout.generics.names:
@@ -316,8 +343,8 @@
                            (params.value in ['+pure+', 'async+pure+'] or effect_list.value == 'explicit'))
         let requirement = ClassMethod(method, signature, is_static=static_method, public=true, explicit_self=not static_method)
         let existing = layout.methods.get(method.value)
-        if existing is ClassMethod and not self.same_protocol_method(existing, requirement):
-            self.skip(method.token)
+        if layout.field(method.value) is not None or existing is ClassMethod and not self.same_protocol_method(existing, requirement):
+            self.protocol_conflict(layout, method.value, method.token, self.requirement_description(requirement))
         else if existing is None or requirement.signature.pure or existing is ClassMethod and existing.signature.blocking and not blocking:
             layout.methods.set(method.value, requirement)
 
