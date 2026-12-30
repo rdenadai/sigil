@@ -211,6 +211,32 @@ string work and the steps of an HTTP JSON answer.
 [Time parsing, lookups and the hosts of large networks](ip_addresses/README.md) of `std.network.ip` in both build
 modes.
 
+### Keep-alive server
+
+[Put an HTTP server under load](keepalive/README.md) on many connections: HTTP alone, a router, and JSON, with server
+CPU per request, latency percentiles, throughput and memory.
+
+## Areas of the stdlib without a workload
+
+The workloads above and `stdlib/` leave these out. A workload is worth its upkeep where programs call an operation in
+a loop or move much data through it, and where Sigil code or the C runtime, not the system, sets the time.
+
+| Area | Workload | Why |
+|---|---|---|
+| `data.sqlite` | yes, first | A service spends its requests here. Rows and values are converted one by one, and the calls hand work to other threads: allocations per row and time per small query are unknown. |
+| `system.log` | yes | One line per request in most services, and the router of the web service example writes it. The cost of a line, and of a line below the level, which should be near zero. |
+| `network.net` and TLS | yes | The keep-alive workload has only small messages over TCP. Bytes per second for large transfers, accepts per second, and the cost of a TLS handshake are not visible in it. |
+| `network.http` client | yes | `Client` pools connections, unpacks gzip and reads bodies; only `http_requests/` reads with a raw stream. The keep-alive server can be its peer. |
+| `http` forms and cookies | yes, as `stdlib/` cases | Both parse bytes from strangers in Sigil code, and multipart bodies can be large. |
+| `files.gzip`, `files.archive` | yes, for archive | zlib sets the time of gzip, but tar and zip headers and the copies around zlib are ours. Measure bytes per second and peak memory with members larger than the buffers. |
+| `concurrent`, `system.process` | yes | The cost to spawn and join a Task or a worker, and to send values between workers, decides how small work can be split. |
+| `data.collections` | partly | `persistent_versions/`, `priority_queue/` and `collections/` cover a part. The sorted collections and `Cache` have none. |
+| `formats.binary`, `formats.uuid`, `network.ip` | no, `ip` has one | Short loops over bytes. Add one when a program shows that they matter. |
+| `files.digest` | no | OpenSSL sets the time, and password hashing is slow on purpose. |
+| `files.fs`, `files.path` | no | System calls set the time. `file_text/` covers reads. |
+| `numbers` | later, `stats`, `series`, `matrix`, `cluster` | `matrix_product` covers one kernel. The others matter only for large inputs, and the question there is numeric code generation, which the programs of `run.py` show too. |
+| `system.settings`, `system.env`, `language` | no | They run once at startup, or only in tests. |
+
 ## HTTP requests
 
 `http_requests/server.sl` answers one client on a keep-alive connection, both in one process. It prints the allocations
