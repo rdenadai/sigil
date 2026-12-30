@@ -225,6 +225,9 @@
             let left = cells.get(0)
             let right = cells.get(1)
             let kind = types.get(0)
+            if node.token.kind == 'IS':
+                # Identity and absence tests never dispatch to equals().
+                return -1
             if node.token.kind in ['==', '!=']:
                 self.compare(frame, node, module_name, kind, left, right)
                 return -1

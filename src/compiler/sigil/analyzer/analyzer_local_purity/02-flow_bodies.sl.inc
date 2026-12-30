@@ -274,6 +274,10 @@
         if node.kind in ['CallExpression', 'IndexedCall']:
             return self.scan_call(frame, node, module_name)
         let operation = self.info(node, module_name)
+        if operation is Annotation and operation.reference_module == '@primitive-static':
+            let member = node.children.get(0)
+            let _ = self.arguments(frame, member, module_name)
+            return -1
         if operation is Annotation and operation.reference_module == '@aggregate-default':
             return self.scan_default(frame, node, module_name, self.resolved_type(operation.inferred, module_name))
         if node.kind in ['ClassMemberAccess', 'ReceiverMember', 'SafeMemberExpression']:

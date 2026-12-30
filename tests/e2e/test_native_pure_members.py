@@ -11,6 +11,8 @@ pytestmark = [pytest.mark.e2e, E2E_SKIP]
 
 def test_named_text_arguments_and_plain_number_formatting_are_pure(tmp_path: Path) -> None:
     source = """pure fn show(text: string, n: float64) -> string:
+    if text.split_once(':') is None and text.find_last('a') is None:
+        return 'empty'
     let head = text.slice(0, end=2).pad_end(width=4, fill='x')
     return `{head} {n.to_string(decimals=2)} {n.to_string()}`
 fn main() -> None:
