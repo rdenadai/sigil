@@ -117,7 +117,7 @@ class SequenceLoopCPSCodegenMixin(IteratorCPSCodegenMixin):
             self._restore_managed_tracking(loop_tracking)
             iteration_tracking = self._cleanup_snapshot()
             scalar = self._entry_alloca(ir.IntType(32), "effect.string.scalar")
-            self._emit_string_next_scalar(source, offset_slot, scalar)
+            self._emit_string_next_scalar_inline(source, offset_slot, scalar)
             for iterator, value, semantic_type in zip(
                 iterators,
                 (index, self._builder.load(scalar))[-len(iterators) :],
