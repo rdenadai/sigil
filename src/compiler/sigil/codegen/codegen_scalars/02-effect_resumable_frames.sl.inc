@@ -3,43 +3,49 @@
     # frame: a perform records its state and returns, and resume retains the
     # live values of a copy of the frame and re-enters it after that perform.
     fn handle_effect_or_frames(self, node: Node, kind: string) -> Result[Operand, CodegenError]:
-        # Some shape-specific lowerings drop the operands that a statement
-        # computes before a request, so frames take those computations. Frames
-        # do not keep every loop cursor, so loops stay with the shapes.
-        self.resumable_needs_hold := false
-        if self.resumable_handle(node, kind) and self.resumable_needs_hold:
-            let routine = self.resumable_routine(node.children.get(0), kind)
-            if routine is Signature and not contains_loop(routine.body):
-                return self.emit_resumable_handle(node, kind)
-        let lines = self.lines.len()
-        let allocations = self.allocations.len()
-        let slots = self.managed_slots.len()
-        let exits = self.effect_exits.len()
+        let marks = [self.lines.len(), self.allocations.len(), self.managed_slots.len(), self.effect_exits.len()]
         let declared = self.native_declarations.keys()
         let values = self.values
         let handlers = self.effect_handlers
         let signal = self.effect_signal
+        # Some shape-specific lowerings drop the operands that a statement
+        # computes before a request, so frames take those computations first.
+        # Frames do not keep every loop cursor, so loops stay with the shapes.
+        self.resumable_needs_hold := false
+        if self.resumable_handle(node, kind) and self.resumable_needs_hold:
+            let routine = self.resumable_routine(node.children.get(0), kind)
+            if routine is Signature and not contains_loop(routine.body):
+                let framed = self.framed_handle(node, kind)
+                if framed is Operand:
+                    return Ok(framed)
+                self.rewind_handle(marks, declared, values, handlers, signal)
         return match self.handle_effect_value(node, kind):
             Ok(value) => Ok(value)
-            Err(problem) => self.resumable_fallback(node, kind, problem, [lines, allocations, slots, exits],
-                                                    declared, values, handlers, signal)
+            Err(problem) => self.resumable_fallback(node, kind, problem, marks, declared, values, handlers, signal)
+
+    fn framed_handle(self, node: Node, kind: string) -> Option[Operand]:
+        return match self.emit_resumable_handle(node, kind):
+            Ok(value) => value
+            Err(_) => None
 
     fn resumable_fallback(self, node: Node, kind: string, problem: CodegenError, marks: list[int64],
                           declared: list[string], values: map[string, StorageSlot], handlers: string,
                           signal: string) -> Result[Operand, CodegenError]:
         if not self.resumable_handle(node, kind):
             return Err(problem)
-        let lines = marks.get(0)
-        let allocations = marks.get(1)
-        let slots = marks.get(2)
-        let exits = marks.get(3)
-        loop self.lines.len() > lines:
+        self.rewind_handle(marks, declared, values, handlers, signal)
+        return self.emit_resumable_handle(node, kind)
+
+    # Drop what an attempted lowering of a handle wrote.
+    fn rewind_handle(self, marks: list[int64], declared: list[string], values: map[string, StorageSlot],
+                     handlers: string, signal: string) -> None:
+        loop self.lines.len() > marks.get(0):
             let _ = self.lines.pop()
-        loop self.allocations.len() > allocations:
+        loop self.allocations.len() > marks.get(1):
             let _ = self.allocations.pop()
-        loop self.managed_slots.len() > slots:
+        loop self.managed_slots.len() > marks.get(2):
             let _ = self.managed_slots.pop()
-        loop self.effect_exits.len() > exits:
+        loop self.effect_exits.len() > marks.get(3):
             let _ = self.effect_exits.pop()
         let known: set[string] = {}
         for name in declared:
@@ -50,7 +56,6 @@
         self.values := values
         self.effect_handlers := handlers
         self.effect_signal := signal
-        return self.emit_resumable_handle(node, kind)
 
     fn resumable_routine(self, subject: Node, kind: string) -> Option[Signature]:
         if subject.kind == 'ClassMemberAccess':
