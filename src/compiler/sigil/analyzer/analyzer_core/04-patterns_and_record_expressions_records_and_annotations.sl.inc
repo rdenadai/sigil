@@ -551,16 +551,10 @@
                     self.error(member.token, 'E0372', `Generic record field default for '{member.value}' cannot depend on a type parameter`)
                     return
                 if self.literal_field_default(initializer):
-                    let actual = self.expression_type(initializer, kind)
-                    if actual == '':
-                        return
-                    if written and not self.can_store(kind, actual, initializer):
-                        let noun = self.records.owner_of_variant(layout.name) is not None ? 'Variant' : 'Record'
-                        self.error(member.token, 'E0303', `Cannot assign {self.records.shown(actual)} to {self.records.shown(kind)}`,
-                                   note=`{noun} field '{member.value}' is declared as {self.records.shown(kind)}`,
-                                   help=self.place_help(initializer, actual, kind, `Provide a value of type {self.records.shown(kind)}`))
-                        return
-                    kind := written ? kind : actual
+                    if not kind.contains('.refined.'):
+                        kind := self.literal_default_type(layout, member, initializer, kind)
+                        if kind == '':
+                            return
                 else:
                     if not written or layout.c_layout:
                         self.skip(initializer.token)
@@ -584,6 +578,34 @@
             layout.add(RecordField { name: member.value, kind: kind, has_default: has_default })
         if layout.c_layout:
             self.validate_c_record(node, layout)
+
+    fn literal_default_type(self, layout: RecordLayout, member: Node, initializer: Node, kind: string) -> string:
+        let actual = self.expression_type(initializer, kind)
+        if kind == '' or actual == '':
+            return actual
+        if not self.can_store(kind, actual, initializer):
+            let noun = self.records.owner_of_variant(layout.name) is not None ? 'Variant' : 'Record'
+            self.error(member.token, 'E0303', `Cannot assign {self.records.shown(actual)} to {self.records.shown(kind)}`,
+                       note=`{noun} field '{member.value}' is declared as {self.records.shown(kind)}`,
+                       help=self.place_help(initializer, actual, kind, `Provide a value of type {self.records.shown(kind)}`))
+            return ''
+        return kind
+
+    # Layout registration knows the field type but not all the functions
+    # and module constants used by its predicate. Prove the literal once,
+    # when the declaration is visited in source order.
+    fn check_refined_defaults(self, node: Node) -> None:
+        let layout = self.records.get(node.value)
+        if layout is not RecordLayout:
+            return
+        for member in node.children:
+            if member.kind != 'RecordField' or member.children.len() != 2:
+                continue
+            let field = layout.field(member.value)
+            let initializer = member.children.get(1)
+            if field is RecordField and field.kind.contains('.refined.') and self.literal_field_default(initializer):
+                if self.literal_default_type(layout, member, initializer, field.kind) == '':
+                    return
 
     fn generate_record_initializer(self, layout: RecordLayout, member: Node, kind: Node, initializer: Node) -> None:
         let anchor = member.token

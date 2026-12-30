@@ -298,7 +298,7 @@ fn main() -> Result[None, Error]:
             "let bad: Port = 20",
             "20 is not a valid Port",
         ),
-        ("type Initial = char where value != c'?'\n", "let bad: Initial = c'?'", "'?' is not a valid Initial"),
+        ("type Initial = char where value != c'?'\n", "let bad: Initial = c'?'", "This value is not a valid Initial"),
         (
             "type Fraction = float64 where 0.0 < value <= 1.0\n",
             "let bad: Fraction = -1.25",
@@ -693,3 +693,47 @@ fn main():
     else:
         assert result.returncode != 0
         assert "division by zero" in result.stderr.lower()
+
+
+@pytest.mark.parametrize(("kind", "prefix"), [("char", "c"), ("byte", "b")])
+def test_native_scalar_refinement_diagnostic(native_check_binary: Path, tmp_path: Path, kind: str, prefix: str) -> None:
+    from tests.frontend.native_check import build_errors
+
+    (tmp_path / "main.sl").write_text(
+        f"""type Initial = {kind} where value != {prefix}'?'
+fn main():
+    let bad: Initial = {prefix}'?'
+    print(bad)
+"""
+    )
+    (error,) = build_errors(native_check_binary, tmp_path)
+    assert (error["code"], error["line"], error["column"]) == ("E0401", 3, 24)
+    assert error["message"] == f"This value is not a valid Initial: requires value != {prefix}'?'"
+
+
+@pytest.mark.parametrize(
+    ("declaration", "column"),
+    [
+        ("record Box:\n    size: Even = 81", 18),
+        ("enum Choice:\n    Box { size: Even = 81 }\n    Empty", 24),
+    ],
+)
+def test_native_refined_field_defaults(
+    native_check_binary: Path, tmp_path: Path, declaration: str, column: int
+) -> None:
+    from tests.frontend.native_check import build_errors
+
+    (tmp_path / "main.sl").write_text(
+        f"""type Even = int32 where even(value)
+pure fn even(n: int32) -> bool:
+    return n % 2 == 0
+
+{declaration}
+
+fn main():
+    print(1)
+"""
+    )
+    (error,) = build_errors(native_check_binary, tmp_path)
+    assert (error["code"], error["line"], error["column"]) == ("E0401", 6, column)
+    assert error["message"] == "81 is not a valid Even: requires even(value)"

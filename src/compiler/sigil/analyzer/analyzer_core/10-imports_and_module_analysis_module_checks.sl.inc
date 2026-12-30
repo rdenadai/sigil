@@ -686,6 +686,7 @@
             else if node.kind == 'TestDeclaration':
                 self.analyze_test(node)
             else if node.kind == 'RecordDeclaration':
+                self.check_refined_defaults(node)
                 # Check invariants in declaration order, just like function
                 # contracts, so earlier module constants are in scope.
                 let layout = self.records.get(node.value)
@@ -702,8 +703,12 @@
             else if self.module_name != '' and node.kind == 'ExportDeclaration' and node.value == 'names':
                 for item in node.children:
                     self.publish(item.value, item.token)
-            else if node.kind == 'EnumDeclaration' and self.records.enum_type(node.value) is None:
-                self.skip(node.token)
+            else if node.kind == 'EnumDeclaration':
+                if self.records.enum_type(node.value) is None:
+                    self.skip(node.token)
+                else:
+                    for index in 1..node.children.len():
+                        self.check_refined_defaults(node.children.get(index))
             else if node.kind != 'RecordDeclaration' and node.kind != 'RefinementDeclaration' and node.kind != 'ProtocolDeclaration' and node.kind != 'EnumDeclaration' and node.kind != 'LiteralDeclaration' and node.kind != 'ExternDeclaration' and node.kind != 'EffectDeclaration':
                 let name = `statement:{node.token.line}:{node.token.column}`
                 self.statics.roots.append(StaticRoot { name: name, token: node.token })

@@ -354,7 +354,7 @@
             let proof = self.refinement_constant_proof(current, given)
             if proof is bool and not proof:
                 let clause = current.clause == '' ? self.refinement_clause_text(current.node) : current.clause
-                let value = self.refinement_constant_description(given)
+                let value = node.kind in ['CharLiteral', 'ByteLiteral'] ? 'This value' : self.refinement_constant_description(given)
                 let note = current is layout ? '' : `The condition is part of '{current.source_name}'`
                 self.error(node.token, 'E0401', `{value} is not a valid {layout.source_name}: requires {clause}`, note=note)
                 return ''
