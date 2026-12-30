@@ -54,16 +54,16 @@
             let held = self.held_operand(node)
             if held is HeldOperand:
                 return Ok(self.read_held(held))
-        let framed = self.resumable
-        if framed is ResumableFrames:
-            let operands = try self.bound_operands(node, framed)
-            if operands.len() != 0:
-                return self.bound_expression(node, operands)
         let input = self.chain_input
         if input is Node and node.kind == input.kind and node.token == input.token and node.value == input.value:
             let stored = self.chain_operand
             if stored is Operand:
                 return Ok(stored)
+        let framed = self.resumable
+        if framed is ResumableFrames:
+            let operands = try self.bound_operands(node, framed)
+            if operands.len() != 0:
+                return self.bound_expression(node, operands)
         # A held first argument ends the chain, as it does in `emit_chain`.
         if (self.chain_link(node) and self.held_operand(node.children.get(0)) is not HeldOperand and
             self.chain_link(node.children.get(0))):

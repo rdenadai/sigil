@@ -68,7 +68,7 @@
         if computation is not IndirectComputation:
             return false
         let routine = computation.routine
-        if routine.module_name != self.scope or self.has_precondition(routine):
+        if routine.module_name != self.scope:
             return false
         let frames = ResumableFrames()
         for index in 1..node.children.len():
@@ -86,7 +86,7 @@
         if routine.name.starts_with('.indirect.'):
             frames.callables.add(routine.parameters.get(0).value)
         for statement in routine.body:
-            if statement.kind == 'ContractClause' or not self.resumable_admissible(statement, frames):
+            if not self.resumable_clause(statement, frames):
                 return false
         return true
 
@@ -157,12 +157,24 @@
 
     fn framed_routine(self, node: Node, kind: string, frames: ResumableFrames) -> Result[Option[Signature], CodegenError]:
         let routine = self.resumable_routine(node, kind)
-        if routine is not Signature or routine.module_name != self.scope or self.has_precondition(routine):
+        if routine is not Signature or routine.module_name != self.scope:
             return Err(unsupported(node))
         for statement in routine.body:
-            if statement.kind == 'ContractClause' or not self.resumable_admissible(statement, frames):
+            if not self.resumable_clause(statement, frames):
                 return Err(unsupported(node))
         return Ok(routine)
+
+    # A precondition is checked when the frame starts. Other contracts need the
+    # returned value, which a suspended frame does not have in one place.
+    fn resumable_clause(self, statement: Node, frames: ResumableFrames) -> bool:
+        if statement.kind == 'ContractClause':
+            return statement.value == 'requires' and not self.resumable_performs(statement, frames, {})
+        return self.resumable_admissible(statement, frames)
+
+    # The clause that stops a precondition blames the call that started the frame.
+    fn mark_framed_call(self, routine: Signature, node: Node) -> None:
+        if self.has_precondition(routine):
+            self.mark_contract_call(node)
 
     # `self.field.method()` and `make().method()`: a method frame reads its
     # receiver from a local, so hold the receiver in one before the arguments.
@@ -227,15 +239,19 @@
         self.release_temporaries(start)
         return Ok(result)
 
-    # A field write loads its target first. Evaluate the value
-    # that suspends before the statement, which then reads it from here.
+    # A field write loads its target first. Evaluate the value that suspends
+    # before the statement, which then reads it from here. A compound write to a
+    # local can do the same, since no clause reaches the local.
     fn resumable_hoisted(self, node: Node) -> Option[Node]:
         let frames = self.resumable
         if frames is not ResumableFrames or self.chain_input is Node:
             return None
-        if node.kind == 'AssignmentExpression' and node.token.kind == ':=' and node.children.get(0).kind != 'Identifier':
+        if node.kind == 'AssignmentExpression' and node.children.len() == 2:
+            let target = node.children.get(0)
+            let early = (node.token.kind == ':=' ? target.kind != 'Identifier' :
+                target.kind == 'Identifier' and self.values.contains(target.value))
             let value = node.children.get(1)
-            if self.resumable_performs(value, frames, {}):
+            if early and self.resumable_performs(value, frames, {}):
                 return value
         return None
 
@@ -316,6 +332,7 @@
         for index in 0..environments.len():
             self.lines.append(`    store ptr {environments.get(index)}, ptr {self.frame_header(frame, 6 + index)}`)
         let call = `ptr {frame}, ptr {self.effect_handlers}, ptr {self.effect_signal}`
+        self.mark_framed_call(routine, computation)
         let value = self.invoke_split(self.layouts.llvm_type(kind), `@{label}.drive`, call)
         try self.check_effect_abort()
         self.release_temporaries(start)
@@ -372,7 +389,13 @@
         let arguments = step.output('load ptr, ptr %cps.args')
         step.bind_suspension_values(arguments, step.effect_storage_type(routine.parameter_types),
                                     routine.parameter_types, routine.parameters)
-        if not (try step.block(routine.body, scoped=false)):
+        if step.has_precondition(routine):
+            step.contract_caller := step.take_contract_caller()
+            for clause in routine.body:
+                if clause.kind != 'ContractClause':
+                    break
+                try step.precondition(clause)
+        if not (try step.block(step.deferred_body(routine), scoped=false)):
             if kind != 'none':
                 return Err(CodegenError { message: `Native codegen has no lowering for a computation without a return: {routine.name}` })
             try step.emit_return_value(Operand { kind: 'none', value: '0' })
@@ -483,6 +506,7 @@
         self.lines.append(`    store ptr {arguments}, ptr {self.frame_header(child, 3)}`)
         frames.states.append(ResumableState(self.managed_slots.clone(), label, holder))
         let state = frames.states.len()
+        self.mark_framed_call(routine, node)
         self.lines.append(`    br label %cps_run{state}`)
         self.lines.append(`cps_run{state}:`)
         let active = self.output(`load ptr, ptr {holder}`)
