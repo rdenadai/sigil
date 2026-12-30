@@ -140,7 +140,7 @@ class NativeFrontend:
         except (OSError, subprocess.TimeoutExpired) as error:
             raise NativeFrontendError(f"Could not run frontend for '{filename}': {error}") from error
 
-    def analyze(self, graph: ModuleGraph, *, check: bool) -> dict[str, Any]:
+    def analyze(self, graph: ModuleGraph, *, check: bool, library: bool = False) -> dict[str, Any]:
         from src.analyzer.core_protocols import CORE_MODULE
         from src.frontend.analysis.metadata import native_codegen_analyses
         from src.frontend.analysis.packet import (
@@ -168,6 +168,17 @@ class NativeFrontend:
             raise NativeFrontendError(reason.decode("utf-8", errors="replace").strip())
         try:
             tables = native_tables(graph, reply.stdout.decode("utf-8"))
+            if library and not check:
+                # SEP-069 applies to resolved process calls regardless of aliases.
+                # Check the packet before constructing llvmlite-specific metadata.
+                services = {"wait_for_stop", "finish_within"}
+                for table in tables.values():
+                    for key, _, owner, method, *_ in table["nodes"]:
+                        if key[0] == "CallExpression" and owner == "std.system.process" and method in services:
+                            raise NativeFrontendError(
+                                f"a library for C cannot call process.{method}: "
+                                "the signals and the end belong to the C program."
+                            )
             return {} if check else native_codegen_analyses(graph, tables, self.nodes)
         except (ValueError, KeyError, IndexError) as error:
             raise NativeFrontendError(f"Invalid response from native semantic analyzer: {error}") from error

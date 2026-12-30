@@ -559,7 +559,9 @@ def _compile(args: Namespace, source_path: Path, source_bytes: bytes, build_dir:
                 )
             else:
                 with using_source_parser(frontend.parse_generated):
-                    module_analyses = frontend.analyze(module_graph, check=args.check and request is None)
+                    module_analyses = frontend.analyze(
+                        module_graph, check=args.check and request is None, library=bool(emit & {"staticlib", "shared"})
+                    )
             analysis = module_analyses.get(module_graph.root_name)
         except* (SemanticError, TypeMismatchError) as eg:
             errors.extend(eg.exceptions)
