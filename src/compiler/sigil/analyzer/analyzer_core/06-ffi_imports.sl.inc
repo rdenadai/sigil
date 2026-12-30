@@ -42,7 +42,7 @@
             if kind == '':
                 return
             if not is_c_scalar(kind) and not is_c_pointer(kind) and not is_c_callback(kind) and kind != 'string':
-                self.error(node.token, 'E0333', `Parameter '{param.value}' of type {self.records.shown(kind)} cannot cross the C boundary`,
+                self.error(node.token, 'E0333', `Parameter '{param.value}' of type {self.records.shown(kind, source_types=true)} cannot cross the C boundary`,
                            help='Use a C scalar, ptr[T] or cstring, or string for a C string argument')
                 return
             formal.append(param)
@@ -53,7 +53,7 @@
         if kind == '':
             return
         if kind != 'none' and not is_c_scalar(kind) and not is_c_pointer(kind):
-            self.error(node.token, 'E0333', `Return type {self.records.shown(kind)} cannot cross the C boundary`,
+            self.error(node.token, 'E0333', `Return type {self.records.shown(kind, source_types=true)} cannot cross the C boundary`,
                        help='Return a C scalar, ptr[T], cstring or None; convert a cstring with string(...)')
             return
         if kinds.contains('string') and is_c_pointer(kind):
@@ -174,11 +174,11 @@
         if actual == '':
             return ''
         if actual not in ['int32', 'int64', 'float64', 'string'] and not is_c_pointer(actual):
-            self.error(argument.token, 'E0334', `A variadic C argument cannot have type {self.records.shown(actual)}`,
+            self.error(argument.token, 'E0334', `A variadic C argument cannot have type {self.records.shown(actual, source_types=true)}`,
                        help='Pass int32, int64, float64, ptr[T], cstring or string; convert others, as in int32(value)')
             return ''
         if actual == 'string' and is_c_pointer(returns):
-            self.error(argument.token, 'E0334', `A string argument cannot be passed to a variadic C call that returns {self.records.shown(returns)}`,
+            self.error(argument.token, 'E0334', `A string argument cannot be passed to a variadic C call that returns {self.records.shown(returns, source_types=true)}`,
                        help='The result may point into the temporary C string; pass a C-owned buffer instead')
             return ''
         return actual

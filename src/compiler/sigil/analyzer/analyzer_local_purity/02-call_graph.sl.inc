@@ -30,7 +30,8 @@
         # A pure declaration still has to prove the body of the task or
         # generator. Calls to deferred work keep the stricter nested rule.
         let deferred = signature.asynchronous or not pulled and signature.generator_element != ''
-        if (deferred and (self.active.len() > 0 or not signature.pure) or signature.blocking or signature.c_import_name != ''):
+        if (deferred and (self.active.len() > 0 or not signature.pure) or signature.blocking or
+            signature.c_import_name != '' and (not signature.pure or signature.finish_parameter != '')):
             return PurityFailure { token: signature.token }
         for requested in signature.effects:
             if requested != self.allowed_effect:

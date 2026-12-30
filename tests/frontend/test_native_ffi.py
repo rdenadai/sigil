@@ -224,6 +224,12 @@ def test_native_library_leaves_signals_to_the_host(
         ("extern 'C' fn by_value(node: Node) -> int32", "E0333"),
         ("extern 'C' fn by_pointer(node: ptr[Node]) -> int32", ""),
         (
+            "extern 'C' fn abs(value: int32) -> int32 & {}\n"
+            "pure fn size(value: int32) -> int32:\n    unsafe:\n        return abs(value)\n"
+            "fn checked(value: int32) -> int32:\n    requires size(value) > 0\n    return value",
+            "",
+        ),
+        (
             "fn trace(f: Callable[int32]) -> Callable[int32]:\n    return f\n@trace\nextern 'C' fn f() -> int32:\n    return 1",
             "E0332",
         ),
