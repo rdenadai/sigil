@@ -473,7 +473,11 @@
                 self.records.enum_type(left.value) is not None or self.imported_name(left.value)):
                 self.error(left.token, 'E0365', `Cannot assign to non-variable '{left.value}'`)
             else:
-                self.error(left.token, 'E0361', `Undefined variable '{left.value}'`)
+                # The reference reads the value first, so an error there hides the unknown target.
+                let before = self.errors.len()
+                let _ = self.expression_type(node.children.get(1))
+                if self.errors.len() == before:
+                    self.error(left.token, 'E0361', `Undefined variable '{left.value}'`)
             return ''
         if self.captured_local(index):
             self.error(left.token, 'E0366', `Cannot assign to captured variable '{left.value}'`)
