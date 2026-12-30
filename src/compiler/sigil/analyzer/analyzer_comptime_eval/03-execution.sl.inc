@@ -163,8 +163,16 @@
             if callee.kind != 'Identifier' or callee.children.len() != 0:
                 return Err(unsupported(node))
             name := callee.value
-        if caller.owner(name) is not None:
-            return Err(unsupported(node))
+        let callable_value = caller.value(name)
+        if callable_value is ConstantValue:
+            let slot = callable_value.closure_index
+            if slot < 0 or slot >= self.closures.len():
+                return Err(unsupported(node))
+            let closure = self.closures.get(slot)
+            let captured = closure.scope
+            let types: map[string, string] = captured is ConstantScope ? captured.types : {}
+            return self.evaluate_signature(node, closure.signature, caller, depth, closure.address,
+                                           fixed=types, captured=captured)
         let signature = self.constant_module_function(name, self.comptime_module)
         if signature is Signature:
             return self.evaluate_signature(node, signature, caller, depth, self.defining_module(signature, self.comptime_module))
@@ -330,7 +338,10 @@
                 return Ok(ConstantControl('return', ConstantValue('none')))
             if statement.kind in ['BreakStatement', 'ContinueStatement']:
                 return Ok(ConstantControl(statement.token.kind.lower()))
-            if statement.kind in ['VariableDeclaration', 'ConstantDeclaration']:
+            if statement.kind == 'FunctionDeclaration':
+                let routine = try self.local_callable(statement, locals, '')
+                locals.values.set(statement.value, routine)
+            else if statement.kind in ['VariableDeclaration', 'ConstantDeclaration']:
                 try self.store_local(statement, locals, depth + 1)
             else if statement.kind == 'AssignmentExpression':
                 try self.assign_local(statement, locals, depth + 1)

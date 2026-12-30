@@ -6,7 +6,7 @@ from analyzer_pipes import lower_pipe_stage, replace_pipe_placeholder
 from analyzer_classes import ClassLayout, ClassMethod
 from analyzer_comptime_math import ConstantProblem, ConstantValue, boolean_value, constant_binary, constant_cast, constant_failure, constant_text, constant_unary, floating_value, string_value
 from analyzer_scalars import arithmetic_method, fits_int32, fitting_decimal, floating_type, integer_literal, integer_type, minimum_integer_magnitude, refinement_storage, type_name
-from analyzer_symbols import Binding, Signature
+from analyzer_symbols import Binding, GenericParameters, Signature
 from analyzer_records import EnumLayout, JSON_MODULE, JSON_TYPE, ModuleExports, RecordField, RecordLayout, RecordLayouts, RefinementLayout
 from analyzer_text_literals import byte_literal_value
 from source_text import decode_source_text
@@ -89,6 +89,18 @@ record ConstantRange:
     kind: string
     inclusive: bool
 
+# Keep captures local to one evaluation. A ConstantValue holds only the
+# index, so a recursive local function never owns its own environment.
+class ConstantClosure:
+    pub signature: Signature
+    pub scope: Option[ConstantScope]
+    pub address: string
+
+    fn new(signature: Signature, scope: Option[ConstantScope], address: string):
+        self.signature = signature
+        self.scope = scope
+        self.address = address
+
 export class ConstantEvaluator:
     functions: map[string, Signature]
     globals: map[string, ConstantValue]
@@ -109,6 +121,7 @@ export class ConstantEvaluator:
     call_trace: list[string] = []
     propagated_result: Option[ConstantValue] = None
     object_classes: map[string, ClassLayout] = {}
+    closures: list[ConstantClosure] = []
 
     fn new(functions: map[string, Signature], globals: map[string, ConstantValue], records: RecordLayouts,
            math_aliases: set[string], encoding_aliases: set[string] = {}):
@@ -171,9 +184,16 @@ export class ConstantEvaluator:
             return self.float_literal(node, hint)
         if node.kind == 'BooleanLiteral':
             return Ok(boolean_value(node.value.lower() == 'true'))
+        if node.kind == 'LambdaExpression':
+            return self.local_callable(node, locals, hint)
         if node.kind == 'Identifier':
             let value = locals.value(node.value)
-            return value is ConstantValue ? Ok(value) : Err(unknown_value(node.value))
+            if value is ConstantValue:
+                return Ok(value)
+            let routine = self.constant_module_function(node.value, self.comptime_module)
+            if routine is Signature:
+                return self.remember_callable(routine, None, self.defining_module(routine, self.comptime_module), hint)
+            return Err(unknown_value(node.value))
         if node.kind in ['Parenthesized', 'ComptimeExpression']:
             return self.evaluate(node.children.get(0), locals, depth + 1, hint)
         if node.kind == 'UnaryExpression':

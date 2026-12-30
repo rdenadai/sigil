@@ -8,7 +8,7 @@
 
     fn evaluate_signature(self, node: Node, signature: Signature, caller: ConstantScope,
                           depth: int64, defining_module: string,
-                          fixed: map[string, string] = {}, trace: bool = true) -> Result[ConstantValue, ConstantProblem]:
+                          fixed: map[string, string] = {}, trace: bool = true, captured: Option[ConstantScope] = None) -> Result[ConstantValue, ConstantProblem]:
         if signature.proof_only:
             return Ok(ConstantValue('none'))
         if signature.c_import_name != '':
@@ -34,7 +34,7 @@
                 count -= 1
         if count > signature.parameters.len():
             return Err(unsupported(node))
-        let locals = ConstantScope({}, self.comptime_globals(defining_module))
+        let locals = ConstantScope({}, captured ?? self.comptime_globals(defining_module))
         let supplied: map[int64, ConstantValue] = {}
         let named_seen = false
         for index in 0..count:

@@ -15,6 +15,7 @@ export class ConstantValue:
     pub fields: list[string]
     pub variant: string
     pub frozen: bool
+    pub closure_index: int64 = -1
     pub proven_refinement: string = ''
     pub revision: int64 = 0
     pub regex_program: Option[Regex] = None
