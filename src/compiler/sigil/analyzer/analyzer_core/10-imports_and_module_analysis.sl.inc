@@ -37,6 +37,9 @@
             self.records.import_type(kind, owner)
         for kind in signature.hash_uses:
             self.records.import_type(kind, owner)
+        for (_, element, source) in signature.matrix_sources:
+            self.records.import_type(element, owner)
+            self.records.import_type(source, owner)
         for (kind, _) in signature.order_uses:
             self.records.import_type(kind, owner)
         for kind in signature.iteration_uses:

@@ -69,6 +69,7 @@
         entry_signature.asynchronous := routine.asynchronous
         entry_signature.type_uses := routine.type_uses
         entry_signature.hash_uses := routine.hash_uses
+        entry_signature.matrix_sources := routine.matrix_sources
         entry_signature.order_uses := routine.order_uses
         entry_signature.comparison_uses := routine.comparison_uses
         let first = self.specialized_calls.len()

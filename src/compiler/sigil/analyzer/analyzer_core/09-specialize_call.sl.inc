@@ -19,6 +19,23 @@
             if signature.class_bindings.get(key, '') == key:
                 fixed.set(key, key)
         let matrix = self.matrix_public(signature)
+        if matrix and signature.name in ['stack', 'concatenate'] and positions.get(0) >= 0:
+            let items = collection_argument(arguments.get(positions.get(0)))
+            if items.kind == 'ListLiteral' and items.children.len() > 0 and not bindings.contains('$T'):
+                let element = ''
+                for item in items.children:
+                    let known = matrix_context(self.matrix_known_argument(item), self.records)
+                    if known == '':
+                        continue
+                    if element != '' and element != known:
+                        self.error(node.token, 'E0373', `Could not infer type parameter 'T'`)
+                        return ''
+                    element := known
+                if element == '':
+                    element := matrix_context(expected, self.records)
+                if element != '':
+                    bindings.set('$T', element)
+                    fixed.set('$T', element)
         if matrix:
             self.matrix_call_context(signature, arguments, positions, expected, bindings, fixed)
         if signature.class_constructor and type_arguments.len() == 0 and expected != '' and not matrix:
@@ -192,7 +209,7 @@
                 return ''
         if matrix and self.matrix_source_call(signature.name) and positions.get(0) >= 0:
             let source = collection_argument(arguments.get(positions.get(0)))
-            if not self.matrix_source_valid(signature.name, bindings.get('$T', ''), bindings.get('$V', ''), source):
+            if not self.matrix_source_valid(signature.name, bindings.get('$T', ''), bindings.get('$V', ''), source.token):
                 return ''
         if matrix and not self.matrix_elements_valid(signature.name, bindings.get('$T', ''), self.matrix_operation_requirement(signature.name), node.token):
             return ''
@@ -253,7 +270,7 @@
             let compared = self.records.substitute(kind, bindings)
             if not self.supports_comparing_tasks(compared, node.token) or not self.require_equality(compared, node.token):
                 return ''
-        if not self.check_order_uses(signature, bindings, node.token):
+        if not self.check_matrix_sources(signature, bindings, node.token) or not self.check_order_uses(signature, bindings, node.token):
             return ''
         for kind in signature.iteration_uses:
             if not self.check_iteration_element(self.records.substitute(kind, bindings), node.token):

@@ -118,7 +118,7 @@
             let compared = self.records.substitute(kind, bindings)
             if not self.supports_comparing_tasks(compared, member.token) or not self.require_equality(compared, member.token):
                 return ''
-        if not self.check_order_uses(signature, bindings, member.token):
+        if not self.check_matrix_sources(signature, bindings, member.token) or not self.check_order_uses(signature, bindings, member.token):
             return ''
         for kind in signature.iteration_uses:
             if not self.check_iteration_element(self.records.substitute(kind, bindings), member.token):

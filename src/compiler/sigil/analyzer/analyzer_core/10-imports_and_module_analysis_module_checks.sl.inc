@@ -669,6 +669,7 @@
                     let kind = self.records.substitute(check.signature.type_uses.get(index), check.bindings)
                     if self.checked_collection(kind, check.token) == '':
                         break
+                let _ = self.check_matrix_sources(check.signature, check.bindings, check.token, check.checked_matrix_sources)
                 let _ = self.check_order_uses(check.signature, check.bindings, check.token, check.checked_orders)
                 for index in check.checked_comparisons..check.signature.comparison_uses.len():
                     let compared = self.records.substitute(check.signature.comparison_uses.get(index), check.bindings)

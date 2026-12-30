@@ -127,6 +127,7 @@ export class Signature:
     pub test_generators: map[int64, Signature] = {}
     pub recursive_measure: Option[Node] = None
     pub measure_group: string = ''
+    pub matrix_sources: list[tuple[string, string, string]] = []
     pub order_uses: list[tuple[string, string]] = []
     pub comparison_uses: list[string] = []
     pub iteration_uses: list[string] = []
@@ -167,6 +168,7 @@ export class CollectionCheck:
     pub bindings: map[string, string]
     pub checked: int64
     pub checked_hashes: int64
+    pub checked_matrix_sources: int64 = 0
     pub checked_orders: int64 = 0
     pub checked_comparisons: int64 = 0
     pub token: Token
@@ -176,6 +178,7 @@ export class CollectionCheck:
         self.bindings = bindings
         self.checked = checked
         self.checked_hashes = checked_hashes
+        self.checked_matrix_sources := signature.matrix_sources.len()
         self.checked_orders := signature.order_uses.len()
         self.checked_comparisons := signature.comparison_uses.len()
         self.token = token

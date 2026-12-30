@@ -45,7 +45,8 @@
         let matrix_receiver = rhs.kind == 'Identifier' ? self.lookup(rhs.value) : -1
         let wide_choice = (not compare and matrix_receiver >= 0 and self.bindings.get(matrix_receiver).type_name == 'float64' and
                            self.is_numeric_choice(lhs, 'float64'))
-        let matrix_hint = lhs.kind == 'MatrixLiteral' ? (matrix_receiver >= 0 and self.records.base(self.bindings.get(matrix_receiver).type_name) == 'Matrix' ?
+        let contextual = lhs.kind in ['BinaryExpression', 'Parenthesized'] and matrix_context(expected, self.records) != ''
+        let matrix_hint = contextual or lhs.kind == 'MatrixLiteral' ? (matrix_receiver >= 0 and self.records.base(self.bindings.get(matrix_receiver).type_name) == 'Matrix' ?
                           self.bindings.get(matrix_receiver).type_name : expected) : ''
         let hint = matrix_hint != '' ? matrix_hint : widen or wide_choice ? '@wide-float' : right_index >= 0 ? self.optional_comparison_hint(self.bindings.get(right_index).type_name, lhs) : ''
         let presence_test = operator in ['==', '!=', 'IS'] and (lhs.kind == 'NoneLiteral' or rhs.kind == 'NoneLiteral')
@@ -170,7 +171,11 @@
         let left = left_matrix ? self.records.arguments(left_kind).get(0) : left_kind
         let right = right_matrix ? self.records.arguments(right_kind).get(0) : right_kind
         if left.starts_with('$') or right.starts_with('$'):
-            self.skip(node.token)
+            let element = self.records.shown(left.starts_with('$') ? left : right, source_types=true)
+            let first = self.records.shown(left_kind, source_types=true)
+            let second = self.records.shown(right_kind, source_types=true)
+            self.error(node.token, 'E0300', `Cannot perform operation '{operator}' between {first} and {second}`,
+                       help=`{element} can be bool; use a matrix with a written element type`)
             return ''
         if not left_matrix and matrix_element(right) and right != 'bool' and argument_rank(lhs) > 0:
             left := self.place_matrix_value(lhs, left, right)

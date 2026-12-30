@@ -127,7 +127,15 @@
                 fixed.set('$V', hint)
                 bindings.set('$V', hint)
 
-    fn matrix_source_valid(self, name: string, element: string, source: string, node: Node) -> bool:
+    fn check_matrix_sources(self, signature: Signature, bindings: map[string, string], token: Token, start: int64 = 0) -> bool:
+        for index in start..signature.matrix_sources.len():
+            let (name, element, source) = signature.matrix_sources.get(index)
+            if not self.matrix_source_valid(name, self.records.substitute(element, bindings),
+                                            self.records.substitute(source, bindings), token):
+                return false
+        return true
+
+    fn matrix_source_valid(self, name: string, element: string, source: string, token: Token) -> bool:
         let leaf = source
         let depth: int64 = 0
         let family = self.records.base(source)
@@ -135,6 +143,10 @@
             depth += 1
             leaf := self.records.arguments(leaf).get(0)
         if leaf.starts_with('$') or element.starts_with('$'):
+            let caller = self.current_signature
+            let obligation = (name, element, source)
+            if caller is Signature and not caller.matrix_sources.contains(obligation):
+                caller.matrix_sources.append(obligation)
             return true
         let wanted_depth: int64 = name == 'from_nested' ? 0 : name == 'from_rows' ? 2 : 1
         if (depth == 0 or wanted_depth != 0 and wanted_depth != depth or
@@ -148,14 +160,14 @@
             let example = name in ['from_rows', 'from_nested'] ? '[[1, 2], [3, 4]]' : name == 'from_array' ? '![1, 2, 3]' : '[1, 2, 3]'
             let other = depth > 1 ? 'from_nested' : family == 'array' ? 'from_array' : 'from_list'
             let help = depth == 0 ? ''.join(['Pass a value such as `', example, '`']) : ''.join(['Use `matrix.', other, '` for this value'])
-            self.error(node.token, 'E0307', `matrix.{name} expects {wanted}, not {self.records.shown(source)}`, help=help)
+            self.error(token, 'E0307', `matrix.{name} expects {wanted}, not {self.records.shown(source)}`, help=help)
             return false
         if leaf == element or integer_type(leaf) and element != 'bool' or element == 'float64' and leaf == 'float32':
             return true
         let message = matrix_element(leaf) ? `cannot convert {leaf} values to {element}` : `cannot read values of type {self.records.shown(leaf)}`
         let help = matrix_element(leaf) ? `Convert them first, or ask for a matrix of {leaf}` :
                    ''.join(['Convert them first, as in `', element, '(value)`'])
-        self.error(node.token, 'E0307', `matrix.{name} {message}`, help=help)
+        self.error(token, 'E0307', `matrix.{name} {message}`, help=help)
         return false
 
     fn known_matrix_shape(self, node: Node) -> Option[list[int64]]:

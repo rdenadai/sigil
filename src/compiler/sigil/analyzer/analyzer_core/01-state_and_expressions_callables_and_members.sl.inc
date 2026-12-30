@@ -659,6 +659,9 @@
         if depth > 0 and node.token.kind == '-' and (self.records.record_arithmetic(kind, 'negate') is Signature or
                                                       self.records.has_core_method(kind, 'negate')):
             return kind
+        if node.token.kind == '-' and self.records.base(kind) == 'Matrix':
+            self.error(node.token, 'E0300', `Unary operator requires numeric operand, got {kind}`, help='Use `m.negate()`')
+            return ''
         if node.token.kind == '-' and self.classes.get(self.records.base(kind)) is ClassLayout:
             let name = self.records.shown(kind, source_types=true)
             return self.missing_arithmetic(node, kind, 'negate', `Unary operator requires numeric operand, got {name}`)

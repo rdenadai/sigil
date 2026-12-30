@@ -262,7 +262,7 @@
             if numeric_type(inner):
                 return self.compound_assignment(node, index, inner, actual) == '' ? '' : target
         let spelling = node.token.kind
-        let matrix = self.records.base(target) == 'Matrix'
+        let matrix = self.records.base(target) == 'Matrix' or self.records.base(actual) == 'Matrix'
         let operation = spelling.slice(0, spelling.len() - 1)
         let method = arithmetic_method(operation)
         if target == 'bool' and actual == 'bool':
