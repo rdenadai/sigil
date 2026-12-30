@@ -671,6 +671,9 @@ export class ScalarAnalysis:
                     return ''
                 if candidate is Signature and candidate.c_import_name == '' and candidate.native_intrinsic == '':
                     return self.specialized_function_reference(node, candidate, node, expected=expected)
+                if candidate is None and self.unresolved_name(node.value):
+                    self.error(node.token, 'E0361', `Undefined variable '{node.value}'`)
+                    return ''
         if node.kind == 'Identifier' and node.children.len() == 0:
             if self.before_instance and node.value == 'self':
                 self.error(node.token, 'E0361', `Undefined variable 'self'`,

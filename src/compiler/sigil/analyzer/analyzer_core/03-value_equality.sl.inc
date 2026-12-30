@@ -9,6 +9,10 @@
         if operand.kind == 'JunctionLiteral':
             self.error(node.token, 'E0305', 'A junction has no hash', help='Hash each of its values')
             return ''
+        if (operand.kind == 'Identifier' and self.lookup(operand.value) < 0 and self.functions.get(operand.value) is None and
+            self.imported_values.get(operand.value) is None and self.unresolved_name(operand.value)):
+            self.error(node.token, 'E0361', `Undefined variable '{operand.value}'`)
+            return ''
         let kind = self.expression_type(operand)
         if kind == '':
             return ''
