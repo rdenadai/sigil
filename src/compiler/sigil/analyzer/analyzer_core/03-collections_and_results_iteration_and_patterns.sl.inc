@@ -245,7 +245,8 @@
             self.error(node.token, 'E0306', `{name} expects one positional Task argument`)
             return ''
         if name == 'spawn' and not self.in_async_function():
-            self.error(node.token, 'E0374', 'spawn is only valid inside async fn')
+            self.error(node.token, 'E0374', 'spawn is only valid inside async fn',
+                       help='Spawn from an async function, or await the Task there')
             return ''
         let kind = self.expression_type(node.children.get(0))
         if kind == '':

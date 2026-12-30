@@ -237,9 +237,6 @@
             else:
                 for statement in 0..(count - 2):
                     body.append(clause.children.get(statement))
-            if bindings.value != 'short' and block_falls_through(body):
-                self.error(clause.token, 'E0375', 'Handler clause must return a handle result or abort')
-                return ''
             self.enter_scope()
             for part in 0..bindings.children.len():
                 let parameter = bindings.children.get(part)
@@ -274,6 +271,9 @@
             self.handler_subject_depth := outer_subject
             self.loop_depth := enclosing_loop
             self.leave_scope()
+            if bindings.value != 'short' and block_falls_through(body):
+                self.error(clause.token, 'E0375', 'Handler clause must return a handle result or abort')
+                return ''
             self.annotate(clause, result, '@effect-clause', clause.children.get(count - 2).value)
         return result
 
@@ -331,7 +331,8 @@
             proof_only := params.value == '+pure+lemma'
             pure := proof_only or params.value in ['+pure+', 'async+pure+'] or effects.value == 'explicit' and effects.children.len() == 0
             if asynchronous and body.get(4).children.len() != 0:
-                self.error(node.token, 'E0374', 'async functions cannot declare effects')
+                self.error(node.token, 'E0374', 'async functions cannot declare effects',
+                           help='Handle the effects inside the async function body')
                 return
             if params.value not in ['++', '+pure+', '+pure+lemma', 'async++', 'async+pure+'] or pure and effects.children.len() != 0:
                 self.skip(node.token)

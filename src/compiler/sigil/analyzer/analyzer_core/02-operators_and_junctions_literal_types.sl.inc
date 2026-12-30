@@ -48,7 +48,8 @@
             if actual == '':
                 return ''
             if self.records.holds_task(actual):
-                self.error(child.token, 'E0382', `A junction cannot hold '{self.records.shown(actual)}', because nothing can await a Task inside it`)
+                self.error(child.token, 'E0382', `A junction cannot hold '{self.records.shown(actual)}', because nothing can await a Task inside it`,
+                           help='Keep the values in a list, and loop over it with one Task for each value')
                 return ''
             if self.records.base(actual) == 'Union':
                 if allowed.len() == 1 and self.records.protocol_layout(hint) is RecordLayout:
@@ -666,7 +667,9 @@
             if self.text_container(kind, 0):
                 continue
             if self.records.is_callable_kind(kind) or self.records.holds_task(kind):
-                self.error(part.token, 'E0300', `string interpolation does not support value type {self.records.shown(kind)}`)
+                let shown = self.records.shown(kind, source_types=true)
+                let note = self.records.base(kind) == 'Task' ? `{shown} values have no text` : ''
+                self.error(part.token, 'E0300', `string interpolation does not support value type {shown}`, note=note)
             else:
                 self.skip(part.token)
             return ''

@@ -307,7 +307,8 @@
                        help='Require an instance method, or pass the value in')
             return
         if asynchronous and effect_list.children.len() != 0:
-            self.error(method.token, 'E0374', 'async functions cannot declare effects')
+            self.error(method.token, 'E0374', 'async functions cannot declare effects',
+                           help='Handle the effects inside the async function body')
             return
         let required = self.declared_effects(effect_list, protocol_requirement=true)
         if required is not list[string]:
