@@ -394,10 +394,8 @@
         if node.kind != 'FinishesAttribute':
             return node
         let subject = node.children.get(1)
-        if subject.kind == 'ExportDeclaration':
-            self.skip(node.token)
-            return node
-        self.finish_parameters.set(subject.value, node.children.get(0).children.get(0).value)
+        let routine = subject.kind == 'ExportDeclaration' ? subject.children.get(0) : subject
+        self.finish_parameters.set(routine.value, node.children.get(0).children.get(0).value)
         return subject
 
     fn check_owned_body(self, signature: Signature, scope: string) -> None:
