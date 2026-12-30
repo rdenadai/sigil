@@ -650,6 +650,12 @@ export fn prove_operation_purity(kind: string, operation: string, token: Token, 
     let proof = LocalPurity(module_name, unit, imports)
     return proof.scan_operation(kind, operation, token, module_name)
 
+export fn prove_method_callback(callback: MethodCallback, owner: ClassLayout, method: ClassMethod,
+                                types: map[string, string], module_name: string, unit: ModuleExports,
+                                imports: map[string, ModuleExports]) -> Option[PurityFailure]:
+    let proof = LocalPurity(module_name, unit, imports)
+    return proof.scan_method_callback(callback, owner, method, types, module_name)
+
 export fn prove_local_purity(signature: Signature, module_name: string, unit: ModuleExports,
                              imports: map[string, ModuleExports], allowed_effect: string = '', owner: string = '',
                              supplied: int64 = 0, types: map[string, string] = {},

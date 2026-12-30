@@ -28,7 +28,13 @@
             return ''
         self.depend_on_class(owner)
         let signature = self.member_signature(receiver, owner, method)
-        let kind = self.method_value_type(node, member, method.signature, signature, expected)
+        let arguments: list[string] = []
+        let kind = self.method_value_type(node, member, method.signature, signature, expected, arguments)
+        if self.records.base(kind) == 'Callable':
+            self.method_callbacks.set(purity_site(node), MethodCallback {
+                token: node.token, member: member, receiver: receiver, owner: owner.name,
+                is_static: on_class, arguments: arguments
+            })
         if on_class:
             self.annotate(node, kind, '@static-method-value', owner.name, variant=receiver)
         else:
@@ -67,7 +73,8 @@
             return false
         return true
 
-    fn method_value_type(self, node: Node, member: Node, declared: Signature, signature: Signature, expected: string = '') -> string:
+    fn method_value_type(self, node: Node, member: Node, declared: Signature, signature: Signature,
+                         expected: string = '', arguments: list[string] = []) -> string:
         if declared.finish_parameter == 'self':
             let name = member.value
             self.error(member.token, 'E0371', `The method '{name}' ends its object, so it cannot be a value: it could be called twice`,
@@ -85,16 +92,16 @@
         let template = self.records.apply_type(family, parameters)
         let kind = template
         if signature.generics.names.len() != 0 or member.children.len() != 0:
-            kind := self.specialized_method_value(member, signature, template, expected)
+            kind := self.specialized_method_value(member, signature, template, expected, arguments)
         if kind != '':
             self.function_references.append(FunctionReference(declared, member.token))
             self.method_value_reads.set(purity_site(node), member.value)
         return kind
 
-    fn specialized_method_value(self, member: Node, signature: Signature, template: string, expected: string) -> string:
+    fn specialized_method_value(self, member: Node, signature: Signature, template: string, expected: string,
+                                arguments: list[string]) -> string:
         let names = signature.generics.names
         let bindings = signature.class_bindings.clone()
-        let arguments: list[string] = []
         if member.children.len() == 0:
             let context = expected
             loop self.records.base(context) == 'Option':
@@ -168,38 +175,55 @@
 
     # A method without a promise can still be passed as a pure value if
     # every concrete implementation preserves the callback contract.
-    fn check_bound_callback(self, callback: Annotation) -> None:
-        let base = self.records.base(callback.reference_name)
+    fn check_bound_callback(self, callback: MethodCallback) -> None:
+        let base = self.classes.get(self.records.base(callback.receiver))
+        if base is not ClassLayout:
+            self.skip(callback.token)
+            return
         let visited: set[string] = {}
-        for instance in self.class_order:
-            if instance.is_abstract or not instance.order.contains(base):
+        let name = callback.member.value
+        for instance in self.pure_dispatch_targets(base):
+            if callback.is_static ? instance.name != base.name : instance.is_abstract:
                 continue
-            let owner = self.find_class_owner(instance, callback.value, method=true)
-            if owner is not ClassLayout or owner.module_name != self.module_name:
+            let owner = self.find_class_owner(instance, name, method=true)
+            if owner is not ClassLayout:
                 self.skip(callback.token)
                 return
             if not visited.add(owner.name):
                 continue
-            let method = owner.methods.get(callback.value)
-            if method is not ClassMethod or method.signature.generics.names.len() != 0:
+            let method = owner.methods.get(name)
+            let home = owner.module_name == self.module_name ? self.exports : self.modules.get(owner.module_name)
+            if method is not ClassMethod or home is not ModuleExports:
                 self.skip(callback.token)
                 return
-            let projected = self.records.class_as(callback.reference_name, owner.name)
+            let projected = self.records.class_as(callback.receiver, owner.name)
             let types = self.records.class_bindings(projected)
-            if types.len() != owner.generics.names.len():
+            let parameters = method.signature.generics.names
+            if types.len() != owner.generics.names.len() or parameters.len() != callback.arguments.len():
                 self.skip(callback.token)
                 return
-            let failure = prove_local_purity(method.signature, self.module_name, self.exports, self.modules,
-                                             owner=owner.name, types=types)
+            # Overrides may rename their parameters. Bind by declaration
+            # position after projecting the receiver onto the defining class.
+            for index in 0..parameters.len():
+                types.set(`${parameters.get(index)}`, callback.arguments.get(index))
+            if owner.module_name != self.module_name:
+                for actual in types.values():
+                    home.layouts.import_type(actual, self.records)
+            let failure = prove_method_callback(callback, owner, method, types, self.module_name, self.exports, self.modules)
             if failure is PurityFailure:
                 if failure.description == '':
                     self.skip(callback.token)
                     return
-                let name = `{owner.node.value}.{callback.value}`
-                let subject = `This function is not pure: it calls '{name}', which {failure.description}`
+                if callback.arguments.len() > 0 and callback.member.children.len() == 0:
+                    # Inference takes the complete pure signature from the
+                    # destination. The generated lambda itself promised purity.
+                    let routine = Signature('<lambda:method>', callback.member.token, [], [], 'none', [], self.empty_generics)
+                    self.report_purity(routine, failure, callback.member.token)
+                    return
                 let why = 'A pure function is needed because the type that receives it ends with `& {}`'
-                let note = `See line {callback.token.line}; '{name}' {failure.description} at line {failure.token.line}. {why}`
-                self.error(callback.token, 'E0393', subject, note=note)
+                let path = failure.note == '' ? '' : `; {failure.note}`
+                let note = `See line {callback.member.token.line}{path}. {why}`
+                self.error(callback.token, 'E0393', `This function is not pure: it {failure.description}`, note=note)
                 return
         if visited.len() == 0:
             self.skip(callback.token)

@@ -19,7 +19,7 @@ from analyzer_ffi import c_llvm_type, compiler_c_signature, is_c_callback, is_c_
 from analyzer_iterators import PIPELINE_ERROR_KIND, first_yield
 from analyzer_flow import after_contracts, direct_tuple_plan, match_tuple_plan, discarded_expression, assignment_names, block_falls_through, leading_contracts, loop_contract_names, loop_break_names, loop_has_break, loop_never_exits, loop_repeated_names
 from analyzer_purity import PurityFailure, prove_pure, purity_site
-from analyzer_local_purity import PendingRead, changed_constants, contract_write, prove_contract_conditions, prove_local_purity, prove_operation_purity, resolve_module_reads
+from analyzer_local_purity import PendingRead, changed_constants, contract_write, prove_contract_conditions, prove_method_callback, prove_local_purity, prove_operation_purity, resolve_module_reads
 from analyzer_ownership import analyze_owned_body
 from analyzer_pipes import lower_pipe_stage, replace_pipe_placeholder
 from analyzer_matrix import MATRIX_ERROR_KIND, broadcast_shapes, literal_matrix_shape, matrix_context, matrix_conversion, matrix_element, matrix_integer_exact, matrix_is_elementwise, matrix_is_reduction, matrix_method_requirement, matrix_reduction_element
@@ -34,7 +34,7 @@ from analyzer_standard_math import math_intrinsics
 const FAILED_BINDING: int64 = -2
 const SETTINGS_TYPE = 'sigil_module_3_std_6_system_8_settings___Settings'
 const SETTINGS_MODULE = 'std.system.settings'
-from analyzer_symbols import ScalarConstant, AnalysisIssue, Annotation, Binding, CallPlacement, CallableDefaultCheck, CollectionCheck, CopyCall, PureMethodUse, LargeFloat, SpecializedCall, GenericParameters, LexicalScope, OpenVariant, ProtocolWitness, Signature
+from analyzer_symbols import MethodCallback, ScalarConstant, AnalysisIssue, Annotation, Binding, CallPlacement, CallableDefaultCheck, CollectionCheck, CopyCall, PureMethodUse, LargeFloat, SpecializedCall, GenericParameters, LexicalScope, OpenVariant, ProtocolWitness, Signature
 
 const REFINEMENT_ISSUE = '.refinement.Error'
 const PROPERTY_DRAW = 'std.language.testing.Draw'
@@ -117,7 +117,8 @@ export class ScalarAnalysis:
     protocol_placements: list[ProtocolPlacement] = []
     function_references: list[FunctionReference] = []
     pure_callbacks: list[FunctionReference] = []
-    pure_bound_callbacks: list[Annotation] = []
+    method_callbacks: map[string, MethodCallback] = {}
+    pure_bound_callbacks: list[MethodCallback] = []
     callable_initializers: map[int64, Signature] = {}
     blocking_sources: map[int64, list[FunctionReference]] = {}
     indirect_calls: map[int64, list[FunctionReference]] = {}

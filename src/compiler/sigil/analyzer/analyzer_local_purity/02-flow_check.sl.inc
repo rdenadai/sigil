@@ -187,3 +187,41 @@
             if fact.kind in ['bound', 'promise']:
                 return PurityFailure { token: token }
         return self.first_impurity(frame)
+
+    # Analyze the implicit lambda of a method value. Its self is captured,
+    # while the method parameters are supplied by the caller of the lambda.
+    fn scan_method_callback(self, callback: MethodCallback, owner: ClassLayout, method: ClassMethod,
+                            types: map[string, string], module_name: string) -> Option[PurityFailure]:
+        let frame = self.flow.create('<lambda>')
+        let site = callback.member
+        let signature = method.signature
+        let home = self.units.get(owner.module_name)
+        if home is not ModuleExports or method.is_abstract:
+            return PurityFailure { token: site.token }
+        let arguments: map[string, int64] = {}
+        if not callback.is_static:
+            let captured = self.flow.arena.make(opaque=true)
+            frame.captured.append(captured)
+            arguments.set('self', captured)
+        for index in 0..signature.parameters.len():
+            let parameter = signature.parameters.get(index)
+            let actual = home.layouts.substitute(signature.parameter_types.get(index), types)
+            self.parameter(frame, parameter, actual, owner.module_name)
+            arguments.set(parameter.value, frame.parameters.get(parameter.value, -1))
+        let callee = self.scan_body(signature, owner.module_name, owner.name, types)
+        if self.flow_failed:
+            return PurityFailure { token: site.token }
+        let verb = callback.owner == owner.name ? 'calls' : 'can call the override'
+        let text = `{verb} '{owner.node.value}.{site.value}'`
+        let call = LocalCall(callee.index, arguments, self.reason(site, module_name, text, `{callee.index}`))
+        call.result := self.flow.arena.make(opaque=true, fresh=self.flow.step)
+        self.link_call(frame, callee, call)
+        self.give(frame, call.result)
+        frame.done := true
+        self.finish_flow()
+        if self.flow_failed:
+            return PurityFailure { token: site.token }
+        for fact in frame.facts.found:
+            if fact.kind in ['bound', 'promise']:
+                return PurityFailure { token: site.token }
+        return self.first_impurity(frame)

@@ -478,14 +478,11 @@
                 return true
             if self.request_alias_purity(index, source.token):
                 return true
-        if family == 'Callable' and source.children.len() > 0 and self.method_value_reads.get(purity_site(source)) is string:
-            let member = source.children.get(source.children.len() - 1)
-            for info in self.annotations:
-                if info.reference_module == '@bound-method-value' and info.token == member.token:
-                    let layout = self.classes.get(self.records.base(info.reference_name))
-                    if layout is ClassLayout:
-                        self.pure_bound_callbacks.append(info)
-                        return true
+        if family == 'Callable':
+            let callback = self.method_callbacks.get(purity_site(source))
+            if callback is MethodCallback:
+                self.pure_bound_callbacks.append(callback)
+                return true
         if not (family.starts_with('fn:') or family == 'Lambda'):
             return false
         # A generic pure function already has a specialized method check

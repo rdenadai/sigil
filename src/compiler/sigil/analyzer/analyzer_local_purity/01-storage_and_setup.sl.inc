@@ -7,7 +7,7 @@ from analyzer_collections import collection_argument, map_needle_index, mutates_
 from analyzer_effects import EffectOperations
 from analyzer_purity import PurityFailure
 from analyzer_records import CORE_COMPARABLE, CORE_EQUATABLE, CORE_HASHABLE, CORE_STRINGABLE, EnumLayout, FROM_JSON, JSON_MODULE, ModuleExports, RecordField, RecordLayout, RefinementLayout
-from analyzer_symbols import Annotation, Binding, GenericParameters, PureMethodUse, Signature
+from analyzer_symbols import MethodCallback, Annotation, Binding, GenericParameters, PureMethodUse, Signature
 from analyzer_text import text_scalar
 from lexer_core import Token
 from parser_ast import Node

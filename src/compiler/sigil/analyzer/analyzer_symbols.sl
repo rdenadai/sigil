@@ -49,6 +49,16 @@ export record Annotation:
     variant: string = ''
     selects_member: bool = false
 
+# The callable remembers its receiver, and a generic method can be
+# specialized either explicitly or by the expected callback signature.
+export record MethodCallback:
+    token: Token
+    member: Node
+    receiver: string
+    owner: string
+    is_static: bool
+    arguments: list[string]
+
 export record OpenVariant:
     advice: string
     label: string
