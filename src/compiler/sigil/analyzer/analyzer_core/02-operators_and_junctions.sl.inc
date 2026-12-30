@@ -92,7 +92,9 @@
         let right = presence_test ? self.option_storage_type(rhs) : self.expression_type(rhs, right_hint)
         if defer_left and right != '':
             let json_hint = self.json_comparison_context(right, lhs)
-            left := self.expression_type(lhs, json_hint != '' ? json_hint : self.comparison_collection_context(right, lhs))
+            let literal_hint = self.optional_comparison_hint(right, lhs)
+            left := self.expression_type(lhs, json_hint != '' ? json_hint :
+                literal_hint != '' ? literal_hint : self.comparison_collection_context(right, lhs))
         if short_circuit:
             self.narrowed := self.common_narrowing([previous, self.narrowed])
             # Junctions distribute eagerly. Only scalar booleans can skip the RHS.

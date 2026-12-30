@@ -49,3 +49,21 @@ def test_builtin_and_declaration_errors(tmp_path: Path, request: pytest.FixtureR
     assert result.returncode == 0, result.stderr
     diagnostics = json.loads(result.stdout)["diagnostics"]
     assert [(d["code"], d["message"], d["note"], d["help"]) for d in diagnostics] == expected
+
+
+@pytest.mark.e2e
+@pytest.mark.parametrize(
+    "literal, variable",
+    [("Box { v: 0.1 }", "box"), ("(1, 0.1)", "pair"), ("{1: 'a'}", "names"), ("[1, -1]", "ports")],
+)
+def test_comparison_literal_context(native_check_binary: Path, tmp_path: Path, literal: str, variable: str) -> None:
+    from tests.analyzer.purity.programs import errors
+    from tests.analyzer.test_literals_beside_operators import SETUP
+
+    for left, right in [(literal, variable), (variable, literal)]:
+        source = f"{SETUP}{left} == {right}\n"
+        assert errors(tmp_path, source) == []
+        (tmp_path / "main.sl").write_text(source, encoding="utf-8")
+        result = run_check(native_check_binary, tmp_path, "--format=json", "main.sl")
+        assert result.returncode == 0, result.stderr
+        assert json.loads(result.stdout)["diagnostics"] == []

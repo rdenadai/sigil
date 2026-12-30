@@ -695,6 +695,12 @@
         if operand.kind in ['ClassMemberAccess', 'RecordLiteral'] and self.records.enum_type(kind) is not None:
             return kind
         let family = self.records.base(kind)
+        if operand.kind == 'RecordLiteral':
+            let layout = self.records.get(operand.value)
+            if layout is RecordLayout and layout.name == family:
+                return kind
+        if family in ['tuple', 'map'] and self.collection_literal_member(operand, kind):
+            return kind
         if (family == 'list' and operand.kind == 'ListLiteral' or family == 'array' and operand.kind == 'ArrayLiteral'):
             let element = self.records.arguments(kind).get(0)
             let base = refinement_storage(element)
@@ -702,6 +708,10 @@
                 for value in operand.children:
                     if not self.is_number_operand(value, base):
                         return ''
+                # Comparing against a refined list reads its storage. It
+                # does not insert the literal elements into the refined list.
+                if family == 'list' and element != base:
+                    return `list[{base}]`
                 return kind
         if family == 'Union' and operand.kind == 'JunctionLiteral':
             let parts = self.records.arguments(kind)
