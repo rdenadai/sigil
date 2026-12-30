@@ -313,11 +313,47 @@
                 return false
         return absent
 
+    fn unknown_subject_pattern(self, pattern: Node) -> None:
+        # The reference still checks the first pattern when its subject has no type.
+        if pattern.kind in ['BindingPattern', 'OrPattern']:
+            self.unknown_subject_pattern(pattern.children.get(0))
+            return
+        let message = match pattern.kind:
+            'ResultPattern' => 'Result pattern requires a Result value'
+            'RangePattern' => 'Range pattern requires an integer subject'
+            'ListPattern' => 'List pattern requires a list subject'
+            'TuplePattern' => 'Tuple pattern does not match subject tuple'
+            'StructPattern' => 'Struct pattern requires a class subject'
+            _ => ''
+        if message != '':
+            self.error(pattern.token, 'E0300', message)
+
+    fn unknown_subject_match(self, node: Node) -> string:
+        # Wildcards and literals need no subject type, so their arms are still read.
+        let readable = node.children.len() > 1
+        for index in 1..node.children.len():
+            let pattern = node.children.get(index).children.get(0)
+            readable := readable and (bare_wildcard(pattern) or pattern.kind in ['IntegerLiteral', 'UnaryExpression', 'StringLiteral', 'BooleanLiteral'])
+        if not readable:
+            if node.children.len() > 1:
+                self.unknown_subject_pattern(node.children.get(1).children.get(0))
+            return ''
+        let kind = ''
+        for index in 1..node.children.len():
+            let arm = node.children.get(index)
+            kind := self.expression_type(arm.children.get(arm.children.len() - 1))
+        return kind
+
     fn match_value(self, node: Node, expected: string) -> string:
         let operand = node.children.get(0)
         let plan = match_tuple_plan(node)
         self.mark_direct_tuple(plan)
+        let before_subject = self.errors.len()
         let subject = self.match_reads_option(node) ? self.option_storage_type(operand) : self.expression_type(operand)
+        if subject == '' and self.errors.len() > before_subject and node.kind == 'MatchExpression':
+            return self.unknown_subject_match(node)
+        if subject == '' and self.errors.len() > before_subject and node.children.len() > 1:
+            self.unknown_subject_pattern(node.children.get(1).children.get(0))
         if subject == '' or node.children.len() < 2:
             return ''
         if self.open_result_issue(node.children.get(0), subject) is AnalysisIssue:
@@ -773,6 +809,8 @@
             if field != '':
                 return member.children.len() == 0 ? field : self.record_member(field, member.children.get(0), member.token)
         let bounds = self.active_generics.bounds.get(receiver.slice(1, receiver.len()), [])
+        if bounds.len() == 0 and self.failed_bounds.contains(receiver.slice(1, receiver.len())):
+            return ''
         if bounds.len() == 0:
             self.error(anchor, 'E0362', `Type '{self.records.shown(receiver)}' has no members`)
         else if member.kind in ['CallExpression', 'ClassMemberAccess']:

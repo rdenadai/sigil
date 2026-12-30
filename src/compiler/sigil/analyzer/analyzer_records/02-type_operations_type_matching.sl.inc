@@ -588,6 +588,9 @@
                     kinds.append(try self.annotation(argument, parameters, aliases, self_type, depth + 1))
                 return Ok(self.apply_type(layout.name, kinds))
             if node.token.kind == 'IDENTIFIER' or name in ['LIST', 'MAP', 'SET', 'UNION']:
+                if not node.value.contains('.'):
+                    for argument in node.children:
+                        let _ = try self.annotation(argument, parameters, aliases, self_type, depth + 1)
                 return Err(self.unresolved_type(node))
         return Err(AnalysisIssue { token: node.token, code: '', message: '' })
 

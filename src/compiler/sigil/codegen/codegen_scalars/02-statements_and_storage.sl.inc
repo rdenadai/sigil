@@ -167,7 +167,21 @@
         if node.kind in ['VariableDeclaration', 'ConstantDeclaration'] and node.children.len() > 0:
             let first = node.children.get(0)
             if first.kind == 'TypeAnnotation' and node.children.len() < 2:
-                return Err(unsupported(node))
+                # A declaration without a value holds the zero of its type, as in the reference.
+                let declared = self.node_kind(node)
+                if declared == 'string':
+                    self.bind(node.value, self.literal_text(''))
+                else if declared == 'complex':
+                    self.bind(node.value, Operand { kind: declared, value: self.pack_complex('0.0', '0.0') })
+                else if declared in ['int8', 'int32', 'int64', 'byte', 'char', 'none']:
+                    self.bind(node.value, Operand { kind: declared, value: '0' })
+                else if declared == 'bool':
+                    self.bind(node.value, Operand { kind: declared, value: 'false' })
+                else if declared in ['float32', 'float64']:
+                    self.bind(node.value, Operand { kind: declared, value: '0.0' })
+                else:
+                    return Err(unsupported(node))
+                return Ok(false)
             let child = node.children.get(first.kind == 'TypeAnnotation' ? 1 : 0)
             if child.kind == 'LambdaExpression' and node.value != '_' and callable_parts(self.node_kind(node)).len() != 0:
                 let parameters = child.children.get(0).children

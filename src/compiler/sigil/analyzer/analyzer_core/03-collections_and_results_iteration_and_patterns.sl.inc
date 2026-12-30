@@ -298,8 +298,10 @@
         if returns_result and expected != '' and self.records.base(expected) != 'Result':
             hint := self.records.apply_type('Result', [expected, self.records.arguments(result).get(1)])
         let operand = node.children.get(0)
+        let before = self.errors.len()
         let source = self.expression_type(operand, hint)
-        if source == '':
+        # Only a ternary goes on to report the try: other operands stop at their own error.
+        if source == '' and (self.errors.len() == before or operand.kind != 'TernaryExpression'):
             return ''
         if self.records.base(source) != 'Result':
             self.error(node.token, 'E0300', 'try expression requires Result value')

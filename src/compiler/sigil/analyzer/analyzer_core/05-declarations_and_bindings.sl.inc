@@ -383,7 +383,9 @@
                 self.bind_declaration(node, result, None, binding_name=hidden)
             return
         if node.children.len() == 0:
-            self.skip(node.token)
+            let name = node.value
+            let advice = ''.join(['Declare it, as in `', name, ': Option[int32] = None`, or assign it a value later'])
+            self.error(Token { ...node.token, end_column: 0 }, 'E0300', `Cannot infer the type of '{name}' from None`, help=advice)
             return
         let scoped = self.scope != '' or self.parent_scopes.len() > 0
         let names = scoped ? self.local_names : self.module_names
@@ -399,11 +401,7 @@
         if annotated and written == '':
             return
         if annotated and node.children.len() != 2:
-            if written == 'byte':
-                # The default of a byte does not decode, and the reference reports it without a position.
-                self.error(Token { ...node.token, line: 0, column: 0, end_column: 0 }, 'E0380', 'byte literal must decode to exactly one byte')
-                return
-            if written in ['int8', 'int32', 'int64', 'float32', 'float64', 'bool', 'char', 'complex', 'ellipsis', 'none', 'string']:
+            if written in ['int8', 'int32', 'int64', 'float32', 'float64', 'bool', 'byte', 'char', 'complex', 'ellipsis', 'none', 'string']:
                 self.bind_declaration(node, written, integer_type(written) ? 0 : None)
                 return
             let shown = self.records.shown(written, source_types=true)

@@ -225,6 +225,7 @@ export class ScalarAnalysis:
     distributed_calls: set[string] = {}
     ownership_iterators: set[string] = {}
     annotated_classes: map[string, Token] = {}
+    failed_bounds: set[string] = {}
 
     fn skip(self, token: Token) -> None:
         if self.unsupported is None:
@@ -557,6 +558,9 @@ export class ScalarAnalysis:
                 let kind = self.gadt_kind(narrowed)
                 let layout = self.classes.get(self.records.base(kind))
                 let selected = node.children.get(0)
+                if kind == 'complex' and selected.kind != 'CallExpression':
+                    self.error(node.token, 'E0362', `Type 'complex' has no members`)
+                    return ''
                 let result = (layout is ClassLayout ? self.class_member(node, layout, selected, receiver, receiver_kind=kind, expected=expected) :
                               kind == '' ? '' : self.value_member(node, kind, selected, receiver, expected))
                 if narrowed != declared:
@@ -671,6 +675,9 @@ export class ScalarAnalysis:
                     return ''
                 if candidate is Signature and candidate.c_import_name == '' and candidate.native_intrinsic == '':
                     return self.specialized_function_reference(node, candidate, node, expected=expected)
+                if candidate is None and self.unresolved_name(node.value):
+                    self.error(node.token, 'E0361', `Undefined variable '{node.value}'`)
+                    return ''
         if node.kind == 'Identifier' and node.children.len() == 0:
             if self.before_instance and node.value == 'self':
                 self.error(node.token, 'E0361', `Undefined variable 'self'`,
@@ -774,10 +781,11 @@ export class ScalarAnalysis:
                 let _ = self.expression_type(node.children.get(1))
                 return ''
             if self.records.junction(source):
+                let before_index = self.errors.len()
                 let index = self.expression_type(node.children.get(1))
-                if index == '':
+                if index == '' and self.errors.len() == before_index:
                     return ''
-                if not integer_type(index):
+                if index == '' or not integer_type(index):
                     self.error(node.token, 'E0300', 'Junction index must be an integer')
                     return ''
                 return source
