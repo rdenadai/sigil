@@ -31,6 +31,11 @@
             return Ok(value)
         if self.program.is_option(self.frame.unit, kind):
             return self.optional_value(value, kind, node)
+        # A number that is written there has the type of its place.
+        let number = self.signed_number(node)
+        if number is int64 and width_of(kind) != 0 and value.form == FORM_VALUE and value.kind != 'bool':
+            if number >= lowest_of(kind) and number <= highest_of(kind):
+                return Ok(constant(number, kind))
         let wider = match value.kind:
             'byte' => kind == 'int32' or kind == 'int64'
             'int8' => kind == 'int32' or kind == 'int64'
@@ -214,10 +219,20 @@
                 return Err(gap_at(node, `{operator_text(operator)} here`))
             let same = try self.same_values(left, right, node)
             return Ok(value_term('bool', operator == '==' ? same : self.script.negated(same)))
-        if (operator not in ['==', '!=', '<', '<=', '>', '>='] or left.kind != right.kind or
-                ordered and left.kind == 'bool'):
+        # An integer is compared with a wider one as that type, which keeps its value.
+        let one = left
+        let two = right
+        let first = width_of(left.kind)
+        let second = width_of(right.kind)
+        if left.kind != right.kind and left.kind != 'bool' and right.kind != 'bool' and first != 0 and second != 0:
+            if first < second:
+                one := try self.widened(left, right.kind, node)
+            else if second < first:
+                two := try self.widened(right, left.kind, node)
+        if (operator not in ['==', '!=', '<', '<=', '>', '>='] or one.kind != two.kind or
+                ordered and one.kind == 'bool'):
             return Err(gap_at(node, `{operator_text(operator)} here`))
-        return Ok(self.script.compare(operator, left, right))
+        return Ok(self.script.compare(operator, one, two))
 
     fn link(self, node: Node, index: int64, left: Term) -> Result[Term, Gap]:
         let operators = node.children.get(0).children

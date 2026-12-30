@@ -102,7 +102,7 @@
             return Ok(None)
         if routine.effects.len() != 0:
             let plural = routine.effects.len() == 1 ? '' : 's'
-            return Err(gap_at(node, `the call of '{name}', which has the effect{plural} {', '.join(routine.effects)}`))
+            return Err(gap_at(node, `the call of '{name}', which has the effect{plural} {', '.join(routine.effects).replace('$entry.', '')}`))
         if routine.asynchronous or routine.generics.names.len() != 0:
             return Err(gap_at(node, `the call of '{name}'`))
         if routine.parameters.len() != node.children.len():

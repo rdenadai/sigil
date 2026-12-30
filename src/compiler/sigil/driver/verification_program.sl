@@ -105,7 +105,7 @@ const ENDING: list[string] = [
     'ConditionalStatement', 'ForStatement', 'LoopStatement', 'RangeExpression', 'BreakStatement', 'ContinueStatement',
     'IfStatement', 'ElseIfStatement', 'ElseStatement', 'IntegerLiteral', 'ByteLiteral', 'BooleanLiteral',
     'StringLiteral', 'StringTemplate', 'TemplateText', 'Identifier', 'UnaryExpression', 'BinaryExpression',
-    'LogicalExpression', 'ChainedComparisonExpression', 'ChainedOperands', 'ChainedOperators', 'ChainOperator',
+    'LogicalExpression', 'ChainedComparisonExpression', 'ComparisonOperands', 'ComparisonOperators', 'ComparisonOperator',
     'TernaryExpression', 'CastExpression', 'AssignmentExpression', 'CallExpression', 'ClassMemberAccess',
     'ReceiverMember', 'Parenthesized', 'Block', 'ForBindings', 'Condition', 'ContractClause', 'ContractMessage',
     'SourceEnd', 'SourceStart', 'PassStatement', 'NoneLiteral', 'RecordLiteral', 'NamedArgument',
@@ -416,6 +416,16 @@ export class Program:
     fn may_stay(self, target: Target) -> bool:
         let unit = target.unit
         let facts = self.units.get(unit)
+        # A call in a clause passes no measure on, so a clause that leads back to its function may not end.
+        let source = self.source_of(target)
+        for clause in target.routine.body:
+            if clause.kind != 'ContractClause':
+                continue
+            for node in nodes_of([clause]):
+                if node.kind == 'CallExpression':
+                    let callee = self.find(unit, node.value)
+                    if callee is Target and (self.source_of(callee) == source or self.reaches(callee, source)):
+                        return true
         for node in nodes_of(target.routine.body):
             if node.kind not in ENDING:
                 return true
@@ -427,7 +437,7 @@ export class Program:
                 continue
             if node.kind in ['LogicalExpression', 'ChainedComparisonExpression', 'StringTemplate']:
                 for child in node.children:
-                    if child.kind in ['NoneLiteral', 'RangeExpression', 'ChainedOperands', 'ChainedOperators', 'ChainOperator']:
+                    if child.kind in ['NoneLiteral', 'RangeExpression', 'ComparisonOperands', 'ComparisonOperators', 'ComparisonOperator']:
                         continue
                     let kind = facts.kinds.get(node_site(child), '')
                     if kind != '' and not self.runs_no_method(unit, kind):

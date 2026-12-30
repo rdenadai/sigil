@@ -625,6 +625,13 @@
 
     # `module.f(x)` or `module.name`.
     fn module_member(self, node: Node, member: Node) -> Result[Option[Term], Gap]:
+        if member.kind != 'CallExpression' and member.children.len() == 0:
+            let kind = refinement_storage(self.annotation(node))
+            if self.program.enumeration(self.frame.unit, kind) is not None:
+                let cases = self.program.cases(self.frame.unit, kind)
+                for index in 0..cases.len():
+                    if cases.get(index).name == member.value and cases.get(index).names.len() == 0:
+                        return Ok(self.built(kind, index, []))
         let other = self.program.module_alias(self.frame.unit, node.value)
         if other is int64:
             if member.kind == 'CallExpression':

@@ -12,7 +12,7 @@
             return Err(gap_at(subject.node, subject.reason))
         if routine.effects.len() != 0:
             let plural = routine.effects.len() == 1 ? '' : 's'
-            return Err(gap_at(subject.node, `it has the effect{plural} {', '.join(routine.effects)}`))
+            return Err(gap_at(subject.node, `it has the effect{plural} {', '.join(routine.effects).replace('$entry.', '')}`))
         # The code of a lemma is there for the solver only, so the definitions of functions count in all of it.
         self.specifying := routine.proof_only
         self.frame := Frame(subject.unit, 'none')
