@@ -193,3 +193,17 @@ def test_native_records_the_owner_of_nested_generic_specializations(native_front
     assert details[7][:4] == ("@local-function-reference", "IndexExpression", identity, twice)
     assert details[8][:4] == ("@local-function", "IndexedCall", forward, twice)
     assert details[9][:4] == ("@local-function", "CallExpression", twice, -1)
+
+
+def test_native_rejects_postfix_in_a_return_on_a_captured_name(native_frontend: None, tmp_path: Path) -> None:
+    [diagnostic] = check_local_functions(
+        tmp_path,
+        """fn main():
+    let size = 3
+    fn nested() -> int32:
+        return size++
+    print(nested())
+""",
+    )
+    assert diagnostic["code"] == "E0366"
+    assert diagnostic["message"] == "Cannot assign to captured variable 'size'"

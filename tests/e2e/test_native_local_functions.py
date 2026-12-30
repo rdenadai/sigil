@@ -383,3 +383,21 @@ fn main() -> None:
 """,
         "true\ndone\nn else nested try 2\n",
     )
+
+
+def test_local_function_parameter_does_not_mutate_the_enclosing_size(tmp_path: Path) -> None:
+    result = run_program(
+        tmp_path,
+        """fn main():
+    let size = 3
+    fn nested(size: int32) -> int32:
+        return size++
+    let (length,) = (size,)
+    let values: array[int32, length] = ![1, 2, 3]
+    print(nested(7))
+    print(size)
+    print(length)
+""",
+    )
+    assert result.returncode == 0, result.stderr
+    assert result.stdout == "7\n3\n3\n"
