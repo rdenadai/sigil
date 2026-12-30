@@ -1,6 +1,7 @@
 import std.chrono.time as time
 import std.files.fs as fs
 import std.files.io as io
+from cli_help import help_text
 from std.files.io import IoReason
 import std.files.path as path
 import std.system.env as env
@@ -383,7 +384,7 @@ fn stopped(status: int32) -> BuildPlan:
 fn help_or_build(options: BuildOptions, legacy: bool) -> BuildPlan:
     options.legacy := legacy
     if options.help:
-        print(options.run ? RUN_USAGE : BUILD_USAGE)
+        print(help_text(options.run ? 'run' : 'build'))
         return stopped(0)
     return match make_plan(options):
         Ok(value) => value
@@ -633,7 +634,7 @@ fn bad_test_source(suite: TestPlan, filename: string, problem: Error) -> int32:
 fn setup_tests(options: BuildOptions, suite: TestPlan) -> TestPlan:
     if options.help:
         suite.report := false
-        print(TEST_USAGE)
+        print(help_text('test'))
         return suite
     if options.emits != ['exe']:
         return test_option_error(suite, 'Native tests build executables')
@@ -767,7 +768,7 @@ export async fn finish_tests(suite: TestPlan) -> int32:
             else:
                 failures += 1
             if suite.json or not succeeded:
-                results.append(TestOutcome { ...result, source: file.source })
+                results.append(TestOutcome { ...result, source: file.filename })
             if not suite.json:
                 report_case(result)
         cleanup(file.build)
