@@ -211,6 +211,11 @@ string work and the steps of an HTTP JSON answer.
 [Time parsing, lookups and the hosts of large networks](ip_addresses/README.md) of `std.network.ip` in both build
 modes.
 
+### Keep-alive server
+
+[Put an HTTP server under load](keepalive/README.md) on many connections: HTTP alone, a router, and JSON, with server
+CPU per request, latency percentiles, throughput and memory.
+
 ## HTTP requests
 
 `http_requests/server.sl` answers one client on a keep-alive connection, both in one process. It prints the allocations
