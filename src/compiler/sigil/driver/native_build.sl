@@ -17,7 +17,7 @@ from project_manifest import read_metadata
 from source_project import load_project, save_comptime_cache
 from source_targets import directory_sources
 from source_unit import CompileUnit
-from test_properties import PropertySettings, property_failure_file, property_seed
+from test_properties import PropertySettings, property_failure_file, property_seed, property_signals
 from verification_command import needs_strict_verification, property_refutations, verify_source_units
 from test_report import TestOutcome, case_passed, report_case, report_case_failure, report_tests, run_case, run_property_case
 
@@ -747,7 +747,11 @@ export async fn finish_tests(suite: TestPlan) -> int32:
         return linked
     let failures: int64 = 0
     let passed: int64 = 0
+    let interrupted: int32 = 0
     for file in suite.tests:
+        if interrupted != 0:
+            cleanup(file.build)
+            continue
         if not suite.json and (not suite.fail_fast or failures == 0):
             let seeds = false
             for item in file.cases:
@@ -761,11 +765,17 @@ export async fn finish_tests(suite: TestPlan) -> int32:
                 break
             let item = file.cases.get(index)
             let program = file.build.artifacts.get(0).staged
+            if item.parameterized:
+                let _ = property_signals(true)
             let result = (item.parameterized ?
                 await run_property_case(program, file.filename, item.name, item.index, suite.capture, suite.properties,
                                         property_failure_file(path.parent(file.build.work), file.source, item.name),
                                         file.suggestions.get(item.name, [])) :
                 await run_case(program, file.filename, item.name, item.index, suite.capture))
+            if item.parameterized:
+                interrupted := property_signals(false)
+                if interrupted != 0:
+                    break
             let succeeded = case_passed(result)
             if succeeded:
                 passed += 1
@@ -776,6 +786,8 @@ export async fn finish_tests(suite: TestPlan) -> int32:
             if not suite.json:
                 report_case(result)
         cleanup(file.build)
+    if interrupted != 0:
+        return 128 + interrupted
     if suite.json:
         report_tests(results, suite.diagnostics, suite.diagnostic_file)
     else:

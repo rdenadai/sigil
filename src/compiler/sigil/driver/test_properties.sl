@@ -1,10 +1,6 @@
-import std.concurrent.worker as worker
-from std.concurrent.worker import WorkerError
 from property_cache import FailureFile, SavedProperty, is_decimal, parse_failures, render_failures
 import std.chrono.time as time
 import std.files.path as path
-import std.files.fs as fs
-from std.files.io import IoReason
 import std.files.io as io
 import std.formats.encoding as encoding
 import std.system.process as process
@@ -13,6 +9,9 @@ from std.system.process import ProcessError, ProcessResult
 from package_git_tree import package_sha256, sha256_bytes
 from build_workspace import temporary_directory
 
+extern 'C' fn sigilc_property_signals(enable: int32) -> int32
+extern 'C' fn sigilc_property_signal() -> int32
+extern 'C' fn lseek(descriptor: int32, offset: int64, whence: int32) -> int64
 extern 'C' fn getpid() -> int32
 extern 'C' fn sigilc_open_regular(filename: string, require_owner: int32) -> int32
 extern 'C' fn read(descriptor: int32, memory: ptr[byte], count: int64) -> int64
@@ -100,6 +99,14 @@ export fn property_failure_file(build_directory: string, source: string, name: s
     let filename = path.join(build_directory, `{path.stem(source)}.test.failures.json`)
     return FailureFile { path: filename, legacy: legacy, name: name }
 
+export fn property_signals(enable: bool) -> int32:
+    unsafe:
+        return sigilc_property_signals(enable ? 1 : 0)
+
+fn interrupted() -> bool:
+    unsafe:
+        return sigilc_property_signal() != 0
+
 fn pid_text() -> string:
     unsafe:
         return getpid().to_string()
@@ -162,12 +169,15 @@ fn duration_ms(name: string, fallback: int64) -> int64:
     return fallback
 
 async fn watch_case(child: process.Child, filename: string, watch: CaseWatch, limit: int64) -> None:
-    if filename == '':
-        return
     let last: Option[int64] = None
     let since = time.monotonic()
     loop true:
         await time.sleep(time.milliseconds(250.0))
+        if interrupted():
+            let _ = process.kill(child, process.SIGKILL)
+            return
+        if filename == '':
+            continue
         let current = status_word(read_bytes(filename, 8), 0)
         if current is None or current != last:
             last := current
@@ -223,6 +233,8 @@ async fn captured_process(program: string, args: list[string], filename: string,
     return Ok(ProcessResult { status: status, stdout: try await stdout, stderr: try await stderr })
 
 async fn execute(program: string, args: list[string], seconds: int64, capture: bool, filename: string = '') -> PropertyRun:
+    if interrupted():
+        return PropertyRun {}
     let watch = CaseWatch()
     let limit = duration_ms('SIGIL_PROPERTY_CASE_MS', 10000)
     let maximum = seconds == 60 ? int64(60000) : seconds == 1 ? duration_ms('SIGIL_PROPERTY_ATTEMPT_MS', 1000) : limit
@@ -287,18 +299,19 @@ fn legacy_failure(filename: string) -> Option[SavedProperty]:
 
 # Do not replace a symlink or truncate the saved cases of other properties
 # when the cache is larger than the reader can safely consume.
+# A worker would initialize the compiler globals again and create a
+# second test plan. Use the same no-follow descriptor check as read_bytes.
 fn cache_size(filename: string) -> int64:
-    return match fs.info(filename, follow=false):
-        Ok(info) => info.kind == 'file' ? info.size : -1
-        Err(problem) => problem.reason == IoReason.NotFound ? 0 : -1
+    unsafe:
+        let descriptor = sigilc_open_regular(filename, 0)
+        if descriptor < 0:
+            return descriptor == -1 ? int64(0) : int64(-1)
+        let size = lseek(descriptor, 0, 2)
+        let _ = close(descriptor)
+        return size
 
-async fn cache_size_async(filename: string) -> Result[int64, WorkerError]:
-    return await worker.join(try worker.spawn(cache_size, filename))
-
-async fn failure_entries(file: FailureFile) -> Option[map[string, SavedProperty]]:
-    let size = match await cache_size_async(file.path):
-        Ok(count) => count
-        Err(_) => int64(-1)
+fn failure_entries(file: FailureFile) -> Option[map[string, SavedProperty]]:
+    let size = cache_size(file.path)
     if size < 0 or size > 8388608:
         return None
     let bytes = read_bytes(file.path, size + 1)
@@ -313,6 +326,8 @@ fn read_failure(file: FailureFile, entries: map[string, SavedProperty]) -> Optio
     return legacy_failure(file.legacy)
 
 async fn update_entries(file: FailureFile, entries: map[string, SavedProperty]) -> None:
+    if interrupted():
+        return
     if entries.len() == 0:
         remove_temporary(file.path)
     else:
@@ -328,7 +343,7 @@ async fn update_entries(file: FailureFile, entries: map[string, SavedProperty]) 
 async fn write_failure(file: FailureFile, report: PropertyReport, choices: list[int64]) -> None:
     if choices.len() >= MAX_CHOICES:
         return
-    let entries = await failure_entries(file)
+    let entries = failure_entries(file)
     if entries is not map[string, SavedProperty]:
         return
     entries.set(file.name, SavedProperty { seed: report.seed, cases: report.cases, choices: choices })
@@ -368,7 +383,7 @@ fn simpler(left: list[int64], right: list[int64]) -> bool:
     return false
 
 fn can_try(search: ShrinkSearch) -> bool:
-    return search.remaining > 0 and search.started.elapsed().seconds() < 60.0
+    return not interrupted() and search.remaining > 0 and search.started.elapsed().seconds() < 60.0
 
 fn clear_replay(folder: string, filename: string) -> None:
     remove_temporary(filename)
@@ -376,6 +391,8 @@ fn clear_replay(folder: string, filename: string) -> None:
         let _ = rmdir(folder)
 
 async fn replay_property(search: ShrinkSearch, choices: list[int64], show: bool, mode: string = 'replay') -> PropertyReplay:
+    if interrupted():
+        return PropertyReplay { execution: PropertyRun {} }
     # One private directory per attempt prevents overwriting a file left
     # by an earlier child. Only the saved failure needs a durable write.
     let folder = match temporary_directory(path.parent(search.program)):
@@ -576,7 +593,7 @@ async fn shrink_property(search: ShrinkSearch) -> PropertyReplay:
 
 async fn saved_property(program: string, index: string, owner: string, settings: PropertySettings,
                         filename: FailureFile) -> Option[PropertyResult]:
-    let saved = await failure_entries(filename)
+    let saved = failure_entries(filename)
     if saved is not map[string, SavedProperty]:
         return None
     let previous = read_failure(filename, saved)
@@ -593,7 +610,7 @@ async fn saved_property(program: string, index: string, owner: string, settings:
             await write_failure(filename, report, search.best)
             return PropertyResult { process: reduced.execution.status, error: reduced.execution.error, report: report }
     # Keep a different counterexample written by another test runner.
-    let entries = await failure_entries(filename)
+    let entries = failure_entries(filename)
     if entries is not map[string, SavedProperty]:
         return None
     let latest = read_failure(filename, entries)
@@ -605,6 +622,8 @@ async fn saved_property(program: string, index: string, owner: string, settings:
 async fn solved_property(program: string, index: string, owner: string, settings: PropertySettings,
                          filename: FailureFile, candidates: list[list[int64]]) -> Option[PropertyResult]:
     for arguments in candidates:
+        if interrupted():
+            return None
         let search = ShrinkSearch(program, index, owner, [], settings.max_shrinks, '')
         let initial = await replay_property(search, arguments, true, mode='try')
         if not initial.failed or initial.used.len() == 0 or initial.used.len() >= MAX_CHOICES:
@@ -646,7 +665,7 @@ export async fn run_property(program: string, index: int64, settings: PropertySe
     let last = (rejected_value ? status_word(words, 8) : state) ?? -1
     let failed = last >= 0 and last < settings.count
     let report = PropertyReport { seed: settings.seed, cases: failed ? last + 1 : 0, value_failed: rejected_value }
-    if not failed or rejected_value:
+    if interrupted() or not failed or rejected_value:
         return PropertyResult { process: initial.status, error: initial.error, report: report }
     let rerun_args = [index_text, 'run', owner, shown_file, status_file, settings.seed, last.to_string(), '1']
     let rerun = await execute(program, rerun_args, 10, true)
@@ -655,7 +674,7 @@ export async fn run_property(program: string, index: int64, settings: PropertySe
     let values = shown_arguments(shown_file)
     remove_temporary(status_file)
     remove_temporary(shown_file)
-    if property_complete(rerun, replay):
+    if interrupted() or property_complete(rerun, replay):
         let final_report = PropertyReport { ...report, flaky: not initial.timeout }
         return PropertyResult { process: initial.status, error: initial.error, report: final_report }
     let choices = used_choices(replay_words)

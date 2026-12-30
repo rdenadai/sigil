@@ -6,6 +6,7 @@
 
 #include <pthread.h>
 #include <signal.h>
+#include <stdatomic.h>
 #include <sys/stat.h>
 #include <unistd.h>
 
@@ -543,6 +544,40 @@ _Noreturn void sigil_process_exit(int32_t code) {
 }
 
 #ifdef __linux__
+/* Private to the compiler's property runner. A signal can interrupt the
+ * allocator or arrive on another thread. Leave killing, reaping and file
+ * cleanup to the normal Sigil task, never the handler. */
+_Static_assert(ATOMIC_INT_LOCK_FREE == 2, "property signals require lock-free int");
+static atomic_int property_signal;
+static const int property_signals[] = {SIGTERM, SIGHUP};
+static struct sigaction property_previous[2];
+
+static void interrupt_property(int number) {
+    atomic_store_explicit(&property_signal, number, memory_order_relaxed);
+}
+
+int32_t sigilc_property_signal(void) {
+    return atomic_load_explicit(&property_signal, memory_order_relaxed);
+}
+
+int32_t sigilc_property_signals(int32_t enable) {
+    struct sigaction action = {.sa_handler = interrupt_property, .sa_flags = SA_RESTART | SA_ONSTACK};
+    sigemptyset(&action.sa_mask);
+    if (enable) atomic_store_explicit(&property_signal, 0, memory_order_relaxed);
+    for (size_t i = 0; i < sizeof(property_signals) / sizeof(property_signals[0]); ++i) {
+        int number = property_signals[i];
+        struct sigaction *previous = &property_previous[i];
+        if (enable) {
+            /* Preserve inherited ignores (e.g. nohup) and existing handlers. */
+            if (sigaction(number, NULL, previous) != 0 || previous->sa_handler != SIG_DFL ||
+                sigaction(number, &action, NULL) != 0) previous->sa_handler = SIG_ERR;
+        } else if (previous->sa_handler != SIG_ERR) {
+            sigaction(number, previous, NULL);
+        }
+    }
+    return sigilc_property_signal();
+}
+
 /* The synchronous compiler driver passes Git arguments through argv.
  * Its redirections live inside a private work directory. The caller supplies
  * packed NUL-terminated arguments, excluding argv[0]. */
