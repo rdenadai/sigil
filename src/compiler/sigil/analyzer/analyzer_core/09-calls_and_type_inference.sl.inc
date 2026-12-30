@@ -188,7 +188,14 @@
             let type_arguments = match written_types:
                 written: Node => written.children
                 None => []
-            return self.specialize_call(node, signature, arguments, bound, type_arguments, expected_result, exact_arity, origin ?? node, inherited_precondition)
+            # The enclosing declaration names the result. An empty argument
+            # has no such name and must be diagnosed at its literal.
+            let outer_name = self.open_name
+            if not signature.class_constructor:
+                self.open_name := ''
+            let inferred = self.specialize_call(node, signature, arguments, bound, type_arguments, expected_result, exact_arity, origin ?? node, inherited_precondition)
+            self.open_name := outer_name
+            return inferred
         if self.capture_types and parent_call:
             let names: list[string] = []
             let types: list[string] = []
