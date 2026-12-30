@@ -245,6 +245,10 @@
                     return expected
                 if self.errors.len() != before:
                     return ''
+            else if self.deferred_comptime and self.check_budget.checking and self.embedded_type(expected) == actual:
+                # The check has no value to prove. A build still visits every
+                # part and reports failed predicates before emitting code.
+                return expected
         let target = self.refinement_target(expected)
         if self.records.base(target) == 'Union':
             # An unrefined literal may enter exactly one compatible member.

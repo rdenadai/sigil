@@ -44,7 +44,7 @@
         let family = match node.kind:
             'ListLiteral' => 'list'
             'ArrayLiteral' => 'array'
-            _ => 'tuple'
+            _ => self.records.base(hint) == 'tuple...' ? 'tuple...' : 'tuple'
         let known = self.records.arguments(self.collection_hint(hint, family))
         let items: list[ConstantValue] = []
         let item_types: list[string] = []
@@ -80,7 +80,7 @@
             if position < 0 or position >= value.items.len():
                 return Err(constant_failure(`Runtime error: junction index {position} out of range for length {value.items.len()}`))
             return Ok(self.constant_junction(self.records.base(value.kind), [value.items.get(position)], value.kind))
-        if self.records.base(value.kind) not in ['list', 'array', 'tuple']:
+        if self.records.base(value.kind) not in ['list', 'array', 'tuple', 'tuple...']:
             return Err(unsupported(node))
         if position < 0 or position >= value.items.len():
             return Err(constant_failure('collection index is out of bounds'))
@@ -244,7 +244,7 @@
         if generic:
             let concrete: list[string] = []
             for name in layout.generics.names:
-                concrete.append(bindings.get(name, 'Unknown'))
+                concrete.append(bindings.get(`${name}`, 'Unknown'))
             contextual := enumeration is EnumLayout ? self.records.variant_result(enumeration, variant, concrete) :
                           self.records.apply_type(layout.name, concrete)
             if contextual.contains('Unknown'):

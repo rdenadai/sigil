@@ -42,6 +42,8 @@
             return self.list_literal(Node('ListLiteral', '', node.token, children), kind)
         if kind.starts_with('array['):
             return self.array_literal(Node('ArrayLiteral', '', node.token, children), kind)
+        if variadic_tuple_element(kind) != '':
+            return self.variadic_tuple_literal(Node('TupleLiteral', '', node.token, children), kind)
         if kind.starts_with('tuple['):
             return self.tuple_literal(Node('TupleLiteral', '', node.token, children), kind)
         if (stored.fields.len() == children.len() and

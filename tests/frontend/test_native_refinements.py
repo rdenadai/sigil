@@ -644,3 +644,29 @@ fn main():
     )
     result = build_and_run(native_codegen, tmp_path)
     assert (result.returncode, result.stdout, result.stderr) == (0, "true\n", "")
+
+
+@pytest.mark.e2e
+def test_comptime_keeps_generic_fields_and_variadic_elements(native_codegen: Path, tmp_path: Path) -> None:
+    (tmp_path / "main.sl").write_text(
+        """type Port = int32 where 1 <= value <= 65535
+record Box[T]:
+    item: T
+enum Tree[T]:
+    Leaf
+    Node { value: T, next: Tree[T] }
+fn tree() -> Tree[int32]:
+    return Tree.Node { value: 443, next: Tree.Leaf }
+const B: Box[Port] = comptime Box { item: 80 }
+const E: Tree[Port] = comptime tree()
+const V: tuple[Port, ...] = comptime (80, 443)
+fn main():
+    print(B.item)
+    match E:
+        Tree.Node { value } => print(value)
+        Tree.Leaf => print(0)
+    print(V)
+"""
+    )
+    result = build_and_run(native_codegen, tmp_path)
+    assert (result.returncode, result.stdout, result.stderr) == (0, "80\n443\n(80, 443)\n", "")
