@@ -228,8 +228,9 @@ fn lower_nested_decorators(node: Node, inherited: map[string, Node]) -> Node:
 # The exported syntax is needed only for the structural identity check.
 # Do not export arbitrary private declarations or copy function bodies.
 export fn generic_identity_candidate(node: Node) -> bool:
-    if (node.kind != 'FunctionDeclaration' or node.children.get(0).children.len() != 1 or
-        node.children.get(3).children.len() != 1 or node.children.get(2).children.len() != 1):
+    if (node.kind != 'FunctionDeclaration' or node.children.len() < 4 or
+        node.children.get(0).children.len() != 1 or node.children.get(3).children.len() != 1 or
+        node.children.get(2).children.len() != 1):
         return false
     let result = node.children.get(2).children.get(0)
     return (result.kind == 'ReturnStatement' and result.children.len() == 1 and result.children.get(0).kind == 'Identifier' and

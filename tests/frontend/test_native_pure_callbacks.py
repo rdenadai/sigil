@@ -297,3 +297,33 @@ pure fn p() -> int64:
     checked = run_check(native_check_binary, tmp_path, "--format=json", "main.sl")
     assert (checked.returncode, checked.stderr) == (0, "")
     assert json.loads(checked.stdout)["diagnostics"] == expected
+
+
+@pytest.mark.parametrize(
+    ("other_use", "accepted"),
+    [
+        ("", True),
+        ("fn change():\n    let alias = WORDS\n    alias.append('late')\n", False),
+        ("export WORDS\n", True),
+    ],
+)
+def test_native_purity_allows_exported_lists_until_they_are_mutated(
+    native_check_binary: Path, tmp_path: Path, capsys: pytest.CaptureFixture[str], other_use: str, accepted: bool
+) -> None:
+    from src.cli.command import main
+    from tests.frontend.native_check import run_check
+
+    entry = tmp_path / "main.sl"
+    entry.write_text(
+        "const WORDS = ['one', 'two']\n"
+        "pure fn accepts(word: string) -> bool:\n"
+        "    return WORDS.contains(word) and WORDS.len() == 2\n" + other_use,
+        encoding="utf-8",
+    )
+    assert main(["check", "--format=json", str(entry)]) == 0
+    expected = json.loads(capsys.readouterr().out)["diagnostics"]
+    assert (not expected) is accepted, expected
+    result = run_check(native_check_binary, tmp_path, "--format=json", "main.sl")
+    assert (result.returncode, result.stderr) == (0, "")
+    diagnostics = json.loads(result.stdout)["diagnostics"]
+    assert diagnostics == expected
