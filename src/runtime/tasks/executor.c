@@ -565,6 +565,8 @@ uint8_t sigil_task_run_root(sigil_task *main, void **result) {
             if (executor.poll == NULL) die("native task without a wait backend");
             /* A look at the system costs more than most rounds, and most await a Task that needs no event. */
             if (executor.ready_head == NULL) {
+                /* The wait can be long, and print keeps its text in a buffer when a pipe or a file takes it. */
+                fflush(stdout);
                 executor.poll(1);
             } else if (++rounds % ROUNDS_FOR_EACH_POLL == 0) {
                 executor.poll(0);

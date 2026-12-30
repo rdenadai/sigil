@@ -75,6 +75,7 @@ JSON object for each line, for tools that collect them:
   ask `log.enabled(Level.Debug)` first.
 - The file is opened for appending. When another program moves it away, as `logrotate` does, the
   next line starts a new one. A relative path is one of the folder where the program runs.
+- `/dev/stdout` and `/dev/stderr` name the descriptors that the program has, and are not opened again.
 - While a file cannot be opened, its lines go to the standard error output, after one line that says
   why. A wrong path would otherwise lose every line without a word.
 
@@ -109,3 +110,8 @@ JSON object for each line, for tools that collect them:
 ### Update — 2026-12-28
 
 - Linked logging configuration to environment access and typed settings.
+
+### Update — 2026-12-30
+
+- `file='/dev/stdout'` and `file='/dev/stderr'` write to the descriptor that the program already has, after the
+  buffered text of `print`. Opening them again overwrote lines of a redirected file and failed on a socket.
