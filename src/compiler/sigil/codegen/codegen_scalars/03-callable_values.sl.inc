@@ -54,17 +54,20 @@
             self.native_declarations.set(name, '\n'.join(lines))
         return Ok(self.packed_callable(kind, name, 'null'))
 
+    fn check_decorated_target(self, node: Node, target: string) -> None:
+        if node.value.starts_with('.decorator.') and node.value.ends_with('.slot'):
+            let missing = self.output(`icmp eq ptr {target}, null`)
+            let name = node.value.split('.').get(4)
+            let diagnostic = `.decorator.before_initialization.{encoding.hex(encoding.utf8(name))}`
+            self.check_decorator_value(missing, node, diagnostic, `decorated function '{name}' called before initialization`)
+
     fn call_value(self, node: Node, slot: StorageSlot, closure_kind: string) -> Result[Operand, CodegenError]:
         let parts = callable_parts(closure_kind)
         let declared = self.local_callables.get(slot.address)
         let start = self.managed_slots.len()
         let closure = self.hold_argument(self.load_slot(slot, closure_kind))
         let target = self.output(`extractvalue {CALLABLE_VALUE} {closure.value}, 0`)
-        if node.value.starts_with('.decorator.') and node.value.ends_with('.slot'):
-            let missing = self.output(`icmp eq ptr {target}, null`)
-            let name = node.value.split('.').get(4)
-            let diagnostic = `.decorator.before_initialization.{encoding.hex(encoding.utf8(name))}`
-            self.check_decorator_value(missing, node, diagnostic, `decorated function '{name}' called before initialization`)
+        self.check_decorated_target(node, target)
         let environment = self.output(`extractvalue {CALLABLE_VALUE} {closure.value}, 1`)
         let effectful = has_callable_user_effects(closure_kind)
         if effectful and self.effect_signal == 'null':
@@ -237,3 +240,68 @@
             let address = self.output(`getelementptr inbounds {shape}, ptr {environment}, i32 0, i32 {index}`)
             self.lines.append(`    store {self.layouts.payload_type(operand.kind)} {value}, ptr {address}`)
         return environment
+
+    # Recover a static continuation only for a named decorator whose entire
+    # implementation is "return another_function". Its normal initializer
+    # still evaluates and stores the callable. Other wrappers may capture an
+    # environment or choose a different implementation at runtime.
+    fn decorated_suspension_target(self, wrapper: Signature) -> Option[Signature]:
+        if wrapper.parameters.len() != 0 or wrapper.body.len() != 1 or wrapper.asynchronous:
+            return None
+        let result = wrapper.body.get(0)
+        if result.kind != 'ReturnStatement' or result.children.len() != 1:
+            return None
+        let call = result.children.get(0)
+        if (call.kind != 'CallExpression' or call.children.len() != 0 or
+            not call.value.starts_with('.decorator.') or not call.value.ends_with('.slot')):
+            return None
+        let parts = call.value.split('.')
+        if parts.len() != 6 or parts.get(4) != wrapper.name:
+            return None
+        let name = `.decorator.{parts.get(2)}.{parts.get(3)}.initialize`
+        let initializer = self.signatures.get(qualified(self.scope, name))
+        if initializer is not Signature or initializer.body.len() != 2:
+            return None
+        let variable = initializer.body.get(0)
+        if variable.kind != 'ConstantDeclaration' or variable.children.len() != 2:
+            return None
+        let binding = variable.children.get(1)
+        if binding.kind != 'DecoratorValue' or binding.children.len() != 2:
+            return None
+        let decorator = self.fixed_named_signature(binding.children.get(1))
+        if decorator is not Signature or decorator.body.len() != 1 or decorator.generics.names.len() != 0:
+            return None
+        let returned = decorator.body.get(0)
+        if returned.kind != 'ReturnStatement' or returned.children.len() != 1:
+            return None
+        let selected = self.fixed_named_signature(returned.children.get(0))
+        if (selected is not Signature or selected.name == wrapper.name or selected.parameters.len() != 0 or
+            selected.generics.names.len() != 0 or selected.return_type != wrapper.return_type or
+            selected.body.len() == 0 or selected.asynchronous or selected.measure_group != '' or not user_effects(selected)):
+            return None
+        return selected
+
+    fn fixed_named_signature(self, node: Node) -> Option[Signature]:
+        if node.kind != 'Identifier':
+            return None
+        let info = self.kinds.get(key(node.kind, node.token, node.value))
+        if info is not Annotation or info.reference_module != self.scope or info.reference_name != node.value:
+            return None
+        return self.signatures.get(qualified(self.scope, node.value))
+
+    fn check_decorated_suspension(self, subject: Node, signature: Signature) -> Result[None, CodegenError]:
+        let wrapper = self.signatures.get(qualified(self.scope, subject.value))
+        if wrapper is not Signature:
+            return Ok(None)
+        let fixed = self.decorated_suspension_target(wrapper)
+        if fixed is not Signature or fixed is not signature:
+            return Ok(None)
+        let call = wrapper.body.get(0).children.get(0)
+        let slot = self.global_slots.get(qualified(self.scope, call.value))
+        if slot is not StorageSlot:
+            return Err(unsupported(subject))
+        let value = self.load_slot(slot, slot.kind)
+        let target = self.output(`extractvalue {CALLABLE_VALUE} {value.value}, 0`)
+        self.check_decorated_target(call, target)
+        self.release(value)
+        return Ok(None)

@@ -1,6 +1,6 @@
     # Only inline a method when all possible receivers use its definition.
     # Each continuation has a slot of its own for the same retained object.
-    fn suspension_method(self, subject: Node, kind: string) -> Option[Signature]:
+    fn suspension_method(self, subject: Node, kind: string, interpolation: bool = false) -> Option[Signature]:
         if subject.children.len() != 1:
             return None
         let member = subject.children.get(0)
@@ -9,7 +9,7 @@
             return None
         let concrete = self.effect_receivers.get(slot.address, slot.kind)
         let layout = self.layouts.object_layout(concrete)
-        if layout is not LoweredClass or concrete == slot.kind and layout.bindings.len() != 0:
+        if layout is not LoweredClass or not interpolation and concrete == slot.kind and layout.bindings.len() != 0:
             return None
         let method = layout.method(member.value)
         let owner = layout.methods.get(member.value)
@@ -220,7 +220,7 @@
                 return subject
             let member = Node('CallExpression', 'to_string', part.token, [])
             let call = Node('ClassMemberAccess', part.value, part.token, [member])
-            let method = self.suspension_method(call, 'string')
+            let method = self.suspension_method(call, 'string', interpolation=true)
             if method is not Signature or method.body.len() != 1:
                 return subject
             let returned = method.body.get(0)

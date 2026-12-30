@@ -379,3 +379,36 @@ test 'a catch receives each resumed branch error in its own frame':
     match answer:
         Ok(n) => assert_eq(n, 6)
         Err(reason) => assert_eq(reason, 'unreachable')
+
+class Tag[T]:
+    fn to_string(self) -> string & {Prompt}:
+        return perform Prompt.text()
+
+test 'a specialized receiver can request a replacement in a template':
+    let tag = Tag[int32]()
+    let text = handle `<{tag}>`:
+        effect Prompt.text():
+            let a = resume 'a'
+            let b = resume 'b'
+            return `{a}{b}`
+    assert_eq(text, '<a><b>')
+
+fn use_concrete(f: Callable[int32] & {Choice}) -> (Callable[int32] & {Choice}):
+    return choose
+
+@use_concrete
+fn decorated_choice() -> int32 & {Choice}:
+    return 80 + perform Choice.first()
+
+fn decorate_route() -> int32 & {Choice}:
+    return handle decorated_choice():
+        effect Choice.first():
+            let first = resume 1
+            let second = resume 2
+            return first + second
+
+test 'a partial handler resumes a decorator replacement with its own suffix':
+    let value = handle decorate_route():
+        effect Choice.first() => resume 0
+        effect Choice.second() => resume 3
+    assert_eq(value, 9)

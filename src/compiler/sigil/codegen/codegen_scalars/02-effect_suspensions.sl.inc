@@ -184,6 +184,13 @@
                 let active = remaining.get(1)
                 let reference = active.children.get(active.children.len() - 2)
                 if self.count_effect_requests(commands, self.effect_key(reference)) == 1:
+                    let bindings = active.children.get(active.children.len() - 1)
+                    if bindings.value == 'short' and active.children.len() == 3 and active.children.get(0).kind == 'ResumeExpression':
+                        let answer = active.children.get(0)
+                        let returned = Node('ReturnStatement', 'RETURN', answer.token, [answer])
+                        let values = Node(bindings.kind, '', bindings.token, bindings.children)
+                        active := Node(active.kind, active.value, active.token, [returned, reference, values])
+                        remaining.set(1, active)
                     return self.handle_single_suspension(reduced, active, kind)
             return self.handle_effect_value(reduced, kind)
         let request_node: Option[Node] = None
@@ -469,7 +476,8 @@
         for parameter in routine.parameter_types:
             if not self.suspension_type(parameter):
                 return None
-        return routine
+        let fixed = self.decorated_suspension_target(routine)
+        return fixed is Signature ? fixed : routine
 
     fn suspension_forwarding(self, routine: Signature) -> Option[EffectForward]:
         let last = routine.body.get(routine.body.len() - 1)
@@ -514,6 +522,8 @@
         if closure is StorageSlot:
             try self.save_lambda_frame(subject, closure, frame, signature, frame_type)
             return Ok(frame)
+        if subject.kind == 'CallExpression' and subject.value != signature.name:
+            try self.check_decorated_suspension(subject, signature)
         let label = symbol(signature.module_name, signature.name)
         let arguments = try self.call_arguments(subject, signature, signature.module_name, label)
         for index in 0..arguments.len():
