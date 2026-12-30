@@ -150,31 +150,51 @@
             self.annotate(tail, kind)
         return true
 
-    fn covers_tuple_pattern(self, pattern: Node, subject: string) -> bool:
+    fn covers_tuple_pattern(self, pattern: Node, subject: string, nested: bool = false) -> bool:
+        if self.selected_pattern_types.contains(constant_site(pattern)):
+            return false
         if pattern.kind == 'BindingPattern':
-            return self.covers_tuple_pattern(pattern.children.get(0), subject)
+            return self.covers_tuple_pattern(pattern.children.get(0), subject, nested)
         if pattern.kind == 'OrPattern':
             for choice in pattern.children:
-                if self.covers_tuple_pattern(choice, subject):
-                    return true
-            return false
+                if self.covers_tuple_pattern(choice, subject, nested) == nested:
+                    return nested
+            return not nested
         if pattern.kind != 'TuplePattern' and covers_fixed_tuple(pattern):
             let payload = self.records.base(subject) == 'Option' ? self.records.arguments(subject).get(0) : subject
             let owner = self.records.enum_type(payload)
             return owner is not EnumLayout or owner.records.get(variant_name(pattern)) is None
         if pattern.kind == 'StructPattern':
-            # A field pattern on a known class does not discriminate variants.
-            # Keep Option, Union and protocol subjects refutable.
+            # Fixed tuples admit records directly. A class pattern needs
+            # a surrounding record or a tuple with a rest pattern.
+            let record_layout = self.records.get(subject)
             let layout = self.classes.get(self.records.base(subject))
-            if layout is not ClassLayout:
+            if self.records.enum_type(subject) is EnumLayout:
+                return false
+            if record_layout is not RecordLayout and (not nested or layout is not ClassLayout):
                 return false
             for field in pattern.children:
-                if field.kind != 'MapEntry' or not irrefutable(field.children.get(0)):
+                if field.kind == 'RestPattern':
+                    continue
+                let kind = ''
+                if record_layout is RecordLayout:
+                    let entry = record_layout.field(field.value)
+                    if entry is RecordField:
+                        kind := self.records.substitute(entry.kind, self.records.bindings(record_layout, subject))
+                else if layout is ClassLayout:
+                    let attribute = layout.fields.get(field.value)
+                    if attribute is ClassField:
+                        kind := self.records.substitute(attribute.kind, self.records.class_bindings(subject))
+                if kind == '' or not self.covers_tuple_pattern(field.children.get(0), kind, true):
                     return false
             return true
         if pattern.kind != 'TuplePattern' or self.records.base(subject) != 'tuple':
             return false
         let types = self.records.arguments(subject)
+        let allow_nominal = nested
+        for child in pattern.children:
+            if child.kind == 'RestPattern':
+                allow_nominal := true
         let offset: int64 = 0
         for index in 0..pattern.children.len():
             let part = pattern.children.get(index)
@@ -182,7 +202,7 @@
                 offset := types.len() - pattern.children.len()
                 continue
             let position = index + offset
-            if position < 0 or position >= types.len() or not self.covers_tuple_pattern(part, types.get(position)):
+            if position < 0 or position >= types.len() or not self.covers_tuple_pattern(part, types.get(position), allow_nominal):
                 return false
         return true
 
