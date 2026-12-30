@@ -62,6 +62,10 @@
         let argument = arguments.get(0)
         let source = self.expression_type(argument)
         if source == '':
+            for index in 1..arguments.len():
+                let other = arguments.get(index)
+                if other.kind == 'Identifier' and self.unresolved_name(other.value) and not self.functions.contains(other.value):
+                    let _ = self.expression_type(other)
             return ''
         let detail = terminal ? '' : ' as its first argument'
         let layout = self.classes.get(self.records.base(source))
