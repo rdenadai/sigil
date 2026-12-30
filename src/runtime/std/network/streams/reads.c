@@ -28,8 +28,17 @@ static void complete_collect(reader *waiting, const failure *error) {
     if (error != NULL) {
         result->error = failure_error(error);
     } else {
-        result->bytes = sigil_list_new(waiting->byte_ops, waiting->collected, waiting->collected_size);
-        if (result->bytes == NULL) sigil_abort_oom();
+        uint8_t *data = waiting->collected;
+        size_t capacity = waiting->capacity, length = waiting->collected_size;
+        if (length != 0 && length < capacity) {
+            uint8_t *packed = realloc(data, length);
+            if (packed != NULL) {
+                data = packed;
+                capacity = length;
+            }
+        }
+        result->bytes = sigil_list_adopt(waiting->byte_ops, data, length, capacity);
+        waiting->collected = NULL;
     }
     sigil_task_complete(waiting->task, result);
 }

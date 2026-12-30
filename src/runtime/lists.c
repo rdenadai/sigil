@@ -104,6 +104,17 @@ static uint8_t sigil_list_reserve(sigil_list *list, uint64_t required) {
     return 1;
 }
 
+sigil_list *sigil_list_adopt(const sigil_type_ops *ops, void *data, uint64_t length, uint64_t capacity) {
+    sigil_list *list = calloc(1, sizeof(*list));
+    if (list == NULL) sigil_abort_oom();
+    list->ops = *ops;
+    list->refcount = 1;
+    list->length = length;
+    list->capacity = capacity;
+    list->data = data;
+    return list;
+}
+
 sigil_list *sigil_list_new(const sigil_type_ops *ops, const void *values, uint64_t length) {
     if (ops == NULL || ops->size == 0 || ops->alignment == 0 || (length != 0 && values == NULL)) {
         return NULL;
@@ -417,12 +428,15 @@ uint8_t sigil_list_set(sigil_list *list, uint64_t index, const void *value) {
         sigil_value_copy(&list->ops, stored, value);
     } else {
         /* The new value may be reachable only through the old one, so own it first. */
-        uint8_t *replacement = sigil_payload_alloc(&list->ops, 1);
+        _Alignas(max_align_t) uint8_t scratch[64];
+        uint8_t *replacement = list->ops.size <= sizeof scratch && list->ops.alignment <= _Alignof(max_align_t)
+            ? scratch
+            : sigil_payload_alloc(&list->ops, 1);
         if (replacement == NULL) return 0;
         sigil_value_copy(&list->ops, replacement, value);
         sigil_value_release(&list->ops, stored);
         memcpy(stored, replacement, (size_t)list->ops.size);
-        free(replacement);
+        if (replacement != scratch) free(replacement);
     }
     if (!unchanged) ++list->mutation_version;
     return 1;
@@ -531,7 +545,8 @@ static uint8_t sigil_merge(const sigil_type_ops *ops, uint8_t **data, uint64_t l
     while (ordered < length && SIGIL_IN_ORDER(source + (ordered - 1) * size, source + ordered * size)) ++ordered;
     *changed = ordered < length;
     if (!*changed) return 1;
-    uint8_t *merged = sigil_payload_alloc(ops, capacity);
+    uint8_t *original = source;
+    uint8_t *merged = sigil_payload_alloc(ops, length);
     if (merged == NULL) return 0;
     for (uint64_t width = 1; width < length; width = width > length / 2 ? length : width * 2) {
         for (uint64_t start = 0; start < length;) {
@@ -552,6 +567,11 @@ static uint8_t sigil_merge(const sigil_type_ops *ops, uint8_t **data, uint64_t l
         source = *data;
     }
 #undef SIGIL_IN_ORDER
+    if (source != original && length < capacity) {
+        memcpy(original, source, (size_t)length * size);
+        *data = original;
+        merged = source;
+    }
     free(merged);
     return 1;
 }

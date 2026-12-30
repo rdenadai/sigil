@@ -66,7 +66,7 @@ static sigil_matrix *arrange(const char *operation, const sigil_matrix *source, 
     for (int64_t after = axis + 1; after < source->rank; ++after) step *= source->shape[after];
     size_t bytes = sigil_matrix_element_sizes[source->dtype], item = sigil_matrix_element_sizes[dtype];
     /* The items and the room to sort them first, because they can need the larger alignment. */
-    uint8_t *items = malloc((size_t)length * (2 * item + bytes));
+    uint8_t *items = malloc((size_t)length * (2 * item + (positions ? bytes : 0)));
     if (items == NULL) sigil_abort_oom();
     uint8_t *spare = items + (size_t)length * item, *values = spare + (size_t)length * item;
     for (int64_t start = 0; start < source->size; start += (start + 1) % step == 0 ? (length - 1) * step + 1 : 1) {
@@ -85,6 +85,22 @@ sigil_matrix *sigil_matrix_sort(const sigil_matrix *source, int64_t axis) {
 
 sigil_matrix *sigil_matrix_argsort(const sigil_matrix *source, int64_t axis) {
     return arrange("matrix.argsort", source, axis, 1);
+}
+
+/* A global reduction can sort the contiguous copy directly. */
+static sigil_matrix *sorted_flat(const char *operation, const sigil_matrix *source) {
+    sigil_matrix_dtype dtype = (sigil_matrix_dtype)source->dtype;
+    sigil_matrix *sorted = sigil_matrix_allocate(operation, dtype, 1, &source->size);
+    if (source->size == 0) return sorted;
+    size_t bytes = (size_t)source->size * sigil_matrix_element_sizes[dtype];
+    memcpy(sorted->data, source->data, bytes);
+    if (source->size > 1) {
+        void *spare = malloc(bytes);
+        if (spare == NULL) sigil_abort_oom();
+        KERNELS[0][dtype](NULL, sorted->data, spare, source->size);
+        free(spare);
+    }
+    return sorted;
 }
 
 /* quantiles */
@@ -136,14 +152,8 @@ sigil_matrix *sigil_matrix_quantile(const sigil_matrix *source, uint8_t whole, i
     }
     int narrow = source->dtype == SIGIL_MATRIX_FLOAT32;
     int64_t shape[SIGIL_MATRIX_MAX_RANK] = {1}, step = 1, length = source->size;
-    sigil_matrix *flat = NULL, *result = NULL;
-    if (whole) {
-        flat = sigil_matrix_allocate(operation, (sigil_matrix_dtype)source->dtype, 1, &source->size);
-        if (source->size != 0) {
-            memcpy(flat->data, source->data, (size_t)source->size * sigil_matrix_element_sizes[source->dtype]);
-        }
-        axis = 0;
-    } else {
+    sigil_matrix *result = NULL;
+    if (!whole) {
         sigil_matrix_check_axis(operation, source, axis);
         memcpy(shape, source->shape, (size_t)source->rank * sizeof(int64_t));
         length = shape[axis];
@@ -159,7 +169,7 @@ sigil_matrix *sigil_matrix_quantile(const sigil_matrix *source, uint8_t whole, i
         sigil_matrix_write_shape(&note, source->rank, source->shape);
         sigil_matrix_stop(operation, &note);
     }
-    sigil_matrix *sorted = arrange(operation, whole ? flat : source, axis, 0);
+    sigil_matrix *sorted = whole ? sorted_flat(operation, source) : arrange(operation, source, axis, 0);
     int64_t count = whole ? 1 : result->size;
     for (int64_t index = 0; index < count; ++index) {
         int64_t start = index / step * step * length + index % step;
@@ -168,7 +178,6 @@ sigil_matrix *sigil_matrix_quantile(const sigil_matrix *source, uint8_t whole, i
         else ((double *)(void *)out)[index] = value;
     }
     sigil_matrix_release(sorted);
-    sigil_matrix_release(flat);
     return result;
 }
 
@@ -214,10 +223,7 @@ static void (*const SEARCHES[])(const void *, int64_t, const void *, int64_t *, 
 sigil_matrix *sigil_matrix_unique(const sigil_matrix *source) {
     sigil_matrix_dtype dtype = (sigil_matrix_dtype)source->dtype;
     size_t bytes = sigil_matrix_element_sizes[dtype];
-    sigil_matrix *flat = sigil_matrix_allocate("matrix.unique", dtype, 1, &source->size);
-    memcpy(flat->data, source->data, (size_t)source->size * bytes);
-    sigil_matrix *sorted = arrange("matrix.unique", flat, 0, 0);
-    sigil_matrix_release(flat);
+    sigil_matrix *sorted = sorted_flat("matrix.unique", source);
     int64_t kept = DISTINCT[dtype](sorted->data, sorted->size);
     sigil_matrix *result = sigil_matrix_allocate("matrix.unique", dtype, 1, &kept);
     memcpy(result->data, sorted->data, (size_t)kept * bytes);

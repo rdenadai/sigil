@@ -104,8 +104,10 @@ void sigil_sqlite_request_release(request *dropped) {
         free(dropped->parameters[index].name);
         free(dropped->parameters[index].bytes);
     }
-    for (int index = 0; index < dropped->column_count; ++index) free(dropped->columns[index]);
-    free(dropped->columns);
+    if (dropped->kind != REQUEST_NEXT) {
+        for (int index = 0; index < dropped->column_count; ++index) free(dropped->columns[index]);
+        free(dropped->columns);
+    }
     free(dropped->parameters);
     free(dropped->cells);
     free(dropped->bytes);

@@ -170,18 +170,18 @@ static void spread(const char *operation, const sigil_matrix *source, uint8_t *o
         sigil_matrix_stop(operation, &note);
     }
     int narrow = source->dtype == SIGIL_MATRIX_FLOAT32;
-    double *mean = malloc((size_t)width * 2 * sizeof(double) + (size_t)source->size * sizeof(double));
+    int direct = source->dtype == SIGIL_MATRIX_FLOAT64;
+    double *mean = malloc(((size_t)width * 2 + (direct ? 0 : (size_t)source->size)) * sizeof(double));
     if (mean == NULL) sigil_abort_oom();
-    double *squares = mean + width, *values = squares + width;
-    for (int64_t at = 0; at < source->size; ++at) {
+    double *squares = mean + width, *converted = squares + width;
+    const double *values = direct ? (const double *)(const void *)source->data : converted;
+    for (int64_t at = 0; !direct && at < source->size; ++at) {
         if (narrow) {
-            values[at] = (double)((const float *)(const void *)source->data)[at];
-        } else if (source->dtype == SIGIL_MATRIX_FLOAT64) {
-            values[at] = ((const double *)(const void *)source->data)[at];
+            converted[at] = (double)((const float *)(const void *)source->data)[at];
         } else {
             int64_t value = sigil_matrix_read_integer(source->data, at, source->dtype);
             if (!sigil_matrix_is_exact(value, 53)) stop(operation, MEAN, source, at);
-            values[at] = (double)value;
+            converted[at] = (double)value;
         }
     }
     for (int64_t block = 0; block < outer; ++block, values += length * width) {
