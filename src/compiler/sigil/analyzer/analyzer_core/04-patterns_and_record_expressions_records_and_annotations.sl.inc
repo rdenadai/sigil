@@ -160,8 +160,14 @@
                     return ''
                 let arguments: list[string] = []
                 for argument in written.children:
+                    let before = self.errors.len()
                     let kind = self.annotation(argument)
                     if kind == '':
+                        if self.errors.len() == before + 1:
+                            let problem = self.errors.get(before)
+                            if problem.code == 'E0361' and self.lookup(problem.token.value) >= 0:
+                                self.errors.set(before, AnalysisIssue { token: argument.token, code: 'E0372',
+                                    message: 'Generic type argument must name a type, not a value' })
                         return ''
                     arguments.append(kind)
                 if enumeration.generics.bounds.len() != 0:
@@ -490,9 +496,11 @@
                 let placed = generic ? self.record_numeric_literal(target, actual, value) : actual
                 if not self.can_store(target, placed, value):
                     let noun = self.records.owner_of_variant(layout.name) is not None ? 'Variant' : 'Record'
-                    self.error(argument.token, 'E0303', `Cannot assign {placed} to {target}`,
-                               note=`{noun} field '{argument.value}' is declared as {target}`,
-                               help=self.place_help(value, placed, target, `Pass a value of type {target}`))
+                    let wanted = self.records.shown(target, source_types=true)
+                    let supplied = self.records.shown(placed, source_types=true)
+                    self.error(argument.token, 'E0303', `Cannot assign {supplied} to {wanted}`,
+                               note=`{noun} field '{argument.value}' is declared as {wanted}`,
+                               help=self.place_help(value, placed, target, `Pass a value of type {wanted}`))
                     return ''
         if not spread and layout.invariants.len() > 0 and self.records.ordered.contains(layout):
             self.known_invariants(node, layout)
@@ -642,7 +650,7 @@
             let noun = self.records.owner_of_variant(layout.name) is not None ? 'Variant' : 'Record'
             self.error(member.token, 'E0303', `Cannot assign {self.records.shown(actual, source_types=true)} to {self.records.shown(kind, source_types=true)}`,
                        note=`{noun} field '{member.value}' is declared as {self.records.shown(kind, source_types=true)}`,
-                       help=self.place_help(initializer, actual, kind, `Pass a value of type {self.records.shown(kind, source_types=true)}`))
+                       help=self.place_help(initializer, actual, kind, `Provide a value of type {self.records.shown(kind, source_types=true)}`))
             return ''
         return kind
 
