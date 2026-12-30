@@ -103,7 +103,8 @@
             return target
         if (target.contains('.refined.') or actual.contains('.refined.')) and self.records.accepts(target, actual):
             return target
-        if self.records.base(target) == 'Option' and self.records.accepts(target, actual):
+        if self.records.base(target) == 'Option' and (self.records.accepts(target, actual) or
+            self.contains_protocol_element(target) and self.can_store(target, actual, value)):
             return target
         if self.classes.get(self.records.base(target)) is ClassLayout and self.records.accepts(target, actual):
             return target

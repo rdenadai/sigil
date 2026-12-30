@@ -395,6 +395,8 @@ export class RecordLayouts:
         let pending = [provided]
         loop pending.len() > 0:
             let current = pending.pop() ?? provided
+            if current == 'Error' and expected == 'sigil_module_3_std_8_language_4_core___Error' and self.protocol_layout(current) is None:
+                return expected
             let actual_core = self.core_equality_name(current)
             let expected_core = self.core_equality_name(expected)
             if (current == expected or match_family and self.base(current) == expected or
