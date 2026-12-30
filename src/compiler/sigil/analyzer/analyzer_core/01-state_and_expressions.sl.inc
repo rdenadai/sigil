@@ -471,7 +471,8 @@ export class ScalarAnalysis:
                 (node.value in ['Matrix', 'Result'] or self.records.get(node.value) is RecordLayout)):
                 return self.aggregate_static_member(node, expected)
             if self.before_instance and node.value in ['self', 'super']:
-                self.error(node.token, 'E0361', `Undefined variable '{node.value}'`)
+                self.error(node.token, 'E0361', `Undefined variable '{node.value}'`,
+                           help='The object does not exist yet: use a static method or the other parameters, or `self` in the body of `new`')
                 return ''
             if node.value == 'super' and self.current_class != '':
                 return self.super_method(node, expected)
@@ -562,7 +563,8 @@ export class ScalarAnalysis:
                     return self.specialized_function_reference(node, candidate, node, expected=expected)
         if node.kind == 'Identifier' and node.children.len() == 0:
             if self.before_instance and node.value == 'self':
-                self.error(node.token, 'E0361', `Undefined variable 'self'`)
+                self.error(node.token, 'E0361', `Undefined variable 'self'`,
+                           help='The object does not exist yet: use a static method or the other parameters, or `self` in the body of `new`')
                 return ''
             let binding = self.lookup(node.value)
             if binding >= 0:

@@ -85,6 +85,57 @@
                    note=`The statement on line {statement.line} runs first and can reach it`,
                    help='Declare the class above that statement')
 
+    fn initializer_members(self, node: Node, uses: list[Node]) -> None:
+        if node.kind == 'ClassMemberAccess' and node.value == 'self' and node.children.len() > 0:
+            uses.append(node.children.get(0))
+        for child in node.children:
+            self.initializer_members(child, uses)
+
+    fn check_initializer_methods(self, layout: ClassLayout, field: Node, position: int64) -> bool:
+        let pending: list[Node] = []
+        self.initializer_members(field, pending)
+        if pending.len() == 0:
+            return true
+        let above: map[string, Node] = {}
+        let own: set[string] = {}
+        for index in 2..layout.node.children.len():
+            let member = layout.node.children.get(index)
+            if member.kind in ['ClassAttribute', 'ClassMethod']:
+                own.add(member.value)
+                if index < position:
+                    above.set(member.value, member)
+        for member in pending:
+            if own.contains(member.value) and not above.contains(member.value) and member.value != 'new':
+                self.error(member.token, 'E0362', `Unknown member '{member.value}' on '{layout.node.value}'`)
+                return false
+        let checked: set[string] = {}
+        loop pending.len() > 0:
+            let name = (pending.pop() ?? field).value
+            let method = above.get(name)
+            if checked.contains(name) or method is not Node or method.kind != 'ClassMethod':
+                continue
+            checked.add(name)
+            let used: list[Node] = []
+            self.initializer_members(method, used)
+            for member in used:
+                let later = member.value
+                if own.contains(later) and not above.contains(later):
+                    self.error(field.token, 'E0367', `Field '{field.value}' calls '{name}', which uses '{later}', declared after the field`,
+                               help=`Declare '{later}' above the field, or set the field in the constructor`)
+                    return false
+                pending.append(member)
+        return true
+
+    fn check_static_receiver(self, node: Node) -> bool:
+        if node.kind in ['ClassMemberAccess', 'Identifier'] and node.value in ['self', 'super']:
+            self.error(node.token, 'E0361', `Undefined variable '{node.value}'`,
+                       help='A static method has no object: remove `static`, or take the object as a parameter')
+            return false
+        for child in node.children:
+            if not self.check_static_receiver(child):
+                return false
+        return true
+
     fn class_body(self, layout: ClassLayout) -> None:
         self.current_class := layout.name
         self.self_kind := layout.self_kind
@@ -100,6 +151,8 @@
                     continue
                 let field = layout.fields.get(member.value)
                 if field is ClassField and field.initialized:
+                    if not self.check_initializer_methods(layout, member, index):
+                        continue
                     let value = member.children.get(member.children.get(0).kind == 'TypeAnnotation' ? 1 : 0)
                     let enclosing = self.collecting_effects
                     self.collecting_effects := field.initializer_effects
@@ -122,6 +175,8 @@
                 if method is ClassMethod and method.is_abstract:
                     self.analyze_abstract_contracts(layout, method)
                 else if method is ClassMethod:
+                    if method.is_static and not self.check_static_receiver(member):
+                        continue
                     self.constructor := member.value == 'new'
                     let initial_errors = self.errors.len()
                     if self.constructor:
