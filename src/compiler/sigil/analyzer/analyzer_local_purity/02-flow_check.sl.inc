@@ -1,3 +1,11 @@
+    fn cause_place(self, cause: Cause, home: string) -> string:
+        if cause.home != home:
+            let unit = self.units.get(cause.home)
+            if unit is ModuleExports and unit.source_filename != '':
+                let parts = unit.source_filename.split('/')
+                return `{parts.get(parts.len() - 1)}:{cause.line}`
+        return `line {cause.line}`
+
     fn first_impurity(self, frame: Frame) -> Option[PurityFailure]:
         let facts = frame.facts
         let choice = self.first_of(frame)
@@ -27,20 +35,17 @@
         for position in 1..steps.len():
             let index = int64(last.callee)
             let name = self.names.get(index, self.flow.frames.get(index).name)
+            let speaker = name == '<lambda>' ? 'The lambda' : `'{name}'`
             last := steps.get(position)
-            let step = `'{name}' {last.text} at line {last.line}`
+            let place = self.cause_place(last, first.home)
+            let step = `{speaker} {last.text} at {place}`
             note := note == '' ? step : `{note}; {step}`
         let description = first.site == last.site ? first.text : `{first.text}, which {last.text}`
         let code = 'E0390'
         if fact.kind == 'read':
             let writer = self.writers.get(fact.subject)
             if writer is Cause:
-                let place = `line {writer.line}`
-                if writer.home != first.home:
-                    let source = self.units.get(writer.home)
-                    let filename = source is ModuleExports ? source.source_filename : ''
-                    let parts = filename.split('/')
-                    place := `{parts.get(parts.len() - 1)}:{writer.line}`
+                let place = self.cause_place(writer, first.home)
                 let prefix = `It changes at {place}`
                 note := note == '' ? prefix : `{prefix}; {note}`
             return PurityFailure { token: token, description: `{description}, which can change`, code: 'E0392',

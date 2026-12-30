@@ -69,7 +69,7 @@
                         let target = interface_layout.source_name
                         let action = `calls '{target}.{node.value}', which the protocol does not declare pure`
                         let tick = '`'
-                        let help = `Declare '{node.value}' with {tick}pure fn{tick} in the protocol '{target}', or drop {tick}pure{tick}`
+                        let help = `Declare '{node.value}' with {tick}pure fn{tick} in the protocol '{target}'`
                         return PurityFailure { token: node.token, description: action, action: action, reason: action, help: help }
             if info.reference_module in ['@method', '@method-fallback', '@super']:
                 return self.dispatch(node, info, module_name)

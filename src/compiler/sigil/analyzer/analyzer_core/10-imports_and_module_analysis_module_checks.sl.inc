@@ -96,8 +96,9 @@
                 self.error(failure.token, failure.code, `{subject} {failure.description}`,
                            note=failure.note, help=''.join([change, ', or drop `pure`']))
             else:
+                let help = failure.help == '' ? 'Remove the statement' : failure.help
                 self.error(failure.token, 'E0390', `{subject} {failure.description}`,
-                           note=failure.note, help=failure.help == '' ? 'Remove the statement, or drop `pure`' : failure.help)
+                           note=failure.note, help=''.join([help, ', or drop `pure`']))
 
     fn check_purity_promises(self) -> None:
         for signature in self.local_functions.values():
