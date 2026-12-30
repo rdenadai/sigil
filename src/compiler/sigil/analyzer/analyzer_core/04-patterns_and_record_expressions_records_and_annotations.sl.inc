@@ -82,7 +82,8 @@
                 self.error(node.token, 'E0362', `Enum '{owner.source_name}' has no variant '{variant}'`,
                            help=self.variant_names(owner))
                 return ''
-        if names.len() == 1 and self.unresolved_name(node.value):
+        if (names.len() == 1 and self.unresolved_name(node.value) or
+            names.len() > 1 and self.module_paths.get(names.get(0)) is None and self.lookup(names.get(0)) < 0 and self.unresolved_name(names.get(0))):
             self.error(node.token, 'E0361', `Unknown record '{node.value}'`)
         else:
             self.skip(node.token)
@@ -239,7 +240,8 @@
                     let index = self.lookup(expression.value)
                     if index == FAILED_BINDING or self.failed_initializers.contains(index):
                         return ''
-                if expression.kind == 'CallExpression' or (expression.kind == 'Identifier' and not self.pending_integer(expression) and self.integer_constant(expression) is None and
+                if (expression.kind == 'CallExpression' or expression.kind == 'BinaryExpression' and expression.children.get(0).kind == 'Identifier' and
+                    self.lookup(expression.children.get(0).value) < 0 and not self.module_number_names.contains(expression.children.get(0).value)) or (expression.kind == 'Identifier' and not self.pending_integer(expression) and self.integer_constant(expression) is None and
                     (not self.signature_phase or self.module_number_names.contains(expression.value))):
                     self.error(node.token, 'E0380', 'Array length must be a non-negative compile-time integer',
                                help=self.comptime_length_help(expression))
@@ -617,7 +619,9 @@
             if has_default:
                 let initializer = member.children.get(written ? 1 : 0)
                 if kind.contains('$'):
-                    self.error(member.token, 'E0372', `Generic record field default for '{member.value}' cannot depend on a type parameter`)
+                    let variant = self.records.enum_type(layout.source_name.split('.').get(0)) is not None
+                    let noun = variant ? 'variant' : 'record'
+                    self.error(member.token, 'E0372', `Generic {noun} field default for '{member.value}' cannot depend on a type parameter`)
                     return
                 if self.literal_field_default(initializer):
                     if not kind.contains('.refined.'):

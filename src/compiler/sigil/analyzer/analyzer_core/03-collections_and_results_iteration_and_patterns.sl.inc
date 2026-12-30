@@ -298,8 +298,9 @@
         if returns_result and expected != '' and self.records.base(expected) != 'Result':
             hint := self.records.apply_type('Result', [expected, self.records.arguments(result).get(1)])
         let operand = node.children.get(0)
+        let before = self.errors.len()
         let source = self.expression_type(operand, hint)
-        if source == '':
+        if source == '' and (self.errors.len() == before or operand.kind == 'PipeExpression'):
             return ''
         if self.records.base(source) != 'Result':
             self.error(node.token, 'E0300', 'try expression requires Result value')
