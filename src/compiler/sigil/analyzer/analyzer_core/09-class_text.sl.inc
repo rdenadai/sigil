@@ -16,7 +16,7 @@
 
     fn composite_text_kind(self, kind: string) -> bool:
         let family = self.records.base(kind)
-        return family in ['list', 'array', 'set', 'map', 'tuple', 'Option', 'Result'] or self.records.contains(kind) or self.records.enum_type(kind) is EnumLayout
+        return family in ['list', 'array', 'set', 'map', 'tuple', 'Option', 'Result', 'Union'] or self.records.contains(kind) or self.records.enum_type(kind) is EnumLayout
 
     fn remember_text_evaluation(self, node: Node, kind: string) -> None:
         if self.module_name != '' and self.current_signature is Signature:
