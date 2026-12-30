@@ -297,3 +297,22 @@ def test_complex_default_is_zero(native_codegen: Path, tmp_path: Path) -> None:
     )
     result = build_and_run(native_codegen, tmp_path)
     assert (result.returncode, result.stdout, result.stderr) == (0, "true\n", "")
+
+
+def test_union_payload_checked_after_record_specialization(native_codegen: Path, tmp_path: Path) -> None:
+    source = tmp_path / "main.sl"
+    for argument, expected in [("string", []), ("Result[int32, int32]", [("E0381", 4, 16)])]:
+        source.write_text(
+            f"""record Box[T]:
+    value: Result[union[int32, T], int32]
+
+fn take(value: Box[{argument}]) -> None:
+    return
+""",
+            encoding="utf-8",
+        )
+        result = subprocess.run(
+            [native_codegen, "check", "--format=json", source], check=True, text=True, capture_output=True, timeout=20
+        )
+        issues = json.loads(result.stdout)["diagnostics"]
+        assert [(item["code"], item["line"], item["column"]) for item in issues] == expected

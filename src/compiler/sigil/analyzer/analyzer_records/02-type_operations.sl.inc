@@ -146,6 +146,35 @@
                 (layout.module_name == 'std.system.settings' and layout.node.value == 'Secret') or
                 (layout.module_name == 'std.language.weak' and layout.node.value == 'Weak'))
 
+    # Check unions after applying a record's arguments too. A type
+    # parameter may be stored in a union even when a particular choice
+    # for it has no representation there.
+    pub fn record_unions_supported(self, kind: string, seen: set[string]) -> bool:
+        if kind == JSON_TYPE or self.specialization_grows(kind) or not seen.add(kind):
+            return true
+        let family = self.base(kind)
+        if family == 'Union':
+            for member in self.arguments(kind):
+                if member.starts_with('$') or numeric_type(member) or member in ['bool', 'string', 'char']:
+                    continue
+                if self.base(member) in ['map', 'Matrix', 'list', 'set', 'tuple', 'tuple...', 'Option']:
+                    continue
+                if self.enum_type(member) is EnumLayout or self.get(member) is RecordLayout or self.persistent_collection(member):
+                    continue
+                return false
+        else if family in ['array', 'list', 'set', 'map', 'Option', 'Result', 'range', 'tuple', 'tuple...'] or self.persistent_collection(kind):
+            for part in self.arguments(kind):
+                if not self.record_unions_supported(part, seen):
+                    return false
+        else if family != kind:
+            let layout = self.get(kind)
+            if layout is RecordLayout:
+                let mapping = self.bindings(layout, kind)
+                for field in layout.fields:
+                    if not self.record_unions_supported(self.substitute(field.kind, mapping), seen):
+                        return false
+        return true
+
     pub fn unsupported_record_class(self, kind: string) -> string:
         # A junction stores a managed handle rather than the inline class ABI.
         if kind == JSON_TYPE or self.standard_value_class(kind) or self.junction(kind):

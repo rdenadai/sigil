@@ -599,6 +599,11 @@ export class RecordLayouts:
             if protocol_type is RecordLayout and protocol_type.generics.bounds.len() > 0:
                 return self.validate_bounds(protocol_type.generics, self.bindings(protocol_type, kind), active, token)
             let owner = self.get(shape.base)
-            if owner is RecordLayout and owner.generics.bounds.len() > 0:
-                return self.validate_bounds(owner.generics, self.bindings(owner, kind), active, token)
+            if owner is RecordLayout:
+                if owner.generics.bounds.len() > 0:
+                    let failure = self.validate_bounds(owner.generics, self.bindings(owner, kind), active, token)
+                    if failure is AnalysisIssue:
+                        return failure
+                if not self.record_unions_supported(kind, {}):
+                    return AnalysisIssue { token: token, code: 'E0381', message: 'Record field cannot store unsupported value ABI' }
         return None

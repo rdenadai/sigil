@@ -568,8 +568,9 @@
                 if not written:
                     layout.inferred_fields.set(member.value, member.token)
                 layout.defaults.set(member.value, initializer)
-            if self.records.base(kind) == 'Result' and self.records.base(self.records.arguments(kind).get(0)) == 'Union':
-                self.skip(member.token)
+            if not self.records.record_unions_supported(kind, {}):
+                let noun = self.records.owner_of_variant(layout.name) is None ? 'Record' : 'Variant'
+                self.error(member.token, 'E0381', `{noun} field cannot store unsupported value ABI`)
                 return
             let unsupported = self.records.unsupported_record_class(kind)
             if unsupported != '':
