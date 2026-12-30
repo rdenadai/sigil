@@ -37,7 +37,8 @@
                     hint := matching.get(0)
             if child.kind == 'JunctionLiteral' and scalar_place != '':
                 hint := expected
-            let literal_float = wide_real and argument_rank(child) == 1
+            let literal_float = wide_real and (argument_rank(child) == 1 or
+                                child.kind == 'IntegerLiteral' and integer_literal(child.value) is None)
             let actual = self.expression_type(child, literal_float ? '@wide-float' : hint)
             if actual == '':
                 return ''

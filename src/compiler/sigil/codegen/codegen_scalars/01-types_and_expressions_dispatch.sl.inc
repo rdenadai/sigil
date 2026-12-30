@@ -149,7 +149,7 @@
             return self.primitive_method_value(node, object_call.reference_name, kind)
         if object_call is Annotation and object_call.reference_module in ['@primitive-refinement', '@check-refinement-literal']:
             return self.cast_refinement_literal(node, kind)
-        if object_call is Annotation and object_call.reference_module == '@refinement-literal':
+        if object_call is Annotation and object_call.reference_module in ['@integer-constant', '@refinement-literal']:
             return Ok(Operand { kind: kind, value: object_call.reference_name })
         if object_call is Annotation and object_call.reference_module == '@junction-number' and object_call.reference_name != '':
             return Ok(Operand { kind: kind, value: object_call.reference_name })

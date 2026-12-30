@@ -378,14 +378,13 @@
             # Unlike the quotient, a remainder always fits its dividend's width.
             if node.token.kind == '%' and lhs is not None and b != 0:
                 return b == -1 ? 0 : a % b
-            if lhs is None or rhs is None or not fits_int32(a) or not fits_int32(b):
+            if lhs is None or rhs is None:
                 return None
-            return match node.token.kind:
-                '+' => a + b
-                '-' => a - b
-                '*' => a * b
-                '//' => b == 0 ? None : a // b
-                _ => None
+            if node.token.kind in ['+', '-', '*']:
+                return self.wide_integer_operation(node.token.kind, lhs, rhs)
+            if node.token.kind == '//' and b != 0 and fits_int32(a) and fits_int32(b):
+                let quotient = a // b
+                return fits_int32(quotient) ? quotient : None
         return None
 
     fn fixed_integer(self, node: Node) -> bool:

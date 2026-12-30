@@ -504,6 +504,10 @@
             self.error(node.token, 'E0300', `Cannot assign {supplied} to {wanted}`,
                        note=`The declaration requires {wanted}`,
                        help=self.place_help(initializer, actual, declared, `Provide a value of type {wanted}`))
+        else if declared != actual and number is int64 and initializer.kind == 'BinaryExpression' and self.fixed_integer(initializer):
+            # Changing the storage width of a fixed expression also changes
+            # the width at which its proven value is materialized.
+            self.annotate(initializer, declared, '@integer-constant', string(number))
         else if declared != actual and self.records.base(declared) == 'Iterator' and self.records.base(actual) == 'Iterator':
             self.annotate(initializer, declared, '@iterator-conversion', actual)
         let scalar: Option[ScalarConstant] = None
