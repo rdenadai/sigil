@@ -423,13 +423,17 @@
         let call = nested.children.get(0)
         let clause = nested.children.get(1)
         let count = clause.children.len() - 2
+        if placeholders is list[string] and count >= 3 and call.kind == 'CallExpression':
+            let repeated = self.repeated_callback_requests(routine, subject, call, clause, placeholders)
+            if repeated.len() != 0:
+                return repeated
         if (call.kind == 'CallExpression' and count == 2 and clause.children.get(count + 1).children.len() == 0 and
             clause.children.get(0).kind == 'ForStatement' and clause.children.get(1).kind == 'ReturnStatement'):
             let captured = self.forward_print_capture(routine, call, clause, returned)
             if captured.len() > 0:
                 return captured
         if (call.kind != 'CallExpression' or call.children.len() != 0 or clause.children.get(count + 1).children.len() != 0 or
-            count < 1 or clause.children.get(count - 1).kind not in ['ReturnStatement', 'ResumeExpression', 'ConditionalStatement']):
+            count < 1 or clause.children.get(count - 1).kind not in ['ReturnStatement', 'ResumeExpression', 'ConditionalStatement', 'TryStatement']):
             return statements
         let invoked = call.value
         let position = routine.parameter_index(call.value)
@@ -452,6 +456,10 @@
             if inline.len() != 0:
                 return inline
         let final_action = clause.children.get(count - 1)
+        if count == 1 and final_action.kind == 'TryStatement' and source.return_type == routine.return_type:
+            let expanded = self.forward_result_try(source, clause, routine)
+            if expanded is Node:
+                return [expanded]
         if final_action.kind == 'ConditionalStatement':
             if count != 1 or source.body.len() != 1 or source.return_type != routine.return_type:
                 return statements
@@ -577,11 +585,11 @@
             children.append(replacement)
         return Node(node.kind, node.value, node.token, children)
 
-    fn terminal_clause_value(self, node: Node) -> bool:
-        if node.kind in ['ResumeExpression', 'AbortExpression', 'HandleExpression', 'TryExpression', 'TryStatement']:
+    fn terminal_clause_value(self, node: Node, caught: bool = false) -> bool:
+        if node.kind in ['ResumeExpression', 'AbortExpression', 'HandleExpression', 'TryStatement'] or node.kind == 'TryExpression' and not caught:
             return false
         for child in node.children:
-            if not self.terminal_clause_value(child):
+            if not self.terminal_clause_value(child, caught=caught):
                 return false
         return true
 

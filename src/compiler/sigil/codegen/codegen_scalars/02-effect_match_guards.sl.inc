@@ -393,6 +393,8 @@
             let step = commands.get(position)
             if step.kind == 'LoopStatement' and position > 0 and self.stage_counter_echo(commands, position, operation, output, placeholders):
                 continue
+            if step.kind == 'ForStatement' and self.stage_sparse_range(step, operation, output, placeholders):
+                continue
             if step.kind != 'ForStatement' or step.children.len() != 3:
                 output.append(step)
                 continue

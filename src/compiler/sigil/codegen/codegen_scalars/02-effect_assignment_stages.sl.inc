@@ -235,3 +235,111 @@
             if not self.stage_literal(child, saved):
                 return false
         return true
+
+    # A callback that immediately wraps its answer in Ok has no remaining
+    # effects. Keep the entire try/catch/finally in the resumption and
+    # perform that conversion only on the path returning through resume.
+    fn forward_result_try(self, callback: Signature, clause: Node, routine: Signature) -> Option[Node]:
+        if callback.body.len() != 2 or sum_parts(callback.return_type).len() != 2:
+            return None
+        let first = callback.body.get(0)
+        let last = callback.body.get(1)
+        if (first.kind != 'VariableDeclaration' or first.children.len() == 0 or
+            last.kind != 'ReturnStatement' or last.children.len() != 1):
+            return None
+        let request = first.children.get(first.children.len() - 1)
+        let wrapped = last.children.get(0)
+        if (request.kind != 'PerformExpression' or request.children.len() != 1 or
+            self.effect_key(request.children.get(0)) != self.effect_key(clause.children.get(1)) or
+            wrapped.kind != 'CallExpression' or wrapped.value != 'Ok' or wrapped.children.len() != 1 or
+            wrapped.children.get(0).kind != 'Identifier' or wrapped.children.get(0).value != first.value or
+            self.node_kind(first) != self.node_kind(request)):
+            return None
+        let protected = clause.children.get(0)
+        let block = protected.children.get(0)
+        let steps = self.expose_forwarded_requests(block.children, routine)
+        if steps.len() == 0:
+            return None
+        for index in 0..(steps.len() - 1):
+            if not self.terminal_clause_value(steps.get(index), caught=protected.children.len() > 2):
+                return None
+        for index in 1..protected.children.len():
+            if not self.terminal_clause_value(protected.children.get(index)):
+                return None
+        let returned = steps.get(steps.len() - 1)
+        if returned.kind != 'ReturnStatement' or returned.children.len() != 1:
+            return None
+        let resume_node = returned.children.get(0)
+        if (resume_node.kind != 'ResumeExpression' or resume_node.children.len() != 1 or
+            self.node_kind(resume_node.children.get(0)) != self.node_kind(request) or
+            not self.terminal_clause_value(resume_node.children.get(0))):
+            return None
+        let result = Node(wrapped.kind, wrapped.value, wrapped.token, resume_node.children)
+        steps.set(steps.len() - 1, Node(returned.kind, returned.value, returned.token, [result]))
+        let parts: list[Node] = [...protected.children]
+        parts.set(0, Node(block.kind, block.value, block.token, steps))
+        return Node(protected.kind, protected.value, protected.token, parts)
+
+    # A literal equality guard partitions an exclusive range into a
+    # quiet prefix, one request, and a quiet suffix. Keep both loops
+    # intact so arithmetic still traps at the original statement.
+    fn stage_sparse_range(self, step: Node, operation: string, output: list[Node], placeholders: list[string]) -> bool:
+        if step.children.len() != 3 or step.children.get(2).children.len() != 1:
+            return false
+        let names = step.children.get(0)
+        let domain = step.children.get(1)
+        let block = step.children.get(2)
+        let choice = block.children.get(0)
+        if (names.children.len() != 1 or names.children.get(0).kind != 'IdentifierPattern' or
+            domain.kind != 'RangeExpression' or domain.value != '..' or domain.children.len() != 2 or
+            choice.kind != 'ConditionalStatement' or choice.children.len() != 2 or
+            choice.children.get(0).kind != 'IfStatement' or choice.children.get(1).kind != 'ElseStatement'):
+            return false
+        let name = names.children.get(0).value
+        let arm = choice.children.get(0)
+        let fallback = choice.children.get(1).children
+        let condition = arm.children.get(0)
+        if (not self.literal_index_test(condition, name) or arm.children.get(1).children.len() != 1 or
+            fallback.len() != 1 or fallback.get(0).kind != 'AssignmentExpression'):
+            return false
+        let update = arm.children.get(1).children.get(0)
+        if (update.kind != 'AssignmentExpression' or update.token.value != ':=' or update.children.get(0).kind != 'Identifier' or
+            update.children.get(0).value == name or not self.suspension_quiet_statement(fallback.get(0), {update.children.get(0).value}, true)):
+            return false
+        let expression = update.children.get(1)
+        if (expression.kind != 'BinaryExpression' or expression.children.get(0).kind != 'Identifier' or
+            expression.children.get(0).value != update.children.get(0).value or not self.suspension_value(self.node_kind(expression))):
+            return false
+        let request = expression.children.get(1)
+        if (request.kind != 'PerformExpression' or request.children.len() != 1 or
+            self.effect_key(request.children.get(0)) != operation or self.node_kind(request) != self.node_kind(expression)):
+            return false
+        let lower = domain.children.get(0)
+        let upper = domain.children.get(1)
+        let index = condition.children.get(1)
+        for bound in [lower, upper, index]:
+            if bound.kind != 'IntegerLiteral' or bound.value != '0' and not self.positive_loop_count(bound.value):
+                return false
+        if int64(index.value) < int64(lower.value) or int64(index.value) >= int64(upper.value):
+            return false
+        let locals: list[Node] = []
+        for previous in output:
+            if previous.kind == 'VariableDeclaration' and previous.value == update.children.get(0).value:
+                locals.append(previous)
+        if locals.len() != 1 or self.node_kind(locals.get(0)) != self.node_kind(expression):
+            return false
+        let quiet = Node(block.kind, block.value, block.token, fallback)
+        if lower.value != index.value:
+            let prefix = Node(domain.kind, domain.value, domain.token, [lower, index])
+            output.append(Node(step.kind, step.value, step.token, [names, prefix, quiet]))
+        let saved = self.stage_binding(expression, self.node_kind(expression), output, placeholders)
+        output.append(Node(update.kind, update.value, update.token, [update.children.get(0), saved]))
+        if int64(index.value) + 1 < int64(upper.value):
+            let resume_at = Node(index.kind, `{int64(index.value) + 1}`, index.token, [])
+            let id = key(index.kind, index.token, resume_at.value)
+            if self.kinds.get(id) is None:
+                placeholders.append(id)
+                self.kinds.set(id, Annotation { kind: index.kind, token: index.token, value: resume_at.value, inferred: self.node_kind(index) })
+            let suffix = Node(domain.kind, domain.value, domain.token, [resume_at, upper])
+            output.append(Node(step.kind, step.value, step.token, [names, suffix, quiet]))
+        return true

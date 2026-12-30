@@ -153,7 +153,37 @@
         let statements = routine.body
         let wrapped: Option[Node] = None
         let cleanup: list[Node] = []
-        if statements.len() == 1 and statements.get(0).kind == 'TryStatement':
+        let prefix: list[Node] = []
+        let outside: int64 = 0
+        # A partial handler can leave several operations, each with a
+        # distinct payload. Preserve the outer bindings for a discarded
+        # frame and execute the post-handle suffix only on completion.
+        let temp: list[string] = []
+        let scoped = self.delegated_scope(statements, routine, subject, temp)
+        if temp.len() > 0:
+            for id in temp:
+                let _ = self.kinds.remove(id)
+            return None
+        let envelope = scoped.get(scoped.len() - 1)
+        if envelope.kind == 'EffectBoundTry' and envelope.children.len() == 3:
+            wrapped := envelope
+            cleanup := envelope.children.get(1).children
+            outside := scoped.len() - 1
+            for index in 0..outside:
+                prefix.append(scoped.get(index))
+            statements := envelope.children.get(0).children
+            if statements.len() == 0:
+                return None
+            let initial = statements.get(0)
+            if (initial.kind != 'VariableDeclaration' or initial.children.len() == 0 or
+                not self.suspension_input_call(initial.children.get(initial.children.len() - 1))):
+                return None
+            prefix.append(initial)
+            let remaining: list[Node] = []
+            for index in 1..statements.len():
+                remaining.append(statements.get(index))
+            statements := remaining
+        else if statements.len() == 1 and statements.get(0).kind == 'TryStatement':
             let block = statements.get(0)
             if block.children.len() != 2 or block.children.get(1).kind != 'FinallyClause':
                 return None
@@ -168,6 +198,12 @@
         let kinds = routine.parameter_types.clone()
         for parameter in routine.parameters:
             names.add(parameter.value)
+        for binding in prefix:
+            let stored = self.node_kind(binding)
+            if names.contains(binding.value) or not self.suspension_type(stored):
+                return None
+            names.add(binding.value)
+            kinds.append(stored)
         for statement in statements:
             if statement.kind not in ['VariableDeclaration', 'ConstantDeclaration'] or statement.children.len() == 0:
                 break
@@ -204,7 +240,7 @@
             return None
         let _ = kinds.pop()
         let remainder = self.suspension_remainder(wrapped, statements, stages.len() - 1)
-        let suspension = EffectSuspension(routine, contract, initial, cleanup, [], [], 0, remainder, kinds, None)
+        let suspension = EffectSuspension(routine, contract, initial, cleanup, prefix, prefix, outside, remainder, kinds, None)
         suspension.stages := stages
         suspension.stage_clauses := actions
         let shared: list[string] = []
@@ -244,3 +280,163 @@
             let address = self.output(`getelementptr inbounds {shape}, ptr {frame}, i32 0, i32 {index + offset}`)
             let value = self.output(`load {self.layouts.payload_type(kind)}, ptr {address}`)
             self.bind(bindings.get(index).value, Operand { kind: kind, value: value })
+
+    fn provider_body_suspension(self, node: Node, clause: Node, kind: string, provider: ScalarFunction,
+                                entry: Signature, placeholders: list[string]) -> Result[Operand, CodegenError]:
+        let subject = node.children.get(0)
+        let statements = entry.body
+        let wrapped: Option[Node] = None
+        let cleanup: list[Node] = []
+        let outer = statements.get(0)
+        if (statements.len() == 1 and outer.kind == 'TryStatement' and outer.children.len() == 2 and
+            outer.children.get(1).kind == 'FinallyClause'):
+            wrapped := outer
+            cleanup := outer.children.get(1).children
+            statements := outer.children.get(0).children
+        let outside: int64 = 0
+        if wrapped is None and provider.scope == self.scope:
+            statements := self.terminal_handler_body(statements, entry, subject)
+            # The concrete provider knows the substituted type of a
+            # callback's result and the frame layout used by its cleanup.
+            let supplied: list[Node] = []
+            for arg in subject.children:
+                if arg.kind != 'TypeArguments' and arg.kind == 'Identifier' and self.local_or_global(arg.value) is None:
+                    supplied.append(arg)
+            if supplied.len() == entry.parameters.len():
+                let invocation = Node(subject.kind, subject.value, subject.token, supplied)
+                let concrete = Signature(entry.name, entry.token, entry.parameters, entry.parameter_types,
+                                         entry.return_type, entry.body, GenericParameters())
+                let scoped = provider.delegated_scope(statements, concrete, invocation, placeholders)
+                let envelope = scoped.get(scoped.len() - 1)
+                if envelope.kind == 'EffectBoundTry':
+                    let active: list[Node] = []
+                    outside := scoped.len() - 1
+                    for index in 0..outside:
+                        active.append(scoped.get(index))
+                    wrapped := envelope
+                    cleanup := envelope.children.get(1).children
+                    statements := [...active, ...envelope.children.get(0).children]
+        statements := provider.expose_forwarded_requests(statements, entry)
+        let prefix: list[Node] = []
+        let saved: list[Node] = []
+        let kinds = entry.parameter_types.clone()
+        let names: set[string] = {}
+        for parameter in entry.parameters:
+            names.add(parameter.value)
+        let target = clause.children.get(clause.children.len() - 2)
+        let operation = self.effect_key(target)
+        # Resolve explicit fields and implicit defaults in the provider's
+        # annotation table after substituting its concrete generic arguments.
+        statements := provider.expose_record_requests(statements, operation, placeholders)
+        let requests = provider.count_effect_requests(statements, operation)
+        if requests > 1 and wrapped is None and node.children.len() == 2 and statements.len() > 0:
+            let start = statements.get(0)
+            if start.kind in ['VariableDeclaration', 'ConstantDeclaration'] and start.children.len() > 0:
+                let first_request = provider.aggregate_stage_request(start.children.get(start.children.len() - 1), names)
+                if first_request is Node:
+                    let contract = try self.effect_operation(target)
+                    let frame = EffectSuspension(entry, contract, first_request, [], [], [], 0, statements, kinds, None)
+                    if provider.plan_binding_stages(frame, operation, requests, names):
+                        return self.emit_suspension(node, clause, kind, frame, provider=provider)
+        for statement in statements:
+            if statement.kind == 'CallExpression' and statement.value == 'print' and provider.plain_effect_print(statement):
+                prefix.append(statement)
+                continue
+            if statement.kind not in ['VariableDeclaration', 'ConstantDeclaration'] or statement.children.len() == 0:
+                break
+            let value = statement.children.get(statement.children.len() - 1)
+            if value.kind == 'PerformExpression':
+                break
+            let stored = provider.node_kind(statement)
+            if (statement.value == '_' or names.contains(statement.value) or not provider.suspension_type(stored)
+                or not provider.suspension_prefix_expression(value)):
+                return Err(unsupported(statement))
+            names.add(statement.value)
+            saved.append(statement)
+            prefix.append(statement)
+            kinds.append(stored)
+        if prefix.len() == statements.len():
+            return Err(unsupported(clause))
+        let first = statements.get(prefix.len())
+        let request = first
+        if first.kind in ['ReturnStatement', 'VariableDeclaration', 'ConstantDeclaration'] and first.children.len() > 0:
+            request := first.children.get(first.children.len() - 1)
+        if request.kind != 'PerformExpression':
+            return Err(unsupported(clause))
+        if (provider.effect_key(request.children.get(request.children.len() - 1)) != operation or
+            requests != 1 or
+            provider.count_effect_requests(cleanup, operation) != 0):
+            return Err(unsupported(clause))
+        for index in 0..(request.children.len() - 1):
+            if not provider.suspension_input_call(request.children.get(index)):
+                return Err(unsupported(request))
+        let contract = try self.effect_operation(target)
+        let remainder = provider.suspension_remainder(wrapped, statements, prefix.len())
+        let frame = EffectSuspension(entry, contract, request, cleanup, prefix, saved, outside, remainder, kinds, None)
+        return self.emit_suspension(node, clause, kind, frame, provider=provider)
+
+    # Repeated resumes of a partial handler re-enter its unhandled
+    # operation independently. Frame bindings must own earlier results
+    # while later answers are explored, including managed object aliases.
+    fn repeated_callback_requests(self, routine: Signature, subject: Node, call: Node, clause: Node,
+                                  placeholders: list[string]) -> list[Node]:
+        let position = routine.parameter_index(call.value)
+        let count = clause.children.len() - 2
+        if (position < 0 or subject.children.len() != routine.parameters.len() or call.children.len() > 1 or
+            clause.children.get(count + 1).children.len() != 0):
+            return []
+        let supplied = subject.children.get(position)
+        if supplied.kind != 'Identifier' or self.local_or_global(supplied.value) is StorageSlot:
+            return []
+        let entry = self.signatures.get(qualified(self.scope, supplied.value))
+        if (entry is not Signature or entry.module_name != self.scope or entry.return_type != routine.return_type or
+            entry.parameters.len() != call.children.len() or entry.asynchronous or entry.measure_group != '' or
+            entry.generics.names.len() != 0 or self.has_precondition(entry) or entry.body.len() != 3):
+            return []
+        let first = entry.body.get(0)
+        let second = entry.body.get(1)
+        let end = entry.body.get(2)
+        for step in [first, second]:
+            if step.kind != 'VariableDeclaration' or step.children.len() == 0:
+                return []
+            let value = step.children.get(step.children.len() - 1)
+            if value.kind != 'PerformExpression' or value.children.len() != 1:
+                return []
+        let initial = first.children.get(first.children.len() - 1)
+        let next = second.children.get(second.children.len() - 1)
+        let operation = self.effect_key(clause.children.get(count))
+        if (self.effect_key(initial.children.get(0)) != operation or self.effect_key(next.children.get(0)) == operation or
+            end.kind != 'ReturnStatement' or end.children.len() != 1 or end.children.get(0).kind != 'Identifier'):
+            return []
+        let finish = clause.children.get(count - 1)
+        if finish.kind != 'ReturnStatement' or finish.children.len() != 1 or finish.children.get(0).kind != 'Identifier':
+            return []
+        let returned = end.children.get(0)
+        let receiver = returned.value != second.value
+        if receiver:
+            if (entry.parameters.len() != 1 or returned.value != entry.parameters.get(0).value or
+                call.children.get(0).kind != 'Identifier' or routine.parameter_index(call.children.get(0).value) < 0 or
+                self.node_kind(call.children.get(0)) != routine.return_type):
+                return []
+        else if call.children.len() != 0 or self.node_kind(next) != routine.return_type:
+            return []
+        let selected: int64 = -1
+        for index in 0..(count - 1):
+            let binding = clause.children.get(index)
+            if binding.kind != 'VariableDeclaration' or binding.children.len() == 0:
+                return []
+            let action = binding.children.get(binding.children.len() - 1)
+            if action.kind != 'ResumeExpression' or action.children.len() != 1 or not self.stage_literal(action.children.get(0), {}):
+                return []
+            if binding.value == finish.children.get(0).value:
+                selected := index
+        if selected < 0:
+            return []
+        let steps: list[Node] = []
+        let result = returned
+        for index in 0..(count - 1):
+            let value = self.stage_binding(next, self.node_kind(next), steps, placeholders)
+            if index == selected:
+                result := receiver ? call.children.get(0) : value
+        steps.append(Node(finish.kind, finish.value, finish.token, [result]))
+        return steps
