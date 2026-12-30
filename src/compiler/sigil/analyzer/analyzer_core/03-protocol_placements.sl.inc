@@ -23,6 +23,9 @@
         if target == CORE_STRINGABLE and (numeric_type(concrete) or concrete in ['bool', 'char', 'string', 'none'] or
                                           self.records.enum_type(concrete) is EnumLayout):
             return self.unboxed_protocol_issue(self.records.shown(concrete, source_types=true), 'Stringable', token)
+        if (target == CORE_COMPARABLE and self.classes.get(self.records.base(concrete)) is None and
+            self.records.get(self.records.base(concrete)) is None and self.records.orderable(concrete, generics)):
+            return self.unboxed_protocol_issue(self.records.shown(concrete, source_types=true), 'Comparable', token)
         if target in [CORE_EQUATABLE, CORE_HASHABLE]:
             let protocol_name = target == CORE_HASHABLE ? 'Hashable' : 'Equatable'
             let base = self.records.base(concrete)

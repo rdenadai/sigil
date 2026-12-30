@@ -10,6 +10,13 @@
         let base = unit.layouts.base(kind)
         let seen: set[string] = {}
         let result = self.flow.arena.make()
+        # E0393 enforces the inherited promise independently. Only mutable
+        # returns still need a walk through the overrides to recover aliases.
+        let contract = self.classes.get(declared)
+        if contract is ClassLayout:
+            let requirement = contract.methods.get(operation)
+            if requirement is ClassMethod and requirement.signature.pure and not self.can_change(requirement.signature.return_type):
+                return result
         for concrete in self.classes.values():
             if concrete.is_abstract or not concrete.order.contains(base):
                 continue

@@ -29,6 +29,25 @@
             payload := self.records.arguments(payload).get(0)
         return payload == JSON_TYPE and self.json_comparison_literal(operand) ? JSON_TYPE : ''
 
+    # Contextualize an empty operand only when its shape picks a unique
+    # member. Ambiguous literals still need an explicit type annotation.
+    fn comparison_collection_context(self, expected: string, operand: Node) -> string:
+        if self.records.base(expected) != 'Union':
+            return self.collection_context(expected)
+        let family = match operand.kind:
+            'ListLiteral' => 'list'
+            'ArrayLiteral' => 'array'
+            'MapLiteral' => 'map'
+            'SetLiteral' => 'set'
+            _ => ''
+        let candidate = ''
+        for member in self.records.arguments(expected):
+            if self.records.base(member) == family:
+                if candidate != '':
+                    return ''
+                candidate := member
+        return candidate
+
     fn binary_type(self, node: Node, expected: string = '') -> string:
         let operator = node.token.kind
         let lhs = node.children.get(0)
@@ -66,14 +85,14 @@
         let right_matrix = rhs.kind == 'MatrixLiteral' and self.records.base(left) == 'Matrix'
         let right_json = compare ? self.json_comparison_context(left, rhs) : ''
         let right_collection = (right_json != '' ? right_json :
-            compare and self.needs_collection_context(rhs, direct=true) ? self.collection_context(left) : '')
+            compare and self.needs_collection_context(rhs, direct=true) ? self.comparison_collection_context(left, rhs) : '')
         let right_hint = (right_matrix ? left : widen ? '@wide-float' : right_collection != '' ? right_collection :
                           compare ? self.optional_comparison_hint(left, rhs) :
                           left == 'float64' and (self.literal_arithmetic(rhs) or self.is_numeric_choice(rhs, left)) ? '@wide-float' : '')
         let right = presence_test ? self.option_storage_type(rhs) : self.expression_type(rhs, right_hint)
         if defer_left and right != '':
             let json_hint = self.json_comparison_context(right, lhs)
-            left := self.expression_type(lhs, json_hint != '' ? json_hint : self.collection_context(right))
+            left := self.expression_type(lhs, json_hint != '' ? json_hint : self.comparison_collection_context(right, lhs))
         if short_circuit:
             self.narrowed := self.common_narrowing([previous, self.narrowed])
             # Junctions distribute eagerly. Only scalar booleans can skip the RHS.

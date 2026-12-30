@@ -288,7 +288,7 @@
             return ''
         let accepts = match protocol_name:
             'Hashable' => self.hashable(actual, active, 0)
-            'Comparable' => numeric_type(actual) and actual != 'complex' or actual in ['string', 'char']
+            'Comparable' => numeric_type(refinement_storage(actual)) and refinement_storage(actual) != 'complex' or refinement_storage(actual) in ['string', 'char']
             'Sized' => actual == 'string' or self.base(actual) in ['list', 'set', 'map', 'array', 'tuple', 'tuple...']
             'Addable' => numeric_type(actual)
             'Subtractable' => numeric_type(actual)

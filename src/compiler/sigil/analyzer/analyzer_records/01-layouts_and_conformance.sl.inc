@@ -7,6 +7,7 @@ from parser_ast import Node
 from analyzer_scalars import compatible, integer_literal, fits_int32, floating_type, minimum_integer_magnitude, numeric_type, refinement_name, refinement_storage, type_name
 from analyzer_symbols import AnalysisIssue, Annotation, Binding, GenericParameters, Signature, SpecializedCall
 
+export const CORE_COMPARABLE = 'sigil_module_3_std_8_language_4_core___Comparable'
 export const CORE_EQUATABLE = 'sigil_module_3_std_8_language_4_core___Equatable'
 export const CORE_HASHABLE = 'sigil_module_3_std_8_language_4_core___Hashable'
 export const CORE_STRINGABLE = 'sigil_module_3_std_8_language_4_core___Stringable'
@@ -341,7 +342,8 @@ export class RecordLayouts:
             'Equatable' => CORE_EQUATABLE
             'Hashable' => CORE_HASHABLE
             'Stringable' => CORE_STRINGABLE
-            'Cloneable' or 'Comparable' or 'Addable' or 'Subtractable' or 'Multipliable' or 'Divisible' or 'Negatable' => `sigil_module_3_std_8_language_4_core___{name}`
+            'Comparable' => CORE_COMPARABLE
+            'Cloneable' or 'Addable' or 'Subtractable' or 'Multipliable' or 'Divisible' or 'Negatable' => `sigil_module_3_std_8_language_4_core___{name}`
             _ => ''
         return self.protocols.get(builtin) is RecordLayout ? builtin : name
 
