@@ -118,7 +118,7 @@ fn workspace_roots(project: ProjectManifest, replacement: Option[ProjectManifest
     return Ok(roots)
 
 fn describe(entry: LockEntry) -> string:
-    return entry.version == '' ? entry.source : `{entry.version} from {entry.source}`
+    return entry.has_version ? `{entry.version} from {entry.source}` : entry.source
 
 fn lock_changes(old: map[string, LockEntry], entries: map[string, LockEntry], stale: list[string]) -> list[string]:
     let changes = stale.clone()
@@ -202,7 +202,7 @@ fn fetch_registry(request: GitRequest) -> Result[LockEntry, Error]:
     if cache_folder(chosen.checksum) is None:
         let git = GitRequest { name: request.name, source: `git+{chosen.repository}`, checksum: chosen.checksum, index_url: index }
         let _ = try materialize(git)
-    return Ok(LockEntry { source: `{source}#{file.commit}`, version: chosen.version,
+    return Ok(LockEntry { source: `{source}#{file.commit}`, version: chosen.version, has_version: true,
                           repository: chosen.repository, checksum: chosen.checksum })
 
 fn fetch_remote(request: GitRequest) -> Result[LockEntry, Error]:
@@ -210,7 +210,7 @@ fn fetch_remote(request: GitRequest) -> Result[LockEntry, Error]:
         return fetch_registry(request)
     let package = try materialize(request)
     let version = request.checksum.starts_with(OLD_CHECKSUM) ? request.version : package.version
-    return Ok(LockEntry { source: package.source, version: version,
+    return Ok(LockEntry { source: package.source, version: version, has_version: version != '',
                           checksum: package.checksum, repository: '' })
 
 export record ManifestEdit:

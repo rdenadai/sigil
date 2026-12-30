@@ -33,6 +33,7 @@ export record ProjectManifest:
     lines: list[string]
     name: string
     version: string
+    has_version: bool
     dependencies: map[string, ProjectDependency]
     members: Option[list[string]] = None
     members_line: int64 = 0
@@ -117,9 +118,9 @@ fn package_field_failure(filename: string, text: string, field: string, message:
             return manifest_failure(filename, message, text, line=number, column=index + 1)
     return manifest_failure(filename, message, text)
 
-fn package_details(filename: string, text: string, tables: map[string, Json]) -> Result[tuple[string, string], SourceFailure]:
+fn package_details(filename: string, text: string, tables: map[string, Json]) -> Result[tuple[string, string, bool], SourceFailure]:
     if tables.contains('workspace') and not tables.contains('package'):
-        return Ok(('', ''))
+        return Ok(('', '', false))
     let absent: Json = None
     let package = tables.get('package', absent)
     if package is map[string, Json]:
@@ -127,9 +128,9 @@ fn package_details(filename: string, text: string, tables: map[string, Json]) ->
         if name is string and package_identifier(name):
             let version = package.get('version', absent)
             if not package.contains('version'):
-                return Ok((name, ''))
+                return Ok((name, '', false))
             if version is string:
-                return Ok((name, version))
+                return Ok((name, version, true))
             return Err(package_field_failure(filename, text, 'version', '[package] version must be a string'))
     return Err(package_field_failure(filename, text, 'name', '[package] name must be an identifier'))
 
@@ -350,7 +351,7 @@ fn parse_manifest(folder: string, filename: string, text: string, tables: map[st
     if not script and tables.contains('workspace'):
         members_line := section_lines(text, 'workspace').get('members', 0)
         members := try workspace_members(filename, text, tables.get('workspace', absent), members_line)
-    let (name, version) = script ? ('', '') : try package_details(filename, text, tables)
+    let (name, version, has_version) = script ? ('', '', false) : try package_details(filename, text, tables)
     let registries = try read_registries(filename, text, tables, offset)
     let dependencies: map[string, ProjectDependency] = {}
     if tables.contains('dependencies'):
@@ -362,7 +363,8 @@ fn parse_manifest(folder: string, filename: string, text: string, tables: map[st
         dependencies := try read_dependencies(filename, text, section, registries, offset)
     let (solver, strict) = script ? ('', false) : try verification_settings(filename, text, tables)
     return Ok(ProjectManifest { root: folder, filename: filename, lines: source_lines(text),
-                                name: name, version: version, dependencies: dependencies, registries: registries,
+                                name: name, version: version, has_version: has_version,
+                                dependencies: dependencies, registries: registries,
                                 members: members, members_line: members_line,
                                 verification_solver: solver, verification_strict: strict })
 

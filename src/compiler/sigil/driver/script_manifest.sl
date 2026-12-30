@@ -1,5 +1,6 @@
 import std.files.path as path
 from compiler_diagnostics import SourceFailure
+from project_paths import canonical_path
 from project_manifest import ProjectManifest, manifest_failure, parse_script_manifest
 
 const START = '# /// sigil'
@@ -48,4 +49,5 @@ export fn source_manifest(folder: string, filename: string, lines: list[string],
     if project is ProjectManifest:
         let message = `a file in a project cannot have a '{START}' block; declare dependencies in sigil.toml`
         return Err(manifest_failure(filename, message, line=block.offset, code='E0343'))
-    return script_result(path.normalize(folder), filename, lines, block)
+    # Resolve the script directory before interpreting '..' in a local dependency.
+    return script_result(canonical_path(folder) ?? path.normalize(folder), filename, lines, block)

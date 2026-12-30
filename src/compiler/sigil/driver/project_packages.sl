@@ -31,7 +31,7 @@ fn from_folder(base: string, folder: string) -> string:
 
 fn selection(manifest: ProjectManifest, base: string) -> string:
     let source = `path+{from_folder(base, manifest.root)}`
-    return manifest.version == '' ? source : `{manifest.version} from {source}`
+    return manifest.has_version ? `{manifest.version} from {source}` : source
 
 fn source_conflict(origin: ProjectManifest, item: ProjectDependency, wanted: string, chosen: string) -> SourceFailure:
     let message = `version conflict for package '{item.name}': this requires {wanted}, but another requirement chose {chosen}`
@@ -91,7 +91,7 @@ export fn pinned_request(name: string, entry: LockEntry) -> GitRequest:
                         repository: entry.repository, version: entry.version }
 
 fn locked_label(entry: LockEntry) -> string:
-    return entry.version == '' ? entry.source : `{entry.version} from {entry.source}`
+    return entry.has_version ? `{entry.version} from {entry.source}` : entry.source
 
 fn locked_requirement(entry: LockEntry, item: ProjectDependency) -> bool:
     return (pinned_source(entry.source) == item.source and
@@ -179,7 +179,7 @@ fn choose_remote(resolved: PackageResolution, project: ProjectManifest, origin: 
     if item.source == 'registry':
         let config = registry_config_path() ?? '$HOME/.config/sigil/config.toml'
         let hint = 'no default package index is configured; set `index` under [registry] in '
-        resolved.remote.set(item.name, LockEntry { source: item.source, checksum: '', version: '', repository: '' })
+        resolved.remote.set(item.name, LockEntry { source: item.source, checksum: '', version: '', has_version: false, repository: '' })
         resolved.pending.set(item.name, `{hint}{config}, or name a registry declared in [registries]`)
         return Ok(None)
     let entry = lock.get(item.name)
@@ -188,7 +188,7 @@ fn choose_remote(resolved: PackageResolution, project: ProjectManifest, origin: 
             let ranges = resolved.ranges.get(item.name, [])
             resolved.missing_remote := GitRequest { name: item.name, source: item.source, checksum: '', ranges: ranges, manifest: origin.filename, line: item.line }
             return Ok(None)
-        resolved.remote.set(item.name, LockEntry { source: item.source, checksum: '', version: '', repository: '' })
+        resolved.remote.set(item.name, LockEntry { source: item.source, checksum: '', version: '', has_version: false, repository: '' })
         if verify_cached:
             let change = `'{item.name}' is not locked`
             if entry is LockEntry:
@@ -202,7 +202,7 @@ fn choose_remote(resolved: PackageResolution, project: ProjectManifest, origin: 
         if allow_unlocked:
             resolved.missing_remote := pinned_request(item.name, entry)
             return Ok(None)
-        resolved.remote.set(item.name, LockEntry { source: item.source, checksum: '', version: '', repository: '' })
+        resolved.remote.set(item.name, LockEntry { source: item.source, checksum: '', version: '', has_version: false, repository: '' })
         resolved.pending.set(item.name, `sigil.lock uses an older checksum format; {FETCH_HINT} to lock it again`)
         return Ok(None)
     resolved.remote.set(item.name, entry)
@@ -219,7 +219,7 @@ fn choose_remote(resolved: PackageResolution, project: ProjectManifest, origin: 
         try verify_cached_tree(origin, item, entry, folder)
     let cached = try attach_cached(resolved, origin, item, folder)
     if not release_version(entry.version):
-        resolved.remote.set(item.name, LockEntry { ...entry, version: cached.version })
+        resolved.remote.set(item.name, LockEntry { ...entry, version: cached.version, has_version: cached.has_version })
     return Ok(cached)
 
 fn verify_cached_tree(origin: ProjectManifest, item: ProjectDependency, entry: LockEntry,
@@ -282,7 +282,8 @@ fn visit_dependencies(resolved: PackageResolution, project: ProjectManifest, roo
                         return Err(dependency_error(origin, item, message, 'E0340'))
                     if fetch and item.local_path != '':
                         let relative = from_folder(project.root, added.root)
-                        let entry = LockEntry { version: added.version, source: `path+{relative}`, checksum: '', repository: '' }
+                        let entry = LockEntry { version: added.version, has_version: added.has_version,
+                                                source: `path+{relative}`, checksum: '', repository: '' }
                         resolved.local.set(name, entry)
                     queue.append(added)
     return Ok(None)

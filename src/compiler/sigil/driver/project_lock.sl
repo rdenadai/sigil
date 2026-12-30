@@ -11,6 +11,8 @@ export const OLD_CHECKSUM = 'sha256:'
 
 export record LockEntry:
     version: string
+    # A declared empty version differs from an omitted version under --locked.
+    has_version: bool
     source: string
     checksum: string
     repository: string
@@ -64,7 +66,8 @@ fn lock_entry(name: string, source: string, fields: map[string, Json], display: 
         return Err(bad_lock(display, `bad registry source for '{name}'`))
     if registry and (not release_version(version) or not commit_id(pinned_commit(repository)) or git_url_problem(pinned_source(repository)) is not None):
         return Err(bad_lock(display, `bad registry source for '{name}'`))
-    return Ok(LockEntry { version: version, source: source, checksum: checksum, repository: repository })
+    return Ok(LockEntry { version: version, has_version: raw_version is string, source: source,
+                          checksum: checksum, repository: repository })
 
 fn version_display(version: Json) -> string:
     if version is None:
@@ -133,7 +136,7 @@ export fn render_lock(entries: map[string, LockEntry]) -> string:
         let entry = entries.get(name)
         if entry is LockEntry:
             text.append(`\n[[package]]\nname = {quote_toml(name)}\n`)
-            if entry.version != '':
+            if entry.has_version:
                 text.append(`version = {quote_toml(entry.version)}\n`)
             text.append(`source = {quote_toml(entry.source)}\n`)
             if entry.repository != '':
