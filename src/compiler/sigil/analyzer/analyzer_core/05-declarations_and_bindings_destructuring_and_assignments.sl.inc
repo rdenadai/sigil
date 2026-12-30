@@ -319,7 +319,8 @@
                 self.error(field.token, 'E0376', 'Record rest requires a record subject')
                 return false
             if not seen.add(field.value):
-                self.error(field.token, 'E0360', `Class field '{field.value}' appears more than once`)
+                let category = matching is PatternBindings ? 'Struct' : 'Class'
+                self.error(field.token, 'E0360', `{category} field '{field.value}' appears more than once`)
                 return false
             let owner = self.find_class_owner(layout, field.value, false)
             if owner is not ClassLayout:

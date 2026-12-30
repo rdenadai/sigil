@@ -483,16 +483,20 @@
             let ending = final
             loop ending.kind == 'BindingPattern':
                 ending := ending.children.get(0)
+            let shown = self.records.shown(subject, source_types=true)
+            let reason = `Literals, ranges and lists of a fixed length do not cover every {shown}`
+            if self.records.protocol_layout(subject) is RecordLayout:
+                reason := `A value of protocol {shown} can hold other types`
+            if covered:
+                reason := ''
             if ending.kind == 'TuplePattern' and not covered:
-                let shown = self.records.shown(subject, source_types=true)
-                self.error(ending.token, 'E0376', 'Final tuple pattern must be irrefutable',
-                           note=`Literals, ranges and lists of a fixed length do not cover every {shown}`)
+                self.error(ending.token, 'E0376', 'Final tuple pattern must be irrefutable', note=reason)
                 return ''
             if not wildcard and not rest_only(ending):
-                self.error(node.token, 'E0376', `Match block must end with a bare '_' wildcard arm`)
+                self.error(node.token, 'E0376', `Match block must end with a bare '_' wildcard arm`, note=reason)
                 return ''
             if last.children.len() == 3:
-                self.error(node.token, 'E0376', `Match wildcard '_' must be unguarded to act as the catch-all arm`)
+                self.error(node.token, 'E0376', `Match wildcard '_' must be unguarded to act as the catch-all arm`, note=reason)
                 return ''
         if not covered:
             if initializing:

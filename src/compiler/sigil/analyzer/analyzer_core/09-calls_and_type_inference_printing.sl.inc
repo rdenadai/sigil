@@ -22,7 +22,7 @@
                 self.reject_print_use(printed, anchor)
                 return false
             if self.records.junction(printed) and not self.records.junction_printable(printed):
-                self.error(token, 'E0382', `print does not support junction member type in '{self.records.shown(printed)}'`)
+                self.error(token, 'E0382', `print does not support junction member type in '{self.records.shown(printed, source_types=true)}'`)
                 return false
             if not printed.contains('$') and self.records.contains_class(printed):
                 let shown = self.records.shown(printed, source_types=true)
@@ -164,7 +164,7 @@
             return ''
         self.remember_print_use(kind)
         if self.records.junction(kind) and not kind.contains('$') and not self.records.junction_printable(kind):
-            self.error(node.token, 'E0382', `print does not support junction member type in '{self.records.shown(kind)}'`)
+            self.error(node.token, 'E0382', `print does not support junction member type in '{self.records.shown(kind, source_types=true)}'`)
             return ''
         if self.class_text_operand(value, kind):
             return 'none'

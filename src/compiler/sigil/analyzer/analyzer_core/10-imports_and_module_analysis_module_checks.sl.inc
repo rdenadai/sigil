@@ -460,7 +460,9 @@
 
     fn missing_test_generator(self, kind: string) -> string:
         if kind.starts_with('.refined.'):
-            return self.missing_test_generator(refinement_storage(kind)) == '' ? '' : kind
+            let wide = refinement_storage(kind)
+            let missing = self.missing_test_generator(wide)
+            return missing == wide ? kind : missing
         if kind == JSON_TYPE:
             return ''
         if kind in ['none', 'bool', 'byte', 'char', 'int8', 'int32', 'int64', 'float32', 'float64', 'string']:
@@ -517,7 +519,7 @@
             let missing = generators.get(parameter.value) is None ? self.missing_test_generator(kind) : ''
             if missing != '':
                 let name = parameter.value
-                self.error(declaration.token, 'E0396', `Test parameter '{name}' has no builtin generator for '{self.records.shown(missing)}'`,
+                self.error(declaration.token, 'E0396', `Test parameter '{name}' has no builtin generator for '{self.records.shown(missing, source_types=true)}'`,
                     help=''.join([`Name a generator, as in `, '`', `{name}: {self.records.shown(kind)} from values()`, '`',
                         ', where `values` draws with std.language.testing.Draw']))
                 return
