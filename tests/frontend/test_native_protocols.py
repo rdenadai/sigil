@@ -615,3 +615,51 @@ fn read(value: Producer) -> int32:
     assert [(issue["code"], issue["message"]) for issue in issues] == [
         ("E0372", "Protocol 'Producer' requires an associated type binding for 'Item'")
     ]
+
+
+@pytest.mark.e2e
+def test_native_structural_iteration_and_membership_use_specialized_witnesses(
+    native_codegen: Path, tmp_path: Path
+) -> None:
+    (tmp_path / "main.sl").write_text(
+        """protocol Words[T]:
+    fn iter(self) -> Iterator[T]
+    fn contains(self, value: T) -> bool
+class Labels:
+    pub values: list[string] = ['east', 'west']
+    pub fn iter(self) -> Iterator[string]:
+        return iter(self.values)
+    pub fn contains(self, value: string) -> bool:
+        return value in self.values
+fn visit(items: Words[string]) -> None:
+    for item in items:
+        print(item)
+    print('west' in items)
+    print('north' in items)
+fn main() -> None:
+    visit(Labels())
+""",
+        encoding="utf-8",
+    )
+    result = build_and_run(native_codegen, tmp_path)
+    assert (result.returncode, result.stdout, result.stderr) == (0, "east\nwest\ntrue\nfalse\n", "")
+
+
+@pytest.mark.e2e
+def test_native_generic_record_arithmetic_keeps_each_specialization(native_codegen: Path, tmp_path: Path) -> None:
+    (tmp_path / "main.sl").write_text(
+        """@derive(Addable)
+record Point[T]:
+    coordinate: T
+fn twice[T: Addable](x: T) -> T:
+    return x + x
+fn main() -> None:
+    let i = Point[int32] { coordinate: 4 }
+    let f = Point[float64] { coordinate: 1.25 }
+    print(twice(i).coordinate)
+    print(twice(f).coordinate)
+""",
+        encoding="utf-8",
+    )
+    result = build_and_run(native_codegen, tmp_path)
+    assert (result.returncode, result.stdout, result.stderr) == (0, "8\n2.5\n", "")
