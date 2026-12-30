@@ -196,10 +196,88 @@
         self.native_declarations.set(stage.callback, '\n'.join(next.defined_function(resume_header, next.lines)))
         return Ok(None)
 
+    # Stage only strict operands. In f(left(), perform ask(), right()), the
+    # frame owns left() before dispatch and right() runs once per resume.
+    # Short-circuit operators need their own branches and must stay lazy.
+    fn text_operand(self, node: Node, operation: string, answer: string, pending: list[Node],
+                    placeholders: list[string]) -> Option[Node]:
+        if self.suspension_input_call(node):
+            return node
+        let performing = node.kind == 'PerformExpression'
+        let limit = node.children.len()
+        if performing:
+            if limit == 0 or self.effect_key(node.children.get(limit - 1)) != operation:
+                return None
+            limit -= 1
+        else if node.kind == 'LogicalExpression':
+            if node.token.value not in ['==', '!=', '<', '<=', '>', '>=']:
+                return None
+        else if node.kind not in ['BinaryExpression', 'Parenthesized', 'UnaryExpression', 'CastExpression',
+                                  'CallExpression', 'ArrayLiteral', 'ListLiteral', 'TupleLiteral', 'IndexExpression']:
+            return None
+        let last: int64 = -1
+        for index in 0..limit:
+            let child = node.children.get(index)
+            if child.kind in ['SpreadExpression', 'NamedArgument', 'TypeArguments']:
+                return None
+            if self.count_effect_requests([child], operation) > 0:
+                last := index
+        if not performing and last < 0:
+            return None
+        let parts: list[Node] = [...node.children]
+        for index in 0..limit:
+            let child = node.children.get(index)
+            if index > last:
+                if not self.suspension_input_call(child):
+                    return None
+                continue
+            let value = self.text_operand(child, operation, answer, pending, placeholders)
+            if value is not Node:
+                return None
+            # Constants need no slots. Preserve their source form so a
+            # context-dependent numeric literal keeps its original width.
+            if index < last and child.kind not in ['PerformExpression', 'IntegerLiteral', 'FloatLiteral', 'CharLiteral',
+                                                   'BooleanLiteral', 'StringLiteral', 'NoneLiteral']:
+                let kind = self.node_kind(value)
+                if not self.suspension_type(kind):
+                    return None
+                parts.set(index, self.stage_binding(value, kind, pending, placeholders))
+            else:
+                parts.set(index, value)
+        let rebuilt = Node(node.kind, node.value, node.token, parts)
+        if performing:
+            return self.stage_binding(rebuilt, answer, pending, placeholders)
+        return self.suspension_input_call(rebuilt) ? rebuilt : None
+
+    fn text_operand_steps(self, steps: list[Node], operation: string, answer: string,
+                          placeholders: list[string]) -> list[Node]:
+        let pending: list[Node] = []
+        for step in steps:
+            if (step.kind not in ['AssignmentExpression', 'VariableDeclaration', 'CallExpression'] or
+                step.children.len() == 0 or self.suspension_input_call(step)):
+                pending.append(step)
+                continue
+            let last = step.children.len() - 1
+            let source = step.kind == 'CallExpression' ? step : step.children.get(last)
+            if source.kind == 'PerformExpression' and self.count_effect_requests(source.children, operation) == 0:
+                pending.append(step)
+                continue
+            let value = self.text_operand(source, operation, answer, pending, placeholders)
+            if value is not Node:
+                return []
+            if step.kind == 'CallExpression':
+                pending.append(value)
+            else:
+                let parts: list[Node] = [...step.children]
+                parts.set(last, value)
+                pending.append(Node(step.kind, step.value, step.token, parts))
+        return pending
+
     # A loop can reassign its text variable before performing an operation.
     # The iteration still reads the original source. Each continuation must
     # carry the variable's new value independently of that source and cursor.
-    fn text_accumulator(self, node: Node, clause: Node, routine: Signature, reference: Node) -> Result[Option[Operand], CodegenError]:
+    fn text_accumulator(self, node: Node, clause: Node, routine: Signature, reference: Node,
+                         placeholders: list[string]) -> Result[Option[Operand], CodegenError]:
         let commands = routine.body
         let kind = routine.return_type
         if (routine.parameter_types != ['string'] or not self.suspension_value(kind) or
@@ -253,7 +331,7 @@
         let segment: list[Node] = []
         let saved: list[Node] = []
         let names = [initial.value, name]
-        for step in steps:
+        for step in self.text_operand_steps(steps, operation, contract.return_type, placeholders):
             if step.kind == 'AssignmentExpression':
                 let target = step.children.get(0)
                 if target.kind != 'Identifier' or target.value not in names:
@@ -282,12 +360,6 @@
             if step.kind not in ['AssignmentExpression', 'VariableDeclaration']:
                 return Ok(None)
             let request = step.children.get(step.children.len() - 1)
-            if request.kind == 'BinaryExpression':
-                # Only a local read can be delayed until after the resume.
-                let left = request.children.get(0)
-                if left.kind != 'Identifier' or left.value != initial.value or request.value in ['and', 'or', '??']:
-                    return Ok(None)
-                request := request.children.get(1)
             if (request.kind != 'PerformExpression' or request.children.len() != contract.parameter_types.len() + 1 or
                 self.effect_key(request.children.get(request.children.len() - 1)) != operation):
                 return Ok(None)

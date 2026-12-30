@@ -90,7 +90,7 @@
                 return self.handle_iterator_request(node, clause, kind, owner=entry, forwarded=cursor)
         let target = clause.children.get(clause.children.len() - 2)
         if not instance and node.children.len() == 2:
-            let text_fold = try self.text_accumulator(node, clause, entry, target)
+            let text_fold = try self.text_accumulator(node, clause, entry, target, placeholders)
             if text_fold is Operand:
                 return Ok(text_fold)
         let early: list[Node] = []
