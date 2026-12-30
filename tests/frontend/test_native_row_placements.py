@@ -31,3 +31,23 @@ def test_native_row_rejections(tmp_path: Path, request: pytest.FixtureRequest, d
     checked = run_check(request.getfixturevalue("native_codegen"), tmp_path, "--format=json", "main.sl")
     assert checked.returncode == 0, checked.stderr
     assert [(d["code"], d["message"]) for d in json.loads(checked.stdout)["diagnostics"]] == expected
+
+
+def test_native_generic_row_field_does_not_read_shadowed_module_value(
+    native_check_binary: Path, tmp_path: Path
+) -> None:
+    (tmp_path / "main.sl").write_text(
+        """fn read[S: { T: int64 }](x: S) -> int64:
+    return x.T
+record Rec:
+    T: int64
+fn compute() -> int64:
+    return read(Rec { T: 4 })
+const T = comptime compute()
+fn main():
+    print(T)
+"""
+    )
+    result = run_check(native_check_binary, tmp_path, "--format=json", "main.sl")
+    assert result.returncode == 0, result.stderr
+    assert json.loads(result.stdout)["diagnostics"] == []

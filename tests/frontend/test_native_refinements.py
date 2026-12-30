@@ -631,3 +631,16 @@ fn main():
     [error] = build_errors(native_check_binary, tmp_path)
     assert error["code"] == "E0401"
     assert "0 is not a valid Port" in str(error["message"])
+
+
+@pytest.mark.e2e
+def test_byte_literal_satisfies_refinement(native_codegen: Path, tmp_path: Path) -> None:
+    (tmp_path / "main.sl").write_text(
+        """type Letter = byte where value == b'a'
+fn main():
+    let letter: Letter = b'a'
+    print(letter == b'a')
+"""
+    )
+    result = build_and_run(native_codegen, tmp_path)
+    assert (result.returncode, result.stdout, result.stderr) == (0, "true\n", "")

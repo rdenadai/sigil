@@ -348,6 +348,8 @@ export class RecordLayouts:
         return self.protocols.get(builtin) is RecordLayout ? builtin : name
 
     pub fn read_bound(self, node: Node, scope: GenericParameters, owner: Token) -> Result[string, AnalysisIssue]:
+        if node.value == '<row>' and (owner.line != node.token.line or owner.column != node.token.column):
+            return self.row_type(node, scope.names, scope.aliases, '')
         let alias = try self.alias_type(node.value)
         let name = alias == '' ? node.value : alias
         let declared = self.protocol_layout(name)

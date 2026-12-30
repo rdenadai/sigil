@@ -280,6 +280,7 @@
                 return self.refine_constant_value(node, layout, given, '@refinement-real', '@check-refinement-real', spelling)
         if actual == raw and ((raw == 'string' and node.kind == 'StringLiteral') or
                              (raw == 'char' and node.kind == 'CharLiteral') or
+                             (raw == 'byte' and node.kind == 'ByteLiteral') or
                              (raw == 'bool' and node.kind == 'BooleanLiteral')):
             return self.refine_primitive_literal(node, layout, raw)
         let number = self.contract_integer(node, {})
