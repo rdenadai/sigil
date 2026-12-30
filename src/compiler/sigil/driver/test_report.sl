@@ -102,9 +102,9 @@ fn shell_word(text: string) -> string:
     let safe = 'abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_@%+=:,./-'
     for ch in text:
         if not safe.contains(string(ch)):
-            let quote = '\''
-            let escaped = ''.join([quote, '"', quote, '"', quote])
-            return ''.join([quote, text.replace(quote, escaped), quote])
+            let apostrophe = '\''
+            let escaped = ''.join([apostrophe, '"', apostrophe, '"', apostrophe])
+            return ''.join([apostrophe, text.replace(apostrophe, escaped), apostrophe])
     return text == '' ? '\'\'' : text
 
 fn reproduction(result: TestOutcome, property: PropertyReport) -> string:
