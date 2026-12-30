@@ -237,6 +237,9 @@
                 _ => 'Negatable'
             let matrix = (self.records.base(receiver) == 'Matrix' and member.value != 'negate' and
                           self.records.value_conformance(receiver, bound, self.active_generics) == '')
+            let base = refinement_storage(receiver)
+            if base != receiver and numeric_type(base):
+                return self.provided_arithmetic_member(node, member, base, binding, expected)
             if (matrix or numeric_type(receiver) or self.records.record_arithmetic(receiver, member.value) is Signature or
                 self.records.covers(receiver, bound, self.active_generics)):
                 return self.provided_arithmetic_member(node, member, receiver, binding, expected)

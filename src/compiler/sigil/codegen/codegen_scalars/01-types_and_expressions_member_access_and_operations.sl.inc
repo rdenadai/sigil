@@ -85,8 +85,9 @@
             return self.lower_json_encoder(receiver, member)
         if method_value is Annotation and method_value.reference_module == '@provided-arithmetic':
             let start = self.managed_slots.len()
-            let held = self.hold_argument(receiver)
-            let arguments = try self.provided_operands(receiver.kind, member, member.value == 'negate' ? 0 : 1)
+            let base = refinement_storage(receiver.kind)
+            let held = self.hold_argument(try self.convert(receiver, base, member))
+            let arguments = try self.provided_operands(base, member, member.value == 'negate' ? 0 : 1)
             let result = try self.lower_core_arithmetic(held, member.value, arguments, member)
             self.release_temporaries(start)
             return Ok(result)

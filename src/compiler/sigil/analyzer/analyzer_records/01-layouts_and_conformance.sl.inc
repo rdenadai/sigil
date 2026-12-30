@@ -527,6 +527,12 @@ export class RecordLayouts:
             if actual != '' and bounds is list[string]:
                 for bound in bounds:
                     let required = self.substitute(bound, bindings)
+                    if refinement_storage(actual) != actual and required in ['Addable', 'Subtractable', 'Multipliable', 'Divisible', 'Negatable']:
+                        let shown = self.shown(actual, source_types=true)
+                        return AnalysisIssue { token: token, code: 'E0304',
+                            message: `Type '{shown}' does not conform to protocol '{required}'`,
+                            note: `The result of an operation on two values can break the condition of '{shown}'`,
+                            help: `Use its base type {refinement_storage(actual)} as the type argument` }
                     let reason = self.conformance(actual, required, active)
                     if reason != '':
                         if required in ['Cloneable', 'sigil_module_3_std_8_language_4_core___Cloneable']:
