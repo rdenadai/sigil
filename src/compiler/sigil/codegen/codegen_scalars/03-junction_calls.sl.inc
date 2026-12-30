@@ -269,13 +269,10 @@
                 let slot = int64(slots.get(index))
                 let parameter = routine.parameters.get(slot)
                 let initializer = parameter.children.get(1)
-                if default_uses_try(initializer):
-                    return Err(unsupported(initializer))
                 let label = `{symbol(routine.module_name, routine.name)}.junction.default.{slot}`
                 let kind = routine.parameter_types.get(slot)
                 let definition = DefaultExpression(label, routine.module_name, initializer, kind)
-                self.layouts.register_default(definition)
-                values.append(self.hold_argument(self.object_invoke(label, kind, [])))
+                values.append(self.hold_argument(try self.junction_default(definition, routine, parameter)))
         let distributed: set[int64] = {}
         for index in info.variant.split(','):
             distributed.add(int64(index))
@@ -311,3 +308,17 @@
             value := self.output(call)
         self.release_temporaries(start)
         return Ok(Operand { kind: result, value: value, owned: self.needs_storage(result) })
+
+    # An independent default runs once before distribution. It has no
+    # receiver or preceding argument slots, but it still inherits the
+    # caller's active handlers and must observe an abort before the call.
+    fn junction_default(self, definition: DefaultExpression, routine: Signature, parameter: Node) -> Result[Operand, CodegenError]:
+        let effects = routine.default_effects.get(parameter.value)
+        definition.effectful := effects is set[string] and suspending_default(effects)
+        if default_uses_try(definition.expression) or definition.effectful and self.effect_signal == 'null':
+            return Err(unsupported(definition.expression))
+        self.layouts.register_default(definition)
+        let result = self.object_invoke(definition.label, definition.kind, [], effectful=definition.effectful)
+        if definition.effectful:
+            try self.check_effect_abort()
+        return Ok(result)
