@@ -533,3 +533,25 @@ fn main() -> None:
     )
     result = build_and_run(native_codegen, tmp_path)
     assert (result.returncode, result.stdout, result.stderr) == (0, "content-type..002.50 XÉX\n", "")
+
+
+@pytest.mark.e2e
+def test_native_comptime_unpack_and_swap(native_codegen: Path, tmp_path: Path) -> None:
+    (tmp_path / "main.sl").write_text(
+        """record Point:
+    x: int32
+    y: int32
+fn compute() -> int32:
+    let Point { x, y: vertical } = Point { x: 2, y: 7 }
+    let (first, ...rest) = (x, vertical, 5)
+    let (second, third) = rest
+    (first, second) := (second, first)
+    return first * 100 + second * 10 + third
+const VALUE = comptime compute()
+fn main() -> None:
+    print(VALUE)
+""",
+        encoding="utf-8",
+    )
+    result = build_and_run(native_codegen, tmp_path)
+    assert (result.returncode, result.stdout, result.stderr) == (0, "725\n", "")

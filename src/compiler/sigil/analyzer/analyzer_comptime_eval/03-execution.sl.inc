@@ -211,6 +211,35 @@
         locals.values.set(node.value, kind == '' ? value : try self.coerce_constant(kind, value, depth))
         return Ok(None)
 
+    fn unpack_local(self, node: Node, locals: ConstantScope, depth: int64) -> Result[None, ConstantProblem]:
+        let source = try self.evaluate(node.children.get(0), locals, depth + 1)
+        let pattern = node.children.get(1)
+        let bindings = ConstantScope({}, locals)
+        if not (try self.matches_pattern(pattern, source, bindings, depth + 1)):
+            return Err(unsupported(pattern))
+        if node.kind == 'DestructuringDeclaration':
+            for name, item in bindings.values:
+                locals.values.set(name, item)
+            return Ok(None)
+        # Capture all targets and conversions before the first write. This
+        # preserves parallel assignment even when the RHS reads the targets.
+        let owners: map[string, ConstantScope] = {}
+        let converted: map[string, ConstantValue] = {}
+        for name, item in bindings.values:
+            let scope = locals.owner(name)
+            if scope is not ConstantScope or not scope.writable:
+                return Err(ConstantProblem { code: 'E0406', message: `comptime cannot change '{name}' outside the called function` })
+            let before = scope.value(name)
+            if before is not ConstantValue:
+                return Err(unknown_value(name))
+            owners.set(name, scope)
+            converted.set(name, try self.coerce_constant(before.kind, item, depth + 1))
+        for name, item in converted:
+            let scope = owners.get(name)
+            if scope is ConstantScope:
+                scope.values.set(name, item)
+        return Ok(None)
+
     fn assign_local(self, node: Node, locals: ConstantScope, depth: int64) -> Result[None, ConstantProblem]:
         let target = node.children.get(0)
         if target.kind != 'Identifier':
@@ -343,6 +372,8 @@
                 locals.values.set(statement.value, routine)
             else if statement.kind in ['VariableDeclaration', 'ConstantDeclaration']:
                 try self.store_local(statement, locals, depth + 1)
+            else if statement.kind in ['DestructuringDeclaration', 'DestructuringAssignment']:
+                try self.unpack_local(statement, locals, depth + 1)
             else if statement.kind == 'AssignmentExpression':
                 try self.assign_local(statement, locals, depth + 1)
             else if statement.kind == 'ConditionalStatement':
