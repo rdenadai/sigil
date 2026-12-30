@@ -134,6 +134,11 @@
                 nested.add(parameter.value)
             self.collect_lambda_captures(node.children.get(2).children.get(0), nested, captures, before_binding)
             return
+        # Super dispatch reads the current receiver even though its
+        # spelling contains no explicit reference to self.
+        if (node.value == 'super' and node.kind in ['ClassMemberAccess', 'CallExpression'] and
+            not excluded.contains('self') and self.values.get('self') is StorageSlot):
+            captures.add('self')
         if node.kind in ['Identifier', 'CallExpression', 'ClassMemberAccess', 'IndexedCall', 'IndexExpression'] and not excluded.contains(node.value):
             let found = self.kinds.get(key(node.kind, node.token, node.value))
             let binding = found is Annotation ? found.binding_index : -1
