@@ -142,6 +142,68 @@ fn build(n: int32) -> int32 & {Choice}:
 """,
         None,
     ),
+    "loop condition": (
+        """
+fn build(n: int32) -> int32 & {Choice}:
+    let i: int32 = 0
+    loop not (i >= 2) and perform Choice.pick(`c {i}`) > 0:
+        i := i + 1
+    return i + n
+""",
+        None,
+    ),
+    "named and spread arguments": (
+        """
+fn mix(a: int32, b: int32, c: int32) -> int32:
+    return a * 100 + b * 10 + c
+
+fn build(n: int32) -> int32 & {Choice}:
+    let pair: tuple[int32, int32] = (n, 2)
+    let x: int32 = mix(...pair, perform Choice.pick(`s {n}`))
+    let y: int32 = mix(c=n, b=perform Choice.pick(`t {n}`), a=1)
+    return x + y
+""",
+        None,
+    ),
+    "string loop": (
+        """
+fn build(n: int32) -> int32 & {Choice}:
+    let total: int32 = 0
+    for i, c in `ab{n}`:
+        total := total * 2 + perform Choice.pick(`{i} {c}`)
+    return total
+""",
+        None,
+    ),
+    "field chain receivers": (
+        """
+class Leaf:
+    tag: string = 'leaf'
+
+    fn ask(self, s: string) -> int32 & {Choice}:
+        let v: int32 = perform Choice.pick(`{self.tag} {s}`)
+        print(self.tag)
+        return v
+
+class Mid:
+    leaf: Leaf = Leaf()
+
+class Top:
+    mid: Mid = Mid()
+
+    fn go(self) -> int32 & {Choice}:
+        let a: int32 = self.mid.leaf.ask('one')
+        return self.mid.leaf.ask('two') + a
+
+let shared: Top = Top()
+
+fn build(n: int32) -> int32 & {Choice}:
+    let top = Top()
+    let v: int32 = top.go()
+    return v + n + shared.mid.leaf.ask('g')
+""",
+        None,
+    ),
 }
 
 
@@ -246,19 +308,133 @@ fn main() -> None:
     run_with_asan(tmp_path, source, expected)
 
 
-def test_native_frames_reject_an_indirect_effectful_call(native_codegen: Path, tmp_path: Path) -> None:
-    program = tmp_path / "indirect.sl"
-    program.write_text(
+@pytest.mark.e2e
+def test_native_frames_keep_the_global_receiver_read_before_a_request(
+    native_codegen: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    source = (
         PICK
         + """
+let kept: list[int32] = [7]
+
+fn build(n: int32) -> int32 & {Choice}:
+    kept.append(perform Choice.pick('g'))
+    print(kept)
+    return n
+
+fn main() -> None:
+    let found: int32 = handle build(3):
+        effect Choice.pick(label):
+            kept := [100]
+            let a: int32 = resume 1
+            kept := [200]
+            let b: int32 = resume 2
+            return a * 100 + b
+    print(found)
+    print(kept)
+"""
+    )
+    expected = reference_output(tmp_path, source)
+    monkeypatch.setenv("SIGIL_STANDALONE_E2E", str(native_codegen))
+    run_with_asan(tmp_path, source, expected)
+
+
+ASK = """
 fn ask() -> int32 & {Choice}:
     return perform Choice.pick('ask')
 
+fn other() -> int32 & {Choice}:
+    return perform Choice.pick('other') + 1
+
+fn apply(f: Callable[int32] & {Choice}) -> int32 & {Choice}:
+    let v: int32 = f()
+    return v * 2
+"""
+
+VALUE_CASES = {
+    "local alias": """
 fn build(n: int32) -> int32 & {Choice}:
     let chosen = ask
-    if n == 0:
-        return 0
-    return chosen()
+    return chosen() + n
+""",
+    "chosen at run time": """
+fn build(n: int32) -> int32 & {Choice}:
+    let chosen = n > 0 ? ask : other
+    let text: string = `kept {n}`
+    let v: int32 = chosen()
+    print(text)
+    return v + n
+""",
+    "callable parameter": """
+fn build(n: int32) -> int32 & {Choice}:
+    return apply(ask) + apply(other) + n
+""",
+    "parameters of two callable types": """
+fn twice(g: Callable[Callable[int32] & {Choice}, int32] & {Choice}) -> int32 & {Choice}:
+    let a: int32 = g(ask)
+    return a + g(other)
+
+fn build(n: int32) -> int32 & {Choice}:
+    return twice(apply) + n
+""",
+    "two effectful calls in one return": """
+fn build(n: int32) -> int32 & {Choice}:
+    return ask() + other()
+""",
+    "two requests in one sum": """
+fn build(n: int32) -> int32 & {Choice}:
+    return perform Choice.pick('a') + perform Choice.pick('b') + n
+""",
+}
+
+
+@pytest.mark.e2e
+@pytest.mark.parametrize("name", VALUE_CASES)
+def test_native_frames_call_function_values_like_the_reference(
+    native_codegen: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, name: str
+) -> None:
+    source = PICK + ASK + VALUE_CASES[name] + TWICE
+    expected = reference_output(tmp_path, source)
+    monkeypatch.setenv("SIGIL_STANDALONE_E2E", str(native_codegen))
+    run_with_asan(tmp_path, source, expected)
+
+
+@pytest.mark.e2e
+@pytest.mark.parametrize("called", [True, False])
+def test_native_frames_handle_a_callable_parameter(
+    native_codegen: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, called: bool
+) -> None:
+    main = "    print(run(ask))\n    print(run(other))\n" if called else "    print(1)\n"
+    source = (
+        PICK
+        + ASK
+        + """
+fn run(f: Callable[int32] & {Choice}) -> int32:
+    return handle f():
+        effect Choice.pick(label):
+            let a: int32 = resume 1
+            let b: int32 = resume 2
+            return a * 100 + b
+
+fn main() -> None:
+"""
+        + main
+    )
+    expected = reference_output(tmp_path, source)
+    monkeypatch.setenv("SIGIL_STANDALONE_E2E", str(native_codegen))
+    run_with_asan(tmp_path, source, expected)
+
+
+def test_native_frames_reject_a_local_function_as_a_value(native_codegen: Path, tmp_path: Path) -> None:
+    program = tmp_path / "local.sl"
+    program.write_text(
+        PICK
+        + ASK
+        + """
+fn build(n: int32) -> int32 & {Choice}:
+    fn inner() -> int32 & {Choice}:
+        return ask() + n
+    return apply(inner)
 """
         + TWICE
     )
@@ -266,3 +442,66 @@ fn build(n: int32) -> int32 & {Choice}:
     finished = subprocess.run(command, cwd=ROOT, capture_output=True, text=True, check=False, timeout=120)
     assert finished.returncode != 0
     assert "Native codegen has no lowering" in finished.stdout + finished.stderr
+
+
+SPLIT_CASES = {
+    # Each environment of two suspending operations has its own header slot.
+    "two different operations": """
+fn build(n: int32) -> int32 & {Choice, Flag}:
+    let p: int32 = perform Choice.pick('a')
+    let q: int32 = perform Flag.ask('b')
+    return p * 10 + q + n
+""",
+    # A shape lowering would call `other` without the handler of `pick`.
+    "request then call after a loop": """
+fn build(n: int32) -> int32 & {Choice, Flag}:
+    for i in 0..n:
+        print(i)
+    return perform Choice.pick('a') * 10 + other()
+""",
+    # The first argument of `inc` is held while `other` suspends.
+    "nested calls as arguments": """
+fn build(n: int32) -> int32 & {Choice, Flag}:
+    return two(inc(other()), perform Flag.ask('b')) + n
+""",
+}
+
+SPLIT_PROGRAM = """
+effect Flag:
+    fn ask(label: string) -> int32:
+        ...
+
+fn other() -> int32 & {{Choice}}:
+    return perform Choice.pick('other')
+
+fn inc(x: int32) -> int32:
+    return x + 1
+
+fn two(x: int32, y: int32) -> int32:
+    return x * 10 + y
+{build}
+fn main() -> None:
+    let found: int32 = handle build(3):
+        effect Choice.pick(label):
+            let a: int32 = resume 1
+            let b: int32 = resume 2
+            print(label)
+            return a * 100 + b
+        effect Flag.ask(label):
+            let a: int32 = resume 3
+            let b: int32 = resume 4
+            print(label)
+            return a * 100 + b
+    print(found)
+"""
+
+
+@pytest.mark.e2e
+@pytest.mark.parametrize("name", SPLIT_CASES)
+def test_native_frames_answer_every_request_of_a_computation(
+    native_codegen: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, name: str
+) -> None:
+    source = PICK + SPLIT_PROGRAM.format(build=SPLIT_CASES[name])
+    expected = reference_output(tmp_path, source)
+    monkeypatch.setenv("SIGIL_STANDALONE_E2E", str(native_codegen))
+    run_with_asan(tmp_path, source, expected)

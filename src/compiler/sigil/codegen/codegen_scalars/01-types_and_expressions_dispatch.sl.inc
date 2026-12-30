@@ -60,7 +60,9 @@
             let stored = self.chain_operand
             if stored is Operand:
                 return Ok(stored)
-        if self.chain_link(node) and self.chain_link(node.children.get(0)):
+        # A held first argument ends the chain, as it does in `emit_chain`.
+        if (self.chain_link(node) and self.held_operand(node.children.get(0)) is not HeldOperand and
+            self.chain_link(node.children.get(0))):
             return self.emit_chain(node)
         if node.kind in ['EffectOperandScope', 'EffectOperandFinally']:
             return self.operand_scope(node)
@@ -79,9 +81,18 @@
             let copy = self.copy_pattern_tail(ListRestBinding(node, source, '0'))
             self.release(source)
             return Ok(copy)
+        if node.kind == 'EffectValueRead':
+            let slot = self.local_or_global(node.value)
+            if slot is not StorageSlot:
+                return Err(unsupported(node))
+            return Ok(self.read_expression_slot(slot, slot.kind))
         if node.kind == 'EffectWriteInput':
             return self.expression(node.children.get(0))
         if self.resumable is ResumableFrames:
+            if node.kind in ['ClassMemberAccess', 'ReceiverMember']:
+                let chained = try self.resumable_chain(node)
+                if chained is Operand:
+                    return Ok(chained)
             if node.kind in ['CallExpression', 'ClassMemberAccess']:
                 let callee = try self.resumable_callee(node)
                 if callee is Signature:
@@ -114,8 +125,15 @@
             let operation = pending.pop() ?? node
             let rhs = operation.children.get(1)
             let first = try self.coerce(result, kind, operation.children.get(0))
+            # A request on the right leaves the function, so hold the left side.
+            let frames = self.resumable
+            let slot = ''
+            if frames is ResumableFrames and self.resumable_performs(rhs, frames, {}):
+                slot := self.entry_slot(self.layouts.llvm_type(kind))
+                self.lines.append(`    store {self.layouts.llvm_type(kind)} {first}, ptr {slot}`)
             let second = try self.coerce(try self.expression(rhs), kind, rhs)
-            result := try self.integer_binary(operation, kind, operation.token.kind, first, second)
+            let held = slot == '' ? first : self.output(`load {self.layouts.llvm_type(kind)}, ptr {slot}`)
+            result := try self.integer_binary(operation, kind, operation.token.kind, held, second)
         return Ok(result)
 
     fn general_expression(self, node: Node) -> Result[Operand, CodegenError]:
@@ -408,7 +426,9 @@
                 if receiver == 'none' or self.layouts.available(receiver):
                     if receiver.starts_with('map[') and self.local_counter_update(node, receiver):
                         return self.increment_counter(self.load_slot(stored, receiver), node)
-                    return self.member_access(self.read_expression_slot(stored, receiver), node.children.get(0), node.token)
+                    let held = self.held_operand(Node('EffectGlobalReceiver', node.value, node.token, []))
+                    let located = held is HeldOperand ? self.read_held(held) : self.read_expression_slot(stored, receiver)
+                    return self.member_access(located, node.children.get(0), node.token)
         if node.kind == 'ReceiverMember':
             let receiver = try self.expression(node.children.get(0))
             return self.member_access(receiver, node.children.get(1), node.token)

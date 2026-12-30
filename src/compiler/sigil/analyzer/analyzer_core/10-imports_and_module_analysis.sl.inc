@@ -698,6 +698,7 @@
         let text_result = self.records.apply_type('Result', ['string', 'int64'])
         self.register_encoder(anchor, 'utf8', 'sigil_string_encode_utf8', ['text'], ['string'], bytes)
         self.register_encoder(anchor, 'from_utf8_lossy', 'sigil_string_decode_utf8', ['data'], [bytes], 'string')
+        self.register_encoder(anchor, 'utf8_len', 'sigil_string_byte_length', ['text'], ['string'], 'int64')
         self.register_encoder(anchor, 'hex', 'sigil_encoding_hex', ['data'], [bytes], 'string')
         self.register_encoder(anchor, 'hex_bytes', 'sigil_encoding_from_hex', ['text'], ['string'], bytes_result, exported=false)
         self.register_encoder(anchor, 'base64_text', 'sigil_encoding_base64', ['data', 'url'], [bytes, 'bool'], 'string', exported=false)

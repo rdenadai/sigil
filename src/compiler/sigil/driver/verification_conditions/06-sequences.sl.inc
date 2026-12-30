@@ -283,7 +283,10 @@
                 return Ok(shape.elements.get(place))
         let path = self.path
         self.path := self.within(index, length_of(value))
-        let found = try self.unknown(self.program.element_of(self.frame.unit, value.kind), lists=INSIDE)
+        let element = self.program.element_of(self.frame.unit, value.kind)
+        if element.starts_with('float'):
+            return Err(Gap(`a value of type {element}`))
+        let found = try self.unknown(element, lists=INSIDE)
         self.path := path
         if shape.places.len() < MOST_READS:
             for place in 0..shape.places.len():

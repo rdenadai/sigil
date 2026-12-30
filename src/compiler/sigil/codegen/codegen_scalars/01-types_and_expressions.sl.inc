@@ -318,6 +318,12 @@ class ResumableFrames:
     pub states: list[ResumableState] = []
     pub emitted: set[string] = {}
     pub root: string = ''
+    # The named functions that a value of a suspending type can be.
+    pub targets: list[Signature] = []
+    pub callables: set[string] = {}
+    pub blocked: bool = false
+    pub decorated: bool = false
+    pub direct: bool = false
 
     fn new():
         self.keys := []
@@ -331,7 +337,19 @@ class ResumableFrames:
         other.operations := self.operations
         other.emitted := self.emitted
         other.root := self.root
+        other.targets := self.targets
+        other.callables := self.callables
+        other.blocked := self.blocked
+        other.decorated := self.decorated
         return other
+
+class IndirectComputation:
+    pub routine: Signature
+    pub subject: Node
+
+    fn new(routine: Signature, subject: Node):
+        self.routine = routine
+        self.subject = subject
 
 class ResumableShape:
     pub type_name: string

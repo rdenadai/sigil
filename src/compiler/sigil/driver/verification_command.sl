@@ -5,6 +5,7 @@ from parser_decorators import attribute_wrapper
 from compiler_diagnostics import Diagnostic, SourceFailure, diagnostic_json, diagnostic_text, write_report
 from source_unit import CompileUnit
 from verification_removal import Removal
+from verification_cache import AnswerCache
 from verification_conditions import Subject
 from verification_program import Program, nodes_of, node_site
 from verification_proofs import MAY_NOT_END, Proofs, subject_key
@@ -76,6 +77,14 @@ fn apply_verification_severity(issue: Diagnostic, strict: bool) -> Diagnostic:
         return issue
     let help = issue.help == '' ? 'The code is strict, so it needs a proof of each check' : issue.help
     return Diagnostic { ...issue, severity: 'error', help: help }
+
+# Places name each file as its findings do.
+fn with_places(note: string, units: list[CompileUnit], entry: CompileUnit, filename: string, root: string) -> string:
+    let found = note
+    for unit in units:
+        let display = unit.filename == entry.filename ? filename : path.relative(unit.filename, root) ?? unit.filename
+        found := found.replace(`', at {unit.filename}:`, `', at {display}:`)
+    return found
 
 fn emit_verification_text(unit: CompileUnit, filename: string, entries: list[Diagnostic]) -> None:
     if entries.len() != 0:
@@ -207,7 +216,8 @@ async fn report_unit(program: Program, index: int64, planned: list[Planned], pro
     return Ok(report)
 
 async fn verify_program(units: list[CompileUnit], solver: VerificationSolver, strict: bool,
-                        findings: map[string, list[Diagnostic]], only_strict: bool, resources: int64, removes: bool) -> VerificationReport:
+                        findings: map[string, list[Diagnostic]], only_strict: bool, resources: int64, removes: bool,
+                        answers: string, saved: string, saves_answers: bool) -> VerificationReport:
     let program = Program(units)
     let planned: list[list[Planned]] = []
     let chosen: list[Subject] = []
@@ -222,7 +232,9 @@ async fn verify_program(units: list[CompileUnit], solver: VerificationSolver, st
             others.append(item.subject)
             if item.strict or not only_strict:
                 chosen.append(item.subject)
-    let proofs = Proofs(program, Questions { solver: solver, resources: resources })
+    let cache = AnswerCache(removes ? '' : answers, removes ? '' : saved, `{solver.name} {solver.version}`, saves_answers)
+    let questions = Questions(solver, resources, cache)
+    let proofs = Proofs(program, questions)
     let total = VerificationReport {}
     let failure: Option[SolverProblem] = match await proofs.settle(chosen, others):
         Ok(_) => None
@@ -231,7 +243,7 @@ async fn verify_program(units: list[CompileUnit], solver: VerificationSolver, st
         return VerificationReport { error: failure }
     let removal: Option[Removal] = None
     if removes:
-        removal := Removal(program, Questions { solver: solver, resources: resources }, proofs)
+        removal := Removal(program, questions, proofs)
     for index in 0..units.len():
         let unit = units.get(index)
         if unit.is_dependency:
@@ -250,6 +262,7 @@ async fn verify_program(units: list[CompileUnit], solver: VerificationSolver, st
         }
     if removal is Removal:
         total := VerificationReport { ...total, removed: removal.apply() }
+    await questions.cache.save()
     return total
 
 async fn configured_solver(unit: CompileUnit, strict: bool) -> Result[VerificationSolver, SolverProblem]:
@@ -275,12 +288,13 @@ export fn needs_strict_verification(units: list[CompileUnit]) -> bool:
     return false
 
 export async fn verify_source_units(input: string, format: string, units: list[CompileUnit],
-                                   building: bool = false, only_strict: bool = false, removes: bool = false) -> int32:
+                                   building: bool = false, only_strict: bool = false, removes: bool = false,
+                                   answers: string = '', saved: string = '') -> int32:
     let entry = units.get(units.len() - 1)
     let findings: map[string, list[Diagnostic]] = {}
     let result = await configured_solver(entry, needs_strict_verification(units))
     let report = match result:
-        Ok(solver) => await verify_program(units, solver, entry.verification_strict, findings, only_strict, building ? BUILD_RESOURCES : CHECK_RESOURCES, removes)
+        Ok(solver) => await verify_program(units, solver, entry.verification_strict, findings, only_strict, building ? BUILD_RESOURCES : CHECK_RESOURCES, removes, answers, saved, building)
         Err(problem) => VerificationReport { error: problem }
     let failure = report.error
     let text = format != 'json'
@@ -301,12 +315,15 @@ export async fn verify_source_units(input: string, format: string, units: list[C
     for unit in units:
         let entries = findings.get(unit.filename, [])
         let display = unit.filename == entry.filename ? filename : path.relative(unit.filename, root) ?? unit.filename
-        if text:
-            emit_verification_text(unit, display, entries)
+        let shown: list[Diagnostic] = []
         for issue in entries:
             failed := failed or issue.severity == 'error'
-            if not text:
-                diagnostics.append(Diagnostic { ...issue, filename: display })
+            shown.append(Diagnostic { ...issue, filename: display, note: with_places(issue.note, units, entry, filename, root) })
+        if text:
+            emit_verification_text(unit, display, shown)
+        else:
+            for issue in shown:
+                diagnostics.append(issue)
     if not text:
         print(diagnostic_json(filename, filename, diagnostics))
     return failed and text ? 1 : 0
@@ -323,7 +340,7 @@ export async fn property_refutations(units: list[CompileUnit], names: list[strin
         Err(problem) => Err(solver_diagnostic(problem))
     let solver = try selection
     let program = Program(units)
-    let questions = Questions { solver: solver, resources: CHECK_RESOURCES }
+    let questions = Questions(solver, CHECK_RESOURCES, AnswerCache('', '', '', false))
     let findings: map[string, list[list[int64]]] = {}
     for node in unit.nodes:
         if node.kind != 'TestDeclaration' or not names.contains(node.value):

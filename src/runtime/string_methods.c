@@ -62,7 +62,9 @@ static sigil_string *mapped_case(const sigil_string *value, uint8_t first, int u
     }
     /* No mapping has more than three times the bytes; make_tables.py checks it. */
     if (length > SIZE_MAX / 3) sigil_abort_oom();
-    uint8_t *bytes = malloc((size_t)length * 3);
+    /* Most texts fit here: mapping them takes no heap memory of its own. */
+    uint8_t small[512];
+    uint8_t *bytes = length * 3 <= sizeof small ? small : malloc((size_t)length * 3);
     if (bytes == NULL) sigil_abort_oom();
     map_ascii(bytes, value->bytes, offset, first);
     uint8_t *out = bytes + offset;
@@ -85,8 +87,9 @@ static sigil_string *mapped_case(const sigil_string *value, uint8_t first, int u
         scalars += (uint64_t)count;
         offset = next;
     }
-    sigil_string *result = sigil_string_new(bytes, (uint64_t)(out - bytes), scalars);
-    free(bytes);
+    sigil_string *result = sigil_string_unwritten((uint64_t)(out - bytes), scalars);
+    memcpy(result->bytes, bytes, (size_t)(out - bytes));
+    if (bytes != small) free(bytes);
     return result;
 }
 

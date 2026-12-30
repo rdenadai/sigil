@@ -3,6 +3,12 @@
             return Err(unsupported(node))
         let argument = node.children.get(0)
         let source = argument.kind == 'NamedArgument' ? argument.children.get(0) : argument
+        if node.value == 'utf8_len':
+            let text = try self.evaluate(source, locals, depth, 'string')
+            if text.kind != 'string':
+                return Err(unsupported(argument))
+            # The compiler that builds these sources may not know utf8_len yet.
+            return Ok(ConstantValue('int64', encoding.utf8(text.text).len()))
         if node.value == 'utf8':
             let text = try self.evaluate(source, locals, depth, 'string')
             if text.kind != 'string':

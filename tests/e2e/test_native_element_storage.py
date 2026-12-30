@@ -10,7 +10,15 @@ import pytest
 from llvmlite import binding, ir
 
 from src.analyzer.types import BOOL, BYTE, CHAR, FLOAT32, FLOAT64, INT8, INT32, INT64
-from src.codegen.element_access import FIELDS, HEADERS, PLAIN_ELEMENTS, access_function, length_function
+from src.codegen.element_access import (
+    FIELDS,
+    HEADERS,
+    PLAIN_ELEMENTS,
+    STRING_FIELDS,
+    STRING_HEADER,
+    access_function,
+    length_function,
+)
 from tests.e2e.native_harness import (
     ASAN_FLAGS,
     ASAN_OPTIONS,
@@ -106,9 +114,12 @@ def test_the_compiler_and_the_runtime_agree_on_the_storage(tmp_path: Path) -> No
     binding.initialize_native_target()
     data = binding.Target.from_default_triple().create_target_machine().target_data
     lines = []
-    for owner, header in HEADERS.items():
+    layouts = [(owner, header, FIELDS[owner]) for owner, header in HEADERS.items()]
+    # The text header is read by the code of a loop over a text, so it needs the same guard.
+    layouts.append(("string", STRING_HEADER, STRING_FIELDS))
+    for owner, header, fields in layouts:
         lines.append(f"sizeof(struct sigil_{owner}) == {header.get_abi_size(data)}")
-        for name, position in FIELDS[owner].items():
+        for name, position in fields.items():
             offset = header.get_element_offset(data, position)
             size = header.elements[position].get_abi_size(data)
             lines.append(f"offsetof(struct sigil_{owner}, {name}) == {offset}")

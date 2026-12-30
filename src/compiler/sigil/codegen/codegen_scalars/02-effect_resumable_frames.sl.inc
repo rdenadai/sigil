@@ -58,6 +58,9 @@
         self.effect_signal := signal
 
     fn resumable_routine(self, subject: Node, kind: string) -> Option[Signature]:
+        let indirect = self.indirect_computation(subject, kind)
+        if indirect is IndirectComputation:
+            return indirect.routine
         if subject.kind == 'ClassMemberAccess':
             return self.suspension_method(subject, kind)
         if subject.kind != 'CallExpression' or self.local_or_global(subject.value) is StorageSlot:
@@ -80,6 +83,9 @@
                 frames.effects.add(names.get(names.len() - 1))
         if frames.keys.len() == 0:
             return false
+        self.collect_frame_targets(frames)
+        if routine.name.starts_with('.indirect.'):
+            frames.callables.add(routine.parameters.get(0).value)
         for statement in routine.body:
             if statement.kind == 'ContractClause' or not self.resumable_statement(statement, frames):
                 return false
@@ -118,8 +124,12 @@
             for argument in node.children.get(0).children:
                 if node.children.get(0).kind == 'CallExpression' and self.resumable_performs(argument, frames, {}):
                     return false
+        # The shape lowerings split at the first of two requests only.
+        if (node.kind == 'BinaryExpression' and self.resumable_performs(node.children.get(0), frames, {}) and
+            self.resumable_performs(node.children.get(1), frames, {})):
+            self.resumable_needs_hold := true
         let statements = node.kind in ['ConditionalStatement', 'IfStatement', 'ElseIfStatement', 'LoopStatement',
-                                       'ForStatement', 'TryStatement']
+                                       'Condition', 'ForStatement', 'TryStatement']
         for index in 0..node.children.len():
             let first = (statements or
                 ((node.kind in ['TernaryExpression', 'CoalesceExpression'] or short_circuit(node)) and leading) or
@@ -147,6 +157,8 @@
         if node.kind == 'PerformExpression':
             if self.effect_key(node.children.get(node.children.len() - 1)) in frames.keys:
                 return true
+        if self.may_call_value(node, frames):
+            return true
         if node.kind == 'CallExpression' and node.value not in visited:
             let target = self.signatures.get(qualified(self.scope, node.value))
             if target is Signature and user_effects(target):
@@ -197,13 +209,79 @@
             let method = layout.method(node.children.get(0).value)
             if method is not ClassMethod or not self.resumable_reaches(method.signature, frames):
                 return Ok(None)
-        let routine = self.resumable_routine(node, self.node_kind(node))
+        return self.framed_routine(node, self.node_kind(node), frames)
+
+    fn framed_routine(self, node: Node, kind: string, frames: ResumableFrames) -> Result[Option[Signature], CodegenError]:
+        let routine = self.resumable_routine(node, kind)
         if routine is not Signature or routine.module_name != self.scope or self.has_precondition(routine):
             return Err(unsupported(node))
         for statement in routine.body:
             if statement.kind == 'ContractClause' or not self.resumable_statement(statement, frames):
                 return Err(unsupported(node))
         return Ok(routine)
+
+    # `self.field.method()` and `make().method()`: a method frame reads its
+    # receiver from a local, so hold the receiver in one before the arguments.
+    fn resumable_chain(self, node: Node) -> Result[Option[Operand], CodegenError]:
+        let frames = self.resumable
+        if frames is not ResumableFrames or node.children.len() == 0:
+            return Ok(None)
+        let call = node.children.get(node.children.len() - 1)
+        let fields: list[string] = []
+        if node.kind == 'ClassMemberAccess':
+            loop call.kind == 'ClassMemberAccess' and call.children.len() == 1:
+                fields.append(call.value)
+                call := call.children.get(0)
+            if fields.len() == 0:
+                return Ok(None)
+        else if node.kind != 'ReceiverMember' or node.children.len() != 2:
+            return Ok(None)
+        if call.kind != 'CallExpression' or not self.resumable_method_reaches(call.value, frames):
+            return Ok(None)
+        let root = node.kind == 'ClassMemberAccess' ? self.local_or_global(node.value) : None
+        let kind = ''
+        if node.kind == 'ReceiverMember':
+            kind := self.node_kind(node.children.get(0))
+        else if root is StorageSlot:
+            kind := root.kind
+        for name in fields:
+            let layout = self.layouts.object_layout(kind)
+            if layout is not LoweredClass or layout.field_index(name) < 0:
+                return Ok(None)
+            kind := layout.fields.get(layout.field_index(name)).kind
+        let target = self.layouts.object_layout(kind)
+        if target is not LoweredClass:
+            return Ok(None)
+        let method = target.method(call.value)
+        if method is not ClassMethod or not self.resumable_reaches(method.signature, frames):
+            return Ok(None)
+
+        let start = self.managed_slots.len()
+        let receiver = Operand { kind: kind, value: '' }
+        if node.kind == 'ReceiverMember':
+            receiver := try self.expression(node.children.get(0))
+        else if root is StorageSlot:
+            receiver := self.read_expression_slot(root, root.kind)
+        for name in fields:
+            let layout = self.layouts.object_layout(receiver.kind)
+            if layout is not LoweredClass:
+                return Err(unsupported(node))
+            let slot = self.object_field(receiver, layout, layout.field_index(name))
+            let value = self.load_slot(slot, slot.kind)
+            let kept = Operand { ...value, value: self.retain(value), owned: true }
+            self.release(receiver)
+            receiver := kept
+        let value = receiver.owned ? receiver.value : self.retain(receiver)
+        let holder = self.hold_temporary(Operand { ...receiver, value: value, owned: true })
+        let alias = `@receiver{self.next_label()}`
+        self.values.set(alias, StorageSlot { kind: receiver.kind, address: holder })
+        let direct = Node('ClassMemberAccess', alias, node.token, [call])
+        let routine = try self.framed_routine(direct, self.node_kind(node), frames)
+        if routine is not Signature:
+            return Err(unsupported(node))
+        let result = try self.emit_resumable_call(direct, routine)
+        self.release_temporaries(start)
+        return Ok(result)
 
     # A field write loads its target first. Evaluate the value
     # that suspends before the statement, which then reads it from here.
@@ -252,6 +330,7 @@
 
     fn emit_resumable_handle(self, node: Node, kind: string) -> Result[Operand, CodegenError]:
         let subject = node.children.get(0)
+        let indirect = self.indirect_computation(subject, kind)
         let routine = self.resumable_routine(subject, kind)
         if routine is not Signature:
             return Err(unsupported(node))
@@ -286,11 +365,15 @@
 
         let start = self.managed_slots.len()
         let kinds = routine.parameter_types.clone()
-        let request = EffectSuspension(routine, frames.operations.get(0), subject, [], [], [], 0, [], kinds, None)
-        let arguments = try self.suspension_frame(request, subject)
+        let computation = indirect is IndirectComputation ? indirect.subject : subject
+        let request = EffectSuspension(routine, frames.operations.get(0), computation, [], [], [], 0, [], kinds, None)
+        let arguments = try self.suspension_frame(request, computation)
         let environments: list[string] = []
         for clause in suspending:
             environments.append(try self.clause_environment(clause, outer))
+        self.collect_frame_targets(frames)
+        if indirect is IndirectComputation:
+            frames.callables.add(routine.parameters.get(0).value)
         frames.root := label
         try self.emit_resumable_function(label, routine, frames)
         for index in 0..suspending.len():
@@ -356,8 +439,10 @@
         step.allocations.append('    %cps.args = alloca ptr')
         step.allocations.append('    %cps.payload = alloca ptr')
         step.allocations.append('    %cps.incoming = alloca ptr')
+        # The environments follow the header as one array, which `frame_header` indexes.
         for index in 0..frames.keys.len():
             step.allocations.append(`    %cps.environment{index} = alloca ptr`)
+        for index in 0..frames.keys.len():
             step.allocations.append(`    %cps.request{index} = alloca {step.effect_argument_type(frames.operations.get(index))}`)
         let arguments = step.output('load ptr, ptr %cps.args')
         step.bind_suspension_values(arguments, step.effect_storage_type(routine.parameter_types),

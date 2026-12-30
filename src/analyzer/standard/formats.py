@@ -25,6 +25,7 @@ FUNCTIONS: Natives = {
     # The Err of a native that reads a text is the position of what is wrong. encoding.sl writes the message.
     "std.formats.encoding": {
         "utf8": ({"text": STRING}, BYTES, "sigil_string_encode_utf8"),
+        "utf8_len": ({"text": STRING}, INT64, "sigil_string_byte_length"),
         "from_utf8_lossy": ({"data": BYTES}, STRING, "sigil_string_decode_utf8"),
         "hex": ({"data": BYTES}, STRING, "sigil_encoding_hex"),
         "hex_bytes": ({"text": STRING}, ResultType(BYTES, INT64), "sigil_encoding_from_hex"),

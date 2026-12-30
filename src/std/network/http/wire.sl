@@ -248,7 +248,7 @@ export async fn read_head(connection: Connection) -> Result[Head, HttpError]:
         count += 1
         if count > MAX_NAMES:
             return Err(failed(HttpReason.TooLarge, `more than {MAX_NAMES} headers`))
-        left -= encoding.utf8(line).len() + 2
+        left -= encoding.utf8_len(line) + 2
         try add_header(headers, line)
 
 export fn add_header(headers: Headers, line: string) -> Result[None, HttpError]:
@@ -394,7 +394,7 @@ export class BodyReader:
                 let line = try await self.connection.line(left)
                 if line == '':
                     break
-                left -= encoding.utf8(line).len() + 2
+                left -= encoding.utf8_len(line) + 2
             self.ended := true
         return Ok(None)
 

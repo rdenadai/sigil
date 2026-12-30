@@ -124,8 +124,8 @@ PROGRAMS = {
         "requires n > 0",
     ),
     "a clause that is true": (
-        "pure fn any(n: int32) -> int32:\n    requires true\n    ensures true\n    return n\n\n"
-        "pure fn f(n: int32) -> int32:\n    requires n > 0\n    return any(n)\n\n"
+        "pure fn same(n: int32) -> int32:\n    requires true\n    ensures true\n    return n\n\n"
+        "pure fn f(n: int32) -> int32:\n    requires n > 0\n    return same(n)\n\n"
         "fn main() -> None:\n    print(f(3))\n    print(f(int32(input())))\n",
         0,
         "requires n > 0",

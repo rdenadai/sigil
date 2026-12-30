@@ -178,7 +178,7 @@
         else if operation == 'copy()':
             self.copy_keys(frame, site, module_name, kind, value)
         else:
-            let cells = operation == 'compare' ? [value, value] : [value]
+            let cells = operation in ['compare', 'add', 'subtract', 'multiply', 'divide'] ? [value, value] : [value]
             let _ = self.operate(frame, site, module_name, kind, operation, cells)
         if self.flow_failed:
             return PurityFailure { token: token }

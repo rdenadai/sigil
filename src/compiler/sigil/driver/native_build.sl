@@ -23,6 +23,7 @@ from source_project import load_project, save_comptime_cache
 from source_targets import directory_sources
 from source_unit import CompileUnit
 from test_properties import PropertySettings, property_failure_file, property_seed, property_signals
+from verification_cache import saved_text
 from verification_command import needs_strict_verification, property_refutations, verify_source_units
 from test_report import TestOutcome, case_passed, report_case, report_case_failure, report_tests, run_case, run_property_case
 
@@ -76,6 +77,9 @@ record DeferredArtifacts:
 export class BuildPlan:
     pub status: int32 = 0
     pub work: string = ''
+    # Where the answers of the solver are saved; empty when a build takes checks out.
+    pub answers: string = ''
+    pub saved_answers: string = ''
     pub object_file: string = ''
     pub version_script: string = ''
     pub artifacts: list[BuildArtifact] = []
@@ -295,6 +299,10 @@ fn make_plan(options: BuildOptions, tests: Option[TestCompilation] = None) -> Re
     let name = tests is TestCompilation ? `{path.stem(source)}.test` : path.stem(source)
     let plan = BuildPlan()
     plan.work := work
+    if not options.remove_checks:
+        # Whoever could change the saved answers could take a check out of the program.
+        plan.answers := path.join(directory, `.{path.stem(source)}.proofs.json`)
+        plan.saved_answers := saved_text(plan.answers)
     plan.object_file := builds_object ? path.join(work, 'out.o') : ''
     plan.run := options.run
     plan.program_args := options.program_args
@@ -466,7 +474,8 @@ export async fn finish_build(plan: BuildPlan) -> int32:
     if plan.verification_units.len() != 0:
         status := await verify_source_units(plan.verification_source, 'text', plan.verification_units,
                                             building=true, only_strict=plan.only_strict_proofs,
-                                            removes=deferred is DeferredArtifacts and plan.object_file != '')
+                                            removes=deferred is DeferredArtifacts and plan.object_file != '',
+                                            answers=plan.answers, saved=plan.saved_answers)
         if status != 0:
             cleanup(plan)
             return status

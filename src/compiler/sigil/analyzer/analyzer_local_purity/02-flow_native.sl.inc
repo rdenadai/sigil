@@ -20,7 +20,7 @@
         if module_name == 'std.formats.document':
             return name in ['variant_at']
         if module_name == 'std.formats.encoding':
-            return name in ['base64_bytes', 'base64_text', 'from_utf8_lossy', 'hex', 'hex_bytes', 'utf8',
+            return name in ['base64_bytes', 'base64_text', 'from_utf8_lossy', 'hex', 'hex_bytes', 'utf8', 'utf8_len',
                             'utf8_text']
         if module_name == 'std.formats.regex':
             return name in ['compile_program', 'group_named', 'group_numbered', 'matches', 'parse_program',

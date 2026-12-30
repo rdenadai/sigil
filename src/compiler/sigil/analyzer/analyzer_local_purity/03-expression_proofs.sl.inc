@@ -307,18 +307,26 @@
                 return None
             let parts = unit.layouts.arguments(container)
             return parts.len() > 0 and self.structural(parts.get(0), unit, {}) ? None : PurityFailure { token: node.token }
+        # In a condition, `+` and its like call a method of a class as `==` calls `equals`.
+        let operators = {'==': 'equals', '!=': 'equals', '+': 'add', '-': 'subtract', '*': 'multiply', '/': 'divide'}
+        let operation = operators.get(node.token.value) ?? ''
         for operand in node.children:
             let kind = self.kind(operand, module_name)
             let routine = self.contract_routine
-            if routine is Signature and token in ['==', '!='] and kind.starts_with('$') and self.active.len() == 0:
+            if routine is Signature and operation != '' and kind.starts_with('$') and self.active.len() == 0:
                 # A generic contract is checked at every substitution,
                 # including contracts on functions not declared pure.
-                let use = PureMethodUse { receiver: kind, bound: '@contract', name: 'equals',
+                let use = PureMethodUse { receiver: kind, bound: '@contract', name: operation,
                                           subject: routine.name, promised: true, clause: self.contract_clause }
                 if not routine.pure_methods.contains(use):
                     routine.pure_methods.append(use)
                 continue
             if not self.structural(kind, unit, {}):
+                if self.contract_mode and operation != '' and self.classes.get(unit.layouts.base(kind)) is ClassLayout:
+                    let failure = prove_operation_purity(kind, operation, node.token, module_name, unit, self.units)
+                    if failure is PurityFailure:
+                        return failure
+                    continue
                 return PurityFailure { token: node.token }
         return None
 
