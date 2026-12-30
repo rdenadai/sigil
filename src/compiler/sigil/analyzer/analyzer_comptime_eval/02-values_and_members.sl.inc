@@ -480,9 +480,15 @@
                 let value = argument.kind == 'NamedArgument' ? argument.children.get(0) : argument
                 let other = try self.constant_typed_expression(value, receiver.kind, locals, depth + 1)
                 return self.constant_operator(operation, receiver, other, depth + 1, receiver.kind)
-        if family == 'Matrix' and receiver.variant == 'vector' and count == 0:
+        if family == 'Matrix' and count == 0:
+            let shape = self.matrix_dimensions(receiver)
+            if member.value == 'shape':
+                let dimensions: list[ConstantValue] = []
+                for axis in shape:
+                    dimensions.append(ConstantValue('int64', axis))
+                return Ok(ConstantValue(self.records.apply_type('list', ['int64']), items=dimensions))
             if member.value == 'rank':
-                return Ok(ConstantValue('int64', 1))
+                return Ok(ConstantValue('int64', shape.len()))
             if member.value == 'size':
                 return Ok(ConstantValue('int64', receiver.items.len()))
             if member.value == 'median':

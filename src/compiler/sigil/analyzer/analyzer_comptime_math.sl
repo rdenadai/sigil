@@ -18,6 +18,7 @@ export class ConstantValue:
     pub closure_index: int64 = -1
     pub proven_refinement: string = ''
     pub revision: int64 = 0
+    pub dimensions: list[int64] = []
     pub regex_program: Option[Regex] = None
     pub regex_match: Option[Match] = None
 

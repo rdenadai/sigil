@@ -1,3 +1,6 @@
+from analyzer_matrix import literal_matrix_shape, matrix_context
+import std.numbers.linalg as linalg
+import std.numbers.matrix as matrix
 from analyzer_standard_math import math_intrinsics
 from std.formats.binary import Reader, Writer
 import std.files.digest as digest
@@ -237,6 +240,8 @@ export class ConstantEvaluator:
             if expanded is Node:
                 let value = try self.evaluate(expanded.children.get(0), locals, depth + 1, expanded.value)
                 return constant_cast(expanded.value, value)
+        if node.kind == 'MatrixLiteral':
+            return self.matrix_constant(node, locals, depth + 1, hint)
         if node.kind == 'IntegerLiteral':
             let value = integer_literal(node.value)
             if value is int64:

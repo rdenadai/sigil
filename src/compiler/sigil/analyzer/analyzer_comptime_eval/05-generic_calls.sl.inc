@@ -75,6 +75,8 @@
             let value = returned.value
             return value is ConstantValue ? Ok(value) : Err(failure)
         let values = try arguments
+        if signature.native_intrinsic in ['sigil_linalg_determinant', 'sigil_linalg_norm']:
+            return self.matrix_scalar(values.get(0), signature.native_intrinsic)
         if defining_module == 'std.numbers.math' and signature.native_intrinsic != '' and result_kind == 'float64':
             return self.scalar_math(node, signature.name, values)
         if signature.native_intrinsic in ['sigil_encoding_float_bits', 'sigil_encoding_float_of']:
