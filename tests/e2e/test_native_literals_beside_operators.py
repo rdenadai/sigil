@@ -112,3 +112,20 @@ fn main():
     )
     assert result.returncode == 0, result.stderr
     assert result.stdout.splitlines() == ["true", "false", "true"]
+
+
+def test_a_junction_places_each_fresh_container_independently(tmp_path: Path) -> None:
+    source = """fn main() -> None:
+    let id: int64 = 1
+    print(id in any({1}, {2}))
+    print(id in any(![1], ![2]))
+    print(id in any({1: 'a'}, {2: 'b'}))
+    print(id not in any(0..1, 1..2))
+    let small: int8 = 1
+    print(small in all([1], [300]))
+    let held: Option[int64] = 1
+    print(held in any([1], [None]))
+    print(held in (1, None))
+"""
+    expected = "any(true, false)\n" * 4 + "all(true, false)\nany(true, false)\ntrue\n"
+    run_with_asan(tmp_path, source, expected)

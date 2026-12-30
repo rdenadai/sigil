@@ -176,14 +176,15 @@
             if adapted_left == '':
                 return ''
             return self.junction_binary(node, adapted_left, adapted_right, 0)
+        let real_operation = compare or operator in ['+', '-', '*', '/']
         # A complex component and the floating arm of an optional or
         # union comparison determine the literal precision on the other side.
-        if left == 'float32' and (right == 'complex' or compare and self.floating_literal_target(right) == 'float64'):
+        if left == 'float32' and (real_operation and right == 'complex' or compare and self.floating_literal_target(right) == 'float64'):
             if self.literal_arithmetic(lhs):
                 if not self.place_numeric_literals('float64', left, lhs):
                     return ''
                 left := 'float64'
-        if right == 'float32' and (left == 'complex' or compare and self.floating_literal_target(left) == 'float64'):
+        if right == 'float32' and (real_operation and left == 'complex' or compare and self.floating_literal_target(left) == 'float64'):
             if self.literal_arithmetic(rhs):
                 if not self.place_numeric_literals('float64', right, rhs):
                     return ''

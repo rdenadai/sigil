@@ -11,6 +11,7 @@
 
     fn junction_literal(self, node: Node, expected: string) -> string:
         let mode = node.value.lower()
+        let searched = expected.starts_with('@search:') ? expected.slice(8, expected.len()) : ''
         let scalar_place = expected.starts_with('@call:') ? expected.slice(6, expected.len()) : ''
         let contextual = self.records.junction(expected) and not expected.contains('$')
         let allowed = contextual ? self.records.arguments(expected) : []
@@ -37,9 +38,13 @@
                     hint := matching.get(0)
             if child.kind == 'JunctionLiteral' and scalar_place != '':
                 hint := expected
+            if searched != '':
+                hint := self.searched_collection_hint(child, searched)
             let literal_float = wide_real and (argument_rank(child) == 1 or
                                 child.kind == 'IntegerLiteral' and integer_literal(child.value) is None)
             let actual = self.expression_type(child, literal_float ? '@wide-float' : hint)
+            if searched != '' and self.records.base(actual) == 'map':
+                actual := self.place_searched_map(child, actual, searched)
             if actual == '':
                 return ''
             if self.records.holds_task(actual):
@@ -449,6 +454,8 @@
         let value_types: list[string] = []
         let arguments = self.records.base(expected) == family ? self.records.arguments(expected) : []
         let key_hint = arguments.len() > 0 ? arguments.get(0) : ''
+        if family == 'map' and expected.starts_with('@search-key:'):
+            key_hint := expected.slice(12, expected.len())
         let value_hint = arguments.len() > 1 ? arguments.get(1) : ''
         for entry in node.children:
             if family == 'map' and (entry.kind != 'MapEntry' or entry.children.len() != 2):

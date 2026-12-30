@@ -9,17 +9,52 @@
         return self.records.apply_type(node.value.lower(), [target])
 
     fn searched_collection_hint(self, node: Node, item: string) -> string:
+        if node.kind == 'Parenthesized':
+            return self.searched_collection_hint(node.children.get(0), item)
         if node.kind == 'JunctionLiteral':
-            let target = self.records.apply_type('list', [item])
-            return self.junction_collection_hint(node, target)
-        if item == JSON_TYPE and node.kind == 'TupleLiteral':
+            return `@search:{item}`
+        let held = item == JSON_TYPE or self.records.base(item) in ['Option', 'Union']
+        if node.kind == 'MapLiteral' and held:
+            # Only the key comes from the needle. Values still infer normally.
+            return `@search-key:{item}`
+        if node.kind == 'TupleLiteral' and held:
             let positions: list[string] = []
             for member in node.children:
                 positions.append(item)
             return self.records.apply_type('tuple', positions)
-        if node.kind == 'ListLiteral' and (item == JSON_TYPE or self.records.base(item) in ['Option', 'Union']):
-            return self.records.apply_type('list', [item])
-        return ''
+        if node.kind not in ['ListLiteral', 'ArrayLiteral', 'SetLiteral']:
+            return ''
+        if not held:
+            # Narrow needles may already be comparable with the inferred
+            # elements. In particular 300 in the container need not fit int8.
+            if item not in ['int64', 'float64']:
+                return ''
+            for value in node.children:
+                if not self.is_number_operand(value, item):
+                    return ''
+        if node.kind == 'ArrayLiteral':
+            return self.records.apply_type('array', [item, string(node.children.len())])
+        return self.records.apply_type(node.kind == 'ListLiteral' ? 'list' : 'set', [item])
+
+    fn place_searched_map(self, container: Node, held: string, actual: string) -> string:
+        if container.kind != 'MapLiteral' or not numeric_type(actual) or actual in ['byte', 'complex']:
+            return held
+        let parts = self.records.arguments(held)
+        let stored = parts.get(0)
+        if self.records.accepts(stored, actual):
+            return held
+        # Only literal keys can adapt. A map in a variable cannot change
+        # its key representation at lookup.
+        for entry in container.children:
+            if entry.kind != 'MapEntry' or not self.can_place_numeric_literals(actual, stored, entry.children.get(0)):
+                return held
+        for entry in container.children:
+            let key = entry.children.get(0)
+            if not self.check_key_conversion(actual, stored, key) or not self.place_numeric_literals(actual, stored, key):
+                return ''
+        let target = self.records.apply_type('map', [actual, parts.get(1)])
+        self.annotate(container, target, '@junction-number')
+        return target
 
     fn junction_containers(self, kind: string) -> bool:
         for member in self.records.arguments(kind):
@@ -46,7 +81,7 @@
     fn membership_type(self, node: Node, needle: Node, container: Node) -> string:
         let actual = ''
         let hint = ''
-        if needle.kind == 'Identifier' and container.kind in ['ListLiteral', 'TupleLiteral', 'JunctionLiteral']:
+        if needle.kind == 'Identifier' and container.kind in ['ListLiteral', 'TupleLiteral', 'ArrayLiteral', 'SetLiteral', 'MapLiteral', 'JunctionLiteral', 'Parenthesized']:
             let binding = self.lookup(needle.value)
             if binding >= 0:
                 hint := self.searched_collection_hint(container, self.bindings.get(binding).type_name)
@@ -108,20 +143,10 @@
             return ''
         let integer_range = family == 'range' and integer_type(refinement_storage(actual))
         if not integer_range and not self.can_store(element, actual, needle):
-            if family == 'map' and container.kind == 'MapLiteral' and numeric_type(actual) and actual not in ['byte', 'complex']:
-                # Contextualize only literal keys. A map already stored in a
-                # variable cannot change its key representation at lookup.
-                let parts = self.records.arguments(held)
-                for entry in container.children:
-                    if not self.can_place_numeric_literals(actual, stored, entry.children.get(0)):
-                        self.error(node.token, 'E0300', `Cannot check membership of {actual} in {held}`)
-                        return ''
-                for entry in container.children:
-                    let key = entry.children.get(0)
-                    if not self.check_key_conversion(actual, stored, key) or not self.place_numeric_literals(actual, stored, key):
-                        return ''
-                self.annotate(container, self.records.apply_type('map', [actual, parts.get(1)]), '@junction-number')
-                return 'bool'
+            if family == 'map':
+                let placed = self.place_searched_map(container, held, actual)
+                if placed != held:
+                    return placed == '' ? '' : 'bool'
             if numeric_type(actual) and family in ['list', 'set', 'array'] and actual not in ['byte', 'complex']:
                 let shape = family == 'array' ? [actual, self.records.arguments(held).get(1)] : [actual]
                 let target = self.records.apply_type(family, shape)
