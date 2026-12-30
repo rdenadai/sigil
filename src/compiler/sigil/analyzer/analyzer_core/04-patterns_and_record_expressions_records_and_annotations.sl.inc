@@ -391,7 +391,16 @@
                 let entry = layout.field(node.children.get(index).value)
                 if entry is RecordField:
                     let slots: map[string, string] = {}
-                    let _ = self.records.infer(entry.kind, actual, fixed, slots)
+                    # Empty braces start as an open set. A declared map
+                    # supplies the shape even before a sibling fixes K or V.
+                    let shape = actual
+                    if actual == 'set[@open]' and self.records.base(entry.kind) == 'map':
+                        let holes: map[string, string] = {}
+                        for parameter in layout.generics.names:
+                            let key = `${parameter}`
+                            holes.set(key, found.get(key, '@open'))
+                        shape := self.records.substitute(entry.kind, holes)
+                    let _ = self.records.infer(entry.kind, shape, fixed, slots)
                     for key in slots.keys():
                         if found.get(key) is None or (found.get(key, '') == key and fixed.get(key) is None):
                             found.set(key, slots.get(key, ''))
