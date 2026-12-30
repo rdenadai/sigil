@@ -44,6 +44,26 @@ fn capacity(resource: int32, amount: int64, limits: ptr[int64]) -> bool:
             limits.write(amount)
         return setrlimit(resource, limits) == 0
 
+# The compiler recurses once per level of the tree, up to the depth that E0415 allows, at some KiB each. The
+# kernel lets the main stack grow to the soft limit, so raising it here is enough.
+const COMPILER_STACK: int64 = 67108864
+
+export fn raise_stack_limit() -> bool:
+    unsafe:
+        let limits = ptr[int64](calloc(2, 8))
+        if limits.is_null():
+            return false
+        let raised = getrlimit(STACK_LIMIT, limits) == 0
+        if raised:
+            let current = limits.read()
+            let maximum = limits.offset(1).read()
+            # A negative value is RLIM_INFINITY.
+            if current >= 0 and current < COMPILER_STACK:
+                limits.write(maximum >= 0 and maximum < COMPILER_STACK ? maximum : COMPILER_STACK)
+                raised := setrlimit(STACK_LIMIT, limits) == 0
+        free(ptr[byte](limits))
+        return raised
+
 fn address_space() -> int64:
     unsafe:
         let descriptor = open('/proc/self/statm', 0)
