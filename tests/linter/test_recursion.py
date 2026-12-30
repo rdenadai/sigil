@@ -5,9 +5,9 @@ from pathlib import Path
 
 import pytest
 
-from src.cli import main as sigil
 from src.linter import lint_source, LintDiagnostic
 from src.linter.config import LintConfig
+from tests.cli.legacy_checks import public_command as sigil
 
 
 def findings(tmp_path: Path, function: str, level: str = "warn") -> list[LintDiagnostic]:

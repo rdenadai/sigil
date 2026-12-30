@@ -6,9 +6,9 @@ from pathlib import Path
 
 import pytest
 
-from src.cli import main as sigil
 from src.linter.command import lint_source
 from src.linter.config import LintConfig
+from tests.cli.legacy_checks import public_command as sigil
 
 SOURCE = """fn square(x: int64) -> int64:
     return x * x
