@@ -90,7 +90,7 @@
                 if wanted == 'array':
                     return `Write {tick}![{elements}]{tick}: an array literal starts with {tick}!{tick}`
                 return `Write {tick}[{elements}]{tick}: a list literal has no {tick}!{tick}`
-        if family in ['Result', 'Option'] and parts.len() > 0 and self.records.accepts(target, parts.get(0)):
+        if family in ['Result', 'Option'] and parts.len() > 0 and (parts.get(0) == 'Unknown' or self.records.accepts(target, parts.get(0))):
             return self.unwrap_help(source)
         if family == 'Union':
             let required = self.records.base(target) == 'Union' ? self.records.arguments(target) : [target]

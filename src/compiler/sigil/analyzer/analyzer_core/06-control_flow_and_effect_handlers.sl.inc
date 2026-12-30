@@ -653,7 +653,7 @@
                 if value.kind == 'CallExpression' and value.value in ['Ok', 'Err'] and value.children.len() == 1:
                     let payload = value.children.get(0)
                     if payload.kind == 'Identifier' and self.lookup(payload.value) == FAILED_BINDING:
-                        actual := 'Result[Unknown, Unknown]'
+                        actual := self.records.apply_type('Result', ['Unknown', 'Unknown'])
             let narrow = expected == 'int8' and actual != '' and node.children.len() > 0
             if narrow and not self.fits_narrow_literal(expected, node.children.get(0)):
                 return true
