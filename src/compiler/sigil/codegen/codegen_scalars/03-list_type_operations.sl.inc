@@ -67,11 +67,20 @@
         if self.layouts.enum_layout(kind) is EnumLayout:
             return self.equal_enums(left, right)
         if self.layouts.protocol_layout(kind) is LoweredProtocol:
+            if content:
+                let a = self.output(`extractvalue {PROTOCOL_VALUE} {left}, 0`)
+                let b = self.output(`extractvalue {PROTOCOL_VALUE} {right}, 0`)
+                return self.output(`icmp eq ptr {a}, {b}`)
             return self.output(`call i1 @.sigil.protocol.equals({PROTOCOL_VALUE} {left}, {PROTOCOL_VALUE} {right})`)
         let object_layout = self.layouts.object_layout(kind)
         if object_layout is LoweredClass:
+            if content:
+                let helper = self.class_content_comparator(kind)
+                return self.output(`call i1 {helper}(ptr {left}, ptr {right})`)
             return self.output(`call i1 @.sigil.class.equal(ptr {left}, ptr {right})`)
         let family = self.layouts.reference_family(kind)
+        if content and self.content_uses_method(kind, family):
+            return self.output(`icmp eq ptr {left}, {right}`)
         if family == 'range':
             return self.equal_ranges(kind, left, right)
         if family == 'matrix':
@@ -140,7 +149,8 @@
         # Mutations compare stored contents. Reusing a collection that contains
         # NaN leaves iterators valid even though ordinary equality returns false.
         let family = self.layouts.reference_family(kind)
-        let separate = managed and (family in ['list', 'array', 'map', 'set', 'tuple'] or
+        let separate = managed and (family in ['list', 'array', 'map', 'set', 'tuple', 'class', 'junction'] or
+                        self.layouts.protocol_layout(kind) is LoweredProtocol or
                         tagged_parts(kind).len() != 0 or fixed_tuple_kind(kind) or self.layouts.record_layout(kind) is LoweredRecord)
         let contents = separate ? `@{name}.contents` : `@{name}.equals`
         self.lines.append(`@{name} = internal constant %sigil.type_ops \{ i64 {size}, i64 {alignment}, i8 {copy_owns}, ptr {copy}, ptr {retain}, ptr {release}, ptr {freeze_callback}, ptr @{name}.equals, ptr {hash_callback}, ptr {contents}, i8 1 \}`)
@@ -179,3 +189,81 @@
             let result = self.hash_value(kind, self.load_element('%source', kind))
             self.lines.append(`    ret i64 {result}`)
             self.lines.append('}')
+
+    # Collection writes must never run an equality method. A map or set whose
+    # lookup can call one uses handle identity to detect a replacement.
+    fn content_uses_method(self, kind: string, family: string) -> bool:
+        if family == 'map':
+            return self.equality_uses_method(map_parts(kind).get(0))
+        if family == 'set':
+            return self.equality_uses_method(set_element(kind))
+        return family == 'junction' and self.equality_uses_method(kind)
+
+    fn equality_uses_method(self, kind: string) -> bool:
+        if self.layouts.protocol_layout(kind) is LoweredProtocol:
+            return true
+        if self.layouts.object_layout(kind) is LoweredClass:
+            for candidate in self.layouts.pending_objects:
+                if candidate.source.order.contains(kind) and candidate.equality_root != '':
+                    return true
+            return false
+        if kind == JSON_TYPE:
+            return false
+        let parts = match self.layouts.reference_family(kind):
+            'list' => [list_element(kind)]
+            'array' => [array_parts(kind).get(0)]
+            'set' => [set_element(kind)]
+            'tuple' => [variadic_tuple_element(kind)]
+            'map' => map_parts(kind)
+            'junction' => junction_parts(kind)
+            _ => fixed_tuple_kind(kind) ? tuple_parts(kind) : tagged_parts(kind)
+        for part in parts:
+            if self.equality_uses_method(part):
+                return true
+        return false
+
+    # A live object is its own content, even if one of its fields points back
+    # to it. Frozen copies share an identity but may have different fields.
+    fn class_content_comparator(self, kind: string) -> string:
+        let symbol = class_symbol(kind, 'content_equal')
+        if self.native_declarations.get(symbol) is string:
+            return symbol
+        self.native_declarations.set(symbol, '')
+        let emitter = ScalarFunction(self.unit, self.signatures, self.constants, self.layouts,
+                                     self.element_types, self.native_declarations, self.global_slots)
+        emitter.lines.append('    %same = icmp eq ptr %left, %right')
+        emitter.lines.append('    br i1 %same, label %identical, label %check')
+        emitter.lines.append('identical:')
+        emitter.lines.append('    ret i1 true')
+        emitter.lines.append('check:')
+        emitter.lines.append('    %related = call i1 @.sigil.class.same_identity(ptr %left, ptr %right)')
+        emitter.lines.append('    br i1 %related, label %select, label %different')
+        emitter.lines.append('different:')
+        emitter.lines.append('    ret i1 false')
+        emitter.lines.append('select:')
+        emitter.lines.append('    %address = getelementptr inbounds %sigil.class_header, ptr %left, i32 0, i32 1')
+        emitter.lines.append('    %table = load ptr, ptr %address')
+        for candidate in self.layouts.pending_objects:
+            if candidate.source.is_abstract or not candidate.source.order.contains(kind):
+                continue
+            let label = emitter.next_label()
+            let name = candidate.source.name
+            let matches = emitter.output(`icmp eq ptr %table, {class_symbol(name, 'vtable')}`)
+            emitter.lines.append(`    br i1 {matches}, label %fields{label}, label %next{label}`)
+            emitter.lines.append(`fields{label}:`)
+            let same = 'true'
+            for index in 0..candidate.fields.len():
+                let field = candidate.fields.get(index)
+                let a = emitter.output(`getelementptr inbounds {class_type(name)}, ptr %left, i32 0, i32 {index + 3}`)
+                let b = emitter.output(`getelementptr inbounds {class_type(name)}, ptr %right, i32 0, i32 {index + 3}`)
+                let ty = self.layouts.llvm_type(field.kind)
+                let x = emitter.output(`load {ty}, ptr {a}`)
+                let y = emitter.output(`load {ty}, ptr {b}`)
+                let equal = emitter.equal_values(field.kind, x, y, true)
+                same := emitter.output(`and i1 {same}, {equal}`)
+            emitter.lines.append(`    ret i1 {same}`)
+            emitter.lines.append(`next{label}:`)
+        emitter.lines.append('    ret i1 false')
+        let header = `internal i1 {symbol}(ptr %left, ptr %right)`
+        self.native_declarations.set(symbol, '\n'.join(emitter.defined_function(header, emitter.lines)))
+        return symbol
