@@ -169,6 +169,8 @@
             call.result := self.flow.arena.make(opaque=true)
             self.link_call(frame, callee, call)
             return call.result
+        if node.value in ['transform', 'filter', 'each', 'reduce']:
+            return self.scan_stage(frame, node, node, node.children.get(0), module_name, values)
         if node.value in ['iter', 'reversed', 'to_list', 'next', 'take', 'skip'] and values.len() > 0:
             let kind = self.kind(node.children.get(0), module_name)
             let family = unit.layouts.base(kind)

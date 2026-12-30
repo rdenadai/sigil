@@ -8,7 +8,7 @@
             let binding = self.binding(info.binding_index, module_name)
             if binding is Binding and binding.scope != 'module':
                 return `{info.binding_index}`
-        if node.kind in ['IdentifierPattern', 'ShorthandPattern', 'BindingPattern', 'RestPattern', 'HandlerBinding']:
+        if node.kind in ['IdentifierPattern', 'ShorthandPattern', 'BindingPattern', 'RestPattern', 'HandlerBinding', 'Parameter']:
             let unit = self.units.get(module_name)
             if unit is ModuleExports:
                 for index in 0..unit.proof_bindings.len():

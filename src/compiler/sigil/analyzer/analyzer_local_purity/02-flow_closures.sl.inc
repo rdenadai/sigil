@@ -134,6 +134,7 @@
                 let cause = Cause { ...call.site, text: message, callee: key }
                 let invocation = LocalCall(index, arguments, cause)
                 invocation.recursive := not callee.done
+                invocation.late := call.late
                 frame.local_calls.append(invocation)
                 if invocation.recursive:
                     for name, value in arguments:

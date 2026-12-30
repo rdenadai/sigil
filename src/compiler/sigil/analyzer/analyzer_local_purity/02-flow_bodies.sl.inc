@@ -235,10 +235,13 @@
             let info = self.info(node, module_name)
             let operation = node.children.get(1)
             let source = self.scan_value(frame, node.children.get(0), module_name)
-            if (info is Annotation and info.reference_module == '@pipe-call' and
-                info.reference_name in ['take', 'skip'] and operation.kind == 'CallExpression'):
-                let _ = self.arguments(frame, operation, module_name)
-                return source
+            if info is Annotation and info.reference_module == '@pipe-call' and operation.kind == 'CallExpression':
+                let arguments = self.arguments(frame, operation, module_name)
+                if info.reference_name in ['take', 'skip']:
+                    return source
+                if info.reference_name in ['transform', 'filter', 'each', 'reduce']:
+                    let values = [source, ...arguments]
+                    return self.scan_stage(frame, node, operation, node.children.get(0), module_name, values)
             self.flow_failed := true
             return -1
         if node.kind == 'RecordLiteral':

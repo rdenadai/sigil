@@ -41,6 +41,7 @@ class ValueCall:
     pub name: string
     pub result: int64 = -1
     pub promised: bool = false
+    pub late: bool = false
     pub seen: set[string] = {}
 
     fn new(frame: int64, value: int64, arguments: list[int64], site: Cause, name: string):

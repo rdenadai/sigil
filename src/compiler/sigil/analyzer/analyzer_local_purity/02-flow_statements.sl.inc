@@ -30,6 +30,51 @@
             let _ = arena.join(inner, arena.field(source, '*'))
         return iterator
 
+    # Iterator stages consume the source now, but lazy callbacks can
+    # observe aliases established between the creation and use of a stream.
+    fn scan_stage(self, frame: Frame, node: Node, operation: Node, source: Node, module_name: string,
+                  values: list[int64]) -> int64:
+        let name = operation.value
+        let unit = self.units.get(module_name)
+        let count: int64 = name == 'reduce' ? 3 : 2
+        if unit is not ModuleExports or values.len() != count or self.flow_failed:
+            self.flow_failed := true
+            return -1
+        let arena = self.flow.arena
+        let stream = values.get(0)
+        let family = unit.layouts.base(self.kind(source, module_name))
+        if family == 'Iterator' and stream >= 0:
+            self.consume(frame, node, stream, module_name)
+        let item = stream >= 0 ? arena.field(stream, '*') : -1
+        let callback = operation.children.get(self.argument_count(operation) - 1)
+        let kind = self.kind(callback, module_name)
+        let parts = unit.layouts.arguments(kind)
+        if parts.len() != count:
+            self.flow_failed := true
+            return -1
+        let callback_cell = values.get(count - 1)
+        let target = callback_cell < 0 ? arena.make(opaque=true) : callback_cell
+        let shown = callback.kind == 'Identifier' ? callback.value : 'the callback'
+        let arguments: list[int64] = []
+        if name == 'reduce':
+            arguments.append(values.get(1))
+        arguments.append(item)
+        let site = self.reason(node, module_name, `calls '{shown}'`)
+        let call = ValueCall(frame.index, target, arguments, site, shown)
+        call.promised := unit.layouts.base(kind) == 'PureCallable'
+        call.late := name in ['transform', 'filter']
+        if self.can_change(parts.get(count - 1)):
+            call.result := arena.make()
+        self.value_calls.append(call)
+        let _ = self.decide(call)
+        if name == 'reduce':
+            return arena.join(values.get(1), call.result)
+        if name == 'each':
+            return -1
+        let result = arena.make()
+        let _ = arena.join(arena.field(result, '*'), name == 'filter' ? item : call.result)
+        return result
+
     fn scan_for(self, frame: Frame, node: Node, module_name: string) -> None:
         let unit = self.units.get(module_name)
         let source = node.children.get(1)
