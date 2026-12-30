@@ -544,8 +544,7 @@
             self.set_generic_bounds(layout.node.children.get(0), layout.node.token, layout.generics)
         for layout in self.class_order:
             self.resolve_class_order(layout)
-        for layout in self.class_order:
-            self.declare_class_members(layout)
+        self.declare_members_in_order(nodes)
         let derived: set[string] = {}
         for layout in self.class_order:
             self.install_class_derives(layout, derived)
@@ -571,6 +570,10 @@
             nodes.append(generated)
         let invoked: set[string] = {}
         let scanned = false
+        # A later destructuring binding cannot supply a length to an earlier signature.
+        for node in nodes:
+            if node.kind == 'DestructuringDeclaration':
+                let _ = self.collect_initializer_writes(node.children.get(1), self.module_number_names, {}, target_pattern=true)
         self.signature_phase := true
         for node in nodes:
             if node.kind == 'MainDeclaration' or node.kind == 'FunctionDeclaration':

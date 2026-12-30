@@ -1,3 +1,27 @@
+    fn declare_members_in_order(self, nodes: list[Node]) -> None:
+        if self.class_order.len() == 0:
+            return
+        # Members can name a preceding constant in an array length, even if
+        # a function above the class constructs it. Keep the signature pass
+        # independent so a later constant cannot leak into an earlier function.
+        let imported = self.module_numbers
+        self.module_numbers := {}
+        for name, number in imported:
+            self.module_numbers.set(name, number)
+        self.signature_phase := true
+        let index: int64 = 0
+        for node in nodes:
+            if node.kind == 'ConstantDeclaration' and node.children.len() > 0:
+                self.remember_module_number(node.value, node.children.get(node.children.len() - 1))
+            else if node.kind == 'DestructuringDeclaration' and node.value == 'const':
+                self.remember_module_tuple(node.children.get(1), node.children.get(0))
+            else if node.kind == 'ClassDeclaration':
+                if index < self.class_order.len() and self.class_order.get(index).node is node:
+                    self.declare_class_members(self.class_order.get(index))
+                    index += 1
+        self.signature_phase := false
+        self.module_numbers := imported
+
     # During registration only initializers preceding the signature have run.
     # Do not expose mutable module values as constants to function bodies.
     fn remember_module_number(self, name: string, value: Option[Node]) -> None:
