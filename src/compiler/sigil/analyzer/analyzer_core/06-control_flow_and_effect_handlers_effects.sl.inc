@@ -268,7 +268,7 @@
                 let location = self.bindings.len()
                 self.local_names.set(parameter.value, location)
                 self.bindings.append(Binding { name: parameter.value, type_name: kind, scope: `{self.scope}.handler`,
-                                              token: parameter.token, mutable: true })
+                                              token: parameter.token, mutable: false })
             let enclosing_loop = self.loop_depth
             let outer_operation = self.handler_operation_result
             let outer_computation = self.handler_computation_result

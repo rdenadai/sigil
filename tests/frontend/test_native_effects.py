@@ -556,3 +556,26 @@ fn blocked() -> string:
     assert result.returncode == 0, result.stderr
     diagnostics = json.loads(result.stdout)["diagnostics"]
     assert [(d["code"], d["line"], d["message"]) for d in diagnostics] == reference
+
+
+def test_handler_argument_is_immutable(native_check_binary: Path, tmp_path: Path) -> None:
+    (tmp_path / "main.sl").write_text(
+        """effect Ask:
+    fn ask(value: int32) -> int32:
+        ...
+
+fn once() -> int32 & {Ask}:
+    return perform Ask.ask(4)
+
+fn main():
+    let result = handle once():
+        effect Ask.ask(q):
+            q := 1
+            return resume(q)
+    print(result)
+"""
+    )
+    reply = run_check(native_check_binary, tmp_path, "--format=json", "main.sl")
+    [issue] = json.loads(reply.stdout)["diagnostics"]
+    assert (issue["code"], issue["message"]) == ("E0366", "Cannot assign to constant variable 'q'")
+    assert (issue["line"], issue["column"], issue["endColumn"]) == (11, 13, 14)
