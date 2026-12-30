@@ -222,3 +222,16 @@
         children.set(0, Node('EffectBranch', '@expression', expression.token, [expression]))
         let handler = Node(node.kind, node.value, node.token, children)
         return self.emit_suspension(handler, clause, kind, suspension, fallback_slot=2, optional_call=true)
+
+    fn stage_literal(self, node: Node, saved: set[string]) -> bool:
+        if node.kind == 'Identifier':
+            let kind = self.node_kind(node)
+            return saved.contains(node.value) and (kind == 'string' or self.suspension_value(kind))
+        if node.kind in ['IntegerLiteral', 'StringLiteral', 'TemplateText', 'BooleanLiteral', 'NoneLiteral']:
+            return true
+        if node.kind != 'StringTemplate':
+            return false
+        for child in node.children:
+            if not self.stage_literal(child, saved):
+                return false
+        return true

@@ -28,11 +28,13 @@
         if result.kind != 'Identifier' or result.value != initial.value:
             return None
         let parts = callable_parts(kind)
-        if parts.len() == 0 or not self.suspension_type(parts.get(parts.len() - 1)):
+        if parts.len() == 0:
             return None
         let forwarded = self.forwarded_handler_target(factory, initial, parts)
         if forwarded is Signature:
             return forwarded
+        if not self.suspension_type(parts.get(parts.len() - 1)):
+            return None
         let lambda_node = initial.children.get(initial.children.len() - 1)
         let tail = self.effect_factory_lambda_tail(lambda_node, kind)
         if tail is not Node:
@@ -198,6 +200,11 @@
             let request = call.kind == 'ClassMemberAccess' ? self.protocol_default_request(call, routine) : self.forwarded_operand(call)
             if call.kind == 'CallExpression' and call.children.len() == 0 and callbacks.get(call.value) is Node:
                 request := callbacks.get(call.value)
+            if call.kind == 'BinaryExpression' and call.children.get(0).kind == 'CallExpression':
+                let left = call.children.get(0)
+                let replacement = callbacks.get(left.value)
+                if left.children.len() == 0 and replacement is Node:
+                    request := Node(call.kind, call.value, call.token, [replacement, call.children.get(1)])
             if call.kind == 'CoalesceExpression':
                 let fallback = self.forwarded_request(call.children.get(1))
                 if fallback is Node:
@@ -219,7 +226,7 @@
         let target = self.signatures.get(qualified(self.scope, call.value))
         return self.forwarded_target_request(target)
 
-    fn forwarded_target_request(self, target: Option[Signature]) -> Option[Node]:
+    fn forwarded_target_request(self, target: Option[Signature], allow_suffix: bool = false) -> Option[Node]:
         if (target is not Signature or target.asynchronous or not user_effects(target) or
             target.parameters.len() != 0 or target.generics.names.len() != 0 or target.body.len() != 1):
             return None
@@ -227,7 +234,11 @@
         if returned.kind != 'ReturnStatement' or returned.children.len() != 1:
             return None
         let source = returned.children.get(0)
-        if source.kind != 'PerformExpression' or source.children.len() != 1 or self.node_kind(source) != target.return_type:
+        let request = source
+        if (allow_suffix and source.kind == 'BinaryExpression' and source.children.get(1).kind == 'IntegerLiteral' and
+            signed(target.return_type) and self.node_kind(source) == target.return_type):
+            request := source.children.get(0)
+        if request.kind != 'PerformExpression' or request.children.len() != 1 or self.node_kind(request) != target.return_type:
             return None
         return source
 
@@ -415,7 +426,7 @@
             let candidate = target
             if candidate is not Signature or callable_parts(kind) != [candidate.return_type]:
                 continue
-            let request = self.forwarded_target_request(candidate)
+            let request = self.forwarded_target_request(candidate, allow_suffix=true)
             if request is Node:
                 requests.set(name, request)
         return requests
@@ -483,7 +494,11 @@
         return Ok(instance)
 
     fn effect_lambda_signature(self, binding: Node, node: Node, kind: string) -> Option[Signature]:
-        if node.kind != 'LambdaExpression' or not has_callable_user_effects(kind) or self.substitutions.len() != 0:
+        if not has_callable_user_effects(kind) or self.substitutions.len() != 0:
+            return None
+        if node.kind == 'Identifier':
+            return self.immutable_effect_alias(binding, node, kind)
+        if node.kind != 'LambdaExpression':
             return None
         let source = self.source_body
         if (binding.kind != 'ConstantDeclaration' and

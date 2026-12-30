@@ -550,13 +550,13 @@
     fn match_action_request(self, action: Node) -> Option[Node]:
         let node = action
         loop node.kind != 'PerformExpression':
-            if node.kind == 'CallExpression' and node.children.len() > 0:
+            if node.kind in ['CallExpression', 'CastExpression'] and node.children.len() > 0:
                 node := node.children.get(0)
                 continue
             if node.kind != 'BinaryExpression' or node.children.len() != 2:
                 return None
             let left = node.children.get(0)
-            if left.kind == 'CallExpression' and left.value == 'int32' and left.children.len() == 1:
+            if left.kind == 'CastExpression' and left.token.value == 'int32' and left.children.len() == 1:
                 let length = left.children.get(0)
                 if length.kind == 'CallExpression' and self.pure_guard_operand(length):
                     node := node.children.get(1)

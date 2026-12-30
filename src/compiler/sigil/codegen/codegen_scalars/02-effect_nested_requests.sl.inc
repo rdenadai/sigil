@@ -470,11 +470,19 @@
         if final_action.kind != 'ReturnStatement':
             return statements
         let request = source.body.get(0)
+        if count == 3 and source.body.len() == 3 and request.kind == 'PerformExpression' and source.return_type == routine.return_type:
+            let short = self.forwarded_discarded_request(source, clause)
+            if short.len() > 0:
+                return short
         if placeholders is list[string] and source.body.len() == 1 and source.return_type == routine.return_type:
             let scoped = self.scoped_terminal_request(routine, request, clause, placeholders)
             if scoped.len() > 0:
                 return scoped
         if request.kind == 'VariableDeclaration' and source.return_type == routine.return_type:
+            if placeholders is list[string] and count >= 3:
+                let once = self.forward_break_resume(source, clause, returned, placeholders)
+                if once.len() > 0:
+                    return once
             if (source.body.len() == 3 and source.body.get(1).kind == 'CallExpression' and
                 count in [3, 4] and clause.children.get(0).kind == 'VariableDeclaration'):
                 return self.forward_print_scope(source, clause, returned)

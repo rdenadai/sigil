@@ -42,7 +42,57 @@
         let name = routine.label.slice(1, routine.label.len())
         let environment = self.capture_environment(name, captures.shape, captures.values)
         self.bind_local_callable(node.value, self.packed_callable(kind, routine.label, environment), routine)
+        self.track_local_suspension(node, kind, parameters, body, captures)
         return Ok(None)
+
+    # The concrete environment already records the capture order used by
+    # the closure ABI. Reuse it when splitting the callable instead of
+    # re-reading names from the enclosing scope at the later handle site.
+    fn track_local_suspension(self, node: Node, kind: string, parameters: list[Node],
+                              body: list[Node], captures: LocalCaptures) -> None:
+        if (not has_callable_user_effects(kind) or self.substitutions.len() != 0 or body.len() != 1 or
+            body.get(0).kind != 'ReturnStatement' or body.get(0).children.len() != 1 or self.references_loop_index(body, node.value)):
+            return
+        let slot = self.values.get(node.value)
+        let source = self.source_body
+        if (slot is not StorageSlot or source is not list[Node] or self.effect_factory_binding_written(source, node.value)):
+            return
+        let request = self.lambda_stage_request(body)
+        if request is not Node:
+            return
+        for index in 0..(request.children.len() - 1):
+            if not self.suspension_input_call(request.children.get(index)):
+                return
+        let parts = callable_parts(kind)
+        if parts.len() != parameters.len() + 1:
+            return
+        let returned = parts.get(parameters.len())
+        if not self.suspension_type(returned) or self.node_kind(body.get(0).children.get(0)) != returned:
+            return
+        let arguments: list[Node] = [...parameters]
+        let types: list[string] = []
+        for index in 0..parameters.len():
+            if not self.suspension_type(parts.get(index)):
+                return
+            types.append(parts.get(index))
+        for index in 0..captures.names.len():
+            let captured = captures.slots.get(index)
+            if not self.suspension_type(captured.kind):
+                return
+            arguments.append(Node('Identifier', captures.names.get(index), node.token, []))
+            types.append(captured.kind)
+        let signature = Signature('', node.token, arguments, types, returned, body, GenericParameters())
+        self.effect_lambdas.set(slot.address, signature)
+
+    fn immutable_effect_alias(self, binding: Node, node: Node, kind: string) -> Option[Signature]:
+        let source = self.source_body
+        if (source is not list[Node] or self.effect_factory_binding_written(source, binding.value) or
+            self.effect_factory_binding_written(source, node.value)):
+            return None
+        let slot = self.values.get(node.value)
+        if slot is not StorageSlot or slot.kind != kind or self.effect_factory_bindings.contains(slot.address):
+            return None
+        return self.effect_lambdas.get(slot.address)
 
     fn local_captures(self, node: Node, parameters: list[Node], body: list[Node], binding: int64) -> Result[LocalCaptures, CodegenError]:
         let excluded: set[string] = {node.value}

@@ -260,3 +260,71 @@
         let callback = `internal {ty} {stage.callback}(i32 %answer, ptr %handlers, ptr %signal, ptr %frame, ptr %environment)`
         self.native_declarations.set(stage.callback, '\n'.join(resumed.defined_function(callback, resumed.lines)))
         return Ok(None)
+
+    # A fresh one-item range has no mutable aliases and cannot invalidate
+    # its cursor. Finish the callback's blocking prefix before asking for
+    # the answer. Each resumed accumulator then becomes an ordinary Ok.
+    fn singleton_reduce(self, call: Node, operation: string, pending: list[Node], placeholders: list[string]) -> Option[Node]:
+        let result_kind = self.node_kind(call)
+        if (call.children.len() != 3 or self.signatures.get(qualified(self.scope, call.value)) is Signature or
+            sum_parts(result_kind) != ['int32', PIPELINE_ERROR_KIND]):
+            return None
+        let source = call.children.get(0)
+        let seed = call.children.get(1)
+        let supplied = call.children.get(2)
+        if (source.kind != 'CallExpression' or source.value != 'range' or not self.inline_range(source) or source.children.len() != 2 or
+            seed.kind != 'IntegerLiteral' or supplied.kind != 'Identifier' or self.local_or_global(supplied.value) is StorageSlot):
+            return None
+        let lower = source.children.get(0)
+        let upper = source.children.get(1)
+        if (lower.kind != 'IntegerLiteral' or upper.kind != 'IntegerLiteral' or
+            lower.value != '0' and not self.positive_loop_count(lower.value) or not self.positive_loop_count(upper.value) or
+            int64(upper.value) - int64(lower.value) != 1):
+            return None
+        let callback = self.signatures.get(qualified(self.scope, supplied.value))
+        let info = self.kinds.get(key(supplied.kind, supplied.token, supplied.value))
+        if (info is not Annotation or info.reference_module != self.scope or info.reference_name != supplied.value or
+            callback is not Signature or callback.parameter_types != ['int32', 'int32'] or callback.return_type != 'int32' or
+            callback.asynchronous or callback.measure_group != '' or callback.generics.names.len() != 0 or callback.body.len() == 0):
+            return None
+        let last = callback.body.len() - 1
+        let returned = callback.body.get(last)
+        if returned.kind != 'ReturnStatement' or returned.children.len() != 1:
+            return None
+        let expression = returned.children.get(0)
+        if (expression.kind != 'BinaryExpression' or expression.children.get(0).kind != 'Identifier' or
+            expression.children.get(0).value != callback.parameters.get(0).value):
+            return None
+        let request = expression.children.get(1)
+        if (request.kind != 'PerformExpression' or request.children.len() != 2 or self.effect_key(request.children.get(1)) != operation or
+            request.children.get(0).kind != 'Identifier' or request.children.get(0).value != callback.parameters.get(1).value or
+            self.node_kind(request) != 'int32'):
+            return None
+        let names = [callback.parameters.get(0).value, callback.parameters.get(1).value]
+        let values = [seed, lower]
+        for index in 0..last:
+            let command = callback.body.get(index)
+            if command.kind == 'VariableDeclaration' and command.children.len() > 0 and command.value not in names:
+                let input = command.children.get(command.children.len() - 1)
+                if (input.kind != 'CallExpression' or input.value != 'input' or self.node_kind(command) != 'string' or
+                    not self.suspension_prefix_expression(input)):
+                    return None
+                names.append(command.value)
+                values.append(self.stage_binding(input, 'string', pending, placeholders))
+                continue
+            if command.kind != 'CallExpression' or command.value != 'print' or command.children.len() != 1:
+                return None
+            let text = command.children.get(0)
+            if text.kind != 'Identifier' or text.value not in names or not self.echo_identifier(command, text.value):
+                return None
+            for part in 0..names.len():
+                if names.get(part) == text.value:
+                    pending.append(Node(command.kind, command.value, command.token, [values.get(part)]))
+        let applied = Node(request.kind, request.value, request.token, [lower, request.children.get(1)])
+        let answer = self.stage_binding(applied, 'int32', pending, placeholders)
+        let total = Node(expression.kind, expression.value, expression.token, [seed, answer])
+        let result = Node('CallExpression', 'Ok', call.token, [total])
+        let id = key(result.kind, result.token, result.value)
+        placeholders.append(id)
+        self.kinds.set(id, Annotation { kind: result.kind, token: result.token, value: result.value, inferred: result_kind })
+        return result

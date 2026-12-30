@@ -130,7 +130,14 @@
             # still reads the saved locals of the previous stages.
             if (binding.kind == 'ReturnStatement' and binding.children.len() == 1 and
                 cursor + 1 == statements.len() and stages.len() + 1 == count):
+                let inputs: list[Node] = []
                 let request = self.first_effect_suspension(binding.children.get(0), used)
+                if request is None:
+                    let split = self.capture_expression_prefix(binding, binding.children.get(0), inputs, kinds)
+                    if split is not EffectAppendStage:
+                        return false
+                    binding := split.statement
+                    request := split.request
                 if (request is not Node or request.children.len() != suspension.operation.parameter_types.len() + 1 or
                     self.effect_key(request.children.get(request.children.len() - 1)) != operation or
                     self.count_effect_requests([binding], operation) != 1):
@@ -138,7 +145,7 @@
                 for index in 0..(request.children.len() - 1):
                     if not self.suspension_input_call(request.children.get(index)):
                         return false
-                stages.append(self.binding_stage([binding], [], request))
+                stages.append(self.binding_stage([binding], inputs, request))
                 suspension.stages := stages
                 suspension.remainder := [binding]
                 suspension.frame_kinds := kinds
@@ -307,19 +314,6 @@
                 continue
             return self.aggregate_stage_request(child, saved)
         return None
-
-    fn stage_literal(self, node: Node, saved: set[string]) -> bool:
-        if node.kind == 'Identifier':
-            let kind = self.node_kind(node)
-            return saved.contains(node.value) and (kind == 'string' or self.suspension_value(kind))
-        if node.kind in ['IntegerLiteral', 'StringLiteral', 'TemplateText', 'BooleanLiteral', 'NoneLiteral']:
-            return true
-        if node.kind != 'StringTemplate':
-            return false
-        for child in node.children:
-            if not self.stage_literal(child, saved):
-                return false
-        return true
 
     fn suspended_payload(self, operation: Signature, shape: string) -> string:
         let arguments = self.entry_slot(shape)
@@ -601,6 +595,8 @@
                 replacement := self.stage_match_subject(value, operation, pending, placeholders)
             else if value.kind == 'ListLiteral':
                 replacement := self.suspended_collection(value, operation, pending, placeholders)
+            else if value.kind == 'CallExpression' and value.value == 'reduce':
+                replacement := self.singleton_reduce(value, operation, pending, placeholders)
             else if value.kind in ['CallExpression', 'BinaryExpression', 'TupleLiteral', 'StringTemplate']:
                 replacement := self.suspended_operand_bindings(value, operation, pending, placeholders)
             if replacement is not Node or pending.len() == 0 or self.count_effect_requests(pending, operation) == 0:

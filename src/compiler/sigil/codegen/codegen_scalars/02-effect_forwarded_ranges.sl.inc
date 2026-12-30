@@ -44,7 +44,7 @@
                 counter.children.len() == 0 or repeat_loop.children.len() != 2 or
                 self.references_loop_index([finish], counter.value)):
                 return original
-            let converted = self.counter_range(counter, repeat_loop)
+            let converted = self.resume_counter_range(counter, repeat_loop)
             if converted is not Node:
                 return original
             selected := converted

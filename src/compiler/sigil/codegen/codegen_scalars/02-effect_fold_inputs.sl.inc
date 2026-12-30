@@ -460,3 +460,104 @@
         let result = EffectSuspension(routine, contract, request, [], [counter], [counter], 0, [returned], ['int32', 'int64'], None)
         result.stages := [EffectAppendStage(stage, request)]
         return result
+
+    # An unconditional break after a discarded resume bounds the range
+    # to its first element. Preserve outer locals when the loop variable
+    # shadows a managed binding, and append the suffix after the request.
+    fn forward_break_resume(self, callback: Signature, clause: Node, returned: Node,
+                            placeholders: list[string]) -> list[Node]:
+        let count = clause.children.len() - 2
+        if (callback.body.len() not in [2, 3] or clause.children.get(0).kind != 'VariableDeclaration' or
+            clause.children.get(1).kind != 'ForStatement' or clause.children.get(count - 1).kind != 'ReturnStatement'):
+            return []
+        let iteration = clause.children.get(1)
+        let domain = iteration.children.get(1)
+        let block = iteration.children.get(2)
+        if (domain.kind != 'RangeExpression' or domain.value != '..' or domain.children.len() != 2 or
+            domain.children.get(0).kind != 'IntegerLiteral' or domain.children.get(1).kind != 'IntegerLiteral' or
+            domain.children.get(0).value != '0' and not self.positive_loop_count(domain.children.get(0).value) or
+            not self.positive_loop_count(domain.children.get(1).value) or
+            int64(domain.children.get(1).value) - int64(domain.children.get(0).value) != 1 or
+            block.children.len() != 2 or block.children.get(0).kind != 'ResumeExpression' or
+            block.children.get(1).kind != 'BreakStatement'):
+            return []
+        let commands = [clause.children.get(0)]
+        for index in 0..count:
+            if index != 1 and not self.terminal_clause_value(clause.children.get(index)):
+                return []
+        let source = callback
+        if callback.body.len() == 3:
+            let second = callback.body.get(1)
+            let completed = callback.body.get(2)
+            if (second.kind != 'VariableDeclaration' or second.children.len() == 0 or completed.kind != 'ReturnStatement' or
+                completed.children.len() != 1 or completed.children.get(0).kind != 'BinaryExpression'):
+                return []
+            let result = completed.children.get(0)
+            let next = second.children.get(second.children.len() - 1)
+            if (result.children.get(0).kind != 'Identifier' or result.children.get(0).value != callback.body.get(0).value or
+                result.children.get(1).kind != 'Identifier' or result.children.get(1).value != second.value or
+                next.kind != 'PerformExpression' or self.node_kind(next) != self.node_kind(second)):
+                return []
+            let expression = Node(result.kind, result.value, result.token, [result.children.get(0), next])
+            let tail = Node(completed.kind, completed.value, completed.token, [expression])
+            source := Signature(callback.name, callback.token, [], [], callback.return_type, [callback.body.get(0), tail], GenericParameters())
+        let parts: list[Node] = [...iteration.children]
+        parts.set(2, Node(block.kind, block.value, block.token, [block.children.get(0)]))
+        let bounded = Node(iteration.kind, iteration.value, iteration.token, parts)
+        let shorter = Node(clause.kind, clause.value, clause.token, [
+            bounded, clause.children.get(count - 1), clause.children.get(count), clause.children.get(count + 1)])
+        let expanded = self.forwarded_range_requests(source, shorter, returned, placeholders)
+        if expanded.len() != 2:
+            return []
+        commands.append(expanded.get(0))
+        for index in 2..count:
+            commands.append(clause.children.get(index))
+        return commands
+
+    # A pre-increment loop passes the next counter to resume. Validate
+    # the same increment and comparison as the post-increment form, then
+    # shift both bounds. The synthetic upper limit is used only for the
+    # bounded enumeration and never stored in the user counter.
+    fn resume_counter_range(self, counter: Node, iteration: Node) -> Option[Node]:
+        let plain = self.counter_range(counter, iteration)
+        if plain is Node:
+            return plain
+        let block = iteration.children.get(1)
+        if block.children.len() != 2 or block.children.get(1).kind != 'ResumeExpression':
+            return None
+        let reversed = Node(block.kind, block.value, block.token, [block.children.get(1), block.children.get(0)])
+        let checked = Node(iteration.kind, iteration.value, iteration.token, [iteration.children.get(0), reversed])
+        let counted = self.counter_range(counter, checked)
+        if counted is not Node:
+            return None
+        let parts: list[Node] = [...counted.children]
+        let domain = parts.get(1)
+        let end = domain.children.get(1)
+        let one = Node('IntegerLiteral', '1', domain.token, [])
+        let upper = Node('IntegerLiteral', `{int64(end.value) + 1}`, end.token, [])
+        parts.set(1, Node(domain.kind, domain.value, domain.token, [one, upper]))
+        return Node(counted.kind, counted.value, counted.token, parts)
+
+    # A private counter selects one discarded callback. The callback
+    # continues with a second unhandled request, then returns a literal
+    # whose value is unused. Preserve the handler's own result instead.
+    fn forwarded_discarded_request(self, callback: Signature, clause: Node) -> list[Node]:
+        let first = callback.body.get(0)
+        let next = callback.body.get(1)
+        let completed = callback.body.get(2)
+        let counter = clause.children.get(0)
+        let iteration = clause.children.get(1)
+        let finish = clause.children.get(2)
+        if (first.kind != 'PerformExpression' or first.children.len() != 1 or self.node_kind(first) != 'int32' or
+            self.effect_key(first.children.get(0)) != self.effect_key(clause.children.get(3)) or
+            next.kind != 'PerformExpression' or next.children.len() != 1 or
+            self.effect_key(next.children.get(0)) == self.effect_key(first.children.get(0)) or
+            completed.kind != 'ReturnStatement' or completed.children.len() != 1 or not self.stage_literal(completed.children.get(0), {}) or
+            counter.kind != 'VariableDeclaration' or self.node_kind(counter) != 'int32' or counter.children.len() == 0 or
+            iteration.kind != 'LoopStatement' or iteration.children.len() != 2 or
+            self.references_loop_index([finish], counter.value) or not self.terminal_clause_value(finish)):
+            return []
+        let counted = self.resume_counter_range(counter, iteration)
+        if counted is not Node or self.literal_resume_indices(counted).len() != 1:
+            return []
+        return [next, finish]
