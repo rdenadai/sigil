@@ -334,6 +334,11 @@ export class ScalarAnalysis:
         if node.kind == 'ClassDecoratorGuard':
             return self.expression_type(node.children.get(0), expected)
         if node.kind == 'DecoratorValue':
+            if node.children.len() > 2:
+                let missing_effect = node.children.get(2).value
+                self.error(node.token, 'E0384', `The decorator does not declare that it takes a function with the effect '{missing_effect}'`,
+                           help=`Add & \{{missing_effect}\} to its parameter and to its result unless it handles that effect`)
+                return ''
             if node.value != '':
                 self.error(node.token, 'E0393', `'{node.value}' is declared pure but its decorator can return a function that is not`,
                            help='Declare that the decorator returns `(Callable[...] & {})`')

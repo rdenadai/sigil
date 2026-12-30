@@ -1,9 +1,11 @@
 """Check module decorator evaluation, invocation, and ownership."""
 
+import json
 from pathlib import Path
 
 import pytest
 
+from tests.frontend.native_check import run_check
 from tests.frontend.test_native_objects import build_and_run
 
 
@@ -40,3 +42,34 @@ fn main() -> None:
         "run outer\nrun inner\nrun original\n17\n",
         "",
     )
+
+
+@pytest.mark.e2e
+@pytest.mark.parametrize("decoration", ["@plain", "@plain\n@keep", "@alias"])
+def test_native_decorator_cannot_hide_an_undeclared_effect(
+    native_codegen: Path, tmp_path: Path, decoration: str
+) -> None:
+    source = """effect Read:
+    fn next() -> int32:
+        ...
+
+fn plain(f: Callable[int32]) -> Callable[int32]:
+    return f
+
+fn keep(f: Callable[int32] & {Read}) -> (Callable[int32] & {Read}):
+    return f
+
+const alias = plain
+
+DECORATION
+fn read() -> int32 & {Read}:
+    return perform Read.next()
+
+fn main() -> None:
+    print(0)
+""".replace("DECORATION", decoration)
+    (tmp_path / "main.sl").write_text(source)
+    checked = run_check(native_codegen, tmp_path, "--format=json", "main.sl")
+    diagnostics = json.loads(checked.stdout)["diagnostics"]
+    assert diagnostics[0]["code"] == "E0384"
+    assert "effect 'Read'" in diagnostics[0]["message"]
