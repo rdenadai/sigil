@@ -107,8 +107,6 @@
                 if scoped is GenericParameters:
                     for parameter in owner.generics.names:
                         let bounds = owner.generics.bounds.get(parameter, [])
-                        if bounds.len() == 0:
-                            continue
                         let fresh = `__variant_{site}_{parameter}`
                         let required: list[string] = []
                         for bound in bounds:
