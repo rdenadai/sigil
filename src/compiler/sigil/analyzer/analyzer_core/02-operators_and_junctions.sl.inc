@@ -270,16 +270,16 @@
                 return self.ordered_comparison(node.token, left)
             let union_equality = equality and ((self.records.base(left) == 'Union' and self.records.accepts(left, right)) or
                                                 (self.records.base(right) == 'Union' and self.records.accepts(right, left)))
-            if (not union_equality and (left != right or self.classes.get(self.records.base(left)) is ClassLayout) and
+            let option_equality = equality and (self.can_store(left, right, rhs) and self.records.base(left) == 'Option' or
+                                                  self.can_store(right, left, lhs) and self.records.base(right) == 'Option' or
+                                                  self.records.base(left) == 'Option' and self.records.arguments(left).get(0) == 'int8' and self.can_store('int8', right, rhs) or
+                                                  self.records.base(right) == 'Option' and self.records.arguments(right).get(0) == 'int8' and self.can_store('int8', left, lhs))
+            if (not union_equality and not option_equality and (left != right or self.classes.get(self.records.base(left)) is ClassLayout) and
                 (self.records.contains_class(left) or self.records.contains_class(right))):
                 return self.compare_classes(node, left, right, equality)
             if equality and (not self.require_equality(left, node.token) or left != right and not self.require_equality(right, node.token)):
                 return ''
             let widened_float = not distributed and equality and floating_type(left) and floating_type(right)
-            let option_equality = equality and (self.can_store(left, right, rhs) and self.records.base(left) == 'Option' or
-                                                  self.can_store(right, left, lhs) and self.records.base(right) == 'Option' or
-                                                  self.records.base(left) == 'Option' and self.records.arguments(left).get(0) == 'int8' and self.can_store('int8', right, rhs) or
-                                                  self.records.base(right) == 'Option' and self.records.arguments(right).get(0) == 'int8' and self.can_store('int8', left, lhs))
             if union_equality or equality and self.records.same_list_storage(left, right):
                 return 'bool'
             let ordered = self.records.orderable(left, self.active_generics)

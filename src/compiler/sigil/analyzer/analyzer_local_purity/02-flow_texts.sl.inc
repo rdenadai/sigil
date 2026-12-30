@@ -204,6 +204,32 @@
             let part = value >= 0 ? self.flow.arena.collapse(value) : -1
             self.copy_keys(frame, site, module_name, member, part)
 
+    # Comparing with None reads only the presence tag. With different
+    # operand types either value can supply an equality or ordering method.
+    fn compare_operands(self, frame: Frame, node: Node, module_name: string, operator: string, left_kind: string,
+                        right_kind: string, left: int64, right: int64) -> None:
+        if left_kind == 'none' or right_kind == 'none':
+            return
+        let unit = self.units.get(module_name)
+        if unit is not ModuleExports:
+            self.flow_failed := true
+            return
+        let kinds = [left_kind]
+        if left_kind != right_kind:
+            kinds.append(right_kind)
+        for kind in kinds:
+            let first = left
+            let second = right
+            if left_kind != right_kind:
+                if self.structural(kind, unit, {}):
+                    continue
+                first := left < 0 ? -1 : self.flow.arena.collapse(left)
+                second := right < 0 ? -1 : self.flow.arena.collapse(right)
+            if operator in ['==', '!=']:
+                self.compare(frame, node, module_name, kind, first, second)
+            else:
+                let _ = self.operate(frame, node, module_name, kind, 'compare', [first, second])
+
     fn scan_operator(self, frame: Frame, node: Node, module_name: string) -> int64:
         let unit = self.units.get(module_name)
         if unit is not ModuleExports:
@@ -235,11 +261,8 @@
             if node.token.kind == 'IS':
                 # Identity and absence tests never dispatch to equals().
                 return -1
-            if node.token.kind in ['==', '!=']:
-                self.compare(frame, node, module_name, kind, left, right)
-                return -1
-            if node.token.kind in ['<', '<=', '>', '>=']:
-                let _ = self.operate(frame, node, module_name, kind, 'compare', [left, right])
+            if node.token.kind in ['==', '!=', '<', '<=', '>', '>=']:
+                self.compare_operands(frame, node, module_name, node.token.kind, kind, types.get(1), left, right)
                 return -1
             if node.token.kind == 'IN' or node.value == 'not in':
                 let info = self.info(node, module_name)

@@ -294,6 +294,18 @@
                 if index > 0 or node.kind != 'TernaryExpression':
                     value := arena.join(value, child)
             return value
+        if node.kind == 'ChainedComparisonExpression':
+            let operators = node.children.get(0).children
+            let operands = node.children.get(1).children
+            let cells: list[int64] = []
+            let kinds: list[string] = []
+            for operand in operands:
+                cells.append(self.scan_value(frame, operand, module_name))
+                kinds.append(self.kind(operand, module_name))
+            for index in 0..operators.len():
+                self.compare_operands(frame, node, module_name, operators.get(index).token.kind,
+                                      kinds.get(index), kinds.get(index + 1), cells.get(index), cells.get(index + 1))
+            return -1
         if node.kind in ['BinaryExpression', 'LogicalExpression', 'StringTemplate', 'CastExpression', 'UnaryExpression']:
             return self.scan_operator(frame, node, module_name)
         if node.kind == 'AssertMatchesCall':
