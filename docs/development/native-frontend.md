@@ -1,7 +1,8 @@
 # Native frontend bootstrap
 
-Build the Sigil lexer, parser, and analyzer with the existing compiler and LLVM.
-The build produces one executable.
+The native executable combines the lexer, parser, analyzer, LLVM code
+generator and CLI. The Python compiler is still the default during migration.
+To build a development seed with the reference compiler, run
 
 ```sh
 uv run python -m src.frontend.build build/sigil-frontend
@@ -25,20 +26,18 @@ native frontend and LLVM code generator.
 | The adapter (`SIGIL_NATIVE_FRONTEND`) | the native lexer and parser, the Python analyzer and code generator | the native frontend against the reference corpus |
 | The standalone compiler | everything in Sigil | the product |
 
-The adapter is a bridge, not a parity signal. The Python analyzer and code
-generator still do the work, so a program that only the native path rejects
-does not fail there. A parity claim needs the standalone compiler, and the
-promotion needs the standalone compiler to be the default.
+An adapter run can pass even when the standalone analyzer rejects a valid
+program. Use the standalone executable to test native compilation through
+object emission and linking.
 
 The Sigil compiler sources live under `src/compiler/sigil`, with separate directories
 for the lexer, parser, analyzer, code generator and driver. The bootstrap joins each module's
 numbered `.sl.inc` fragments in order in a temporary build workspace.
 
-A long source is split into numbered fragments, and the join keeps the assembled
-code the same as the one file. `prepare_sources` in `src/frontend/build.py` does
-the join, and `test_the_stage_zero_reference_accepts_the_native_sources` checks
-that the pinned Python compiler accepts the assembled source. A change that the
-reference compiler rejects never reaches the native build.
+Stage 0 joins the fragments in `src/frontend/build.py`. A native rebuild
+uses `src/compiler/bootstrap/prepare_sources.sl` for the same job. The test
+`test_the_stage_zero_reference_accepts_the_native_sources` checks whether
+the reference compiler accepts the assembled source.
 
 The test suite for the native CLI disables the Python lexer, parser, semantic
 analyzer, and graph analyzer. It covers module imports, JSON diagnostics, and
@@ -164,6 +163,37 @@ Pass a path substring as the third argument to select a group of examples.
 The command exits with a failure after reporting all mismatches. During the
 migration, the failing examples are tracked in #466.
 
+### Compare the standalone compiler with the reference
+
+Use the same checkout, LLVM, worker count and filters for both runs. Set
+`compiler` to the absolute path of the installed stage 2 executable. The
+following example runs the end-to-end and package suites. The Python test
+runner remains available in both runs.
+
+```sh
+compiler="$PWD/build/installed/sigil"
+test -x "$compiler" && test -s "$compiler.runtime.asan.a" || exit 1
+unset SIGIL_NATIVE_FRONTEND SIGIL_NATIVE_CODEGEN SIGIL_STANDALONE_E2E
+unset SIGIL_STANDALONE_PACKAGES SIGIL_RUNTIME_ARCHIVE SIGIL_SANITIZED_RUNTIME_ARCHIVE
+uv run pytest tests/e2e tests/packages -n 2 -m 'not performance' --junitxml=build/reference.xml
+SIGIL_STANDALONE_E2E="$compiler" SIGIL_STANDALONE_PACKAGES="$compiler" \
+    SIGIL_SANITIZED_RUNTIME_ARCHIVE="$compiler.runtime.asan.a" \
+    uv run pytest tests/e2e tests/packages -n 2 -m 'not performance' --junitxml=build/standalone.xml
+```
+
+The two variables route the end-to-end compiler helper and package command
+helper to the native executable. Tests that call Python APIs directly still
+exercise those APIs. Inspect the collected cases and skips as well as failures.
+Run the [isolated bootstrap](../../src/compiler/bootstrap/README.md#validate-a-distribution-without-python)
+separately to verify the installed toolchain in an environment without Python.
+
+For negative programs compare the same command on both sides. Record
+acceptance, exact diagnostics and missing implementations separately.
+A successful JSON check can contain errors. A build can evaluate additional
+compile-time conditions. Keep those results separate from the check comparison.
+Report a rerun of earlier failures as a subset until the complete selection
+has run again on the same compiler revision.
+
 ### Completion criteria
 
 - Match the reference compiler for tokens, ASTs, diagnostic messages and source
@@ -187,9 +217,9 @@ migration, the failing examples are tracked in #466.
   emission, link time, generated-program runtime and peak RSS for the compiler
   and generated programs. Use these measurements to locate improvements and
   regressions in the full-suite results.
-- After parity, port the language tests, including failure cases, to Sigil and
-  run them with stage 2. Keep the Python suite available as the shared parity and
-  performance baseline.
+- Keep the Python suite as the shared parity and performance baseline.
+  The later test rewrite follows SEPs 122 and 123 independently of compiler
+  promotion, as described in [SEP-099](../proposals/099-self-hosted-toolchain.md).
 
 ### Experimental native object emission
 

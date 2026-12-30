@@ -89,6 +89,13 @@ and use its seed for the next reconstruction.
 | Bootstrap | Verify that the published seed builds a compiler that can build itself. Compare native-stage objects and repeated release packages for each supported platform. Run the downstream smoke checks from a fresh directory using the installed bundle. |
 | CI and rollout | Make the Python-free workflows ordinary required jobs. Record exact revisions and CI results. Change the default only after the other gates pass and the published artifact passes installation checks. |
 
+Compare the same command on the same inputs and record the compiler and
+suite revisions. For checks, distinguish matching acceptance decisions from
+exact diagnostics and count unsupported cases separately. For builds, include
+compile-time evaluation and compare the generated programs. A rerun of
+previous failures measures recoveries. Only a full rerun can also establish
+whether previously passing cases still pass.
+
 Cold and warm builds use identified cache states. Compare process startup,
 compilation, LLVM emission, linking and the generated programs separately.
 Performance claims must name the measured corpus, platform, optimization mode and
@@ -155,3 +162,11 @@ latest evidence and rollout work in [issue #466](https://git.rdenadai.dev/rdenad
 - Separate compiler promotion from the regression suite rewrite so the
   existing tests can measure parity until the new testing API ships.
   The installed compiler and release pipeline remain Python-free.
+
+### Update — 2026-12-30
+
+- Clarify how to report check, build and regression results after the
+  [differential audit](https://git.rdenadai.dev/rdenadai/sigil/issues/466#issuecomment-5274)
+  found different outcomes for some compile-time conditions. This changes
+  the evidence recorded for promotion and leaves language and CLI behavior
+  unchanged.
