@@ -64,6 +64,8 @@
         self.finally_depth := 0
         let scope = self.scope
         let first_binding = self.bindings.len()
+        let outer_floor = self.local_function_floor
+        self.local_function_floor := first_binding
         self.scope := `{scope}.lambda`
         for index in 0..params.children.len():
             let param = params.children.get(index)
@@ -93,6 +95,7 @@
         self.try_scope_depth := outer_try
         self.expected_return := outer_return
         self.scope := scope
+        self.local_function_floor := outer_floor
         self.lambda_depth -= 1
         self.lambda_effects := enclosing_effects
         self.infer_lambda_blocking := enclosing_inference

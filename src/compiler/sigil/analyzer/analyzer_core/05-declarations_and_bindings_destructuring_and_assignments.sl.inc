@@ -375,11 +375,6 @@
 
     fn assignment(self, node: Node) -> string:
         let left = node.children.get(0)
-        if self.lambda_depth != 0:
-            let slot = self.local_names.get(left.value, -1)
-            if left.kind != 'Identifier' or slot < 0 or not self.bindings.get(slot).parameter:
-                self.skip(node.token)
-                return ''
         if left.kind != 'Identifier':
             let target = self.static_target(left)
             if target is StaticTarget:
