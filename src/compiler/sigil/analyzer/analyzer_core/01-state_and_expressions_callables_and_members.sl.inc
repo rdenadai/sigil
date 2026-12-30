@@ -699,6 +699,13 @@
             let layout = self.records.get(operand.value)
             if layout is RecordLayout and layout.name == family:
                 return kind
+        # A sequence compared with a held value can mix None with a
+        # concrete element. Resolve the unique payload before inferring
+        # its elements, just as at an ordinary placement.
+        if family in ['Option', 'Union'] and operand.kind in ['ListLiteral', 'ArrayLiteral']:
+            let payload = self.collection_literal_hint(operand, kind)
+            if self.collection_literal_member(operand, payload):
+                return payload
         if family in ['tuple', 'map'] and self.collection_literal_member(operand, kind):
             return kind
         if (family == 'list' and operand.kind == 'ListLiteral' or family == 'array' and operand.kind == 'ArrayLiteral'):
