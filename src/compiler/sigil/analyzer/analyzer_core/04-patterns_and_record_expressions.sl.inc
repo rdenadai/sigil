@@ -227,14 +227,15 @@
                 return false
         return true
 
-    fn match_arm(self, arm: Node, subject: string, subject_node: Node, expected: string) -> string:
+    fn match_arm(self, arm: Node, subject: string, subject_node: Node, expected: string,
+                 guard_paths: list[map[int64, int64]]) -> string:
         let names = PatternBindings()
         let pattern = arm.children.get(0)
         if not self.check_pattern(pattern, subject, names):
             return ''
         if self.invalid_none_binding(pattern, subject_node, subject):
             return ''
-        self.enter_scope()
+        self.enter_scope(inherit_numbers=true)
         for name in names.ordered:
             self.local_names.set(name.name, self.bindings.len())
             self.bindings.append(Binding { name: name.name, type_name: name.kind, scope: self.scope,
@@ -247,6 +248,7 @@
                     self.error(guard.token, 'E0300', 'Match guard requires bool')
                 self.leave_scope()
                 return ''
+            guard_paths.append(self.copy_integers())
             self.apply_condition_facts(guard, true)
         let value = arm.children.get(arm.children.len() - 1)
         let result = 'none'
@@ -254,7 +256,9 @@
             let _ = self.statement(value)
         else:
             result := self.expression_type(value, expected)
+        let numbers = self.known_integers
         self.leave_scope()
+        self.known_integers := numbers
         return result
 
     fn match_reads_option(self, node: Node) -> bool:
@@ -328,6 +332,9 @@
                     enum_union := true
         let before = self.copy_narrowing(self.narrowed)
         let outcomes: list[map[int64, string]] = []
+        let outer = self.bindings.len()
+        let incoming = self.known_integers
+        let finished: list[map[int64, int64]] = []
         let initializing = self.constructor and node.kind == 'MatchStatement'
         let initial = self.initialized_fields
         let initial_assigned = self.assigned_fields
@@ -348,7 +355,17 @@
             if initializing:
                 self.initialized_fields := self.copy_fields(initial)
                 self.assigned_fields := self.copy_fields(initial_assigned)
-            let kind = self.match_variant_arm(arm, subject, operand, empty and place != '' ? place : expected, blocked)
+            self.known_integers := incoming
+            self.known_integers := self.copy_integers()
+            let missed: list[map[int64, int64]] = []
+            let kind = self.match_variant_arm(arm, subject, operand, empty and place != '' ? place : expected, blocked, missed)
+            finished.append(self.known_integers)
+            if missed.len() != 0:
+                # A failed guard has already evaluated its assignments.
+                # A failed pattern, in contrast, skips the guard entirely.
+                if not bare_wildcard(pattern) and not (family == 'tuple' and covers_fixed_tuple(pattern)):
+                    missed.append(incoming)
+                incoming := self.common_integers(missed, outer)
             if initializing:
                 initialized.append(self.initialized_fields)
                 assigned.append(self.assigned_fields)
@@ -443,6 +460,8 @@
                 return ''
         if not covered:
             outcomes.append(before)
+            finished.append(incoming)
+        self.known_integers := self.common_integers(finished, outer)
         self.narrowed := self.common_narrowing(outcomes)
         if initializing:
             self.initialized_fields := self.common_fields(initialized)
