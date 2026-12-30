@@ -158,7 +158,7 @@
         let value = ConstantValue(raw)
         let current: Option[RefinementLayout] = layout
         loop current is RefinementLayout:
-            let proven = raw in ['byte', 'char'] ? None : self.refinement_constant_proof(current, value)
+            let proven = raw in ['byte', 'char'] ? None : self.refinement_constant_proof(current, value, for_default=true)
             if proven is not bool or not proven:
                 let reason = proven is bool ? 'breaks its condition' : 'is not known to meet its condition'
                 layout.default_reason := `The default of {raw} {reason}: {current.source_name} requires {current.clause}`
@@ -296,7 +296,8 @@
                 let proof = folded is bool ? folded : self.refinement_constant_proof(current, given)
                 if proof is bool and not proof:
                     let actual_clause = current.clause == '' ? self.refinement_clause_text(current.node) : current.clause
-                    self.error(node.token, 'E0401', `{number} is not a valid {layout.source_name}: requires {actual_clause}`)
+                    let note = current is layout ? '' : `The condition is part of '{current.source_name}'`
+                    self.error(node.token, 'E0401', `{number} is not a valid {layout.source_name}: requires {actual_clause}`, note=note)
                     return ''
                 runtime := runtime or proof is None
                 current := self.records.refinements.get(current.parent)
@@ -354,7 +355,8 @@
             if proof is bool and not proof:
                 let clause = current.clause == '' ? self.refinement_clause_text(current.node) : current.clause
                 let value = self.refinement_constant_description(given)
-                self.error(node.token, 'E0401', `{value} is not a valid {layout.source_name}: requires {clause}`)
+                let note = current is layout ? '' : `The condition is part of '{current.source_name}'`
+                self.error(node.token, 'E0401', `{value} is not a valid {layout.source_name}: requires {clause}`, note=note)
                 return ''
             runtime := runtime or proof is None
             current := self.records.refinements.get(current.parent)

@@ -1,5 +1,21 @@
-    fn refinement_constant_proof(self, layout: RefinementLayout, value: ConstantValue) -> Option[bool]:
+    fn refinement_constant_proof(self, layout: RefinementLayout, value: ConstantValue, for_default: bool = false) -> Option[bool]:
         let predicate = layout.node.children.get(1).children.get(0)
+        # SEP-051 permits literal folding in a cold check. Only a warm
+        # check or a build may execute a condition that needs evaluation.
+        if (not for_default and self.check_budget.checking and (self.deferred_comptime or self.check_budget.expired()) and
+            (value.kind in ['char', 'byte'] or self.requires_condition_evaluation(predicate))):
+            return None
+        let folded = self.fold_refinement_condition(layout, value, predicate)
+        let owner = layout.predicate
+        if (folded is bool or for_default or owner is not Signature or
+            self.check_budget.checking and (self.deferred_comptime or self.check_budget.expired())):
+            return folded
+        # Evaluate in the declaring module. A timeout or a failed evaluation
+        # leaves the conversion check in the program, as required by SEP-051.
+        let evaluator = self.comptime_evaluator()
+        return evaluator.evaluate_condition(predicate, owner.module_name, value)
+
+    fn fold_refinement_condition(self, layout: RefinementLayout, value: ConstantValue, predicate: Node) -> Option[bool]:
         if floating_type(value.kind):
             return self.refinement_real_proof(predicate, value)
         let helpers: map[string, Signature] = {}
@@ -17,6 +33,16 @@
             if name != 'value':
                 locals.set(name, item)
         return self.refinement_constant_condition(predicate, evaluator, locals, helpers, layout.builtin_length)
+
+    fn requires_condition_evaluation(self, node: Node) -> bool:
+        if node.kind in ['JunctionLiteral', 'ByteLiteral', 'CharLiteral']:
+            return true
+        if node.kind == 'CallExpression' and node.value != 'len':
+            return true
+        for child in node.children:
+            if self.requires_condition_evaluation(child):
+                return true
+        return false
 
     fn refinement_lexical_helper(self, module_name: string, name: string) -> Option[Signature]:
         if module_name == self.module_name:

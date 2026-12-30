@@ -6,6 +6,15 @@
         self.home_imports := imports
         self.home_paths := paths
 
+    pub fn evaluate_condition(self, predicate: Node, address: string, value: ConstantValue) -> Option[bool]:
+        let before = self.comptime_module
+        self.enter_comptime_module(address)
+        let result = self.expression(predicate, {'value': value}, 'bool')
+        self.enter_comptime_module(before)
+        return match result:
+            Ok(known) if known.kind == 'bool' => known.number != 0
+            _ => None
+
     fn numeric_expansion(self, node: Node) -> Option[Node]:
         let site = constant_site(node)
         if self.comptime_module == self.comptime_home:

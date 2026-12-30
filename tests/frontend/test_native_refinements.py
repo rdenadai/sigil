@@ -335,6 +335,10 @@ def test_native_refinement_unknown_literals_are_checked_at_runtime(native_codege
         """type Even = int32 where even(value)
 
 pure fn even(value: int32) -> bool:
+    # Exceed the condition evaluator's budget so this proof must wait for execution.
+    let left = 100000
+    loop left > 0:
+        left -= 1
     let remainder = value % 2
     return remainder == 0
 

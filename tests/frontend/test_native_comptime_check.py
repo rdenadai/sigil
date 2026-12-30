@@ -8,7 +8,7 @@ import pytest
 
 from tests.comptime.test_check import PROGRAM
 from tests.comptime.valid_programs import VALID_PROGRAMS
-from tests.frontend.native_check import run_check
+from tests.frontend.native_check import build_errors, run_check
 
 
 def checked(binary: Path, folder: Path, source: str) -> list[str]:
@@ -209,3 +209,22 @@ fn compute() -> int64:
 const VALUE = comptime compute()
 """
     assert "E0406" in checked(native_check_binary, tmp_path, source)
+
+
+def test_native_refinement_runs_the_condition_during_a_build(native_check_binary: Path, tmp_path: Path) -> None:
+    source = """type Even = int32 where even(value)
+
+pure fn even(value: int32) -> bool:
+    let remainder = value % 2
+    return remainder == 0
+
+fn main():
+    let good: Even = 6
+    print(good)
+    let bad: Even = 5
+    print(bad)
+"""
+    assert checked(native_check_binary, tmp_path, source) == []
+    (error,) = build_errors(native_check_binary, tmp_path)
+    assert (error["code"], error["line"], error["column"]) == ("E0401", 10, 21)
+    assert error["message"] == "5 is not a valid Even: requires even(value)"
