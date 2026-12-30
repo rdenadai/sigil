@@ -17,10 +17,11 @@
         let rest = target.kind == 'RestPattern'
         if (not rest and (target.kind != 'IdentifierPattern' or index != slot)) or target.value == '_':
             return ''
-        let binding = self.lookup(target.value)
-        if binding < 0:
+        let found = self.lookup(target.value)
+        let binding = found < 0 ? self.imported_values.get(target.value) : self.bindings.get(found)
+        if binding is not Binding:
             return ''
-        let kind = self.bindings.get(binding).type_name
+        let kind = binding.type_name
         if not rest:
             return kind
         let base = self.records.base(kind)
@@ -129,15 +130,19 @@
                 return
             if replacing:
                 let index = self.lookup(target.value)
-                if index < 0:
+                let binding = index < 0 ? self.imported_values.get(target.value) : self.bindings.get(index)
+                if binding is not Binding:
                     self.error(target.token, 'E0361', `Cannot assign to unresolved variable '{target.value}'`)
                     return
-                if self.captured_local(index):
+                if index >= 0 and self.captured_local(index):
                     self.error(target.token, 'E0366', `Cannot assign to captured variable '{target.value}'`)
                     return
-                let binding = self.bindings.get(index)
                 if not binding.mutable:
                     self.error(target.token, 'E0366', `Cannot assign to constant variable '{target.value}'`)
+                    return
+                let assigned = integers.get(target.value)
+                if assigned is int64 and integer_type(binding.type_name) and not fits_integer(binding.type_name, assigned):
+                    self.error(node.token, 'E0380', `Value {assigned} out of range for {binding.type_name}`)
                     return
                 if (not self.records.accepts(binding.type_name, leaf.kind) and
                     not self.place_container_protocols(target, leaf.kind, binding.type_name, target.token)):
@@ -146,12 +151,14 @@
                 if self.records.merges_collection_keys(binding.type_name, leaf.kind):
                     self.merged_key_error(target.token, binding.type_name, leaf.kind)
                     return
+                if index < 0:
+                    self.annotate(target, leaf.kind, binding.module_name, binding.name)
+                    continue
                 self.note_local_write(index)
                 if receivers.contains(target.value):
                     self.receiver_aliases.add(index)
                     self.receiver_values.add(index)
                 let _ = self.known_integers.remove(index)
-                let assigned = integers.get(target.value)
                 if assigned is int64 and integer_type(binding.type_name):
                     self.known_integers.set(index, assigned)
                 let _ = self.narrowed.remove(index)

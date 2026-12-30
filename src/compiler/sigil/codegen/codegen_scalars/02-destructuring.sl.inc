@@ -14,7 +14,12 @@
         if pattern.kind == 'TuplePattern' and variadic_tuple_element(source.kind) != '':
             try self.destructure_variadic_tuple(pattern, source, names, projections)
         else:
-            try self.test_pattern(pattern, source, '', names)
+            let rests: list[ListRestBinding] = []
+            try self.test_pattern(pattern, source, '', names, rests)
+            for binding in rests:
+                let copy = self.copy_pattern_tail(binding)
+                projections.append(copy)
+                names.set(binding.pattern.value, Operand { ...copy, owned: false })
         if node.kind == 'DestructuringDeclaration' and not module_scope:
             for name, value in names:
                 self.bind(name, value)
@@ -26,6 +31,8 @@
         let values: list[Operand] = []
         for name, value in names:
             let storage = self.local_or_global(name)
+            if storage is None:
+                storage := self.imported_destination(pattern, name)
             if storage is not StorageSlot:
                 return Err(unsupported(pattern))
             let converted = try self.convert(value, storage.kind, pattern)
@@ -39,6 +46,15 @@
             let storage = destinations.get(index)
             self.store_object_field(storage, values.get(index))
         return Ok(None)
+
+    fn imported_destination(self, pattern: Node, name: string) -> Option[StorageSlot]:
+        if pattern.value == name and pattern.kind in ['IdentifierPattern', 'ShorthandPattern', 'RestPattern']:
+            return self.referenced_global(pattern)
+        for child in pattern.children:
+            let slot = self.imported_destination(child, name)
+            if slot is StorageSlot:
+                return slot
+        return None
 
     fn destructure_variadic_tuple(self, pattern: Node, source: Operand, names: map[string, Operand],
                                  projections: list[Operand]) -> Result[None, CodegenError]:
