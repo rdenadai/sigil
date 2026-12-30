@@ -24,6 +24,8 @@
                 return statements
             let clause = expression.children.get(1)
             let call = expression.children.get(0)
+            if call.kind == 'CallExpression' and call.children.len() == 1 and clause.children.len() == 3:
+                return self.nested_delegated_scope(statements, routine, subject, outer, statement, call, clause, placeholders)
             if (call.kind != 'CallExpression' or call.children.len() != 0 or clause.children.len() not in [3, 4] or
                 clause.children.get(clause.children.len() - 1).children.len() != 0):
                 return statements
@@ -58,9 +60,16 @@
             let name = call.value
             if position >= 0:
                 let argument = subject.children.get(position)
-                if argument.kind != 'Identifier' or self.local_or_global(argument.value) is StorageSlot:
+                if argument.kind != 'Identifier':
                     return statements
                 name := argument.value
+                let storage = self.local_or_global(name)
+                if storage is StorageSlot:
+                    let invoke = Node(call.kind, name, argument.token, [])
+                    let fixed = self.fixed_handler_callback(invoke, storage)
+                    if fixed is not Signature:
+                        return statements
+                    name := fixed.name
             let callback = self.signatures.get(qualified(self.scope, name))
             if (callback is not Signature or callback.body.len() < 2 or callback.generics.names.len() != 0 or
                 callback.parameters.len() != 0 or callback.return_type != routine.return_type or

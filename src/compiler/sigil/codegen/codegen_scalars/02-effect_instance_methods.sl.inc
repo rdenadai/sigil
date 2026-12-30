@@ -500,3 +500,7 @@
         entry.module_name := routine.module_name
         entry.effects := signature.effects
         return EffectSuspension(entry, operation, request, [], [], [], 0, signature.body, routine.parameter_types, None)
+
+    fn staged_append(self, statement: Node, saved: set[string]) -> bool:
+        let member = self.effect_list_member(statement, saved, 'append', 1)
+        return member is Node and self.suspension_input_call(member.children.get(0))

@@ -28,6 +28,10 @@
             let call = expression.children.get(0)
             let clause = expression.children.get(1)
             let count = clause.children.len() - 2
+            if command.kind == 'ReturnStatement' and call.kind == 'CallExpression' and count in [1, 2] and outer.len() == 0:
+                let relay = self.forward_protected_calls(routine, call, clause, placeholders)
+                if relay.len() != 0:
+                    return relay
             if call.kind == 'StringTemplate' and count == 2:
                 return self.inline_template_clause(commands, outer, command, call, clause, placeholders)
             if (call.kind == 'CallExpression' and call.children.len() == 1 and command.kind == 'VariableDeclaration' and

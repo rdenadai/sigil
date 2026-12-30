@@ -561,6 +561,8 @@
             if info is Annotation and info.reference_module == '' and info.variant != '' and self.layouts.enum_layout(self.node_kind(node)) is EnumLayout:
                 return true
             let member = node.children.get(0)
+            if member.kind == 'ClassMemberAccess' and member.children.len() == 0 and info is Annotation:
+                return self.suspension_type(self.node_kind(node))
             if member.kind == 'CallExpression' and member.value == 'len' and member.children.len() == 0:
                 let receiver = self.values.get(node.value)
                 if receiver is StorageSlot and receiver.kind.starts_with('list['):
@@ -586,51 +588,6 @@
             if not self.suspension_input_call(child):
                 return false
         return true
-
-    # A one-item list builder contributes no work before its call. Carry
-    # the list construction to the callee's final return so every branch
-    # resumes with the enclosing result type. Keep the signature immutable.
-    fn suspended_list_call(self, wrapper: Signature, invocation: Node) -> Option[EffectForward]:
-        if (wrapper.body.len() != 1 or wrapper.parameters.len() != 0 or invocation.children.len() != 0 or
-            not wrapper.return_type.starts_with('list[') or wrapper.asynchronous):
-            return None
-        let returned = wrapper.body.get(0)
-        if returned.kind != 'ReturnStatement' or returned.children.len() != 1:
-            return None
-        let result = returned.children.get(0)
-        if result.kind != 'ListLiteral' or result.children.len() != 1:
-            return None
-        let call = result.children.get(0)
-        if call.kind != 'CallExpression' or wrapper.return_type != `list[{self.node_kind(call)}]`:
-            return None
-        let callee = self.suspension_routine(call, self.node_kind(call))
-        if (callee is not Signature or callee.asynchronous or callee.parameters.len() != call.children.len() or
-            callee.name == wrapper.name or callee.measure_group != ''):
-            return None
-        let body: list[Node] = [...callee.body]
-        let last = body.get(body.len() - 1)
-        if last.kind != 'ReturnStatement' or last.children.len() != 1:
-            return None
-        for index in 0..(body.len() - 1):
-            if body.get(index).kind not in ['PerformExpression', 'VariableDeclaration', 'ConstantDeclaration', 'CallExpression', 'TryStatement']:
-                return None
-            if self.suspension_contains_return(body.get(index)):
-                return None
-        let collected = Node(result.kind, result.value, result.token, [last.children.get(0)])
-        body.set(body.len() - 1, Node(last.kind, last.value, last.token, [collected]))
-        let mapped = Signature(callee.name, callee.token, callee.parameters, callee.parameter_types, wrapper.return_type,
-                               body, GenericParameters())
-        mapped.module_name := callee.module_name
-        mapped.effects := callee.effects
-        return EffectForward(mapped, call, last, [])
-
-    fn suspension_contains_return(self, node: Node) -> bool:
-        if node.kind == 'ReturnStatement':
-            return true
-        for child in node.children:
-            if self.suspension_contains_return(child):
-                return true
-        return false
 
     # Follow a branch only when the tested literal is fixed for this
     # invocation. Leave the original conditional in the continuation so

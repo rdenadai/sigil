@@ -8,6 +8,16 @@
             if subject.value == '@delegated':
                 return self.handle_delegated_branch(node, clause, kind)
             return self.handle_match_suspension(node, clause, kind)
+        let collected: Option[EffectForward] = None
+        if subject.kind == 'ListLiteral' and subject.children.len() == 1 and subject.children.get(0).kind == 'CallExpression':
+            let returned = Node('ReturnStatement', '', subject.token, [subject])
+            let wrapper = Signature('@list', subject.token, [], [], kind, [returned], GenericParameters())
+            collected := self.suspended_list_call(wrapper, Node('CallExpression', wrapper.name, subject.token, []))
+            if collected is EffectForward:
+                subject := collected.invocation
+                let parts: list[Node] = [...node.children]
+                parts.set(0, subject)
+                node := Node(original.kind, original.value, original.token, parts)
         let explicit = self.explicit_default_call(subject)
         if subject.kind == 'StringTemplate':
             explicit := self.expose_template_receiver(subject)
@@ -45,7 +55,9 @@
                 return self.handle_single_suspension(Node(node.kind, node.value, node.token, parts), clause, kind)
             return self.handle_lambda_suspension(node, clause, kind, binding)
         let entry = instance ? self.suspension_method(subject, kind) : self.suspension_routine(subject, kind)
-        if entry is Signature and not instance:
+        if collected is EffectForward:
+            entry := collected.routine
+        else if entry is Signature and not instance:
             let closure_call = self.forwarded_closure(entry, subject)
             if closure_call is Node:
                 let parts: list[Node] = [...node.children]
@@ -492,24 +504,6 @@
         self.effect_signal := previous_signal
         self.effect_handlers := outer
         return Ok(Operand { kind: kind, value: self.output(`load {ty}, ptr {result_slot}`), owned: self.needs_storage(kind) })
-
-    fn suspension_routine(self, invocation: Node, kind: string) -> Option[Signature]:
-        let name = invocation.value
-        let routine = self.signatures.get(qualified(self.scope, name))
-        if (routine is not Signature or routine.generics.names.len() != 0 or routine.effects.len() == 0 or
-            routine.body.len() == 0 or routine.return_type != kind or (kind != 'none' and not self.suspension_type(kind))):
-            return None
-        let reference = self.kinds.get(key(invocation.kind, invocation.token, name))
-        if reference is Annotation and reference.reference_module != '' and reference.reference_module != self.scope:
-            return None
-        for argument in invocation.children:
-            if not self.suspension_input_call(argument):
-                return None
-        for parameter in routine.parameter_types:
-            if not self.suspension_type(parameter):
-                return None
-        let fixed = self.decorated_suspension_target(routine)
-        return fixed is Signature ? fixed : routine
 
     fn suspension_forwarding(self, routine: Signature) -> Option[EffectForward]:
         let last = routine.body.get(routine.body.len() - 1)

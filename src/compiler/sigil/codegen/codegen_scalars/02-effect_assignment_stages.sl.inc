@@ -374,3 +374,168 @@
             return false
         let info = self.kinds.get(key(member.kind, member.token, member.value))
         return info is Annotation and info.reference_module == '@collection' and info.reference_name == kind
+
+    # A clause forwarding one operation straight into another has no
+    # work after resume. Keep the protected body's own variables and
+    # discard cleanup, replacing the operation only where it is reached.
+    fn forward_protected_calls(self, routine: Signature, call: Node, clause: Node, placeholders: list[string]) -> list[Node]:
+        let count = clause.children.len() - 2
+        let bindings = clause.children.get(count + 1)
+        if bindings.children.len() != 1 or routine.parameter_index(call.value) >= 0 or routine.body.len() != 1:
+            return []
+        let source = self.signatures.get(qualified(self.scope, call.value))
+        if (source is not Signature or source.module_name != self.scope or source.parameters.len() != call.children.len() or
+            source.return_type != routine.return_type or source.asynchronous or source.measure_group != '' or
+            source.generics.names.len() != 0 or source.name == routine.name or self.has_precondition(source)):
+            return []
+        let names: set[string] = {}
+        for index in 0..call.children.len():
+            let value = call.children.get(index)
+            if (value.kind != 'Identifier' or value.value != source.parameters.get(index).value or
+                routine.parameter_index(value.value) < 0 or self.node_kind(value) != source.parameter_types.get(index)):
+                return []
+            names.add(value.value)
+        let action = clause.children.get(count - 1)
+        if action.kind == 'ReturnStatement' and action.children.len() == 1:
+            action := action.children.get(0)
+        if action.kind != 'ResumeExpression' or action.children.len() != 1:
+            return []
+        let request = action.children.get(0)
+        if count == 2:
+            let step = clause.children.get(0)
+            if (step.kind != 'VariableDeclaration' or step.children.len() == 0 or
+                request.kind != 'Identifier' or request.value != step.value):
+                return []
+            request := step.children.get(step.children.len() - 1)
+        if request.kind != 'PerformExpression' or request.children.len() != 2 or not self.suspension_type(self.node_kind(request)):
+            return []
+        let argument = request.children.get(0)
+        let parameter = bindings.children.get(0).value
+        let operation = self.effect_key(clause.children.get(count))
+        if (self.effect_key(request.children.get(1)) == operation or not self.suspension_input_call(argument) or
+            not self.references_loop_index([argument], parameter)):
+            return []
+        let prefix: list[Node] = []
+        for step in source.body:
+            if step.kind != 'TryStatement':
+                if (step.kind != 'VariableDeclaration' or step.children.len() == 0 or names.contains(step.value) or
+                    routine.parameter_index(step.value) >= 0 or self.references_loop_index([argument], step.value) or
+                    not self.suspension_prefix_expression(step.children.get(step.children.len() - 1))):
+                    return []
+                names.add(step.value)
+                prefix.append(step)
+                continue
+            if (step.children.len() != 2 or step.children.get(1).kind != 'FinallyClause' or
+                not self.effect_append_cleanup(step.children.get(1).children, names)):
+                return []
+            let body: list[Node] = []
+            let entered = false
+            for command in step.children.get(0).children:
+                let actual = command
+                if command.kind == 'ClassMemberAccess':
+                    let append = self.effect_list_member(command, names, 'append', 1)
+                    if append is not Node:
+                        return []
+                    let text = append.children.get(0)
+                    if text.kind != 'StringTemplate' or text.children.len() != 1:
+                        return []
+                    actual := text.children.get(0)
+                else if command.kind != 'PerformExpression':
+                    if not self.suspension_quiet_statement(command, names, false) and command.kind != 'ReturnStatement':
+                        return []
+                    if self.count_effect_requests([command], operation) != 0:
+                        return []
+                    body.append(command)
+                    continue
+                if (actual.kind != 'PerformExpression' or actual.children.len() != 2 or self.effect_key(actual.children.get(1)) != operation or
+                    not self.stage_literal(actual.children.get(0), {}) or self.node_kind(request) != self.node_kind(actual)):
+                    return []
+                entered := true
+                let forwarded = self.replace_lambda_parameter(request, parameter, actual.children.get(0))
+                let saved = self.stage_binding(forwarded, self.node_kind(request), body, placeholders)
+                if command is not actual:
+                    let member = command.children.get(0)
+                    let text = member.children.get(0)
+                    let next = Node(text.kind, text.value, text.token, [saved])
+                    let append = Node(member.kind, member.value, member.token, [next])
+                    body.append(Node(command.kind, command.value, command.token, [append]))
+            if not entered:
+                return []
+            let block = Node('Block', '', step.token, body)
+            let suffix: list[Node] = []
+            for position in (prefix.len() + 1)..source.body.len():
+                let after = source.body.get(position)
+                if (after.kind not in ['CallExpression', 'ReturnStatement'] or
+                    self.count_effect_requests([after], operation) != 0):
+                    return []
+                suffix.append(after)
+            if suffix.len() == 0:
+                prefix.append(Node(step.kind, step.value, step.token, [block, step.children.get(1)]))
+            else:
+                let tail = Node('Block', '', step.token, suffix)
+                prefix.append(Node('EffectBoundTry', '', step.token, [block, step.children.get(1), tail]))
+            return prefix
+        return []
+
+    # A one-item list builder contributes no work before its call. Carry
+    # the list construction to the callee's final return so every branch
+    # resumes with the enclosing result type. Keep the signature immutable.
+    fn suspended_list_call(self, wrapper: Signature, invocation: Node) -> Option[EffectForward]:
+        if (wrapper.body.len() != 1 or wrapper.parameters.len() != 0 or invocation.children.len() != 0 or
+            not wrapper.return_type.starts_with('list[') or wrapper.asynchronous):
+            return None
+        let returned = wrapper.body.get(0)
+        if returned.kind != 'ReturnStatement' or returned.children.len() != 1:
+            return None
+        let result = returned.children.get(0)
+        if result.kind != 'ListLiteral' or result.children.len() != 1:
+            return None
+        let call = result.children.get(0)
+        if call.kind != 'CallExpression' or wrapper.return_type != `list[{self.node_kind(call)}]`:
+            return None
+        let callee = self.suspension_routine(call, self.node_kind(call))
+        if (callee is not Signature or callee.asynchronous or callee.parameters.len() != call.children.len() or
+            callee.name == wrapper.name or callee.measure_group != ''):
+            return None
+        let body: list[Node] = [...callee.body]
+        let last = body.get(body.len() - 1)
+        if last.kind != 'ReturnStatement' or last.children.len() != 1:
+            return None
+        for index in 0..(body.len() - 1):
+            if body.get(index).kind not in ['PerformExpression', 'VariableDeclaration', 'ConstantDeclaration', 'CallExpression', 'TryStatement', 'ForStatement']:
+                return None
+            if self.suspension_contains_return(body.get(index)):
+                return None
+        let collected = Node(result.kind, result.value, result.token, [last.children.get(0)])
+        body.set(body.len() - 1, Node(last.kind, last.value, last.token, [collected]))
+        let mapped = Signature(callee.name, callee.token, callee.parameters, callee.parameter_types, wrapper.return_type,
+                               body, GenericParameters())
+        mapped.module_name := callee.module_name
+        mapped.effects := callee.effects
+        return EffectForward(mapped, call, last, [])
+
+    fn suspension_contains_return(self, node: Node) -> bool:
+        if node.kind == 'ReturnStatement':
+            return true
+        for child in node.children:
+            if self.suspension_contains_return(child):
+                return true
+        return false
+
+    fn suspension_routine(self, invocation: Node, kind: string) -> Option[Signature]:
+        let name = invocation.value
+        let routine = self.signatures.get(qualified(self.scope, name))
+        if (routine is not Signature or routine.generics.names.len() != 0 or routine.effects.len() == 0 or
+            routine.body.len() == 0 or routine.return_type != kind or (kind != 'none' and not self.suspension_type(kind))):
+            return None
+        let reference = self.kinds.get(key(invocation.kind, invocation.token, name))
+        if reference is Annotation and reference.reference_module != '' and reference.reference_module != self.scope:
+            return None
+        for argument in invocation.children:
+            if not self.suspension_input_call(argument):
+                return None
+        for parameter in routine.parameter_types:
+            if not self.suspension_type(parameter):
+                return None
+        let fixed = self.decorated_suspension_target(routine)
+        return fixed is Signature ? fixed : routine

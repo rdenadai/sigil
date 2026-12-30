@@ -281,6 +281,96 @@
             let value = self.output(`load {self.layouts.payload_type(kind)}, ptr {address}`)
             self.bind(bindings.get(index).value, Operand { kind: kind, value: value })
 
+    # Two successive partial handlers retain two independent scopes.
+    # Combine their pending finalizers on discard, but on completion run
+    # each finalizer immediately before its own post-handle statements.
+    fn nested_delegated_scope(self, statements: list[Node], routine: Signature, subject: Node,
+                              prefix: list[Node], binding: Node, call: Node, clause: Node, placeholders: list[string]) -> list[Node]:
+        let supplied = call.children.get(0)
+        let action = clause.children.get(0)
+        if (supplied.kind != 'Identifier' or binding.kind != 'VariableDeclaration' or clause.children.get(2).children.len() != 0 or
+            action.kind != 'TryStatement' or action.children.len() != 2 or action.children.get(1).kind != 'FinallyClause' or
+            prefix.len() + 2 > statements.len() or routine.parameter_index(call.value) >= 0):
+            return statements
+        let index = routine.parameter_index(supplied.value)
+        let entry = self.signatures.get(qualified(self.scope, call.value))
+        let answer = self.delegated_answer(action.children.get(0).children)
+        if (index < 0 or entry is not Signature or entry.module_name != self.scope or entry.parameters.len() != 1 or
+            entry.return_type != routine.return_type or self.has_precondition(entry) or answer is not Node or
+            not self.stage_literal(answer, {})):
+            return statements
+        # Do not recursively expand arbitrary call chains. The child here
+        # must directly invoke the supplied callback, with no arguments.
+        let direct = false
+        for step in entry.body:
+            if step.kind == 'VariableDeclaration' and step.children.len() > 0:
+                let item = step.children.get(step.children.len() - 1)
+                if item.kind == 'HandleExpression':
+                    let invoked = item.children.get(0)
+                    if (invoked.kind != 'CallExpression' or invoked.children.len() != 0 or
+                        invoked.value != entry.parameters.get(0).value):
+                        return statements
+                    direct := true
+        if not direct:
+            return statements
+        let invocation = Node(call.kind, call.value, call.token, [subject.children.get(index)])
+        let child = self.delegated_scope(entry.body, entry, invocation, placeholders)
+        let group = child.get(child.len() - 1)
+        if group.kind != 'EffectBoundTry' or group.children.len() != 3:
+            return statements
+        let parent_names: set[string] = {}
+        for param in routine.parameters:
+            parent_names.add(param.value)
+        for step in prefix:
+            parent_names.add(step.value)
+        let outer: list[Node] = [...prefix]
+        for position in 0..(child.len() - 1):
+            let step = child.get(position)
+            if parent_names.contains(step.value):
+                return statements
+            outer.append(step)
+        let body = group.children.get(0)
+        let cleanup = group.children.get(1)
+        let tail = group.children.get(2).children
+        let last = tail.get(tail.len() - 1)
+        if (last.kind != 'ReturnStatement' or last.children.len() != 1 or last.children.get(0).kind != 'Identifier' or
+            last.children.get(0).value != binding.value):
+            return statements
+        let operation = self.effect_key(clause.children.get(1))
+        if self.count_effect_requests(body.children, operation) != 1:
+            return statements
+        let commands: list[Node] = []
+        let found = false
+        for step in body.children:
+            if step.kind != 'VariableDeclaration' or step.children.len() == 0 or parent_names.contains(step.value):
+                return statements
+            let value = step.children.get(step.children.len() - 1)
+            if value.kind == 'PerformExpression' and value.children.len() == 1 and self.effect_key(value.children.get(0)) == operation:
+                if self.node_kind(value) != self.node_kind(answer):
+                    return statements
+                let parts: list[Node] = [...step.children]
+                parts.set(parts.len() - 1, answer)
+                commands.append(Node(step.kind, step.value, step.token, parts))
+                found := true
+            else:
+                if not found and not self.suspension_input_call(value):
+                    return statements
+                commands.append(step)
+        if not found:
+            return statements
+        let finalizer = action.children.get(1)
+        let pending = Node(cleanup.kind, '', cleanup.token, [...cleanup.children, ...finalizer.children])
+        let after: list[Node] = []
+        for position in 0..(tail.len() - 1):
+            after.append(tail.get(position))
+        after.append(Node('EffectCleanup', '', finalizer.token, finalizer.children))
+        for position in (prefix.len() + 1)..statements.len():
+            after.append(statements.get(position))
+        let block = Node(body.kind, '', body.token, commands)
+        let suffix = Node(body.kind, '', body.token, after)
+        outer.append(Node(group.kind, '', group.token, [block, pending, suffix, cleanup]))
+        return outer
+
     fn provider_body_suspension(self, node: Node, clause: Node, kind: string, provider: ScalarFunction,
                                 entry: Signature, placeholders: list[string]) -> Result[Operand, CodegenError]:
         let subject = node.children.get(0)
@@ -391,7 +481,11 @@
         let entry = self.signatures.get(qualified(self.scope, supplied.value))
         if (entry is not Signature or entry.module_name != self.scope or entry.return_type != routine.return_type or
             entry.parameters.len() != call.children.len() or entry.asynchronous or entry.measure_group != '' or
-            entry.generics.names.len() != 0 or self.has_precondition(entry) or entry.body.len() != 3):
+            entry.generics.names.len() != 0 or self.has_precondition(entry)):
+            return []
+        if entry.parameters.len() == 0 and entry.body.len() == 1 and entry.body.get(0).kind == 'TryStatement':
+            return self.repeated_protected_calls(entry, clause, placeholders)
+        if entry.body.len() != 3:
             return []
         let first = entry.body.get(0)
         let second = entry.body.get(1)
@@ -521,3 +615,58 @@
         let answer = self.stage_binding(selected, kind, steps, placeholders)
         let print_value = Node(echo.kind, echo.value, echo.token, [answer])
         return [...steps, next, print_value, finish]
+
+    # When a partial handler copies its continuation, each forwarded
+    # request holds both the current copy and the original. The former
+    # closes before the next resume; both close if dispatch discards it.
+    fn repeated_protected_calls(self, entry: Signature, clause: Node, placeholders: list[string]) -> list[Node]:
+        let wrapped = entry.body.get(0)
+        if wrapped.children.len() != 2 or wrapped.children.get(1).kind != 'FinallyClause':
+            return []
+        let cleanup = wrapped.children.get(1)
+        let body = wrapped.children.get(0).children
+        if body.len() != 3 or not self.effect_append_cleanup(cleanup.children, {}):
+            return []
+        let first = body.get(0)
+        let next = body.get(1)
+        let last = body.get(2)
+        for item in [first, next]:
+            if (item.kind != 'VariableDeclaration' or item.children.len() == 0 or item.value == '_' or
+                self.references_loop_index(cleanup.children, item.value)):
+                return []
+            let request = item.children.get(item.children.len() - 1)
+            if request.kind != 'PerformExpression' or request.children.len() != 1:
+                return []
+        let count = clause.children.len() - 2
+        let target = self.effect_key(clause.children.get(count))
+        let initial = first.children.get(first.children.len() - 1)
+        let request = next.children.get(next.children.len() - 1)
+        let finish = clause.children.get(count - 1)
+        for result in [last, finish]:
+            if result.kind != 'ReturnStatement' or result.children.len() != 1 or not self.tail_capture_quiet(result.children.get(0)):
+                return []
+        if (self.effect_key(initial.children.get(0)) != target or self.effect_key(request.children.get(0)) == target or
+            not self.suspension_type(self.node_kind(request)) or not self.suspension_type(entry.return_type)):
+            return []
+        let result = finish.children.get(0)
+        let steps: list[Node] = []
+        for index in 0..(count - 1):
+            let binding = clause.children.get(index)
+            if binding.kind != 'VariableDeclaration' or binding.children.len() == 0 or binding.value == '_':
+                return []
+            let action = binding.children.get(binding.children.len() - 1)
+            if (action.kind != 'ResumeExpression' or action.children.len() != 1 or not self.stage_literal(action.children.get(0), {}) or
+                self.node_kind(action.children.get(0)) != self.node_kind(initial)):
+                return []
+            if index > 0:
+                for step in cleanup.children:
+                    steps.append(step)
+            let saved = self.stage_binding(request, self.node_kind(request), steps, placeholders)
+            let merged = self.replace_lambda_parameter(last.children.get(0), first.value, action.children.get(0))
+            merged := self.replace_lambda_parameter(merged, next.value, saved)
+            let completed = self.stage_binding(merged, entry.return_type, steps, placeholders)
+            result := self.replace_lambda_parameter(result, binding.value, completed)
+        steps.append(Node(finish.kind, finish.value, finish.token, [result]))
+        let block = Node('Block', '', wrapped.token, steps)
+        let pending = Node(cleanup.kind, cleanup.value, cleanup.token, [...cleanup.children, ...cleanup.children])
+        return [Node(wrapped.kind, wrapped.value, wrapped.token, [block, pending])]
