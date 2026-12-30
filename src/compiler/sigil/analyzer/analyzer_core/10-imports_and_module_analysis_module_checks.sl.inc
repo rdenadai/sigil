@@ -74,7 +74,16 @@
         if self.pending_reads.len() > 0:
             resolve_module_reads(self.pending_reads, self.module_name, self.exports, self.modules)
             for read in self.pending_reads:
-                self.report_purity(read.signature, read.result, read.previous.token)
+                let callback = read.callback
+                if callback is Token:
+                    let reason = read.result
+                    if reason is PurityFailure:
+                        let name = read.callback_name
+                        let why = 'A pure function is needed because the type that receives it ends with `& {}`'
+                        let note = `See line {reason.token.line}. {why}`
+                        self.error(callback, 'E0393', `{name} is not pure: it {reason.description}`, note=note)
+                else:
+                    self.report_purity(read.signature, read.result, read.previous.token)
 
     fn report_purity(self, signature: Signature, failure: Option[PurityFailure], at: Token) -> None:
         if failure is PurityFailure:
@@ -206,7 +215,13 @@
             let quick = address == self.module_name ? self.initial_purity(routine, routine.name, {}) : PurityFailure { token: routine.token }
             let failure = quick is PurityFailure and quick.description == '' ? prove_local_purity(routine, address, home, self.modules) : quick
             if failure is PurityFailure:
-                if failure.description == '':
+                if failure.code == 'E0392' and address == self.module_name:
+                    let read = PendingRead(routine, '', failure)
+                    read.callback := reference.token
+                    read.callback_name := name
+                    self.pending_reads.append(read)
+                    self.exports.pending_purity := true
+                else if failure.description == '':
                     self.skip(reference.token)
                 else:
                     let where = address == self.module_name ? `See line {failure.token.line}. ` : ''

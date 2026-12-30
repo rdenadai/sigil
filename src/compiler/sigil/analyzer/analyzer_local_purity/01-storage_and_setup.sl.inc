@@ -26,6 +26,8 @@ export class PendingRead:
     pub signature: Signature
     pub owner: string
     pub previous: PurityFailure
+    pub callback: Option[Token] = None
+    pub callback_name: string = ''
     pub result: Option[PurityFailure] = None
 
     fn new(signature: Signature, owner: string, previous: PurityFailure):
