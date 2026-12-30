@@ -44,10 +44,10 @@ export fn module_initializer_kind(kind: string) -> bool:
     return kind in ['AssignmentExpression', 'CallExpression', 'ClassDeclaration', 'ClassMemberAccess',
                     'CoalesceExpression', 'ConstantDeclaration', 'Decorator', 'DestructuringAssignment',
                     'DestructuringDeclaration', 'EffectDeclaration', 'EnumDeclaration', 'ExportDeclaration',
-                    'ExternDeclaration', 'ExternWrapper', 'FunctionDeclaration', 'ImportStatement',
+                    'ExternDeclaration', 'ExternWrapper', 'FunctionDeclaration', 'ImportStatement', 'IndexedCall', 'ReceiverMember', 'AssertMatchesCall',
                     'LiteralDeclaration', 'MainDeclaration', 'ModuleDeclaration', 'OwnedDeclaration',
                     'ProtocolDeclaration', 'RecordDeclaration', 'RefinementDeclaration', 'SafeMemberExpression',
-                    'TernaryExpression', 'TestDeclaration', 'TypeAliasDeclaration', 'UnaryExpression',
+                    'TernaryExpression', 'TestDeclaration', 'TypeAliasDeclaration', 'UnaryExpression', 'UnsafeBlock',
                     'VariableDeclaration']
 
 class ContractProofRequest:
