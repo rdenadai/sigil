@@ -247,3 +247,24 @@ def test_none_is_the_only_value_of_a_none_field(
     result = run_check(native_check_binary, tmp_path, "--format=json", "main.sl")
     assert result.returncode == 0, result.stderr
     assert json.loads(result.stdout)["diagnostics"] == []
+
+
+@pytest.mark.e2e
+def test_result_arms_close_nested_constructors_and_empty_payloads(native_codegen: Path, tmp_path: Path) -> None:
+    from tests.frontend.test_native_objects import build_and_run
+
+    (tmp_path / "main.sl").write_text(
+        """fn rows() -> Result[list[float64], string]:
+    return Ok([1.5])
+fn main():
+    let n = 3
+    let first = n > 1 ? Ok([]) : rows()
+    let second = n > 1 ? (n > 2 ? Ok(1) : Ok(2)) : Err('a')
+    let a: Result[list[float64], string] = first
+    let b: Result[int32, string] = second
+    print(a)
+    print(b)
+"""
+    )
+    result = build_and_run(native_codegen, tmp_path)
+    assert (result.returncode, result.stdout, result.stderr) == (0, "Ok([])\nOk(1)\n", "")

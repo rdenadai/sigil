@@ -156,9 +156,15 @@
         return joined
 
     fn close_result_choice(self, value: Node, actual: string, target: string) -> bool:
-        if value.kind == 'Parenthesized':
-            if not self.close_result_choice(value.children.get(0), actual, target):
-                return false
+        if value.kind in ['Parenthesized', 'TernaryExpression', 'MatchExpression']:
+            # Equal partial arms may have already joined before a surrounding
+            # choice provides the missing Result type. Close each constructor.
+            let first: int64 = value.kind == 'Parenthesized' ? 0 : 1
+            for position in first..value.children.len():
+                let child = value.children.get(position)
+                let branch = value.kind == 'MatchExpression' ? child.children.get(child.children.len() - 1) : child
+                if not self.close_result_choice(branch, actual, target):
+                    return false
             self.annotate(value, target, '@closed-result')
             return true
         if value.kind != 'CallExpression' or value.value not in ['Ok', 'Err'] or value.children.len() != 1:
@@ -168,6 +174,9 @@
         let source = self.records.arguments(actual).get(index)
         let required = self.records.arguments(target).get(index)
         let payload = value.children.get(0)
+        if self.is_open(source):
+            self.close_literal(payload, required)
+            source := self.close_type(source, required)
         let actual_payload = numeric_type(source) and numeric_type(required) and required not in ['byte', 'complex'] ?
             self.adapt_junction_operand(payload, source, required) : source
         if actual_payload == '' or not self.check_result_payload(value.value, payload, actual_payload, required,
