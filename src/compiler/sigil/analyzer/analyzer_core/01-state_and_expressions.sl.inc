@@ -190,6 +190,7 @@ export class ScalarAnalysis:
     parent_scopes: list[LexicalScope] = []
     loop_depth: int64 = 0
     known_integers: map[int64, int64] = {}
+    failed_integer_paths: list[map[int64, int64]] = []
     large_floats: map[string, LargeFloat] = {}
     member_receivers: map[string, string] = {}
     distributed_calls: set[string] = {}

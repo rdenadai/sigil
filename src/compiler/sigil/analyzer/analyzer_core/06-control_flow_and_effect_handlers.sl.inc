@@ -299,7 +299,17 @@
         let protected = node.children.get(0).children
         let outside = self.copy_narrowing(self.narrowed)
         self.try_scope_depth += 1
-        let returned = self.scoped_statements(protected)
+        let outer = self.bindings.len()
+        let enclosing_failures = self.failed_integer_paths
+        self.failed_integer_paths := []
+        self.enter_scope(inherit_numbers=true)
+        let returned = self.statements(protected)
+        let continuing: list[map[int64, int64]] = []
+        if not returned:
+            continuing.append(self.known_integers)
+        let failures = self.failed_integer_paths
+        self.failed_integer_paths := enclosing_failures
+        self.leave_scope()
         let after_protected = self.try_narrowing(outside, [node.children.get(0)])
         for index in 1..node.children.len():
             let clause = node.children.get(index)
@@ -313,30 +323,48 @@
             self.try_scope_depth -= 1
             return false
         let all_return = returned
+        let catch_entry = self.common_integers(failures, outer)
         let prior = [node.children.get(0)]
         for index in 1..node.children.len():
             let clause = node.children.get(index)
             if clause.kind == 'FinallyClause':
                 self.narrowed := self.try_narrowing(outside, prior)
                 self.finally_depth += 1
-                let _ = self.scoped_statements(clause.children)
+                let paths: list[map[int64, int64]] = []
+                for normal in continuing:
+                    paths.append(normal)
+                for failed in failures:
+                    paths.append(failed)
+                self.known_integers := self.common_integers(paths, outer)
+                self.enter_scope(inherit_numbers=true)
+                let _ = self.statements(clause.children)
+                continuing := [self.known_integers]
+                self.leave_scope()
                 self.finally_depth -= 1
             else:
                 self.narrowed := self.copy_narrowing(after_protected)
                 let kind = self.records.arguments(result).get(1)
                 let names = PatternBindings()
                 let valid = self.catch_pattern(clause, kind, names)
-                self.enter_scope()
+                self.known_integers := catch_entry
+                self.known_integers := self.copy_integers()
+                self.enter_scope(inherit_numbers=true)
                 for name in names.ordered:
                     let location = self.bindings.len()
                     self.local_names.set(name.name, location)
                     self.bindings.append(Binding { name: name.name, type_name: name.kind, scope: `{self.scope}.catch`,
                                                   token: name.token, mutable: false, pattern_name: true })
                 let catch_returns = valid and self.statements(clause.children.get(clause.children.len() - 1).children)
+                if not catch_returns:
+                    continuing.append(self.known_integers)
                 self.leave_scope()
                 all_return := all_return and catch_returns
             prior.append(clause)
         self.try_scope_depth -= 1
+        if not catches and self.try_scope_depth > 0:
+            for failed in failures:
+                self.failed_integer_paths.append(failed)
+        self.known_integers := self.common_integers(continuing, outer)
         self.narrowed := self.try_narrowing(outside, prior)
         self.annotate(node, 'none')
         return all_return

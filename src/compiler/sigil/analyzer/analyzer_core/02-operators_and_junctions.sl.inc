@@ -59,6 +59,7 @@
             return ''
         let short_circuit = operator in ['AND', 'OR']
         let previous = short_circuit ? self.copy_narrowing(self.narrowed) : {}
+        let before_right = short_circuit ? self.copy_integers() : {}
         if short_circuit:
             self.apply_condition_facts(lhs, operator == 'AND')
         let right_matrix = rhs.kind == 'MatrixLiteral' and self.records.base(left) == 'Matrix'
@@ -74,6 +75,12 @@
             left := self.expression_type(lhs, json_hint != '' ? json_hint : self.collection_context(right))
         if short_circuit:
             self.narrowed := self.common_narrowing([previous, self.narrowed])
+            # Junctions distribute eagerly. Only scalar booleans can skip the RHS.
+            if left == 'bool' and right == 'bool':
+                if lhs.kind != 'BooleanLiteral':
+                    self.known_integers := self.common_integers([before_right, self.known_integers], self.bindings.len())
+                else if (lhs.value == 'true') == (operator == 'OR'):
+                    self.known_integers := before_right
         let right_open = self.open_result_issue(rhs, right)
         if right_open is AnalysisIssue:
             self.errors.append(right_open)

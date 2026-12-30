@@ -294,6 +294,9 @@
         if not returns_result:
             self.error(node.token, 'E0300', 'try expression requires enclosing function to return Result')
             return ''
+        if self.try_scope_depth > 0:
+            # Capture after the operand, before stores that depend on success.
+            self.failed_integer_paths.append(self.copy_integers())
         let given = self.records.arguments(source)
         if given.get(1) in ['Unknown', self.records.arguments(result).get(1)]:
             return given.get(0)

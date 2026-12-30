@@ -13,6 +13,44 @@ from tests.frontend.native_check import run_check
     ("source", "expected"),
     [
         (
+            """fn read(flag: bool) -> None:
+    let size = 3
+    if flag:
+        size++
+    else:
+        size++
+    if false and size++ == 4:
+        print(1)
+    let values: array[int32, size] = ![1, 2, 3, 4]
+fn main() -> None:
+    read(true)
+""",
+            [],
+        ),
+        (
+            """fn fail() -> Result[int32, string]:
+    return Err('failed')
+fn inspect() -> Result[None, string]:
+    let size = 1
+    let sink = 0
+    try:
+        (size, sink) := (size++, try fail())
+    catch Err(error):
+        let values: array[int32, size] = ![0, 0]
+    return Ok(None)
+""",
+            [],
+        ),
+        (
+            """fn inspect(flag: bool) -> None:
+    let size = 1
+    if flag:
+        size++
+    let values: array[int32, size] = ![0, 0]
+""",
+            [("E0380", "Array length must be a non-negative compile-time integer")],
+        ),
+        (
             """fn main() -> None:
     let a = [[], 5, ['a']]
     print({'a': [], 'b': [1]})

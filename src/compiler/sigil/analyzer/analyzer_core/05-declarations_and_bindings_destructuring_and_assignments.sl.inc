@@ -79,7 +79,7 @@
                             self.error(target.token, 'E0366', `Cannot assign to constant variable '{target.value}'`)
                             return
         let integers: map[string, int64] = {}
-        if not replacing and node.value == 'const':
+        if value.kind in ['ComptimeExpression', 'TupleLiteral']:
             let computed = self.literal_binding_value(value, kind)
             if computed is ConstantValue:
                 self.comptime_pattern_integers(pattern, computed, integers)
@@ -114,6 +114,9 @@
                     return
                 self.note_local_write(index)
                 let _ = self.known_integers.remove(index)
+                let assigned = integers.get(target.value)
+                if assigned is int64 and binding.scope != 'module' and integer_type(binding.type_name):
+                    self.known_integers.set(index, assigned)
                 let _ = self.narrowed.remove(index)
                 self.annotate(target, leaf.kind, binding_index=index)
             else:
