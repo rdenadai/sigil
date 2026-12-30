@@ -496,7 +496,7 @@
             return ''
         if not self.check_arm_parts_do_not_escape(result, node.token):
             return ''
-        if absent and result != 'none' and self.records.base(result) != 'Option':
+        if absent and not self.records.accepts(result, 'none'):
             return self.records.apply_type('Option', [result])
         return result
 

@@ -197,6 +197,8 @@
             if self.records.enum_type(placed) is not None and self.records.arguments(placed).contains('Unknown'):
                 open_items.append(item)
         self.close_open_arms(values, kinds)
+        if family == 'list' and hint == '':
+            self.place_absent_members(kinds)
         for index in 0..kinds.len():
             let item = values.get(index)
             let placed = kinds.get(index)
@@ -206,7 +208,7 @@
                     element := resolved
                     continue
                 if family == 'list' and (hint == '' or spreads):
-                    element := self.inferred_member(node, family, element, placed, item)
+                    element := self.inferred_member(node, family, element, placed)
                     if element == '':
                         return ''
                     continue
@@ -257,18 +259,27 @@
                    help=`{advice}, or use the record or class types themselves as union members`)
         return true
 
-    fn inferred_member(self, node: Node, family: string, left: string, right: string, item: Node) -> string:
+    # A later Option can hold an earlier None. Decide before constructing
+    # intermediate unions, without changing evaluation order or source types.
+    fn place_absent_members(self, kinds: list[string]) -> None:
+        if not kinds.contains('none'):
+            return
+        for kind in kinds:
+            if kind != 'none' and self.records.accepts(kind, 'none'):
+                for index in 0..kinds.len():
+                    if kinds.get(index) == 'none':
+                        kinds.set(index, kind)
+                return
+
+    fn inferred_member(self, node: Node, family: string, left: string, right: string) -> string:
         let joined = self.common_sequence_member(left, right)
         if joined != '':
             return joined
         if self.reject_protocol_literal(node, family, left, right):
             return ''
-        let inferred = self.records.union_type([left, right])
-        let issue = self.records.union_issue(inferred, node.token)
-        if issue is AnalysisIssue:
-            return self.annotation_issue(issue)
-        self.skip(item.token)
-        return ''
+        # Remove subsumed members before validating storage. Otherwise a
+        # derived class seen before its base makes the union appear invalid.
+        return self.join_disjoint_branches([left, right], node.token)
 
     fn common_sequence_member(self, left: string, right: string) -> string:
         if (self.records.is_callable_kind(left) and self.records.is_callable_kind(right) and
@@ -428,6 +439,10 @@
         self.close_open_arms(values, value_types)
         self.complete_hash_variants(keys, key_types)
         self.complete_hash_variants(values, value_types)
+        if key_hint == '':
+            self.place_absent_members(key_types)
+        if value_hint == '':
+            self.place_absent_members(value_types)
         let key = key_types.get(0)
         let value = family == 'map' ? value_types.get(0) : ''
         for index in 1..keys.len():
@@ -436,14 +451,14 @@
                 if key_hint != '':
                     self.skip(node.children.get(index).token)
                     return ''
-                key := self.inferred_member(node, family, key, placed, keys.get(index))
+                key := self.inferred_member(node, family, key, placed)
                 if key == '':
                     return ''
             if family == 'map' and value_types.get(index) != value:
                 if value_hint != '':
                     self.skip(node.children.get(index).token)
                     return ''
-                value := self.inferred_member(node, family, value, value_types.get(index), values.get(index))
+                value := self.inferred_member(node, family, value, value_types.get(index))
                 if value == '':
                     return ''
         let kinds = family == 'map' ? [key, value] : [key]

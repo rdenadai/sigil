@@ -345,3 +345,27 @@ fn logged() -> int32 & {{Log}}:
     checked = run_check(native_codegen, tmp_path, "--format=json", "main.sl")
     [issue] = json.loads(checked.stdout)["diagnostics"]
     assert (issue["code"], issue["line"], issue["column"]) == ("E0375", 9, 5)
+
+
+@pytest.mark.e2e
+def test_none_uses_the_option_already_in_the_union(native_codegen: Path, tmp_path: Path) -> None:
+    from tests.frontend.test_native_objects import build_and_run
+
+    (tmp_path / "main.sl").write_text(
+        """fn choose(x: Option[int32], n: int32) -> None:
+    let a = match n:
+        0 => None
+        1 => 'other'
+        _ => x
+    for item in [None, 'text', x, a]:
+        match item:
+            v: Option[int32] => print(v ?? 0)
+            s: string => print(s)
+
+fn main() -> None:
+    choose(4, 0)
+""",
+        encoding="utf-8",
+    )
+    result = build_and_run(native_codegen, tmp_path)
+    assert (result.returncode, result.stdout, result.stderr) == (0, "0\ntext\n4\n0\n", "")
