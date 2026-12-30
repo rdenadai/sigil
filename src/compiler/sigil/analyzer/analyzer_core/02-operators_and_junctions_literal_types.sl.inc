@@ -241,10 +241,12 @@
                 return left
             if self.records.accepts(right, left):
                 return right
-        return self.widen_scalar_union(left, right)
+        return self.join_list_members(left, right)
 
-    fn widen_scalar_union(self, left: string, right: string) -> string:
-        # A wider scalar holds the other one, so the list takes the wider type.
+    fn join_list_members(self, left: string, right: string) -> string:
+        # Do not let a wildcard match hide an ambiguous empty literal.
+        if self.is_open(left) or self.is_open(right):
+            return self.records.union_type([left, right])
         if self.records.accepts(left, right):
             return left
         if self.records.accepts(right, left):
@@ -252,7 +254,8 @@
         let joined = self.records.union_type([left, right])
         let members = self.records.arguments(joined)
         for member in members:
-            if member not in ['bool', 'byte', 'char', 'int8', 'int32', 'int64', 'float32', 'float64', 'string']:
+            if (self.records.base(member) not in ['list', 'set', 'map', 'tuple'] and
+                member not in ['bool', 'byte', 'char', 'int8', 'int32', 'int64', 'float32', 'float64', 'string']):
                 return ''
             for other in members:
                 if other != member and self.records.accepts(other, member):
@@ -328,8 +331,10 @@
                 return self.records.apply_type('set', ['@open'])
             self.skip(node.token)
             return ''
-        let key = ''
-        let value = ''
+        let keys: list[Node] = []
+        let values: list[Node] = []
+        let key_types: list[string] = []
+        let value_types: list[string] = []
         let arguments = self.records.base(expected) == family ? self.records.arguments(expected) : []
         let key_hint = arguments.len() > 0 ? arguments.get(0) : ''
         let value_hint = arguments.len() > 1 ? arguments.get(1) : ''
@@ -342,22 +347,34 @@
             if next == '' or not self.check_key_conversion(key_hint, next, first):
                 return ''
             let placed = self.collection_placement(key_hint, next, first)
-            if family == 'set' and key_hint == '' and key != '' and placed != '' and placed != key and self.reject_protocol_literal(node, family, key, placed):
+            if placed == '':
                 return ''
-            if placed == '' or key != '' and placed != key:
-                self.skip(entry.token)
-                return ''
-            key := placed
+            keys.append(first)
+            key_types.append(placed)
             if family == 'map':
                 let second = entry.children.get(1)
                 let actual = self.expression_type(second, value_hint)
                 if actual == '':
                     return ''
                 let stored = self.collection_placement(value_hint, actual, second)
-                if stored == '' or value != '' and stored != value:
-                    self.skip(entry.token)
+                if stored == '':
                     return ''
-                value := stored
+                values.append(second)
+                value_types.append(stored)
+        self.close_open_arms(keys, key_types)
+        self.close_open_arms(values, value_types)
+        let key = key_types.get(0)
+        let value = family == 'map' ? value_types.get(0) : ''
+        for index in 1..keys.len():
+            let placed = key_types.get(index)
+            if placed != key:
+                if family == 'set' and key_hint == '' and self.reject_protocol_literal(node, family, key, placed):
+                    return ''
+                self.skip(node.children.get(index).token)
+                return ''
+            if family == 'map' and value_types.get(index) != value:
+                self.skip(node.children.get(index).token)
+                return ''
         let kinds = family == 'map' ? [key, value] : [key]
         return self.checked_collection(self.records.apply_type(family, kinds), node.token)
 

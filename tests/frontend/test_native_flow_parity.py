@@ -13,6 +13,19 @@ from tests.frontend.native_check import run_check
     ("source", "expected"),
     [
         (
+            """fn main() -> None:
+    let a = [[], 5, ['a']]
+    print({'a': [], 'b': [1]})
+""",
+            [],
+        ),
+        (
+            """fn main() -> None:
+    let a = [['a'], [], true, [[]]]
+""",
+            [("E0373", "Cannot infer the type of 'a' from an empty literal")],
+        ),
+        (
             """fn f(n: int32) -> None:
     let data = match n:
         0 => ([], [1])
