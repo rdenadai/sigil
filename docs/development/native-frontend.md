@@ -309,9 +309,10 @@ as `main.sl`. With the adapter variables unset, compare
 `uv run sigilc --build-dir build/reference main.sl` with
 `"$compiler" build --build-dir build/native main.sl`.
 
-The Python checker reports E0393 when the pure lambda in
+The Python checker previously reported E0393 when the pure lambda in
 `ap(lambda n: int64 => n + 1, n)` shadows the enclosing constant `n`.
-Both builds produce `4`. Replacing the body with a call that prints gives
+Both checkers now validate the callback and both builds produce `4`.
+Replacing the body with a call that prints gives
 E0405 in both compilers.
 
 For both `comptime [1, 2]` and `comptime ![1, 2]`, a write through an alias
@@ -320,7 +321,7 @@ write while deferring the initializer. Both checkers now track the read
 and report E0405 even without a build cache. Replacing the write with a
 read lets the program print `2`.
 
-Two other differences affect both check and build. The native compiler
+Two differences affect both check and build. The native compiler
 keeps the type information needed to distinguish these cases.
 
 - **Associated types.** Two sources declare an associated `Item`. Python
