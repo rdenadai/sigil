@@ -169,7 +169,7 @@
             return ''
         if self.class_text_operand(value, kind):
             return 'none'
-        if (not self.printable_junctions(kind) or
+        if (not self.printable_junctions(kind) or kind == 'ellipsis' or
                 is_c_pointer(kind) and not self.records.contains(kind) or
                 self.records.contains_callable(kind) or self.records.holds_task(kind) or self.holds_cursor(kind)):
             let label = self.method_value_label(value, self.records.shown(kind, source_types=true))

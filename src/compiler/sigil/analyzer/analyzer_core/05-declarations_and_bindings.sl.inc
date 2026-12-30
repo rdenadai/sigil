@@ -403,7 +403,7 @@
                 # The default of a byte does not decode, and the reference reports it without a position.
                 self.error(Token { ...node.token, line: 0, column: 0, end_column: 0 }, 'E0380', 'byte literal must decode to exactly one byte')
                 return
-            if written in ['int8', 'int32', 'int64', 'float32', 'float64', 'bool', 'char', 'complex', 'none', 'string']:
+            if written in ['int8', 'int32', 'int64', 'float32', 'float64', 'bool', 'char', 'complex', 'ellipsis', 'none', 'string']:
                 self.bind_declaration(node, written, integer_type(written) ? 0 : None)
                 return
             let shown = self.records.shown(written, source_types=true)
