@@ -197,6 +197,31 @@ Run broader comparisons when preparing a batch for Forgejo. Follow the
 Record the compiler revision for each comparison. A targeted rerun does
 not replace the paired measurements required for promotion.
 
+### Reproduce the native cutover checks
+
+For an installed compiler, select its executable and the adjacent runtime
+archive. The following checks cover both successful and failing inputs.
+
+```sh
+compiler="$PWD/build/installed/sigil"
+SIGIL_NATIVE_FRONTEND="$compiler" SIGIL_NATIVE_CODEGEN="$compiler" \
+    SIGIL_RUNTIME_ARCHIVE="$compiler.runtime.a" \
+    uv run pytest -q -rs tests/frontend/test_native_{type_depth,call_depth,loop_proofs,linker_tools,property_replay}.py
+```
+
+Use Bash for brace expansion and put Z3 on the path for the proof checks.
+The deep-call cases check execution in both build modes. The parser and
+analyzer tests exercise the tree limit separately. The iterative path
+covers direct monomorphic calls through the first argument. Generic and
+mixed calls can still reach a lower recursion limit.
+
+The loop checks cover scalar assignments, invariants, breaks, continues
+and integer measures. A summary containing `only if they end` establishes
+the result conditional on termination. A failed induction step can show
+a hypothetical state allowed by the invariant. Reproduce it before treating
+it as an input that fails at runtime. An implicit strict build still reports
+proof failures and omits the summary.
+
 ### Audit runnable examples with Sigil
 
 Run from the repository root with a standalone compiler and its runtime

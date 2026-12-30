@@ -96,6 +96,14 @@ compile-time evaluation and compare the generated programs. A rerun of
 previous failures measures recoveries. Only a full rerun can also establish
 whether previously passing cases still pass.
 
+The PR job runs the native parity selection with a compiler bootstrapped
+by Python. Record the seed and the compiler under test separately. A check
+that parses a deeply nested program must be paired with a build that runs
+it, since object emission can exhaust the stack independently. For solver
+tests, distinguish a proof conditional on termination from a proof that
+also establishes termination. For the release gate, repeat the checks with
+the installed compiler built from a trusted native seed.
+
 Cold and warm builds use identified cache states. Compare process startup,
 compilation, LLVM emission, linking and the generated programs separately.
 Performance claims must name the measured corpus, platform, optimization mode and
@@ -170,3 +178,8 @@ latest evidence and rollout work in [issue #466](https://git.rdenadai.dev/rdenad
   found different outcomes for some compile-time conditions. This changes
   the evidence recorded for promotion and leaves language and CLI behavior
   unchanged.
+- Document the separate parity and release checks after the
+  [PR validation run](https://git.rdenadai.dev/rdenadai/sigil/issues/466#issuecomment-5689).
+  Require execution for deep-call regressions and distinguish partial
+  proofs in verification results. These checks leave the CLI and
+  distribution format unchanged.
