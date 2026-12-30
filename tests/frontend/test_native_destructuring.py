@@ -123,3 +123,22 @@ fn main():
     )
     result = build_and_run(native_codegen, tmp_path)
     assert (result.returncode, result.stdout, result.stderr) == (0, "2\nproblem\n", "")
+
+
+@pytest.mark.e2e
+def test_unpacking_preserves_numbers_before_sibling_writes(native_codegen: Path, tmp_path: Path) -> None:
+    (tmp_path / "main.sl").write_text(
+        """fn nothing() -> None:
+    return None
+fn consume(value: None) -> int32:
+    return 1
+fn main() -> None:
+    let source = 3
+    let (size, _, (empty, last)) = (source, source := 4, (nothing(), source))
+    let left: array[int32, size] = ![1, 2, 3]
+    let right: array[int32, last] = ![1, 2, 3, 4]
+    print(left.len(), right.len(), consume(empty))
+"""
+    )
+    result = build_and_run(native_codegen, tmp_path)
+    assert (result.returncode, result.stdout, result.stderr) == (0, "3 4 1\n", "")

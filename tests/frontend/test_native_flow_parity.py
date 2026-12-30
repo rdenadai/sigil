@@ -379,3 +379,57 @@ def test_native_flow_diagnostics(
     assert result.returncode in (0, 1), result.stderr
     diagnostics = json.loads(result.stdout)["diagnostics"]
     assert [(item["code"], item["message"]) for item in diagnostics] == expected
+
+
+@pytest.mark.e2e
+@pytest.mark.parametrize(
+    ("source", "expected"),
+    [
+        (
+            """fn take(x: int8) -> int8:
+    return x
+fn main() -> None:
+    take(all(1.5))
+""",
+            ("E0307", "Argument 1 expects int8, got all[float32]"),
+        ),
+        (
+            """fn main() -> int32:
+    let source = 3
+    let (value, _) = (source * 1000000000, source := 1)
+    return value
+""",
+            ("E0380", "Value 3000000000 out of range for int32"),
+        ),
+        (
+            """class Holder:
+    fn get(self) -> int32:
+        return self.last
+    copy: int32 = self.get()
+    last: int32 = 10
+fn main() -> None:
+    print('ok')
+""",
+            ("E0367", "Field 'copy' calls 'get', which uses 'last', declared after the field"),
+        ),
+        (
+            """record Entry:
+    n: int32
+fn order[T](values: list[T]) -> None:
+    values.sort()
+fn main() -> None:
+    order([1, 2])
+    order([Entry { n: 1 }])
+""",
+            ("E0300", "list.sort does not support element type Entry"),
+        ),
+    ],
+)
+def test_binding_and_member_diagnostics(
+    native_codegen: Path, tmp_path: Path, source: str, expected: tuple[str, str]
+) -> None:
+    (tmp_path / "main.sl").write_text(source, encoding="utf-8")
+    result = run_check(native_codegen, tmp_path, "--format=json", "main.sl")
+    assert result.returncode == 1, result.stderr
+    diagnostics = json.loads(result.stdout)["diagnostics"]
+    assert [(item["code"], item["message"]) for item in diagnostics] == [expected]
