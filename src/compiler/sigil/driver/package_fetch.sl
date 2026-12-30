@@ -3,6 +3,7 @@ import std.files.io as io
 import std.files.path as path
 import std.formats.encoding as encoding
 from std.files.io import IoError
+from codegen_errors import CodegenError
 from compiler_diagnostics import report_failure, SourceFailure
 from lexer_core import source_lines
 from package_git_fetch import materialize, read_git_index
@@ -78,7 +79,7 @@ fn fetch_manifest(target: string) -> Result[Option[ProjectManifest], Error]:
 export fn package_target(target: string) -> Result[ProjectManifest, Error]:
     let project = try fetch_manifest(target)
     if project is not ProjectManifest:
-        return Err(manifest_failure(target, `no sigil.toml or '# /// sigil' script block at '{target}'`, code='E0343'))
+        return Err(CodegenError { message: `no sigil.toml or '# /// sigil' script block at '{target}'` })
     return Ok(project)
 
 fn lock_project(project: ProjectManifest) -> Result[ProjectManifest, SourceFailure]:

@@ -613,7 +613,7 @@ fn test_option_error(suite: TestPlan, message: string) -> TestPlan:
 fn test_display(filename: string) -> string:
     let cwd_result = path.absolute('.')
     let cwd = match cwd_result:
-        Ok(value) => value
+        Ok(value) => path.normalize(value)
         Err(_) => ''
     let relative = path.relative(filename, cwd)
     return relative is string and relative != '..' and not relative.starts_with('../') ? relative : filename
@@ -744,7 +744,7 @@ export async fn finish_tests(suite: TestPlan) -> int32:
             let count = file.cases.len()
             let noun = count == 1 ? 'test' : 'tests'
             let seed = seeds ? ` with seed {suite.properties.seed}` : ''
-            write_report(1, `running {count} {noun} from {file.source}{seed}\n`)
+            write_report(1, `running {count} {noun} from {file.filename}{seed}\n`)
         for index in 0..file.cases.len():
             if suite.fail_fast and failures != 0:
                 break

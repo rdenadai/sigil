@@ -1,3 +1,4 @@
+import std.files.fs as fs
 import std.files.io as io
 import std.files.path as path
 from source_project import load_project
@@ -17,9 +18,16 @@ fn command_error(message: string, status: int32) -> int32:
     let _ = io.stderr().write_line(message)
     return status
 
+# Why a source cannot be read at all, in the words of the reference.
+export fn input_problem(input: string) -> string:
+    return match fs.info(input):
+        Ok(details) => details.kind == 'file' ? '' : `Error: File '{input}' is not a regular file.`
+        Err(_) => `Error: File '{input}' not found.`
+
 fn check_source(input: string, format: string) -> int32:
-    if path.extension(input).lower() != '.sl':
-        return command_error('Error: Input file must have a .sl extension.', 1)
+    let problem = input_problem(input)
+    if problem != '':
+        return command_error(problem, 1)
     let filename = path.name(input)
     return match load_project(input, capture_types=false, checking=true):
         Ok(_) => check_success(filename, format)
@@ -48,10 +56,8 @@ fn failure_filename(input: string, root: string, format: string, issue: SourceFa
     if file.starts_with('<') and file.contains('>/'):
         return file
     if issue.project_root == '':
-        return path.relative(file, root) ?? file
-    let target = match path.absolute(input):
-        Ok(value) => path.normalize(value)
-        Err(_) => input
+        return path.relative(absolute_path(file), absolute_path(root)) ?? file
+    let target = absolute_path(input)
     if format == 'json':
         return file == target ? path.name(input) : path.relative(file, issue.project_root) ?? file
     let cwd = match path.absolute('.'):
@@ -61,6 +67,11 @@ fn failure_filename(input: string, root: string, format: string, issue: SourceFa
     if relative is string and relative != '..' and not relative.starts_with('../'):
         return relative
     return file
+
+fn absolute_path(name: string) -> string:
+    return match path.absolute(name):
+        Ok(value) => path.normalize(value)
+        Err(_) => name
 
 fn check_request(args: list[string], verifying: bool = false) -> CheckRequest:
     let filename = ''
@@ -116,8 +127,9 @@ export fn prepare_verification(args: list[string]) -> VerificationPlan:
     if request.filename == '':
         plan.status := request.status
         return plan
-    if path.extension(request.filename).lower() != '.sl':
-        plan.status := command_error('Error: Input file must have a .sl extension.', 1)
+    let problem = input_problem(request.filename)
+    if problem != '':
+        plan.status := command_error(problem, 1)
         return plan
     let loaded = load_project(request.filename, checking=true)
     match loaded:
