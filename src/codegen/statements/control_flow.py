@@ -498,8 +498,8 @@ class ControlFlowCodegenMixin(OwnershipCodegenMixin):
             self._builder.gep(bytes_pointer, (offset,), inbounds=True, name="next_scalar_byte_address"),
             name="next_scalar_byte",
         )
-        ascii = self._builder.icmp_unsigned("<", byte, ir.Constant(ir.IntType(8), 0x80), name="next_scalar_ascii")
-        self._builder.cbranch(ascii, ascii_block, runtime_block)
+        is_ascii = self._builder.icmp_unsigned("<", byte, ir.Constant(ir.IntType(8), 0x80), name="next_scalar_ascii")
+        self._builder.cbranch(is_ascii, ascii_block, runtime_block)
         self._builder.position_at_end(ascii_block)
         self._builder.store(self._builder.zext(byte, ir.IntType(32)), scalar)
         self._builder.store(self._builder.add(offset, ir.Constant(ir.IntType(64), 1)), byte_offset_slot)

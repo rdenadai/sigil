@@ -149,9 +149,9 @@ def _is_null(builder: ir.IRBuilder, collection: ir.Value) -> ir.Value:
 
 
 # The storage of `sigil_string` in containers_internal.h: the bytes, the byte length, the scalar length, the
-# reference count and the storage kind. The program reads the first three when it walks a text.
+# reference count and the storage kind. The program reads the bytes and their length when it walks a text.
 STRING_HEADER = ir.LiteralStructType([_POINTER, _LENGTH, _LENGTH, _LENGTH, _FLAG])
-STRING_FIELDS = {"bytes": 0, "byte_length": 1, "scalar_length": 2}
+STRING_FIELDS = {"bytes": 0, "byte_length": 1}
 
 
 def string_field(builder: ir.IRBuilder, text: ir.Value, name: str) -> ir.Value:
