@@ -1,0 +1,170 @@
+    # A call through a function value inside a frame. A named function of this
+    # module runs as a child frame. Every other way to make a value that can
+    # suspend blocks the dispatch, so any other target is called directly.
+    fn collect_frame_targets(self, frames: ResumableFrames) -> None:
+        let others: set[string] = {}
+        for unit in self.layouts.modules.values():
+            for layout in unit.analysis.records.class_layouts.values():
+                for name in layout.methods.keys():
+                    others.add(name)
+            for node in unit.nodes:
+                self.collect_callable_names(node, frames, others, false)
+        for unit in self.layouts.modules.values():
+            # The annotation that codegen reads for a node names what it refers to.
+            let written: map[string, Annotation] = {}
+            for info in unit.analysis.annotations:
+                let id = key(info.kind, info.token, info.value)
+                if info.reference_module != '' or written.get(id) is None:
+                    written.set(id, info)
+            for info in written.values():
+                if info.kind in ['Identifier', 'ClassMemberAccess', 'ReceiverMember', 'DecoratorValue']:
+                    self.collect_frame_target(info, frames, others)
+        for name in frames.callables:
+            if self.signatures.contains(qualified(self.scope, name)):
+                frames.blocked := true
+
+    fn collect_frame_target(self, info: Annotation, frames: ResumableFrames, others: set[string]) -> None:
+        if not self.suspending_kind(info.inferred, frames):
+            return
+        let found = self.signatures.get(qualified(info.reference_module, info.reference_name))
+        if found is not Signature:
+            # A method, a local function or a field. A variable only reads a value.
+            if info.kind != 'Identifier' or info.value in others or info.value not in frames.callables:
+                frames.blocked := true
+            return
+        for known in frames.targets:
+            if known.module_name == found.module_name and known.name == found.name:
+                return
+        if (info.kind == 'DecoratorValue' or found.module_name != self.scope or found.generics.names.len() != 0 or
+            found.asynchronous or found.c_import_name != '' or found.generator_element != '' or
+            found.measure_group != '' or self.has_precondition(found)):
+            frames.blocked := true
+            return
+        frames.targets.append(found)
+
+    fn suspending_kind(self, kind: string, frames: ResumableFrames) -> bool:
+        for required in callable_effects(kind):
+            let parts = required.split('.')
+            if parts.get(parts.len() - 1) in frames.effects:
+                return true
+        return false
+
+    # The names that may hold a value that suspends, and the names of local
+    # functions. A decorator makes such a value without naming a function.
+    fn collect_callable_names(self, node: Node, frames: ResumableFrames, others: set[string],
+                              nested: bool) -> None:
+        if node.kind == 'Decorator':
+            frames.decorated := true
+        if node.kind in ['FunctionDeclaration', 'ClassMethod']:
+            let signature = self.signatures.get(qualified(self.scope, node.value))
+            if signature is Signature:
+                for index in 0..signature.parameters.len():
+                    if self.suspending_kind(signature.parameter_types.get(index), frames):
+                        frames.callables.add(signature.parameters.get(index).value)
+        if node.kind == 'VariableDeclaration' and node.children.len() != 0:
+            let initial = node.children.get(node.children.len() - 1)
+            if self.suspending_kind(self.node_kind(initial), frames):
+                frames.callables.add(node.value)
+        let declares = node.kind == 'FunctionDeclaration'
+        if declares and nested:
+            others.add(node.value)
+        for child in node.children:
+            self.collect_callable_names(child, frames, others, nested or declares)
+
+    # Whether this call reads a value that may suspend.
+    fn may_call_value(self, node: Node, frames: ResumableFrames) -> bool:
+        return (node.kind == 'CallExpression' and frames.targets.len() != 0 and node.value in frames.callables and
+                not self.signatures.contains(qualified(self.scope, node.value)))
+
+    # `handle f()`, where f is a value: the computation is a function that only
+    # returns the call, with the value and the arguments as its parameters.
+    fn indirect_computation(self, subject: Node, kind: string) -> Option[IndirectComputation]:
+        if subject.kind != 'CallExpression':
+            return None
+        let slot = self.local_or_global(subject.value)
+        if slot is not StorageSlot or self.local_callables.contains(slot.address):
+            return None
+        if not callable_kind(slot.kind) or not has_callable_user_effects(slot.kind):
+            return None
+        let parameters = [Node('Parameter', subject.value, subject.token, [])]
+        let kinds = [slot.kind]
+        let arguments = [Node('EffectValueRead', subject.value, subject.token, [])]
+        let parts = callable_parts(slot.kind)
+        if parts.len() != subject.children.len() + 1:
+            return None
+        for index in 0..subject.children.len():
+            let child = subject.children.get(index)
+            if child.kind in ['IntegerLiteral', 'BooleanLiteral']:
+                continue
+            if child.kind != 'Identifier' or self.local_or_global(child.value) is not StorageSlot:
+                return None
+            if child.value != subject.value:
+                parameters.append(Node('Parameter', child.value, child.token, []))
+                kinds.append(parts.get(index))
+                arguments.append(child)
+        let name = `.indirect.{subject.token.line}.{subject.token.column}`
+        let body = [kind == 'none' ? subject : Node('ReturnStatement', '', subject.token, [subject])]
+        let routine = Signature(name, subject.token, parameters, kinds, kind, body, GenericParameters())
+        routine.module_name := self.scope
+        routine.effects := callable_effects(slot.kind)
+        return IndirectComputation(routine, Node('CallExpression', name, subject.token, arguments))
+
+    fn frame_value_call(self, node: Node, slot: StorageSlot, closure_kind: string) -> bool:
+        let frames = self.resumable
+        if frames is not ResumableFrames or frames.direct or frames.blocked or node.kind != 'CallExpression':
+            return false
+        if frames.decorated or node.value not in frames.callables or self.local_callables.contains(slot.address):
+            return false
+        let lexical = self.local_or_global(node.value)
+        if lexical is not StorageSlot or lexical.address != slot.address:
+            return false
+        for child in node.children:
+            if child.kind in ['NamedArgument', 'SpreadExpression']:
+                return false
+        return not junction_kind(self.node_kind(node))
+
+    fn call_frame_value(self, node: Node, slot: StorageSlot, closure_kind: string) -> Result[Operand, CodegenError]:
+        let frames = self.resumable
+        if frames is not ResumableFrames:
+            return Err(unsupported(node))
+        let start = self.managed_slots.len()
+        let closure = self.hold_argument(self.load_slot(slot, closure_kind))
+        let target = self.output(`extractvalue {CALLABLE_VALUE} {closure.value}, 0`)
+        let parts = callable_parts(closure_kind)
+        let kind = self.node_kind(node)
+        let answer = kind == 'none' ? '' : self.entry_slot(self.layouts.llvm_type(kind))
+        let id = self.next_label()
+        let done = `indirect_done{id}`
+        for index in 0..frames.targets.len():
+            let candidate = frames.targets.get(index)
+            let label = symbol(candidate.module_name, candidate.name)
+            let wrapper = try self.define_callable_wrapper(candidate, label, node)
+            let matched = self.output(`icmp eq ptr {target}, {wrapper}`)
+            self.lines.append(`    br i1 {matched}, label %indirect_hit{id}_{index}, label %indirect_miss{id}_{index}`)
+            self.lines.append(`indirect_hit{id}_{index}:`)
+            if (candidate.return_type == kind and parts.len() == candidate.parameter_types.len() + 1 and
+                node.children.len() == candidate.parameter_types.len()):
+                let direct = Node('CallExpression', candidate.name, node.token, node.children)
+                let result = try self.emit_resumable_call(direct, candidate)
+                self.keep_answer(answer, result)
+                self.lines.append(`    br label %{done}`)
+            else:
+                # Callable types are invariant, so no value of this type is this function.
+                self.lines.append('    call void @llvm.trap()')
+                self.lines.append('    unreachable')
+            self.lines.append(`indirect_miss{id}_{index}:`)
+        frames.direct := true
+        let result = try self.call_value(node, slot, closure_kind)
+        frames.direct := false
+        self.keep_answer(answer, result)
+        self.lines.append(`    br label %{done}`)
+        self.lines.append(`{done}:`)
+        let value = kind == 'none' ? '' : self.output(`load {self.layouts.llvm_type(kind)}, ptr {answer}`)
+        self.release_temporaries(start)
+        return Ok(Operand { kind: kind, value: value, owned: self.needs_storage(kind) })
+
+    fn keep_answer(self, answer: string, result: Operand) -> None:
+        if answer == '':
+            return
+        let value = self.needs_storage(result.kind) and not result.owned ? self.retain(result) : result.value
+        self.lines.append(`    store {self.layouts.llvm_type(result.kind)} {value}, ptr {answer}`)

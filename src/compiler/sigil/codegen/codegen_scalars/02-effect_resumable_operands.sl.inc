@@ -176,6 +176,8 @@
         if node.kind == 'PerformExpression':
             if self.effect_key(node.children.get(node.children.len() - 1)) in frames.keys:
                 return false
+        if self.may_call_value(node, frames):
+            return false
         if node.kind == 'CallExpression':
             let target = self.signatures.get(qualified(self.scope, node.value))
             if target is Signature and self.resumable_reaches(target, frames):
