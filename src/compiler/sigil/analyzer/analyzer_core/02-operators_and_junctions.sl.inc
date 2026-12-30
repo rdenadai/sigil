@@ -660,6 +660,8 @@
         let right_junction = self.records.junction(right)
         if not left_junction and not right_junction:
             if node.token.kind != 'IS' and (self.records.base(left) == 'Matrix' or self.records.base(right) == 'Matrix'):
+                if node.token.kind in ['==', '!=']:
+                    return self.matrix_binary(node, left, right)
                 let first = self.records.shown(left, source_types=true)
                 let second = self.records.shown(right, source_types=true)
                 self.error(node.token, 'E0300', `Cannot perform operation '{node.token.kind}' between {first} and {second}`,
