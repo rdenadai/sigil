@@ -135,9 +135,9 @@
         # the storage payload first, leaving unprovable destination predicates
         # for codegen. Explicit checks inside the operand still run here.
         let storage = self.embedded_type(inferred)
-        if not self.check_budget.checking:
-            evaluator.cpu_budget := self.evaluation_time
-        let result = evaluator.expression(operand, self.comptime_environment(false), storage)
+        let environment = self.comptime_environment(false)
+        let result = self.check_budget.checking ? evaluator.expression(operand, environment, storage) :
+                     self.isolated_expression(node, operand, evaluator, environment, storage)
         return match result:
             Ok(value) => self.record_comptime(node, inferred, value)
             Err(problem) if self.check_budget.checking and problem.code == 'E0409' => self.pending_comptime_value(inferred)
@@ -257,3 +257,31 @@
     fn comptime_failure(self, node: Node, issue: ConstantProblem) -> string:
         self.error(node.token, issue.code, issue.message, note=issue.note)
         return ''
+
+    fn isolated_expression(self, node: Node, operand: Node, evaluator: ConstantEvaluator,
+                           environment: map[string, ConstantValue], storage: string) -> Result[ConstantValue, ConstantProblem]:
+        let budget = self.evaluation_time
+        if budget.remaining <= 0:
+            return Err(ConstantProblem { code: 'E0409', message: 'the evaluations of this module take longer than 10 seconds of processor time together' })
+        let stream = evaluation_stream()
+        let pid = begin_evaluation(stream, budget.remaining)
+        if pid == 0:
+            evaluator.cpu_budget := budget
+            let result = evaluator.expression(operand, environment, storage)
+            let _ = evaluation_timer(0)
+            # Validate before encoding so shared trees never expand past
+            # the result budget in either process.
+            let checked = match result:
+                Ok(value) => self.worker_value(node.token, value)
+                Err(problem) => Err(problem)
+            send_evaluation(stream, budget.remaining, checked)
+        let ticks = [budget.remaining]
+        let outcome = receive_evaluation(stream, pid, ticks)
+        budget.remaining := ticks.get(0)
+        return outcome
+
+    fn worker_value(self, token: Token, value: ConstantValue) -> Result[ConstantValue, ConstantProblem]:
+        if self.check_constant_size(token, value, 0, 1048576) < 0:
+            let issue = self.errors.get(self.errors.len() - 1)
+            return Err(ConstantProblem { code: issue.code, message: issue.message, note: issue.note })
+        return Ok(value)
