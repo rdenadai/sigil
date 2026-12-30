@@ -45,25 +45,9 @@ fn solver_launch_problem(name: string, issue: process.ProcessError) -> SolverPro
         }
     return SolverProblem { message: `cannot run the solver '{name}': {issue.message}` }
 
+# `whole` tells that the numbers are integers of mathematics, not bits.
 export fn verification_question(lines: list[string], names: list[string], whole: bool = false) -> string:
     let logic = whole ? 'QF_NIA' : 'QF_BV'
-    if whole and lines.contains('(declare-fun item (Int Int) Int)'):
-        logic := 'QF_UFNIA'
-    else if whole:
-        # Induction introduces fresh integers with machine-width bounds.
-        # A nonlinear search can exhaust the budget enumerating these even
-        # when the entire query is linear. Keep general arithmetic for
-        # products and quotients, including those inside a path condition.
-        let induction = false
-        let is_linear = true
-        for line in lines:
-            if line.starts_with('(declare-const loop_'):
-                induction := true
-            if line.contains('(* ') or line.contains('(div ') or line.contains('(mod '):
-                is_linear := false
-                break
-        if induction and is_linear:
-            logic := 'QF_LIA'
     let query = [`(set-logic {logic})`, ...lines, '(check-sat)']
     if names.len() != 0:
         query.append(`(get-value ({' '.join(names)}))`)

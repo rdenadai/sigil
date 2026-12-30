@@ -104,7 +104,9 @@ fn main() -> None:
     if os.environ.get("SIGIL_STANDALONE_E2E"):
         # The native emitter shares the entry block. Both transfers must
         # save the new measure, but only the proven site can skip checks.
-        assert "removed 1 check(s)" in built.stderr
+        # The proven edge, and the sign of the measure that `requires n >= 0` gives.
+        assert "removed 2 check(s)" in built.stderr
+        assert ir.count("call { i32, i1 } @llvm.ssub.with.overflow.i32") == 2
         assert ir.count("store i1 true, ptr %tail.proved") == 1
         assert ir.count("store i1 false, ptr %tail.proved") == 2  # initial entry and unproved edge
         assert ir.count("br label %tail.entry") == 3
