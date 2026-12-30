@@ -9,6 +9,10 @@
                 skip := false
                 continue
             let step = commands.get(pos)
+            if self.optional_match_requests(step, operation, pending, placeholders):
+                continue
+            if self.coalesced_reply(step, operation, pending, placeholders):
+                continue
             if self.project_tuple_operand(step, operation, pending, placeholders):
                 continue
             if self.project_match_condition(step, operation, pending, placeholders):
@@ -22,6 +26,9 @@
                 let source = step.children.get(0)
                 let pattern = step.children.get(1)
                 let next_step = commands.get(pos + 1)
+                if self.project_record_choice(step, next_step, operation, pending, placeholders):
+                    skip := true
+                    continue
                 if (next_step.kind == 'VariableDeclaration' and next_step.children.len() == 1 and
                     next_step.children.get(0).kind == 'PerformExpression' and
                     next_step.children.get(0).children.len() == 1 and

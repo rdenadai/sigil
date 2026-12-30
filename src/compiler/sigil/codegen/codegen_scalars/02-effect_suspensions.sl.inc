@@ -77,6 +77,11 @@
             if info is Annotation and info.reference_module == '@new':
                 return self.handle_constructor_suspension(node, clause, kind, placeholders)
             return self.handle_provider_suspension(node, clause, kind)
+        if not instance and subject.children.len() == 0 and self.projects_constructor(entry):
+            let parts: list[Node] = [...node.children]
+            parts.set(0, entry.body.get(0).children.get(0))
+            let projected = Node(node.kind, node.value, node.token, parts)
+            return self.handle_constructor_suspension(projected, clause, kind, placeholders, entry.body.get(1).children.get(0))
         if not instance and self.resumable_iterator_body(entry):
             return self.handle_iterator_request(node, clause, kind, owner=entry)
         if not instance and entry.parameters.len() == 2 and entry.body.len() == 1:
@@ -557,7 +562,7 @@
             try self.save_match_inputs(signature, frame, frame_type)
             return Ok(frame)
         if signature.name == '@new':
-            try self.save_constructor_frame(subject, signature.return_type, frame, frame_type)
+            try self.save_constructor_frame(subject, signature.parameter_types.get(0), frame, frame_type)
             return Ok(frame)
         if subject.kind == 'ClassMemberAccess':
             try self.save_method_frame(subject, frame, frame_type, signature.parameter_types.get(0))
@@ -791,10 +796,3 @@
         self.lines.append(`    call void {discard}(ptr {frame})`)
         self.lines.append(`    br label %effect_split_join{id}`)
         self.lines.append(`effect_split_join{id}:`)
-
-    fn split_clause_arguments(self, resumption: EffectResumption, outer: string, payload: string, staged: bool) -> list[string]:
-        let arguments = [`ptr {outer}`, `ptr {resumption.handlers}`, `ptr {resumption.signal}`, `ptr {resumption.original_used}`,
-                         `ptr {resumption.frame}`, `ptr {payload}`]
-        if staged:
-            arguments.append(`ptr {resumption.callback}`)
-        return arguments

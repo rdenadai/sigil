@@ -517,3 +517,10 @@
         self.release_temporaries(start)
         self.values := previous
         return Ok(Operand { ...value, value: held, owned: self.needs_storage(value.kind) })
+
+    fn split_clause_arguments(self, resumption: EffectResumption, outer: string, payload: string, staged: bool) -> list[string]:
+        let arguments = [`ptr {outer}`, `ptr {resumption.handlers}`, `ptr {resumption.signal}`, `ptr {resumption.original_used}`,
+                         `ptr {resumption.frame}`, `ptr {payload}`]
+        if staged:
+            arguments.append(`ptr {resumption.callback}`)
+        return arguments

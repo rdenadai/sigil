@@ -5,7 +5,8 @@
     # arms and normal subject ownership. Neither path re-evaluates a call.
     fn expose_match_gates(self, commands: list[Node], operation: string, placeholders: list[string], routine: Signature, invocation: Node) -> list[Node]:
         let result: list[Node] = []
-        let grouped = self.common_type_request(self.project_bound_inputs(commands, operation, placeholders, routine), operation, placeholders)
+        let supplied = self.expose_optional_parameters(commands, operation, placeholders, routine, invocation)
+        let grouped = self.common_type_request(self.project_bound_inputs(supplied, operation, placeholders, routine), operation, placeholders)
         let selected_body = self.select_guard_branch(grouped, routine, invocation)
         let items = self.match_item_fold(selected_body, operation, placeholders)
         if items.len() != 0:
