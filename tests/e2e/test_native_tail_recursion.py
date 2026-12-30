@@ -1,7 +1,10 @@
 """Deep steps and ordinary recursion for docs/examples/04-expert/30d-tail-recursion.sl."""
 
+import os
+import select
 import shutil
 import subprocess
+import time
 from pathlib import Path
 
 import pytest
@@ -125,11 +128,12 @@ fn main() -> None:
 
 
 @pytest.mark.parametrize("optimize", [False, True])
-def test_zero_argument_recursion_stays_live(tmp_path: Path, optimize: bool) -> None:
+@pytest.mark.parametrize("emit", [True, False], ids=["printing", "silent"])
+def test_zero_argument_recursion_stays_live(tmp_path: Path, optimize: bool, emit: bool) -> None:
     source = tmp_path / "tick.sl"
-    source.write_text("""fn tick() -> None:
-    print('tick')
-    tick()
+    effect = "    print('tick')\n" if emit else ""
+    source.write_text(f"""fn tick() -> None:
+{effect}    tick()
 
 fn main() -> None:
     tick()
@@ -137,10 +141,24 @@ fn main() -> None:
     flags = ["--optimize"] if optimize else []
     built = compile_program(source, tmp_path, *flags)
     assert built.returncode == 0, built.stderr
-    with subprocess.Popen([tmp_path / "tick"], stdout=subprocess.DEVNULL, stderr=subprocess.PIPE) as child:
+    with subprocess.Popen([tmp_path / "tick"], stdout=subprocess.PIPE) as child:
         try:
-            with pytest.raises(subprocess.TimeoutExpired):
-                child.wait(timeout=0.5)
+            if emit:
+                # Drain only a bounded prefix. A stalled or silent loop must fail.
+                assert child.stdout is not None
+                expected = b"tick\n" * 16384
+                deadline = time.monotonic() + 15
+                received = 0
+                while received < len(expected):
+                    remaining = deadline - time.monotonic()
+                    assert remaining > 0 and select.select([child.stdout], [], [], remaining)[0]
+                    chunk = os.read(child.stdout.fileno(), min(8192, len(expected) - received))
+                    assert chunk and chunk == expected[received : received + len(chunk)]
+                    received += len(chunk)
+                assert child.poll() is None
+            else:
+                with pytest.raises(subprocess.TimeoutExpired):
+                    child.wait(timeout=0.5)
         finally:
             child.kill()
             child.wait()
