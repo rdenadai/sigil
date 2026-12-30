@@ -33,13 +33,14 @@
         return kind
 
     fn bound_receiver_available(self, node: Node, receiver: string, member: Node, binding: int64) -> bool:
-        if binding < 0 and node.kind != 'ReceiverMember':
+        let projected = node.kind in ['ReceiverMember', 'SafeMemberExpression']
+        if binding < 0 and not projected:
             # A projected collection can be kept when it cannot retain self.
             if not self.can_hold_receiver(receiver):
                 return true
             self.skip(member.token)
             return false
-        let origin = node.kind == 'ReceiverMember' ? node.children.get(0) : Node('Identifier', node.value, node.token, [])
+        let origin = projected ? node.children.get(0) : Node('Identifier', node.value, node.token, [])
         if self.lambda_capture_problem(origin, []) != '' and self.can_hold_receiver(receiver):
             self.error(node.token, 'E0381',
                        `The method '{member.value}' cannot be a value here: it would remember self, and an object that keeps it would never be freed`,

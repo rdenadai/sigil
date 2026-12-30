@@ -163,7 +163,7 @@
             let value = self.output(`call ptr @sigil_map_{name}(ptr {pointer})`)
             self.guard(self.output(`icmp eq ptr {value}, null`), '.out_of_memory', token)
             return Ok(Operand { kind: self.node_kind(member), value: value, owned: true })
-        if member.children.len() == 0:
+        if member.children.len() == 0 and supplied.len() < 2:
             return Err(unsupported(member))
         let mapped = family == 'map'
         let mapping = map_parts(receiver.kind)

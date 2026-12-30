@@ -176,6 +176,10 @@
                 return ''
             self.annotate(node, layout.kind, '@refined-default')
             return layout.kind
+        if member.kind == 'ClassMemberAccess' and member.children.len() == 0 and member.value in ['from', 'parse']:
+            let routine = member.value == 'from' ? layout.conversion : layout.parsing
+            if routine is Signature:
+                return self.named_function_value(node, routine, expected)
         if member.kind != 'CallExpression' or member.value not in ['from', 'parse']:
             self.error(member.token, 'E0362', `The type '{layout.source_name}' has no member '{member.value}'`)
             return ''

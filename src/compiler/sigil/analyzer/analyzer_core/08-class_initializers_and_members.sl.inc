@@ -491,7 +491,7 @@
         let written: list[Node] = []
         if namespace.children.len() > 1:
             let arguments = namespace.children.get(1)
-            if arguments.kind != 'TypeArguments' or namespace.children.len() != 2:
+            if arguments.kind not in ['TypeArguments', 'SelfArguments'] or namespace.children.len() != 2:
                 self.skip(namespace.token)
                 return ''
             written := arguments.children

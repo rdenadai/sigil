@@ -1,5 +1,8 @@
     fn record_static_call(self, node: Node, member: Node, layout: RecordLayout, expected: string) -> string:
         let signature = layout.static_methods.get(member.value)
+        if (signature is Signature and member.kind == 'ClassMemberAccess' and member.children.len() == 0 and
+            signature.generics.names.len() == 0 and member.value == 'from_json'):
+            return self.named_function_value(node, signature, expected)
         if member.kind != 'CallExpression' or signature is not Signature:
             self.skip(member.token)
             return ''

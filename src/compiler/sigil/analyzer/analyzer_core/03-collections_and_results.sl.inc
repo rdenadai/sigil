@@ -250,6 +250,34 @@
                 self.annotate(node, row_field.kind, binding_index=binding)
                 return row_field.kind
         if member.kind == 'ClassMemberAccess' and member.children.len() == 0:
+            if receiver.starts_with('$'):
+                let bounds = self.active_generics.bounds.get(receiver.slice(1, receiver.len()), [])
+                for bound in self.method_bounds(bounds, member.value):
+                    let layout = self.records.protocol_layout(bound)
+                    if layout is RecordLayout:
+                        let method = layout.methods.get(member.value)
+                        if method is ClassMethod and not method.is_static:
+                            if not self.bound_receiver_available(node, receiver, member, binding):
+                                return ''
+                            let signature = self.bound_method_signature(layout, bound, method, receiver)
+                            let kind = self.method_value_type(node, member, method.signature, signature, expected)
+                            self.annotate(member, kind, '@bound-method-value', receiver)
+                            self.annotate(node, kind, binding_index=binding)
+                            return kind
+            let layout = self.records.get(receiver)
+            if (layout is not RecordLayout or layout.field(member.value) is None) and self.records.protocol_layout(receiver) is None:
+                if member.value == 'to_string' and (self.composite_text_kind(receiver) or text_scalar(refinement_storage(receiver))):
+                    if self.provided_text_member(None, receiver, member, binding) == '':
+                        return ''
+                    return self.builtin_method_value(node, receiver, member, binding, ['string'])
+                if member.value == 'get' and self.records.base(receiver) == 'map':
+                    let parts = self.records.arguments(receiver)
+                    return self.builtin_method_value(node, receiver, member, binding, [parts.get(0), parts.get(1), parts.get(1)])
+                if member.value == 'equals' and self.records.equatable_value(receiver):
+                    return self.builtin_method_value(node, receiver, member, binding, [receiver, 'bool'])
+                if (member.value == 'to_json' and self.records.protocol_layout(TO_JSON) is RecordLayout and
+                    self.records.value_conformance(receiver, TO_JSON, self.active_generics) == ''):
+                    return self.builtin_method_value(node, receiver, member, binding, [JSON_TYPE])
             if receiver == 'string' and member.value == 'join':
                 return self.builtin_method_value(node, receiver, member, binding, ['list[string]', 'string'])
             if self.records.base(receiver) == 'list' and member.value == 'append':
