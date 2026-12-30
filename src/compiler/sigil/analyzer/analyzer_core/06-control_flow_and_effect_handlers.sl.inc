@@ -329,6 +329,8 @@
                     self.finally_caught := true
         let protected = node.children.get(0).children
         let outside = self.copy_narrowing(self.narrowed)
+        let normal_facts: list[map[int64, string]] = []
+        let cleanup: list[Node] = []
         self.try_scope_depth += 1
         let outer = self.bindings.len()
         let enclosing_failures = self.failed_integer_paths
@@ -339,6 +341,7 @@
         let continuing: list[map[int64, int64]] = []
         if not returned:
             continuing.append(self.known_integers)
+            normal_facts.append(self.copy_narrowing(self.narrowed))
         let failures = self.failed_integer_paths
         self.failed_integer_paths := enclosing_failures
         self.leave_scope()
@@ -359,6 +362,7 @@
         for index in 1..node.children.len():
             let clause = node.children.get(index)
             if clause.kind == 'FinallyClause':
+                cleanup.append(clause)
                 self.narrowed := self.try_narrowing(outside, prior)
                 if self.finally_depth == 0:
                     self.finally_caught := false
@@ -391,6 +395,7 @@
                 let catch_returns = valid and self.statements(clause.children.get(clause.children.len() - 1).children)
                 if not catch_returns:
                     continuing.append(self.known_integers)
+                    normal_facts.append(self.copy_narrowing(self.narrowed))
                 self.leave_scope()
                 all_return := all_return and catch_returns
             prior.append(clause)
@@ -399,7 +404,8 @@
             for failed in failures:
                 self.failed_integer_paths.append(failed)
         self.known_integers := self.common_integers(continuing, outer)
-        self.narrowed := self.try_narrowing(outside, prior)
+        # A return reaches finally but cannot reach the next statement.
+        self.narrowed := self.try_narrowing(self.common_narrowing(normal_facts), cleanup)
         self.annotate(node, 'none', inert ? '@infallible-handler' : '')
         return all_return
 

@@ -296,7 +296,8 @@
     fn type_test(self, node: Node, type_node: Node) -> string:
         let subject = node.children.get(0)
         let narrowed = subject.kind == 'Identifier' ? self.narrowed.get(self.lookup(subject.value), '') : ''
-        let held = self.testable_protocol(narrowed) ? self.expression_type(subject) : self.option_storage_type(subject)
+        let inner_test = self.testable_protocol(narrowed) and self.annotation(type_node) != narrowed
+        let held = inner_test ? self.expression_type(subject) : self.option_storage_type(subject)
         if held == '':
             return ''
         let family = self.records.base(held)

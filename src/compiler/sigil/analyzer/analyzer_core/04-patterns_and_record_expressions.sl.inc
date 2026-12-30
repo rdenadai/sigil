@@ -266,8 +266,13 @@
             loop patterns.len() > 0:
                 let pattern = patterns.pop()
                 if pattern is Node:
-                    if pattern.kind == 'NoneLiteral' or pattern.kind == 'TypePattern' and irrefutable(last):
+                    if pattern.kind == 'NoneLiteral':
                         return true
+                    if pattern.kind == 'TypePattern' and irrefutable(last):
+                        let subject = node.children.get(0)
+                        let held = subject.kind == 'Identifier' ? self.narrowed.get(self.lookup(subject.value), '') : ''
+                        if not self.testable_protocol(held) or self.annotation(pattern.children.get(1)) == held:
+                            return true
                     if pattern.kind == 'OrPattern':
                         for entry in pattern.children:
                             patterns.append(entry)
