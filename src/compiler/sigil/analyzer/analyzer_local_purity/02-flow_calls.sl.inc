@@ -256,6 +256,9 @@
             if node.children.len() == 0:
                 return value
             return self.scan_member(frame, node.children.get(0), value, module_name, site)
+        # A field of a value that nothing can change runs no code.
+        if node.kind in ['Identifier', 'ClassMemberAccess'] and node.children.len() == 0:
+            return -1
         if node.kind != 'CallExpression':
             self.flow_failed := true
             return -1

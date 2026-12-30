@@ -121,6 +121,8 @@
             return self.module_value(node, node.value, self.frame.unit)
         let value = self.cell_value(cell)
         let kind = self.annotation(node)
+        if kind.starts_with('float'):
+            return Err(gap_at(node, `a value of type {kind}`))
         if kind == '' or refinement_storage(kind) == value.kind:
             return Ok(value)
         return self.narrowed(value, node, refinement_storage(kind))
@@ -196,6 +198,12 @@
                 has_value := found.condition
             let negative = operator == 'is' or operator == '=='
             return Ok(value_term('bool', negative ? self.script.negated(has_value) : has_value))
+        if operator in ['is', 'is not'] and right_node.kind == 'Identifier':
+            let value = try self.any_value(left_node)
+            if (self.program.is_option(self.frame.unit, value.kind) and
+                    self.program.shown(self.frame.unit, self.program.arguments(self.frame.unit, value.kind).get(0)) == right_node.value):
+                let found = try self.present(value, node)
+                return Ok(value_term('bool', operator == 'is' ? found.condition : self.script.negated(found.condition)))
         if (operator == 'in' or operator == 'not in') and right_node.kind == 'RangeExpression':
             let item = try self.value_of(left_node)
             let within = try self.within_range(item, right_node, node)

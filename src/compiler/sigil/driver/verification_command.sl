@@ -6,6 +6,7 @@ from compiler_diagnostics import Diagnostic, SourceFailure, diagnostic_json, dia
 from source_unit import CompileUnit, arithmetic_proof_site
 from verification_sequences import SequenceProofs, guarded_sequence_reads
 from verification_ranges import local_proofs
+from verification_cache import AnswerCache
 from verification_conditions import Subject
 from verification_program import Program, nodes_of, node_site
 from verification_proofs import MAY_NOT_END, Proofs, subject_key
@@ -230,7 +231,8 @@ fn report_unit(program: Program, index: int64, planned: list[Planned], proofs: P
     return report
 
 async fn verify_program(units: list[CompileUnit], solver: VerificationSolver, strict: bool,
-                        findings: map[string, list[Diagnostic]], only_strict: bool, resources: int64, removes: bool) -> VerificationReport:
+                        findings: map[string, list[Diagnostic]], only_strict: bool, resources: int64, removes: bool,
+                        answers: string, saved: string, saves_answers: bool) -> VerificationReport:
     if removes:
         for unit in units:
             if unit.is_dependency:
@@ -255,7 +257,9 @@ async fn verify_program(units: list[CompileUnit], solver: VerificationSolver, st
             others.append(item.subject)
             if item.strict or not only_strict:
                 chosen.append(item.subject)
-    let proofs = Proofs(program, Questions { solver: solver, resources: resources })
+    let cache = AnswerCache(removes ? '' : answers, removes ? '' : saved, `{solver.name} {solver.version}`, saves_answers)
+    let questions = Questions(solver, resources, cache)
+    let proofs = Proofs(program, questions)
     let total = VerificationReport {}
     let failure: Option[SolverProblem] = match await proofs.settle(chosen, others):
         Ok(_) => None
@@ -273,6 +277,7 @@ async fn verify_program(units: list[CompileUnit], solver: VerificationSolver, st
             partial: total.partial + report.partial, proven: total.proven + report.proven,
             unproven: total.unproven + report.unproven, skipped: total.skipped + report.skipped,
         }
+    await questions.cache.save()
     return total
 
 async fn configured_solver(unit: CompileUnit, strict: bool) -> Result[VerificationSolver, SolverProblem]:
@@ -298,12 +303,13 @@ export fn needs_strict_verification(units: list[CompileUnit]) -> bool:
     return false
 
 export async fn verify_source_units(input: string, format: string, units: list[CompileUnit],
-                                   building: bool = false, only_strict: bool = false, removes: bool = false) -> int32:
+                                   building: bool = false, only_strict: bool = false, removes: bool = false,
+                                   answers: string = '', saved: string = '') -> int32:
     let entry = units.get(units.len() - 1)
     let findings: map[string, list[Diagnostic]] = {}
     let result = await configured_solver(entry, needs_strict_verification(units))
     let report = match result:
-        Ok(solver) => await verify_program(units, solver, entry.verification_strict, findings, only_strict, building ? BUILD_RESOURCES : CHECK_RESOURCES, removes)
+        Ok(solver) => await verify_program(units, solver, entry.verification_strict, findings, only_strict, building ? BUILD_RESOURCES : CHECK_RESOURCES, removes, answers, saved, building)
         Err(problem) => VerificationReport { error: problem }
     let failure = report.error
     let text = format != 'json'
@@ -350,7 +356,7 @@ export async fn property_refutations(units: list[CompileUnit], names: list[strin
         Err(problem) => Err(solver_diagnostic(problem))
     let solver = try selection
     let program = Program(units)
-    let questions = Questions { solver: solver, resources: CHECK_RESOURCES }
+    let questions = Questions(solver, CHECK_RESOURCES, AnswerCache('', '', '', false))
     let findings: map[string, list[list[int64]]] = {}
     for node in unit.nodes:
         if node.kind != 'TestDeclaration' or not names.contains(node.value):

@@ -59,6 +59,9 @@
         let frame = self.frame
         let trusting = self.trusting
         let unrun = self.unrun
+        if self.program.type_recurs(frame.unit, kind):
+            let first = layout.invariants.get(0)
+            return Err(gap_at(first, `'{layout.source_name}' in a condition, which may not end`))
         self.trusting := true
         self.unrun := false
         self.field_frame(layout, value.cases.get(0).parts)
@@ -523,9 +526,10 @@
         if layout.generics.names.len() != 0:
             return Err(gap_at(node, `the invariant of {self.shown(kind)}`))
         let frame = self.frame
+        let recurs = self.program.type_recurs(frame.unit, kind)
         for clause in layout.invariants:
             self.field_frame(layout, fields)
-            let holds = try self.clause_truth(clause.children.get(0))
+            let holds = recurs ? try self.check_result(layout.source_name, self.built(kind, 0, fields)) : try self.clause_truth(clause.children.get(0))
             let text = self.clause_text(clause)
             self.frame := frame
             let tick = '`'

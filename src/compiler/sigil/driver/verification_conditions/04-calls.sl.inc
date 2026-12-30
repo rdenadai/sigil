@@ -96,16 +96,26 @@
         self.partial := true
         return Ok(None)
 
+    # A condition that leads back to itself is a call of which only the result is known.
+    fn check_result(self, name: string, value: Term) -> Result[string, Gap]:
+        if self.unrun:  # The call of a lemma gets no fact from such a condition.
+            self.uses.add(`. {name}`)  # It never has a complete proof.
+            return Err(Gap(`'{name}' in a condition, which may not end`))
+        let result = try self.unknown('bool')
+        self.calls.append(CallShown(name, [self.contents(value, self.cells)], result, self.path))
+        return Ok(result.text)
+
     fn check_conversion(self, node: Node, kind: string, value: Term) -> Result[None, Gap]:
         let frame = self.frame
         let path = self.path
+        let recurs = self.program.type_recurs(frame.unit, kind)
         for layout in self.program.refinements(frame.unit, kind):
             let unit = self.program.declaring(frame.unit, layout.node.value)
             let clause = layout.node.children.get(1)
             self.frame := Frame(unit, 'none')
             self.declare_name('value', value)
             let path = self.path
-            let holds = try self.truth(clause.children.get(0))
+            let holds = recurs ? try self.check_result(layout.source_name, value) : try self.truth(clause.children.get(0))
             if not self.unrun:
                 self.path := path
             let start = clause_part(clause, 'SourceStart')
@@ -367,7 +377,13 @@
                         let text = `the value of {tick}{self.clause_text(measure)}{tick} gets smaller in this call`
                         self.oblige(smaller, text, site, tail=tail)
                         asked := self.script.lines.len()
-                self.assume(self.script.compare('>=', value, constant(0, 'int64')).text)
+                let assumed = value
+                if again:  # What is assumed reads the measure once more.
+                    self.trusting := true
+                    let read_again = self.measure_value(measure)
+                    self.trusting := trusting
+                    assumed := try read_again
+                self.assume(self.script.compare('>=', assumed, constant(0, 'int64')).text)
             returned := try self.result_of(node, target, arguments)
             if returned is Term:
                 try self.define_result(node, target, returned, arguments)
