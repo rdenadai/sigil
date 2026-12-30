@@ -452,7 +452,10 @@
         if actual == '':
             if self.errors.len() > diagnostics:
                 let issue = self.errors.get(diagnostics)
-                if initializer.kind == 'HandleExpression' or issue.code in ['E0375', 'E0380', 'E0401']:
+                # A failed evaluation already describes the cause. Keep the
+                # declaration so every use does not add an unknown-name error.
+                if (initializer.kind == 'HandleExpression' or issue.code in ['E0375', 'E0380', 'E0401'] or
+                    issue.code in ['E0406', 'E0407', 'E0408', 'E0409']):
                     self.bind_declaration(node, '', None)
             return
         if self.records.has_open_enum(actual):
