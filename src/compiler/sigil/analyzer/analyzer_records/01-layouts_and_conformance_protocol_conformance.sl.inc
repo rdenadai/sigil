@@ -140,8 +140,30 @@
                 if not self.equatable_value(kind) or signature.name == 'hash' and not self.hashable(kind, active, 0):
                     return false
                 continue
-            if method.is_static or signature.asynchronous or signature.generics.names.len() != 0 or signature.parameter_types.len() != 0:
+            if signature.asynchronous or signature.generics.names.len() != 0:
                 return false
+            if method.is_static:
+                if (self.has_primitive_static(kind) and signature.name == 'parse' and
+                    signature.parameter_types == ['string'] and signature.parameters.get(0).value == 'text' and
+                    signature.return_type == 'Result[$Self, string]'):
+                    continue
+                if ((self.has_primitive_static(kind) or kind == 'complex') and signature.name == 'default' and
+                    signature.parameter_types.len() == 0 and signature.return_type == '$Self'):
+                    continue
+                if (self.has_primitive_static(kind) and kind not in ['bool', 'string'] and
+                    signature.name in ['lowest', 'highest'] and signature.parameter_types.len() == 0 and signature.return_type == '$Self'):
+                    continue
+                return false
+            if signature.parameter_types == ['$Self'] and signature.parameters.get(0).value == 'other':
+                if signature.name == 'compare' and signature.return_type == 'int32' and self.orderable(kind, active):
+                    continue
+                if signature.return_type == '$Self' and numeric_type(kind):
+                    if signature.name in ['add', 'subtract', 'multiply'] or signature.name == 'divide' and (floating_type(kind) or kind == 'complex'):
+                        continue
+            if signature.parameter_types.len() != 0:
+                return false
+            if signature.name == 'negate' and signature.return_type == '$Self' and numeric_type(kind) and kind != 'byte':
+                continue
             if signature.name == 'to_string' and signature.return_type == 'string' and self.stringable_value(kind, active, {}):
                 continue
             if signature.name == 'len' and signature.return_type == 'int64' and self.builtin_sized(kind):

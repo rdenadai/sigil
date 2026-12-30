@@ -230,6 +230,8 @@
         let member = node.children.get(0)
         if member.kind != 'CallExpression':
             return ''
+        if self.records.has_primitive_static(node.value):
+            return node.value
         let arguments = node.children.len() == 2 and node.children.get(1).kind == 'TypeArguments' ?
             node.children.get(1).children : []
         return self.bound_annotation(Node('TypeAnnotation', node.value, node.token, arguments), locals)
@@ -237,6 +239,22 @@
     fn static_constant_call(self, node: Node, locals: ConstantScope, depth: int64,
                             kind: string) -> Result[ConstantValue, ConstantProblem]:
         let member = node.children.get(node.kind == 'ReceiverMember' ? 1 : 0)
+        if member.children.len() == 0 and self.records.has_primitive_static(kind):
+            if member.value == 'default':
+                return Ok(ConstantValue(kind))
+            if member.value in ['lowest', 'highest']:
+                let high = member.value == 'highest'
+                if kind in ['float32', 'float64']:
+                    return Ok(ConstantValue(kind, real=high ? float64.highest() : float64.lowest()))
+                if kind == 'int64':
+                    return Ok(ConstantValue(kind, high ? int64.highest() : int64.lowest()))
+                if kind in ['int8', 'int32', 'byte', 'char']:
+                    let limit: int64 = match kind:
+                        'int8' => high ? 127 : -128
+                        'int32' => high ? 2147483647 : -2147483648
+                        'byte' => high ? 255 : 0
+                        _ => high ? 1114111 : 0
+                    return Ok(ConstantValue(kind, limit))
         let object_layout = self.constant_class(self.records.base(kind))
         if object_layout is ClassLayout:
             let method = object_layout.methods.get(member.value)

@@ -80,7 +80,9 @@
             if info is Annotation:
                 if info.reference_module == '@provided-clone':
                     return self.copy_value(receiver, member)
-                if info.reference_module == '@provided-compare':
+                if (info.reference_module == '@provided-compare' or
+                    info.reference_module == '@bound-method' and member.value == 'compare' and
+                    self.layouts.object_layout(receiver.kind) is None and self.layouts.protocol_layout(receiver.kind) is None):
                     return self.provided_compare(receiver, member)
                 if info.reference_module == '@provided-equals':
                     return self.provided_equals(receiver, member)
@@ -91,7 +93,9 @@
                     return member.value == 'hash' ? self.provided_hash(receiver, member) : self.provided_equals(receiver, member)
         if method_value is Annotation and method_value.reference_module == '@json-value':
             return self.lower_json_encoder(receiver, member)
-        if method_value is Annotation and method_value.reference_module == '@provided-arithmetic':
+        if (method_value is Annotation and (method_value.reference_module == '@provided-arithmetic' or
+            method_value.reference_module == '@bound-method' and member.value in ['add', 'subtract', 'multiply', 'divide', 'negate'] and
+            self.layouts.object_layout(receiver.kind) is None and self.layouts.protocol_layout(receiver.kind) is None)):
             let start = self.managed_slots.len()
             let base = refinement_storage(receiver.kind)
             let held = self.hold_argument(try self.convert(receiver, base, member))
