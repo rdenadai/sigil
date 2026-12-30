@@ -6,7 +6,7 @@ fn modifier_target(node: Node) -> Node:
         return node.children.get(0)
     return node
 
-fn attribute_wrapper(kind: string) -> bool:
+export fn attribute_wrapper(kind: string) -> bool:
     return kind == 'Decorator' or kind == 'DerivedAttribute' or kind == 'FinishesAttribute' or kind == 'VerifyAttribute' or kind == 'ReprAttribute'
 
 fn has_attribute(node: Node, kind: string) -> bool:

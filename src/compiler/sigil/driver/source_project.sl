@@ -15,6 +15,7 @@ from source_unit import CompileUnit, analyze_source, parse_source
 from compiler_diagnostics import Diagnostic, SourceFailure
 from lexer_core import source_lines
 from parser_ast import Node
+from parser_decorators import attribute_wrapper
 from project_manifest import ProjectManifest, find_manifest
 from project_packages import PackageResolution, resolve_packages
 from project_paths import canonical_path
@@ -50,6 +51,14 @@ fn module_failure(message: string, filename: string, lines: list[string], line: 
     let detail = line == 0 ? `{filename}: {message}` : `{filename}:{line}:{column}: {message}`
     return SourceFailure { message: detail, filename: filename, lines: lines, entries: [issue] }
 
+# Attributes wrap their target in the syntax tree. An export under
+# @derive or @repr still belongs to the module. Inspect its body normally.
+fn module_subject(node: Node) -> Node:
+    let subject = node
+    loop attribute_wrapper(subject.kind):
+        subject := subject.children.get(1)
+    return subject
+
 fn declaration(nodes: list[Node], name: string, filename: string, lines: list[string], standard: bool,
                entry: bool) -> Result[None, SourceFailure]:
     let declared: Option[Node] = None
@@ -75,7 +84,7 @@ fn declaration(nodes: list[Node], name: string, filename: string, lines: list[st
     for node in nodes:
         if node.kind in ['ModuleDeclaration', 'ImportStatement']:
             continue
-        for child in node.children:
+        for child in module_subject(node).children:
             pending.append(child)
         loop pending.len() > 0:
             let part = pending.get(pending.len() - 1)
@@ -93,7 +102,7 @@ fn declaration(nodes: list[Node], name: string, filename: string, lines: list[st
     if misplaced is Node:
         # A disallowed initializer has priority over a misplaced import.
         for node in nodes:
-            if not module_initializer_kind(node.kind):
+            if not module_initializer_kind(module_subject(node).kind):
                 let message = `Top-level {node.kind} is not supported during module initialization`
                 return Err(module_failure(message, filename, lines, node.token.line, node.token.column,
                                           help='Put it in a function; the program starts at `fn main()`'))

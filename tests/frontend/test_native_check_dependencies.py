@@ -100,3 +100,16 @@ def test_module_errors_keep_their_precedence(
     result = run_check(native_check_binary, tmp_path, "--format=json", "main.sl")
     [error] = json.loads(result.stdout)["diagnostics"]
     assert (error["code"], error["message"], error["line"], error["column"]) == ("E0387", message, line, 1)
+
+
+@pytest.mark.parametrize(
+    "source",
+    [
+        "@derive(Comparable)\nexport record Point:\n    x: int32\n",
+        "import std.chrono.time as time\nfn main():\n    let wait = time.milliseconds(1)\n",
+    ],
+)
+def test_attributes_keep_exports_at_module_scope(native_check_binary: Path, tmp_path: Path, source: str) -> None:
+    (tmp_path / "main.sl").write_text(source)
+    result = run_check(native_check_binary, tmp_path, "--format=json", "main.sl")
+    assert json.loads(result.stdout)["diagnostics"] == []
