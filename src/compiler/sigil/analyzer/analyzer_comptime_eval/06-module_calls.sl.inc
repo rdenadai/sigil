@@ -102,6 +102,8 @@
         let named = trace and signature.generics.names.len() == 0 and not signature.name.contains('$') and not signature.name.starts_with('.')
         if named:
             self.call_trace.append(signature.name)
+            if self.trace_fd >= 0:
+                push_frame(self.trace_fd, self.trace_offsets, signature.name)
         self.enter_comptime_module(defining_module)
         let outer_tail = self.tail_function
         self.tail_function := self.constant_tail_candidate(signature)
@@ -112,6 +114,8 @@
             _ => outcome
         self.enter_comptime_module(previous)
         if named:
+            if self.trace_fd >= 0:
+                pop_frame(self.trace_fd, self.trace_offsets)
             let _ = self.call_trace.pop()
         return reported
 

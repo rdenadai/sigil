@@ -15,6 +15,9 @@ extern 'C' fn setrlimit(resource: int32, limits: ptr[int64]) -> int32
 extern 'C' fn setitimer(which: int32, timer: ptr[int64], previous: ptr[int64]) -> int32
 extern 'C' fn calloc(count: int64, size: int64) -> ptr[byte]
 extern 'C' fn free(memory: ptr[byte]) -> None
+extern 'C' fn fileno(stream: ptr[byte]) -> int32
+extern 'C' fn strlen(text: string) -> int64
+extern 'C' fn pwrite(descriptor: int32, text: string, size: int64, position: int64) -> int64
 extern 'C' fn tmpfile() -> ptr[byte]
 extern 'C' fn open(filename: string, flags: int32, ...) -> int32
 extern 'C' fn read(descriptor: int32, memory: ptr[byte], count: int64) -> int64
@@ -233,6 +236,81 @@ fn receive(stream: ptr[byte], scratch: ptr[byte]) -> Result[ConstantValue, Const
     let note = try get_text(stream, scratch)
     return Err(ConstantProblem { code: code, message: message, note: note })
 
+fn call_group(name: string, count: int64) -> string:
+    let label = `'{name}'`
+    return count == 1 ? label : `{label} ({count} calls)`
+
+export fn traced_failure(calls: list[string], problem: ConstantProblem) -> ConstantProblem:
+    if problem.stack_noted or problem.code not in ['E0408', 'E0409'] or calls.len() == 0:
+        return problem
+    let names: list[string] = []
+    let index = calls.len() - 1
+    let current = calls.get(index)
+    let count: int64 = 0
+    loop index >= 0:
+        let name = calls.get(index)
+        if name != current:
+            names.append(call_group(current, count))
+            current := name
+            count := 0
+        count += 1
+        index -= 1
+    names.append(call_group(current, count))
+    let shown: list[string] = []
+    if names.len() > 8:
+        for group in 0..7:
+            shown.append(names.get(group))
+        shown.append('...')
+        shown.append(names.get(names.len() - 1))
+    else:
+        shown := names
+    let trace = ''.join(['in ', ', called by '.join(shown)])
+    return ConstantProblem { ...problem, stack_noted: true,
+                             note: problem.note == '' ? trace : `{problem.note}, {trace}` }
+
+# A process killed at its stack limit cannot unwind to send a diagnostic.
+# Journal active source names in the private stream. Positional writes do
+# not advance the stream, so normal results replace the journal at byte 0.
+const TRACE_BYTES: int64 = 65536
+
+export fn trace_descriptor(stream: ptr[byte]) -> int32:
+    unsafe:
+        return fileno(stream)
+
+export fn push_frame(descriptor: int32, offsets: list[int64], name: string) -> None:
+    let position = offsets.get(offsets.len() - 1)
+    let frame = `\n{name}`
+    unsafe:
+        let count = strlen(frame)
+        # Include the terminating NUL. A pop writes one at the prior end.
+        if (position >= 0 and position + count < TRACE_BYTES and
+            pwrite(descriptor, frame, count + 1, position) == count + 1):
+            offsets.append(position + count)
+        else:
+            offsets.append(-1)
+
+export fn pop_frame(descriptor: int32, offsets: list[int64]) -> None:
+    let _ = offsets.pop()
+    let position = offsets.get(offsets.len() - 1)
+    if position >= 0:
+        unsafe:
+            let _ = pwrite(descriptor, '', 1, position)
+
+fn interrupted(stream: ptr[byte], problem: ConstantProblem) -> ConstantProblem:
+    let bytes: list[byte] = []
+    unsafe:
+        if fseek(stream, 0, 0) != 0 or fgetc(stream) != 10:
+            return problem
+        for _ in 1..TRACE_BYTES:
+            let item = fgetc(stream)
+            if item < 0:
+                return problem
+            if item == 0:
+                let text = encoding.from_utf8_lossy(bytes)
+                return text == '' ? problem : traced_failure(text.split('\n'), problem)
+            bytes.append(byte(item))
+    return problem
+
 fn child_failure(status: int32) -> ConstantProblem:
     let signal_number = status & 127
     let message = match signal_number:
@@ -259,11 +337,12 @@ export fn receive_evaluation(stream: ptr[byte], pid: int32, ticks: list[int64]) 
             return Err(unavailable())
         let status = ptr[int32](scratch).read()
         if status != 0 or fseek(stream, 0, 0) != 0:
+            let failure = interrupted(stream, child_failure(status))
             free(scratch)
             let _ = fclose(stream)
             if (status & 127) == 27:
                 ticks.set(0, 0)
-            return Err(child_failure(status))
+            return Err(failure)
         let remaining = get_number(stream, scratch)
         let result = match remaining:
             Ok(_) => receive(stream, scratch)

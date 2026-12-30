@@ -11,7 +11,7 @@ from analyzer_text import text_method, text_scalar
 from analyzer_text_literals import string_escape_problem, byte_literal_value, char_escape_problem, single_string_scalar
 from analyzer_collections import SortArguments, collection_argument, map_needle_index, collection_get_fallback, junction_field_index, priority_queue_ranked, collection_method, collection_only_key, mutates_collection, sort_arguments
 from analyzer_comptime_eval import CheckBudget, EvaluationTime, ConstantEvaluator, constant_site
-from analyzer_comptime_worker import begin_evaluation, evaluation_stream, evaluation_timer, receive_evaluation, send_evaluation
+from analyzer_comptime_worker import begin_evaluation, evaluation_stream, evaluation_timer, receive_evaluation, send_evaluation, trace_descriptor
 from analyzer_comptime_math import ConstantProblem, ConstantValue, constant_binary, constant_cast, constant_text
 from analyzer_blocking import BlockingEdge, BoundUse, CheckedMethodUse, ClassTextUse, FunctionReference, ProtocolPlacement, infer_blocking
 from analyzer_effects import EffectOperations, HandlerCoverage, callable_effect_family, callable_effects, single_shot_clause

@@ -269,6 +269,7 @@
         if pid == 0:
             if not speculative:
                 evaluator.cpu_budget := budget
+                evaluator.trace_fd := trace_descriptor(stream)
             let result = evaluator.expression(operand, environment, storage)
             let _ = evaluation_timer(0)
             # Validate before encoding so shared trees never expand past

@@ -1,3 +1,4 @@
+from analyzer_comptime_worker import pop_frame, push_frame, traced_failure
 from analyzer_matrix import literal_matrix_shape, matrix_context
 import std.numbers.linalg as linalg
 import std.numbers.matrix as matrix
@@ -175,6 +176,8 @@ export class ConstantEvaluator:
     pub home_safe_member_types: map[string, string] = {}
     module_globals: map[string, ConstantScope] = {}
     steps: int64 = 0
+    pub trace_fd: int32 = -1
+    trace_offsets: list[int64] = [0]
     call_trace: list[string] = []
     propagated_result: Option[ConstantValue] = None
     object_classes: map[string, ClassLayout] = {}
