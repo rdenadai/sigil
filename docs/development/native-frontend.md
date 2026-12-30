@@ -104,7 +104,9 @@ instructions for the runtime headers and exact commands.
 ### Build and run executables
 
 On Linux x86-64, bootstrap with `--with-runtime` to package the C runtime
-archive beside the compiler. The bootstrap needs the development packages for
+archive beside the compiler. The [compiler itself](../../src/compiler/bootstrap/README.md#host-requirements)
+loads LLVM 20, libuv 1 and OpenSSL 3 libcrypto at startup.
+The bootstrap needs the development packages for
 libuv, OpenSSL, SQLite and zlib to build the complete archive. For executables
 and shared libraries, the compiler reads the ELF object’s symbols through the
 LLVM C API and selects the runtime libraries before calling `cc`. This also

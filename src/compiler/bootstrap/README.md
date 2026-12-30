@@ -2,6 +2,22 @@
 
 This Linux x86-64 bootstrap uses a previously built native Sigil compiler, its compatible C runtime archive, LLVM 20 and the platform C linker. Use a versioned seed obtained from a trusted build. The current seed can be produced using the stage-0 command in [native-frontend.md](../../../docs/development/native-frontend.md).
 
+### Host requirements
+
+The Linux x86-64 compiler itself loads the LLVM 20 shared library, libuv 1
+and OpenSSL 3 libcrypto in addition to the system C and math libraries.
+These shared libraries must be available even for `sigil check`. The
+package manager uses libcrypto for checksums. To inspect the exact shared
+library names for an installed version, run `readelf -d /path/to/seed/sigil`
+and check the `NEEDED` entries. The `llvm_soname` entry in `BUILD-INFO`
+identifies the required LLVM ABI.
+
+Building executables also requires the platform C compiler and linker.
+The [native linker](../../../docs/development/native-frontend.md#build-and-run-executables)
+selects libraries for each generated program independently.
+
+### Rebuild from source
+
 To build a fresh runtime archive on Linux, install the development headers for libuv, OpenSSL 3, SQLite and zlib. The archive step uses the platform C compiler and archiver. Set `SIGIL_RUNTIME_JOBS` to control its parallel jobs.
 
 ```sh
