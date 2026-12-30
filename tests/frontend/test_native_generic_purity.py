@@ -12,8 +12,6 @@ from tests.frontend.test_native_objects import build_and_run
 @pytest.mark.e2e
 @pytest.mark.parametrize("argument", ["Good", "Bad"])
 def test_override_is_checked_before_erasing_type_arguments(native_codegen: Path, tmp_path: Path, argument: str) -> None:
-    # The bootstrap analyzer checks the type argument on construction but
-    # then tries an unknown ?.show at the base call, even for Box[Good].
     source = tmp_path / "main.sl"
     source.write_text(
         f"""protocol Show:

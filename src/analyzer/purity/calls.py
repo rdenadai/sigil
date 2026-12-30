@@ -121,6 +121,8 @@ class CallScannerMixin:
         facts = self.program.facts(unit)
         if promised:
             facts = facts.promised(getattr(unit, "name", ""))
+            if any(isinstance(kind, UnknownType) for kind in bindings.values()):
+                self.remove_constructor_promises(facts, unit, node, bindings)
         result = self.apply_structure(facts, arguments)
         self.apply_effects(facts, unit, arguments, node, bindings, name, result, created=created)
         return result

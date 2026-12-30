@@ -763,3 +763,21 @@ def test_the_help_says_what_to_declare(tmp_path, source: str, text: str) -> None
     with pytest.raises(ExceptionGroup) as caught:
         programs.analyze(tmp_path, source)
     assert [error.help for error in caught.value.exceptions] == [text]  # type: ignore[attr-defined]
+
+
+@pytest.mark.parametrize("argument", ["Good", "Bad"])
+@pytest.mark.parametrize("factory", [False, True])
+def test_generic_override_checks_class_arguments_before_erasure(purity_errors, argument, factory) -> None:
+    setup = "fn box[T: Show](x: T) -> Base:\n    return Box(x)\n" if factory else ""
+    build = "box" if factory else "Box"
+    source = f"{SHOW}{setup}fn main() -> None:\n    let b: Base = {build}({argument}())\n    print(b.f())\n"
+    expected = [("E0393", 26 if factory else 24, "'Box.f' is declared pure but 'Bad.show' is not")]
+    assert purity_errors(source) == (expected if argument == "Bad" else [])
+
+
+def test_generic_override_still_checks_method_arguments_after_erasure(purity_errors) -> None:
+    classes = SHOW.split("protocol Result2")[0]
+    classes = classes.replace("fn f(self)", "fn f[U: Show](self, x: U)")
+    classes = classes.replace("self.item.show()", "self.item.show() + x.show()")
+    source = classes + "fn main() -> None:\n    let b: Base = Box(Good())\n    print(b.f(Bad()))\n"
+    assert purity_errors(source) == [("E0393", 21, "'Box.f' is declared pure but 'Bad.show' is not")]
