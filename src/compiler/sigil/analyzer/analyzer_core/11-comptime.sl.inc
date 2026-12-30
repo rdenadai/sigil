@@ -21,7 +21,7 @@
     fn comptime_expression(self, node: Node, expected: string) -> string:
         let operand = node.children.get(0)
         let errors = self.errors.len()
-        let inferred = self.expression_type(operand, expected)
+        let inferred = refinement_storage(self.expression_type(operand, expected))
         if inferred == '' or self.errors.len() != errors:
             return ''
         if (not integer_type(inferred) and not floating_type(inferred) and inferred not in ['bool', 'char', 'string', 'none'] and
@@ -51,6 +51,7 @@
                 encoding_aliases.add(alias)
         let evaluator = ConstantEvaluator(functions, self.comptime_environment(true), self.records, math_aliases, encoding_aliases)
         evaluator.install_comptime_imports(self.module_name, self.modules, self.imported_functions, self.module_paths)
+        evaluator.home_filename := self.exports.source_filename
         evaluator.home_numeric_expansions := self.numeric_expansions
         evaluator.home_safe_member_types := self.exports.safe_member_types
         return evaluator

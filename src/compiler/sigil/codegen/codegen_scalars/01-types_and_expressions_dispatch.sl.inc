@@ -80,7 +80,10 @@
             return Ok(value)
         if node.kind == 'EmbeddedComptime':
             let stored = self.comptime_slots.remove(node.value)
-            return stored is ConstantValue ? self.comptime_operand(node, stored) : Err(unsupported(node))
+            if stored is not ConstantValue:
+                return Err(unsupported(node))
+            let value = try self.comptime_operand(node, stored)
+            return stored.proven_refinement == '' ? Ok(value) : Ok(Operand { ...value, kind: stored.proven_refinement })
         if node.kind == 'UnaryExpression' and node.token.kind == '-':
             let child = node.children.get(0)
             if child.kind == 'IntegerLiteral' and minimum_integer_magnitude(child.value):

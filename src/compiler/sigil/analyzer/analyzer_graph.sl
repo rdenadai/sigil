@@ -285,6 +285,8 @@ export async fn analyze_graph(plan: string, in_memory: bool = false) -> Result[i
         analysis.modules := modules
         analysis.install_prelude(prelude)
         analysis.capture_types := true
+        if not in_memory:
+            analysis.exports.source_filename := fields.get(1)
         analysis.exports.contract_lines := module_lines
         # The CLI retains the verification policy from the original AST.
         # Check the same declarations as the standalone source loader.

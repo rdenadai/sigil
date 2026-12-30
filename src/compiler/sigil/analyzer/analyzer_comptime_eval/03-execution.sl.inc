@@ -84,6 +84,48 @@
                 items.append(try self.constant_binary_members(node, a, b, depth + 1, hint))
         return Ok(self.constant_junction(mode, items))
 
+    fn refinement_position(self, address: string, node: Node) -> string:
+        let owner = self.modules.get(address)
+        let filename = address == self.comptime_home ? self.home_filename : owner is ModuleExports ? owner.source_filename : ''
+        if filename == '':
+            return ''
+        let parts = filename.split('/')
+        let name = parts.get(parts.len() - 1)
+        return `{name}:{node.token.line}:{node.token.column}`
+
+    fn constant_refinement(self, node: Node, layout: RefinementLayout, caller: ConstantScope, depth: int64) -> Result[ConstantValue, ConstantProblem]:
+        let storage = refinement_storage(layout.kind)
+        let source = try self.evaluate(node.children.get(0), caller, depth + 1, storage)
+        let value = try self.coerce_constant(storage, source, depth + 1)
+        let checks = [layout]
+        let parent = self.records.refinements.get(layout.parent)
+        loop parent is RefinementLayout:
+            checks.append(parent)
+            parent := self.records.refinements.get(parent.parent)
+        let index = checks.len()
+        loop index > 0:
+            index -= 1
+            let part = checks.get(index)
+            let predicate = part.predicate
+            if predicate is not Signature:
+                return Err(unsupported(node))
+            let scope = ConstantScope({'value': value})
+            let address = self.defining_module(predicate, self.comptime_module)
+            let execution = try self.constant_call_body(predicate, scope, depth + 1, 'bool', address, false)
+            let result = execution.value
+            if result is not ConstantValue or result.kind != 'bool':
+                return Err(unsupported(node))
+            if result.number == 0:
+                let failure = constant_failure(`contract violated: {layout.source_name} requires {part.clause}`)
+                let at = self.refinement_position(address, part.node.children.get(1))
+                let site = self.refinement_position(self.comptime_module, node)
+                let note = at == '' or site == '' ? '' : `at {at}, value: {site}, blame: conversion`
+                return Err(ConstantProblem { ...failure, note: note })
+        # Do not attach the proof to aliases in the caller's environment.
+        let proven = ConstantValue(storage, value.number, value.real, value.text, value.items, value.fields, value.variant, value.frozen)
+        proven.proven_refinement := layout.kind
+        return Ok(proven)
+
     fn function_call(self, node: Node, caller: ConstantScope, depth: int64) -> Result[ConstantValue, ConstantProblem]:
         let name = node.value
         if node.kind == 'IndexedCall':
@@ -101,6 +143,10 @@
         let signature = self.constant_module_function(name, self.comptime_module)
         if signature is Signature:
             return self.evaluate_signature(node, signature, caller, depth, self.defining_module(signature, self.comptime_module))
+        if node.kind == 'CallExpression' and node.children.len() == 1:
+            let layout = self.records.named_refinement(name)
+            if layout is RefinementLayout:
+                return self.constant_refinement(node, layout, caller, depth)
         if name == 'len' and node.kind == 'CallExpression' and node.children.len() == 1:
             let value = try self.evaluate(node.children.get(0), caller, depth)
             return Ok(ConstantValue('int64', self.length(value)))

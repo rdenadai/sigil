@@ -1,7 +1,7 @@
     fn coerce_constant(self, kind: string, value: ConstantValue, depth: int64) -> Result[ConstantValue, ConstantProblem]:
         if depth > MAX_DEPTH:
             return Err(step_limit())
-        if kind == value.kind or kind in ['', 'Unknown']:
+        if kind == value.kind or kind == value.proven_refinement or kind in ['', 'Unknown']:
             return Ok(value)
         let family = self.records.base(kind)
         let source = self.records.base(value.kind)

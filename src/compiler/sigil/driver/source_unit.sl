@@ -60,6 +60,7 @@ export fn analyze_source(nodes: list[Node], filename: string, name: string, line
     analyzed.modules := imports
     analyzed.install_prelude(prelude)
     analyzed.capture_types := capture_types
+    analyzed.exports.source_filename := filename
     analyzed.exports.contract_lines := lines
     let lowered: list[Node] = []
     let strict: set[string] = {}
