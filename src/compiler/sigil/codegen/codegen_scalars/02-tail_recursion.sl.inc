@@ -1,0 +1,125 @@
+    # SEP-124. Track only syntactically direct self calls. The eventual
+    # callee and the instructions after each call are checked separately.
+    fn prepare_tail_sites(self, signature: Signature, label: string) -> None:
+        if (self.entry or self.specialized_label != '' or signature.class_callable or signature.asynchronous or
+            signature.generics.names.len() != 0 or user_effects(signature) or signature.c_import_name != '' or
+            signature.c_export_name != '' or signature.generator_element != ''):
+            return
+        let scalar = ['bool', 'byte', 'char', 'int8', 'int32', 'int64', 'float32', 'float64']
+        if signature.return_type != 'none' and signature.return_type not in scalar:
+            return
+        for kind in signature.parameter_types:
+            if kind not in scalar:
+                return
+        let pending: list[Node] = []
+        for statement in signature.body:
+            pending.append(statement)
+        loop pending.len() > 0:
+            let item = pending.remove(pending.len() - 1)
+            if item.kind == 'CallExpression' and item.value == signature.name:
+                self.tail_sites.append(item)
+            else if item.kind == 'TernaryExpression':
+                pending.append(item.children.get(1))
+                pending.append(item.children.get(2))
+            else if item.kind == 'ConditionalStatement':
+                for branch in item.children:
+                    if branch.kind == 'ElseStatement':
+                        for statement in branch.children:
+                            pending.append(statement)
+                    else:
+                        pending.append(branch.children.get(1))
+            else if item.kind in ['LoopStatement', 'ForStatement']:
+                pending.append(item.children.get(item.children.len() - 1))
+            else if item.kind == 'MatchStatement':
+                for index in 1..item.children.len():
+                    let arm = item.children.get(index)
+                    pending.append(arm.children.get(arm.children.len() - 1))
+            else if item.kind in ['Block', 'ReturnStatement', 'Parenthesized']:
+                for child in item.children:
+                    pending.append(child)
+        if self.tail_sites.len() > 0:
+            self.tail_label := label
+
+    fn tail_site(self, node: Node) -> bool:
+        for site in self.tail_sites:
+            if site is node:
+                return true
+        return false
+
+    fn tail_choice(self, node: Node) -> bool:
+        if self.tail_label == '' or self.postconditions.len() != 0 or self.inherited_postconditions.len() != 0:
+            return false
+        if node.kind != 'TernaryExpression':
+            return self.tail_site(node)
+        return self.tail_choice(node.children.get(1)) or self.tail_choice(node.children.get(2))
+
+    # A returned conditional needs no result slot or join block. Lower
+    # each return separately so cleanup can disqualify either edge.
+    fn return_tail_choice(self, node: Node) -> Result[None, CodegenError]:
+        if node.kind != 'TernaryExpression':
+            let operand = try self.expression(node)
+            return self.emit_return_value(try self.convert(operand, self.returns, node))
+        let condition = try self.condition(node.children.get(0))
+        let group = self.next_label()
+        self.lines.append(`    br i1 {condition}, label %tail.yes{group}, label %tail.no{group}`)
+        self.lines.append(`tail.yes{group}:`)
+        try self.return_tail_choice(node.children.get(1))
+        self.lines.append(`tail.no{group}:`)
+        return self.return_tail_choice(node.children.get(2))
+
+    fn immediate_tail_exit(self, position: int64, labels: map[string, int64]) -> bool:
+        let exit = self.tail_returns.get(position, '')
+        let next = position + 1
+        let visited: set[int64] = {}
+        loop next >= 0 and next < self.lines.len() and visited.add(next):
+            let line = self.lines.get(next)
+            if line == exit:
+                return true
+            if exit != '    ret void' or not line.starts_with('    br label %'):
+                return false
+            next := labels.get(line.slice(14, line.len()), -1)
+        return false
+
+    # All fixed slots already precede self.lines in defined_function.
+    # Store evaluated operands in parallel before restarting entry checks,
+    # including the previous decreases measure and the caller location.
+    fn lower_tail_edges(self, parameters: list[string]) -> None:
+        if self.tail_arguments.len() == 0 or self.postconditions.len() != 0 or self.inherited_postconditions.len() != 0:
+            return
+        let labels: map[string, int64] = {}
+        for index in 0..self.lines.len():
+            let line = self.lines.get(index)
+            if line.ends_with(':'):
+                labels.set(line.slice(0, line.len() - 1), index + 1)
+        let edges: set[int64] = {}
+        for position in self.tail_arguments.keys():
+            if self.immediate_tail_exit(position, labels):
+                edges.add(position)
+        if edges.len() == 0:
+            return
+        let rewritten: list[string] = []
+        let loads: list[string] = []
+        for index in 0..parameters.len():
+            let parts = parameters.get(index).split(' ')
+            let ty = parts.get(0)
+            let name = parts.get(1)
+            parameters.set(index, `{ty} %initial.{index}`)
+            self.allocations.append(`    %tail.arg.{index} = alloca {ty}`)
+            rewritten.append(`    store {ty} %initial.{index}, ptr %tail.arg.{index}`)
+            loads.append(`    {name} = load {ty}, ptr %tail.arg.{index}`)
+        rewritten.append('    br label %tail.entry')
+        rewritten.append('tail.entry:')
+        for line in loads:
+            rewritten.append(line)
+        let position: int64 = 0
+        loop position < self.lines.len():
+            if edges.contains(position):
+                let arguments = self.tail_arguments.get(position, [])
+                for index in 0..arguments.len():
+                    rewritten.append(`    store {arguments.get(index)}, ptr %tail.arg.{index}`)
+                rewritten.append('    br label %tail.entry')
+                position += 2
+            else:
+                rewritten.append(self.lines.get(position))
+                position += 1
+        self.lines := rewritten

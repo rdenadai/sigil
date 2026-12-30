@@ -290,6 +290,10 @@ class ScalarFunction:
     original_method_parameters: list[StorageSlot] = []
     measure_group: string = ''
     current_measure: string = ''
+    tail_label: string = ''
+    tail_sites: list[Node] = []
+    tail_arguments: map[int64, list[string]] = {}
+    tail_returns: map[int64, string] = {}
     effect_returns: bool = false
     effect_clause_output: Option[EffectClauseOutput] = None
     effect_resumption: Option[EffectResumption] = None

@@ -131,6 +131,9 @@
                 try self.emit_return_value(Operand { kind: 'none', value: '0' })
             else:
                 let child = node.children.get(0)
+                if child.kind == 'TernaryExpression' and self.tail_choice(child):
+                    try self.return_tail_choice(child)
+                    return Ok(true)
                 let tail = self.feedback_tail
                 if tail is Node and tail is child:
                     try self.request_feedback_resume(child)
@@ -395,7 +398,9 @@
             parameters.append('i64 %previous.measure')
         for parameter in self.bind_parameters(signature):
             parameters.append(parameter)
+        self.prepare_tail_sites(signature, label)
         try self.lower_body(signature)
+        self.lower_tail_edges(parameters)
         let result = self.entry ? 'i32' : self.layouts.llvm_type(self.returns)
         let header = `{result} {label}({', '.join(parameters)})`
         return Ok(self.defined_function(header, self.lines))

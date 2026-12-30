@@ -534,6 +534,10 @@
             self.lines.append(`    {call}`)
         else:
             result := self.output(call)
+        if self.tail_label == callee and self.tail_site(node):
+            let position = self.lines.len() - 1
+            self.tail_arguments.set(position, arguments)
+            self.tail_returns.set(position, result == '' ? '    ret void' : `    ret {result_type} {result}`)
         for temporary in c_text:
             self.lines.append(`    call void @free(ptr {temporary})`)
         self.release_temporaries(start)
