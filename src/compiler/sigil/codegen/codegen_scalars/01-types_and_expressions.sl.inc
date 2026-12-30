@@ -419,9 +419,15 @@ class ScalarFunction:
         if narrowed != '' and option_part(stored.kind) == narrowed:
             let value = self.output(`extractvalue {ty} {loaded}, 1`)
             return Operand { kind: narrowed, value: value }
-        if (narrowed != stored.kind and self.layouts.protocol_layout(stored.kind) is LoweredProtocol and
-            (self.layouts.record_layout(narrowed) is LoweredRecord or self.layouts.object_layout(narrowed) is LoweredClass)):
-            return self.protocol_unbox(Operand { kind: stored.kind, value: loaded }, narrowed)
+        if narrowed != '' and narrowed != stored.kind and (self.layouts.record_layout(narrowed) is LoweredRecord or
+                                                          self.layouts.object_layout(narrowed) is LoweredClass):
+            if self.layouts.protocol_layout(stored.kind) is LoweredProtocol:
+                return self.protocol_unbox(Operand { kind: stored.kind, value: loaded }, narrowed)
+            let payload = option_part(stored.kind)
+            if payload != '' and self.layouts.protocol_layout(payload) is LoweredProtocol:
+                # The first guard proved presence and a later one established the witness.
+                let value = self.output(`extractvalue {ty} {loaded}, 1`)
+                return self.protocol_unbox(Operand { kind: payload, value: value }, narrowed)
         return Operand { kind: stored.kind, value: loaded }
 
     fn convert(self, operand: Operand, target: string, node: Node) -> Result[Operand, CodegenError]:
