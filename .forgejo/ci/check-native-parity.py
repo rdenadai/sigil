@@ -35,5 +35,34 @@ def check_report(report: Path) -> None:
     print(f"Native parity passed with {int(permission_skip)} permission skips")
 
 
+def check_commands(report: Path) -> None:
+    """Check the public CLI fixtures separately from Python-only toolchain mocks."""
+    required = {
+        "test_a_library_module_checks_but_does_not_build": {"native.legacy"},
+        "test_test_only_entry_suggests_the_test_command": {"native.run"},
+        "test_solver_diagnostic_identifies_the_source_obligation": {"native.check"},
+        "test_json_has_the_verify_stage": {"native.legacy"},
+        "test_new_creates_a_project_that_checks_and_is_formatted": {"native.new", "native.check", "native.fmt"},
+        "test_test_uses_the_runner": {"native.test"},
+    }
+    seen = set()
+    for case in ET.parse(report).iter("testcase"):
+        name = case.attrib["name"].partition("[")[0]
+        if name not in required:
+            continue
+        if any(case.find(tag) is not None for tag in ("failure", "error", "skipped")):
+            raise SystemExit(f"Native CLI case did not pass: {name}")
+        commands = case.find("properties/property[@name='sigil.commands']")
+        observed = set(commands.get("value", "").split(",")) if commands is not None else set()
+        if not required[name] <= observed or any(command.startswith("python.") for command in observed):
+            raise SystemExit(f"Unexpected compiler commands in {name}: {sorted(observed)}")
+        seen.add(name)
+    if missing := required.keys() - seen:
+        raise SystemExit(f"Missing native CLI tests {sorted(missing)}")
+    print(f"Verified direct standalone launches in {len(seen)} CLI tests")
+
+
 if __name__ == "__main__":
     check_report(Path(sys.argv[1]))
+    if len(sys.argv) > 2:
+        check_commands(Path(sys.argv[2]))

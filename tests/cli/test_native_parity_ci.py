@@ -36,3 +36,38 @@ def test_native_report_requires_each_stage(tmp_path: Path) -> None:
     tree.write(report)
     with pytest.raises(SystemExit, match="Missing native parity tests"):
         CHECK(report)
+
+
+def test_cli_gate_checks_each_direct_command_including_parameterized_cases(tmp_path: Path) -> None:
+    check_commands = run_path(str(Path(__file__).parents[2] / ".forgejo/ci/check-native-parity.py"))["check_commands"]
+    report = tmp_path / "commands.xml"
+    suite = ET.Element("testsuite")
+    for name, modes in [
+        ("test_a_library_module_checks_but_does_not_build", "legacy"),
+        ("test_test_only_entry_suggests_the_test_command", "run"),
+        ("test_solver_diagnostic_identifies_the_source_obligation[assert]", "check"),
+        ("test_new_creates_a_project_that_checks_and_is_formatted", "new,check,fmt"),
+        ("test_test_uses_the_runner", "test"),
+        ("test_json_has_the_verify_stage[int8]", "legacy"),
+        ("test_json_has_the_verify_stage[int32]", "legacy"),
+    ]:
+        case = ET.SubElement(suite, "testcase", name=name)
+        observed = ",".join(f"native.{mode}" for mode in modes.split(","))
+        prop = ET.SubElement(ET.SubElement(case, "properties"), "property", name="sigil.commands", value=observed)
+    tree = ET.ElementTree(suite)
+    tree.write(report)
+    check_commands(report)
+    for wrong in ("", "native.build", "native.legacy,python.src.main"):
+        prop.set("value", wrong)
+        tree.write(report)
+        with pytest.raises(SystemExit, match="Unexpected compiler commands"):
+            check_commands(report)
+    suite.remove(case)
+    ET.SubElement(suite[0], "skipped")
+    tree.write(report)
+    with pytest.raises(SystemExit, match="did not pass"):
+        check_commands(report)
+    suite.remove(suite[0])
+    tree.write(report)
+    with pytest.raises(SystemExit, match="Missing native CLI tests"):
+        check_commands(report)

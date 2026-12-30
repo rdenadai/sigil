@@ -97,7 +97,15 @@ previous failures measures recoveries. Only a full rerun can also establish
 whether previously passing cases still pass.
 
 The PR job runs the native parity selection with a compiler bootstrapped
-by Python. Record the seed and the compiler under test separately. A check
+by Python. Record the seed and the compiler under test separately. Trace
+the public CLI cases that exercise both command spellings, verification,
+test execution and project creation. Require the expected native commands
+for each selected case. Keep tests that mock Python internals separate
+from evidence that a native command ran. When the reference changes,
+preserve the original diagnostic comparison and repeat the affected
+cases against the new revision before rerunning the full corpus.
+
+A check
 that parses a deeply nested program must be paired with a build that runs
 it, since object emission can exhaust the stack independently. For solver
 tests, distinguish a proof conditional on termination from a proof that
@@ -183,3 +191,7 @@ latest evidence and rollout work in [issue #466](https://git.rdenadai.dev/rdenad
   Require execution for deep-call regressions and distinguish partial
   proofs in verification results. These checks leave the CLI and
   distribution format unchanged.
+- Record direct CLI invocations and preserve comparisons across reference
+  fixes after the [paired CLI review](https://git.rdenadai.dev/rdenadai/sigil/issues/466#issuecomment-5706)
+  found a test invoking the reference on both sides. This changes the
+  evidence required for promotion without changing either command.

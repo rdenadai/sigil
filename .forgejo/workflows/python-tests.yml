@@ -229,7 +229,13 @@ jobs:
             uv run pytest tests/frontend -q -rs -n auto --maxprocesses=4 \
               -k "not test_the_stage_zero_reference_accepts_the_native_sources" \
               --junitxml="$workspace/parity.xml"
-          uv run python .forgejo/ci/check-native-parity.py "$workspace/parity.xml"
+          # Trace the public CLI tests without enabling the Python frontend adapters.
+          SIGIL_STANDALONE_E2E="$workspace/seed" SIGIL_STANDALONE_PACKAGES="$workspace/seed" \
+            SIGIL_RUNTIME_ARCHIVE="$workspace/seed.runtime.a" \
+            uv run python -m pytest -p tests.benchmarks.native.trace_compiler -q \
+              tests/cli/test_entry.py tests/cli/test_verify.py tests/cli/test_sigil_command.py \
+              --junitxml="$workspace/commands.xml"
+          uv run python .forgejo/ci/check-native-parity.py "$workspace/parity.xml" "$workspace/commands.xml"
           if [[ "$NATIVE" != true ]]; then
             exit 0
           fi
