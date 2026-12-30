@@ -172,7 +172,8 @@
 
     fn handle_effect_value(self, original: Node, kind: string) -> Result[Operand, CodegenError]:
         let direct_loops = self.direct_loop_handler(original.children.get(0))
-        let node = direct_loops ? self.direct_return_bindings(original, kind) : original
+        let selected = self.direct_selected_answers(original, kind)
+        let node = direct_loops ? self.direct_return_bindings(selected, kind) : selected
         if node.children.len() > 2:
             let sequence = self.operation_sequence(node, kind)
             if sequence is EffectSuspension:

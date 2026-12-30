@@ -112,7 +112,7 @@
             commands := self.split_range_bounds(commands, self.effect_key(target), placeholders)
             commands := self.local_suspension_calls(computation, commands, placeholders)
             commands := self.expose_record_requests(commands, self.effect_key(target), placeholders)
-            commands := self.expose_match_gates(commands, self.effect_key(target), placeholders)
+            commands := self.expose_match_gates(commands, self.effect_key(target), placeholders, computation, subject)
             commands := self.expose_result_gate(commands, self.effect_key(target), placeholders)
         if forwarding is None:
             commands := self.normalize_effect_writes(computation, commands, self.effect_key(target), placeholders)

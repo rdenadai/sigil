@@ -265,3 +265,95 @@
             if not self.direct_handler_step(child, routine):
                 return false
         return true
+
+    # A loop over a local increasing counter can select exactly one answer
+    # with an equality test. Only eliminate the copy if neither the target
+    # nor its direct callees own work that would run on a discarded frame.
+    fn direct_selected_answers(self, node: Node, kind: string) -> Node:
+        let subject = node.children.get(0)
+        if subject.kind != 'CallExpression' or self.local_or_global(subject.value) is StorageSlot:
+            return node
+        let parts: list[Node] = [...node.children]
+        let changed = false
+        for index in 1..node.children.len():
+            let clause = node.children.get(index)
+            if clause.children.len() != 6 or clause.children.get(2).kind != 'LoopStatement':
+                continue
+            let replacement = self.selected_answer_clause(clause, kind)
+            if replacement is not Node or single_shot_clause(replacement) is None:
+                continue
+            if not self.cleanup_free_request(subject, 0):
+                return node
+            parts.set(index, replacement)
+            changed := true
+        return changed ? Node(node.kind, node.value, node.token, parts) : node
+
+    fn cleanup_free_request(self, node: Node, depth: int64) -> bool:
+        if node.kind in ['TryStatement', 'HandleExpression', 'AwaitExpression', 'ClassMemberAccess', 'ReceiverMember',
+                         'SafeMemberExpression', 'IndexedCall', 'LambdaExpression', 'FunctionDeclaration']:
+            return false
+        if node.kind == 'CallExpression':
+            let target = self.signatures.get(qualified(self.scope, node.value))
+            let reference = self.kinds.get(key(node.kind, node.token, node.value))
+            if (depth > 4 or target is not Signature or target.module_name != self.scope or target.asynchronous or
+                reference is not Annotation or reference.reference_module != self.scope or reference.reference_name != node.value or
+                target.parameters.len() != node.children.len() or target.generics.names.len() != 0 or target.body.len() == 0):
+                return false
+            for statement in target.body:
+                if not self.cleanup_free_request(statement, depth + 1):
+                    return false
+        for child in node.children:
+            if not self.cleanup_free_request(child, depth):
+                return false
+        return true
+
+    fn selected_answer_clause(self, clause: Node, kind: string) -> Option[Node]:
+        let saved = clause.children.get(0)
+        let counter = clause.children.get(1)
+        let iteration = clause.children.get(2)
+        let returned = clause.children.get(3)
+        if (saved.kind != 'VariableDeclaration' or counter.kind != 'VariableDeclaration' or
+            self.node_kind(saved) != kind or self.node_kind(counter) != 'int32' or counter.children.len() == 0 or
+            returned.kind != 'ReturnStatement' or returned.children.len() != 1 or
+            returned.children.get(0).kind != 'Identifier' or returned.children.get(0).value != saved.value or
+            iteration.children.len() != 2 or iteration.children.get(0).children.len() != 1):
+            return None
+        let lower = counter.children.get(counter.children.len() - 1)
+        let test_node = iteration.children.get(0).children.get(0)
+        let body = iteration.children.get(1).children
+        if (lower.kind != 'IntegerLiteral' or lower.value != '0' or test_node.kind != 'LogicalExpression' or
+            test_node.value != '<' or test_node.children.get(0).kind != 'Identifier' or
+            test_node.children.get(0).value != counter.value or body.len() != 2 or
+            body.get(0).kind != 'ConditionalStatement' or body.get(0).children.len() != 1):
+            return None
+        let upper = test_node.children.get(1)
+        let branch = body.get(0).children.get(0)
+        let condition = branch.children.get(0)
+        let increment = body.get(1)
+        if (upper.kind != 'IntegerLiteral' or not self.positive_loop_count(upper.value) or int64(upper.value) > 2147483647 or
+            not self.literal_index_test(condition, counter.value) or increment.kind != 'AssignmentExpression' or
+            increment.token.value != ':=' or increment.children.get(0).kind != 'Identifier' or
+            increment.children.get(0).value != counter.value):
+            return None
+        let selected = condition.children.get(1)
+        let update = increment.children.get(1)
+        let chosen = branch.children.get(1).children
+        if (selected.value != '0' and not self.positive_loop_count(selected.value) or int64(selected.value) >= int64(upper.value) or
+            update.kind != 'BinaryExpression' or update.token.value != '+' or update.children.get(0).kind != 'Identifier' or
+            update.children.get(0).value != counter.value or update.children.get(1).kind != 'IntegerLiteral' or
+            update.children.get(1).value != '1' or chosen.len() != 2):
+            return None
+        let result = chosen.get(0)
+        let store = chosen.get(1)
+        if (result.kind != 'VariableDeclaration' or result.children.len() == 0 or self.node_kind(result) != kind or
+            store.kind != 'AssignmentExpression' or store.token.value != ':=' or store.children.get(0).kind != 'Identifier' or
+            store.children.get(0).value != saved.value or store.children.get(1).kind != 'Identifier' or
+            store.children.get(1).value != result.value or result.value == saved.value):
+            return None
+        let action = result.children.get(result.children.len() - 1)
+        if action.kind != 'ResumeExpression' or action.children.len() != 1 or not self.suspension_input_call(action.children.get(0)):
+            return None
+        let binding = Node(counter.kind, counter.value, counter.token, [selected])
+        let direct = Node(returned.kind, returned.value, returned.token, [action])
+        let parts = [saved, binding, direct, clause.children.get(4), clause.children.get(5)]
+        return Node(clause.kind, clause.value, clause.token, parts)

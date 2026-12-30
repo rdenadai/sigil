@@ -3,10 +3,20 @@
     # sequence, so the handler cannot invalidate its bindings during resume.
     # Keep the original match in the continuation for guard failure, later
     # arms and normal subject ownership. Neither path re-evaluates a call.
-    fn expose_match_gates(self, commands: list[Node], operation: string, placeholders: list[string]) -> list[Node]:
+    fn expose_match_gates(self, commands: list[Node], operation: string, placeholders: list[string], routine: Signature, invocation: Node) -> list[Node]:
         let result: list[Node] = []
-        for raw in self.expand_guard_iterations(commands, operation, placeholders):
+        let selected_body = self.select_guard_branch(commands, routine, invocation)
+        for raw in self.expand_guard_iterations(selected_body, operation, placeholders):
             let statement = raw
+            if statement.kind == 'DestructuringDeclaration' and self.save_tuple_fields(statement, result, placeholders):
+                continue
+            if statement.kind in ['VariableDeclaration', 'ConstantDeclaration'] and statement.children.len() != 0:
+                let last = statement.children.len() - 1
+                let request = self.direct_request_call(statement.children.get(last), operation)
+                if request is Node:
+                    let fields: list[Node] = [...statement.children]
+                    fields.set(last, request)
+                    statement := Node(statement.kind, statement.value, statement.token, fields)
             if statement.kind == 'ConditionalStatement':
                 result.append(self.stage_condition_operand(statement, operation, result, placeholders))
                 continue
@@ -202,21 +212,8 @@
         let arm = statement.children.get(1)
         for index in 1..arm.children.len():
             let call = arm.children.get(index)
-            if call.kind != 'CallExpression' or call.children.len() != 0:
-                continue
-            let info = self.kinds.get(key(call.kind, call.token, call.value))
-            if info is not Annotation or info.reference_module != self.scope or info.reference_name != call.value:
-                continue
-            let helper = self.signatures.get(qualified(self.scope, call.value))
-            if (helper is not Signature or helper.asynchronous or helper.body.len() != 1 or
-                helper.generics.names.len() != 0 or helper.parameters.len() != 0 or helper.measure_group != ''):
-                continue
-            let returned = helper.body.get(0)
-            if returned.kind != 'ReturnStatement' or returned.children.len() != 1:
-                continue
-            let request = returned.children.get(0)
-            if (request.kind != 'PerformExpression' or request.children.len() != 1 or
-                self.effect_key(request.children.get(0)) != operation or self.node_kind(request) != helper.return_type):
+            let request = self.direct_request_call(call, operation)
+            if request is not Node:
                 continue
             let parts: list[Node] = [...arm.children]
             parts.set(index, request)
@@ -290,8 +287,7 @@
             if (lower.kind != 'IntegerLiteral' or upper.kind != 'IntegerLiteral' or
                 lower.value != '0' and not self.positive_loop_count(lower.value) or not self.positive_loop_count(upper.value) or
                 int64(lower.value) >= int64(upper.value) or int64(upper.value) - int64(lower.value) > 8 or
-                self.node_kind(subject) not in ['int32', 'int64'] or subject.kind != 'Identifier' or
-                subject.value != names.get(0).value):
+                subject.kind != 'Identifier' or subject.value == names.get(0).value and self.node_kind(subject) not in ['int32', 'int64']):
                 output.append(step)
                 continue
             let direct = true
@@ -299,12 +295,15 @@
                 let arm = statement.children.get(index)
                 let action = arm.children.get(arm.children.len() - 1)
                 if (action.kind != 'CallExpression' or action.value != 'print' or
-                    self.references_loop_index(arm.children, subject.value)):
+                    self.references_loop_index(arm.children, names.get(0).value)):
                     direct := false
             if not direct:
                 output.append(step)
                 continue
             for index in int64(lower.value)..int64(upper.value):
+                if subject.value != names.get(0).value:
+                    output.append(statement)
+                    continue
                 let value = Node('IntegerLiteral', `{index}`, subject.token, [])
                 let id = key(value.kind, value.token, value.value)
                 placeholders.append(id)
@@ -313,3 +312,73 @@
                 parts.set(0, value)
                 output.append(Node(statement.kind, statement.value, statement.token, parts))
         return output
+
+
+    fn direct_request_call(self, call: Node, operation: string) -> Option[Node]:
+        if call.kind != 'CallExpression' or call.children.len() != 0:
+            return None
+        let info = self.kinds.get(key(call.kind, call.token, call.value))
+        if info is not Annotation or info.reference_module != self.scope or info.reference_name != call.value:
+            return None
+        let helper = self.signatures.get(qualified(self.scope, call.value))
+        if (helper is not Signature or helper.asynchronous or helper.body.len() != 1 or
+            helper.generics.names.len() != 0 or helper.parameters.len() != 0 or helper.measure_group != ''):
+            return None
+        let returned = helper.body.get(0)
+        if returned.kind != 'ReturnStatement' or returned.children.len() != 1:
+            return None
+        let request = returned.children.get(0)
+        if (request.kind != 'PerformExpression' or request.children.len() != 1 or
+            self.effect_key(request.children.get(0)) != operation or self.node_kind(request) != helper.return_type):
+            return None
+        return request
+
+    # Only the first statement can depend on the unchanged literal argument.
+    fn select_guard_branch(self, commands: list[Node], routine: Signature, invocation: Node) -> list[Node]:
+        if commands.len() == 0 or commands.get(0).kind != 'ConditionalStatement' or routine.parameters.len() != invocation.children.len():
+            return commands
+        let arm = commands.get(0).children.get(0)
+        let flag = arm.children.get(0)
+        let body = arm.children.get(1).children
+        let position = routine.parameter_index(flag.value)
+        if flag.kind != 'Identifier' or position < 0 or body.len() != 1 or body.get(0).kind != 'MatchStatement':
+            return commands
+        let value = invocation.children.get(position)
+        if value.kind != 'BooleanLiteral' or value.value != 'true':
+            return commands
+        let selected: list[Node] = [...commands]
+        selected.set(0, body.get(0))
+        return selected
+
+    # A literal tuple of independent pure values may be stored directly
+    # into named slots. A discarded field may not hide observable work.
+    fn save_tuple_fields(self, statement: Node, pending: list[Node], placeholders: list[string]) -> bool:
+        if statement.children.len() != 2:
+            return false
+        let source = statement.children.get(0)
+        let pattern = statement.children.get(1)
+        if (source.kind != 'TupleLiteral' or pattern.kind != 'TuplePattern' or source.children.len() != pattern.children.len() or
+            not fixed_tuple_kind(self.node_kind(source))):
+            return false
+        let values: list[Node] = []
+        let names: set[string] = {}
+        for index in 0..pattern.children.len():
+            let field = pattern.children.get(index)
+            let value = source.children.get(index)
+            if (field.kind not in ['IdentifierPattern', 'WildcardPattern'] or
+                value.kind not in ['Identifier', 'IntegerLiteral', 'StringLiteral', 'BooleanLiteral'] or
+                value.kind == 'Identifier' and names.contains(value.value) or not self.suspension_type(self.node_kind(value))):
+                return false
+            if field.kind == 'WildcardPattern':
+                continue
+            let name = field.value
+            let id = key('VariableDeclaration', field.token, name)
+            if self.kinds.get(id) is not None or not names.add(name):
+                return false
+            values.append(Node('VariableDeclaration', name, field.token, [value]))
+        for slot in values:
+            let id = key(slot.kind, slot.token, slot.value)
+            placeholders.append(id)
+            self.kinds.set(id, Annotation { kind: slot.kind, token: slot.token, value: slot.value, inferred: self.node_kind(slot.children.get(0)) })
+            pending.append(slot)
+        return true
