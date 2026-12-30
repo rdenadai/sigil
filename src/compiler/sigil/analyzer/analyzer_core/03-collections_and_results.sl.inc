@@ -397,8 +397,10 @@
         if member.kind != 'CallExpression' or member.value == 'to_string':
             self.skip(member.token)
             return ''
+        # The reference lets a clause change the contents of the values an operation gives it.
         if (binding >= 0 and not self.bindings.get(binding).mutable and
-            not self.bindings.get(binding).pattern_name and mutates_collection(member.value)):
+            not self.bindings.get(binding).pattern_name and
+            not self.bindings.get(binding).scope.ends_with('.handler') and mutates_collection(member.value)):
             self.error(node.token, 'E0366', `Cannot mutate constant {family} '{self.bindings.get(binding).name}'`)
             return ''
         let types = self.records.arguments(receiver)

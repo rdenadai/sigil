@@ -579,3 +579,33 @@ fn main():
     [issue] = json.loads(reply.stdout)["diagnostics"]
     assert (issue["code"], issue["message"]) == ("E0366", "Cannot assign to constant variable 'q'")
     assert (issue["line"], issue["column"], issue["endColumn"]) == (11, 13, 14)
+
+
+@pytest.mark.e2e
+def test_native_codegen_lets_a_clause_change_the_collections_of_an_operation(
+    native_codegen: Path, tmp_path: Path
+) -> None:
+    (tmp_path / "main.sl").write_text(
+        """class Box:
+    items: list[int32] = []
+
+effect Choice:
+    fn pick(box: Box, m: map[string, int32], s: set[int32], values: list[int32]) -> int32:
+        ...
+
+fn main():
+    let shared: list[int32] = [1]
+    let result = handle perform Choice.pick(Box(), {'a': 1}, {1}, shared):
+        effect Choice.pick(box, m, s, values):
+            box.items.append(1)
+            m.set('b', 2)
+            s.add(2)
+            values.append(3)
+            return resume int32(len(box.items) + len(m) + len(s) + len(values))
+    print(result)
+    print(len(shared))
+""",
+        encoding="utf-8",
+    )
+    result = build_and_run(native_codegen, tmp_path)
+    assert (result.returncode, result.stdout, result.stderr) == (0, "7\n2\n", "")
