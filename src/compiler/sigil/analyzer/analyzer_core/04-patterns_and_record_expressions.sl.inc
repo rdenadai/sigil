@@ -374,6 +374,8 @@
         let prior_bindings: list[PatternBinding] = []
         let invalid_arm = false
         let indexed_match = false
+        let option_arms: list[Node] = []
+        let refined_arms: list[Node] = []
         let ordinary: list[tuple[int64, string]] = []
         for index in 1..node.children.len():
             let arm = node.children.get(index)
@@ -422,6 +424,11 @@
                 let payload = self.records.arguments(subject).get(0)
                 let owner = self.records.enum_type(payload)
                 let catch_all = pattern.kind in ['WildcardPattern', 'IdentifierPattern']
+                # A typed GADT arm selects the refined member (Num[int32]),
+                # not the original Num[T]. Keep both for exhaustiveness, but
+                # compare reachability only within the same set of members.
+                let refined = owner is EnumLayout and pattern.kind == 'TypePattern' and arm_names.refines_subject
+                let earlier = refined ? refined_arms : option_arms
                 if owner is EnumLayout:
                     # Bare variant names are identifiers too. Count each
                     # variant separately before considering the whole Option.
@@ -429,17 +436,23 @@
                     if owner.records.get(variant_name(inner)) is not None:
                         catch_all := false
                         let prior_variants: list[Node] = []
-                        for prior in patterns:
+                        for prior in earlier:
                             if prior.kind != 'NoneLiteral':
                                 prior_variants.append(prior.kind == 'TypePattern' ? prior.children.get(0) : prior)
                         if unreachable_variant(inner, payload, owner, prior_variants, self.records):
-                            self.error(pattern.token, 'E0321', 'Match arm can never match: earlier arms cover every variant it selects',
-                                       help=self.variant_spelling(prior_bindings, 'Remove the arm, or move it before the arms that cover its variants'))
+                            let unit = refined ? 'member' : 'variant'
+                            self.error(pattern.token, 'E0321', `Match arm can never match: earlier arms cover every {unit} it selects`,
+                                       help=self.variant_spelling(prior_bindings, `Remove the arm, or move it before the arms that cover its {unit}s`))
                             return ''
-                if catch_all and self.optional_arms_complete(subject, patterns):
+                if catch_all and self.optional_arms_complete(subject, option_arms):
                     self.error(pattern.token, 'E0321', 'Match arm can never match: earlier arms cover every member it selects',
                                help=self.variant_spelling(prior_bindings, 'Remove the arm, or move it before the arms that cover its members'))
                     return ''
+                if arm.children.len() == 2:
+                    if refined:
+                        refined_arms.append(pattern)
+                    else:
+                        option_arms.append(pattern)
             if union_subject and self.covered_union_arm(subject, pattern, patterns):
                 self.error(pattern.token, 'E0321', 'Match arm can never match: earlier arms cover every member it selects',
                            help=self.variant_spelling(prior_bindings, 'Remove the arm, or move it before the arms that cover its members'))

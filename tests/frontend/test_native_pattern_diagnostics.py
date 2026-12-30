@@ -147,3 +147,37 @@ fn main() -> None:
     )
     run = build_and_run(native_codegen, tmp_path)
     assert (run.returncode, run.stdout, run.stderr) == (0, "0\n1\n2\n3\n", "")
+
+
+@pytest.mark.parametrize(
+    ("index", "arms", "codes"),
+    [
+        ("T", ["Num: Val[T]", "Truth { yes }: Val[T]", "Less: Val[T]"], []),
+        ("T", ["Num: Val[T]", "Truth { yes }: Val[T]", "Less: Val[T]", "_"], []),
+        ("T", ["Num: Val[T]", "Truth", "Less", "other"], []),
+        ("T", ["Num: Val[T]", "Num: Val[T]", "_"], ["E0321"]),
+        ("T", ["Num: Val[T] if false", "Num: Val[T]", "_"], []),
+        ("T", ["Num", "Truth", "Less: Val[T]", "_"], ["E0321"]),
+        ("int32", ["Num: Val[int32]", "Less: Val[int32]", "_"], ["E0321"]),
+    ],
+)
+def test_optional_gadt_arm_coverage(
+    native_check_binary: Path,
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+    index: str,
+    arms: list[str],
+    codes: list[str],
+) -> None:
+    # docs/examples/03-advanced/15h-gadts.sl
+    source = f"""enum Val[T]:
+    Num {{ value: int32 }} -> Val[int32]
+    Truth {{ yes: bool }} -> Val[bool]
+    Less {{ inner: Val[T] }}
+
+fn inspect[T](value: Option[Val[{index}]]) -> int32:
+    return match value:
+        None => 0
+"""
+    source += "".join(f"        {arm} => {number}\n" for number, arm in enumerate(arms, 1))
+    check_patterns(native_check_binary, tmp_path, capsys, source, codes)
