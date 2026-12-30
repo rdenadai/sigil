@@ -527,3 +527,52 @@ def test_binding_and_member_diagnostics(
     text = run_check(native_codegen, tmp_path, "main.sl")
     assert text.returncode == 1
     assert f"error[{expected[0]}]" in text.stderr
+
+
+@pytest.mark.parametrize(
+    ("expression", "known"),
+    [
+        ("value ?? 1", True),
+        ("value ?? (size := 2)", True),
+        ("value ?? (other := 3)", True),
+        ("value ?? (size := 3)", False),
+        ("value ?? (size := n)", False),
+        ("value ?? size++", False),
+        ("value ?? value ?? 1", True),
+        ("value ?? some(other := 3) ?? (size := 2)", True),
+        ("value ?? some(size := 2) ?? (size := 2)", True),
+        ("value ?? some(size := 3) ?? (size := 2)", False),
+        ("value ?? some(size++) ?? (size := 2)", False),
+    ],
+)
+def test_coalesce_retains_only_integer_facts_shared_by_every_exit(
+    native_check_binary: Path, tmp_path: Path, expression: str, known: bool
+) -> None:
+    (tmp_path / "main.sl").write_text(
+        f"""fn some(x: int32) -> Option[int32]:
+    return x
+fn pick(value: Option[int32], n: int32):
+    let size = 2
+    let other = 1
+    let ignored = {expression}
+    let xs: array[int32, size] = ![0, 0]
+"""
+    )
+    result = run_check(native_check_binary, tmp_path, "--format=json", "main.sl")
+    diagnostics = json.loads(result.stdout)["diagnostics"]
+    expected = [] if known else [("E0380", "Array length must be a non-negative compile-time integer")]
+    assert [(item["code"], item["message"]) for item in diagnostics] == expected
+
+
+def test_coalesce_first_operand_always_updates_integer_facts(native_check_binary: Path, tmp_path: Path) -> None:
+    (tmp_path / "main.sl").write_text(
+        """fn some(x: int32) -> Option[int32]:
+    return x
+fn pick():
+    let size = 1
+    let ignored = some(size := 2) ?? 4
+    let xs: array[int32, size] = ![0, 0]
+"""
+    )
+    result = run_check(native_check_binary, tmp_path, "--format=json", "main.sl")
+    assert json.loads(result.stdout)["diagnostics"] == []

@@ -538,11 +538,12 @@
         return kind
 
     fn coalesce_expression(self, node: Node, expected: string) -> string:
-        # Visit the right spine in evaluation order without consuming the
-        # host stack. Only the first left operand runs unconditionally.
+        # Only the first left operand runs unconditionally.
         let first = self.option_storage_type(node.children.get(0))
         let fields = self.branch_fields()
+        self.conditional_value_depth += 1
         let result = self.coalesce_chain(node, expected, first)
+        self.conditional_value_depth -= 1
         self.restore_fields(fields)
         return result
 
@@ -553,6 +554,9 @@
         let kinds: list[string] = []
         let current = node
         let left = first
+        # Every left operand can end the chain. Intersect those exits as
+        # we go so a later write cannot restore a fact lost on an earlier exit.
+        let exits = self.copy_integers()
         let place = expected
         loop current.kind == 'CoalesceExpression':
             if left == '':
@@ -572,7 +576,9 @@
             current := current.children.get(1)
             if current.kind == 'CoalesceExpression':
                 left := self.option_storage_type(current.children.get(0))
+                exits := self.common_integers([exits, self.known_integers], self.bindings.len())
         let actual = self.expression_type(current, place)
+        self.known_integers := self.common_integers([exits, self.known_integers], self.bindings.len())
         let index = sites.len()
         loop index > 0 and actual != '':
             index -= 1
@@ -593,8 +599,6 @@
         if self.is_open(actual):
             actual := self.close_type(actual, kind)
             self.close_literal(fallback, actual)
-        # The right side may run conditionally. Drop its compile-time facts.
-        self.known_integers := {}
         if payload == 'Unknown':
             return payload
         if not self.fits_narrow_literal(kind, fallback):
