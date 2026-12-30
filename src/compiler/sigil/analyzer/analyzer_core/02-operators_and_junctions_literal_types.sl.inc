@@ -97,6 +97,8 @@
     fn collection_placement(self, target: string, actual: string, value: Node) -> string:
         if target == '':
             return refinement_storage(actual)
+        if target != actual and self.defer_pure_callback(target, actual, value):
+            return target
         if target != actual and numeric_type(target) and self.records.accepts(target, actual):
             return target
         if (target.contains('.refined.') or actual.contains('.refined.')) and self.records.accepts(target, actual):

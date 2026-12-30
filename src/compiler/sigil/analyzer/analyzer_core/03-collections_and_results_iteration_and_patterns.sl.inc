@@ -408,7 +408,7 @@
         let refined_choice = self.records.refinements.get(self.refinement_target(expected)) is RefinementLayout
         let hint = (wide_choice ? '@wide-float' : expected == 'int8' ? expected :
                     refined_choice or expected == JSON_TYPE or self.records.junction(expected) or
-                    self.records.base(expected) == 'Result' ? expected : '')
+                    self.records.base(expected) in ['Result', 'PureCallable'] ? expected : '')
         let collection_hint = self.collection_context(expected)
         let left_arm = node.children.get(1)
         let right_arm = node.children.get(2)
@@ -473,6 +473,9 @@
                 right := self.adapt_junction_operand(right_arm, right, expected)
             if left == '' or right == '':
                 return ''
+        if self.records.base(expected) == 'PureCallable':
+            if self.can_store(expected, left, left_arm) and self.can_store(expected, right, right_arm):
+                return expected
         if left == right:
             return left
         if self.records.base(left) == 'Result' or self.records.enum_type(left) is not None:

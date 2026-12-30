@@ -397,3 +397,36 @@ fn main() -> None:
     else:
         assert result.returncode == 0, result.stderr
         assert result.stdout == "3\n"
+
+
+@pytest.mark.parametrize("slot", ["list", "choice"])
+@pytest.mark.parametrize("target", ["inc", "loud"])
+def test_nested_pure_callback_checks_every_function(tmp_path: Path, slot: str, target: str) -> None:
+    if slot == "list":
+        placement = f"""class Table:
+    pub callbacks: list[Callable[int32, int32] & {{}}] = [inc, {target}]
+"""
+        body = "print(Table().callbacks.len())"
+    else:
+        placement = f"""fn pick(flag: bool) -> (Callable[int32, int32] & {{}}):
+    return flag ? inc : {target}
+"""
+        body = "let chosen = pick(true)\n    print(chosen(1))"
+    source = f"""\
+fn inc(x: int32) -> int32:
+    return x + 1
+fn loud(x: int32) -> int32:
+    print(x)
+    return x
+{placement}
+fn main() -> None:
+    {body}
+"""
+    result = run_program(tmp_path, source, capture_native_output=True)
+    if target == "loud":
+        assert result.returncode != 0
+        assert "E0393" in result.stderr
+        assert "loud" in result.stderr
+    else:
+        assert result.returncode == 0, result.stderr
+        assert result.stdout == "2\n"
