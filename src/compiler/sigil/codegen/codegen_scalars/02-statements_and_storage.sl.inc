@@ -442,6 +442,9 @@
             body := self.delegated_range(body, signature)
         let returned = try self.block(body, scoped=false)
         if not returned:
+            if self.entry and self.returns.starts_with('Result[none, '):
+                let success = self.pack_result(self.returns, '0', true)
+                return self.emit_return_value(Operand { kind: self.returns, value: success })
             if self.returns != 'none':
                 return Err(CodegenError { message: `Native codegen cannot return from {signature.name}` })
             try self.emit_return_value(Operand { kind: 'none', value: '0' })

@@ -202,7 +202,7 @@
         else if floating(operand.kind):
             value := try self.float_to_integer(operand, kind, node.token)
         else:
-            if kind == 'byte' and signed(operand.kind):
+            if kind == 'byte' and (signed(operand.kind) or operand.kind == 'char'):
                 let below = self.output(`icmp slt {source_ty} {operand.value}, 0`)
                 let invalid = below
                 if width(operand.kind) > 8:
