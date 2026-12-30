@@ -577,6 +577,7 @@
                              own.signature.effects.len() == 0 and self.records.has_core_method(ancestor.self_kind, 'clone'))
                 let inherited = self.member_signature(layout.self_kind, ancestor, previous, comparison=true)
                 if not copied and not self.same_class_signature(own.signature, inherited):
+                    self.invalid_overrides += 1
                     self.error(own.node.token, 'E0377', `Override '{name}' has incompatible signature`,
                                note=self.inherited_signature_note(ancestor, inherited))
                     return

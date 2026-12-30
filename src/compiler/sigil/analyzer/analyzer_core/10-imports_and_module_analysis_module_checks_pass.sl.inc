@@ -1,3 +1,5 @@
+    invalid_overrides: int64 = 0
+
     pub fn analyze(self, source: list[Node]) -> None:
         self.capture_purity := not self.capture_types and self.purity_annotations_needed(source)
         self.install_standard_intrinsics(source)
@@ -126,7 +128,9 @@
             self.check_derived_methods(layout, defaults=true)
         self.bind_record_initializers()
         self.check_derived_ordering(nodes)
-        if self.errors.len() != 0 or self.unsupported is not None:
+        # A signature mismatch still leaves complete method tables for
+        # independent declarations. Structural failures remain fatal.
+        if self.errors.len() != self.invalid_overrides or self.unsupported is not None:
             return
         self.enable_recursion_checks()
         for layout in self.class_order:
