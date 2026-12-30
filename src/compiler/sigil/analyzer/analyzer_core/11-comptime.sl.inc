@@ -39,6 +39,9 @@
     fn embeddable_constant(self, kind: string, seen: set[string], depth: int64) -> bool:
         if depth > 128:
             return false
+        # Json has a dedicated recursive representation in the native emitter.
+        if kind == JSON_TYPE:
+            return true
         let storage = refinement_storage(kind)
         if integer_type(storage) or floating_type(storage) or storage in ['bool', 'char', 'string', 'none']:
             return true
