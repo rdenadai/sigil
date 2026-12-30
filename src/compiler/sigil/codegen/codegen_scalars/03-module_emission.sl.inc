@@ -323,6 +323,10 @@ fn emit_unit(unit: CompileUnit, functions: map[string, Signature], constants: ma
             return Err(unsupported(node))
         if signature.proof_only or signature.generics.names.len() != 0:
             continue
+        # Source parameters participate in body checking. The C entry
+        # point only supplies argc/argv to std.system.env.
+        if node.kind == 'MainDeclaration' and signature.parameters.len() != 0:
+            return Err(unsupported(node))
         let initialize_environment = functions.get(qualified('std.system.env', 'args')) is Signature
         let emitter = ScalarFunction(unit, functions, constants, layouts, element_types, native_declarations, globals)
         let lowered = signature.asynchronous ? try emitter.lower_async(signature, initialize_environment, initializers) :

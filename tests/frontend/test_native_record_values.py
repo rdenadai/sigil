@@ -316,3 +316,21 @@ fn take(value: Box[{argument}]) -> None:
         )
         issues = json.loads(result.stdout)["diagnostics"]
         assert [(item["code"], item["line"], item["column"]) for item in issues] == expected
+
+
+def test_main_parameter_participates_in_recursive_field_check(native_codegen: Path, tmp_path: Path) -> None:
+    source = tmp_path / "main.sl"
+    source.write_text(
+        """class Node:
+    next: Node
+
+fn main(node: Node) -> None:
+    let values: tuple[Node, ...] = (node,)
+""",
+        encoding="utf-8",
+    )
+    result = subprocess.run(
+        [native_codegen, "check", "--format=json", source], check=True, text=True, capture_output=True, timeout=20
+    )
+    issues = json.loads(result.stdout)["diagnostics"]
+    assert [(item["code"], item["line"], item["column"]) for item in issues] == [("E0379", 5, 9)]

@@ -363,9 +363,6 @@
             body := body.get(2).children
         let entry = node.kind == 'MainDeclaration'
         let entry_result = entry and self.main_result(result, asynchronous)
-        if entry and parameters.len() > 0:
-            self.skip(node.token)
-            return
         if entry and not entry_result and result not in ['none', 'int32']:
             let message = asynchronous ?
                 'async main must return None, int32, Result[None, PipelineError], Result[None, IoError], Result[None, NetError], Result[None, ProcessError], Result[None, SharedError], Result[None, WorkerError], Result[None, MatrixError], Result[None, RandomError], or Result[None, Error]' :
