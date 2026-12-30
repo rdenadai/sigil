@@ -138,9 +138,13 @@
         return (initial, assigned)
 
     fn restore_fields(self, state: tuple[set[string], set[string]]) -> None:
+        if not self.constructor:
+            return
+        # Tuple fields are frozen snapshots. Later statements can still
+        # initialize fields, so both working sets must be mutable again.
         let (initial, assigned) = state
-        self.initialized_fields := initial
-        self.assigned_fields := assigned
+        self.initialized_fields := self.copy_fields(initial)
+        self.assigned_fields := self.copy_fields(assigned)
 
     fn class_assignment(self, node: Node, left: Node, layout: ClassLayout, binding: int64, receiver_kind: string,
                         projected: Option[Node] = None) -> string:
