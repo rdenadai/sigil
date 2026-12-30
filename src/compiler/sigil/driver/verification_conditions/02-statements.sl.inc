@@ -25,6 +25,9 @@
             let value = try self.unknown(declared)
             arguments.append(value)
             self.parameters.append(NamedTerm(parameter.value, self.contents(value, self.cells)))
+        if routine.return_type.starts_with('float') and self.has_contract(routine):
+            # The code made for a contract holds the result, which has to have a translation.
+            let _ = try self.modelled(routine.return_type, subject.node)
         let target = Target(subject.unit, routine)
         self.subject_target := target
         self.open.append(self.program.source_of(target))

@@ -252,7 +252,7 @@ export class Program:
         let bindings: map[string, string] = {}
         if arguments.len() == layout.generics.names.len():
             for index in 0..arguments.len():
-                bindings.set(layout.generics.names.get(index), arguments.get(index))
+                bindings.set(`${layout.generics.names.get(index)}`, arguments.get(index))
         let names: list[string] = []
         let kinds: list[string] = []
         for field in layout.fields:
@@ -395,16 +395,20 @@ export class Program:
         if node.kind != 'CallExpression' and node.kind != 'RecordLiteral':
             return
         let kind = self.units.get(unit).kinds.get(node_site(node), '')
-        if kind == '' or seen.contains(kind):
+        if kind == '' or seen.contains(kind) or (node.kind == 'CallExpression') != kind.starts_with('.refined.'):
             return
         seen.add(kind)
+        self.type_callees(unit, kind, found, seen)
+
+    # The functions that the conditions of a type call.
+    fn type_callees(self, unit: int64, kind: string, found: list[Target], seen: set[string]) -> None:
         let conditions: list[Node] = []
         let name = ''
-        if node.kind == 'CallExpression' and kind.starts_with('.refined.'):
+        if kind.starts_with('.refined.'):
             for layout in self.refinements(unit, kind):
                 conditions.append(layout.node.children.get(1))
                 name := layout.node.value
-        else if node.kind == 'RecordLiteral':
+        else:
             let layout = self.record(unit, kind)
             if layout is RecordLayout:
                 for clause in layout.invariants:
@@ -420,6 +424,24 @@ export class Program:
                     found.append(callee)
                     continue
             self.condition_callees(owner, part, found, seen)
+
+    # Whether the conditions of a type lead back to themselves, so that only their result is known.
+    pub fn type_recurs(self, unit: int64, kind: string) -> bool:
+        let pending: list[Target] = []
+        self.type_callees(unit, kind, pending, {kind})
+        let seen: set[string] = {}
+        let index: int64 = 0
+        loop index < pending.len():
+            let current = pending.get(index)
+            index += 1
+            if not seen.add(self.source_of(current)):
+                continue
+            for node in nodes_of(current.routine.body):
+                if (node.kind == 'CallExpression' or node.kind == 'RecordLiteral') and self.units.get(current.unit).kinds.get(node_site(node), '') == kind:
+                    return true
+            for callee in self.callees(current):
+                pending.append(callee)
+        return false
 
     pub fn reaches(self, start: Target, wanted: string) -> bool:
         let pending: list[Target] = [start]

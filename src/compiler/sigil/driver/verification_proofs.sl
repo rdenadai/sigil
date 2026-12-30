@@ -193,4 +193,5 @@ export class Proofs:
         for source in conditions.uses:
             if not self.proven.contains(source):
                 names.append(`'{source.split(' ').pop() ?? source}'`)
+        names.sort()
         return `it rests on {' and '.join(names)}, which has no complete proof`
