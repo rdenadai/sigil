@@ -340,6 +340,12 @@ EXPECTED_OUTPUTS = {
         "id: the number 8\npaid: the flag true\nnote: nothing\ntags: 2 items\naddress: 2 fields\n"
         "{id: 8, paid: true, note: None, tags: [new, 1.5], address: {city: Rio, number: 10}}\n2\ntrue\ntrue\nfalse\ntrue\nready\n"
     ),
+    "02-intermediate/41-ip-addresses.sl": (
+        "192.168.10.7 private\n2001:db8::1 other\n::ffff:7f00:1 loopback\n"
+        "'192.168.010.7': a number of an address has no leading zero, at 8\n"
+        "the address has bits after the /24 prefix\n192.168.10.0/24\ntrue\nfalse\ntrue\n"
+        "2001:db8::\n2001:db8::1\n2001:db8::2\n2001:db8::3\n::1\n::2\n"
+    ),
     "02-intermediate/32-uuids.sl": (
         "true\n7\nfalse\nBia\n4fd35a71-71ef-5a55-a9d9-aa75c889a6d0\ntrue\n"
         + "550e8400-e29b-41d4-a716-446655440000\n" * 3

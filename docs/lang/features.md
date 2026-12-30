@@ -157,6 +157,7 @@ Designs without a guide page are in the
 | [Workers and channels](04-expert/16-workers.md) | [045](../proposals/045-workers-and-isolates.md) | [`21f-workers.sl`](../examples/04-expert/21f-workers.sl) | implemented |
 | [Memory and the order of changes](04-expert/19-memory-safety.md) | [045](../proposals/045-workers-and-isolates.md) | [`21f-workers.sl`](../examples/04-expert/21f-workers.sl) | implemented |
 | [Worker pools](04-expert/16-workers.md#several-workers-for-one-queue) | [070](../proposals/070-worker-pools.md) | [`21i-worker-pools.sl`](../examples/04-expert/21i-worker-pools.sl) | implemented |
+| [IP addresses and CIDR](std/network/ip.md) | [104](../proposals/104-ip-addresses-and-cidr.md) | [`41-ip-addresses.sl`](../examples/02-intermediate/41-ip-addresses.sl) | implemented |
 | [TLS](std/network/net.md#tls) | [072](../proposals/072-tls.md) | [`21l-tls.sl`](../examples/04-expert/21l-tls.sl) | implemented |
 | [TCP servers](std/network/net.md#servers) | [064](../proposals/064-tcp-servers.md) | [`21g-tcp-server.sl`](../examples/04-expert/21g-tcp-server.sl) | implemented |
 | [C functions, structs, exports](04-expert/09-c-ffi.md) | [038](../proposals/038-ffi.md) | [`28-c-ffi.sl`](../examples/04-expert/28-c-ffi.sl) | implemented |
