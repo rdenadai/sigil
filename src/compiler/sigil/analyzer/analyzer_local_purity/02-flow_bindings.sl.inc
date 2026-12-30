@@ -118,6 +118,10 @@
         else:
             self.flow_failed := true
             return
+        # Junction assignment writes the field on each contained receiver,
+        # not on the fresh storage allocated for the junction itself.
+        if holder >= 0 and location is Annotation and location.reference_module == '@junction-write':
+            holder := self.flow.arena.field(holder, '*')
         loop holder >= 0 and part.kind == 'ClassMemberAccess' and part.children.len() == 1:
             holder := self.flow.arena.field(holder, part.value)
             part := part.children.get(0)

@@ -197,6 +197,8 @@
             return self.scan_closure(frame, node, module_name)
         if node.kind == 'Identifier':
             return self.read_name(frame, node, module_name)
+        if node.kind == 'OwnedDeclaration':
+            return self.scan_value(frame, node.children.get(0), module_name, always)
         if node.kind in ['VariableDeclaration', 'ConstantDeclaration']:
             let value: int64 = -1
             let index: int64 = node.children.len() > 0 and node.children.get(0).kind == 'TypeAnnotation' ? 1 : 0
@@ -273,7 +275,7 @@
                 if child.kind != 'MatrixShape':
                     let _ = self.scan_value(frame, child, module_name)
             return arena.make(fresh=self.flow.step)
-        if node.kind in ['ListLiteral', 'ArrayLiteral', 'MapLiteral', 'SetLiteral', 'TupleLiteral']:
+        if node.kind in ['ListLiteral', 'ArrayLiteral', 'MapLiteral', 'SetLiteral', 'TupleLiteral', 'JunctionLiteral']:
             let value = arena.make(fresh=self.flow.step)
             for index in 0..node.children.len():
                 let child = node.children.get(index)

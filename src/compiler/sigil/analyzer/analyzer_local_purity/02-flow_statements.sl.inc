@@ -122,7 +122,7 @@
         for index in 0..names.len():
             let target = names.get(index)
             let counter = names.len() == 2 and index == 0 and family != 'map'
-            if target.value != '_':
+            if target.kind != 'WildcardPattern' and target.value != '_':
                 self.bind_name(frame, target, counter ? -1 : element, module_name, true, false)
         let previous = self.repeat()
         let _ = self.scan_value(frame, node.children.get(2), module_name)
