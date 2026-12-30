@@ -41,6 +41,7 @@ export class CheckedMethodUse:
         self.help = help
 
 export class ProtocolPlacement:
+    pub display: string = ''
     pub concrete: string
     pub requirement: string
     pub generics: GenericParameters

@@ -17,7 +17,7 @@ from analyzer_ffi import c_llvm_type, compiler_c_signature, is_c_callback, is_c_
 from analyzer_iterators import PIPELINE_ERROR_KIND, first_yield
 from analyzer_flow import after_contracts, assignment_names, block_falls_through, leading_contracts, loop_break_names, loop_has_break, loop_never_exits, loop_repeated_names
 from analyzer_purity import PurityFailure, prove_pure, purity_site
-from analyzer_local_purity import prove_contract_conditions, prove_local_purity
+from analyzer_local_purity import prove_contract_conditions, prove_local_purity, prove_operation_purity
 from analyzer_ownership import analyze_owned_body
 from analyzer_pipes import lower_pipe_stage, replace_pipe_placeholder
 from analyzer_matrix import MATRIX_ERROR_KIND, broadcast_shapes, literal_matrix_shape, matrix_context, matrix_conversion, matrix_element, matrix_integer_exact, matrix_is_elementwise, matrix_is_reduction, matrix_method_requirement, matrix_reduction_element

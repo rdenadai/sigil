@@ -480,10 +480,22 @@
         signature.effects := declared.effects
         return signature
 
+    # A joined bound keeps the strongest purity promise for duplicate methods.
+    fn method_bounds(self, bounds: list[string], name: string) -> list[string]:
+        if bounds.len() < 2:
+            return bounds
+        for bound in bounds:
+            let layout = self.records.protocol_layout(bound)
+            if layout is RecordLayout:
+                let method = layout.methods.get(name)
+                if method is ClassMethod and method.signature.pure:
+                    return [bound]
+        return bounds
+
     fn generic_static_member(self, node: Node, expected: string) -> string:
         let member = node.children.get(0)
         let receiver = `${node.value}`
-        for bound in self.active_generics.bounds.get(node.value, []):
+        for bound in self.method_bounds(self.active_generics.bounds.get(node.value, []), member.value):
             let layout = self.records.protocol_layout(bound)
             if layout is not RecordLayout:
                 continue
@@ -498,6 +510,12 @@
                 return ''
             if not self.associated_member_available(layout, bound, member):
                 return ''
+            let caller = self.current_signature
+            if caller is Signature and caller.pure:
+                let use = PureMethodUse { receiver: receiver, bound: bound, name: member.value, subject: self.scope,
+                                          promised: method.signature.pure, is_static: true }
+                if not caller.pure_methods.contains(use):
+                    caller.pure_methods.append(use)
             let signature = self.bound_method_signature(layout, bound, method, receiver)
             self.track_blocking_call(member, signature)
             let result = self.call_signature(member, signature, expected)
@@ -516,7 +534,7 @@
                 self.records.covers(receiver, CORE_STRINGABLE, self.active_generics)):
                 return self.provided_text_member(None, receiver, member, -1)
             let bounds = self.active_generics.bounds.get(receiver.slice(1, receiver.len()), [])
-            for bound in bounds:
+            for bound in self.method_bounds(bounds, member.value):
                 let layout = self.records.protocol_layout(bound)
                 if layout is not RecordLayout:
                     continue

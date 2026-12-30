@@ -282,6 +282,12 @@
             return PurityFailure { token: site.token }
         let kind = self.resolved_type(info.variant, module_name)
         let leaf = self.info(invocation, module_name)
+        if leaf is Annotation and self.checking_pure_body and kind.starts_with('$'):
+            let protocol_type = unit.layouts.protocol_layout(leaf.reference_name)
+            if protocol_type is RecordLayout:
+                let method = protocol_type.methods.get(invocation.value)
+                if method is ClassMethod and method.is_static:
+                    return self.protocol_defaults(invocation, method.signature, module_name)
         if leaf is Annotation and leaf.reference_name == FROM_JSON:
             let reader = unit.layouts.builtin_json_reader(kind)
             let library = self.units.get(JSON_MODULE)
@@ -373,6 +379,8 @@
             let unit = self.units.get(module_name)
             if (binding is Binding and unit is ModuleExports and
                 unit.layouts.base(self.resolved_type(binding.type_name, module_name)) == 'PureCallable'):
+                if binding.scope == 'module' and not binding.mutable and binding.name.starts_with('.decorator.') and binding.name.ends_with('.slot'):
+                    return None
                 return self.storage(binding, site, writing=false)
         if address != '' and address != '@builtin-spread' or info.binding_index >= 0:
             return PurityFailure { token: site.token }

@@ -1,0 +1,74 @@
+    fn first_impurity(self, frame: Frame) -> Option[PurityFailure]:
+        let facts = frame.facts
+        let choice = self.first_of(frame)
+        if choice < 0:
+            return None
+        let fact = facts.found.get(choice)
+        let causes = facts.reasons.get(choice)
+        let steps = self.chain(self.ordered_causes(fact, causes).get(0), causes)
+        let first = steps.get(0)
+        let token = self.sites.get(first.site)
+        if token is not Token:
+            self.flow_failed := true
+            return None
+        let last = first
+        let note = ''
+        for position in 1..steps.len():
+            let index = int64(last.callee)
+            let name = self.names.get(index, self.flow.frames.get(index).name)
+            last := steps.get(position)
+            let step = `'{name}' {last.text} at line {last.line}`
+            note := note == '' ? step : `{note}; {step}`
+        let description = first.site == last.site ? first.text : `{first.text}, which {last.text}`
+        let code = 'E0390'
+        if fact.kind in ['parameter', 'capture', 'handler']:
+            code := 'E0391'
+            if fact.kind == 'parameter':
+                description := fact.subject == 'self' ? 'changes `self`' : `changes its parameter '{fact.subject}'`
+            else if fact.kind == 'capture':
+                description := 'changes a value of the function around it'
+            else:
+                description := 'changes a value that comes from a handler or a `perform`'
+            if note == '':
+                note := `The function {first.text}`
+        return PurityFailure { token: token, description: description, code: code, action: first.text,
+                               reason: last.text, note: note, help: last.help }
+
+    fn scan_purity(self, signature: Signature, module_name: string, owner: string) -> Option[PurityFailure]:
+        let frame = self.scan_body(signature, module_name, owner)
+        if self.flow_failed:
+            return None
+        self.finish_flow()
+        for fact in frame.facts.found:
+            if fact.kind in ['bound', 'promise']:
+                let parameter = fact.subject.starts_with('$') ? fact.subject.slice(1, fact.subject.len()) : fact.subject
+                let layout = self.classes.get(owner)
+                if (not signature.pure or frame.index != 0 or
+                    not signature.generics.names.contains(parameter) and
+                    (layout is not ClassLayout or not layout.generics.names.contains(parameter))):
+                    self.flow_failed := true
+                    return None
+                let use = PureMethodUse { receiver: fact.subject, bound: '@operation', name: fact.method,
+                                          subject: signature.name, promised: false }
+                if not signature.pure_methods.contains(use):
+                    signature.pure_methods.append(use)
+        return self.first_impurity(frame)
+
+    pub fn scan_operation(self, kind: string, operation: string, token: Token, module_name: string) -> Option[PurityFailure]:
+        let frame = self.flow.create(operation)
+        let site = Node('CallExpression', operation, token, [])
+        let value = self.flow.outside(AliasRoot { kind: 'parameter', owner: 'self', frame: frame.index })
+        if operation == 'equals':
+            self.compare(frame, site, module_name, kind, value, value)
+        else if operation == 'copy()':
+            self.copy_keys(frame, site, module_name, kind, value)
+        else:
+            let cells = operation == 'compare' ? [value, value] : [value]
+            let _ = self.operate(frame, site, module_name, kind, operation, cells)
+        if self.flow_failed:
+            return PurityFailure { token: token }
+        self.finish_flow()
+        for fact in frame.facts.found:
+            if fact.kind in ['bound', 'promise']:
+                return PurityFailure { token: token }
+        return self.first_impurity(frame)

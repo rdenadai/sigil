@@ -1,0 +1,200 @@
+    # The compiler invokes methods implicitly when it shows a value, compares
+    # elements, or re-indexes keys after a copy. The receiver can be a subclass.
+    fn core_call(self, frame: Frame, site: Node, module_name: string, owner: ClassLayout, method: ClassMethod,
+                 cells: list[int64], overriding: bool = false, receiver_kind: string = '') -> int64:
+        let signature = method.signature
+        let offset: int64 = method.is_static ? 0 : 1
+        if method.is_abstract or method.derived != '' or cells.len() != signature.parameters.len() + offset:
+            self.flow_failed := true
+            return -1
+        let arguments: map[string, int64] = {}
+        if not method.is_static:
+            arguments.set('self', cells.get(0))
+        for index in 0..signature.parameters.len():
+            arguments.set(signature.parameters.get(index).value, cells.get(index + offset))
+        let display = `{owner.node.value}.{signature.name}`
+        let verb = overriding ? 'can call the override' : 'calls'
+        let text = `{verb} '{display}'`
+        let types: map[string, string] = {}
+        if owner.generics.names.len() > 0:
+            let unit = self.units.get(module_name)
+            if unit is not ModuleExports:
+                self.flow_failed := true
+                return -1
+            let projected = unit.layouts.class_as(receiver_kind, owner.name)
+            if projected == '':
+                # An unbound generic subclass can choose any type at run time.
+                frame.facts.add(Fact { kind: 'unknown' }, self.reason(site, module_name, text))
+                return -1
+            types := unit.layouts.class_bindings(projected)
+            let names: list[string] = []
+            for parameter in owner.generics.names:
+                let actual = types.get(`${parameter}`, '')
+                if actual == '':
+                    self.flow_failed := true
+                    return -1
+                names.append(unit.layouts.shown(actual, source_types=true))
+            let label = ', '.join(names)
+            text := `{text} with {label}`
+        let callee = self.scan_body(signature, owner.module_name, owner.name, types)
+        if not callee.done:
+            self.flow_failed := true
+            return -1
+        let cause = self.reason(site, module_name, text, `{callee.index}`)
+        let call = LocalCall(callee.index, arguments, cause)
+        call.result := self.flow.arena.make(opaque=true)
+        frame.local_calls.append(call)
+        return call.result
+
+    fn text_parts(self, kind: string, unit: ModuleExports) -> list[string]:
+        let family = unit.layouts.base(kind)
+        if family not in ['Option', 'Result', 'Union', 'map', 'array', 'tuple', 'tuple...', 'list', 'set', 'any', 'all']:
+            return []
+        let members = unit.layouts.arguments(kind)
+        if family == 'array':
+            return [members.get(0)]
+        return members
+
+    fn key_type(self, kind: string, unit: ModuleExports) -> string:
+        if unit.layouts.base(kind) in ['map', 'set']:
+            return unit.layouts.arguments(kind).get(0)
+        return ''
+
+    fn operate(self, frame: Frame, site: Node, module_name: string, kind: string, operation: string,
+               cells: list[int64]) -> int64:
+        let unit = self.units.get(module_name)
+        let arena = self.flow.arena
+        let result = arena.make()
+        if unit is not ModuleExports or kind == '':
+            self.flow_failed := true
+            return result
+        if self.structural(kind, unit, {}) or unit.layouts.base(kind) == 'Matrix':
+            return result
+        let family = unit.layouts.base(kind)
+        let members = self.text_parts(kind, unit)
+        if members.len() > 0:
+            for index in 0..members.len():
+                let parts: list[int64] = []
+                for cell in cells:
+                    let part = cell
+                    if cell >= 0 and family not in ['Option', 'Result', 'Union']:
+                        part := arena.field(cell, family == 'tuple' ? `{index}` : '*')
+                    parts.append(part)
+                let inner = self.operate(frame, site, module_name, members.get(index), operation, parts)
+                if operation == 'clone':
+                    let _ = arena.join(arena.field(result, '*'), inner)
+            return result
+        if kind.starts_with('$'):
+            frame.facts.add(Fact { kind: 'bound', subject: kind, method: operation },
+                            self.reason(site, module_name, `calls '{kind}.{operation}'`))
+            self.flow.leak(frame, cells, self.reason(site, module_name, `calls '{kind}.{operation}', which can change it`),
+                           kind, operation)
+            return result
+        let layout = self.classes.get(family)
+        let interface_layout = unit.layouts.protocol_layout(kind)
+        if interface_layout is RecordLayout:
+            let required = interface_layout.methods.get(operation)
+            if required is ClassMethod and required.signature.pure:
+                return result
+        if layout is not ClassLayout and interface_layout is not RecordLayout:
+            self.flow_failed := true
+            return result
+        let seen: set[string] = {}
+        for concrete in self.classes.values():
+            if concrete.is_abstract:
+                continue
+            if layout is ClassLayout:
+                if not concrete.order.contains(family):
+                    continue
+            else if unit.layouts.value_conformance(concrete.self_kind, kind, GenericParameters()) != '':
+                continue
+            # A module can be specialized with a class known only to its
+            # caller. Resolve the method in the class's defining module.
+            let source = self.units.get(concrete.module_name)
+            if source is not ModuleExports:
+                self.flow_failed := true
+                return result
+            if not source.layouts.has_core_method(concrete.self_kind, operation, allow_user_effects=true):
+                continue
+            for name in concrete.order:
+                let owner = self.classes.get(name)
+                if owner is not ClassLayout:
+                    self.flow_failed := true
+                    return result
+                let method = owner.methods.get(operation)
+                if method is ClassMethod:
+                    if seen.add(owner.name):
+                        let value = self.core_call(frame, site, module_name, owner, method, cells, receiver_kind=kind)
+                        if operation == 'clone':
+                            let _ = arena.join(result, value)
+                    break
+        return result
+
+    fn compare(self, frame: Frame, site: Node, module_name: string, kind: string, left: int64, right: int64) -> None:
+        let _ = self.operate(frame, site, module_name, kind, 'equals', [left, right])
+        let _ = self.operate(frame, site, module_name, kind, 'equals', [right, left])
+        self.copy_keys(frame, site, module_name, kind, left)
+        self.copy_keys(frame, site, module_name, kind, right)
+
+    fn look_up(self, frame: Frame, site: Node, module_name: string, kind: string, element: int64, value: int64) -> None:
+        let _ = self.operate(frame, site, module_name, kind, 'hash', [element])
+        let _ = self.operate(frame, site, module_name, kind, 'hash', [value])
+        self.compare(frame, site, module_name, kind, element, value)
+
+    fn copy_keys(self, frame: Frame, site: Node, module_name: string, kind: string, value: int64) -> None:
+        let unit = self.units.get(module_name)
+        if unit is not ModuleExports or self.structural(kind, unit, {}):
+            return
+        if kind.starts_with('$'):
+            let _ = self.operate(frame, site, module_name, kind, 'copy()', [value])
+        let key = self.key_type(kind, unit)
+        if key != '':
+            let keys = value >= 0 ? self.flow.arena.field(value, '*') : -1
+            self.look_up(frame, site, module_name, key, keys, keys)
+        for member in self.text_parts(kind, unit):
+            let part = value >= 0 ? self.flow.arena.collapse(value) : -1
+            self.copy_keys(frame, site, module_name, member, part)
+
+    fn scan_operator(self, frame: Frame, node: Node, module_name: string) -> int64:
+        let unit = self.units.get(module_name)
+        if unit is not ModuleExports:
+            self.flow_failed := true
+            return -1
+        let cells: list[int64] = []
+        let types: list[string] = []
+        for child in node.children:
+            if child.kind != 'TemplateText':
+                let value = self.scan_value(frame, child, module_name)
+                let kind = self.kind(child, module_name)
+                cells.append(value)
+                types.append(kind)
+                if node.kind == 'StringTemplate' or node.kind == 'CastExpression' and node.value in ['string', 'STRING']:
+                    let _ = self.operate(frame, child, module_name, kind, 'to_string', [value])
+        if node.kind == 'StringTemplate' or node.kind == 'CastExpression' and node.value in ['string', 'STRING']:
+            return -1
+        if node.kind == 'UnaryExpression' and node.token.kind in ['++', '--']:
+            self.assign(frame, node, -1, module_name, false)
+        if node.kind in ['BinaryExpression', 'LogicalExpression'] and cells.len() == 2:
+            let left = cells.get(0)
+            let right = cells.get(1)
+            let kind = types.get(0)
+            if node.token.kind in ['==', '!=']:
+                self.compare(frame, node, module_name, kind, left, right)
+                return -1
+            if node.token.kind in ['<', '<=', '>', '>=']:
+                let _ = self.operate(frame, node, module_name, kind, 'compare', [left, right])
+                return -1
+            if node.token.kind == 'IN' or node.value == 'not in':
+                let key = self.key_type(types.get(1), unit)
+                let element = right >= 0 ? self.flow.arena.field(right, '*') : -1
+                if key != '':
+                    self.look_up(frame, node, module_name, key, element, left)
+                else:
+                    self.compare(frame, node, module_name, kind, element, left)
+                return -1
+        if unit.layouts.base(self.kind(node, module_name)) == 'Matrix':
+            return self.flow.arena.make(fresh=self.flow.step)
+        for kind in types:
+            if self.can_change(kind):
+                self.flow_failed := true
+        return -1

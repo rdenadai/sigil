@@ -5,6 +5,34 @@
         self.error(token, 'E0381', `Record field cannot store '{self.records.shown(unsupported, source_types=true)}'`)
         return false
 
+    fn check_override_types(self, base: ClassLayout, owner: ClassLayout, name: string, call: CopyCall) -> None:
+        # An override can rename a method's type parameters. Match them by
+        # position, as the virtual call does, before following its promises.
+        let declared = call.target.generics.names
+        let checked: set[string] = {}
+        for concrete in self.class_order:
+            if concrete.is_abstract or not concrete.order.contains(base.name):
+                continue
+            let holder = self.find_class_owner(concrete, name, true)
+            if holder is not ClassLayout or holder.name == owner.name or not checked.add(holder.name):
+                continue
+            let implementation = holder.methods.get(name)
+            if implementation is not ClassMethod:
+                continue
+            let parameters = implementation.signature.generics.names
+            if parameters.len() != declared.len():
+                continue
+            let bindings: map[string, string] = {}
+            for index in 0..declared.len():
+                let parameter = declared.get(index)
+                let actual = call.bindings.get(`${parameter}`)
+                if actual is string:
+                    let key = parameters.get(index)
+                    bindings.set(`${key}`, actual)
+            let specialized = CopyCall(call.caller, implementation.signature, bindings, call.token)
+            specialized.overrides_only := true
+            self.copy_calls.append(specialized)
+
     fn check_specialized_copies(self) -> None:
         # Signatures precede their bodies. Propagate each pending use through
         # generic callers until the call that supplies the concrete type.
@@ -55,6 +83,18 @@
                 call.methods := methods
 
     fn check_specialized_method(self, use: PureMethodUse, kind: string, call: CopyCall) -> bool:
+        if use.bound == '@operation':
+            let failure = prove_operation_purity(kind, use.name, call.token, self.module_name, self.exports, self.modules)
+            if failure is not PurityFailure:
+                return true
+            if failure.description == '':
+                self.skip(call.token)
+            else:
+                let actual = self.records.shown(kind, source_types=true)
+                let method = `{actual}.{use.name}`
+                self.error(call.token, 'E0393', `'{use.subject}' is declared pure but '{method}' is not`,
+                           help=`Remove the effects of '{method}', or use another type`)
+            return false
         let layout = self.classes.get(self.records.base(kind))
         if layout is not ClassLayout:
             self.skip(call.token)
@@ -64,6 +104,8 @@
             return false
         let checked: set[string] = {}
         for concrete in self.class_order:
+            if use.is_static and concrete.name != layout.name:
+                continue
             if concrete.is_abstract or not concrete.order.contains(layout.name):
                 continue
             let owner = self.find_class_owner(concrete, use.name, true)
@@ -79,7 +121,7 @@
             self.skip(call.token)
             return false
         let method = owner.methods.get(use.name)
-        if method is not ClassMethod or method.is_abstract or method.is_static:
+        if method is not ClassMethod or method.is_abstract or method.is_static != use.is_static:
             self.skip(call.token)
             return false
         if method.signature.pure:

@@ -537,8 +537,16 @@
                     loop root.kind == 'ReceiverMember':
                         root := root.children.get(0)
                     let precondition = self.method_precondition_signature(receiver, owner, name)
-                    let result = self.call_signature(invocation, self.member_signature(receiver, owner, method), expected,
-                                                     obligation_anchor=root.token, inherited_precondition=precondition, routed_receiver=routed_receiver)
+                    let signature = self.member_signature(receiver, owner, method)
+                    let first_call = self.copy_calls.len()
+                    let result = self.call_signature(invocation, signature, expected, obligation_anchor=root.token,
+                                                     inherited_precondition=precondition, routed_receiver=routed_receiver)
+                    if not on_class and signature.generics.names.len() > 0 and result != '':
+                        for index in first_call..self.copy_calls.len():
+                            let call = self.copy_calls.get(index)
+                            if call.target is signature:
+                                self.check_override_types(layout, owner, name, call)
+                                break
                     self.annotate(member, result, fallback ? '@method-fallback' : '@method', owner.name, variant=receiver)
                     if on_class:
                         self.annotate(node, result, '@static-receiver', layout.name, variant=receiver)

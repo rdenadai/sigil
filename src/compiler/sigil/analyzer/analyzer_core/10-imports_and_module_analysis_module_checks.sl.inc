@@ -132,6 +132,11 @@
         for reference in self.pure_callbacks:
             let routine = reference.target
             let name = routine.name.starts_with('<lambda:') ? 'This function' : `'{routine.name}'`
+            if routine.name.starts_with('.decorator.') and routine.name.ends_with('.original'):
+                let parts = routine.name.split('.')
+                if parts.len() == 6:
+                    let original = parts.get(4)
+                    name := `'{original}'`
             let note = 'A pure function is needed because the type that receives it ends with `& {}`'
             if routine.blocking:
                 self.error(reference.token, 'E0393', `{name} is not pure: it can block`, note=note)
@@ -156,12 +161,61 @@
                     let where = address == self.module_name ? `See line {failure.token.line}. ` : ''
                     self.error(reference.token, 'E0393', `{name} is not pure: it {failure.description}`, note=`{where}{note}`)
 
+    # A compiler-provided witness visits every object inside the value.
+    # For equality of sets and maps that includes hashing their keys again.
+    fn check_provided_purity(self, placement: ProtocolPlacement, required: RecordLayout) -> None:
+        for name, method in required.methods:
+            if not method.signature.pure:
+                continue
+            let label = match name:
+                'to_string' => 'text'
+                'equals' => `'=='`
+                'hash' => 'hash'
+                'compare' => 'order'
+                'clone' => 'copy'
+                _ => ''
+            if label == '':
+                self.skip(placement.token)
+                return
+            let failure = prove_operation_purity(placement.concrete, name, placement.token,
+                                                 self.module_name, self.exports, self.modules)
+            if failure is not PurityFailure:
+                continue
+            if failure.description == '':
+                self.skip(placement.token)
+                return
+            let actual = self.records.shown(placement.concrete, source_types=true)
+            let subject = `'{actual}' does not fit '{required.source_name}': its {label} is not pure`
+            let note = `A pure function is needed because the protocol declares '{name}' pure`
+            self.error(placement.token, 'E0393', `{subject}: {failure.action}`, note=note)
+
     fn check_pure_protocol_dispatch(self) -> None:
+        for use in self.bound_checks:
+            for parameter, bounds in use.generics.bounds:
+                let kind = use.bindings.get(`${parameter}`, '')
+                if kind == '' or kind.starts_with('$'):
+                    continue
+                let names: list[string] = []
+                for bound in bounds:
+                    names.append(self.records.shown(bound, source_types=true))
+                for bound in bounds:
+                    let required = self.records.protocol_layout(bound)
+                    if required is not RecordLayout:
+                        continue
+                    for method in required.methods.values():
+                        if method.signature.pure:
+                            let placement = ProtocolPlacement(kind, bound, use.active, use.token)
+                            placement.display := ' & '.join(names)
+                            self.pure_protocol_placements.append(placement)
+                            break
         for placement in self.pure_protocol_placements:
             let required = self.records.protocol_layout(placement.requirement)
-            let base = self.classes.get(placement.concrete)
-            if required is not RecordLayout or base is not ClassLayout:
+            let base = self.classes.get(self.records.base(placement.concrete))
+            if required is not RecordLayout:
                 self.skip(placement.token)
+                continue
+            if base is not ClassLayout:
+                self.check_provided_purity(placement, required)
                 continue
             let checked: set[string] = {}
             for instance in self.class_order:
@@ -172,6 +226,8 @@
                     break
                 for name, requirement in required.methods:
                     if not requirement.signature.pure:
+                        continue
+                    if requirement.is_static and instance.name != base.name:
                         continue
                     let owner = self.find_class_owner(instance, name, method=true)
                     if owner is not ClassLayout or owner.module_name != self.module_name:
@@ -184,13 +240,14 @@
                     if not checked.add(`{owner.name}.{name}`):
                         continue
                     let failure = prove_local_purity(implementation.signature, self.module_name, self.exports,
-                                                       self.modules, owner=owner.name)
+                                                       self.modules, owner=owner.name, supplied=implementation.signature.parameters.len())
                     if failure is not PurityFailure:
                         continue
                     if failure.description == '':
                         self.skip(placement.token)
                     else:
-                        let subject = `'{base.node.value}' does not fit '{required.source_name}': '{owner.node.value}.{name}' is not pure`
+                        let display = placement.display == '' ? required.source_name : placement.display
+                        let subject = `'{base.node.value}' does not fit '{display}': '{owner.node.value}.{name}' is not pure`
                         let note = `See line {failure.token.line}. A pure function is needed because the protocol declares '{name}' pure`
                         self.error(placement.token, 'E0393', `{subject}: it {failure.description}`, note=note)
                     break

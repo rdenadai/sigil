@@ -1,9 +1,12 @@
+from purity_cells import AliasRoot
+from purity_facts import Fact, Cause, before, not_effect
+from purity_frames import Frame, Frames, LocalCall
 from analyzer_scalars import minimum_integer_magnitude, refinement_storage
 from analyzer_classes import ClassField, ClassLayout, ClassMethod
 from analyzer_collections import mutates_collection
 from analyzer_purity import PurityFailure
 from analyzer_records import EnumLayout, FROM_JSON, JSON_MODULE, ModuleExports, RecordField, RecordLayout, RefinementLayout
-from analyzer_symbols import Annotation, Binding, Signature
+from analyzer_symbols import Annotation, Binding, GenericParameters, PureMethodUse, Signature
 from analyzer_text import text_scalar
 from lexer_core import Token
 from parser_ast import Node
@@ -17,6 +20,23 @@ fn impurity_at(node: Node, action: string) -> PurityFailure:
 record BorrowedParameter:
     token: Token
     name: string
+
+class ValueCall:
+    pub frame: int64
+    pub value: int64
+    pub arguments: list[int64]
+    pub site: Cause
+    pub name: string
+    pub result: int64 = -1
+    pub promised: bool = false
+    pub seen: set[string] = {}
+
+    fn new(frame: int64, value: int64, arguments: list[int64], site: Cause, name: string):
+        self.frame = frame
+        self.value = value
+        self.arguments = arguments
+        self.site = site
+        self.name = name
 
 # A function of scalar values starts without mutable state from its caller. For structural
 # inputs, only an unassigned local collection literal guarantees fresh storage. Its items can
@@ -45,6 +65,17 @@ class LocalPurity:
     local_callbacks: set[string] = {}
     fresh_instances: map[string, string] = {}
     constructor_owner: string = ''
+    flow: Frames = Frames()
+    value_calls: list[ValueCall] = []
+    parameters: map[string, list[string]] = {}
+    flow_failed: bool = false
+    sequence_id: int64 = 0
+    sites: map[string, Token] = {}
+    contexts: map[string, int64] = {}
+    names: map[int64, string] = {}
+    caught: list[int64] = []
+    handled: list[set[string]] = []
+    handles: list[int64] = []
 
     fn new(home: string, entry: ModuleExports, imports: map[string, ModuleExports]):
         self.units.set(home, entry)

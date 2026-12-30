@@ -295,7 +295,7 @@
             self.skip(member.token)
             return ''
         if (binding >= 0 and not self.bindings.get(binding).mutable and
-            not self.bindings.get(binding).scope.ends_with('.catch') and mutates_collection(member.value)):
+            not self.bindings.get(binding).pattern_name and mutates_collection(member.value)):
             self.error(node.token, 'E0366', `Cannot mutate constant {family} '{self.bindings.get(binding).name}'`)
             return ''
         let types = self.records.arguments(receiver)

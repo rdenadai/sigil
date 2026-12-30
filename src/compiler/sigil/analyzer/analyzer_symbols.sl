@@ -81,6 +81,7 @@ export record PureMethodUse:
     name: string
     subject: string
     promised: bool
+    is_static: bool = false
 
 export class Signature:
     pub name: string

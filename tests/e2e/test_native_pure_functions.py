@@ -476,3 +476,65 @@ fn main() -> None:
     assert result.returncode != 0
     assert "E0300" in result.stderr
     assert "Cannot assign list[callable & {}] to list[callable]" in result.stderr
+
+
+@pytest.mark.parametrize("borrowed", [False, True])
+def test_pure_result_alias_reaches_the_callers_argument(tmp_path: Path, borrowed: bool) -> None:
+    source = f"""\
+fn choose(xs: list[int32]) -> list[int32]:
+    return {"xs" if borrowed else "[1]"}
+pure fn build(xs: list[int32]) -> int64:
+    let ys = choose(xs)
+    ys.append(2)
+    return ys.len()
+fn main() -> None:
+    print(build([1]))
+"""
+    result = run_program(tmp_path, source, capture_native_output=True)
+    if borrowed:
+        assert result.returncode != 0
+        assert "E0391" in result.stderr
+        assert "'build' is declared pure but changes its parameter 'xs'" in result.stderr
+    else:
+        assert result.returncode == 0, result.stderr
+        assert result.stdout == "2\n"
+
+
+@pytest.mark.parametrize("noisy", [False, True])
+def test_pure_equality_visits_each_objects_method(tmp_path: Path, noisy: bool) -> None:
+    source = f"""\
+let seen: list[int32] = []
+class Item:
+    pub fn equals(self, other: Self) -> bool:
+        {"seen.append(1)" if noisy else "let _ = 1"}
+        return true
+pure fn equal(xs: list[Item], ys: list[Item]) -> bool:
+    return xs == ys
+fn main() -> None:
+    print(equal([Item()], [Item()]))
+"""
+    result = run_program(tmp_path, source, capture_native_output=True)
+    if noisy:
+        assert result.returncode != 0
+        assert "E0390" in result.stderr
+        assert "changes the module variable 'seen'" in result.stderr
+    else:
+        assert result.returncode == 0, result.stderr
+        assert result.stdout.strip().lower() == "true"
+
+
+def test_temporary_call_result_can_alias_a_pure_argument(tmp_path: Path) -> None:
+    source = """\
+fn pick(xs: list[int32], fresh: bool) -> list[int32]:
+    if fresh:
+        return [1]
+    return xs
+pure fn update(xs: list[int32]) -> None:
+    pick(xs, false).append(2)
+fn main() -> None:
+    update([1])
+"""
+    result = run_program(tmp_path, source, capture_native_output=True)
+    assert result.returncode != 0
+    assert "E0391" in result.stderr
+    assert "'update' is declared pure but changes its parameter 'xs'" in result.stderr

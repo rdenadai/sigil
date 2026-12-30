@@ -619,11 +619,20 @@
             return PurityFailure { token: node.token }
         return self.sequence(node.children, module_name, owner)
 
+export fn prove_operation_purity(kind: string, operation: string, token: Token, module_name: string,
+                                 unit: ModuleExports, imports: map[string, ModuleExports]) -> Option[PurityFailure]:
+    let proof = LocalPurity(module_name, unit, imports)
+    return proof.scan_operation(kind, operation, token, module_name)
+
 export fn prove_local_purity(signature: Signature, module_name: string, unit: ModuleExports,
                              imports: map[string, ModuleExports], allowed_effect: string = '', owner: string = '',
                              supplied: int64 = 0) -> Option[PurityFailure]:
     let proof = LocalPurity(module_name, unit, imports)
     proof.allowed_effect := allowed_effect
+    if allowed_effect == '' and supplied == 0:
+        let failure = proof.scan_purity(signature, module_name, owner)
+        if not proof.flow_failed:
+            return failure
     return proof.prove(signature, module_name, owner, supplied)
 
 fn contract_write(node: Node) -> Option[PurityFailure]:
