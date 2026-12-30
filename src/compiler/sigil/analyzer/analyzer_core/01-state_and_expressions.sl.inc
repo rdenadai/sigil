@@ -328,6 +328,10 @@ export class ScalarAnalysis:
         if node.kind == 'ClassDecoratorGuard':
             return self.expression_type(node.children.get(0), expected)
         if node.kind == 'DecoratorValue':
+            if node.value != '':
+                self.error(node.token, 'E0393', `'{node.value}' is declared pure but its decorator can return a function that is not`,
+                           help='Declare that the decorator returns `(Callable[...] & {})`')
+                return ''
             let target = self.annotation(node.children.get(0))
             let expression = node.children.get(1)
             if target == '':
@@ -359,7 +363,9 @@ export class ScalarAnalysis:
                 actual := self.expression_type(expression, target)
             if actual == '':
                 return ''
-            if not self.records.accepts(target, actual):
+            if (not self.records.accepts(target, actual) or
+                (target.contains('PureCallable[') or actual.contains('PureCallable[')) and
+                self.records.arguments(target) != self.records.arguments(actual)):
                 let kind = self.records.base(self.records.arguments(target).get(0)) == 'ClassValue' ? 'Class' : 'Function'
                 self.error(expression.token, 'E0384', `{kind} decorator must accept and return the same {kind.lower()} value type`)
                 return ''

@@ -21,7 +21,7 @@ fn decorator_result(subject: Node) -> Option[Node]:
         return None
     let parameters = subject.children.get(0)
     let effects = subject.children.get(4)
-    if parameters.value != '++' or subject.children.get(3).children.len() != 0 or effects.children.len() != 0 or effects.value == 'explicit':
+    if parameters.value not in ['++', '+pure+'] or subject.children.get(3).children.len() != 0 or effects.children.len() != 0:
         return None
     let parts: list[Node] = []
     for parameter in parameters.children:
@@ -42,7 +42,23 @@ fn wrapper(subject: Node, slot: string, at: Token) -> Node:
     children.set(2, Node('Block', '', at, [result]))
     return Node(subject.kind, subject.value, subject.token, children)
 
-fn lower_decorated(node: Node) -> list[Node]:
+# The input promise belongs to the original routine. The output promise
+# belongs to the decorator. They need not be the same.
+fn pure_callback(annotation: Node) -> bool:
+    if annotation.kind == 'GroupedReturnType' and annotation.children.len() == 1:
+        return pure_callback(annotation.children.get(0))
+    if annotation.kind != 'TypeAnnotation' or annotation.value != 'CALLABLE' or annotation.children.len() == 0:
+        return false
+    let last = annotation.children.get(annotation.children.len() - 1)
+    return last.kind == 'EffectList' and last.value == 'explicit' and last.children.len() == 0
+
+fn callback_type(source: Node, annotation: Node) -> Node:
+    if not pure_callback(annotation) or source.value != 'CALLABLE':
+        return source
+    let effects = Node('EffectList', 'explicit', source.token, [])
+    return Node('TypeAnnotation', 'CALLABLE', source.token, [...source.children, effects])
+
+fn lower_decorated(node: Node, routines: map[string, Node]) -> list[Node]:
     let exported = node.kind == 'ExportDeclaration' and node.value == 'declaration'
     let subject = exported ? node.children.get(0) : node
     if subject.kind != 'Decorator':
@@ -57,14 +73,28 @@ fn lower_decorated(node: Node) -> list[Node]:
         return [node]
     let setup: list[Node] = []
     let functions: list[Node] = []
-    let expected = Node('TypeAnnotation', 'CALLABLE', at, [result, result])
+    let outer = result
+    let class_decorator = subject.kind == 'ClassDeclaration'
+    let promised = not class_decorator and (subject.children.get(0).value == '+pure+' or subject.children.get(4).value == 'explicit')
     for index in 0..decorators.len():
         let expression = decorators.get(index)
         let name = private_name(at, `value{index}`)
-        let value = Node('DecoratorValue', '', expression.token, [expected, expression])
+        let input = result
+        let output = result
+        let routine = routines.get(expression.value)
+        if (not class_decorator and expression.kind == 'Identifier' and routine is Node and
+            routine.children.get(0).children.len() == 1 and routine.children.get(1).children.len() > 0):
+            let parameter = routine.children.get(0).children.get(0)
+            if parameter.children.len() > 0:
+                input := callback_type(result, parameter.children.get(0))
+            output := callback_type(result, routine.children.get(1).children.get(0))
+        if index == 0:
+            outer := output
+        let expected = Node('TypeAnnotation', 'CALLABLE', at, [input, output])
+        let broken = index == 0 and promised and not pure_callback(output)
+        let value = Node('DecoratorValue', broken ? subject.value : '', broken ? subject.token : expression.token, [expected, expression])
         setup.append(Node('ConstantDeclaration', name, expression.token, [expected, value]))
-    let class_decorator = subject.kind == 'ClassDeclaration'
-    let initial = private_name(at, 'original')
+    let initial = private_name(at, `{subject.value}.original`)
     let value = Node('Identifier', initial, at, [])
     if class_decorator:
         functions.append(exported ? Node('ExportDeclaration', 'declaration', node.token, [subject]) : subject)
@@ -79,9 +109,9 @@ fn lower_decorated(node: Node) -> list[Node]:
         value := class_decorator ? Node('ClassDecoratorGuard', subject.value, expression.token, [applied]) : applied
     setup.append(Node('ReturnStatement', '', at, [value]))
     let initialize = private_name(at, 'initialize')
-    functions.append(generated_routine(initialize, at, result, setup))
+    functions.append(generated_routine(initialize, at, outer, setup))
     let slot = private_name(at, `{subject.value}.slot`)
-    functions.append(Node('ConstantDeclaration', slot, at, [result, Node('CallExpression', initialize, at, [])]))
+    functions.append(Node('ConstantDeclaration', slot, at, [outer, Node('CallExpression', initialize, at, [])]))
     if not class_decorator:
         let dispatch = wrapper(subject, slot, at)
         functions.append(exported ? Node('ExportDeclaration', 'declaration', node.token, [dispatch]) : dispatch)
@@ -105,7 +135,12 @@ fn lower_nested_decorators(node: Node) -> Node:
 
 export fn lower_source_decorators(nodes: list[Node]) -> list[Node]:
     let lowered: list[Node] = []
+    let routines: map[string, Node] = {}
     for node in nodes:
-        for prepared in lower_decorated(node):
+        let subject = node.kind == 'ExportDeclaration' and node.value == 'declaration' ? node.children.get(0) : node
+        if subject.kind == 'FunctionDeclaration':
+            routines.set(subject.value, subject)
+    for node in nodes:
+        for prepared in lower_decorated(node, routines):
             lowered.append(lower_nested_decorators(prepared))
     return lowered
