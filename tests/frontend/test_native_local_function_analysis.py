@@ -223,3 +223,18 @@ fn main() -> None:
 """,
     )
     assert diagnostics == []
+
+
+@pytest.mark.parametrize("operator", ["++", "--"])
+def test_native_lambda_rejects_postfix_on_a_capture(native_frontend: None, tmp_path: Path, operator: str) -> None:
+    [diagnostic] = check_local_functions(
+        tmp_path,
+        f"""fn main() -> None:
+    let n = 1
+    let bump = lambda x: int32 -> int32 => n{operator} + x
+    print(bump(1))
+""",
+    )
+    assert diagnostic["code"] == "E0366"
+    assert diagnostic["message"] == "Cannot assign to captured variable 'n'"
+    assert (diagnostic["line"], diagnostic["column"]) == (3, 44)

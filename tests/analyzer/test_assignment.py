@@ -839,3 +839,17 @@ fn main() -> None:
         SemanticAnalyzer(parse(source)).analyze()
     [error] = raised.value.exceptions
     assert (error.code, error.message) == ("E0300", f"Cannot assign complex to {kind}")
+
+
+@pytest.mark.parametrize("operator", ["++", "--"])
+def test_lambda_cannot_change_a_captured_binding(parse, operator: str) -> None:
+    ast = parse(f"""fn main() -> None:
+    let n = 1
+    let bump = lambda x: int32 -> int32 => n{operator} + x
+    print(bump(1))
+""")
+    with pytest.raises(ExceptionGroup) as raised:
+        SemanticAnalyzer(ast).analyze()
+    (error,) = raised.value.exceptions
+    assert error.code == "E0366"
+    assert error.message == "Cannot assign to captured variable 'n'"
