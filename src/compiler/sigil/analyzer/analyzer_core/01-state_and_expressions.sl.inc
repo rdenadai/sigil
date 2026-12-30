@@ -603,6 +603,10 @@ export class ScalarAnalysis:
                 return ''
             if candidate is Signature and candidate.generics.names.len() == 0 and node.value != 'main':
                 return self.named_function_value(node, candidate, expected)
+            if candidate is None and self.builtin_function(node.value):
+                let help = ''.join(['Call `', node.value, '(...)`, or give a lambda that calls it'])
+                self.error(node.token, 'E0371', `'{node.value}' can only be called: it is not a value`, help=help)
+                return ''
             if candidate is None and self.unresolved_name(node.value):
                 self.error(node.token, 'E0361', `Undefined variable '{node.value}'`)
                 return ''

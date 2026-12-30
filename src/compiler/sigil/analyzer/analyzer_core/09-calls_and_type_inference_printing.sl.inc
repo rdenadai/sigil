@@ -142,7 +142,7 @@
                 arguments.append(child)
                 anchors.append(child.token)
         if arguments.len() != 1:
-            self.error(node.token, 'E0306', `print expects 1 argument(s), got {arguments.len()}`)
+            self.error(node.token, 'E0306', `print expects 1 argument(s), got {arguments.len()}`, help='Provide 1 arguments')
             return ''
         let value = arguments.get(0)
         if value.kind == 'NamedArgument' or value.kind == 'SpreadExpression':
@@ -166,7 +166,9 @@
         if (not self.printable_junctions(kind) or
                 is_c_pointer(kind) and not self.records.contains(kind) or
                 self.records.contains_callable(kind) or self.records.holds_task(kind) or self.holds_cursor(kind)):
-            self.error(anchors.get(0), 'E0307', `print does not support argument type '{self.records.shown(kind)}'`)
+            let message = `print does not support argument type '{self.records.shown(kind)}'`
+            if self.check_composite_text(kind, anchors.get(0), 'E0307', message, {}):
+                self.error(anchors.get(0), 'E0307', message)
             return ''
         if self.records.contains_class(kind) or self.records.protocol_layout(kind) is RecordLayout:
             let shown = self.records.shown(kind, source_types=true)

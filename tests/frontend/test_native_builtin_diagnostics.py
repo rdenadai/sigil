@@ -1,0 +1,40 @@
+"""Native diagnostics for declarations and docs/examples/01-basics/08-builtins-and-casts.sl."""
+
+import json
+from pathlib import Path
+
+import pytest
+
+from src.analyzer.schema import SemanticError
+from tests.analyzer.test_builtin_analysis import analyze
+from tests.frontend.native_check import run_check
+
+
+@pytest.mark.e2e
+@pytest.mark.parametrize(
+    "source",
+    [
+        "fn main() -> None:\n    print(value=1)",
+        "fn main() -> None:\n    len(items=[1])",
+        "fn main() -> None:\n    let callback = len",
+        "fn main() -> None:\n    print((1, spawn))",
+        "fn length[T](value: T) -> int32:\n    return len(value)",
+        "fn main() -> None:\n    print()",
+        "record P:\n    x: int32\nfn main() -> None:\n    let value: P",
+        "fn f[T](x: T) -> None:\n    const value: T",
+        "class Box:\n    x: int32 = 0\nfn main() -> None:\n    let value: Option[Box]",
+        "fn main() -> None:\n    let value: array[int32, 4]",
+    ],
+)
+def test_builtin_and_declaration_errors(tmp_path: Path, request: pytest.FixtureRequest, source: str) -> None:
+    with pytest.raises(ExceptionGroup) as raised:
+        analyze(source + "\n")
+    expected = []
+    for error in raised.value.exceptions:
+        assert isinstance(error, SemanticError)
+        expected.append((error.code, error.message, error.note, error.help))
+    (tmp_path / "main.sl").write_text(source + "\n", encoding="utf-8")
+    result = run_check(request.getfixturevalue("native_codegen"), tmp_path, "--format=json", "main.sl")
+    assert result.returncode == 0, result.stderr
+    diagnostics = json.loads(result.stdout)["diagnostics"]
+    assert [(d["code"], d["message"], d["note"], d["help"]) for d in diagnostics] == expected

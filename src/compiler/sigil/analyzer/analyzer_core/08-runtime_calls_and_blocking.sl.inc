@@ -244,6 +244,11 @@
                 let inferred = self.call_signature(node, imported, expected_result)
                 self.annotate(node, inferred, imported.module_name, imported.name)
                 return inferred
+        if index < 0 and binding < 0 and node.value != 'input' and self.builtin_function(node.value):
+            for argument in node.children:
+                if argument.kind == 'NamedArgument':
+                    self.error(argument.token, 'E0306', `'{node.value}' takes no named arguments`, help='Pass the values by position')
+                    return ''
         if index < 0 and (node.value == 'Ok' or node.value == 'Err') and self.lookup(node.value) < 0:
             return self.result_constructor(node, expected_result)
         if index < 0 and binding < 0 and node.value in ['spawn', 'cancel']:
@@ -307,7 +312,7 @@
         if receiver.starts_with('$') and self.records.covers(receiver, sized, self.active_generics):
             self.annotate(node, 'int64', '@bound-length')
             return 'int64'
-        if family in ['any', 'all'] or receiver.starts_with('$'):
+        if family in ['any', 'all']:
             self.skip(node.token)
             return ''
         let member = Node('CallExpression', 'len', node.token, [])
@@ -336,7 +341,7 @@
                 let result = self.protocol_member(node, receiver, member, interface_layout, -1)
                 self.annotate(node, result, '@length-method', receiver)
                 return result
-        let message = `len does not support argument type {self.records.shown(receiver)}`
+        let message = `len does not support argument type {self.records.shown(receiver, source_types=true)}`
         let help = family == 'Matrix' ? 'Use `m.size()` for the number of elements, or `m.shape()` for the dimensions' :
             'Define a method len(self) -> int64 on the type to give it a length'
         self.error(node.token, 'E0307', message, help=help)

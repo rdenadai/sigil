@@ -393,14 +393,14 @@
             if written in ['int8', 'int32', 'int64', 'float32', 'float64', 'bool', 'byte', 'string']:
                 self.bind_declaration(node, written, integer_type(written) ? 0 : None)
                 return
-            let declared_base = self.records.base(written)
+            let shown = self.records.shown(written, source_types=true)
+            let message = `'{node.value}' needs a value: a name of type {shown} cannot start without one`
             if self.records.refinements.get(written) is RefinementLayout:
-                self.error(node.token, 'E0300', `'{node.value}' needs a value: a name of type {self.records.shown(written)} cannot start without one`,
-                           help='Write a value that satisfies its condition')
-            else if declared_base == 'Option' or declared_base == 'Result':
-                self.error(node.token, 'E0300', `'{node.value}' needs a value: a name of type {self.records.shown(written)} cannot start without one`)
+                self.error(node.token, 'E0300', message, help='Write a value that satisfies its condition')
+            else if self.records.base(written) == 'Option':
+                self.error(node.token, 'E0300', message, help='Write `= None` to start without one')
             else:
-                self.skip(first.token)
+                self.error(node.token, 'E0300', message)
             return
         let initializer = annotated ? node.children.get(1) : first
         let callable_required: int64 = -1
@@ -422,7 +422,8 @@
                         names.append(definition is EffectOperations ? definition.name : name)
                     names.sort()
                     let described = ''.join([candidate.name, ' & {', ', '.join(names), '}'])
-                    self.error(node.token, 'E0300', `Cannot assign {described} to callable`)
+                    self.error(node.token, 'E0300', `Cannot assign {described} to callable`,
+                               note='The declaration requires callable', help='Provide a value of type callable')
                     return
                 if not allowed.contains('Blocking'):
                     self.function_references.append(FunctionReference(candidate, node.token, assignment=true))
