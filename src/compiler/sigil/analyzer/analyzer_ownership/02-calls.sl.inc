@@ -39,6 +39,14 @@
             if place is OwnedPlace and place.ended is not None:
                 self.use(variable, 'read')
 
+    fn distributed_finish(self, place: OwnedPlace, call: Node) -> bool:
+        if not self.distributed_calls.contains(purity_site(call)):
+            return false
+        let message = ''.join(['would be finished by `', call.value, '` once for each member of the junction'])
+        let advice = ''.join(['Evaluate the junction first, or loop over its values, and then call `', call.value, '` with one value'])
+        self.problem(place, call.token, 'E0395', message, help=advice)
+        return true
+
     fn call(self, node: Node, position: string) -> None:
         let target = self.local_names.contains(node.value) ? None : self.finishers.get(node.value)
         if node.value == 'clone' and self.builtin_clone and target is None and not self.local_names.contains('clone') and node.children.len() == 1:
@@ -88,6 +96,8 @@
                     continue
                 let place = self.places.get(value.value)
                 if place is OwnedPlace and place.ended is None:
+                    if self.distributed_finish(place, node):
+                        return
                     let running = self.running
                     if target.asynchronous and (running is not Node or running.token != node.token):
                         let text = ''.join(['is finished by `', node.value, '` only when the call runs: write `await` or `spawn` before the call'])
@@ -171,6 +181,8 @@
             self.unknown(member.token)
             return
         if method.finish_parameter == 'self':
+            if self.distributed_finish(receiver, member):
+                return
             let running = self.running
             if method.asynchronous and (running is not Node or running.token != node.token):
                 let text = ''.join(['is finished by `', member.value, '` only when the call runs: write `await` or `spawn` before the call'])

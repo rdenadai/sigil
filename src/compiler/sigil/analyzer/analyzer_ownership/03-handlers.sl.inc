@@ -52,7 +52,7 @@
         for index in 1..node.children.len():
             let clause = node.children.get(index)
             let inner = OwnershipWalker(self.finishers, self.bindings, self.scope, self.records, self.builtin_clone,
-                                        self.class_memberships, self.builtin_loops, self.catalog)
+                                        self.class_memberships, self.builtin_loops, self.catalog, self.distributed_calls)
             inner.enclosing := self.snapshot(self.enclosing)
             for place in self.places.values():
                 inner.enclosing.set(place.name, place)

@@ -63,7 +63,7 @@
 export fn analyze_owned_body(signature: Signature, bindings: list[Binding], known: list[Signature],
                             records: RecordLayouts, scope: string, builtin_clone: bool,
                             class_memberships: set[string], builtin_loops: set[string],
-                            catalog: map[string, EffectOperations]) -> OwnershipResult:
+                            catalog: map[string, EffectOperations], distributed_calls: set[string]) -> OwnershipResult:
     let has_ownership = false
     let pending: list[Node] = []
     for node in signature.body:
@@ -81,4 +81,4 @@ export fn analyze_owned_body(signature: Signature, bindings: list[Binding], know
     let finishers: map[string, Signature] = {}
     for callee in known:
         finishers.set(callee.name, callee)
-    return OwnershipWalker(finishers, bindings, scope, records, builtin_clone, class_memberships, builtin_loops, catalog).run(signature)
+    return OwnershipWalker(finishers, bindings, scope, records, builtin_clone, class_memberships, builtin_loops, catalog, distributed_calls).run(signature)

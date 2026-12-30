@@ -74,6 +74,7 @@ class OwnedTry:
 class OwnershipWalker:
     tries: list[OwnedTry] = []
     handlers: list[HandlerCoverage] = []
+    distributed_calls: set[string]
     catalog: map[string, EffectOperations]
     enclosing: map[string, OwnedPlace] = {}
     outward: list[tuple[Token, string, string, list[string]]] = []
@@ -92,7 +93,9 @@ class OwnershipWalker:
     additional: list[AnalysisIssue] = []
 
     fn new(finishers: map[string, Signature], bindings: list[Binding], scope: string, records: RecordLayouts,
-           builtin_clone: bool, class_memberships: set[string], builtin_loops: set[string], catalog: map[string, EffectOperations]):
+           builtin_clone: bool, class_memberships: set[string], builtin_loops: set[string], catalog: map[string, EffectOperations],
+           distributed_calls: set[string]):
+        self.distributed_calls = distributed_calls
         self.catalog = catalog
         self.finishers = finishers
         self.bindings = bindings

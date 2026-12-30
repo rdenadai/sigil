@@ -312,7 +312,7 @@
             if self.records.base(expected) in ['map', 'set']:
                 return self.checked_collection(expected, node.token)
             if self.open_depth > 0:
-                return 'set[@open]'
+                return self.records.apply_type('set', ['@open'])
             self.skip(node.token)
             return ''
         let key = ''

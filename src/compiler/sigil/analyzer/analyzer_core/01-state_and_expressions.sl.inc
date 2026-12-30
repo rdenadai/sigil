@@ -188,6 +188,7 @@ export class ScalarAnalysis:
     known_integers: map[int64, int64] = {}
     large_floats: map[string, LargeFloat] = {}
     class_memberships: set[string] = {}
+    distributed_calls: set[string] = {}
     builtin_ownership_loops: set[string] = {}
     annotated_classes: map[string, Token] = {}
 

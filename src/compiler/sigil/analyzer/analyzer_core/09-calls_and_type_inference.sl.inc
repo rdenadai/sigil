@@ -294,6 +294,8 @@
             let indices: list[string] = []
             for index in distributed:
                 indices.append(string(index))
+            if indices.len() > 0:
+                self.distributed_calls.add(purity_site(node))
             self.annotate(node, result, '@junction-call', ','.join(indices))
             return result
         if not parent_pool and self.errors.len() == prior_errors:

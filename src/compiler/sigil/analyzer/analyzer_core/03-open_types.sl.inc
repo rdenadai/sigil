@@ -47,6 +47,10 @@
         for kind in waiting:
             if not self.is_open(kind):
                 closed.append(kind)
+        if closed.len() > 1:
+            let joined = self.join_match_types(closed)
+            if joined != '':
+                return [joined]
         return closed
 
     fn fitting_open_types(self, kind: string, choices: list[string]) -> list[string]:
@@ -63,4 +67,8 @@
             let closed = self.close_type(kind, target)
             if not self.is_open(closed) and self.records.accepts(target, closed) and not fitting.contains(target):
                 fitting.append(target)
+        if fitting.len() > 1:
+            let joined = self.join_match_types(fitting)
+            if joined != '':
+                return [joined]
         return fitting
