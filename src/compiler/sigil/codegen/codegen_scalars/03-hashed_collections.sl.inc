@@ -30,16 +30,29 @@
         self.hold_temporary(owner)
         let key_slot = self.entry_slot(self.layouts.element_storage_type(key_kind))
         let value_slot = mapped ? self.entry_slot(self.layouts.element_storage_type(value_kind)) : ''
-        for item in node.children:
+        # Hash and equality callbacks may replace a later source binding.
+        # Evaluate the literal in source order before running the callbacks.
+        let staged = self.equality_uses_method(key_kind)
+        let held = self.managed_slots.len()
+        let keys: list[Operand] = []
+        let values: list[Operand] = []
+        if staged:
+            for item in node.children:
+                let key_node = mapped ? item.children.get(0) : item
+                keys.append(self.hold_argument(try self.element_argument(key_node, key_kind)))
+                if mapped:
+                    values.append(self.hold_argument(try self.element_argument(item.children.get(1), value_kind)))
+        for index in 0..node.children.len():
+            let item = node.children.get(index)
             let start = self.managed_slots.len()
             let key_node = mapped ? item.children.get(0) : item
-            let needle = try self.element_argument(key_node, key_kind)
+            let needle = staged ? keys.get(index) : try self.element_argument(key_node, key_kind)
             self.store_element(key_slot, key_kind, needle.value)
             let status = ''
             if mapped:
                 if needle.owned:
                     self.hold_temporary(needle)
-                let value = try self.element_argument(item.children.get(1), value_kind)
+                let value = staged ? values.get(index) : try self.element_argument(item.children.get(1), value_kind)
                 self.store_element(value_slot, value_kind, value.value)
                 self.native_declarations.set('sigil_map_set', 'declare i8 @sigil_map_set(ptr, ptr, ptr)')
                 status := self.output(`call i8 @sigil_map_set(ptr {pointer}, ptr {key_slot}, ptr {value_slot})`)
@@ -49,6 +62,7 @@
                 status := self.output(`call i8 @sigil_set_add(ptr {pointer}, ptr {key_slot})`)
                 self.release(needle)
             self.check_status(status, item.token)
+        self.release_temporaries(held)
         let _ = self.managed_slots.pop()
         return Ok(owner)
 

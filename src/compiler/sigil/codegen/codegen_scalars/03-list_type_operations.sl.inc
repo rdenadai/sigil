@@ -40,7 +40,11 @@
             self.lines.append(`snapshot_ready{label}:`)
             self.release(operand)
             return copy
-        let parts = tagged_parts(operand.kind)
+        # Fixed tuples contain inline fields starting at index zero.
+        # A tagged value reserves the first slot for its discriminant.
+        let tuple_fields = fixed_tuple_kind(operand.kind)
+        let parts = tuple_fields ? tuple_parts(operand.kind) : tagged_parts(operand.kind)
+        let offset = tuple_fields ? int64(0) : int64(1)
         if parts.len() == 0:
             return self.retain(operand)
         # Inactive payloads are zero in the native sum representation.
@@ -49,9 +53,9 @@
         for index in 0..parts.len():
             let kind = parts.get(index)
             if self.needs_storage(kind):
-                let field = self.output(`extractvalue {ty} {operand.value}, {index + 1}`)
+                let field = self.output(`extractvalue {ty} {operand.value}, {index + offset}`)
                 let frozen = self.snapshot(Operand { kind: kind, value: field }, freeze)
-                copy := self.output(`insertvalue {ty} {copy}, {self.layouts.llvm_type(kind)} {frozen}, {index + 1}`)
+                copy := self.output(`insertvalue {ty} {copy}, {self.layouts.llvm_type(kind)} {frozen}, {index + offset}`)
         self.release(operand)
         return copy
 
