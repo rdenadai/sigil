@@ -31,8 +31,6 @@ fn main() -> None:
 @pytest.mark.parametrize("bounds", ["Source[E] & Sink[E]", "Sink[E] & Source[E]"])
 @pytest.mark.parametrize("case", ["consistent", "conflict", "missing"])
 def test_infer_through_all_protocol_bounds(native_codegen: Path, tmp_path: Path, bounds: str, case: str) -> None:
-    # The bootstrap analyzer accepts explicit type arguments, but
-    # skips deductions from a conjunction when no annotation supplies E.
     source = tmp_path / "main.sl"
     source.write_text(
         PROGRAM.format(
