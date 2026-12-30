@@ -1,6 +1,8 @@
 from property_cache import FailureFile, SavedProperty, is_decimal, parse_failures, render_failures
 import std.chrono.time as time
 import std.files.path as path
+import std.files.fs as fs
+from std.files.io import IoReason
 import std.files.io as io
 import std.formats.encoding as encoding
 import std.system.process as process
@@ -281,11 +283,21 @@ fn legacy_failure(filename: string) -> Option[SavedProperty]:
         return None
     return SavedProperty { seed: seed, cases: int64(cases), choices: used_choices(bytes, head.len()) }
 
-fn failure_entries(file: FailureFile) -> map[string, SavedProperty]:
-    return parse_failures(encoding.from_utf8_lossy(read_bytes(file.path, 8388608)))
+# Do not replace a symlink or truncate the saved cases of other properties
+# when the cache is larger than the reader can safely consume.
+fn failure_entries(file: FailureFile) -> Option[map[string, SavedProperty]]:
+    let size: int64 = match fs.info(file.path, follow=false):
+        Ok(info) => info.kind == 'file' ? info.size : -1
+        Err(problem) => problem.reason == IoReason.NotFound ? 0 : -1
+    if size < 0 or size > 8388608:
+        return None
+    let bytes = read_bytes(file.path, size + 1)
+    if bytes.len() != size:
+        return None
+    return parse_failures(encoding.from_utf8_lossy(bytes))
 
-fn read_failure(file: FailureFile) -> Option[SavedProperty]:
-    let entry = failure_entries(file).get(file.name)
+fn read_failure(file: FailureFile, entries: map[string, SavedProperty]) -> Option[SavedProperty]:
+    let entry = entries.get(file.name)
     if entry is SavedProperty:
         return entry
     return legacy_failure(file.legacy)
@@ -307,6 +319,8 @@ async fn write_failure(file: FailureFile, report: PropertyReport, choices: list[
     if choices.len() >= MAX_CHOICES:
         return
     let entries = failure_entries(file)
+    if entries is not map[string, SavedProperty]:
+        return
     entries.set(file.name, SavedProperty { seed: report.seed, cases: report.cases, choices: choices })
     await update_entries(file, entries)
 
@@ -552,7 +566,10 @@ async fn shrink_property(search: ShrinkSearch) -> PropertyReplay:
 
 async fn saved_property(program: string, index: string, owner: string, settings: PropertySettings,
                         filename: FailureFile) -> Option[PropertyResult]:
-    let previous = read_failure(filename)
+    let saved = failure_entries(filename)
+    if saved is not map[string, SavedProperty]:
+        return None
+    let previous = read_failure(filename, saved)
     if previous is not SavedProperty:
         return None
     let search = ShrinkSearch(program, index, owner, previous.choices, settings.max_shrinks, '')
@@ -566,9 +583,11 @@ async fn saved_property(program: string, index: string, owner: string, settings:
             await write_failure(filename, report, search.best)
             return PropertyResult { process: reduced.execution.status, error: reduced.execution.error, report: report }
     # Keep a different counterexample written by another test runner.
-    let latest = read_failure(filename)
+    let entries = failure_entries(filename)
+    if entries is not map[string, SavedProperty]:
+        return None
+    let latest = read_failure(filename, entries)
     if latest is SavedProperty and latest.seed == previous.seed and latest.cases == previous.cases and latest.choices == previous.choices:
-        let entries = failure_entries(filename)
         let _ = entries.remove(filename.name)
         await update_entries(filename, entries)
     return None

@@ -113,6 +113,15 @@ def test_standalone_replays_saved_property_failures_and_forgets_fixed_cases(
     entry = directory / "property.test.failures.json"
     saved = json.loads(entry.read_text())["property"]
     assert saved["seed"] == 42 and saved["case"] == original["cases"]
+    other_file = tmp_path / "unrelated.json"
+    entry.rename(other_file)
+    entry.symlink_to(other_file)
+    retry = invoke(standalone_linker, source, *flags, "--seed=43", str(source))
+    assert retry.returncode == 1
+    assert entry.is_symlink()
+    assert json.loads(other_file.read_text()) == {"property": saved}
+    entry.unlink()
+    other_file.rename(entry)
     # A previous standalone compiler stored one binary file per property.
     key = f"{len(str(source))}:{source}property".encode()
     legacy = directory / f".sigil-property-{hashlib.sha256(key).hexdigest()}.failure"

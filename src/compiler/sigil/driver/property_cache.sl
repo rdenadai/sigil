@@ -18,6 +18,8 @@ export record SavedProperty:
 export fn is_decimal(text: string, maximum: string) -> bool:
     if text == '' or text.len() > maximum.len() or text.len() == maximum.len() and text > maximum:
         return false
+    if text.len() > 1 and text.starts_with('0'):
+        return false
     for digit in text:
         if digit < c'0' or digit > c'9':
             return false
