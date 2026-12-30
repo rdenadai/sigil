@@ -71,3 +71,27 @@ fn main() -> None:
     result = run_program(tmp_path, source, capture_native_output=True)
     assert result.returncode == 0, result.stderr
     assert result.stdout == "1\n"
+
+
+@pytest.mark.parametrize("kind", ["Loud", "Kept", "tuple[Kept, int32]"])
+def test_protocol_uses_each_instantiations_default(tmp_path: Path, kind: str) -> None:
+    source = (
+        START
+        + f"""protocol Maker:
+    pure fn run(self) -> int32
+class Box[T: Default]:
+    pub pure fn run(self) -> int32:
+        let a = T.default()
+        return 1
+pure fn go(maker: Maker) -> int32:
+    return maker.run()
+fn main() -> None:
+    print(go(Box[int32]()))
+    print(go(Box[{kind}]()))
+"""
+    )
+    result = run_program(tmp_path, source, capture_native_output=True)
+    assert result.returncode != 0
+    assert "E0393" in result.stderr
+    assert "'Box' does not fit 'Maker': 'Box.run' is not pure" in result.stderr
+    assert f"program.sl:{source.count(chr(10))}:14" in result.stderr

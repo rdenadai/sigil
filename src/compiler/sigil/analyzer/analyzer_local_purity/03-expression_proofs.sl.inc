@@ -626,13 +626,16 @@ export fn prove_operation_purity(kind: string, operation: string, token: Token, 
 
 export fn prove_local_purity(signature: Signature, module_name: string, unit: ModuleExports,
                              imports: map[string, ModuleExports], allowed_effect: string = '', owner: string = '',
-                             supplied: int64 = 0) -> Option[PurityFailure]:
+                             supplied: int64 = 0, types: map[string, string] = {}) -> Option[PurityFailure]:
     let proof = LocalPurity(module_name, unit, imports)
     proof.allowed_effect := allowed_effect
-    if allowed_effect == '' and supplied == 0:
-        let failure = proof.scan_purity(signature, module_name, owner)
+    if allowed_effect == '' and (supplied == 0 or types.len() != 0):
+        let failure = proof.scan_purity(signature, module_name, owner, types)
         if not proof.flow_failed:
             return failure
+        # An unspecialized proof cannot establish a concrete method contract.
+        if types.len() != 0:
+            return PurityFailure { token: signature.token }
     return proof.prove(signature, module_name, owner, supplied)
 
 fn contract_write(node: Node) -> Option[PurityFailure]:

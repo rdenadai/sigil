@@ -241,7 +241,7 @@
             for instance in self.class_order:
                 if instance.is_abstract or not instance.order.contains(base.name):
                     continue
-                if instance.generics.names.len() != 0:
+                if instance.generics.names.len() != 0 and instance.name != base.name:
                     self.skip(placement.token)
                     break
                 for name, requirement in required.methods:
@@ -259,8 +259,14 @@
                         break
                     if not checked.add(`{owner.name}.{name}`):
                         continue
+                    let projected = self.records.class_as(placement.concrete, owner.name)
+                    let types = self.records.class_bindings(projected)
+                    if owner.generics.names.len() != types.len():
+                        self.skip(placement.token)
+                        break
                     let failure = prove_local_purity(implementation.signature, self.module_name, self.exports,
-                                                       self.modules, owner=owner.name, supplied=implementation.signature.parameters.len())
+                                                       self.modules, owner=owner.name, supplied=implementation.signature.parameters.len(),
+                                                       types=types)
                     if failure is not PurityFailure:
                         continue
                     if failure.description == '':

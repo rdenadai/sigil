@@ -461,7 +461,7 @@
             if method.signature.pure:
                 let implementation = self.classes.get(self.records.base(concrete))
                 if (self.module_name != '$entry' or implementation is not ClassLayout or
-                    implementation.module_name != '$entry' or implementation.generics.names.len() != 0):
+                    implementation.module_name != '$entry'):
                     self.skip(node.token)
                     return
                 pure_witness := true

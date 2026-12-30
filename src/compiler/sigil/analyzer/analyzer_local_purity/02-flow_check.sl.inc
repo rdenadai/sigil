@@ -47,8 +47,9 @@
         return PurityFailure { token: token, description: description, code: code, action: first.text,
                                reason: last.text, note: note, help: last.help }
 
-    fn scan_purity(self, signature: Signature, module_name: string, owner: string) -> Option[PurityFailure]:
-        let frame = self.scan_body(signature, module_name, owner)
+    fn scan_purity(self, signature: Signature, module_name: string, owner: string,
+                   types: map[string, string] = {}) -> Option[PurityFailure]:
+        let frame = self.scan_body(signature, module_name, owner, types)
         if self.flow_failed:
             return None
         self.finish_flow()
