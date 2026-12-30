@@ -103,7 +103,17 @@
                     let value = member.children.get(member.children.get(0).kind == 'TypeAnnotation' ? 1 : 0)
                     let enclosing = self.collecting_effects
                     self.collecting_effects := field.initializer_effects
+                    let previous_scope = self.scope
+                    self.scope := `{layout.name}.default.{member.value}`
+                    self.enter_scope()
+                    self.local_names.set('self', self.bindings.len())
+                    self.bindings.append(Binding {
+                        name: 'self', type_name: layout.self_kind, scope: self.scope,
+                        token: member.token, mutable: true, parameter: true
+                    })
                     let actual = self.expression_type(value, field.kind)
+                    self.leave_scope()
+                    self.scope := previous_scope
                     self.collecting_effects := enclosing
                     if actual != '' and not self.can_store(field.kind, actual, value) and not (floating_type(field.kind) and signed_integer_literal(value) is not None):
                         self.error(member.token, 'E0300', `Cannot assign {self.records.shown(actual)} to {self.records.shown(field.kind)}`)
@@ -173,10 +183,23 @@
                             return
 
     fn validate_constructor_dispatches(self) -> None:
+        let seen: set[string] = {}
+        let by_depth: map[int64, list[ClassLayout]] = {}
+        let depths: list[int64] = []
         for layout in self.class_order:
-            let construction = Construction(layout, self.classes, layout.node.token, layout.node.token)
-            for issue in construction.follow():
-                self.errors.append(issue)
+            let depth = layout.order.len()
+            if not by_depth.contains(depth):
+                depths.append(depth)
+                by_depth.set(depth, [])
+            let group = by_depth.get(depth, [])
+            group.append(layout)
+        depths.sort()
+        for depth in depths:
+            for layout in by_depth.get(depth, []):
+                let construction = Construction(layout, self.classes, layout.node.token, layout.node.token)
+                construction.seen := seen
+                for issue in construction.follow():
+                    self.errors.append(issue)
 
     fn check_constructor_initialization(self, token: Token) -> None:
         let missing: list[string] = []

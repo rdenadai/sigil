@@ -19,9 +19,10 @@ from tests.frontend.native_check import run_check
         DERIVED.format(value="self.kind"),
     ],
 )
-def test_native_constructor_access(native_codegen: Path, tmp_path: Path, source: str) -> None:
+def test_native_constructor_access(request: pytest.FixtureRequest, tmp_path: Path, source: str) -> None:
     modules = {"base": BASE} if source.startswith("from base") else {}
     reference = errors(tmp_path, source, **modules)
+    native_codegen = request.getfixturevalue("native_codegen")
     checked = run_check(native_codegen, tmp_path, "--format=json", "main.sl")
     assert checked.returncode in (0, 1), checked.stderr
     found = json.loads(checked.stdout)["diagnostics"]

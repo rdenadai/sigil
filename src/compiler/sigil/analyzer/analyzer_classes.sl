@@ -181,6 +181,7 @@ export class Construction:
     entered: set[string] = {}
     visiting: set[string] = {}
     reported: set[string] = {}
+    pub seen: set[string] = {}
     issues: list[AnalysisIssue] = []
     owner: int64 = 0
     method_owner: int64 = 0
@@ -287,7 +288,12 @@ export class Construction:
             return
         let owner = self.order.get(self.owner)
         let own = owner is self.target
-        let at = own ? (self.called == '' ? token : self.site) : self.anchor
+        let use = self.called == '' ? token : self.site
+        let implementation = self.method == '' ? owner : self.order.get(self.method_owner)
+        let key = `{owner.name}:{use.line}:{use.column}/{implementation.name}:{token.line}:{token.column}`
+        if not self.seen.add(key):
+            return
+        let at = own ? use : self.anchor
         if not self.reported.add(`{at.line}:{at.column}`):
             return
         let prefix = self.initializer == '' ? `The constructor of '{owner.node.value}'` : `The initializer of '{self.initializer}'`
