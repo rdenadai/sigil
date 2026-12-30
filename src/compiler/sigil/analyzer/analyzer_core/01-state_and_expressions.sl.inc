@@ -777,10 +777,11 @@ export class ScalarAnalysis:
                 let _ = self.expression_type(node.children.get(1))
                 return ''
             if self.records.junction(source):
+                let before_index = self.errors.len()
                 let index = self.expression_type(node.children.get(1))
-                if index == '':
+                if index == '' and self.errors.len() == before_index:
                     return ''
-                if not integer_type(index):
+                if index == '' or not integer_type(index):
                     self.error(node.token, 'E0300', 'Junction index must be an integer')
                     return ''
                 return source

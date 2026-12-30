@@ -149,7 +149,13 @@
         let layout = self.classes.get(family)
         if layout is ClassLayout:
             return self.class_member(node, layout, member, -1, receiver_kind=receiver)
-        return self.value_member(node, receiver, member, -1)
+        let missing = self.unsupported
+        let before = self.errors.len()
+        let result = self.value_member(node, receiver, member, -1)
+        if result == '' and self.errors.len() == before and family in ['int8', 'int32', 'int64', 'float32', 'float64', 'bool']:
+            self.unsupported := missing
+            self.error(member.token, 'E0362', `Type '{family}' has no members`)
+        return result
 
     fn junction_field_type(self, target: Node, receiver: string, member: Node, depth: int64) -> string:
         if depth >= 32:
