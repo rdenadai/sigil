@@ -79,6 +79,8 @@
             let member = self.info(node, module_name)
             if info.reference_module == '@static-receiver' and member is Annotation:
                 kind := member.reference_name
+            if node.value == 'default' and values.len() == 0:
+                return self.scan_default(frame, site ?? node, module_name, kind)
             let layout = self.classes.get(unit.layouts.base(kind))
             if layout is ClassLayout:
                 for owner_name in layout.order:

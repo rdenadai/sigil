@@ -273,6 +273,9 @@
             return self.scan_operator(frame, node, module_name)
         if node.kind in ['CallExpression', 'IndexedCall']:
             return self.scan_call(frame, node, module_name)
+        let operation = self.info(node, module_name)
+        if operation is Annotation and operation.reference_module == '@aggregate-default':
+            return self.scan_default(frame, node, module_name, self.resolved_type(operation.inferred, module_name))
         if node.kind in ['ClassMemberAccess', 'ReceiverMember', 'SafeMemberExpression']:
             let direct = node.kind == 'ClassMemberAccess'
             let info = self.info(node, module_name)
@@ -315,25 +318,5 @@
             else:
                 self.flow_failed := true
         if not spread:
-            for name, initializer in layout.defaults:
-                if supplied.contains(name):
-                    continue
-                let key = `{kind}.{name}`
-                if not self.active_defaults.add(key):
-                    self.flow_failed := true
-                    return result
-                let routine = layout.default_routines.get(name)
-                let target = routine is Signature and routine.module_name != '' ? routine.module_name : module_name
-                let default_frame = self.flow.create(layout.source_name)
-                let previous = self.repeat()
-                self.give(default_frame, self.scan_value(default_frame, initializer, target))
-                default_frame.done := true
-                self.flow.step := previous
-                let _ = self.active_defaults.remove(key)
-                let why = `calls '{layout.source_name}' for the default of '{name}'`
-                let site = self.reason(node, module_name, why, `{default_frame.index}`)
-                let call = LocalCall(default_frame.index, {}, site)
-                call.result := arena.field(result, name)
-                frame.local_calls.append(call)
-                self.connect_result(default_frame, call)
+            self.declared_defaults(frame, node, module_name, kind, layout, result, supplied)
         return result

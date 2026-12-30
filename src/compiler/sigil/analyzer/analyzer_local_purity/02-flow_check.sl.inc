@@ -71,7 +71,9 @@
         let frame = self.flow.create(operation)
         let site = Node('CallExpression', operation, token, [])
         let value = self.flow.outside(AliasRoot { kind: 'parameter', owner: 'self', frame: frame.index })
-        if operation == 'equals':
+        if operation == 'default':
+            let _ = self.scan_default(frame, site, module_name, kind)
+        else if operation == 'equals':
             self.compare(frame, site, module_name, kind, value, value)
         else if operation == 'copy()':
             self.copy_keys(frame, site, module_name, kind, value)

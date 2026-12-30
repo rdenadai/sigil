@@ -83,7 +83,8 @@
                 call.methods := methods
 
     fn check_specialized_method(self, use: PureMethodUse, kind: string, call: CopyCall) -> bool:
-        if use.bound == '@operation':
+        let builds_default = use.bound == CORE_DEFAULT and use.name == 'default'
+        if use.bound == '@operation' or builds_default:
             let failure = prove_operation_purity(kind, use.name, call.token, self.module_name, self.exports, self.modules)
             if failure is not PurityFailure:
                 return true
@@ -92,6 +93,16 @@
             else:
                 let actual = self.records.shown(kind, source_types=true)
                 let method = `{actual}.{use.name}`
+                # An effect in a generic default affects its pure caller. A
+                # concrete method also violates the generic method promise.
+                let caller = call.caller
+                if use.name == 'default' and caller is Signature and caller.pure:
+                    let reason = failure.reason == '' ? failure.description : failure.reason
+                    let action = `calls '{call.target.name}' with {actual}, which {reason}`
+                    self.error(call.token, failure.code, `'{caller.name}' is declared pure but {action}`,
+                               note=failure.note, help='Remove the statement, or drop `pure`')
+                    if self.classes.get(self.records.base(kind)) is not ClassLayout:
+                        return false
                 self.error(call.token, 'E0393', `'{use.subject}' is declared pure but '{method}' is not`,
                            help=`Remove the effects of '{method}', or use another type`)
             return false
