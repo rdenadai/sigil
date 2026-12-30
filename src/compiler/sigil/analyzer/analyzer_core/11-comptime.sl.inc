@@ -40,6 +40,10 @@
     # every use of a constant after scanning the whole program.
     fn remember_constant_aggregate(self, initializer: Node, kind: string) -> None:
         let value = self.comptime_values.get(constant_site(initializer))
+        let storage = refinement_storage(kind)
+        if value is None and storage != kind and text_scalar(storage):
+            # Retain only the payload. A later conversion still proves the refinement.
+            value := self.literal_binding_value(initializer, storage)
         if value is None and initializer.kind != 'RecordLiteral' and not self.literal_collection(initializer):
             return
         if text_scalar(kind) or self.records.class_layouts.contains(self.records.base(kind)):
@@ -49,7 +53,7 @@
             value := match evaluator.expression(initializer, {}, kind):
                 Ok(known) => known
                 Err(_) => None
-        if value is ConstantValue and value.kind == kind:
+        if value is ConstantValue and value.kind == storage:
             let snapshot = match evaluator.snapshot(value, 0):
                 Ok(frozen) => frozen
                 Err(_) => None

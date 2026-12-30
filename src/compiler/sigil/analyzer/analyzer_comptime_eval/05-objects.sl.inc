@@ -214,6 +214,10 @@
                 let _ = try self.constant_super(call, locals, depth + 1)
         let returns = constructor ? 'none' : signature.return_type
         let control = try self.run_constant_body(signature.body, locals, depth + 1, returns)
+        # A constructor initializes the existing receiver. Explicit return self
+        # must still run, but callers take the initialized object from the frame.
+        if constructor and control.kind in ['', 'return']:
+            return Ok(ConstantValue('none'))
         let value = control.value
         if control.kind == 'return' and value is ConstantValue:
             return self.coerce_constant(returns, value, depth + 1)

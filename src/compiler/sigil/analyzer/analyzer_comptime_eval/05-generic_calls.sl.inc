@@ -75,6 +75,15 @@
             let value = returned.value
             return value is ConstantValue ? Ok(value) : Err(failure)
         let values = try arguments
+        if signature.native_intrinsic in ['sigil_encoding_float_bits', 'sigil_encoding_float_of']:
+            let size = values.get(1).number
+            if size not in [4, 8]:
+                return Err(constant_failure('invalid floating point width'))
+            let input = values.get(0)
+            unsafe:
+                if signature.native_intrinsic == 'sigil_encoding_float_bits':
+                    return Ok(ConstantValue('int64', sigil_encoding_float_bits(input.real, size)))
+                return floating_value('float64', sigil_encoding_float_of(input.number, size))
         if signature.pure and signature.native_intrinsic in ['sigil_digest_of', 'sigil_digest_hmac_sha256',
                                                            'sigil_digest_same', 'sigil_digest_crc32']:
             return self.constant_digest(signature.native_intrinsic, values)
