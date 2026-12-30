@@ -137,6 +137,7 @@ export class ScalarAnalysis:
     try_scope_depth: int64 = 0
     before_instance: bool = false
     conditional_value_depth: int64 = 0
+    recursive_calls: int64 = 0
     pipe_input: Option[Node] = None
     pipe_input_kind: string = ''
     lambda_depth: int64 = 0
@@ -396,6 +397,15 @@ export class ScalarAnalysis:
             return self.binary_type(node, expected)
         if node.kind in ['ReceiverMember', 'PipeExpression'] and node.children.get(0).kind == node.kind:
             return self.infer_chain(node, expected)
+        if node.kind == 'CallExpression':
+            if self.recursive_calls >= 192:
+                self.error(node.token, 'E0415', 'Source nests too deeply',
+                           help='Give a part of the expression a name, or move a part of the code to a function')
+                return ''
+            self.recursive_calls += 1
+            let result = self.recursive_calls >= 32 ? self.infer_nested_calls(node, expected) : self.call_type(node, expected)
+            self.recursive_calls -= 1
+            return result
         return self.infer_nonbinary(node, expected)
 
     # Intermediate receivers and pipe inputs have no expected type. Complete
@@ -513,8 +523,6 @@ export class ScalarAnalysis:
             return self.expression_type(node.children.get(0), expected)
         if node.kind == 'PipeExpression':
             return self.pipe_type(node, expected)
-        if node.kind == 'CallExpression':
-            return self.call_type(node, expected)
         if node.kind == 'AssertMatchesCall':
             return self.assertion_pattern(node)
         if node.kind == 'CastExpression':

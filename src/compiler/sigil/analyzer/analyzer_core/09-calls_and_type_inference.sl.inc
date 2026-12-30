@@ -55,7 +55,8 @@
     fn call_signature(self, node: Node, signature: Signature, expected_result: string, parent_call: bool = false,
                       parent_pool: bool = false, parent_owners: list[string] = [], explicit_types: Option[Node] = None,
                       obligation_anchor: Option[Token] = None, origin: Option[Node] = None,
-                      inherited_precondition: Option[Signature] = None, routed_receiver: string = '') -> string:
+                      inherited_precondition: Option[Signature] = None, routed_receiver: string = '',
+                      first_type: Option[string] = None) -> string:
         let prior_errors = self.errors.len()
         if signature.native_intrinsic == 'sigil_worker_spawn':
             return self.worker_spawn_type(node)
@@ -171,7 +172,8 @@
             if type_count == 0:
                 let wanted = signature.parameter_types.get(parameter)
                 let placed = value.kind == 'JunctionLiteral' and numeric_type(wanted) ? `@call:{wanted}` : wanted
-                let actual = is_c_callback(wanted) ? self.c_callback_argument(value, wanted) : self.expression_type(value, placed, explicit_place=true)
+                let actual = (source_index == 0 and first_type is not None ? (first_type ?? '') :
+                              is_c_callback(wanted) ? self.c_callback_argument(value, wanted) : self.expression_type(value, placed, explicit_place=true))
                 if (actual == 'string' and wanted == 'char' and value.kind == 'StringLiteral' and
                     signature.name in ['string.pad_start', 'string.pad_end'] and single_string_scalar(value.value)):
                     self.annotate(value, 'char', '@char-literal')

@@ -182,3 +182,30 @@ fn use(value: {b: {x: int32}, a: {age: TYPE, name: string}}) -> int32:
     assert result.returncode == 0, result.stderr
     codes = [error["code"] for error in json.loads(result.stdout)["diagnostics"]]
     assert codes == ([] if age == "int32" else ["E0301"])
+
+
+@pytest.mark.e2e
+@pytest.mark.parametrize("depth", [600, 1998, 1999, 2000, 6000])
+def test_nested_direct_calls_use_the_tree_limit(native_check_binary: Path, tmp_path: Path, depth: int) -> None:
+    calls = "f(" * depth + "1" + ")" * depth
+    (tmp_path / "main.sl").write_text(f"fn f(a: int32) -> int32:\n    return a\nlet b = {calls}\n")
+    result = run_check(native_check_binary, tmp_path, "--format=json", "main.sl")
+    assert result.returncode == 0, result.stderr
+    diagnostics = json.loads(result.stdout)["diagnostics"]
+    if depth < 1999:
+        assert diagnostics == []
+    else:
+        [error] = diagnostics
+        assert (error["stage"], error["code"], error["message"]) == ("parser", "E0415", "Source nests too deeply")
+        assert error["line"] == 3 and error["column"] >= 4007
+        assert error["help"] == "Give a part of the expression a name, or move a part of the code to a function"
+
+
+@pytest.mark.e2e
+def test_nested_direct_calls_still_check_arguments(native_check_binary: Path, tmp_path: Path) -> None:
+    calls = "f(" * 600 + "'bad'" + ")" * 600
+    (tmp_path / "main.sl").write_text(f"fn f(a: int32) -> int32:\n    return a\nlet b = {calls}\n")
+    result = run_check(native_check_binary, tmp_path, "--format=json", "main.sl")
+    assert result.returncode == 0, result.stderr
+    [error] = json.loads(result.stdout)["diagnostics"]
+    assert (error["code"], error["line"], error["column"]) == ("E0307", 3, 1209)

@@ -337,6 +337,44 @@
         self.pipe_input_kind := placed
         return placed
 
+    # Walk direct calls with a known first parameter without stacking a
+    # call checker per argument. Each call still goes through call_signature
+    # in the original evaluation order, including its remaining arguments.
+    fn infer_nested_calls(self, node: Node, expected: string) -> string:
+        let pending: list[Node] = []
+        let frames: list[tuple[int64, string]] = []
+        let current = node
+        let hint = expected
+        loop current.kind == 'CallExpression' and current.children.len() > 0 and current.children.get(0).kind == 'CallExpression':
+            let index = self.functions.get(current.value, -1)
+            if index < 0 or self.lookup(current.value) >= 0 or current.value in ['main', 'super', 'ptr']:
+                break
+            let signature = self.signatures.get(index)
+            if (signature.generics.names.len() != 0 or signature.parameter_types.len() != current.children.len() or
+                signature.effects.len() != 0 or signature.proof_only or signature.c_import_name != '' or
+                signature.native_intrinsic != '' or is_c_callback(signature.parameter_types.get(0)) or
+                current.children.get(current.children.len() - 1).kind == 'TypeArguments'):
+                break
+            self.track_blocking_call(current, signature)
+            self.statics.depend(`function:{signature.name}`)
+            pending.append(current)
+            frames.append((index, hint))
+            current := current.children.get(0)
+            hint := signature.parameter_types.get(0)
+        if pending.len() == 0:
+            return self.call_type(node, expected)
+        let actual = self.expression_type(current, hint, explicit_place=true)
+        loop pending.len() > 0:
+            let site = pending.remove(pending.len() - 1)
+            let (index, target) = frames.remove(frames.len() - 1)
+            let signature = self.signatures.get(index)
+            actual := self.call_signature(site, signature, target, first_type=actual)
+            if self.module_name != '':
+                self.annotate(site, actual, self.module_name, signature.name)
+            if pending.len() > 0:
+                actual := self.finish_expression(site, target, true, actual, false)
+        return actual
+
     fn call_type(self, node: Node, expected_result: string = '') -> string:
         let binding = self.lookup(node.value)
         let routine = self.local_functions.get(binding)

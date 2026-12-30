@@ -58,6 +58,8 @@ def diagnostic(error: BaseException) -> tuple:
         pytest.param("let v = 0 affine", id="reserved-tail-affine"),
         pytest.param("let v = 0 macro", id="reserved-tail-macro"),
         "let x = a ? b",
+        "let x = choose(f(g())())",
+        "let x = choose(f(g(a), b)",
         "let x = a ? b :",
         "let f = lambda x: int32 => x f(1)",
         "for",
@@ -139,6 +141,9 @@ def test_lexer_rejections_keep_locations(native_check_binary: Path, source: str)
         "fn f(n: int32) -> int32:\n    requires n >= 0\n    return n",
         "let sample = m![[1, 2], [3, 4]]",
         "let x = apply(f, items[i + 1])",
+        "let x = choose(f(g(a, x=1), b)[0] + 2, fallback=other())",
+        "let x = choose(f(g()).member(), extra)",
+        "let x = choose(f(g()) ? 1 : 0)",
     ],
 )
 def test_lexer_and_parser_keep_source_positions(native_check_binary: Path, source: str) -> None:

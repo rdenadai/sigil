@@ -95,7 +95,9 @@
         return Ok(arguments)
 
     fn postfix(self, depth: int64, pipe_stage: bool = false) -> Result[Node, ParseIssue]:
-        let node = try self.primary(depth)
+        return self.postfix_tail(try self.primary(depth), depth, pipe_stage)
+
+    fn postfix_tail(self, node: Node, depth: int64, pipe_stage: bool) -> Result[Node, ParseIssue]:
         loop:
             let kind = self.peek().kind
             if pipe_stage and kind == '.' and pipe_call_end(node):
@@ -198,14 +200,38 @@
         return self.expression(1, depth + 1)
 
     fn call_arguments(self, depth: int64) -> Result[list[Node], ParseIssue]:
-        let args: list[Node] = []
-        loop self.peek().kind != ')':
-            args.append(try self.call_argument(depth))
-            if self.peek().kind != ',':
+        # A first argument beginning with another direct call need not use
+        # a parser stack frame. Finish its postfix and operators on the way
+        # back out, before parsing any remaining arguments of its parent.
+        let parents: list[Token] = []
+        loop self.peek().kind == 'IDENTIFIER' and self.tokens.get(self.position + 1).kind == '(':
+            let name = self.peek()
+            if name.value in ['assert_matches', 'assert_eq', 'assert_ne']:
                 break
-            let _ = self.advance()
-        let _ = try self.take(')')
-        return Ok(args)
+            if parents.len() >= MAX_TREE_DEPTH:
+                return Err(self.expression_depth_issue(name))
+            parents.append(name)
+            self.position += 2
+        let args: list[Node] = []
+        loop:
+            loop self.peek().kind != ')':
+                if args.len() != 0:
+                    if self.peek().kind != ',':
+                        break
+                    let _ = self.advance()
+                    if self.peek().kind == ')':
+                        break
+                args.append(try self.call_argument(depth))
+            let _ = try self.take(')')
+            if parents.len() == 0:
+                return Ok(args)
+            let name = parents.get(parents.len() - 1)
+            let _ = parents.pop()
+            if self.peek().kind == '(':
+                return Err(ParseIssue { message: 'Callable expression chaining is not supported', token: self.peek() })
+            let call = Node('CallExpression', name.value, name, args)
+            let value = try self.postfix_tail(call, depth + 1, false)
+            args := [try self.expression_tail(value, 1, depth + 1, true)]
 
     pub fn member_name(self) -> Result[Token, ParseIssue]:
         let token = self.peek()

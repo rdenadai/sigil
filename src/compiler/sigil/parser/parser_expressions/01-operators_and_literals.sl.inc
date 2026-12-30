@@ -219,8 +219,7 @@ export class ExpressionParser:
     fn grouped(self, opening: Token, depth: int64) -> Result[Node, ParseIssue]:
         let run = self.same_group_depth()
         if run < 0:
-            return Err(ParseIssue { message: 'Source nests too deeply', token: self.tokens.get(self.position - run), code: 'E0415',
-                help: 'Give a part of the expression a name, or move a part of the code to a function' })
+            return Err(self.expression_depth_issue(self.tokens.get(self.position - run)))
         if run > 1:
             self.position += run
             let inner = try self.primary(depth + 1)
@@ -263,10 +262,14 @@ export class ExpressionParser:
             operand := Node('UnaryExpression', op.kind, op, [operand])
         return Ok(operand)
 
+    fn expression_depth_issue(self, token: Token) -> ParseIssue:
+        return ParseIssue { message: 'Source nests too deeply', token: token, code: 'E0415',
+            help: 'Give a part of the expression a name, or move a part of the code to a function' }
+
     fn primary(self, depth: int64) -> Result[Node, ParseIssue]:
         let token = self.peek()
         if depth >= 512:
-            return Err(ParseIssue { message: 'expression nesting limit exceeded', token: token })
+            return Err(self.expression_depth_issue(token))
         if token.kind == '(':
             return self.grouped(token, depth)
         if token.kind == 'ASYNC' and self.tokens.get(self.position + 1).kind == 'LAMBDA':
@@ -493,7 +496,9 @@ export class ExpressionParser:
         return Ok(Node('StringTemplate', '', opening, parts))
 
     pub fn expression(self, minimum: int64, depth: int64, ternary: bool = true) -> Result[Node, ParseIssue]:
-        let left = try self.postfix(depth)
+        return self.expression_tail(try self.postfix(depth), minimum, depth, ternary)
+
+    fn expression_tail(self, left: Node, minimum: int64, depth: int64, ternary: bool) -> Result[Node, ParseIssue]:
         # A type test completes this comparison. Parentheses start a fresh
         # expression, so the shape of the left node alone cannot tell us this.
         let compared = false
