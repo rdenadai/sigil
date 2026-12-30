@@ -126,7 +126,8 @@
                 return false
         return true
 
-    fn conformance(self, actual: string, required: string, active: GenericParameters, visited: set[string] = {}) -> string:
+    fn conformance(self, actual: string, required: string, active: GenericParameters, visited: set[string] = {},
+                   notes: list[string] = []) -> string:
         if visited.contains(required):
             return ''
         visited.add(required)
@@ -212,7 +213,7 @@
             if required_layout.parents.len() > 0:
                 let bindings = self.bindings(required_layout, required)
                 for parent in required_layout.parents:
-                    let failure = self.conformance(actual, self.substitute(parent, bindings), active, visited)
+                    let failure = self.conformance(actual, self.substitute(parent, bindings), active, visited, notes)
                     if failure != '':
                         return failure
             if protocol_name in [CORE_COLLECTION, CORE_SEQUENCE]:
@@ -222,7 +223,7 @@
                 self.orderable(actual, active)):
                 return ''
             if object_layout is ClassLayout:
-                let fields = self.check_class_fields(object_layout, actual, required_layout, required)
+                let fields = self.check_class_fields(object_layout, actual, required_layout, required, notes)
                 return fields != '' ? fields : self.check_class_methods(object_layout, actual, required_layout, required)
             let has_methods = self.provides_equality_requirements(actual, required_layout, active)
             if layout is RecordLayout:
@@ -236,7 +237,7 @@
             if object_layout is ClassLayout:
                 let shape = RecordLayout('Error', object_layout.node.token, GenericParameters())
                 shape.add(RecordField { name: 'message', kind: 'string', has_default: false })
-                return self.check_class_fields(object_layout, actual, shape, 'Error')
+                return self.check_class_fields(object_layout, actual, shape, 'Error', notes)
             if layout is RecordLayout:
                 let core = self.protocol_layout('sigil_module_3_std_8_language_4_core___Error')
                 if core is RecordLayout:
@@ -328,7 +329,7 @@
                 return `Protocol '{required_layout.source_name}' requires method '{name}'`
             if implementation.is_static != requirement.is_static:
                 let dispatch = requirement.is_static ? 'static' : 'non-static'
-                return `Protocol '{required_layout.name}' requires a {dispatch} method '{name}'`
+                return `Protocol '{required_layout.source_name}' requires a {dispatch} method '{name}'`
             let wanted = requirement.signature
             let given = implementation.signature
             if given.blocking and not wanted.blocking:
@@ -350,7 +351,8 @@
                 return mismatch
         return ''
 
-    fn check_class_fields(self, layout: ClassLayout, actual: string, required_layout: RecordLayout, required: string) -> string:
+    fn check_class_fields(self, layout: ClassLayout, actual: string, required_layout: RecordLayout, required: string,
+                          notes: list[string]) -> string:
         let expected = self.bindings(required_layout, required)
         for field in required_layout.fields:
             let received = ''
@@ -365,11 +367,14 @@
                     mutable := not entry.constant
                     break
             if received == '':
-                return `Protocol '{required_layout.name}' requires field '{field.name}'`
+                return `Protocol '{required_layout.source_name}' requires field '{field.name}'`
             if received != self.substitute(field.kind, expected):
-                return `Protocol '{required_layout.name}' field '{field.name}' has incompatible type`
+                let declared = self.shown(field.kind, source_types=true)
+                let found = self.shown(received, source_types=true)
+                notes.append(`The protocol declares {declared} and '{layout.node.value}' has {found}`)
+                return `Protocol '{required_layout.source_name}' field '{field.name}' has incompatible type`
             if field.mutable and not mutable:
-                return `Protocol '{required_layout.name}' field '{field.name}' must be mutable`
+                return `Protocol '{required_layout.source_name}' field '{field.name}' must be mutable`
         return ''
 
     fn check_fields(self, layout: RecordLayout, actual: string, required_layout: RecordLayout, required: string) -> string:
@@ -378,9 +383,9 @@
         for field in required_layout.fields:
             let received = layout.field(field.name)
             if received is None:
-                return `Protocol '{required_layout.name}' requires field '{field.name}'`
+                return `Protocol '{required_layout.source_name}' requires field '{field.name}'`
             if received is RecordField and self.substitute(received.kind, actual_types) != self.substitute(field.kind, expected_types):
-                return `Protocol '{required_layout.name}' field '{field.name}' has incompatible type`
+                return `Protocol '{required_layout.source_name}' field '{field.name}' has incompatible type`
         return ''
 
     pub fn hashable(self, kind: string, active: GenericParameters, depth: int64, open_field: bool = false, visited: set[string] = {}) -> bool:

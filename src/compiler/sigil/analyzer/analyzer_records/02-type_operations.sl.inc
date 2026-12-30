@@ -110,10 +110,11 @@
             self.applications.set(kind, AppliedRecord(name, arguments, depth, parts))
         return kind
 
-    pub fn value_conformance(self, actual: string, interface_layout: string, active: GenericParameters) -> string:
+    pub fn value_conformance(self, actual: string, interface_layout: string, active: GenericParameters,
+                             notes: list[string] = []) -> string:
         if self.protocol_layout(actual) is not None and self.extends_protocol(actual, interface_layout):
             return ''
-        return self.conformance(actual, interface_layout, active)
+        return self.conformance(actual, interface_layout, active, notes=notes)
 
     pub fn error_conformance(self, actual: string) -> string:
         let builtin = 'sigil_module_3_std_8_language_4_core___Error'

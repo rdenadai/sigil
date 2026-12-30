@@ -539,7 +539,8 @@ export class RecordLayouts:
                             message: `Type '{shown}' does not conform to protocol '{required}'`,
                             note: `The result of an operation on two values can break the condition of '{shown}'`,
                             help: `Use its base type {refinement_storage(actual)} as the type argument` }
-                    let reason = self.conformance(actual, required, active)
+                    let notes: list[string] = []
+                    let reason = self.conformance(actual, required, active, notes=notes)
                     if reason != '':
                         if required in ['Cloneable', 'sigil_module_3_std_8_language_4_core___Cloneable']:
                             let copy = self.clone_problem(actual, active)
@@ -558,7 +559,7 @@ export class RecordLayouts:
                             let name = self.shown(self.base(required), source_types=true)
                             return AnalysisIssue { token: token, code: 'E0304', message: reason,
                                 help: `Provide a type that satisfies protocol '{name}'` }
-                        return AnalysisIssue { token: token, code: 'E0304', message: reason }
+                        return AnalysisIssue { token: token, code: 'E0304', message: reason, note: notes.get(0, '') }
         return None
 
     pub fn type_bound_issue(self, kind: string, active: GenericParameters, token: Token) -> Option[AnalysisIssue]:

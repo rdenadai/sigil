@@ -51,9 +51,10 @@
         if element != '' and self.records.arguments(target) == [element]:
             return self.unboxed_protocol_issue(self.records.shown(concrete, source_types=true),
                                                self.records.shown(target, source_types=true), token)
-        let failure = self.records.value_conformance(concrete, target, generics)
+        let notes: list[string] = []
+        let failure = self.records.value_conformance(concrete, target, generics, notes)
         if failure != '':
-            return AnalysisIssue { token: token, code: 'E0305', message: failure }
+            return AnalysisIssue { token: token, code: 'E0305', message: failure, note: notes.get(0, '') }
         let interface_layout = self.records.protocol_layout(target)
         if (interface_layout is RecordLayout and self.classes.get(self.records.base(concrete)) is None and
             self.records.get(concrete) is None and self.records.protocol_layout(concrete) is None and
