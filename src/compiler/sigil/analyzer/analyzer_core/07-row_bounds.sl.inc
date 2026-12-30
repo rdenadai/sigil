@@ -77,3 +77,12 @@
             if self.reject_row_fields(child, owner):
                 found := true
         return found
+
+    fn mutates_row_field(self, member: Node, family: string) -> bool:
+        if member.children.len() != 1 or family not in ['list', 'set', 'map', 'array']:
+            return false
+        let child = member.children.get(0)
+        if child.kind != 'CallExpression' or not mutates_collection(child.value):
+            return false
+        self.error(member.token, 'E0366', `Cannot mutate constant {family} '{member.value}'`)
+        return true

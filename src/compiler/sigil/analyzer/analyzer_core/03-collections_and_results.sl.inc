@@ -146,9 +146,7 @@
         if member.children.len() == 1:
             let child = member.children.get(0)
             let family = self.records.base(kind)
-            if (interface_layout.name.starts_with('.row.') and family in ['list', 'set', 'map', 'array'] and
-                child.kind == 'CallExpression' and mutates_collection(child.value)):
-                self.error(member.token, 'E0366', `Cannot mutate constant {family} '{member.value}'`)
+            if interface_layout.name.starts_with('.row.') and self.mutates_row_field(member, family):
                 return ''
             let layout = self.classes.get(family)
             selected := (layout is ClassLayout ? self.class_member(node, layout, child, -1, receiver_kind=kind) :
@@ -198,12 +196,17 @@
             self.annotate(member, kind, '@junction-member')
             self.annotate(node, kind, binding_index=binding)
             return kind
-        if member.kind == 'ClassMemberAccess' and member.children.len() == 0:
+        if member.kind == 'ClassMemberAccess':
             let row_field = self.bound_row_field(receiver, member.value)
             if row_field is RecordField:
+                if self.mutates_row_field(member, self.records.base(row_field.kind)):
+                    return ''
                 self.annotate(member, row_field.kind)
+                if member.children.len() == 1:
+                    return self.value_member(node, row_field.kind, member.children.get(0), -1, expected)
                 self.annotate(node, row_field.kind, binding_index=binding)
                 return row_field.kind
+        if member.kind == 'ClassMemberAccess' and member.children.len() == 0:
             if receiver == 'string' and member.value == 'join':
                 return self.builtin_method_value(node, receiver, member, binding, ['list[string]', 'string'])
             if self.records.base(receiver) == 'list' and member.value == 'append':
