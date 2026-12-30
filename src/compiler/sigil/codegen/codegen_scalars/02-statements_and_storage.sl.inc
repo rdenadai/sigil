@@ -262,6 +262,20 @@
         self.lines.append(`    store {self.layouts.payload_type(slot.kind)} {value}, ptr {slot.address}`)
         return Ok(Operand { kind: slot.kind, value: postfix ? before : value })
 
+    fn postfix_value(self, node: Node, kind: string, before: string) -> Result[Operand, CodegenError]:
+        let add = node.token.kind == '++'
+        let operated = add ? '+' : '-'
+        if kind == 'byte':
+            let value = self.checked(add ? 'uadd' : 'usub', kind, before, '1', node.token)
+            return Ok(Operand { kind: kind, value: value })
+        if signed(kind):
+            return self.integer_binary(node, kind, operated, before, '1')
+        if floating(kind):
+            return self.float_binary(node, kind, operated, before, '1.000000e+00')
+        if kind == 'complex':
+            return self.complex_binary(node, operated, before, self.pack_complex('1.0', '0.0'))
+        return Err(unsupported(node))
+
     fn assignment_value(self, node: Node, kind: string, previous: string) -> Result[Operand, CodegenError]:
         let before = previous
         let spelling = node.token.kind
@@ -269,16 +283,7 @@
             let saved = try self.expression(node.children.get(2))
             before := saved.value
         if spelling in ['++', '--']:
-            let add = spelling == '++'
-            let operated = add ? '+' : '-'
-            if kind == 'byte':
-                let value = self.checked(add ? 'uadd' : 'usub', kind, before, '1', node.token)
-                return Ok(Operand { kind: kind, value: value })
-            if signed(kind):
-                return self.integer_binary(node, kind, operated, before, '1')
-            if floating(kind):
-                return self.float_binary(node, kind, operated, before, '1.000000e+00')
-            return Err(unsupported(node))
+            return self.postfix_value(node, kind, before)
         let child = node.children.get(1)
         let operator = spelling in ['=', ':='] ? '' : spelling.slice(0, spelling.len() - 1)
         let method = arithmetic_method(operator)

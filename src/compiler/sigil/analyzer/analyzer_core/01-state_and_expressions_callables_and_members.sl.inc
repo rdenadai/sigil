@@ -672,7 +672,7 @@
                 return ''
             self.annotate(operand, kind, binding_index=index)
             return self.unary_result(node, kind, 0)
-        if not binding.mutable or kind == 'complex' or not numeric_type(kind):
+        if not binding.mutable or not numeric_type(kind):
             self.skip(node.token)
             return ''
         self.annotate(operand, kind, binding_index=index)

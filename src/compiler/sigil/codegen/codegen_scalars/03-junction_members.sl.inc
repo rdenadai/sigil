@@ -79,17 +79,7 @@
         let ty = self.layouts.llvm_type(kind)
         let value = input.value
         if operation in ['++', '--']:
-            let add = operation == '++'
-            let binary = add ? '+' : '-'
-            if kind == 'byte':
-                let changed = self.checked(add ? 'uadd' : 'usub', kind, value, '1', node.token)
-                return Ok(Operand { kind: kind, value: changed })
-            if signed(kind):
-                return self.integer_binary(node, kind, binary, value, '1')
-            if floating(kind):
-                return self.float_binary(node, kind, binary, value, '1.000000e+00')
-            if kind == 'complex':
-                return self.complex_binary(node, binary, value, self.pack_complex('1.0', '0.0'))
+            return self.postfix_value(node, kind, value)
         if operation == 'NOT' and kind == 'bool':
             return Ok(Operand { kind: kind, value: self.output(`xor i1 {value}, true`) })
         if operation == '~' and signed(kind):
