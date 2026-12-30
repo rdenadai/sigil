@@ -179,7 +179,7 @@
         let selected_subject = class_constraint ? self.records.effective_arm_kind(subject, inferred) : self.gadt_kind(subject)
         let result = self.match_arm(arm, selected_subject, subject_node, target, guard_paths)
         let value = arm.children.get(arm.children.len() - 1)
-        let place = not class_constraint and target != '' and result != ''
+        let place = equalities.len() > 0 and not class_constraint and target != '' and result != ''
         let compatible = not place or self.can_store(target, result, value)
         if not compatible:
             let actual = self.records.shown(result, source_types=true)
