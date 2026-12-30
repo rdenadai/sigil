@@ -82,7 +82,7 @@
             self.class_order.append(layout)
 
     fn resolve_class_order(self, layout: ClassLayout) -> None:
-        if layout.order.len() != 0 or self.errors.len() != 0 or self.unsupported is not None:
+        if layout.order.len() != 0 or self.errors.len() != self.invalid_overrides or self.unsupported is not None:
             return
         if layout.resolving:
             self.error(layout.node.token, 'E0377', `Inheritance cycle involving '{layout.node.value}'`)
