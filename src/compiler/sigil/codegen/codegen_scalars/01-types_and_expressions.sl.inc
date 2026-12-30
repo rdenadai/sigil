@@ -522,9 +522,10 @@ class ScalarFunction:
             let extension = signed(operand.kind) ? 'sext' : 'zext'
             return Ok(self.output(`{extension} {from_type} {operand.value} to {to_type}`))
         if signed_integer_literal(node) is None:
-            # The analyzer also accepts a constant arithmetic expression whose
-            # result fits the target. Evaluate at its original width first.
-            if node.kind != 'BinaryExpression' or not signed(target) or not signed(operand.kind):
+            # The analyzer proved that this constant fits the destination.
+            # Evaluate at source width and check the round trip before storage.
+            if (node.kind not in ['Identifier', 'UnaryExpression', 'BinaryExpression', 'ComptimeExpression'] or
+                not signed(target) or not signed(operand.kind)):
                 return Err(unsupported(node))
             let narrowed = self.output(`trunc {from_type} {operand.value} to {to_type}`)
             let restored = self.output(`sext {to_type} {narrowed} to {from_type}`)

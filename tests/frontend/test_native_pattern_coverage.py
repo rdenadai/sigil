@@ -283,11 +283,13 @@ def test_destructuring_narrows_only_proven_integer_expressions(native_codegen: P
     print(narrow)
     (narrow,) := (source + 1,)
     print(narrow)
+    (narrow,) := (-source,)
+    print(narrow)
 """
     entry = tmp_path / "main.sl"
     entry.write_text(source)
     result = build_and_run(native_codegen, tmp_path)
-    assert (result.returncode, result.stdout, result.stderr) == (0, "2147483648\n2\n3\n", "")
+    assert (result.returncode, result.stdout, result.stderr) == (0, "2147483648\n2\n3\n-2\n", "")
     for invalid in ["let source = 2", "const source = 128"]:
         entry.write_text(source.replace("const source = 2", invalid))
         check = run_check(native_codegen, tmp_path, "--format=json", "main.sl")
