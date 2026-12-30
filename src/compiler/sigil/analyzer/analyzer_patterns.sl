@@ -354,7 +354,18 @@ class Coverage:
         if family == 'Result':
             return `{choice}({parts.get(0)})`
         if family == 'Option':
-            return choice == 'None' ? 'None' : parts.get(0)
+            if choice == 'None':
+                return 'None'
+            if parts.get(0) != '_':
+                return parts.get(0)
+            # A wildcard would also accept None. Select a real payload.
+            let inner = self.records.arguments(kind).get(0)
+            let owner = self.records.enum_type(inner)
+            if owner is EnumLayout:
+                for variant in owner.variants:
+                    if self.records.variant_viable(owner, variant, inner):
+                        return variant
+            return `_: {self.records.shown(inner, source_types=true)}`
         if family == 'Union':
             return parts.get(0) == '_' ? `_: {self.records.shown(choice, source_types=true)}` : parts.get(0)
         if family in ['tuple', 'tuple...']:
@@ -368,7 +379,8 @@ class Coverage:
                 selected.append(`{fields.get(index)}: {parts.get(index)}`)
         if selected.len() == 0:
             return choice
-        let label = choice == '_' ? self.records.shown(kind, source_types=true) : choice
+        let layout = self.records.get(kind)
+        let label = choice != '_' ? choice : layout is RecordLayout ? layout.source_name : self.records.shown(kind, source_types=true)
         return ''.join([label, ' { ', ', '.join(selected), ' }'])
 
     # A successful proof returns no witness. Otherwise the first entry
@@ -419,11 +431,34 @@ class Coverage:
                 for value in witness:
                     result.append(value)
                 return result
-        for choice in self.choices(kind):
+        for choice in self.nested_choices(kind, rows):
             let witness = self.split(columns, rows, choice, depth)
             if witness.len() != 0:
                 return witness
         return []
+
+    # For a missing nested variant, prefer an unmentioned constructor
+    # that imposes no new type equalities. Still explore every alternative.
+    fn nested_choices(self, kind: string, rows: list[list[Node]]) -> list[string]:
+        let owner = self.records.enum_type(kind)
+        if owner is not EnumLayout or owner.variant_results.len() == 0:
+            return self.choices(kind)
+        let choices: list[string] = []
+        for row in rows:
+            let alternatives: list[Node] = []
+            gather_choices(row.get(0), alternatives)
+            for part in alternatives:
+                if part.kind in ['IdentifierPattern', 'BareStructPattern', 'StructPattern']:
+                    let name = variant_name(part)
+                    if owner.variants.contains(name) and not choices.contains(name):
+                        choices.append(name)
+        for name in owner.variants:
+            if not owner.variant_results.contains(name) and not choices.contains(name):
+                choices.append(name)
+        for name in owner.variants:
+            if not choices.contains(name):
+                choices.append(name)
+        return choices
 
     fn split(self, columns: list[string], rows: list[list[Node]], choice: string, depth: int64) -> list[string]:
         let kind = columns.get(0)
