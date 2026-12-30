@@ -319,12 +319,7 @@
         if constructor and method_types.names.len() != 0:
             self.skip(member.token)
             return
-        for index in 0..method_types.names.len():
-            let name = method_types.names.get(index)
-            if layout.generics.names.contains(name):
-                let renamed = `{name}'`
-                method_types.names.set(index, renamed)
-                method_types.aliases.set(name, renamed)
+        self.shadow_generic_names(layout.generics, method_types)
         let generics = self.combined_generics(layout.generics, method_types)
         self.set_generic_bounds(header.get(3), member.token, generics)
         if layout.generics.names.len() > 0:

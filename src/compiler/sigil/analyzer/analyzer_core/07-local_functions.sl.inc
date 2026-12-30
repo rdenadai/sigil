@@ -30,10 +30,7 @@
                     self.skip(header.token)
                     return
                 generics := self.generic_names(header, node.token)
-                for parameter in generics.names:
-                    if available.names.contains(parameter):
-                        self.skip(header.token)
-                        return
+                self.shadow_generic_names(available, generics)
                 available := self.combined_generics(available, generics)
                 self.set_generic_bounds(header, node.token, available)
                 for parameter in generics.names:
@@ -232,3 +229,13 @@
         let closure_kind = self.records.apply_type('Callable', [...types, returns])
         self.annotate(origin, closure_kind, '@local-function-reference', binding_index=binding, variant=self.local_generic_owner)
         return closure_kind
+
+    fn shadow_generic_names(self, enclosing: GenericParameters, inner: GenericParameters) -> None:
+        for index in 0..inner.names.len():
+            let name = inner.names.get(index)
+            let selected = name
+            loop enclosing.names.contains(selected):
+                selected := `{selected}'`
+            if selected != name:
+                inner.names.set(index, selected)
+                inner.aliases.set(name, selected)
