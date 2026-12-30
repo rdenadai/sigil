@@ -99,6 +99,7 @@ export class ScalarAnalysis:
     protocol_placements: list[ProtocolPlacement] = []
     function_references: list[FunctionReference] = []
     pure_callbacks: list[FunctionReference] = []
+    pure_bound_callbacks: list[Annotation] = []
     callable_initializers: map[int64, Signature] = {}
     pure_aliases: map[int64, Token] = {}
     c_callback_references: list[FunctionReference] = []

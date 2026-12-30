@@ -144,6 +144,8 @@
             self.error(method.node.token, 'E0393', `'{subject}' overrides a pure method but is not pure: it {failure.description}`, note=note)
 
     fn check_pure_callbacks(self) -> None:
+        for callback in self.pure_bound_callbacks:
+            self.check_bound_callback(callback)
         # A local name is evidence for the initial function only if the
         # whole body leaves that binding unchanged, including in loops.
         for index, token in self.pure_aliases:

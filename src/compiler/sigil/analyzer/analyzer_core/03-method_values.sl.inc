@@ -57,7 +57,8 @@
             return ''
         let parameters = signature.parameter_types.clone()
         parameters.append(signature.return_type)
-        let template = self.records.apply_type(callable_effect_family('Callable', signature.effects), parameters)
+        let family = declared.pure and signature.effects.len() == 0 ? 'PureCallable' : callable_effect_family('Callable', signature.effects)
+        let template = self.records.apply_type(family, parameters)
         let kind = template
         if signature.generics.names.len() != 0 or member.children.len() != 0:
             kind := self.specialized_method_value(member, signature, template, expected)
@@ -138,3 +139,41 @@
         self.annotate(member, kind, '@bound-builtin-method-value', receiver)
         self.annotate(node, kind, binding_index=binding)
         return kind
+
+    # A method without a promise can still be passed as a pure value if
+    # every concrete implementation preserves the callback contract.
+    fn check_bound_callback(self, callback: Annotation) -> None:
+        let base = self.records.base(callback.reference_name)
+        let visited: set[string] = {}
+        for instance in self.class_order:
+            if instance.is_abstract or not instance.order.contains(base):
+                continue
+            let owner = self.find_class_owner(instance, callback.value, method=true)
+            if owner is not ClassLayout or owner.module_name != self.module_name:
+                self.skip(callback.token)
+                return
+            if not visited.add(owner.name):
+                continue
+            let method = owner.methods.get(callback.value)
+            if method is not ClassMethod or method.signature.generics.names.len() != 0:
+                self.skip(callback.token)
+                return
+            let projected = self.records.class_as(callback.reference_name, owner.name)
+            let types = self.records.class_bindings(projected)
+            if types.len() != owner.generics.names.len():
+                self.skip(callback.token)
+                return
+            let failure = prove_local_purity(method.signature, self.module_name, self.exports, self.modules,
+                                             owner=owner.name, types=types)
+            if failure is PurityFailure:
+                if failure.description == '':
+                    self.skip(callback.token)
+                    return
+                let name = `{owner.node.value}.{callback.value}`
+                let subject = `This function is not pure: it calls '{name}', which {failure.description}`
+                let why = 'A pure function is needed because the type that receives it ends with `& {}`'
+                let note = `See line {callback.token.line}; '{name}' {failure.description} at line {failure.token.line}. {why}`
+                self.error(callback.token, 'E0393', subject, note=note)
+                return
+        if visited.len() == 0:
+            self.skip(callback.token)
