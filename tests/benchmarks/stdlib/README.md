@@ -21,7 +21,7 @@ Each case is one operation that a program repeats `count` times over a few const
 | `documents.sl` | `json_`, `csv_`, `toml_` with `parse`, `dump` and `malformed`; `json_record` | 2 to 6 documents |
 | `values.sl` | `regex_` compile, find, replace, split, malformed; `url_` parse, write, join, codec, malformed; `date_` parse, format, math, malformed | 3 to 5 texts |
 | `text.sl` | `text_<operation>_<data>`: trim, split, lower, upper, replace, join, pipeline; also `template`, `template_pipeline` and `pipeline_records` | 4 lines of `ascii`, `unicode`, `unchanged`, `empty` or `nul`; 2 of `long` |
-| `response.sl` | `response_<step>_<payload>`: `to_json`, `dump`, `encode`, `respond`, `respond_ready` (a `Json`), `respond_headers`, `assemble` | `small` is 1 record, `large` is 100 |
+| `response.sl` | `response_<step>_<payload>`: `to_json`, `dump`, `encode`, `write` (a prototype byte writer), `respond`, `respond_ready` (a `Json`), `respond_headers`, `assemble` | `small` is 1 record, `large` is 100 |
 
 The pipeline of a line is `trim`, `split(',')`, and for each piece `lower` and `replace('a', 'xy')`, then `join('|')`.
 `template_pipeline` makes its line with a template first, and `pipeline_records` gets the same lines already made.

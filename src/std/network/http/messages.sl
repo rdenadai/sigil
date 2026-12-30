@@ -8,7 +8,7 @@ from std.data.collections import MultiMap
 from std.network.http.cookies import SameSite, cookie_line, new_cookies, sent_cookies
 from std.network.http.forms import FormData, is_kind, read_form
 from std.network.http.kinds import kind_of
-from std.network.http.wire import BodyReader, Fields, Headers, HttpError, HttpReason, append_all, failed, headers_of
+from std.network.http.wire import BodyReader, Fields, Headers, HttpError, HttpReason, add_fields, append_all, failed, headers_of
 from std.files.fs import FileInfo
 from std.files.io import IoError, IoReason
 from std.formats.json import FromJson, Json, JsonError, ToJson
@@ -213,32 +213,34 @@ fn address_of(address: Union[string, Url]) -> Url:
         Ok(url) => url
         Err(_) => start
 
-# With this type, unless the headers have one
-fn typed(kind: string, headers: Fields) -> Headers:
-    let found = headers_of(headers)
-    if not found.contains('content-type'):
-        found.set('content-type', kind)
-    return found
+# The answer has its own copy of the headers, so they go straight into it, with this type unless they have one.
+fn typed(answer: Response, kind: string, headers: Fields) -> Response:
+    add_fields(answer.headers, headers)
+    if not answer.headers.contains('content-type'):
+        answer.headers.set('content-type', kind)
+    return answer
 
 export fn text(value: string, status: int32 = 200, headers: Fields = {}) -> Response:
-    return Response(status, typed('text/plain; charset=utf-8', headers), encoding.utf8(value))
+    return typed(Response(status, body=encoding.utf8(value)), 'text/plain; charset=utf-8', headers)
 
 export fn html(value: string, status: int32 = 200, headers: Fields = {}) -> Response:
-    return Response(status, typed('text/html; charset=utf-8', headers), encoding.utf8(value))
+    return typed(Response(status, body=encoding.utf8(value)), 'text/html; charset=utf-8', headers)
 
 export fn bytes(value: list[byte], status: int32 = 200, headers: Fields = {}) -> Response:
-    return Response(status, typed('application/octet-stream', headers), value)
+    return typed(Response(status, body=value), 'application/octet-stream', headers)
 
 export fn json[T: ToJson](value: T, status: int32 = 200, headers: Fields = {}) -> Result[Response, JsonError]:
-    return Ok(Response(status, typed('application/json', headers), encoding.utf8(try format.dump(value))))
+    let body = encoding.utf8(try format.dump(value))
+    return Ok(typed(Response(status, body=body), 'application/json', headers))
 
 export fn redirect(url: Union[string, Url], status: int32 = 303, headers: Fields = {}) -> Response:
-    let found = headers_of(headers)
-    found.set('location', url is string ? url : url.to_string())
-    return Response(status, found)
+    let answer = Response(status)
+    add_fields(answer.headers, headers)
+    answer.headers.set('location', url is string ? url : url.to_string())
+    return answer
 
 export fn stream(source: Callable[Task[Result[Option[list[byte]], Error]]], status: int32 = 200, headers: Fields = {}) -> Response:
-    return Response(status, typed('application/octet-stream', headers), source=source)
+    return typed(Response(status, source=source), 'application/octet-stream', headers)
 
 # Opening and reading a file wait for the disk, each time for one piece at most.
 export fn file(path: string, status: int32 = 200, headers: Fields = {}) -> Result[Response, IoError]:
@@ -258,4 +260,4 @@ export fn file(path: string, status: int32 = 200, headers: Fields = {}) -> Resul
             return Err(failed(HttpReason.InvalidBody, `'{path}' became shorter`))
         left.set(0, wanted - piece.len())
         return Ok(piece)
-    return Ok(Response(status, typed(kind_of(path), headers), source=next, length=size))
+    return Ok(typed(Response(status, source=next, length=size), kind_of(path), headers))
