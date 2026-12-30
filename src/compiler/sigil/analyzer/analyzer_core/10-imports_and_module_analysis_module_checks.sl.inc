@@ -362,6 +362,8 @@
                     let failure = prove_local_purity(implementation.signature, owner.module_name, home,
                                                        self.modules, owner=owner.name, supplied=implementation.signature.parameters.len(),
                                                        types=types)
+                    if failure is None and types.len() != 0:
+                        failure := self.specialized_witness(implementation.signature, types)
                     if failure is not PurityFailure:
                         continue
                     if failure.description == '':

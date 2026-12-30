@@ -249,7 +249,9 @@
         for kind in signature.hash_uses:
             if not self.check_hashed_value(self.records.substitute(kind, substitutions), node.token):
                 return ''
-        self.copy_calls.append(CopyCall(self.current_signature, signature, substitutions, node.token))
+        let reference = CopyCall(self.current_signature, signature, substitutions, node.token)
+        self.copy_calls.append(reference)
+        self.specialized_references.set(`{origin.token.line}:{origin.token.column}`, reference)
         self.collection_checks.append(CollectionCheck(signature, substitutions, signature.type_uses.len(),
                                                        signature.hash_uses.len(), node.token))
         if not self.check_matrix_sources(signature, substitutions, node.token) or not self.check_order_uses(signature, substitutions, node.token):

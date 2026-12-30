@@ -681,7 +681,7 @@
                     # Protocol values dispatch dynamically. A type parameter
                     # instead has a concrete method at every specialization.
                     let use = PureMethodUse { receiver: receiver, bound: bound, name: member.value,
-                                              subject: self.scope, promised: required.signature.pure }
+                                              subject: self.scope, promised: required.signature.pure, site: member.token }
                     if not caller.pure_methods.contains(use):
                         caller.pure_methods.append(use)
                 if required.is_static:

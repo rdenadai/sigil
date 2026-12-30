@@ -93,6 +93,7 @@ export record PureMethodUse:
     variant_pattern: string = ''
     variant_part: string = ''
     clause: string = ''
+    site: Option[Token] = None
 
 export class Signature:
     pub name: string

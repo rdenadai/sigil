@@ -33,7 +33,19 @@
             specialized.overrides_only := true
             self.copy_calls.append(specialized)
 
+    specialized_references: map[string, CopyCall] = {}
+
     fn check_specialized_copies(self) -> None:
+        # A stored specialization carries its type arguments to every
+        # invocation, even when the variable only exposes Callable.
+        if self.specialized_references.len() != 0:
+            for index, calls in self.indirect_calls:
+                for source in self.blocking_sources.get(index, []):
+                    let reference = self.specialized_references.get(`{source.token.line}:{source.token.column}`)
+                    if reference is CopyCall:
+                        for call in calls:
+                            self.copy_calls.append(CopyCall(call.target, reference.target, reference.bindings, call.token))
+
         # Signatures precede their bodies. Propagate each pending use through
         # generic callers until the call that supplies the concrete type.
         # Growing recursive substitutions have already been rejected.
@@ -279,3 +291,35 @@
             if issue.code not in ['E0390', 'E0391', 'E0392', 'E0393']:
                 return false
         return true
+
+    # A pure implementation can call an unqualified operation on a class
+    # parameter. At a protocol placement the parameter is already known.
+    fn specialized_witness(self, signature: Signature, types: map[string, string]) -> Option[PurityFailure]:
+        for use in signature.pure_methods:
+            let site = use.site
+            if site is not Token or use.promised or not use.receiver.starts_with('$'):
+                continue
+            let kind = self.records.substitute(use.receiver, types)
+            let layout = self.classes.get(self.records.base(kind))
+            if kind.contains('$') or layout is not ClassLayout:
+                continue
+            let owner = self.find_class_owner(layout, use.name, true)
+            if owner is not ClassLayout:
+                continue
+            let method = owner.methods.get(use.name)
+            let home = owner.module_name == self.module_name ? self.exports : self.modules.get(owner.module_name)
+            if method is not ClassMethod or method.signature.pure or home is not ModuleExports:
+                continue
+            let projected = self.records.class_as(kind, owner.name)
+            let failure = prove_local_purity(method.signature, owner.module_name, home, self.modules, owner=owner.name,
+                                             supplied=method.signature.parameters.len(), types=self.records.class_bindings(projected))
+            if failure is PurityFailure:
+                if failure.description == '':
+                    return failure
+                let parameter = use.receiver.slice(1, use.receiver.len())
+                let actual = self.records.shown(kind, source_types=true)
+                let reason = failure.reason == '' ? failure.description : failure.reason
+                let action = `calls '{parameter}.{use.name}' with {actual}, which {reason}`
+                let note = `'{owner.node.value}.{use.name}' {failure.description} at line {failure.token.line}`
+                return PurityFailure { token: site, description: action, note: note }
+        return None
