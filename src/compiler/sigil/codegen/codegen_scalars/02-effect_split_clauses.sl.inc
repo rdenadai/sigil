@@ -150,3 +150,93 @@
         self.lines.append(`effect_chosen{id}:`)
         let selected = self.output(`load {ty}, ptr {slot}`)
         return Ok(Operand { ...left, value: selected })
+
+    # A discarded, conditional resume can still hold the original delegated
+    # request. Specialize an outer clause that copies a single constant
+    # answer and returns it unchanged. Save the guard before any cleanup
+    # mutates its inputs. A skipped copy creates no additional original.
+    fn guarded_copy(self, commands: list[Node], routine: Signature, active: Node, placeholders: list[string]) -> list[Node]:
+        let supplied = self.delegated_answer([active.children.get(0), active.children.get(1)])
+        if (supplied is not Node or supplied.kind != 'IntegerLiteral' or active.children.get(3).children.len() != 0 or
+            active.children.get(0).kind != 'VariableDeclaration' or self.node_kind(supplied) != routine.return_type):
+            return []
+        let binding = commands.get(0)
+        if binding.children.len() == 0 or self.node_kind(binding) != routine.return_type:
+            return []
+        let expression = binding.children.get(binding.children.len() - 1)
+        if expression.kind != 'HandleExpression' or expression.children.len() != 2:
+            return []
+        let call = expression.children.get(0)
+        let clause = expression.children.get(1)
+        if (call.kind != 'CallExpression' or call.children.len() != 1 or call.children.get(0).kind != 'Identifier' or
+            routine.parameter_index(call.children.get(0).value) != 0 or clause.children.len() != 4 or
+            clause.children.get(3).children.len() != 0 or not routine.parameter_types.get(0).starts_with('list[')):
+            return []
+        let source = self.signatures.get(qualified(self.scope, call.value))
+        if (source is not Signature or source.module_name != self.scope or source.asynchronous or source.generics.names.len() != 0 or
+            source.measure_group != '' or source.body.len() != 1 or source.return_type != routine.return_type or
+            source.parameter_types != routine.parameter_types or source.parameter_index(call.children.get(0).value) != 0):
+            return []
+        let protected = source.body.get(0)
+        if (protected.kind != 'TryStatement' or protected.children.len() != 2 or protected.children.get(1).kind != 'FinallyClause' or
+            protected.children.get(0).children.len() != 2):
+            return []
+        let cleanup = protected.children.get(1)
+        for command in cleanup.children:
+            if (not self.prefix_list_append(command, routine, []) or
+                not self.stage_literal(command.children.get(0).children.get(0), {})):
+                return []
+        let first = protected.children.get(0).children.get(0)
+        let returned = protected.children.get(0).children.get(1)
+        if (first.kind != 'VariableDeclaration' or first.children.len() == 0 or returned.kind != 'ReturnStatement' or
+            returned.children.len() != 1):
+            return []
+        let initial = first.children.get(first.children.len() - 1)
+        let sum = returned.children.get(0)
+        if (initial.kind != 'PerformExpression' or initial.children.len() != 1 or self.effect_key(initial.children.get(0)) != self.effect_key(clause.children.get(2)) or
+            sum.kind != 'BinaryExpression' or sum.value != '+' or sum.children.get(0).kind != 'Identifier' or
+            sum.children.get(0).value != first.value or self.node_kind(sum) != routine.return_type):
+            return []
+        let next = sum.children.get(1)
+        if (next.kind != 'PerformExpression' or next.children.len() != 1 or
+            self.effect_key(next.children.get(0)) != self.effect_key(active.children.get(2))):
+            return []
+        let condition = clause.children.get(0)
+        let final = self.delegated_answer([clause.children.get(1)])
+        if (condition.kind != 'ConditionalStatement' or condition.children.len() != 1 or final is not Node or
+            final.kind != 'IntegerLiteral' or self.node_kind(final) != routine.return_type):
+            return []
+        let branch = condition.children.get(0)
+        let guard = branch.children.get(0)
+        let body = branch.children.get(1)
+        if body.children.len() != 1 or not self.suspension_prefix_expression(guard):
+            return []
+        let discarded = body.children.get(0)
+        if discarded.kind != 'VariableDeclaration' or discarded.value != '_' or discarded.children.len() == 0:
+            return []
+        let copy = discarded.children.get(discarded.children.len() - 1)
+        if (copy.kind != 'ResumeExpression' or copy.children.len() != 1 or copy.children.get(0).kind != 'IntegerLiteral' or
+            self.node_kind(copy.children.get(0)) != routine.return_type):
+            return []
+        let steps: list[Node] = []
+        let enabled = self.stage_binding(guard, 'bool', steps, placeholders)
+        let value = Node(sum.kind, sum.value, sum.token, [copy.children.get(0), supplied])
+        let ignored = Node(discarded.kind, discarded.value, discarded.token, [value])
+        let copied = Node(body.kind, '', body.token, [ignored, ...cleanup.children])
+        let execute = Node(branch.kind, branch.value, branch.token, [enabled, copied])
+        steps.append(Node(condition.kind, '@effect.copy', condition.token, [execute]))
+        let held = Node(body.kind, '', body.token, [...cleanup.children, ...cleanup.children])
+        let extra = Node(branch.kind, branch.value, branch.token, [enabled, held])
+        let pending = Node(cleanup.kind, '', cleanup.token, [...cleanup.children, Node(condition.kind, '', condition.token, [extra])])
+        let resumed = Node(sum.kind, sum.value, sum.token, [final, next])
+        let fields: list[Node] = [...binding.children]
+        fields.set(fields.len() - 1, resumed)
+        let result = Node(binding.kind, binding.value, binding.token, fields)
+        let block = Node('Block', '', protected.token, [result])
+        let completed = Node(cleanup.kind, '', cleanup.token, held.children)
+        let suffix: list[Node] = []
+        for index in 1..commands.len():
+            suffix.append(commands.get(index))
+        let tail = Node('Block', '', protected.token, suffix)
+        steps.append(Node('EffectBoundTry', '', protected.token, [block, pending, tail, completed]))
+        return steps

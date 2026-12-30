@@ -363,7 +363,7 @@
             return false
         let member = statement.children.get(0)
         if (member.kind != 'CallExpression' or member.value != 'append' or member.children.len() != 1 or
-            not self.stage_literal(member.children.get(0), {})):
+            not self.stage_literal(member.children.get(0), {}) and not self.tail_capture_quiet(member.children.get(0))):
             return false
         let index = routine.parameter_index(statement.value)
         let kind = index < 0 ? '' : routine.parameter_types.get(index)
@@ -477,22 +477,32 @@
             return prefix
         return []
 
-    # A one-item list builder contributes no work before its call. Carry
-    # the list construction to the callee's final return so every branch
-    # resumes with the enclosing result type. Keep the signature immutable.
-    fn suspended_list_call(self, wrapper: Signature, invocation: Node) -> Option[EffectForward]:
+    # One-item lists and direct unary calls do no work before evaluating
+    # their operand. Carry that outer expression to the callee's unique
+    # return so conversions are applied independently on every resume.
+    fn suspended_result_call(self, wrapper: Signature, invocation: Node) -> Option[EffectForward]:
         if (wrapper.body.len() != 1 or wrapper.parameters.len() != 0 or invocation.children.len() != 0 or
-            not wrapper.return_type.starts_with('list[') or wrapper.asynchronous):
+            wrapper.asynchronous or wrapper.measure_group != ''):
             return None
         let returned = wrapper.body.get(0)
         if returned.kind != 'ReturnStatement' or returned.children.len() != 1:
             return None
         let result = returned.children.get(0)
-        if result.kind != 'ListLiteral' or result.children.len() != 1:
+        if result.kind not in ['ListLiteral', 'CallExpression'] or result.children.len() != 1:
             return None
         let call = result.children.get(0)
-        if call.kind != 'CallExpression' or wrapper.return_type != `list[{self.node_kind(call)}]`:
+        if call.kind != 'CallExpression' or self.local_or_global(call.value) is StorageSlot:
             return None
+        if result.kind == 'ListLiteral':
+            if wrapper.return_type != `list[{self.node_kind(call)}]`:
+                return None
+        else:
+            let converter = self.signatures.get(qualified(self.scope, result.value))
+            if (wrapper.name != '@result' or converter is not Signature or converter.module_name != self.scope or
+                converter.asynchronous or converter.generics.names.len() != 0 or user_effects(converter) or
+                converter.parameter_types != [self.node_kind(call)] or converter.return_type != wrapper.return_type or
+                self.local_or_global(result.value) is StorageSlot):
+                return None
         let callee = self.suspension_routine(call, self.node_kind(call))
         if (callee is not Signature or callee.asynchronous or callee.parameters.len() != call.children.len() or
             callee.name == wrapper.name or callee.measure_group != ''):
@@ -502,7 +512,7 @@
         if last.kind != 'ReturnStatement' or last.children.len() != 1:
             return None
         for index in 0..(body.len() - 1):
-            if body.get(index).kind not in ['PerformExpression', 'VariableDeclaration', 'ConstantDeclaration', 'CallExpression', 'TryStatement', 'ForStatement']:
+            if body.get(index).kind not in ['PerformExpression', 'VariableDeclaration', 'ConstantDeclaration', 'CallExpression', 'TryStatement', 'ForStatement', 'AssignmentExpression']:
                 return None
             if self.suspension_contains_return(body.get(index)):
                 return None
@@ -637,6 +647,11 @@
     # that runs after it closes. Every copied prefix then owns a distinct
     # original while the final tail resume consumes its copy.
     fn guarded_delegate(self, commands: list[Node], routine: Signature, active: Node, placeholders: list[string]) -> list[Node]:
+        if (commands.len() > 1 and commands.get(0).kind == 'VariableDeclaration' and
+            active.children.len() == 4 and routine.parameters.len() == 1):
+            let copied = self.guarded_copy(commands, routine, active, placeholders)
+            if copied.len() != 0:
+                return copied
         let body = commands
         let clause = active
         let forwarding = false

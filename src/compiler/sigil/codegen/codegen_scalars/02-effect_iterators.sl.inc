@@ -477,3 +477,233 @@
             steps.append(Node(after.kind, after.value, after.token, [after.children.get(0), text]))
         steps.append(returned)
         return steps
+
+    # A straight-line producer with literal inputs may alternate updates
+    # and delegated calls. Preserve those mutations in source order;
+    # snapshots copy the scalar slots but keep the same list identity.
+    fn linear_handler_calls(self, commands: list[Node], prefix: list[Node], binding: Node, handler: Node,
+                            names: set[string], placeholders: list[string]) -> list[Node]:
+        let call = handler.children.get(0)
+        if (call.kind != 'CallExpression' or call.children.len() != 0 or names.contains(call.value) or
+            names.contains(binding.value) or binding.value == '_'):
+            return commands
+        let source = self.signatures.get(qualified(self.scope, call.value))
+        if (source is not Signature or source.module_name != self.scope or source.parameters.len() != 0 or source.body.len() < 2 or
+            source.body.len() > 16 or source.asynchronous or source.generics.names.len() != 0 or
+            source.measure_group != '' or self.has_precondition(source) or source.return_type != self.node_kind(binding)):
+            return commands
+        let finish = source.body.get(source.body.len() - 1)
+        if finish.kind != 'ReturnStatement' or finish.children.len() != 1 or not self.tail_capture_quiet(finish.children.get(0)):
+            return commands
+        let clauses: map[string, Node] = {}
+        for index in 1..handler.children.len():
+            let clause = handler.children.get(index)
+            if clause.children.len() < 3 or clause.children.get(clause.children.len() - 1).children.len() != 1:
+                return commands
+            clauses.set(self.effect_key(clause.children.get(clause.children.len() - 2)), clause)
+        let steps: list[Node] = [...prefix]
+        let used: set[string] = {}
+        let resumed = false
+        for index in 0..(source.body.len() - 1):
+            let statement = source.body.get(index)
+            let request = statement
+            if statement.kind == 'VariableDeclaration' and statement.children.len() > 0:
+                if (statement.value == '_' or statement.value == binding.value or names.contains(statement.value) or
+                    used.contains(statement.value) or self.references_loop_index(commands, statement.value)):
+                    return commands
+                used.add(statement.value)
+                request := statement.children.get(statement.children.len() - 1)
+            if request.kind != 'PerformExpression' or request.children.len() != 2 or not self.stage_literal(request.children.get(0), {}):
+                return commands
+            let clause = clauses.get(self.effect_key(request.children.get(1)))
+            if clause is not Node:
+                return commands
+            let count = clause.children.len() - 2
+            let name = clause.children.get(count + 1).children.get(0).value
+            if names.contains(name):
+                return commands
+            let answer: Option[Node] = None
+            for part in 0..count:
+                let action = self.replace_lambda_parameter(clause.children.get(part), name, request.children.get(0))
+                if action.kind == 'ForStatement':
+                    if part + 2 != count or action.children.get(0).children.len() != 1 or name == action.children.get(0).children.get(0).value:
+                        return commands
+                    answer := self.literal_forwarding_loop(action, steps, names, placeholders)
+                    resumed := true
+                    break
+                if part == count - 1:
+                    answer := self.delegated_answer([action])
+                else if self.suspension_quiet_statement(action, names, false) or self.staged_append(action, names):
+                    steps.append(action)
+                else:
+                    return commands
+            if answer is not Node:
+                return commands
+            if statement is request:
+                if answer.kind != 'NoneLiteral':
+                    return commands
+            else:
+                if not self.tail_capture_quiet(answer) or self.node_kind(answer) != self.node_kind(statement):
+                    return commands
+                let fields: list[Node] = [...statement.children]
+                fields.set(fields.len() - 1, answer)
+                steps.append(Node(statement.kind, statement.value, statement.token, fields))
+        if not resumed or not self.stage_literal(finish.children.get(0), used):
+            return commands
+        let fields: list[Node] = [...binding.children]
+        fields.set(fields.len() - 1, finish.children.get(0))
+        steps.append(Node(binding.kind, binding.value, binding.token, fields))
+        for position in (prefix.len() + 1)..commands.len():
+            steps.append(commands.get(position))
+        return steps
+
+    # A literal equality guard identifies the unique iteration that
+    # resumes. Earlier requests still run, including their side effects.
+    fn literal_forwarding_loop(self, iteration: Node, steps: list[Node], names: set[string],
+                               placeholders: list[string]) -> Option[Node]:
+        let variables = iteration.children.get(0).children
+        let domain = iteration.children.get(1)
+        let body = iteration.children.get(2).children
+        if (variables.len() != 1 or variables.get(0).kind != 'IdentifierPattern' or domain.kind != 'RangeExpression' or
+            domain.value != '..' or domain.children.len() != 2 or body.len() < 2):
+            return None
+        let lower = domain.children.get(0)
+        let upper = domain.children.get(1)
+        let index_name = variables.get(0).value
+        if (lower.kind != 'IntegerLiteral' or lower.value != '0' or upper.kind != 'IntegerLiteral' or
+            not self.positive_loop_count(upper.value) or int64(upper.value) > 8 or names.contains(index_name)):
+            return None
+        let capture = body.get(0)
+        let condition = body.get(1)
+        if (capture.kind != 'VariableDeclaration' or capture.children.len() == 0 or names.contains(capture.value) or
+            capture.value == index_name or condition.kind != 'ConditionalStatement' or condition.children.len() != 1):
+            return None
+        let value = capture.children.get(capture.children.len() - 1)
+        let branch = condition.children.get(0)
+        let test = branch.children.get(0)
+        let selected = branch.children.get(1).children
+        if (value.kind != 'PerformExpression' or value.children.len() != 2 or not self.suspension_type(self.node_kind(value)) or
+            not self.literal_index_test(test, index_name) or selected.len() == 0):
+            return None
+        let limit = test.children.get(1)
+        if (limit.value != '0' and not self.positive_loop_count(limit.value) or int64(limit.value) >= int64(upper.value)):
+            return None
+        for index in 0..(int64(limit.value) + 1):
+            let ordinal = Node(lower.kind, `{index}`, lower.token, [])
+            let site = key(ordinal.kind, ordinal.token, ordinal.value)
+            if self.kinds.get(site) is None:
+                self.kinds.set(site, Annotation { kind: ordinal.kind, token: ordinal.token, value: ordinal.value, inferred: self.node_kind(lower) })
+                placeholders.append(site)
+            let operation = self.replace_lambda_parameter(value, index_name, ordinal)
+            if not self.tail_capture_quiet(operation.children.get(0)):
+                return None
+            let held = self.stage_binding(operation, self.node_kind(operation), steps, placeholders)
+            let complete = index == int64(limit.value)
+            let actions = complete ? selected : body
+            let start: int64 = complete ? 0 : 2
+            for part in start..actions.len():
+                let action = self.replace_lambda_parameter(actions.get(part), capture.value, held)
+                action := self.replace_lambda_parameter(action, index_name, ordinal)
+                if complete and part + 1 == actions.len():
+                    return self.delegated_answer([action])
+                if not self.suspension_quiet_statement(action, names, false):
+                    return None
+                steps.append(action)
+        return None
+
+    # A bounded fold can delegate after (rather than before) each
+    # resume. Replay those suffixes in reverse call order, passing each
+    # result to the next request. Only an unobservable, non-overflowing
+    # private cleanup counter can be omitted on a discarded snapshot.
+    fn delayed_range_requests(self, commands: list[Node], prefix: list[Node], subject: Node, routine: Signature,
+                              call: Node, clause: Node, binding: Node, placeholders: list[string]) -> list[Node]:
+        let argument = call.children.get(0)
+        if (prefix.len() != 1 or routine.parameters.len() != 1 or subject.children.len() != 1 or
+            argument.kind != 'Identifier' or routine.parameter_index(argument.value) != 0 or
+            self.node_kind(binding) != 'int32' or commands.len() <= 2):
+            return []
+        let bound = subject.children.get(0)
+        if bound.kind != 'IntegerLiteral' or not self.positive_loop_count(bound.value) or int64(bound.value) > 8:
+            return []
+        let target = self.signatures.get(qualified(self.scope, call.value))
+        if (target is not Signature or target.body.len() != 3 or target.parameters.len() != 1 or target.module_name != self.scope or
+            target.generics.names.len() != 0 or target.asynchronous or target.measure_group != '' or target.return_type != 'int32' or
+            target.parameter_types != routine.parameter_types or self.has_precondition(target)):
+            return []
+        let counter = prefix.get(0)
+        let initial = target.body.get(0)
+        let iteration = target.body.get(1)
+        let finish = target.body.get(2)
+        if (counter.kind != 'VariableDeclaration' or counter.children.len() == 0 or self.node_kind(counter) != 'int32' or
+            counter.children.get(counter.children.len() - 1).kind != 'IntegerLiteral' or counter.children.get(counter.children.len() - 1).value != '0' or
+            initial.kind != 'VariableDeclaration' or initial.children.len() == 0 or self.node_kind(initial) != 'int32' or
+            initial.children.get(initial.children.len() - 1).kind != 'IntegerLiteral' or self.references_loop_index(commands, initial.value) or
+            iteration.kind != 'ForStatement' or iteration.children.len() != 3 or finish.kind != 'ReturnStatement' or finish.children.len() != 1 or
+            finish.children.get(0).kind != 'Identifier' or finish.children.get(0).value != initial.value):
+            return []
+        let domain = iteration.children.get(1)
+        let body = iteration.children.get(2)
+        if (domain.kind != 'RangeExpression' or domain.value != '..' or domain.children.len() != 2 or
+            domain.children.get(0).kind != 'IntegerLiteral' or domain.children.get(0).value != '0' or
+            domain.children.get(1).kind != 'Identifier' or target.parameter_index(domain.children.get(1).value) != 0 or
+            body.children.len() != 1):
+            return []
+        let update = body.children.get(0)
+        if (update.kind != 'AssignmentExpression' or update.children.get(0).kind != 'Identifier' or
+            update.children.get(0).value != initial.value or update.token.value != ':='):
+            return []
+        let add = update.children.get(1)
+        if (add.kind != 'BinaryExpression' or add.value != '+' or add.children.get(0).kind != 'Identifier' or
+            add.children.get(0).value != initial.value):
+            return []
+        let pick = add.children.get(1)
+        if (pick.kind != 'PerformExpression' or pick.children.len() != 1 or
+            self.effect_key(pick.children.get(0)) != self.effect_key(clause.children.get(1))):
+            return []
+        let protected = clause.children.get(0)
+        if (protected.children.len() != 2 or protected.children.get(0).children.len() != 3 or
+            protected.children.get(1).kind != 'FinallyClause' or protected.children.get(1).children.len() != 1):
+            return []
+        let increment = protected.children.get(1).children.get(0)
+        if (increment.kind != 'AssignmentExpression' or increment.token.value != ':=' or
+            increment.children.get(0).kind != 'Identifier' or increment.children.get(0).value != counter.value):
+            return []
+        let plus = increment.children.get(1)
+        if (plus.kind != 'BinaryExpression' or plus.value != '+' or plus.children.get(0).kind != 'Identifier' or
+            plus.children.get(0).value != counter.value or plus.children.get(1).kind != 'IntegerLiteral' or plus.children.get(1).value != '1'):
+            return []
+        let actions = protected.children.get(0).children
+        let first = actions.get(0)
+        let next = actions.get(1)
+        let returned = actions.get(2)
+        for local_binding in [first, next]:
+            if (local_binding.kind != 'VariableDeclaration' or local_binding.children.len() == 0 or
+                self.node_kind(local_binding) != 'int32' or local_binding.value == counter.value or local_binding.value == initial.value):
+                return []
+        let copy = first.children.get(first.children.len() - 1)
+        let request = next.children.get(next.children.len() - 1)
+        if (copy.kind != 'ResumeExpression' or copy.children.len() != 1 or copy.children.get(0).kind != 'IntegerLiteral' or
+            request.kind != 'PerformExpression' or request.children.len() != 2 or request.children.get(0).kind != 'Identifier' or
+            request.children.get(0).value != first.value or returned.kind != 'ReturnStatement' or returned.children.len() != 1 or
+            not self.tail_capture_quiet(returned.children.get(0)) or self.references_loop_index([returned], first.value)):
+            return []
+        let values: map[string, Node] = {}
+        values.set(self.effect_key(pick.children.get(0)), copy.children.get(0))
+        let replaced = self.replace_literal_answer(iteration, values)
+        if self.count_effect_requests([replaced], self.effect_key(pick.children.get(0))) != 0:
+            return []
+        let loop_node = self.replace_lambda_parameter(replaced, domain.children.get(1).value, bound)
+        let steps = [counter, initial, loop_node]
+        let input = finish.children.get(0)
+        for index in 0..int64(bound.value):
+            let forwarded = Node(request.kind, request.value, request.token, [input, request.children.get(1)])
+            let result = self.stage_binding(forwarded, 'int32', steps, placeholders)
+            let value = self.replace_lambda_parameter(returned.children.get(0), next.value, result)
+            input := self.stage_binding(value, 'int32', steps, placeholders)
+            steps.append(increment)
+        let fields: list[Node] = [...binding.children]
+        fields.set(fields.len() - 1, input)
+        steps.append(Node(binding.kind, binding.value, binding.token, fields))
+        for position in 2..commands.len():
+            steps.append(commands.get(position))
+        return steps

@@ -25,6 +25,8 @@
                 continue
             if expression.children.len() == 3 and commands.len() == 1 and command.kind == 'ReturnStatement':
                 return self.copied_clause_groups(commands, routine, expression, placeholders)
+            if expression.children.len() > 2 and command.kind == 'VariableDeclaration':
+                return self.linear_handler_calls(commands, outer, command, expression, names, placeholders)
             if expression.children.len() != 2:
                 return commands
             let call = expression.children.get(0)
@@ -38,6 +40,10 @@
                 return self.inline_template_clause(commands, outer, command, call, clause, placeholders)
             if (call.kind == 'CallExpression' and call.children.len() == 1 and command.kind == 'VariableDeclaration' and
                 count == 1 and clause.children.get(2).children.len() == 0 and not names.contains(command.value)):
+                if clause.children.get(0).kind == 'TryStatement':
+                    let delayed = self.delayed_range_requests(commands, outer, subject, routine, call, clause, command, placeholders)
+                    if delayed.len() > 0:
+                        return delayed
                 let forwarded = self.identity_argument_requests(subject, routine, call, clause, command)
                 if forwarded.len() > 0:
                     let expanded = [...outer, ...forwarded]

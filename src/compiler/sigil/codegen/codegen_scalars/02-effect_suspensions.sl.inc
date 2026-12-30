@@ -9,10 +9,10 @@
                 return self.handle_delegated_branch(node, clause, kind)
             return self.handle_match_suspension(node, clause, kind)
         let collected: Option[EffectForward] = None
-        if subject.kind == 'ListLiteral' and subject.children.len() == 1 and subject.children.get(0).kind == 'CallExpression':
+        if subject.kind in ['ListLiteral', 'CallExpression'] and subject.children.len() == 1 and subject.children.get(0).kind == 'CallExpression':
             let returned = Node('ReturnStatement', '', subject.token, [subject])
-            let wrapper = Signature('@list', subject.token, [], [], kind, [returned], GenericParameters())
-            collected := self.suspended_list_call(wrapper, Node('CallExpression', wrapper.name, subject.token, []))
+            let wrapper = Signature('@result', subject.token, [], [], kind, [returned], GenericParameters())
+            collected := self.suspended_result_call(wrapper, Node('CallExpression', wrapper.name, subject.token, []))
             if collected is EffectForward:
                 subject := collected.invocation
                 let parts: list[Node] = [...node.children]
@@ -63,7 +63,7 @@
                 let parts: list[Node] = [...node.children]
                 parts.set(0, closure_call)
                 return self.handle_single_suspension(Node(node.kind, node.value, node.token, parts), clause, kind)
-            let collector = self.suspended_list_call(entry, subject)
+            let collector = self.suspended_result_call(entry, subject)
             if collector is EffectForward:
                 subject := collector.invocation
                 entry := collector.routine

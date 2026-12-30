@@ -1,4 +1,6 @@
     fn suspension_prefix_control(self, statement: Node, saved: list[Node]) -> bool:
+        if statement.kind == 'ConditionalStatement' and statement.value == '@effect.copy':
+            return true
         if statement.kind == 'TryStatement' and statement.value == '@effect.prepare':
             return true
         if statement.kind == 'MatchStatement':
