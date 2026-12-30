@@ -108,7 +108,7 @@ def constants_and_errors() -> None:
         ("exponential", [(0.0,), (-1.0,), (NAN,), (INF,)]),
         ("binomial", [(-1, 0.5), (1, -0.1), (1, 1.5), (1, NAN), (0, 2.0), (-1, 2.0), (STEPS, 0.5), (STEPS, 0.0)]),
         ("poisson", [(-1.0,), (NAN,), (INF,), (float(STEPS),)]),
-        ("geometric", [(0.0,), (-0.5,), (up(1.0),), (NAN,)]),
+        ("geometric", [(0.0,), (-0.5,), (up(1.0),), (NAN,), (down(1e-14),), (5e-324,)]),
         ("triangular", [(NAN, 0.0, 1.0), (1.0, 0.0, 2.0), (0.0, 2.0, 1.0), (-1e308, 0.0, 1e308)]),
         ("gamma", [(0.0, 1.0), (1.0, 0.0), (INF, 1.0), (1.0, NAN), (1e-301, 1.0)]),
         ("beta", [(0.0, 1.0), (1.0, -1.0), (NAN, 1.0), (1e-301, 1.0), (1.0, 1e-301)]),
@@ -130,7 +130,7 @@ def seeded_runs() -> None:
         "beta": [(2.0, 3.0), (0.5, 0.5), (0.01, 0.01), (100.0, 1.0)],
         "pareto": [(3.0, 2.0), (0.5, 1.0)],
         "weibull": [(1.5, 2.0), (0.5, 1.0)],
-        "geometric": [(0.5,), (0.001,), (1e-15,), (down(1.0),)],
+        "geometric": [(0.5,), (0.001,), (1e-14,), (down(1.0),)],
         "poisson": [(1e-20,), (0.1,), (3.5,), (50.0,), (1e6,), (1e12,), (float(MAX_COUNT),)],
         "binomial": [(10, 0.3), (1000, 0.4), (1000, 0.999), (10**6, 1e-6), (MAX_COUNT, 0.5), (MAX_COUNT, 1e-16)],
     }
@@ -143,7 +143,7 @@ def switches() -> None:
     lines.append("## Both sides of every switch of algorithm, and the switch")
     for name, rate in [("below", down(10.0)), ("at", 10.0), ("above", up(10.0))]:
         case(f"poisson-switch-{name}", *[call("poisson", rate)] * 3, note=f"rate {rate!r}")
-    pairs = [(19, 0.5), (20, 0.5), (21, 0.5), (100, down(0.1)), (100, 0.1), (100, up(0.1)), (100, 0.9), (100, 0.89)]
+    pairs = [(59, 0.5), (60, 0.5), (61, 0.5), (100, down(0.3)), (100, 0.3), (100, up(0.3)), (100, 0.7), (100, 0.71)]
     for n, p in pairs:
         case(f"binomial-switch-{n}-{bits(p)}", *[call("binomial", n, p)] * 3, note=f"trials {n}, probability {p!r}")
     for name, p in [("below", down(0.5)), ("at", 0.5), ("above", up(0.5))]:
@@ -173,6 +173,9 @@ def endpoints() -> None:
         case(f"normal-{name}", call("normal", 0.0, 1.0), script=list(script))
         case(f"lognormal-{name}", call("lognormal", 0.0, 1.0), script=list(script))
     case("geometric-power", call("geometric", 0.5), script=[word(0.5)], note="u = (1-p)^1 gives 2")
+    for name, probability in [("floor", 1e-14), ("above-floor", up(1e-14))]:
+        for side, uniform in [("lowest", LOWEST), ("highest", HIGHEST)]:
+            case(f"geometric-{name}-{side}", call("geometric", probability), script=[uniform])
 
 
 def out_of_range() -> None:
@@ -182,7 +185,7 @@ def out_of_range() -> None:
     case("lognormal-underflow", call("lognormal", -1000.0, 1.0), "call float")
     case("exponential-overflow", call("exponential", 5e-324), "call float")
     case("exponential-underflow", call("exponential", 1.7e308), "call float", script=[HIGHEST])
-    case("geometric-overflow", call("geometric", 1e-300), "call float")
+    case("geometric-unsupported", call("geometric", down(1e-14)), call("geometric", 1e-300), "call float")
     case("pareto-overflow", call("pareto", 0.001, 1.0), "call float", script=[LOWEST])
     case("weibull-overflow", call("weibull", 0.001, 1.0), "call float", script=[LOWEST])
     case("weibull-underflow", call("weibull", 0.001, 1.0), "call float", script=[HIGHEST])
@@ -231,7 +234,7 @@ def rejections() -> None:
     for mean in (10.0, 1000.0, float(MAX_COUNT)):
         b = 0.931 + 2.53 * math.sqrt(mean)
         rejection(f"ptrs-{mean:g}", "poisson", (mean,), 0.9277 - 3.6224 / (b - 2.0))
-    for n, p in [(20, 0.5), (1000, 0.4), (MAX_COUNT, 0.5)]:
+    for n, p in [(60, 0.5), (1000, 0.4), (MAX_COUNT, 0.5)]:
         b = 1.15 + 2.53 * math.sqrt(n * p * (1.0 - p))
         rejection(f"btrs-{n}", "binomial", (n, p), 0.92 - 4.2 / b)
 

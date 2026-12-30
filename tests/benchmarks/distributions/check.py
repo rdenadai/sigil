@@ -259,6 +259,8 @@ def binomial_cases() -> list[Case]:
     pairs = [(10, 0.3), (19, 0.5), (20, 0.5), (21, 0.5), (100, math.nextafter(0.1, 0)), (100, 0.1), (25, 0.9)]
     pairs += [(101, math.nextafter(0.5, 1)), (30, 0.5), (60, 0.2), (1000, 0.4), (10**6, 0.5), (10**6, 1e-5)]
     pairs += [(10**12, 3e-12), (10**12, 4e-11)]
+    # Around the switch at a mean of 30
+    pairs += [(59, 0.5), (60, 0.5), (61, 0.5), (100, math.nextafter(0.3, 0)), (100, 0.3), (100, 0.7), (1000, 0.029)]
     for n, p in pairs:
         cases.append(
             Case(
@@ -329,14 +331,14 @@ def extreme_cases() -> list[Case]:
         ("pareto", (huge, huge), 0),
         ("weibull", (tiny, 1), 0),
         ("weibull", (huge, huge), 0),
-        ("geometric", (tiny,), 0),
-        ("geometric", (1e-18,), 0),
+        ("geometric", (1e-14,), 0),
+        ("geometric", (math.nextafter(1.0, 0),), 0),
         ("poisson", (tiny,), 0),
         ("poisson", (10,), 0),
         ("poisson", (float(MAX_COUNT),), 0),
         ("binomial", (tiny,), MAX_COUNT),
         ("binomial", (1 - 2**-53,), MAX_COUNT),
-        ("binomial", (0.5,), 20),
+        ("binomial", (0.5,), 60),
         ("binomial", (0.5,), MAX_COUNT),
     ]
     return [

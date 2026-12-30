@@ -1,17 +1,20 @@
-# Geometric by inversion. Poisson and binomial by sequential inversion below an expected count of 10, and above it by
-# the transformed rejection with squeeze of Wolfgang Hormann: PTRS ("The transformed rejection method for generating
-# Poisson random variables", 1993) and BTRS ("The generation of binomial random variates", 1993). The probabilities in
-# the acceptance tests are Loader's (special.sl). A candidate is kept as an integer part and an offset from the mean,
-# so that no integer is lost above 2^52.
+# Geometric by inversion. Poisson and binomial by sequential inversion below an expected count of 10 and 30, and from
+# there by the transformed rejection with squeeze of Wolfgang Hormann: PTRS ("The transformed rejection method for
+# generating Poisson random variables", 1993) and BTRS ("The generation of binomial random variates", 1993). The
+# probabilities in the acceptance tests are Loader's (special.sl). A candidate is kept as an integer part and an
+# offset from the mean, so that no integer is lost above 2^52.
 
 import std.numbers.math as math
-from errors import DistributionError, finite, invalid, unsupported, out_of_range
+from errors import DistributionError, finite, invalid, unsupported
 from special import open_uniform, log_one_plus, product_error, log_poisson, log_binomial
 from stream import Stream
 
 export const LARGEST_COUNT: int64 = 9007199254740991
-export const SWITCH: float64 = 10.0
-# Inversion starts again past this count, whose probability is below 1e-50 for a mean below 10. It ends the loop
+export const POISSON_SWITCH: float64 = 10.0
+export const BINOMIAL_SWITCH: float64 = 30.0
+# From here on no value passes 36.74 / 1e-14, which is below 2^53: a float64 quotient skips no integer.
+export const SMALLEST_PROBABILITY: float64 = 1e-14
+# Inversion starts again past this count, whose probability is below 1e-28 for a mean below 30. It ends the loop
 # when rounding leaves the sum of the probabilities below the uniform value.
 export const INVERSION_END: int64 = 110
 # An offset this large has a probability of zero. It also keeps the conversion to int64 in range.
@@ -24,10 +27,9 @@ export fn geometric(stream: Stream, probability: float64) -> Result[int64, Distr
     if probability == 1.0:
         stream.mark('constant')
         return Ok(1)
-    let quotient = math.log(open_uniform(stream)) / log_one_plus(-probability)
-    if not (quotient < 9223372036854775807.0):
-        return Err(out_of_range('geometric'))
-    return Ok(1 + int64(math.floor(quotient)))
+    if probability < SMALLEST_PROBABILITY:
+        return Err(unsupported('geometric', 'probability', 'of at least 1e-14'))
+    return Ok(1 + int64(math.floor(math.log(open_uniform(stream)) / log_one_plus(-probability))))
 
 export fn poisson(stream: Stream, rate: float64) -> Result[int64, DistributionError]:
     try finite('poisson', 'rate', rate)
@@ -38,7 +40,7 @@ export fn poisson(stream: Stream, rate: float64) -> Result[int64, DistributionEr
     if rate == 0.0:
         stream.mark('constant')
         return Ok(0)
-    if rate < SWITCH:
+    if rate < POISSON_SWITCH:
         return Ok(poisson_inversion(stream, rate))
     return Ok(poisson_rejection(stream, rate))
 
@@ -109,7 +111,7 @@ export fn binomial(stream: Stream, trials: int64, probability: float64) -> Resul
     return Ok(binomial_half(stream, trials, probability))
 
 fn binomial_half(stream: Stream, n: int64, p: float64) -> int64:
-    if float64(n) * p < SWITCH:
+    if float64(n) * p < BINOMIAL_SWITCH:
         return binomial_inversion(stream, n, p)
     return binomial_rejection(stream, n, p)
 

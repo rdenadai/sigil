@@ -47,6 +47,8 @@ CASES: list[tuple[str, str, int, tuple[float, ...]]] = [
     ("binomial(20, 1 - 1e-12)", "binomial", 20, (1 - 1e-12,)),
     ("binomial(19, 0.5)", "binomial", 19, (0.5,)),
     ("binomial(20, 0.5)", "binomial", 20, (0.5,)),
+    ("binomial(59, 0.5)", "binomial", 59, (0.5,)),
+    ("binomial(60, 0.5)", "binomial", 60, (0.5,)),
     ("binomial(10^6, 0.5)", "binomial", 10**6, (0.5,)),
     ("binomial(2^53 - 1, 0.5)", "binomial", MAX_COUNT, (0.5,)),
     ("binomial(2^53 - 1, 1e-16)", "binomial", MAX_COUNT, (1e-16,)),

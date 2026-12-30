@@ -70,6 +70,8 @@ call geometric 0000000000000000 -> err InvalidParameter geometric probability dr
 call geometric bfe0000000000000 -> err InvalidParameter geometric probability draws=0 words=- path=- next=15780b2e0c2ec716
 call geometric 3ff0000000000001 -> err InvalidParameter geometric probability draws=0 words=- path=- next=15780b2e0c2ec716
 call geometric 7ff8000000000000 -> err InvalidParameter geometric probability draws=0 words=- path=- next=15780b2e0c2ec716
+call geometric 3d06849b86a12b9a -> err UnsupportedRange geometric probability draws=0 words=- path=- next=15780b2e0c2ec716
+call geometric 0000000000000001 -> err UnsupportedRange geometric probability draws=0 words=- path=- next=15780b2e0c2ec716
 case invalid-triangular seed=42 revision=candidate
 call triangular 7ff8000000000000 0000000000000000 3ff0000000000000 -> err InvalidParameter triangular low draws=0 words=- path=- next=15780b2e0c2ec716
 call triangular 3ff0000000000000 0000000000000000 4000000000000000 -> err InvalidParameter triangular mode draws=0 words=- path=- next=15780b2e0c2ec716
@@ -227,10 +229,10 @@ call geometric 3f50624dd2f1a9fc -> ok i:1890 draws=1 words=26a95a8e2d12df50 path
 call geometric 3f50624dd2f1a9fc -> ok i:680 draws=1 words=81b55c29fac88fb6 path=- next=d4d4ed881ff83398
 call geometric 3f50624dd2f1a9fc -> ok i:185 draws=1 words=d4d4ed881ff83398 path=- next=1dcdac83ae2b61f7
 case seeded-geometric-2 seed=1002 revision=candidate
-call geometric 3cd203af9ee75616 -> ok i:41698891985638 draws=1 words=f58b6a20da17e50b path=- next=b27e9fef534cd7db
-call geometric 3cd203af9ee75616 -> ok i:360618939441797 draws=1 words=b27e9fef534cd7db path=- next=3b682d6835604152
-call geometric 3cd203af9ee75616 -> ok i:1460766341829840 draws=1 words=3b682d6835604152 path=- next=2469144468b9df1f
-call geometric 3cd203af9ee75616 -> ok i:1950321197334659 draws=1 words=2469144468b9df1f path=- next=e0675ec172e91d58
+call geometric 3d06849b86a12b9b -> ok i:4169889198564 draws=1 words=f58b6a20da17e50b path=- next=b27e9fef534cd7db
+call geometric 3d06849b86a12b9b -> ok i:36061893944180 draws=1 words=b27e9fef534cd7db path=- next=3b682d6835604152
+call geometric 3d06849b86a12b9b -> ok i:146076634182984 draws=1 words=3b682d6835604152 path=- next=2469144468b9df1f
+call geometric 3d06849b86a12b9b -> ok i:195032119733465 draws=1 words=2469144468b9df1f path=- next=e0675ec172e91d58
 case seeded-geometric-3 seed=1003 revision=candidate
 call geometric 3fefffffffffffff -> ok i:1 draws=1 words=cd96a69fa5d00b5a path=- next=c5bbab726694ba9e
 call geometric 3fefffffffffffff -> ok i:1 draws=1 words=c5bbab726694ba9e path=- next=355f57ec980c969a
@@ -317,46 +319,46 @@ case poisson-switch-above seed=42 revision=candidate
 call poisson 4024000000000001 -> ok i:5 draws=2 words=15780b2e0c2ec716,6104d9866d113a7e path=poisson.ptrs,ptrs.squeeze next=ae17533239e499a1
 call poisson 4024000000000001 -> ok i:13 draws=8 words=ae17533239e499a1,ecb8ad4703b360a1,fde6dc7fe2ec5e64,c50da53101795238,b82154855a65ddb2,d99a2743ebe60087,c2e96e726e97647e,9556615f775fbc3d path=poisson.ptrs,ptrs.reject,ptrs.tail,ptrs.reject,ptrs.log next=aeb53b340c103971
 call poisson 4024000000000001 -> ok i:12 draws=2 words=aeb53b340c103971,4a69db9873af8965 path=poisson.ptrs,ptrs.squeeze next=cd0feda93006c6b6
-# trials 19, probability 0.5
-case binomial-switch-19-3fe0000000000000 seed=42 revision=candidate
-call binomial 19 3fe0000000000000 -> ok i:7 draws=1 words=15780b2e0c2ec716 path=binomial.inversion next=6104d9866d113a7e
-call binomial 19 3fe0000000000000 -> ok i:9 draws=1 words=6104d9866d113a7e path=binomial.inversion next=ae17533239e499a1
-call binomial 19 3fe0000000000000 -> ok i:11 draws=1 words=ae17533239e499a1 path=binomial.inversion next=ecb8ad4703b360a1
-# trials 20, probability 0.5
-case binomial-switch-20-3fe0000000000000 seed=42 revision=candidate
-call binomial 20 3fe0000000000000 -> ok i:6 draws=2 words=15780b2e0c2ec716,6104d9866d113a7e path=binomial.btrs,btrs.log next=ae17533239e499a1
-call binomial 20 3fe0000000000000 -> ok i:12 draws=8 words=ae17533239e499a1,ecb8ad4703b360a1,fde6dc7fe2ec5e64,c50da53101795238,b82154855a65ddb2,d99a2743ebe60087,c2e96e726e97647e,9556615f775fbc3d path=binomial.btrs,btrs.reject,btrs.outside,btrs.reject,btrs.log next=aeb53b340c103971
-call binomial 20 3fe0000000000000 -> ok i:11 draws=2 words=aeb53b340c103971,4a69db9873af8965 path=binomial.btrs,btrs.squeeze next=cd0feda93006c6b6
-# trials 21, probability 0.5
-case binomial-switch-21-3fe0000000000000 seed=42 revision=candidate
-call binomial 21 3fe0000000000000 -> ok i:7 draws=2 words=15780b2e0c2ec716,6104d9866d113a7e path=binomial.btrs,btrs.log next=ae17533239e499a1
-call binomial 21 3fe0000000000000 -> ok i:13 draws=8 words=ae17533239e499a1,ecb8ad4703b360a1,fde6dc7fe2ec5e64,c50da53101795238,b82154855a65ddb2,d99a2743ebe60087,c2e96e726e97647e,9556615f775fbc3d path=binomial.btrs,btrs.reject,btrs.outside,btrs.reject,btrs.log next=aeb53b340c103971
-call binomial 21 3fe0000000000000 -> ok i:12 draws=2 words=aeb53b340c103971,4a69db9873af8965 path=binomial.btrs,btrs.squeeze next=cd0feda93006c6b6
-# trials 100, probability 0.09999999999999999
-case binomial-switch-100-3fb9999999999999 seed=42 revision=candidate
-call binomial 100 3fb9999999999999 -> ok i:5 draws=2 words=15780b2e0c2ec716,6104d9866d113a7e path=binomial.btrs,btrs.squeeze next=ae17533239e499a1
-call binomial 100 3fb9999999999999 -> ok i:13 draws=8 words=ae17533239e499a1,ecb8ad4703b360a1,fde6dc7fe2ec5e64,c50da53101795238,b82154855a65ddb2,d99a2743ebe60087,c2e96e726e97647e,9556615f775fbc3d path=binomial.btrs,btrs.reject,btrs.reject,btrs.reject,btrs.log next=aeb53b340c103971
-call binomial 100 3fb9999999999999 -> ok i:12 draws=2 words=aeb53b340c103971,4a69db9873af8965 path=binomial.btrs,btrs.squeeze next=cd0feda93006c6b6
-# trials 100, probability 0.1
-case binomial-switch-100-3fb999999999999a seed=42 revision=candidate
-call binomial 100 3fb999999999999a -> ok i:5 draws=2 words=15780b2e0c2ec716,6104d9866d113a7e path=binomial.btrs,btrs.squeeze next=ae17533239e499a1
-call binomial 100 3fb999999999999a -> ok i:13 draws=8 words=ae17533239e499a1,ecb8ad4703b360a1,fde6dc7fe2ec5e64,c50da53101795238,b82154855a65ddb2,d99a2743ebe60087,c2e96e726e97647e,9556615f775fbc3d path=binomial.btrs,btrs.reject,btrs.reject,btrs.reject,btrs.log next=aeb53b340c103971
-call binomial 100 3fb999999999999a -> ok i:12 draws=2 words=aeb53b340c103971,4a69db9873af8965 path=binomial.btrs,btrs.squeeze next=cd0feda93006c6b6
-# trials 100, probability 0.10000000000000002
-case binomial-switch-100-3fb999999999999b seed=42 revision=candidate
-call binomial 100 3fb999999999999b -> ok i:5 draws=2 words=15780b2e0c2ec716,6104d9866d113a7e path=binomial.btrs,btrs.squeeze next=ae17533239e499a1
-call binomial 100 3fb999999999999b -> ok i:13 draws=8 words=ae17533239e499a1,ecb8ad4703b360a1,fde6dc7fe2ec5e64,c50da53101795238,b82154855a65ddb2,d99a2743ebe60087,c2e96e726e97647e,9556615f775fbc3d path=binomial.btrs,btrs.reject,btrs.reject,btrs.reject,btrs.log next=aeb53b340c103971
-call binomial 100 3fb999999999999b -> ok i:12 draws=2 words=aeb53b340c103971,4a69db9873af8965 path=binomial.btrs,btrs.squeeze next=cd0feda93006c6b6
-# trials 100, probability 0.9
-case binomial-switch-100-3feccccccccccccd seed=42 revision=candidate
-call binomial 100 3feccccccccccccd -> ok i:94 draws=1 words=15780b2e0c2ec716 path=binomial.reflect,binomial.inversion next=6104d9866d113a7e
-call binomial 100 3feccccccccccccd -> ok i:91 draws=1 words=6104d9866d113a7e path=binomial.reflect,binomial.inversion next=ae17533239e499a1
-call binomial 100 3feccccccccccccd -> ok i:89 draws=1 words=ae17533239e499a1 path=binomial.reflect,binomial.inversion next=ecb8ad4703b360a1
-# trials 100, probability 0.89
-case binomial-switch-100-3fec7ae147ae147b seed=42 revision=candidate
-call binomial 100 3fec7ae147ae147b -> ok i:94 draws=2 words=15780b2e0c2ec716,6104d9866d113a7e path=binomial.reflect,binomial.btrs,btrs.squeeze next=ae17533239e499a1
-call binomial 100 3fec7ae147ae147b -> ok i:86 draws=8 words=ae17533239e499a1,ecb8ad4703b360a1,fde6dc7fe2ec5e64,c50da53101795238,b82154855a65ddb2,d99a2743ebe60087,c2e96e726e97647e,9556615f775fbc3d path=binomial.reflect,binomial.btrs,btrs.reject,btrs.reject,btrs.reject,btrs.log next=aeb53b340c103971
-call binomial 100 3fec7ae147ae147b -> ok i:87 draws=2 words=aeb53b340c103971,4a69db9873af8965 path=binomial.reflect,binomial.btrs,btrs.squeeze next=cd0feda93006c6b6
+# trials 59, probability 0.5
+case binomial-switch-59-3fe0000000000000 seed=42 revision=candidate
+call binomial 59 3fe0000000000000 -> ok i:24 draws=1 words=15780b2e0c2ec716 path=binomial.inversion next=6104d9866d113a7e
+call binomial 59 3fe0000000000000 -> ok i:28 draws=1 words=6104d9866d113a7e path=binomial.inversion next=ae17533239e499a1
+call binomial 59 3fe0000000000000 -> ok i:31 draws=1 words=ae17533239e499a1 path=binomial.inversion next=ecb8ad4703b360a1
+# trials 60, probability 0.5
+case binomial-switch-60-3fe0000000000000 seed=42 revision=candidate
+call binomial 60 3fe0000000000000 -> ok i:24 draws=2 words=15780b2e0c2ec716,6104d9866d113a7e path=binomial.btrs,btrs.squeeze next=ae17533239e499a1
+call binomial 60 3fe0000000000000 -> ok i:33 draws=8 words=ae17533239e499a1,ecb8ad4703b360a1,fde6dc7fe2ec5e64,c50da53101795238,b82154855a65ddb2,d99a2743ebe60087,c2e96e726e97647e,9556615f775fbc3d path=binomial.btrs,btrs.reject,btrs.reject,btrs.reject,btrs.log next=aeb53b340c103971
+call binomial 60 3fe0000000000000 -> ok i:32 draws=2 words=aeb53b340c103971,4a69db9873af8965 path=binomial.btrs,btrs.squeeze next=cd0feda93006c6b6
+# trials 61, probability 0.5
+case binomial-switch-61-3fe0000000000000 seed=42 revision=candidate
+call binomial 61 3fe0000000000000 -> ok i:24 draws=2 words=15780b2e0c2ec716,6104d9866d113a7e path=binomial.btrs,btrs.squeeze next=ae17533239e499a1
+call binomial 61 3fe0000000000000 -> ok i:33 draws=6 words=ae17533239e499a1,ecb8ad4703b360a1,fde6dc7fe2ec5e64,c50da53101795238,b82154855a65ddb2,d99a2743ebe60087 path=binomial.btrs,btrs.reject,btrs.reject,btrs.log next=c2e96e726e97647e
+call binomial 61 3fe0000000000000 -> ok i:34 draws=2 words=c2e96e726e97647e,9556615f775fbc3d path=binomial.btrs,btrs.log next=aeb53b340c103971
+# trials 100, probability 0.29999999999999993
+case binomial-switch-100-3fd3333333333332 seed=42 revision=candidate
+call binomial 100 3fd3333333333332 -> ok i:24 draws=1 words=15780b2e0c2ec716 path=binomial.inversion next=6104d9866d113a7e
+call binomial 100 3fd3333333333332 -> ok i:29 draws=1 words=6104d9866d113a7e path=binomial.inversion next=ae17533239e499a1
+call binomial 100 3fd3333333333332 -> ok i:32 draws=1 words=ae17533239e499a1 path=binomial.inversion next=ecb8ad4703b360a1
+# trials 100, probability 0.3
+case binomial-switch-100-3fd3333333333333 seed=42 revision=candidate
+call binomial 100 3fd3333333333333 -> ok i:22 draws=2 words=15780b2e0c2ec716,6104d9866d113a7e path=binomial.btrs,btrs.squeeze next=ae17533239e499a1
+call binomial 100 3fd3333333333333 -> ok i:34 draws=8 words=ae17533239e499a1,ecb8ad4703b360a1,fde6dc7fe2ec5e64,c50da53101795238,b82154855a65ddb2,d99a2743ebe60087,c2e96e726e97647e,9556615f775fbc3d path=binomial.btrs,btrs.reject,btrs.reject,btrs.reject,btrs.squeeze next=aeb53b340c103971
+call binomial 100 3fd3333333333333 -> ok i:33 draws=2 words=aeb53b340c103971,4a69db9873af8965 path=binomial.btrs,btrs.squeeze next=cd0feda93006c6b6
+# trials 100, probability 0.30000000000000004
+case binomial-switch-100-3fd3333333333334 seed=42 revision=candidate
+call binomial 100 3fd3333333333334 -> ok i:22 draws=2 words=15780b2e0c2ec716,6104d9866d113a7e path=binomial.btrs,btrs.squeeze next=ae17533239e499a1
+call binomial 100 3fd3333333333334 -> ok i:34 draws=8 words=ae17533239e499a1,ecb8ad4703b360a1,fde6dc7fe2ec5e64,c50da53101795238,b82154855a65ddb2,d99a2743ebe60087,c2e96e726e97647e,9556615f775fbc3d path=binomial.btrs,btrs.reject,btrs.reject,btrs.reject,btrs.squeeze next=aeb53b340c103971
+call binomial 100 3fd3333333333334 -> ok i:33 draws=2 words=aeb53b340c103971,4a69db9873af8965 path=binomial.btrs,btrs.squeeze next=cd0feda93006c6b6
+# trials 100, probability 0.7
+case binomial-switch-100-3fe6666666666666 seed=42 revision=candidate
+call binomial 100 3fe6666666666666 -> ok i:78 draws=2 words=15780b2e0c2ec716,6104d9866d113a7e path=binomial.reflect,binomial.btrs,btrs.squeeze next=ae17533239e499a1
+call binomial 100 3fe6666666666666 -> ok i:66 draws=8 words=ae17533239e499a1,ecb8ad4703b360a1,fde6dc7fe2ec5e64,c50da53101795238,b82154855a65ddb2,d99a2743ebe60087,c2e96e726e97647e,9556615f775fbc3d path=binomial.reflect,binomial.btrs,btrs.reject,btrs.reject,btrs.reject,btrs.squeeze next=aeb53b340c103971
+call binomial 100 3fe6666666666666 -> ok i:67 draws=2 words=aeb53b340c103971,4a69db9873af8965 path=binomial.reflect,binomial.btrs,btrs.squeeze next=cd0feda93006c6b6
+# trials 100, probability 0.71
+case binomial-switch-100-3fe6b851eb851eb8 seed=42 revision=candidate
+call binomial 100 3fe6b851eb851eb8 -> ok i:77 draws=1 words=15780b2e0c2ec716 path=binomial.reflect,binomial.inversion next=6104d9866d113a7e
+call binomial 100 3fe6b851eb851eb8 -> ok i:72 draws=1 words=6104d9866d113a7e path=binomial.reflect,binomial.inversion next=ae17533239e499a1
+call binomial 100 3fe6b851eb851eb8 -> ok i:69 draws=1 words=ae17533239e499a1 path=binomial.reflect,binomial.inversion next=ecb8ad4703b360a1
 # probability 0.49999999999999994
 case binomial-reflect-below seed=42 revision=candidate
 call binomial 101 3fdfffffffffffff -> ok i:42 draws=2 words=15780b2e0c2ec716,6104d9866d113a7e path=binomial.btrs,btrs.squeeze next=ae17533239e499a1
@@ -447,6 +449,14 @@ call lognormal 0000000000000000 3ff0000000000000 -> ok f:4009f7b7f6d8e209 draws=
 # u = (1-p)^1 gives 2
 case geometric-power seed=42 revision=candidate script=8000000000000000
 call geometric 3fe0000000000000 -> ok i:2 draws=1 words=8000000000000000 path=- next=15780b2e0c2ec716
+case geometric-floor-lowest seed=42 revision=candidate script=0000000000000800
+call geometric 3d06849b86a12b9b -> ok i:3673680056967692 draws=1 words=0000000000000800 path=- next=15780b2e0c2ec716
+case geometric-floor-highest seed=42 revision=candidate script=fffffffffffff800
+call geometric 3d06849b86a12b9b -> ok i:1 draws=1 words=fffffffffffff800 path=- next=15780b2e0c2ec716
+case geometric-above-floor-lowest seed=42 revision=candidate script=0000000000000800
+call geometric 3d06849b86a12b9c -> ok i:3673680056967692 draws=1 words=0000000000000800 path=- next=15780b2e0c2ec716
+case geometric-above-floor-highest seed=42 revision=candidate script=fffffffffffff800
+call geometric 3d06849b86a12b9c -> ok i:1 draws=1 words=fffffffffffff800 path=- next=15780b2e0c2ec716
 ## Values that do not fit: the words stay taken, and nothing draws again
 case normal-overflow seed=42 revision=candidate script=0000000000000800,0000000000000000
 call normal 7fe1ccf385ebc8a0 7fe1ccf385ebc8a0 -> err SampleOutOfRange normal - draws=2 words=0000000000000800,0000000000000000 path=- next=15780b2e0c2ec716
@@ -463,9 +473,10 @@ call float -> ok f:3fd84136619b444e draws=1 words=6104d9866d113a7e path=- next=a
 case exponential-underflow seed=42 revision=candidate script=fffffffffffff800
 call exponential 7fee42d130773b76 -> err SampleOutOfRange exponential - draws=1 words=fffffffffffff800 path=- next=15780b2e0c2ec716
 call float -> ok f:3fb5780b2e0c2ec0 draws=1 words=15780b2e0c2ec716 path=- next=6104d9866d113a7e
-case geometric-overflow seed=42 revision=candidate
-call geometric 01a56e1fc2f8f359 -> err SampleOutOfRange geometric - draws=1 words=15780b2e0c2ec716 path=- next=6104d9866d113a7e
-call float -> ok f:3fd84136619b444e draws=1 words=6104d9866d113a7e path=- next=ae17533239e499a1
+case geometric-unsupported seed=42 revision=candidate
+call geometric 3d06849b86a12b9a -> err UnsupportedRange geometric probability draws=0 words=- path=- next=15780b2e0c2ec716
+call geometric 01a56e1fc2f8f359 -> err UnsupportedRange geometric probability draws=0 words=- path=- next=15780b2e0c2ec716
+call float -> ok f:3fb5780b2e0c2ec0 draws=1 words=15780b2e0c2ec716 path=- next=6104d9866d113a7e
 case pareto-overflow seed=42 revision=candidate script=0000000000000800
 call pareto 3f50624dd2f1a9fc 3ff0000000000000 -> err SampleOutOfRange pareto - draws=1 words=0000000000000800 path=scaled.log next=15780b2e0c2ec716
 call float -> ok f:3fb5780b2e0c2ec0 draws=1 words=15780b2e0c2ec716 path=- next=6104d9866d113a7e
@@ -583,30 +594,30 @@ case ptrs-9.0072e+15-high-candidate seed=42 revision=candidate script=8000000000
 call poisson 433fffffffffffff -> ok i:9007199095652958 draws=4 words=8000000000000000,fffffffffffff800,15780b2e0c2ec716,6104d9866d113a7e path=poisson.ptrs,ptrs.reject,ptrs.squeeze next=ae17533239e499a1
 case ptrs-9.0072e+15-zero seed=42 revision=candidate script=0000000000000000,8000000000000000,0000000000000000,8000000000000000
 call poisson 433fffffffffffff -> ok i:9007199254740991 draws=4 words=0000000000000000,8000000000000000,0000000000000000,8000000000000000 path=poisson.ptrs,open.zero,open.zero,ptrs.squeeze next=15780b2e0c2ec716
-case btrs-20-squeeze-side-below seed=42 revision=candidate script=11eb851eb851e000,8000000000000000
-call binomial 20 3fe0000000000000 -> ok i:6 draws=2 words=11eb851eb851e000,8000000000000000 path=binomial.btrs,btrs.log next=15780b2e0c2ec716
-case btrs-20-squeeze-side-above seed=42 revision=candidate script=11eb851eb851f800,8000000000000000
-call binomial 20 3fe0000000000000 -> ok i:6 draws=2 words=11eb851eb851f800,8000000000000000 path=binomial.btrs,btrs.log next=15780b2e0c2ec716
-case btrs-20-squeeze-height-below seed=42 revision=candidate script=8000000000000000,4d921fff07f3c800
-call binomial 20 3fe0000000000000 -> ok i:10 draws=2 words=8000000000000000,4d921fff07f3c800 path=binomial.btrs,btrs.squeeze next=15780b2e0c2ec716
-case btrs-20-squeeze-height-above seed=42 revision=candidate script=8000000000000000,4d921fff07f3d000
-call binomial 20 3fe0000000000000 -> ok i:10 draws=2 words=8000000000000000,4d921fff07f3d000 path=binomial.btrs,btrs.log next=15780b2e0c2ec716
-case btrs-20-tail-side-below seed=42 revision=candidate script=03126e978d4fd800,8000000000000000
-call binomial 20 3fe0000000000000 -> ok i:6 draws=4 words=03126e978d4fd800,8000000000000000,15780b2e0c2ec716,6104d9866d113a7e path=binomial.btrs,btrs.reject,btrs.log next=ae17533239e499a1
-case btrs-20-tail-side-above seed=42 revision=candidate script=0395810624dd2800,8000000000000000
-call binomial 20 3fe0000000000000 -> ok i:6 draws=4 words=0395810624dd2800,8000000000000000,15780b2e0c2ec716,6104d9866d113a7e path=binomial.btrs,btrs.reject,btrs.log next=ae17533239e499a1
-case btrs-20-tail-height-below seed=42 revision=candidate script=03126e978d4fd800,03126e978d4fd000
-call binomial 20 3fe0000000000000 -> ok i:6 draws=4 words=03126e978d4fd800,03126e978d4fd000,15780b2e0c2ec716,6104d9866d113a7e path=binomial.btrs,btrs.reject,btrs.log next=ae17533239e499a1
-case btrs-20-tail-height-at seed=42 revision=candidate script=03126e978d4fd800,03126e978d4fd800
-call binomial 20 3fe0000000000000 -> ok i:6 draws=4 words=03126e978d4fd800,03126e978d4fd800,15780b2e0c2ec716,6104d9866d113a7e path=binomial.btrs,btrs.reject,btrs.log next=ae17533239e499a1
-case btrs-20-far-left seed=42 revision=candidate script=0000000000000800,0000000000000800
-call binomial 20 3fe0000000000000 -> ok i:6 draws=4 words=0000000000000800,0000000000000800,15780b2e0c2ec716,6104d9866d113a7e path=binomial.btrs,btrs.outside,btrs.log next=ae17533239e499a1
-case btrs-20-far-right seed=42 revision=candidate script=fffffffffffff800,0000000000000800
-call binomial 20 3fe0000000000000 -> ok i:6 draws=4 words=fffffffffffff800,0000000000000800,15780b2e0c2ec716,6104d9866d113a7e path=binomial.btrs,btrs.outside,btrs.log next=ae17533239e499a1
-case btrs-20-high-candidate seed=42 revision=candidate script=8000000000000000,fffffffffffff800
-call binomial 20 3fe0000000000000 -> ok i:6 draws=4 words=8000000000000000,fffffffffffff800,15780b2e0c2ec716,6104d9866d113a7e path=binomial.btrs,btrs.reject,btrs.log next=ae17533239e499a1
-case btrs-20-zero seed=42 revision=candidate script=0000000000000000,8000000000000000,0000000000000000,8000000000000000
-call binomial 20 3fe0000000000000 -> ok i:10 draws=4 words=0000000000000000,8000000000000000,0000000000000000,8000000000000000 path=binomial.btrs,open.zero,open.zero,btrs.log next=15780b2e0c2ec716
+case btrs-60-squeeze-side-below seed=42 revision=candidate script=11eb851eb851e000,8000000000000000
+call binomial 60 3fe0000000000000 -> ok i:23 draws=2 words=11eb851eb851e000,8000000000000000 path=binomial.btrs,btrs.log next=15780b2e0c2ec716
+case btrs-60-squeeze-side-above seed=42 revision=candidate script=11eb851eb851f800,8000000000000000
+call binomial 60 3fe0000000000000 -> ok i:23 draws=2 words=11eb851eb851f800,8000000000000000 path=binomial.btrs,btrs.squeeze next=15780b2e0c2ec716
+case btrs-60-squeeze-height-below seed=42 revision=candidate script=8000000000000000,8950eb73a1d21000
+call binomial 60 3fe0000000000000 -> ok i:30 draws=2 words=8000000000000000,8950eb73a1d21000 path=binomial.btrs,btrs.squeeze next=15780b2e0c2ec716
+case btrs-60-squeeze-height-above seed=42 revision=candidate script=8000000000000000,8950eb73a1d21800
+call binomial 60 3fe0000000000000 -> ok i:30 draws=2 words=8000000000000000,8950eb73a1d21800 path=binomial.btrs,btrs.log next=15780b2e0c2ec716
+case btrs-60-tail-side-below seed=42 revision=candidate script=03126e978d4fd800,8000000000000000
+call binomial 60 3fe0000000000000 -> ok i:24 draws=4 words=03126e978d4fd800,8000000000000000,15780b2e0c2ec716,6104d9866d113a7e path=binomial.btrs,btrs.reject,btrs.squeeze next=ae17533239e499a1
+case btrs-60-tail-side-above seed=42 revision=candidate script=0395810624dd2800,8000000000000000
+call binomial 60 3fe0000000000000 -> ok i:24 draws=4 words=0395810624dd2800,8000000000000000,15780b2e0c2ec716,6104d9866d113a7e path=binomial.btrs,btrs.reject,btrs.squeeze next=ae17533239e499a1
+case btrs-60-tail-height-below seed=42 revision=candidate script=03126e978d4fd800,03126e978d4fd000
+call binomial 60 3fe0000000000000 -> ok i:24 draws=4 words=03126e978d4fd800,03126e978d4fd000,15780b2e0c2ec716,6104d9866d113a7e path=binomial.btrs,btrs.reject,btrs.squeeze next=ae17533239e499a1
+case btrs-60-tail-height-at seed=42 revision=candidate script=03126e978d4fd800,03126e978d4fd800
+call binomial 60 3fe0000000000000 -> ok i:24 draws=4 words=03126e978d4fd800,03126e978d4fd800,15780b2e0c2ec716,6104d9866d113a7e path=binomial.btrs,btrs.reject,btrs.squeeze next=ae17533239e499a1
+case btrs-60-far-left seed=42 revision=candidate script=0000000000000800,0000000000000800
+call binomial 60 3fe0000000000000 -> ok i:24 draws=4 words=0000000000000800,0000000000000800,15780b2e0c2ec716,6104d9866d113a7e path=binomial.btrs,btrs.outside,btrs.squeeze next=ae17533239e499a1
+case btrs-60-far-right seed=42 revision=candidate script=fffffffffffff800,0000000000000800
+call binomial 60 3fe0000000000000 -> ok i:24 draws=4 words=fffffffffffff800,0000000000000800,15780b2e0c2ec716,6104d9866d113a7e path=binomial.btrs,btrs.outside,btrs.squeeze next=ae17533239e499a1
+case btrs-60-high-candidate seed=42 revision=candidate script=8000000000000000,fffffffffffff800
+call binomial 60 3fe0000000000000 -> ok i:24 draws=4 words=8000000000000000,fffffffffffff800,15780b2e0c2ec716,6104d9866d113a7e path=binomial.btrs,btrs.reject,btrs.squeeze next=ae17533239e499a1
+case btrs-60-zero seed=42 revision=candidate script=0000000000000000,8000000000000000,0000000000000000,8000000000000000
+call binomial 60 3fe0000000000000 -> ok i:30 draws=4 words=0000000000000000,8000000000000000,0000000000000000,8000000000000000 path=binomial.btrs,open.zero,open.zero,btrs.squeeze next=15780b2e0c2ec716
 case btrs-1000-squeeze-side-below seed=42 revision=candidate script=11eb851eb851e000,8000000000000000
 call binomial 1000 3fd999999999999a -> ok i:371 draws=2 words=11eb851eb851e000,8000000000000000 path=binomial.btrs,btrs.log next=15780b2e0c2ec716
 case btrs-1000-squeeze-side-above seed=42 revision=candidate script=11eb851eb851f800,8000000000000000

@@ -97,6 +97,13 @@ to transcendentals or rejection decisions that can change with rounding.
 Record the target and math backend in replay reports. Never enable
 reassociation that changes replay in optimized builds.
 
+For V1 the target includes the code path of the C math library, not only the
+target triple. glibc picks `log`, `exp`, `cos`, `pow` and `log1p` by
+processor, so one binary can give different last bits of a continuous value
+on two x86-64 machines. An acceptance decision could then differ too, and
+with it every later value. V1 accepts this and ships no math functions of its
+own.
+
 Aliases share one evolving stream. Avoid hidden spare samples. Validate
 every parameter before checking for a constant result. Zero deviation
 returns the mean for normal and its exponential for lognormal. Zero trials,
@@ -113,10 +120,16 @@ the table and `UnsupportedRange` for a documented algorithm bound. Reject
 before consuming bits. For V1, cap binomial trials and Poisson rate at
 2^53 − 1 so consecutive input counts remain distinguishable in float64.
 Use exact integer checks on returned counts. Never clip a tail to that
-input limit.
+input limit. Geometric requires `probability >= 1e-14`, so that no draw
+passes 2^53, where a float64 quotient skips integers. Gamma and beta shapes
+must be at least 1e-300. Below these bounds return `UnsupportedRange` without
+taking a word.
 
 Return `SampleOutOfRange` for an unrepresentable integer draw, a nonfinite
-continuous result or underflow to zero where support excludes zero.
+continuous result or underflow to zero where support excludes zero. A zero
+from exponential, lognormal, gamma, Pareto or Weibull is excluded; beta can
+return 0 and 1. A small gamma shape underflows often: with scale 1 the chance
+is 0.06% at shape 0.01 and 47% at shape 0.001.
 Consumed bits stay consumed. Never silently redraw until a value fits.
 A deterministic overflow such as lognormal with mean 1000 and deviation
 zero consumes no bits.
@@ -126,13 +139,16 @@ zero consumes no bits.
 Implement V1 in Sigil using the existing stream. The following algorithm
 choices are candidates for numerical validation before freezing fixtures.
 
-- Generate an open-unit uniform for logarithms by excluding both endpoints.
+- Generate an open-unit uniform for logarithms by excluding both endpoints:
+  take `rng.float()` again while it is 0.
   Use an uncached Box–Muller draw for normal and exponentiate for lognormal.
 - Use stable inverse transforms for exponential, geometric, Weibull, Pareto
   and triangular draws. Test both triangular modes at the endpoints.
 - For low expected counts use inversion, switching to transformed rejection
   for large Poisson and binomial draws. Reflect binomial probabilities above
-  one half. Avoid one loop per trial.
+  one half. Avoid one loop per trial. Poisson switches at a rate of 10 and
+  binomial at `trials * min(p, 1 - p)` of 30. Near the largest uniform value
+  the result of an inversion depends on rounding, which V1 accepts.
 - For gamma evaluate a shape-adjusted rejection sampler, with a separate
   path below shape one. Form beta from independent gamma draws in log space
   to avoid dividing two values that have both rounded to zero.
@@ -212,3 +228,19 @@ test should pick a seed at run time.
 
 - Accepted the distribution API. The prototype and reviewed vectors
   remain prerequisites for freezing and publishing V1 under #734.
+
+### Update — 2026-12-30
+
+- Recorded provisional decisions from the
+  [prototype](../../tests/benchmarks/distributions/README.md), to be reviewed
+  again before V1 is frozen (#734). Replay depends on the code path of the C
+  math library; the open uniform value redraws `float()` while it is 0; zero
+  from a support that excludes it stays `SampleOutOfRange`; gamma and beta
+  keep a smallest shape of 1e-300; the inversion tail stays as it is.
+- Geometric now requires `probability >= 1e-14` and reports
+  `UnsupportedRange` below it, because smaller values pass 2^53. No public API
+  exists yet, so no caller is affected.
+- Binomial switches to rejection at a mean of 30 instead of the 10 of the
+  first prototype: inversion was faster at every measured size in between.
+  This changes the sequences of the candidate revision for means from 10 to
+  30. Poisson keeps 10.

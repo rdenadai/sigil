@@ -33,8 +33,8 @@ uv run python tests/benchmarks/distributions/measure.py     # under a minute
 - **Constant results** take no word: `normal` with deviation 0 (the mean, sign kept), `lognormal` with deviation 0
   (`exp(mean)`, or `SampleOutOfRange`), `binomial` with 0 trials or probability 0 or 1, `poisson(0)`, `geometric(1)`,
   `triangular` with `low == high`. `-0.0` counts as 0.
-- **SampleOutOfRange**: a result that is not finite; 0 from `exponential`, `lognormal`, `gamma`, `pareto`, `weibull`;
-  a geometric quotient of 2^63 or more. Words stay taken. `beta` returns 0.0 and 1.0, which are in its support.
+- **SampleOutOfRange**: a result that is not finite; 0 from `exponential`, `lognormal`, `gamma`, `pareto`, `weibull`.
+  Words stay taken. `beta` returns 0.0 and 1.0, which are in its support.
 
 ## Methods
 
@@ -69,15 +69,16 @@ G. Marsaglia and W. W. Tsang, "A Simple Method for Generating Gamma Variables", 
 
 ### Counts (`discrete.sl`)
 
-**Geometric**, 1 word: `q = log(U) / log1p(-p)`; `1 + floor(q)`. `u = (1-p)^k` gives k + 1.
+**Geometric**, 1 word: `1 + floor(log(U) / log1p(-p))`. `u = (1-p)^k` gives k + 1. `p < 1e-14` is
+`UnsupportedRange`: from there on no value passes 36.74e14, below 2^53.
 
 **Poisson** switches at `rate < 10.0` (inversion) against `rate >= 10.0` (PTRS). **Binomial** first returns
-`n - X(1 - p)` when `p > 0.5` (strict; `1 - p` is exact there), then switches at `float(n) * p < 10.0` (inversion)
-against `>= 10.0` (BTRS). `100, 0.9` is below the switch, because `1 - 0.9` is `0.09999999999999998`.
+`n - X(1 - p)` when `p > 0.5` (strict; `1 - p` is exact there), then switches at `float(n) * p < 30.0` (inversion)
+against `>= 30.0` (BTRS). `100, 0.7` takes BTRS, because `1 - 0.7` is `0.30000000000000004`.
 
 **Inversion**, 1 word: `u = float()`, `k = 0`, `term = P(0)`; while `u > term` and `k < end`: `u -= term`, `k += 1`,
 update `term`. `P(0) = exp(-mu)` and `term * (mu / k)`; or `exp(n * log1p(-p))` and `term * (float(n - k + 1) /
-float(k) * (p / (1 - p)))`. `end` is 110, or `min(n, 110)`. If `u > term` at the end, take a new word and start again.
+float(k) * (p / (1 - p)))`. `end` is 110, or `min(n, 110)`; a mean below 30 passes 110 with a probability below 1e-28. If `u > term` at the end, take a new word and start again.
 
 **Rejection**: W. Hormann, "The transformed rejection method for generating Poisson random variables", Insurance:
 Mathematics and Economics 12 (1993), and "The generation of binomial random variates", J. Statist. Comput. Simul. 46
@@ -105,7 +106,7 @@ Two changes from the papers, both about large means:
 
 ## Vectors
 
-`vectors.txt` has 207 cases with 453 calls. A `case` line has the seed, the revision and scripted words, which the
+`vectors.txt` has 211 cases with 460 calls. A `case` line has the seed, the revision and scripted words, which the
 stream gives before those of the seed. A call line has the arguments as bits, the result as bits or the typed error,
 the count of words, every word (also the rejected ones), the branches taken, and the next word. They cover every branch
 mark of the sources (a test checks it), zero-word calls, each invalid parameter, aliases and old calls in between, both
@@ -121,7 +122,7 @@ which no uniform value gives; both neighbours are pinned.
 
 Made on x86-64 (Intel i7-8750H), Ubuntu glibc 2.43-2ubuntu2.9, LLVM 21.1.8.
 
-- **Build modes**: the default build and `--optimize` gave the same text for the vectors and for all 102 samples of
+- **Build modes**: the default build and `--optimize` gave the same text for the vectors and for all 109 samples of
   `check.py`. AddressSanitizer and leak detection report nothing in either mode.
 - **The C library changes values on one machine.** glibc picks `log`, `exp`, `cos`, `pow` and `log1p` by processor.
   With the variant for a processor without FMA and AVX (`--compare-libm`), about 0.1% of the values of the methods that
@@ -136,7 +137,7 @@ So a "target" for bitwise replay is the machine's C library code path, not the t
 ## Statistics
 
 Seeds, sizes (2e5 or 1e6) and tolerances are in `check.py`: p >= 1e-4 for Kolmogorov-Smirnov and chi-square, 4.5
-standard errors for means, variances and point masses. The 74 statistical cases pass, and the three controls with a
+standard errors for means, variances and point masses. The 81 statistical cases pass, and the three controls with a
 wrong reference fail. 25 more cases run extreme parameters and only count words and errors. One fault was in the harness and was fixed after a first run: a beta with small shapes rounds much of its mass to
 0.0 and 1.0, so its distance is now taken between them, and the two masses are checked apart. The tolerances did not
 change. The references for huge parameters are approximations (normal with skewness, Wilson and Hilferty), so they see
@@ -152,19 +153,46 @@ See [results.md](results.md). The machine had other load, so the times are indic
 (row `clock alone`) in the percentiles, not in the mean. The prototype's `float()` also counts words. Peak memory is
 2.2 to 2.6 MiB for every method and parameter: no draw keeps memory.
 
-Poisson and binomial rejection cost the same from a mean of 1000 up to 2^53 - 1. Just above the switch they are the
-slowest: `binomial(20, 0.5)` takes about 3 times `binomial(19, 0.5)`, and more than 20 calls of `float()` in a loop,
-because each call computes its setup and `log P(mode)`.
+Poisson and binomial rejection cost the same from a mean of 1000 up to 2^53 - 1. Just above a switch they are the
+slowest, because each call computes its setup and `log P(mode)`.
 
-## Limits to accept or change before V1
+**The binomial switch** was measured at 10 and at 30 on 20 sizes with a mean from 10 to 29.5: two builds of the
+prototype that differ in this constant only, run in turns for 15 rounds in each build mode. Inversion (30) was faster
+in every round at every size: 0.32 to 0.71 of the time of BTRS. So the switch is 30. The table is in
+[results.md](results.md). A larger threshold was not measured, nor was the Poisson switch.
 
-- **Gamma with a small shape** is mostly below the smallest float: `SampleOutOfRange` has a probability of 0.06% at
-  shape 0.01 and 47% at shape 0.001, and near 100% at 1e-300.
-- **Geometric with a tiny p** passes 2^53, where the float quotient skips integers: probability 1e-4 at p = 1e-15 and
-  40% at p = 1e-16.
-- **Inversion at the top of the uniform value** depends on rounding: `u = 1 - 2^-53` gives 45 for `poisson(9.5)`, or
-  starts again. These cases have a probability near 1e-16, and are pinned.
-- **Huge shapes** (gamma above about 1e32) return `shape * scale` itself: the spread is below one step of a float.
+## Provisional decisions
+
+Taken on 2026-12-30, to be reviewed before V1 is frozen.
+
+1. Replay depends on the code path of the C library (see Replay).
+2. The open uniform value is `float()`, drawn again while it is 0.
+3. A zero where the support excludes it is `SampleOutOfRange`, also for `exponential`.
+4. Gamma and beta keep the smallest shape of 1e-300. A small shape is mostly below the smallest float: with scale 1,
+   `SampleOutOfRange` has a probability of 0.06% at shape 0.01 and 47% at shape 0.001, and near 100% at 1e-300.
+5. `geometric` requires `p >= 1e-14`.
+6. The binomial switch is 30.
+7. The inversion tail stays: `u = 1 - 2^-53` gives 45 for `poisson(9.5)`, or starts again. These cases have a
+   probability near 1e-16, and are pinned.
+
+One more limit: a gamma shape above about 1e32 returns `shape * scale` itself, since the spread is below one step of
+a float.
+
+## Changes of the vectors on 2026-12-30
+
+184 cases are unchanged, byte for byte. The others, made into a new file and compared case by case:
+
+| Cases | Why |
+|---|---|
+| `invalid-geometric` | two calls added: below 1e-14 is `UnsupportedRange` |
+| `seeded-geometric-2` | 1e-15 is below the floor now; it uses 1e-14, the same words, a tenth of the values |
+| `geometric-overflow` -> `geometric-unsupported` | 1e-300 gave `SampleOutOfRange` after a word; it takes none now |
+| `geometric-floor-*`, `geometric-above-floor-*` | new: the floor and the next float, at both ends of U |
+| `binomial-switch-*` | the eight around a mean of 10 replaced by eight around 30 |
+| `btrs-20-*` -> `btrs-60-*` | a mean of 10 is inversion now; the twelve branch cases use a mean of 30 |
+
+The geometric, inversion and `float` lines among the changed and new ones (26) were computed again in Python from
+their words. The BTRS lines have no second implementation; the statistical checks cover the sampler.
 
 ## For the implementation in `std`
 
