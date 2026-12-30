@@ -388,7 +388,9 @@
             for kind in variants:
                 let arguments = self.records.arguments(kind)
                 let family = self.records.base(kind)
-                if family in ['tuple', 'Entry'] and (rest and arguments.len() >= prefix or not rest and arguments.len() == prefix):
+                if family == 'tuple...' and rest and prefix <= 1:
+                    matches.append(kind)
+                else if family in ['tuple', 'Entry'] and (rest and arguments.len() >= prefix or not rest and arguments.len() == prefix):
                     matches.append(kind)
         return matches
 
