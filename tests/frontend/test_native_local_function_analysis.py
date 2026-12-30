@@ -207,3 +207,19 @@ def test_native_rejects_postfix_in_a_return_on_a_captured_name(native_frontend: 
     )
     assert diagnostic["code"] == "E0366"
     assert diagnostic["message"] == "Cannot assign to captured variable 'size'"
+
+
+def test_nested_body_keeps_enclosing_integer_facts(native_frontend: None, tmp_path: Path) -> None:
+    diagnostics = check_local_functions(
+        tmp_path,
+        """let size = 3
+fn unused() -> None:
+    (size,) := (4,)
+    let values: array[int32, size] = ![1, 2, 3, 4]
+
+fn main() -> None:
+    let (length,) = (size,)
+    let values: array[int32, length] = ![1, 2, 3]
+""",
+    )
+    assert diagnostics == []

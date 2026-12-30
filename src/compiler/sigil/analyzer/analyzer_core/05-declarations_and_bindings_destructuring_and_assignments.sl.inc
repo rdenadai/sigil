@@ -152,7 +152,7 @@
                     self.receiver_values.add(index)
                 let _ = self.known_integers.remove(index)
                 let assigned = integers.get(target.value)
-                if assigned is int64 and binding.scope != 'module' and integer_type(binding.type_name):
+                if assigned is int64 and integer_type(binding.type_name):
                     self.known_integers.set(index, assigned)
                 let _ = self.narrowed.remove(index)
                 self.annotate(target, leaf.kind, binding_index=index)
@@ -509,7 +509,7 @@
                 let _ = self.pending_integer_bindings.remove(index)
         let number = integer_type(target.type_name) ? self.integer_constant(value) : None
         let _ = self.known_integers.remove(index)
-        if number is not None and target.scope != 'module':
+        if number is not None:
             self.known_integers.set(index, number ?? 0)
         return target.type_name
 
