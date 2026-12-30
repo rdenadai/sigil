@@ -38,9 +38,6 @@ fn actual_name(token: Token) -> string:
         return expected_name(token.kind)
     return `'{token.value}'`
 
-fn ordered_chain(node: Node) -> bool:
-    return node.kind == 'ChainedComparisonExpression' or (node.kind == 'LogicalExpression' and (comparison(node.token.kind) or node.value == 'not in'))
-
 fn pipe_call_end(node: Node) -> bool:
     let tail = node
     loop tail.kind == 'ClassMemberAccess' and tail.children.len() >= 1:
@@ -494,11 +491,15 @@ export class ExpressionParser:
 
     pub fn expression(self, minimum: int64, depth: int64, ternary: bool = true) -> Result[Node, ParseIssue]:
         let left = try self.postfix(depth)
+        # A type test completes this comparison. Parentheses start a fresh
+        # expression, so the shape of the left node alone cannot tell us this.
+        let compared = false
+        let tested = false
         loop:
             let op = self.peek()
+            if tested and (op.kind in ['IS', 'NOT'] or binding_power(op.kind) >= 6):
+                return Ok(left)
             if op.kind == 'IS' and minimum <= 6:
-                if ordered_chain(left):
-                    return Err(ParseIssue { message: 'Only ordered comparison operators can be chained', token: op })
                 let _ = self.advance()
                 let negated = self.peek().kind == 'NOT'
                 if negated:
@@ -508,27 +509,30 @@ export class ExpressionParser:
                 let following = self.tokens.get(self.position + 1).kind
                 let initial = operand.value.slice(0, 1)
                 let starts_generic = following == '[' and (operand.kind == 'ANY' or operand.kind == 'ALL' or (operand.kind == 'IDENTIFIER' and initial >= 'A' and initial <= 'Z'))
-                if operand.value == '...':
-                    let dots = self.advance()
-                    left := Node('TypeTest', label, op, [left, Node('TypeAnnotation', 'ELLIPSIS', dots, [])])
-                    continue
-                let starts_type = ((type_annotation(operand.kind) and operand.kind != 'NONE' and operand.value != '...') or collection_type(operand.kind) or operand.kind == 'UNION')
-                if starts_type or starts_generic:
+                let starts_type = ((type_annotation(operand.kind) and operand.kind != 'NONE') or collection_type(operand.kind) or operand.kind == 'UNION')
+                let annotation: Option[Node] = None
+                if starts_generic and not starts_type:
                     let start = self.position
-                    let parsed = self.annotation(0, false)
-                    let matched = match parsed:
-                        Ok(annotation) => Node('TypeTest', label, op, [left, annotation])
-                        Err(_) => left
-                    if matched.kind == 'TypeTest' and self.position != start:
-                        left := matched
-                        continue
-                    self.position := start
-                    if starts_type:
-                        left := Node('TypeTest', label, op, [left, try self.annotation(0, false)])
-                        continue
+                    annotation := match self.annotation(0, false):
+                        Ok(parsed) => parsed
+                        Err(_) => None
+                    if annotation is None:
+                        self.position := start
+                if starts_type or annotation is Node or operand.value == '...':
+                    if compared:
+                        return Err(ParseIssue { message: 'A type test cannot be chained', token: op })
+                    let target = annotation is Node ? annotation : (operand.value == '...' ?
+                        Node('TypeAnnotation', 'ELLIPSIS', self.advance(), []) : try self.annotation(0, false))
+                    left := Node('TypeTest', label, op, [left, target])
+                    tested := true
+                    continue
+                if compared:
+                    let invalid = left.kind == 'LogicalExpression' and not ordered_comparison(left.token.kind) ? left.token : op
+                    return Err(ParseIssue { message: 'Only ordered comparison operators can be chained', token: invalid })
                 let right = try self.expression(7, depth + 1)
-                if self.peek().kind == 'IS' or comparison(self.peek().kind):
+                if comparison(self.peek().kind):
                     return Err(ParseIssue { message: 'Only ordered comparison operators can be chained', token: op })
+                compared := true
                 left := Node('LogicalExpression', negated ? 'is not' : 'IS', op, [left, right])
                 continue
             if minimum <= 1 and ternary and (op.kind == '=' or op.kind == ':=' or compound_assignment(op.kind)):
@@ -583,8 +587,9 @@ export class ExpressionParser:
                 let right = try self.membership_range(try self.expression(7, depth + 1), depth + 1)
                 let next = self.peek().kind
                 let more_membership = next == 'NOT' and self.tokens.get(self.position + 1).kind == 'IN'
-                if next == 'IS' or comparison(next) or more_membership:
+                if comparison(next) or more_membership:
                     return Err(ParseIssue { message: 'Only ordered comparison operators can be chained', token: op })
+                compared := true
                 left := Node('LogicalExpression', 'not in', op, [left, right])
                 continue
             let power = binding_power(op.kind)
@@ -607,7 +612,8 @@ export class ExpressionParser:
             let operand = try self.expression(right_binding, depth + 1)
             let right = op.kind == 'IN' ? try self.membership_range(operand, depth + 1) : operand
             let logical = comparison(op.kind) or op.kind == 'AND' or op.kind == 'OR'
-            if comparison(op.kind) and comparison(self.peek().kind):
+            compared := comparison(op.kind)
+            if compared and comparison(self.peek().kind):
                 if not ordered_comparison(op.kind):
                     return Err(ParseIssue { message: 'Only ordered comparison operators can be chained', token: op })
                 let operators = [Node('ComparisonOperator', op.kind, op, [])]
