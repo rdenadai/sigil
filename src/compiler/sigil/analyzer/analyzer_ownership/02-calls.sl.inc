@@ -191,6 +191,25 @@
         let present = OwnershipPath(self.places, node.token, 'when it is not None')
         let _ = self.merge_paths([absent, present])
 
+    fn stores_argument(self, family: string, name: string) -> bool:
+        return (family == 'list' and name in ['append', 'insert', 'set'] or family == 'set' and name == 'add' or
+                family in ['array', 'map'] and name == 'set')
+
+    # A receiver without an ownership mark can still store a linear
+    # argument or run a default which consumes it.
+    fn indirect_member(self, member: Node) -> None:
+        let kind = self.member_receivers.get(purity_site(member), '')
+        let target = self.owned_method(OwnedPlace('', kind, '', member.token), member.value)
+        let arguments: list[Node] = []
+        for child in member.children:
+            if child.kind != 'TypeArguments':
+                arguments.append(child)
+        let storing = self.stores_argument(self.records.base(kind), member.value)
+        self.together(arguments, storing ? 'store' : 'read', call=member, target=target)
+        if target is Signature:
+            for performed in target.effects:
+                self.performed(member.token, performed)
+
     fn read_member(self, node: Node, optional_kind: string = '') -> None:
         self.use(node, 'read')
         if node.children.len() != 1:
@@ -214,13 +233,16 @@
                     self.running := member
                 self.call(member, 'read', qualified=key)
                 self.running := previous
-            else if self.places.len() > 0:
-                self.unknown(member.token)
+            else:
+                self.indirect_member(member)
+            return
+        if not direct:
+            self.indirect_member(member)
             return
         let selected = optional_kind == '' ? place : OwnedPlace(place.name, optional_kind, place.word, place.declared)
         let family = self.records.base(selected.kind)
         let builtin = family in ['list', 'set', 'array', 'map']
-        let storing = family == 'list' and member.value in ['append', 'insert', 'set'] or family == 'set' and member.value == 'add' or family in ['array', 'map'] and member.value == 'set'
+        let storing = self.stores_argument(family, member.value)
         let method = self.owned_method(selected, member.value)
         let arguments: list[Node] = []
         for child in member.children:
@@ -238,8 +260,7 @@
             return
         if builtin:
             return
-        if not direct or method is not Signature:
-            self.unknown(member.token)
+        if method is not Signature:
             return
         if method.finish_parameter == 'self':
             if self.distributed_finish(receiver, member):

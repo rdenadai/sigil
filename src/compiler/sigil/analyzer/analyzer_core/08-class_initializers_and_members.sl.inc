@@ -482,6 +482,8 @@
     fn class_member(self, node: Node, layout: ClassLayout, member: Node, binding: int64, on_class: bool = false, receiver_kind: string = '', expected: string = '', routed_receiver: string = '') -> string:
         let calling = member.kind == 'CallExpression'
         let receiver = receiver_kind == '' ? layout.self_kind : receiver_kind
+        if calling:
+            self.member_receivers.set(purity_site(member), receiver)
         let invocation = member
         if not on_class and calling and member.value == 'get':
             let fallback_owner = self.find_class_owner(layout, 'get_or', true)

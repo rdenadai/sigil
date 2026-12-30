@@ -68,7 +68,7 @@
 
     fn nested_walker(self) -> OwnershipWalker:
         let inner = OwnershipWalker(self.finishers, self.bindings, self.scope, self.records, self.builtin_clone,
-                                    self.class_memberships, self.iterator_sites, self.catalog, self.distributed_calls)
+                                    self.member_receivers, self.iterator_sites, self.catalog, self.distributed_calls)
         inner.enclosing := self.snapshot(self.enclosing)
         for place in self.places.values():
             inner.enclosing.set(place.name, place)

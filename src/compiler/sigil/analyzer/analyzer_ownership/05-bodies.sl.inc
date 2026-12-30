@@ -39,14 +39,19 @@
             return false
         else if node.kind == 'AssertStatement':
             let condition = node.children.get(0)
-            self.expression(condition, 'read')
+            for child in node.children:
+                self.expression(child, 'read')
             if condition.kind == 'BooleanLiteral' and condition.value == 'false':
                 return false
-        else if node.kind == 'AssignmentExpression' and node.children.get(0).kind == 'Identifier':
+        else if node.kind == 'AssignmentExpression':
             let target = node.children.get(0)
-            let value = node.children.get(1)
-            self.expression(value, node.token.kind in [':=', '='] ? 'alias' : 'read')
-            self.assign_name(target, node)
+            let role = target.kind == 'Identifier' ? 'alias' : 'store'
+            for index in 1..node.children.len():
+                self.expression(node.children.get(index), node.token.kind in [':=', '='] ? role : 'read')
+            if target.kind == 'Identifier':
+                self.assign_name(target, node)
+            else:
+                self.expression(target, 'read')
         else:
             self.expression(node, 'read')
         return self.result.issue is None and self.result.unsupported is None
@@ -63,7 +68,7 @@
 
 export fn analyze_owned_body(signature: Signature, bindings: list[Binding], known: list[Signature],
                             records: RecordLayouts, scope: string, builtin_clone: bool,
-                            class_memberships: set[string], iterator_sites: set[string],
+                            member_receivers: map[string, string], iterator_sites: set[string],
                             catalog: map[string, EffectOperations], distributed_calls: set[string],
                             imported: map[string, Signature], paths: map[string, string],
                             modules: map[string, ModuleExports]) -> OwnershipResult:
@@ -95,4 +100,4 @@ export fn analyze_owned_body(signature: Signature, bindings: list[Binding], know
                     finishers.set(`{namespace}.{name}`, routine)
     for callee in known:
         finishers.set(callee.name, callee)
-    return OwnershipWalker(finishers, bindings, scope, records, builtin_clone, class_memberships, iterator_sites, catalog, distributed_calls).run(signature)
+    return OwnershipWalker(finishers, bindings, scope, records, builtin_clone, member_receivers, iterator_sites, catalog, distributed_calls).run(signature)

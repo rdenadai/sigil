@@ -154,6 +154,8 @@
         return selected
 
     fn value_member(self, node: Node, receiver: string, member: Node, binding: int64, expected: string = '') -> string:
+        if member.kind == 'CallExpression':
+            self.member_receivers.set(purity_site(member), receiver)
         if self.records.junction(receiver):
             if member.kind == 'TypeArguments':
                 self.error(member.token, 'E0372', 'Type arguments require a function')
@@ -573,7 +575,6 @@
         let note = `'{shown}.contains' performs Blocking, and {operation} cannot`
         self.checked_methods.append(CheckedMethodUse(method.signature, node.token, 'E0300', message,
             note=note, help='Call the method: `values.contains(x)`'))
-        self.class_memberships.add(purity_site(node))
         let operands = distributed ? [actual, original] : [original]
         let result = self.junction_call_result(operands, 'bool', 0)
         self.annotate(node, result, '@class-membership', owner.name, variant=original)

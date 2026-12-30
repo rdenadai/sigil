@@ -189,7 +189,7 @@ export class ScalarAnalysis:
     loop_depth: int64 = 0
     known_integers: map[int64, int64] = {}
     large_floats: map[string, LargeFloat] = {}
-    class_memberships: set[string] = {}
+    member_receivers: map[string, string] = {}
     distributed_calls: set[string] = {}
     ownership_iterators: set[string] = {}
     annotated_classes: map[string, Token] = {}

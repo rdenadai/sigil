@@ -142,10 +142,20 @@
             for index in 1..node.children.len():
                 self.maybe(node.children.get(index), role, omitted)
             return
-        if node.kind in ['BinaryExpression', 'LogicalExpression', 'RangeExpression']:
-            if self.places.len() != 0 and (node.token.kind == 'IN' or node.value == 'not in') and self.class_memberships.contains(purity_site(node)):
-                self.unknown(node.token)
-                return
+        if node.kind in ['BinaryExpression', 'LogicalExpression']:
             self.together(node.children)
             return
-        self.unknown(node.token)
+        if node.kind == 'CustomNumericLiteral':
+            return
+        if node.kind == 'ReceiverMember':
+            self.expression(node.children.get(0), 'read')
+            let selector = node.children.get(1)
+            if selector.kind == 'CallExpression':
+                self.indirect_member(selector)
+            else:
+                self.expression(selector, 'read')
+            return
+        # As in BodyWalker.expression, ordinary expressions only read
+        # their children. Moves and control flow have dedicated cases above.
+        for child in node.children:
+            self.expression(child, 'read')

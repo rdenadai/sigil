@@ -219,7 +219,7 @@
 
     fn check_owned_body(self, signature: Signature, scope: string) -> None:
         let result = analyze_owned_body(signature, self.bindings, self.signatures, self.records, scope,
-                                        not self.imported_name('clone') and self.lookup('clone') < 0, self.class_memberships,
+                                        not self.imported_name('clone') and self.lookup('clone') < 0, self.member_receivers,
                                         self.ownership_iterators, self.effect_catalog, self.distributed_calls,
                                         self.imported_functions, self.module_paths, self.modules)
         let issue = result.issue
