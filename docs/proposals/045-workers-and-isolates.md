@@ -421,10 +421,11 @@ closed, because the runtime has lists of it that no trap can leave half changed:
   wait for a DNS lookup that cannot stop;
 - its open files. Text that waits in a buffer is lost, as when a contract ends a
   program, and a gzip file gets no end;
-- its SQLite connections. An open transaction is undone, so the file is not locked.
+- its SQLite connections. An open transaction is undone, so the file is not locked;
+- its generator stacks, which can be unmapped without resuming the generators.
 
-Leaked with the objects are: its mappings of a `SharedBuffer`, the stacks of paused
-generators, and a channel end inside a message that it built and never sent, or
+Leaked with the objects are its mappings of a `SharedBuffer` and a channel end
+inside a message that it built and never sent, or
 inside the result of a worker that it never joined. The workers that it started are
 cancelled, and `join` returns after they have ended.
 
@@ -724,3 +725,7 @@ cross-worker deadlock detection, `io.read_line` in workers, Windows.
 ### Update — 2026-12-28
 
 - Linked worker isolation to the executor, child processes and worker pools.
+
+### Update — 2026-12-30
+
+- Track generator stack mappings per worker so they can be released after a trap.

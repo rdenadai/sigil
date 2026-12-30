@@ -29,8 +29,12 @@ sigil_array *sigil_array_new(const sigil_type_ops *ops, const void *values, uint
         free(array);
         return NULL;
     }
-    for (uint64_t index = 0; index < length; ++index) {
-        sigil_value_copy(ops, array_at(array, index), (const uint8_t *)values + index * ops->size);
+    if (length != 0 && ops->copy == NULL && ops->retain == NULL) {
+        memcpy(array->data, values, (size_t)(length * ops->size));
+    } else {
+        for (uint64_t index = 0; index < length; ++index) {
+            sigil_value_copy(ops, array_at(array, index), (const uint8_t *)values + index * ops->size);
+        }
     }
     return array;
 }
@@ -127,8 +131,8 @@ sigil_array *sigil_array_clone(const sigil_array *source, void (*clone)(void *ta
 
 void sigil_array_release(sigil_array *array) {
     if (array == NULL || --array->refcount != 0) return;
-    for (uint64_t index = 0; index < array->length; ++index) {
-        if (array->ops.release != NULL) array->ops.release(array_at(array, index));
+    if (array->ops.release != NULL) {
+        for (uint64_t index = 0; index < array->length; ++index) array->ops.release(array_at(array, index));
     }
     free(array->data);
     free(array);

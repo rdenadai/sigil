@@ -20,7 +20,7 @@ struct sigil_junction {
 
 static sigil_junction *sigil_junction_build(
     uint8_t mode, const sigil_junction_input *items, uint64_t length,
-    void (*put)(const sigil_type_ops *ops, void *destination, const void *source)
+    void (*put)(const sigil_type_ops *ops, void *destination, const void *source), uint8_t take_plain
 ) {
     if (mode > 1 || (length != 0 && items == NULL) || !sigil_allocation_fits(length, sizeof(sigil_junction_member))) {
         abort();
@@ -36,21 +36,27 @@ static sigil_junction *sigil_junction_build(
     for (uint64_t index = 0; index < length; ++index) {
         const sigil_junction_input *input = &items[index];
         if (input->ops == NULL || input->type_name == NULL || input->value == NULL) abort();
-        void *value = sigil_alloc_payload(1, (size_t)input->ops->size, input->ops->alignment);
-        if (value == NULL) sigil_abort_oom();
-        put(input->ops, value, input->value);
+        const sigil_type_ops *ops = input->ops;
+        void *value;
+        if (take_plain && ops->copy == NULL && ops->retain == NULL && ops->release == NULL) {
+            value = (void *)input->value;
+        } else {
+            value = sigil_alloc_payload(1, (size_t)ops->size, ops->alignment);
+            if (value == NULL) sigil_abort_oom();
+            put(ops, value, input->value);
+        }
         junction->members[index] = (sigil_junction_member){input->ops, input->type_name, value, input->print};
     }
     return junction;
 }
 
 sigil_junction *sigil_junction_new(uint8_t mode, const sigil_junction_input *items, uint64_t length) {
-    return sigil_junction_build(mode, items, length, sigil_value_snapshot);
+    return sigil_junction_build(mode, items, length, sigil_value_snapshot, 0);
 }
 
 /* A junction of the values themselves, for one operation: the code that runs for each member can change them. */
 sigil_junction *sigil_junction_share(uint8_t mode, const sigil_junction_input *items, uint64_t length) {
-    return sigil_junction_build(mode, items, length, sigil_value_copy);
+    return sigil_junction_build(mode, items, length, sigil_value_copy, 0);
 }
 
 sigil_junction *sigil_junction_retype(const sigil_junction *source, const sigil_junction_retype_case *cases,
@@ -317,19 +323,31 @@ void sigil_junction_map_write(const sigil_junction *receiver, const void *value,
     free(table);
 }
 
+/* The mapped cells already own their values. Take trivial cells directly, and snapshot managed values
+ * before releasing any of the originals. */
+static sigil_junction *sigil_junction_finish(uint8_t mode, sigil_junction_input *items, uint64_t length) {
+    sigil_junction *result = sigil_junction_build(mode, items, length, sigil_value_snapshot, 1);
+    for (uint64_t index = 0; index < length; ++index) {
+        void *original = (void *)items[index].value;
+        if (original == result->members[index].value) continue;
+        if (items[index].ops->release != NULL) items[index].ops->release(original);
+        free(original);
+    }
+    free(items);
+    return result;
+}
+
 sigil_junction *sigil_junction_map_binary(const sigil_junction *left, const sigil_junction *right, uint8_t mode,
                                           const sigil_junction_binary_case *cases, uint64_t case_count) {
     uint64_t left_length = sigil_junction_length(left);
     uint64_t right_length = sigil_junction_length(right);
     if (right_length != 0 && left_length > UINT64_MAX / right_length) sigil_abort_oom();
     uint64_t length = left_length * right_length;
-    if (!sigil_allocation_fits(length, sizeof(sigil_junction_input)) ||
-        !sigil_allocation_fits(length, sizeof(void *))) {
+    if (!sigil_allocation_fits(length, sizeof(sigil_junction_input))) {
         sigil_abort_oom();
     }
     sigil_junction_input *items = length == 0 ? NULL : calloc((size_t)length, sizeof(*items));
-    void **temporary_values = length == 0 ? NULL : calloc((size_t)length, sizeof(*temporary_values));
-    if (length != 0 && (items == NULL || temporary_values == NULL)) sigil_abort_oom();
+    if (length != 0 && items == NULL) sigil_abort_oom();
     uint64_t table_capacity = 0;
     sigil_junction_type_case_entry *table = NULL;
     if (case_count >= 8) {
@@ -370,18 +388,11 @@ sigil_junction *sigil_junction_map_binary(const sigil_junction *left, const sigi
                 value,
                 selected->result_print,
             };
-            temporary_values[output_index] = value;
             output_index++;
         }
     }
 
-    sigil_junction *result = sigil_junction_new(mode, items, length);
-    for (uint64_t index = 0; index < length; ++index) {
-        if (items[index].ops->release != NULL) items[index].ops->release(temporary_values[index]);
-        free(temporary_values[index]);
-    }
-    free(temporary_values);
-    free(items);
+    sigil_junction *result = sigil_junction_finish(mode, items, length);
     free(table);
     return result;
 }
@@ -389,13 +400,11 @@ sigil_junction *sigil_junction_map_binary(const sigil_junction *left, const sigi
 sigil_junction *sigil_junction_map_unary(const sigil_junction *operand, uint8_t mode,
                                          const sigil_junction_unary_case *cases, uint64_t case_count) {
     uint64_t length = sigil_junction_length(operand);
-    if (!sigil_allocation_fits(length, sizeof(sigil_junction_input)) ||
-        !sigil_allocation_fits(length, sizeof(void *))) {
+    if (!sigil_allocation_fits(length, sizeof(sigil_junction_input))) {
         sigil_abort_oom();
     }
     sigil_junction_input *items = length == 0 ? NULL : calloc((size_t)length, sizeof(*items));
-    void **temporary_values = length == 0 ? NULL : calloc((size_t)length, sizeof(*temporary_values));
-    if (length != 0 && (items == NULL || temporary_values == NULL)) sigil_abort_oom();
+    if (length != 0 && items == NULL) sigil_abort_oom();
     uint64_t table_capacity = 0;
     sigil_junction_type_case_entry *table = NULL;
     if (case_count >= 8) {
@@ -427,16 +436,9 @@ sigil_junction *sigil_junction_map_unary(const sigil_junction *operand, uint8_t 
             value,
             selected->result_print,
         };
-        temporary_values[index] = value;
     }
 
-    sigil_junction *result = sigil_junction_new(mode, items, length);
-    for (uint64_t index = 0; index < length; ++index) {
-        if (items[index].ops->release != NULL) items[index].ops->release(temporary_values[index]);
-        free(temporary_values[index]);
-    }
-    free(temporary_values);
-    free(items);
+    sigil_junction *result = sigil_junction_finish(mode, items, length);
     free(table);
     return result;
 }
@@ -538,16 +540,14 @@ sigil_junction *sigil_junction_map_call(uint64_t argument_count, const sigil_jun
         length *= count;
     }
     if (!sigil_allocation_fits(length, sizeof(sigil_junction_input)) ||
-        !sigil_allocation_fits(length, sizeof(void *)) ||
         !sigil_allocation_fits(argument_count, sizeof(void *)) ||
         !sigil_allocation_fits(argument_count, sizeof(char *))) {
         sigil_abort_oom();
     }
     sigil_junction_input *items = length == 0 ? NULL : calloc((size_t)length, sizeof(*items));
-    void **temporary_values = length == 0 ? NULL : calloc((size_t)length, sizeof(*temporary_values));
     const void **values = argument_count == 0 ? NULL : calloc((size_t)argument_count, sizeof(*values));
     const char **types = argument_count == 0 ? NULL : calloc((size_t)argument_count, sizeof(*types));
-    if ((length != 0 && (items == NULL || temporary_values == NULL)) ||
+    if ((length != 0 && items == NULL) ||
         (argument_count != 0 && (values == NULL || types == NULL))) {
         sigil_abort_oom();
     }
@@ -588,19 +588,12 @@ sigil_junction *sigil_junction_map_call(uint64_t argument_count, const sigil_jun
             value,
             selected->result_print,
         };
-        temporary_values[output_index] = value;
     }
 
-    sigil_junction *result = sigil_junction_new(mode, items, length);
-    for (uint64_t index = 0; index < length; ++index) {
-        if (items[index].ops->release != NULL) items[index].ops->release(temporary_values[index]);
-        free(temporary_values[index]);
-    }
+    sigil_junction *result = sigil_junction_finish(mode, items, length);
     free(types);
     free(values);
     free(case_lookup);
-    free(temporary_values);
-    free(items);
     return result;
 }
 
