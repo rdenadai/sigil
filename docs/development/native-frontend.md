@@ -320,7 +320,7 @@ write while deferring the initializer. Both checkers now track the read
 and report E0405 even without a build cache. Replacing the write with a
 read lets the program print `2`.
 
-Three other differences affect both check and build. The native compiler
+Two other differences affect both check and build. The native compiler
 keeps the type information needed to distinguish these cases.
 
 - **Associated types.** Two sources declare an associated `Item`. Python
@@ -331,12 +331,13 @@ keeps the type information needed to distinguish these cases.
   compiler checks the concrete override. It accepts `Good.show` and reports
   E0393 for `Bad.show`. Python also checks `?.show` after losing `T`, which
   rejects the valid program and duplicates the error for the invalid one.
-- **Multiple bounds.** With `Source[E] & Sink[E]`, Python can report E0373
-  even when both bounds determine `string`. The native compiler infers the
-  shared type in either order, reports E0304 on conflicting implementations
-  and reports E0373 when neither supplies evidence. In the negative example
-  in `tests/analyzer/test_bound_inference.py`, this lets the compiler reach
-  the incompatible assignment of `Option[string]` to `Option[bool]` (E0300).
+
+For `Source[E] & Sink[E]`, both compilers infer the shared type in either
+order, report E0304 on conflicting implementations and report E0373 when
+neither supplies evidence. Earlier Python revisions stopped at E0373 even
+when both bounds determined `string`. The negative example in
+`tests/analyzer/test_bound_inference.py` now reaches the incompatible
+assignment of `Option[string]` to `Option[bool]` (E0300) in both compilers.
 
 [SEP-007](../proposals/007-functions.md) applies the same rule to writes
 through `++`, `--` and other assignments. A captured scalar or junction
