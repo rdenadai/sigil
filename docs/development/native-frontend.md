@@ -22,13 +22,19 @@ native frontend and LLVM code generator.
 
 | Mode | What runs | What it shows |
 |---|---|---|
-| The Python compiler alone | everything in Python | the reference |
-| The adapter (`SIGIL_NATIVE_FRONTEND`) | the native lexer and parser, the Python analyzer and code generator | the native frontend against the reference corpus |
-| The standalone compiler | everything in Sigil | the product |
+| Python reference | Python frontend and llvmlite code generator | Reference behavior and performance |
+| Adapter (`SIGIL_NATIVE_FRONTEND`) | Sigil lexer, parser and analyzer, Python CLI and llvmlite code generator | AST and semantic packet compatibility |
+| Standalone executable | Sigil driver, frontend and LLVM code generator, linked with LLVM and the C runtime | Native compilation and execution |
 
-An adapter run can pass even when the standalone analyzer rejects a valid
-program. Use the standalone executable to test native compilation through
-object emission and linking.
+The adapter converts semantic packets back into the Python objects expected by
+the reference backend. A diagnostic from that conversion can occur even when
+the standalone compiler builds the same program. Conversely, adapter success
+does not exercise native LLVM lowering. Run the standalone executable to check
+object emission, linking and execution.
+
+`SIGIL_NATIVE_CODEGEN` selects the executable for native test fixtures. Setting
+it alongside `SIGIL_NATIVE_FRONTEND` enables both kinds of tests in one pytest
+run. The Python CLI still uses its own backend in that run.
 
 The Sigil compiler sources live under `src/compiler/sigil`, with separate directories
 for the lexer, parser, analyzer, code generator and driver. The bootstrap joins each module's
