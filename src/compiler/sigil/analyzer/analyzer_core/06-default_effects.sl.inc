@@ -67,13 +67,13 @@
                     signature.generics := original
                     break
 
-    fn check_omitted_effects(self) -> None:
+    fn infer_omitted_effects(self) -> None:
         self.link_indirect_calls()
         # Nested defaults can call later declarations. Propagate their
         # requirements until the finite sets stop growing.
         let changed = true
         loop changed:
-            changed := false
+            changed := self.link_default_effects()
             infer_blocking(self.blocking_calls)
             for use in self.omitted_arguments:
                 let callee = use.callee
@@ -90,6 +90,9 @@
                         if not outer.contains(identity) and not self.default_covered(use, identity):
                             outer.add(identity)
                             changed := true
+
+    fn check_omitted_effects(self) -> None:
+        self.infer_omitted_effects()
         for use in self.omitted_arguments:
             if use.enclosing is not None:
                 continue

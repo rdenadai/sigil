@@ -258,6 +258,11 @@
                 if recursive != '':
                     self.error(layout.token, 'E0379', `Recursive record field involving '{self.records.shown(recursive, source_types=true)}'`)
                     break
+        else if self.errors.len() > 0:
+            # Independent assignments still see effects already established by
+            # the call graph, even if a different argument or field is invalid.
+            self.infer_omitted_effects()
+            self.check_blocking_assignments()
         # Range checks for independent literals survive errors elsewhere in the body.
         self.report_large_floats()
         if self.errors.len() == 0:

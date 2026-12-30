@@ -595,7 +595,9 @@
             self.check_handler_return(node)
             return true
         else if node.kind == 'ReturnStatement' and self.scope != '':
-            if self.finally_depth != 0:
+            let routine = self.current_signature
+            let setup = routine is Signature and routine.name.starts_with('.decorator.') and routine.name.ends_with('.initialize')
+            if self.finally_depth != 0 and not setup:
                 self.error(node.token, 'E0370', 'return is not allowed inside finally')
                 return true
             if self.generator_type() != '':

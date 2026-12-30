@@ -62,3 +62,18 @@ fn plain_echo[U](item: U) -> U:
 test 'empty effect lists keep a generic identity at both concrete types':
     assert_eq(plain_echo[string]('hello'), 'hello')
     assert_eq(plain_echo[int32](37), 37)
+
+fn factory() -> Callable[Callable[int32], Callable[int32] & {Select}]:
+    return ask
+
+fn earlier() -> int32 & {Select}:
+    return through_factory()
+
+@factory()
+fn through_factory() -> int32:
+    return 0
+
+test 'a decorator factory exposes the effects of its returned callback':
+    let value = handle earlier():
+        effect Select.number() => resume 27
+    assert_eq(value, 27)

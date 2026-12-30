@@ -102,12 +102,17 @@
     callback_reassignments: list[FunctionReference] = []
 
     fn remember_callable(self, index: int64, value: Node) -> None:
-        if value.kind == 'Parenthesized':
+        if value.kind in ['Parenthesized', 'HandleExpression']:
             self.remember_callable(index, value.children.get(0))
             return
         if value.kind == 'TernaryExpression':
             self.remember_callable(index, value.children.get(1))
             self.remember_callable(index, value.children.get(2))
+            return
+        if value.kind == 'MatchExpression':
+            for part in 1..value.children.len():
+                let arm = value.children.get(part)
+                self.remember_callable(index, arm.children.get(arm.children.len() - 1))
             return
         let target = self.top_level_routine(value)
         let sources = self.blocking_sources.get(index, [])
@@ -116,22 +121,101 @@
         else if value.kind == 'Identifier':
             let original = self.lookup(value.value)
             if original != index:
+                let aliases = self.callable_aliases.get(index, [])
+                aliases.append(original)
+                self.callable_aliases.set(index, aliases)
                 for source in self.blocking_sources.get(original, []):
                     sources.append(source)
         self.blocking_sources.set(index, sources)
+
+    callable_aliases: map[int64, list[int64]] = {}
+    indirect_defaults: map[int64, list[FunctionReference]] = {}
+    deferred_arities: list[AnalysisIssue] = []
+
+    fn note_indirect_defaults(self, node: Node, index: int64, kind: string, count: int64) -> None:
+        let caller = self.current_signature
+        if (caller is Signature and self.lambda_depth == 0 and not self.checking_default and
+            self.collecting_effects is None and self.blocking_sources.contains(index) and
+            count < self.records.arguments(kind).len() - 1):
+            for argument in node.children:
+                if argument.kind == 'NamedArgument':
+                    return
+            let sites = self.indirect_defaults.get(index, [])
+            let site = FunctionReference(caller, node.token)
+            site.supplied := count
+            sites.append(site)
+            self.indirect_defaults.set(index, sites)
+
+    fn indirect_arguments(self, node: Node, kind: string, index: int64, indices: list[string]) -> string:
+        let required = self.bindings.get(index).callable_required
+        let supplied = node.children.len()
+        let count = self.records.arguments(kind).len() - 1
+        # Defaults may turn the caller into a blocking function. Check its
+        # assignment before reporting an unresolved arity inside that function.
+        if required < 0 and supplied < count and self.indirect_defaults.contains(index):
+            let message = `'{node.value}' expects {count} arguments, got {supplied}`
+            self.deferred_arities.append(AnalysisIssue { token: node.token, code: 'E0306', message: message, note: '', help: '' })
+            required := supplied
+        return self.check_callable_arguments(node, kind, required, indices)
+
+    fn callable_sources(self, index: int64) -> list[FunctionReference]:
+        let pending = [index]
+        let visited: set[int64] = {}
+        let sources: list[FunctionReference] = []
+        let next_index: int64 = 0
+        loop next_index < pending.len():
+            let current = pending.get(next_index)
+            next_index += 1
+            if not visited.add(current):
+                continue
+            for source in self.blocking_sources.get(current, []):
+                sources.append(source)
+            for alias in self.callable_aliases.get(current, []):
+                pending.append(alias)
+        return sources
+
+    fn link_default_effects(self) -> bool:
+        let changed = false
+        for index in self.indirect_defaults.keys():
+            for source in self.callable_sources(index):
+                let signature = source.target
+                for site in self.indirect_defaults.get(index, []):
+                    let caller = site.target
+                    let supplied = site.supplied
+                    if caller.blocking or caller.asynchronous:
+                        continue
+                    for slot in supplied..signature.parameters.len():
+                        let name = signature.parameters.get(slot).value
+                        let effects = signature.default_effects.get(name)
+                        if effects is set[string] and effects.contains('Blocking'):
+                            caller.blocking := true
+                            changed := true
+                            break
+        return changed
 
     fn link_indirect_calls(self) -> None:
         # Collect writes before linking. A later assignment can reach an
         # earlier call on the next iteration, including through nested loops.
         for index in self.indirect_calls.keys():
             let linked: set[string] = {}
-            for source in self.blocking_sources.get(index, []):
+            for source in self.callable_sources(index):
                 self.tracked_references.add(`{source.token.line}.{source.token.column}`)
                 let target = source.target
                 if not linked.add(`{target.module_name}:{target.name}`):
                     continue
                 for call in self.indirect_calls.get(index, []):
                     self.blocking_calls.append(BlockingEdge(call.target, target, call.token, true))
+
+    fn check_blocking_assignments(self) -> None:
+        for reference in self.function_references:
+            if reference.assignment and reference.target.blocking:
+                let described = ''.join([reference.target.name, ' & {Blocking}'])
+                let slot = self.errors.len()
+                loop slot > 0 and self.errors.get(slot - 1).token.line > reference.token.line:
+                    slot -= 1
+                self.errors.insert(slot, AnalysisIssue { token: reference.token, code: 'E0300',
+                    message: `Cannot assign {described} to callable`, note: 'The declaration requires callable',
+                    help: 'Provide a value of type callable' })
 
     fn validate_blocking_calls(self) -> None:
         infer_blocking(self.blocking_calls)
@@ -162,11 +246,7 @@
             else if call.caller.asynchronous:
                 self.error(call.token, 'E0374', 'Blocking call in async fn would stop every Task',
                            help='The call reads input, uses files, or computes for long. Await io.read_line(), io.read_text() or io.write_text() instead, or do it in a worker')
-        for reference in self.function_references:
-            if reference.assignment and reference.target.blocking:
-                let described = ''.join([reference.target.name, ' & {Blocking}'])
-                self.error(reference.token, 'E0300', `Cannot assign {described} to callable`,
-                           note='The declaration requires callable', help='Provide a value of type callable')
+        self.check_blocking_assignments()
         for write in self.callback_reassignments:
             if write.target.blocking:
                 self.error(write.token, 'E0300', `Cannot assign {write.target.name} & \{Blocking\} to callable`)

@@ -381,7 +381,7 @@
             if given.blocking and not wanted.blocking:
                 return `Protocol '{required_layout.source_name}' method '{name}' adds effects`
             for effect_name in given.effects:
-                if not wanted.effects.contains(effect_name):
+                if not wanted.effects.contains(effect_name) and not (effect_name == 'Blocking' and wanted.blocking):
                     return `Protocol '{required_layout.source_name}' method '{name}' adds effects`
             let binding = self.class_bindings(owner_kind)
             let mismatch = `Protocol '{required_layout.source_name}' method '{name}' has incompatible signature`

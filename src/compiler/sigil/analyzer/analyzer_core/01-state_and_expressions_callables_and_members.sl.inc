@@ -210,6 +210,7 @@
         let arguments: list[Node] = []
         if not self.callable_operands(node, arguments):
             return ''
+        self.note_indirect_defaults(node, index, effective, arguments.len())
         let target = self.callable_initializers.get(index)
         if target is Signature and not self.written_locals.contains(index):
             let named = false
@@ -227,7 +228,7 @@
             return ''
         let expanded = Node(node.kind, node.value, node.token, arguments)
         let indices: list[string] = []
-        let result = self.check_callable_arguments(expanded, effective, self.bindings.get(index).callable_required, indices)
+        let result = self.indirect_arguments(expanded, effective, index, indices)
         let caller = self.current_signature
         if (result != '' and caller is Signature and self.lambda_depth == 0 and not self.checking_default and
             self.blocking_sources.contains(index) and self.collecting_effects is None):

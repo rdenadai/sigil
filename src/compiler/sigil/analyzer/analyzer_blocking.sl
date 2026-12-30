@@ -18,6 +18,7 @@ export class FunctionReference:
     pub target: Signature
     pub token: Token
     pub assignment: bool
+    pub supplied: int64 = -1
 
     fn new(target: Signature, token: Token, assignment: bool = false):
         self.target = target

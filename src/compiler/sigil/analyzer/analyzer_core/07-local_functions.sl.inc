@@ -144,7 +144,9 @@
         let output = signature.asynchronous ? self.records.arguments(signature.return_type).get(0) : signature.return_type
         self.expected_return := output
         self.loop_depth := 0
-        self.finally_depth := 0
+        # The synthesized initializer evaluates decorators at their declaration.
+        let initializes = signature.name.starts_with('.decorator.') and signature.name.ends_with('.initialize')
+        self.finally_depth := initializes ? finally_depth : 0
         self.try_scope_depth := 0
         self.effect_coverage := []
         self.active_generics := available
@@ -309,6 +311,9 @@
         else:
             actual := self.expression_type(expression, target)
         if actual == '':
+            return ''
+        let effects = callable_effects(actual)
+        if not self.require_call_effects(effects, expression.token):
             return ''
         if (not self.records.accepts(target, actual) or
             (target.contains('PureCallable[') or actual.contains('PureCallable[')) and

@@ -102,8 +102,10 @@ fn decorator_signature(expression: Node, routines: map[string, Node]) -> list[No
     if expression.kind == 'CallExpression':
         if output.kind == 'GroupedReturnType':
             output := output.children.get(0)
-        if output.kind == 'TypeAnnotation' and output.value == 'CALLABLE' and output.children.len() == 3:
-            return [output.children.get(0), output.children.get(1)]
+        if output.kind == 'TypeAnnotation' and output.value == 'CALLABLE':
+            let count = output.children.len()
+            if count == 2 or count == 3 and output.children.get(2).kind == 'EffectList':
+                return [output.children.get(0), output.children.get(1)]
     return []
 
 fn lower_decorated(node: Node, routines: map[string, Node], nested: bool) -> list[Node]:
@@ -248,7 +250,11 @@ export fn lower_source_decorators(nodes: list[Node], inherited: map[string, Node
         let subject = node.kind == 'ExportDeclaration' and node.value == 'declaration' ? node.children.get(0) : node
         if subject.kind == 'FunctionDeclaration':
             routines.set(subject.value, subject)
-            if generic_identity_candidate(subject):
+            # A nested declaration sees the same effect contract as a module
+            # declaration. Retain only potential decorators and factories.
+            let returned = subject.children.get(1).children
+            if (generic_identity_candidate(subject) or returned.len() == 1 and
+                (returned.get(0).kind == 'GroupedReturnType' or returned.get(0).value == 'CALLABLE')):
                 visible.set(subject.value, subject)
     for node in nodes:
         if node.kind == 'ConstantDeclaration' and node.children.len() > 0:
@@ -259,6 +265,8 @@ export fn lower_source_decorators(nodes: list[Node], inherited: map[string, Node
             let named = routines.get(alias.value)
             if alias.kind == 'Identifier' and named is Node:
                 routines.set(node.value, named)
+                if visible.contains(alias.value):
+                    visible.set(node.value, named)
     for node in nodes:
         for prepared in lower_decorated(node, routines, nested):
             lowered.append(lower_nested_decorators(prepared, visible))
