@@ -172,7 +172,7 @@
 
     fn handle_effect_value(self, original: Node, kind: string) -> Result[Operand, CodegenError]:
         let direct_loops = self.direct_loop_handler(original.children.get(0))
-        let selected = self.direct_selected_answers(original, kind)
+        let selected = self.direct_selected_answers(self.isolated_match_handler(original, kind), kind)
         let node = direct_loops ? self.direct_return_bindings(selected, kind) : selected
         if node.children.len() > 2:
             let sequence = self.operation_sequence(node, kind)

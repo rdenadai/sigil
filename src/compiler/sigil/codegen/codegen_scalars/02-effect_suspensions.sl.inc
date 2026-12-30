@@ -112,7 +112,7 @@
             callbacks := self.confirmed_callback_requests(computation, subject)
         let commands = self.expose_forwarded_requests(computation.body, computation, callbacks=callbacks)
         if forwarding is None and not instance:
-            commands := self.expose_immediate_clause(commands, computation, subject, placeholders)
+            commands := self.expose_immediate_clause(commands, computation, subject, placeholders, node, clause)
             commands := self.guarded_delegate(commands, computation, clause, placeholders)
             commands := self.delegated_scope(commands, computation, subject, placeholders)
             commands := self.delegated_range(commands, computation)
@@ -173,7 +173,8 @@
                 statements := self.scalar_cursor_loop(statements)
         if ((node.children.len() == 2 or kind == 'string' or statements.len() == 3 and statements.get(0).kind == 'EffectLoopResult') and
             forwarding is None and not instance and statements.len() in [3, 4] and
-            statements.get(statements.len() - 2).kind == 'ForStatement' and self.count_effect_requests([statements.get(0)], operation_key) == 0 and
+            statements.get(statements.len() - 2).kind == 'ForStatement' and
+            (statements.get(0).kind == 'EffectLoopResult' or self.count_effect_requests([statements.get(0)], operation_key) == 0) and
             self.fold_element(self.node_kind(statements.get(statements.len() - 2).children.get(1))) != ''):
             let operation = try self.effect_operation(reference)
             return self.handle_collection_fold(node, clause, computation, operation, operation_key, statements, cleanup)
@@ -653,6 +654,9 @@
         return Ok(None)
 
     fn first_effect_suspension(self, node: Node, saved: set[string]) -> Option[Node]:
+        let spread = self.spread_request(node, saved)
+        if spread is Node:
+            return spread
         if node.kind == 'ClassMemberAccess' and saved.contains(node.value) and node.children.len() == 1:
             let member = node.children.get(0)
             if member.kind == 'CallExpression' and member.children.len() != 0:

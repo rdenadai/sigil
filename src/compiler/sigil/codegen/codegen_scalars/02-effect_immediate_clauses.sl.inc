@@ -2,7 +2,7 @@
     # continuation. Normalize its handler in the caller's scope. A leading
     # perform belongs to the outer handler and keeps the caller's mutable
     # bindings, whereas the following try starts only after that perform.
-    fn expose_immediate_clause(self, commands: list[Node], routine: Signature, subject: Node, placeholders: list[string]) -> list[Node]:
+    fn expose_immediate_clause(self, commands: list[Node], routine: Signature, subject: Node, placeholders: list[string], handler: Node, active: Node) -> list[Node]:
         if (routine.parameters.len() != subject.children.len() or routine.asynchronous or
             routine.measure_group != '' or routine.generics.names.len() != 0):
             return commands
@@ -73,6 +73,10 @@
             if (request.kind != 'PerformExpression' or request.children.len() != 1 or
                 self.effect_key(request.children.get(0)) != self.effect_key(clause.children.get(count))):
                 return commands
+            if command.kind == 'ReturnStatement' and request is result and commands.len() == 1:
+                let guarded = self.guarded_callback_iteration(clause, handler, active, placeholders)
+                if guarded.len() > 0:
+                    return guarded
             let body: list[Node] = []
             for index in 0..(count - 1):
                 let step = clause.children.get(index)
