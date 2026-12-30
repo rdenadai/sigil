@@ -56,3 +56,26 @@ test 'notes':
     assert f"test notes ... ok\n{note}first\n" in result.stdout
     assert "hidden" not in result.stdout and "second" not in result.stdout
     assert result.stderr == ""
+
+
+@pytest.mark.e2e
+def test_directory_replays_same_named_properties_independently(
+    standalone_linker: tuple[Path, dict[str, str]], tmp_path: Path
+) -> None:
+    suite = tmp_path / "suite"
+    output = tmp_path / "shared"
+    for folder in ("one", "two"):
+        source = suite / folder / "sample.sl"
+        source.parent.mkdir(parents=True)
+        source.write_text("test 'same'(n: int32):\n    assert n != n\n", encoding="utf-8")
+
+    for replay in (False, True):
+        result = invoke(
+            standalone_linker, source, "test", "--format=json", "--max-shrinks=0", f"--build-dir={output}", str(suite)
+        )
+        assert result.returncode == 1, result.stderr
+        reports = json.loads(result.stdout)["results"]
+        assert [item["property"]["saved"] for item in reports] == [replay, replay]
+        for folder in ("one", "two"):
+            assert (output / folder / "sample.test.failures.json").is_file()
+        assert not (output / "sample.test.failures.json").exists()

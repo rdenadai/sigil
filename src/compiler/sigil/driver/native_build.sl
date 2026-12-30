@@ -556,12 +556,13 @@ fn discover_tests(target: string) -> Result[list[string], Error]:
         return Err(CodegenError { message: `Expected a regular .sl file or directory: '{target}'` })
     return Ok([target])
 
-fn collect_file(options: BuildOptions, suite: TestPlan) -> Result[None, Error]:
+fn collect_file(options: BuildOptions, suite: TestPlan, target: string) -> Result[None, Error]:
     let source = try path.absolute(options.source)
     try prepare_packages_for_build(source)
     let units = try load_project(source)
     let entry = units.get(units.len() - 1)
     let names: list[string] = []
+    let persistent = options.keep_intermediates
     let cases: list[NativeTestCase] = []
     for declaration in entry.nodes:
         if declaration.kind != 'TestDeclaration':
@@ -571,24 +572,15 @@ fn collect_file(options: BuildOptions, suite: TestPlan) -> Result[None, Error]:
         let selected = declaration.value.contains(options.test_filter)
         if selected:
             let parameters = declaration.children.get(0).children.get(0).children
+            if parameters.len() != 0:
+                persistent := true
             cases.append(NativeTestCase { index: names.len(), name: declaration.value, parameterized: parameters.len() != 0 })
         if selected or options.keep_intermediates:
             names.append(declaration.value)
     if names.len() > 0:
-        let plan = try make_plan(options, tests=TestCompilation(units, names))
-        let file = NativeTestFile(test_display(source), source, cases, plan)
-        if options.verify:
-            file.verification_units := units
-        suite.tests.append(file)
-    return Ok(None)
-
-fn collect_tests(options: BuildOptions, suite: TestPlan) -> Result[None, Error]:
-    let target = try path.absolute(options.source)
-    let directory = options.directory
-    for source in try discover_tests(target):
-        options.source := source
-        if options.keep_intermediates and path.is_absolute(directory) and source != target:
-            # Preserve relative directories when a suite shares one artifact root.
+        let directory = options.directory
+        if persistent and path.is_absolute(directory) and source != target:
+            # Failures and retained binaries share a root, but not a namespace across source folders.
             let relative = path.relative(path.parent(source), target)
             if relative is not string or relative == '..' or relative.starts_with('../'):
                 return Err(CodegenError { message: `Test source outside suite: '{source}'` })
@@ -601,7 +593,20 @@ fn collect_tests(options: BuildOptions, suite: TestPlan) -> Result[None, Error]:
                     folder := path.join(folder, component)
                     try fs.make_dir(folder, parents=true)
             options.directory := folder
-        try collect_file(options, suite)
+        let plan = try make_plan(options, tests=TestCompilation(units, names))
+        let file = NativeTestFile(test_display(source), source, cases, plan)
+        if options.verify:
+            file.verification_units := units
+        suite.tests.append(file)
+    return Ok(None)
+
+fn collect_tests(options: BuildOptions, suite: TestPlan) -> Result[None, Error]:
+    let target = try path.absolute(options.source)
+    let directory = options.directory
+    for source in try discover_tests(target):
+        options.source := source
+        options.directory := directory
+        try collect_file(options, suite, target)
     return Ok(None)
 
 fn test_option_error(suite: TestPlan, message: string) -> TestPlan:
