@@ -69,6 +69,9 @@
             target := info.reference_module
             name := info.reference_name
         let unit = self.units.get(target)
+        if info is Annotation and info.reference_module == '@blocking-input':
+            frame.facts.add(Fact { kind: 'Blocking' }, self.reason(node, module_name, `calls 'input', which reads the keyboard`))
+            return -1
         if info is Annotation and info.reference_module == '@assert-comparison' and values.len() >= 2:
             # A failed comparison formats both operands before printing them.
             for index in 0..2:
@@ -123,8 +126,9 @@
             return -1
         let signature = unit.proof_functions.get(name)
         if signature is Signature:
-            if signature.pure and signature.native_intrinsic != '':
-                return self.flow.arena.make(fresh=self.flow.step)
+            if (signature.c_import_name != '' or signature.native_intrinsic != '' and signature.native_intrinsic not in
+                ['sigil_value_hash', 'sigil_value_secret_hash', 'sigil_values_equal', 'sigil_value_clone']):
+                return self.scan_native(frame, node, module_name, target, signature, values)
             if signature.pure and signature.generics.names.len() > 0 and not self.can_change(info.inferred):
                 # Concrete instantiations are checked after every body has
                 # collected its operations. Structural results need aliases.

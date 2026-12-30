@@ -15,7 +15,7 @@
         frame.declared_pure := signature.pure
         frame.asynchronous := signature.asynchronous
         if (signature.c_import_name != '' or
-            signature.blocking or signature.effects.len() > 0 or signature.native_intrinsic != '' or
+            signature.effects.len() > 0 or signature.native_intrinsic != '' or
             signature.generics.names.len() > 0 and not signature.pure and types.len() == 0):
             self.flow_failed := true
             return frame
