@@ -74,6 +74,7 @@
                            self.object_dispatch(held.value, layout.method_slot(invocation.value), invocation.value))
             if layout.source.precondition_owners.get(invocation.value) is not None:
                 self.mark_contract_call(member)
+            target := self.persistent_dispatch(layout, member, held.value, target)
             return self.invoke_method(target, signature, values, start, member, held.value)
         let index = layout.field_index(member.value)
         if member.kind != 'ClassMemberAccess' or index < 0:
@@ -264,7 +265,7 @@
             self.release_temporaries(start)
             return Ok(previous)
         let before = node.token.kind in ['=', ':='] ? '' : self.load_slot(slot, slot.kind).value
-        let value = try self.assignment_value(node, slot.kind, before)
+        let value = try self.replacement_value(node, slot, before)
         self.store_object_field(slot, value)
         # Expressions returning the new value must hold it across release of the receiver.
         let result = (node.token.kind in ['++', '--'] ? Operand { kind: slot.kind, value: before } :

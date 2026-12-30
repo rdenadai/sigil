@@ -245,7 +245,7 @@
             self.lines.append(`    store ptr {updated.value}, ptr {slot.address}`)
             return Ok(Operand { ...previous, owned: true })
         let before = node.token.kind in ['=', ':='] ? '' : self.load_slot(slot, slot.kind).value
-        let value = self.retain(try self.assignment_value(node, slot.kind, before))
+        let value = self.retain(try self.replacement_value(node, slot, before))
         if self.needs_storage(slot.kind):
             self.release_slot(slot)
         self.lines.append(`    store {self.layouts.payload_type(slot.kind)} {value}, ptr {slot.address}`)

@@ -42,3 +42,71 @@
         if equality:
             return Ok(Operand { kind: 'bool', value: self.output(`icmp ne i8 {result}, 0`) })
         return Ok(Operand { kind: 'int64', value: result })
+
+    # The slot lives through RHS evaluation, including calls which can
+    # replace its value. Mark only a direct update of the identical path.
+    replacing_call: Option[Node] = None
+    replacing_address: string = ''
+
+    fn update_receiver(self, assignment: Node, slot: StorageSlot) -> Option[Node]:
+        if assignment.token.kind != ':=' or assignment.children.len() != 2:
+            return None
+        let target = assignment.children.get(0)
+        let path = target
+        let access = assignment.children.get(1)
+        loop access.kind == 'ClassMemberAccess' and access.children.len() == 1 and access.value == path.value:
+            let next = access.children.get(0)
+            if path.children.len() == 0:
+                if next.kind != 'CallExpression' or not self.unit.analysis.records.persistent_collection(slot.kind):
+                    return None
+                # Hash and equality callbacks can observe fields and globals
+                # while a map or set is being updated, but cannot read locals.
+                if target.kind == 'Identifier' and self.values.contains(target.value):
+                    return next
+                let root = self.values.get(target.value)
+                if root is StorageSlot and self.unit.analysis.records.persistent_collection(root.kind):
+                    return next
+                let layout = self.layouts.object_layout(slot.kind)
+                if layout is LoweredClass and layout.source.node.value == 'PersistentVector':
+                    return next
+                let parts = self.unit.analysis.records.arguments(slot.kind)
+                if parts.len() != 0 and parts.get(0) in ['bool', 'byte', 'char', 'complex', 'float32', 'float64', 'int8', 'int32', 'int64', 'string']:
+                    return next
+                return None
+            if path.kind != 'ClassMemberAccess' or path.children.len() != 1:
+                return None
+            path := path.children.get(0)
+            access := next
+        return None
+
+    fn replacement_value(self, node: Node, slot: StorageSlot, before: string) -> Result[Operand, CodegenError]:
+        let outer = self.replacing_call
+        let address = self.replacing_address
+        self.replacing_call := self.update_receiver(node, slot)
+        self.replacing_address := slot.address
+        let result = self.assignment_value(node, slot.kind, before)
+        self.replacing_call := outer
+        self.replacing_address := address
+        return result
+
+    fn persistent_dispatch(self, layout: LoweredClass, member: Node, held: string, fallback: string) -> string:
+        let selected = self.replacing_call
+        if selected is not Node or selected is not member:
+            return fallback
+        let name = layout.source.name
+        let update = `{member.value}_in_place`
+        if not self.unit.analysis.records.persistent_collection(name) or layout.method(update) is None:
+            return fallback
+        # hold_argument retained the receiver before evaluating arguments.
+        # Exactly two references must remain, the slot and that temporary.
+        # Frozen values carry a high bit and cannot pass this comparison.
+        let count = self.output(`load i64, ptr {held}`)
+        let unique = self.output(`icmp eq i64 {count}, 2`)
+        let current = self.output(`load ptr, ptr {self.replacing_address}`)
+        let same = self.output(`icmp eq ptr {current}, {held}`)
+        let table = self.object_vtable(held)
+        let exact = self.output(`icmp eq ptr {table}, {class_symbol(name, 'vtable')}`)
+        let still_held = self.output(`and i1 {unique}, {same}`)
+        let allowed = self.output(`and i1 {still_held}, {exact}`)
+        let method = class_symbol(name, `method.{update}`)
+        return self.output(`select i1 {allowed}, ptr {method}, ptr {fallback}`)
