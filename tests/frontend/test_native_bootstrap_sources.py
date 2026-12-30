@@ -14,9 +14,10 @@ from src import runtime_sources
 ROOT = Path(__file__).resolve().parents[2]
 
 
-def test_the_stage_zero_reference_accepts_the_native_sources(tmp_path: Path) -> None:
+@pytest.mark.parametrize("llvm", [False, True], ids=["frontend", "llvm"])
+def test_the_stage_zero_reference_accepts_the_native_sources(tmp_path: Path, llvm: bool) -> None:
     """The pinned Python compiler must accept the source of the native compiler."""
-    prepare_sources(tmp_path, llvm=True)
+    prepare_sources(tmp_path, llvm=llvm)
     # A differential run may enable the native adapters in the parent.
     # Stage zero must still use the independent reference implementation.
     environment = os.environ.copy()

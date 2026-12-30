@@ -7,12 +7,20 @@ When updating Node.js, take the per-architecture archive hashes from its
 official release's `SHASUMS256.txt`. For action updates, resolve the public
 release tag to a commit and check that Forgejo's action mirror has it.
 
-Pull requests skip the native tests (`-m "e2e and not performance"`), the
+Pull requests run the compiler parity suite and skip the full E2E selection (`-m "e2e and not performance"`), the
 slowest step, and the checks that read their results. A merge into `main` starts
 no run. The nightly schedule and manual runs take the native tests, so a native
 regression can stay on `main` until the next of them. Run the native tests a
 change touches locally before opening its pull request, and start a run by hand
 after a group of merges.
+
+The fast tests check the compiler sources with and without LLVM using the
+Python reference. On Linux x86-64 every compiler CI run then builds the
+optimized Sigil compiler and its runtime and runs the remaining tests under
+`tests/frontend` with the native adapters selected. The [report check](check-native-parity.py)
+requires representative parser, analyzer, linker and bootstrap cases. Only
+the unwritable-lock test may skip, and only if the runner can write to a
+read-only directory. Unsupported architectures fail this step explicitly.
 
 On Linux x86-64 the scheduled and manual builds also exercise the installed
 bundle. Python produces the initial compiler. From that point the job uses
