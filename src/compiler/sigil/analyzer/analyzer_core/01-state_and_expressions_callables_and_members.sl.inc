@@ -529,8 +529,7 @@
             return
         let pure_witness = false
         for method in interface_layout.methods.values():
-            if (method.is_static or method.signature.asynchronous and
-                (method.signature.return_type.contains('$Self') or method.signature.parameter_types.contains('$Self'))):
+            if method.is_static:
                 self.skip(node.token)
                 return
             if method.signature.pure:

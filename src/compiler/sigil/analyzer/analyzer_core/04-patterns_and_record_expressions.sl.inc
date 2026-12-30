@@ -775,7 +775,7 @@
         let bounds = self.active_generics.bounds.get(receiver.slice(1, receiver.len()), [])
         if bounds.len() == 0:
             self.error(anchor, 'E0362', `Type '{self.records.shown(receiver)}' has no members`)
-        else if member.kind == 'CallExpression':
+        else if member.kind in ['CallExpression', 'ClassMemberAccess']:
             let names: list[string] = []
             for bound in bounds:
                 let layout = self.records.protocol_layout(bound)
@@ -783,7 +783,10 @@
                     self.skip(member.token)
                     return ''
                 names.append(bounds.len() == 1 ? layout.source_name : self.records.shown(bound, source_types=true))
-            self.error(member.token, 'E0362', `Unknown member '{member.value}' on '{' & '.join(names)}'`)
+            # Static requirements belong to T, not a value of T. As in
+            # Python, an uncalled read follows ordinary field lookup.
+            let code = member.kind == 'CallExpression' ? 'E0362' : 'semantic'
+            self.error(member.token, code, `Unknown member '{member.value}' on '{' & '.join(names)}'`)
         else:
             self.skip(member.token)
         return ''

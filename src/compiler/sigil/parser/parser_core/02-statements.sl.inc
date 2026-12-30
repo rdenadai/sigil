@@ -278,7 +278,11 @@
         let token = try self.take('FUNCTION')
         let name_kind = self.peek().kind == 'MAIN' or self.peek().kind == '_' ? self.peek().kind : 'IDENTIFIER'
         let name = method ? try self.member_name() : try self.take(name_kind)
-        let generics = try self.type_parameters()
+        # A protocol owns the type parameters of its requirements. Leave
+        # a method-level '[' for the ordinary opening-parenthesis diagnostic.
+        let generics: list[Node] = []
+        if not signature_only or effect_form:
+            generics := try self.type_parameters()
         let _ = try self.take('(')
         let params: list[Node] = []
         if self.peek().kind != ')':
