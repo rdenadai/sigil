@@ -708,4 +708,7 @@
             self.records.declare(name, pipeline.token, self.empty_generics)
             let layout = self.records.get(name)
             if layout is RecordLayout:
+                # Keep the canonical lookup key private without exposing the
+                # qualified symbol in printed values or protocol witnesses.
+                layout.source_name := pipeline.value
                 self.define_record(pipeline, layout)
