@@ -62,6 +62,21 @@
                 let invocation = Node('CallExpression', declared.name, node.token, operands)
                 return self.evaluate_signature(invocation, declared, scope, depth + 1, self.defining_module(declared, self.comptime_module))
         if right is ConstantValue:
+            if operator in ['==', '!=']:
+                # Compare each presence tag before looking at a payload.
+                # An unwrapped operand represents a present value.
+                let a = left
+                let b = right
+                loop self.records.base(a.kind) == 'Option' or self.records.base(b.kind) == 'Option':
+                    let absent_left = self.constant_absent(a)
+                    let absent_right = self.constant_absent(b)
+                    if absent_left or absent_right:
+                        return Ok(boolean_value((absent_left == absent_right) == (operator == '==')))
+                    if self.records.base(a.kind) == 'Option':
+                        a := a.items.get(0)
+                    if self.records.base(b.kind) == 'Option':
+                        b := b.items.get(0)
+                return constant_binary(operator, a, b, hint)
             return constant_binary(operator, left, right, hint)
         return constant_unary(operator, left)
 
