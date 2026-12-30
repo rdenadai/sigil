@@ -425,10 +425,9 @@
             if value.kind == 'NoneLiteral' and kind == 'none':
                 absent := true
             else:
-                if expected == 'int8' and kind != expected and self.is_number_operand(value, expected):
-                    kind := self.adapt_junction_operand(value, kind, expected)
-                    if kind == '':
-                        return ''
+                kind := self.narrow_choice_operand(expected, kind, value)
+                if kind == '':
+                    return ''
                 values.append(value)
                 results.append(kind)
         if invalid_arm:

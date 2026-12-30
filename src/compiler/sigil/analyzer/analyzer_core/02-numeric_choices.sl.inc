@@ -86,3 +86,17 @@
             return self.adapt_junction_operand(node, source, target)
         self.annotate(node, target, '@junction-number')
         return target
+
+    # A union uses int8 only if no alternative accepts the original
+    # integer type. An optional destination gives its payload this hint.
+    fn narrow_choice_operand(self, expected: string, actual: string, value: Node) -> string:
+        if actual not in ['int32', 'int64']:
+            return actual
+        let target = expected
+        loop self.records.base(target) == 'Option':
+            target := self.records.arguments(target).get(0)
+        if self.records.base(target) == 'Union' and self.records.arguments(target).contains('int8') and not self.records.accepts(target, actual):
+            target := 'int8'
+        if target == 'int8' and self.is_number_operand(value, target):
+            return self.adapt_junction_operand(value, actual, target)
+        return actual

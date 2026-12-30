@@ -133,7 +133,10 @@
             return target
         if (target == JSON_TYPE or target.starts_with('Union[') or target.starts_with('Option[Union[') or
             self.records.protocol_layout(target) is RecordLayout):
-            if self.can_store(target, actual, value):
+            let placed = self.narrow_choice_operand(target, actual, value)
+            if placed == '':
+                return ''
+            if self.can_store(target, placed, value):
                 return target
             self.error(value.token, 'E0300', `Cannot assign {self.records.shown(actual)} to {self.records.shown(target)}`)
             return ''

@@ -534,13 +534,10 @@
             for member in self.records.arguments(right):
                 members.append(member)
             return self.records.apply_type(mode, members)
-        if expected == 'int8':
-            if left != expected and self.is_number_operand(left_arm, expected):
-                left := self.adapt_junction_operand(left_arm, left, expected)
-            if right != expected and self.is_number_operand(right_arm, expected):
-                right := self.adapt_junction_operand(right_arm, right, expected)
-            if left == '' or right == '':
-                return ''
+        left := self.narrow_choice_operand(expected, left, left_arm)
+        right := self.narrow_choice_operand(expected, right, right_arm)
+        if left == '' or right == '':
+            return ''
         if self.protocol_choice(expected, [left_arm, right_arm], [left, right]):
             return expected
         if self.records.base(expected) == 'PureCallable':

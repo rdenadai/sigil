@@ -22,7 +22,7 @@
         let parts = self.records.arguments(self.records.union_type(kinds))
         let remaining: list[string] = []
         for kind in parts:
-            if kind == 'Unknown' or kind.contains('$'):
+            if kind == 'Unknown':
                 self.skip(token)
                 return ''
             let covered = false
