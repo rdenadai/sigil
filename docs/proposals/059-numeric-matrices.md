@@ -72,6 +72,10 @@ Supported v1 numeric element types are `int8`, `int32`, `int64`, `float32`, and 
 `bool` is supported for boolean masks with logical operations, not numeric
 arithmetic. `byte`, `complex`, and other types are future decisions.
 
+> **Accepted change, not implemented:** [SEP-095](095-complex-numbers-as-elements.md) adds `complex`
+> elements, with their results and errors, and lets a `float64` value or matrix stand beside complex
+> ones without `convert`. Today only the five real types are numeric.
+
 `![...]` already denotes an array literal in the current grammar. A matrix
 literal instead starts with the contiguous prefix `m![`. The `m` is a
 contextual prefix, not a reserved keyword, so a variable named `m` remains
@@ -787,3 +791,7 @@ specified arithmetic, error, and ownership behavior.
 
 - Linked matrix types to their scalar, collection and generic prerequisites and to
   statistics and linear algebra.
+
+### Update — 2026-12-30
+
+- Linked the accepted complex element type and promotion rules of SEP-095.

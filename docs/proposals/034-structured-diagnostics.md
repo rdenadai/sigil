@@ -247,7 +247,7 @@ The JSON envelope carries the same text in its `note` and `help` keys.
 - Row and effect codes must not be reported as implemented before their
   underlying language features exist.
 
-## Open questions
+## Deferred
 
 - The shape of structured fix edits for `sigilc.diagnostics/2`. They are
   left for that version because nothing produces them yet.
@@ -318,3 +318,7 @@ Deferred by design: structured fix edits wait for `sigilc.diagnostics/2`.
 ### Update — 2026-12-28
 
 - Linked structured diagnostics to the formatter and linter for tooling compatibility.
+
+### Update — 2026-12-30
+
+- Renamed the open question about fix edits to deferred work.

@@ -259,9 +259,7 @@ from util import double
 - Report `unreachable-pattern` in general. Narrowed to `duplicate-match-arm`,
   since the compiler rejects the other unreachable arms.
 
-## Open questions
-
-Resolved:
+## Resolved questions
 
 - Lint configuration is the `[lint]` table of `sigil.toml`.
 - Rule codes map to ranges by category, listed under Rules.
@@ -297,3 +295,7 @@ comments, text and JSON output, and the `unused-import` fix. Tests live in
 
 - Added `unconditional-recursion` to warn about missing base cases independently
   of stack use under [SEP-124](124-automatic-tail-recursion-elimination.md).
+
+### Update — 2026-12-30
+
+- Renamed the section of settled questions.

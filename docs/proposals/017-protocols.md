@@ -124,8 +124,9 @@ required member match exactly: a member declared with a protocol type needs the
 same protocol type in the implementation, not a class that conforms to it,
 because the witness does not convert values. Method signatures
 contain no body. `Self` is resolved per implementing receiver, not as a
-globally fixed type. Records may conform only to protocols without methods, apart from the
-`to_string` that they have;
+globally fixed type. Records declare no methods, so they conform only to protocols without
+methods, or with the methods that the compiler gives them
+([SEP-058](058-core-protocols.md#what-each-type-has));
 their protocol fields are read-only and a dispatched write traps. Generic
 declarations can use a protocol as a structural bound, for example
 `fn use[T: Sized](value: T) -> None:` or
@@ -195,8 +196,9 @@ A protocol can extend others, and require static methods
 ([SEP-058](058-core-protocols.md)). A type parameter can have several bounds
 ([SEP-021](021-generics.md#bounds)).
 
-Custom iteration through a protocol is out of scope for v2. Range, collection,
-and other existing `for` forms are unrelated to protocol conformance.
+Custom iteration through a protocol was out of scope for v2. Since
+[SEP-058](058-core-protocols.md#iteration), an object with `iter()` works with `for`. Range and
+collection loops are unrelated to protocol conformance.
 
 ## Edge cases
 
@@ -241,3 +243,7 @@ and other existing `for` forms are unrelated to protocol conformance.
 
 - Recorded the function dependency for protocol members and connected the core
   protocol catalog.
+
+### Update — 2026-12-30
+
+- Updated the record conformance and iteration scope to match SEP-058.

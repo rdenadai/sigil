@@ -77,6 +77,7 @@ numbers, so a wrong call is a mistake in the program and ends it, as in `matmul`
 | Case | What happens |
 |---|---|
 | no values along the axis | ends the program |
+| `irfft` with a `length` below 1, also when the spectrum has `length // 2 + 1` numbers | ends the program |
 | another axis of length 0 | an empty matrix, as for `sum` |
 | a matrix of rank zero, an axis that does not exist, the same axis twice in `axes` | ends the program |
 | `axes` is an empty list | the values as they are, as complex numbers |
@@ -84,6 +85,12 @@ numbers, so a wrong call is a mistake in the program and ends it, as in `matmul`
 | `frequencies` with a `length` below 1, or a `step` that is not finite and above 0 | ends the program |
 | a NaN or an infinity | no error. The numbers of its row have no meaning then, and are NaN or infinite |
 | no memory | ends the program, as for every matrix |
+
+```sigil
+fft.irfft(m![1], length=0)             # ends the program
+fft.rfft(matrix.zeros([0, 4]))         # no signals: shape [0, 3]
+fft.fftn(m![[1, 2]], [])               # no axes: [[1+0i, 2+0i]]
+```
 
 ```text
 Runtime error: fft.irfft: length 6 needs 4 numbers along axis 0, and the shape is [3]
@@ -232,3 +239,7 @@ fn main() -> None:
 - Recorded the accepted Fourier interface and distinguished the complex element
   prerequisite from the matrix optimization work.
 - Set the approval milestone to 2026-12-26. The implementation remains pending.
+
+### Update — 2026-12-30
+
+- A requested `irfft` length has to be positive, and examples show the empty cases.

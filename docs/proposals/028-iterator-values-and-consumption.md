@@ -202,7 +202,7 @@ the `source_mutated` error.
 - Abort the process on iterator failure: rejected; mutation and bounds errors
   must compose with `Result`/`try`.
 
-## Open questions
+## Resolved questions
 
 - SEP 018 provides the unit Result representation and native `main` observation
   required to expose an unhandled `PipelineError`.
@@ -210,8 +210,8 @@ the `source_mutated` error.
   a method form such as `cursor.next()` is not part of this SEP.
 - Internal status values and C symbol names are implementation details; the
   runtime preserves value, exhaustion, and sticky error states.
-- Whether concrete-source `for` eventually migrates to this protocol is a
-  later implementation decision.
+- Direct `for` over a built-in source keeps its own lowering and does not use
+  this protocol ([SEP-058](058-core-protocols.md#iteration)).
 
 ## Status
 
@@ -219,7 +219,8 @@ Implemented: supported tuple-, list-, set-, array-, range-, string-, and
 map-backed iterators; shared single-pass cursors; `iter`, `next`, and iterator
 `for`; mutation invalidation; error propagation through loops, handlers, and
 native `main`. This SEP does not define `yield`, async behavior, or
-user-defined iterators. SEP-041 adds `yield` and `yield from`: generators
+user-defined iterators. [SEP-058](058-core-protocols.md#iteration) later made a
+class with `iter()` a source of `for`. SEP-041 adds `yield` and `yield from`: generators
 return the same public `Iterator[T]`, without changing the existing
 single-pass cursor contract.
 
@@ -240,3 +241,7 @@ single-pass cursor contract.
 - Recorded control flow, collections and Result propagation as prerequisites for
   iterator consumption.
 - Removed the redundant frontmatter title so the index uses the document heading.
+
+### Update — 2026-12-30
+
+- Separated the settled questions from later work, and linked class iteration.
