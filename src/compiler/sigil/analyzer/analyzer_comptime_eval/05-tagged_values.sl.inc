@@ -1,5 +1,5 @@
     fn coerce_constant(self, kind: string, value: ConstantValue, depth: int64) -> Result[ConstantValue, ConstantProblem]:
-        if depth > MAX_DEPTH:
+        if self.exhausted(depth):
             return Err(step_limit())
         if kind == value.kind or kind == value.proven_refinement or kind in ['', 'Unknown']:
             return Ok(value)
