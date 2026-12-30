@@ -17,9 +17,6 @@
             if blocked != '':
                 self.error(clause.token, 'E0400', `{tick}{blocked}{tick} cannot be in the {tick}{clause.value}{tick} of a loop`)
                 continue
-            if self.mutates_condition(expression):
-                self.error(clause.token, 'E0400', 'A loop contract cannot assign a value')
-                continue
             self.contract_depth += 1
             let kind = self.expression_type(expression)
             self.contract_depth -= 1

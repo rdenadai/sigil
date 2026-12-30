@@ -42,7 +42,7 @@
             self.error(clause.token, 'E0400', `A function takes one {tick}decreases{tick}`)
             return
         let expression = clause.children.get(0)
-        if self.mutates_condition(expression) or self.loop_contract_exit(expression) != '':
+        if self.loop_contract_exit(expression) != '':
             self.error(clause.token, 'E0400', `A function's {tick}decreases{tick} cannot change values or leave the expression`)
             return
         let kind = self.expression_type(expression)

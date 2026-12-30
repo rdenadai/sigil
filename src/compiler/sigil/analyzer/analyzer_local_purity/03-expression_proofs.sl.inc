@@ -656,14 +656,17 @@ export fn prove_local_purity(signature: Signature, module_name: string, unit: Mo
             return PurityFailure { token: signature.token }
     return proof.prove(signature, module_name, owner, supplied)
 
-fn contract_write(node: Node, own: set[string] = {}) -> Option[PurityFailure]:
+export fn contract_write(node: Node, own: set[string] = {}) -> Option[PurityFailure]:
     if node.kind == 'LambdaExpression':
         own := {}
         for parameter in node.children.get(0).children:
             own.add(parameter.value)
-    if node.kind == 'AssignmentExpression' or node.kind == 'UnaryExpression' and node.token.kind in ['++', '--']:
-        if not own.contains(node.children.get(0).value):
-            return impurity_at(node, 'assigns a value')
+    if (node.kind in ['AssignmentExpression', 'DestructuringAssignment'] or
+        node.kind == 'UnaryExpression' and node.token.kind in ['++', '--']):
+        let name = node.children.get(0).value
+        if not own.contains(name):
+            let target = name == '' ? 'a variable' : `the variable '{name}'`
+            return PurityFailure { token: node.token, code: 'E0392', description: `changes {target}` }
     for child in node.children:
         let found = contract_write(child, own)
         if found is PurityFailure:

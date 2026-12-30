@@ -24,10 +24,6 @@
                 mutable: false, parameter: true,
             })
         let condition = node.children.get(0)
-        if self.mutates_condition(condition):
-            self.error(condition.token, 'E0400', 'A postcondition cannot assign a value')
-            self.leave_scope()
-            return
         let kind = self.expression_type(condition)
         if kind != '' and not self.records.accepts('bool', kind):
             self.error(condition.token, 'E0300', `{tick}ensures{tick} takes a bool, not {kind}`)

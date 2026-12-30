@@ -20,18 +20,6 @@
         let clause = self.precondition_excerpt(node.children.get(1), self.exports.contract_lines)
         return clause.starts_with('where ') ? clause.slice(6, clause.len()) : clause
 
-    fn refinement_written_target(self, node: Node) -> Option[Node]:
-        if node.kind == 'LambdaExpression':
-            return None
-        if (node.kind in ['AssignmentExpression', 'DestructuringAssignment'] or
-            (node.kind == 'UnaryExpression' and node.token.kind in ['++', '--'])):
-            return node.children.get(0)
-        for child in node.children:
-            let written = self.refinement_written_target(child)
-            if written is Node:
-                return written
-        return None
-
     fn refinement_pattern_declares(self, node: Node, name: string) -> bool:
         if node.kind in ['IdentifierPattern', 'RestPattern', 'ShorthandPattern'] and node.value == name:
             return true
@@ -49,11 +37,12 @@
                 builtin_length := false
         for node in nodes:
             if node.kind == 'RefinementDeclaration':
-                let written = self.refinement_written_target(node.children.get(1).children.get(0))
-                if written is Node:
+                let written = contract_write(node.children.get(1).children.get(0))
+                if written is PurityFailure:
                     let tick = '`'
-                    self.error(written.token, 'E0392',
-                        `The {tick}where{tick} clause of '{node.value}' must be pure but changes the variable '{written.value}'`)
+                    self.error(written.token, written.code,
+                        `The {tick}where{tick} clause of '{node.value}' must be pure but {written.description}`,
+                        help='A contract only reads values, so do this work outside of it')
                     return generated
                 let layout = self.records.named_refinement(node.value)
                 if layout is RefinementLayout:
