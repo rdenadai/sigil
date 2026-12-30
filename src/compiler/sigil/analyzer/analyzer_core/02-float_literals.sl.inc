@@ -33,3 +33,21 @@
             let backtick = '`'
             let help = can_widen ? `Write {backtick}float64({entry.spelling}){backtick}, or annotate the type as float64` : ''
             self.error(entry.token, 'E0380', `Value {entry.spelling} out of range for {entry.kind}`, note=note, help=help)
+
+    # Re-evaluate only literal arithmetic, never an expression with effects.
+    # Codegen normally retains the first unqualified annotation at a site.
+    # Mark the revised nodes as numeric placements so the final precision
+    # reaches every operand, including literals inside a parenthesized pipe.
+    fn widen_float_arithmetic(self, node: Node) -> bool:
+        let old_pipe = self.pipe_input
+        self.pipe_input := None
+        let start = self.annotations.len()
+        let actual = self.expression_type(node, '@wide-float')
+        self.pipe_input := old_pipe
+        if actual != 'float64':
+            return false
+        for index in start..self.annotations.len():
+            let part = self.annotations.get(index)
+            if part.inferred == 'float64' and part.reference_module == '':
+                self.annotations.set(index, Annotation { ...part, reference_module: '@junction-number' })
+        return true

@@ -471,7 +471,7 @@
                         return true
                 # Re-evaluate real literals at the requested precision before rounding.
                 if target == 'float64' and actual == 'float32':
-                    return self.expression_type(value, '@wide-float') == target
+                    return self.widen_float_arithmetic(value)
                 return self.fit_generic_argument(target, actual, value) == target
             else:
                 let placed = self.adapt_junction_operand(value, actual, target)

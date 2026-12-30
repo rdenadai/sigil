@@ -216,6 +216,11 @@
 
     fn place_pipe_input(self, node: Node, expected: string) -> string:
         let actual = self.pipe_input_kind
+        if actual == 'float32' and self.floating_literal_target(expected) == 'float64' and self.literal_arithmetic(node):
+            if not self.widen_float_arithmetic(node):
+                return ''
+            self.pipe_input_kind := 'float64'
+            return 'float64'
         if self.records.base(actual) != 'Result' or self.records.base(expected) != 'Result':
             return actual
         let parts = self.records.arguments(actual)

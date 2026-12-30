@@ -174,3 +174,27 @@ def test_a_lambda_uses_its_parameter_defaults(tmp_path):
     )
     assert result.returncode == 0, result.stderr
     assert result.stdout.splitlines() == ["0.3333333333333333", "1.5", "2", "3.14", "a1!"]
+
+
+def test_collection_literals_use_the_common_float_width(tmp_path):
+    result = run_program(
+        tmp_path,
+        """fn main():
+    let one: float64 = 1
+    let big: float64 = 1e300
+    let forward = [one, 1e300]
+    let backward = [1e300 / 2.0, one]
+    let fixed = ![one, -1e300]
+    let values = {'a': one, 'b': 1e300}
+    let keys = {one: 1, 1e300: 2}
+    let distinct = {1e300, one}
+    print(forward.get(1) == big)
+    print(backward.get(0) == big / 2.0)
+    print(fixed.get(1) == -big)
+    print(values.len())
+    print(keys.len())
+    print(distinct.len())
+""",
+    )
+    assert result.returncode == 0, result.stderr
+    assert result.stdout.splitlines() == ["true", "true", "true", "2", "2", "2"]

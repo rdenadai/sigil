@@ -230,6 +230,9 @@
                 if resolved != '':
                     element := resolved
                     continue
+                if family == 'array' and hint == '' and floating_type(element) and floating_type(placed):
+                    element := 'float64'
+                    continue
                 if family == 'list' and (hint == '' or spreads):
                     element := self.inferred_member(node, family, element, placed)
                     if element == '':
@@ -243,10 +246,25 @@
         if element == '' or (element == 'none' and hint != 'none'):
             self.skip(node.token)
             return ''
+        if not self.widen_stored_floats(values, kinds, element):
+            return ''
         for item in open_items:
             self.place_sequence_variant(item, element)
         let shape = family == 'array' ? [element, string(node.children.len())] : [element]
         return self.checked_collection(self.records.apply_type(family, shape), node.token)
+
+    # The common storage type is only known after visiting every item.
+    # Widen written literals before float32 rounding or range diagnostics.
+    # A named float32 keeps its declared precision.
+    fn widen_stored_floats(self, entries: list[Node], kinds: list[string], target: string) -> bool:
+        if self.floating_literal_target(target) != 'float64':
+            return true
+        for index in 0..entries.len():
+            let item = entries.get(index)
+            if kinds.get(index) == 'float32' and self.literal_arithmetic(item):
+                if not self.place_numeric_literals('float64', 'float32', item):
+                    return false
+        return true
 
     fn place_sequence_variant(self, item: Node, element: string) -> None:
         if item.kind != 'SpreadExpression':
@@ -485,6 +503,10 @@
                 value := self.inferred_member(node, family, value, value_types.get(index))
                 if value == '':
                     return ''
+        if not self.widen_stored_floats(keys, key_types, key):
+            return ''
+        if family == 'map' and not self.widen_stored_floats(values, value_types, value):
+            return ''
         let kinds = family == 'map' ? [key, value] : [key]
         return self.checked_collection(self.records.apply_type(family, kinds), node.token)
 
