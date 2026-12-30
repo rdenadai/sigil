@@ -484,6 +484,29 @@ fn main() -> None:
             ("E0300", "'starting_with' needs keys that are a string, got char"),
         ),
         (
+            """let counter: Option[int32] = 1
+fn update() -> None:
+    counter += 'bad'
+""",
+            ("E0300", "Cannot perform operation '+' between int32 and string"),
+        ),
+        (
+            """protocol State:
+    counter: Option[int32]
+fn update(state: State) -> None:
+    state.counter += 'bad'
+""",
+            ("E0300", "Cannot perform operation '+' between int32 and string"),
+        ),
+        (
+            """fn update(value: Union[int32, string, bool]) -> None:
+    let item = value
+    if item is int32:
+        item += 1
+""",
+            ("E0300", "Cannot perform operation '+' between Union[bool, int32, string] and int32"),
+        ),
+        (
             """from std.data.collections import SortedMap
 
 fn main() -> None:

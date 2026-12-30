@@ -319,17 +319,6 @@
         let spelling = node.token.kind
         let matrix = self.records.base(target) == 'Matrix' or self.records.base(actual) == 'Matrix'
         let operation = spelling.slice(0, spelling.len() - 1)
-        let method = arithmetic_method(operation)
-        if target == 'bool' and actual == 'bool':
-            self.error(node.token, 'E0300', `Cannot perform operation '{operation}' between bool and bool`)
-            return ''
-        let protocol_operation = method != '' and (target.starts_with('$') or
-                                  self.records.record_arithmetic(target, method) is Signature or
-                                  self.records.has_core_method(target, method, allow_user_effects=true))
-        if (not matrix and not protocol_operation and (method == '' or not self.records.contains_class(target)) and
-            (not numeric_type(target) or not numeric_type(refinement_storage(actual)))):
-            self.skip(node.token)
-            return ''
         let token = Token { ...node.token, kind: operation, value: operation }
         let expression = Node('BinaryExpression', operation, token, node.children)
         let result = matrix ? self.matrix_binary(expression, target, actual) : self.scalar_binary(expression, target, actual)
