@@ -48,6 +48,12 @@
             let subject = statement.children.get(0)
             let arm = statement.children.get(1)
             let pattern = arm.children.get(0)
+            if (subject.kind == 'CoalesceExpression' and subject.children.get(0).kind == 'SafeMemberExpression' and
+                self.count_effect_requests([subject], operation) == 1 and self.count_effect_requests([statement], operation) == 1):
+                let parts: list[Node] = [...statement.children]
+                parts.set(0, self.stage_binding(subject, self.node_kind(subject), result, placeholders))
+                result.append(Node(statement.kind, statement.value, statement.token, parts))
+                continue
             let guard = arm.children.get(1)
             let action = arm.children.get(arm.children.len() - 1)
             if arm.children.len() == 3 and subject.kind in ['IntegerLiteral', 'BooleanLiteral'] and pattern.kind == subject.kind and pattern.value == subject.value:
@@ -65,8 +71,9 @@
                 action.children.get(1).kind == 'PerformExpression' and self.count_effect_requests([action], operation) == 1):
                 let _ = self.stage_binding(action, self.node_kind(action), result, placeholders)
                 continue
-            let body_gate = action.kind == 'PerformExpression'
-            let request = body_gate ? action : self.gated_operation(guard)
+            let projected = self.match_action_request(action)
+            let body_gate = action.kind == 'PerformExpression' or pattern.kind == 'ListPattern' and projected is Node
+            let request = body_gate ? projected : self.gated_operation(guard)
             if (not body_gate and arm.children.len() != 3 or request is not Node or request.children.len() != 1 or
                 body_gate and arm.children.len() == 3 and not self.pure_guard_operand(guard) or
                 self.effect_key(request.children.get(0)) != operation or
@@ -207,7 +214,7 @@
     fn gated_request(self, statement: Node) -> Option[Node]:
         let arm = statement.children.get(1)
         if statement.value == '@match.action':
-            return arm.children.get(arm.children.len() - 1)
+            return self.match_action_request(arm.children.get(arm.children.len() - 1))
         return self.gated_operation(arm.children.get(1))
 
     # Capture the left operand of a comparison before evaluating its
@@ -576,6 +583,9 @@
             if node.kind != 'BinaryExpression' or node.children.len() != 2:
                 return None
             let left = node.children.get(0)
+            if self.match_length_operand(left):
+                node := node.children.get(1)
+                continue
             if left.kind == 'CastExpression' and left.token.value == 'int32' and left.children.len() == 1:
                 let length = left.children.get(0)
                 if length.kind == 'CallExpression' and self.pure_guard_operand(length):

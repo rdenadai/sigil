@@ -131,3 +131,13 @@
             if not self.stage_literal(part, saved):
                 return None
         return None
+
+    fn match_length_operand(self, value: Node) -> bool:
+        if value.kind == 'BinaryExpression' and value.token.kind == '+':
+            return self.match_length_operand(value.children.get(0)) and self.match_length_operand(value.children.get(1))
+        if value.kind != 'CastExpression' or value.token.value != 'int32' or value.children.len() != 1:
+            return false
+        let size = value.children.get(0)
+        return (size.kind == 'CallExpression' and size.value == 'len' and size.children.len() == 1 and
+                size.children.get(0).kind == 'Identifier' and self.node_kind(size.children.get(0)) in ['string', 'list[string]'] and
+                self.signatures.get(qualified(self.scope, 'len')) is None)

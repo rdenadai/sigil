@@ -612,7 +612,7 @@
         if set_element(collection) != '':
             return set_element(collection)
         let fixed = array_parts(collection)
-        return fixed.len() == 2 ? fixed.get(0) : list_element(collection)
+        return fixed.len() == 2 ? fixed.get(0) : self.fold_sequence_element(collection)
 
     # List and array folds retain the source for the whole handler and an element
     # for the duration of its own clause. Each answer starts at the same
@@ -634,7 +634,7 @@
             return Err(unsupported(clause))
         if scalar_cursor and (operation.parameter_types.len() != 1 or operation.parameter_types.get(0) != 'char'):
             return Err(unsupported(clause))
-        if (not self.suspension_value(kind) or not scalar_cursor and not delegated and operation.parameter_types.len() != 0 or not self.suspension_type(operation.return_type) or
+        if (not self.suspension_value(kind) or not scalar_cursor and not delegated and not self.fold_input_allowed(operation, repeat_loop) or not self.suspension_type(operation.return_type) or
             initial.children.len() == 0 or routine.measure_group != '' or routine.asynchronous):
             return Err(unsupported(clause))
         if not constant_result and (initial.kind != 'VariableDeclaration' or self.node_kind(initial) != kind or

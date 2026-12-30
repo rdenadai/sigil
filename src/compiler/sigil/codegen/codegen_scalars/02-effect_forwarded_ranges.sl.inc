@@ -237,7 +237,8 @@
             after := walker.output(`call i64 @sigil_string_next_scalar(ptr %items, i64 %bytes, ptr {character})`)
             more := walker.output(`icmp ne i64 {after}, 0`)
         else:
-            let length = fixed.len() == 2 ? fixed.get(1) : walker.collection_length(Operand { kind: collection, value: '%items' })
+            let length = fixed.len() == 2 ? fixed.get(1) : (variadic_tuple_element(collection) != '' ?
+                walker.list_length('%items') : walker.collection_length(Operand { kind: collection, value: '%items' }))
             more := walker.output(`icmp ult i64 {index}, {length}`)
         walker.lines.append(`    br i1 {more}, label %load_item, label %done`)
         walker.lines.append('done:')
@@ -316,8 +317,17 @@
         if initial.kind == 'EffectLoopResult' and initial.value == '@scalar':
             payload := walker.entry_slot('i32')
             walker.lines.append(`    store i32 {item.value}, ptr {payload}`)
+        let held = walker.managed_slots.len()
+        if variadic_tuple_element(collection) != '' and request.children.len() == 2:
+            let address = walker.entry_slot(walker.layouts.payload_type(item.kind))
+            walker.lines.append(`    store {walker.layouts.payload_type(item.kind)} {item.value}, ptr {address}`)
+            walker.values.set(bindings.get(0).value, StorageSlot { kind: item.kind, address: address })
+            let value = walker.hold_argument(try walker.expression(request.children.get(0)))
+            payload := walker.entry_slot('ptr')
+            walker.lines.append(`    store ptr {value.value}, ptr {payload}`)
         let args = walker.split_clause_arguments(actual, '%environment', payload, true)
         let result = walker.output(`call {ty} @{label}.clause({', '.join(args)})`)
+        walker.release_temporaries(held)
         if cleanup.len() != 0:
             let consumed = walker.output(`load i1, ptr {used}`)
             walker.lines.append(`    br i1 {consumed}, label %finish, label %discard`)

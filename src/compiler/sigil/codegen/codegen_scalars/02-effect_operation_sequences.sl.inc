@@ -379,13 +379,20 @@
         let statements = entry.body
         let wrapped: Option[Node] = None
         let cleanup: list[Node] = []
-        let outer = statements.get(0)
-        if (statements.len() == 1 and outer.kind == 'TryStatement' and outer.children.len() == 2 and
-            outer.children.get(1).kind == 'FinallyClause'):
+        let outer = statements.get(statements.len() - 1)
+        let outside: int64 = 0
+        let identity = provider.effect_key(clause.children.get(clause.children.len() - 2))
+        if provider.suspension_enclosed_by(statements, outer, identity):
+            let enclosing: list[Node] = []
+            for position in 0..(statements.len() - 1):
+                let step = statements.get(position)
+                if step.kind not in ['VariableDeclaration', 'ConstantDeclaration']:
+                    return Err(unsupported(step))
+                enclosing.append(step)
+            outside := enclosing.len()
             wrapped := outer
             cleanup := outer.children.get(1).children
-            statements := outer.children.get(0).children
-        let outside: int64 = 0
+            statements := [...enclosing, ...outer.children.get(0).children]
         if wrapped is None and provider.scope == self.scope:
             statements := self.terminal_handler_body(statements, entry, subject)
             # The concrete provider knows the substituted type of a

@@ -171,6 +171,10 @@
                 return self.receiver_loop(node, clause, kind, computation, statements, reference)
             if not instance:
                 statements := self.scalar_cursor_loop(statements)
+        if node.children.len() == 2 and forwarding is None and not instance and wrapped is None and statements.len() == 4:
+            let paired = try self.paired_collection_folds(node, clause, computation, statements, operation_key)
+            if paired is Operand:
+                return Ok(paired)
         if ((node.children.len() == 2 or kind == 'string' or statements.len() == 3 and statements.get(0).kind == 'EffectLoopResult') and
             forwarding is None and not instance and statements.len() in [3, 4] and
             statements.get(statements.len() - 2).kind == 'ForStatement' and
@@ -195,8 +199,7 @@
                 let operation = try self.effect_operation(reference)
                 return self.handle_feedback_stage(node, clause, kind, computation, operation, feedback)
         let prefix_operations: set[string] = {}
-        # An early abort through a prefix under a try must run that try's
-        # cleanup. Use the existing entry path for wrapped computations.
+        # Keep the existing entry path for wrapped computations so an early abort runs cleanup.
         if wrapped is None and forwarding is None:
             for index in 1..node.children.len():
                 let other = node.children.get(index)

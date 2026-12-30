@@ -128,15 +128,28 @@
         return (target is Signature and target.module_name == self.scope and target.body.len() > 0 and
                 not target.asynchronous and self.direct_loop_body(target.body))
 
-    fn direct_loop_body(self, body: list[Node]) -> bool:
+    fn direct_loop_body(self, body: list[Node], list_name: string = '', depth: int64 = 0) -> bool:
         for item in body:
-            if item.kind in ['FinallyClause', 'HandleExpression', 'AwaitExpression', 'IndexedCall', 'ReceiverMember', 'ClassMemberAccess']:
+            if item.kind == 'ForStatement' and item.children.len() == 3:
+                let bindings = item.children.get(0).children
+                let source = item.children.get(1)
+                let types = map_parts(self.node_kind(source))
+                if (types.len() == 2 and list_element(types.get(1)) != '' and bindings.len() == 2 and
+                    bindings.get(1).kind == 'IdentifierPattern' and self.direct_loop_body([source], depth=depth) and
+                    self.direct_loop_body(item.children.get(2).children, bindings.get(1).value, depth)):
+                    continue
+            if item.kind == 'ClassMemberAccess':
+                if (list_name == '' or item.value != list_name or item.children.len() != 1 or
+                    item.children.get(0).kind != 'CallExpression' or item.children.get(0).value != 'append'):
+                    return false
+            if item.kind in ['FinallyClause', 'HandleExpression', 'AwaitExpression', 'IndexedCall', 'ReceiverMember']:
                 return false
             if item.kind == 'CallExpression':
                 let target = self.signatures.get(qualified(self.scope, item.value))
-                if target is Signature and user_effects(target):
+                if target is Signature and user_effects(target) and (depth >= 4 or target.body.len() == 0 or
+                    target.asynchronous or target.module_name != self.scope or not self.direct_loop_body(target.body, depth=depth + 1)):
                     return false
-            if not self.direct_loop_body(item.children):
+            if not self.direct_loop_body(item.children, list_name, depth):
                 return false
         return true
 
