@@ -114,7 +114,7 @@ export fn c_header(stem: string, exports: list[Signature], units: list[CompileUn
         lines.append(`typedef struct {layout.source_name} \{`)
         for field in layout.fields:
             lines.append(`    {c_declaration(field.kind, field.name, available)};`)
-        lines.append('} ' + layout.source_name + ';')
+        lines.append(''.join(['} ', layout.source_name, ';']))
         lines.append('')
     for signature in exports:
         lines.append(prototype(signature, available))
