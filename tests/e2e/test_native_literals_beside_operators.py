@@ -96,3 +96,19 @@ def test_a_range_can_perform(tmp_path: Path) -> None:
         print(`{5 in 0..await five()} {5 in 0..=await five()}`)
     """
     run_with_asan(tmp_path, source, "true\ntrue\nfalse true\n")
+
+
+def test_optional_needle_supplies_the_element_type_of_a_list_with_none(tmp_path: Path) -> None:
+    result = run_program(
+        tmp_path,
+        """fn contains(held: Option[int64]) -> bool:
+    return held in [1, None]
+
+fn main():
+    print(contains(1))
+    print(contains(2))
+    print(contains(None))
+""",
+    )
+    assert result.returncode == 0, result.stderr
+    assert result.stdout.splitlines() == ["true", "false", "true"]

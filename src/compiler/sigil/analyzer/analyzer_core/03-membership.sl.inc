@@ -1,11 +1,21 @@
     fn membership_type(self, node: Node, needle: Node, container: Node) -> string:
         let actual = ''
         let hint = ''
-        if container.kind == 'ListLiteral' and container.children.len() == 0:
-            actual := self.expression_type(needle)
-            if actual == '':
-                return ''
-            hint := self.records.apply_type('list', [actual])
+        if container.kind == 'ListLiteral':
+            let empty = container.children.len() == 0
+            let absent = false
+            for item in container.children:
+                if item.kind == 'NoneLiteral':
+                    absent := true
+                    break
+            if empty or absent:
+                actual := self.expression_type(needle)
+                if actual == '':
+                    return ''
+                # An optional needle can supply a single element type before
+                # the fresh list tries to form a union containing None.
+                if empty or self.records.base(actual) == 'Option':
+                    hint := self.records.apply_type('list', [actual])
         let held = self.expression_type(container, hint)
         if held == '':
             return ''
