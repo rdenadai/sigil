@@ -326,6 +326,8 @@
                         owner_kind := self.class_as(actual, ancestor)
                         break
             if implementation is not ClassMethod:
+                if name == 'to_string' and self.extends_protocol(required, CORE_STRINGABLE):
+                    continue
                 return `Protocol '{required_layout.source_name}' requires method '{name}'`
             if implementation.is_static != requirement.is_static:
                 let dispatch = requirement.is_static ? 'static' : 'non-static'

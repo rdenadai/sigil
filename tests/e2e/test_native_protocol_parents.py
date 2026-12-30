@@ -404,3 +404,23 @@ fn main() -> None:
 """
     )
     run_with_asan(tmp_path, source, "bob 1/dflt\nhi bob 1\nnobody\ntag\nresult/dflt\n")
+
+
+def test_protocol_inheriting_stringable_keeps_the_default_class_text(tmp_path: Path) -> None:
+    source = """
+    protocol Texty(Stringable):
+        fn to_string(self) -> string
+    protocol Label(Texty):
+        ...
+    class Box:
+        pub n: int32 = 1
+    fn text(value: Label) -> string:
+        return value.to_string()
+    fn render[T: Texty](value: T) -> string:
+        return string(value)
+    fn main():
+        let box = Box()
+        print(text(box) == string(box))
+        print(render(box) == string(box))
+    """
+    run_with_asan(tmp_path, source, "true\ntrue\n")
