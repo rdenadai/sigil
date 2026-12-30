@@ -9,6 +9,7 @@ from build_workspace import check_destination, check_library_entry, check_build_
 from check_command import check_failure
 from codegen_driver import IrFiles, compile_loaded_artifacts, compile_tests, compile_verified_artifacts
 from codegen_errors import CodegenError
+from command_values import property_number, separate_value
 from codegen_libraries import runtime_libraries
 from compiler_diagnostics import Diagnostic, SourceFailure, diagnostic_text, write_report
 from compiler_dump import write_frontend
@@ -30,7 +31,7 @@ extern 'C' fn rmdir(directory: string) -> int32
 extern 'C' fn dprintf(descriptor: int32, format: string, ...) -> int32
 
 const BUILD_USAGE = 'usage: sigil build [--build-dir DIR] [--optimize] [--verbose] [--verify[=remove]] [--emit KIND] [--link-search DIR] [--link-lib NAME] [--link-arg ARG] file'
-const RUN_USAGE = 'usage: sigil run [--build-dir DIR] [--optimize] [--verbose] [--verify[=remove]] [--link-search DIR] [--link-lib NAME] [--link-arg ARG] file [program arguments]'
+const RUN_USAGE = 'usage: sigil run [--build-dir DIR] [--optimize] [--verbose] [--link-search DIR] [--link-lib NAME] [--link-arg ARG] file [program arguments]'
 
 const TEST_USAGE = 'usage: sigil test [--build-dir DIR] [--keep-intermediates] [--optimize] [--verify] [--filter TEXT] [--fail-fast] [--no-capture] [--format=text|json] [--cases N] [--seed S] [--max-shrinks N] [--sanitize=address] [--link-search DIR] [--link-lib NAME] [--link-arg ARG] path'
 
@@ -124,29 +125,8 @@ export class TestPlan:
     pub diagnostic_file: string = ''
     pub properties: PropertySettings = PropertySettings {}
 
-fn normalize_number(text: string, maximum: string) -> Option[string]:
-    if text == '':
-        return None
-    for letter in text:
-        if letter < c'0' or letter > c'9':
-            return None
-    let index: int64 = 0
-    for letter in text:
-        if letter != c'0' or index + 1 == text.len():
-            break
-        index += 1
-    let value = text.slice(index, text.len())
-    if value.len() > maximum.len() or (value.len() == maximum.len() and value > maximum):
-        return None
-    return value
-
 fn property_option(options: BuildOptions, flag: string, text: string) -> Result[None, CodegenError]:
-    let seed = flag == '--seed'
-    let maximum = seed ? '18446744073709551615' : '1000000000'
-    let value = normalize_number(text, maximum)
-    let minimum = flag == '--cases' ? '1' : '0'
-    if value is not string or (flag == '--cases' and value == '0'):
-        return Err(CodegenError { message: `{flag} expects a whole number from {minimum} to {maximum}` })
+    let value = try property_number(flag, text)
     let settings = options.properties
     options.properties := match flag:
         '--seed' => PropertySettings { ...settings, seed: value }
@@ -168,7 +148,7 @@ fn read_options(args: list[string], legacy: bool = false) -> Result[BuildOptions
         let argument = args.get(index)
         index += 1
         if options.run and options.source != '':
-            if arguments_started or argument != '--':
+            if positional or arguments_started or argument != '--':
                 options.program_args.append(argument)
             arguments_started := true
             continue
@@ -187,10 +167,10 @@ fn read_options(args: list[string], legacy: bool = false) -> Result[BuildOptions
         if not positional and testing and argument == '--fail-fast':
             options.fail_fast := true
             continue
-        if not positional and argument == '--verify':
+        if not positional and (legacy or not options.run) and argument == '--verify':
             options.verify := true
             continue
-        if not positional and not testing and argument == '--verify=remove':
+        if not positional and not testing and (legacy or not options.run) and argument == '--verify=remove':
             options.verify := true
             options.remove_checks := true
             continue
@@ -203,6 +183,8 @@ fn read_options(args: list[string], legacy: bool = false) -> Result[BuildOptions
         if not positional and argument.starts_with('-'):
             let equals = argument.find('=')
             let flag = equals is int64 ? argument.slice(0, equals) : argument
+            if testing and flag == '--emit':
+                return Err(CodegenError { message: `unrecognized arguments: {argument}` })
             let test_filter = testing and flag == '--filter'
             let test_format = testing and flag == '--format'
             let test_sanitizer = testing and flag == '--sanitize'
@@ -212,10 +194,12 @@ fn read_options(args: list[string], legacy: bool = false) -> Result[BuildOptions
             let value = ''
             if equals is int64:
                 value := argument.slice(equals + 1, argument.len())
-            else if index < args.len():
+            else if index < args.len() and separate_value(args.get(index)):
                 value := args.get(index)
                 index += 1
-            if value == '' and (not test_filter or equals is None):
+            else:
+                return Err(CodegenError { message: `argument {flag}: expected one argument` })
+            if value == '' and not test_filter:
                 return Err(CodegenError { message: `Option '{flag}' needs a value` })
             if property_flag:
                 try property_option(options, flag, value)
@@ -657,9 +641,11 @@ fn setup_tests(options: BuildOptions, suite: TestPlan) -> TestPlan:
     suite.capture := options.capture
     suite.properties := PropertySettings { ...options.properties, seed: property_seed(options.properties.seed),
                                             replay_saved: options.properties.seed == '' }
+    if options.output_format == 'json' and not suite.capture:
+        let _ = io.stderr().write_line('Error: --no-capture cannot be combined with --format=json')
+        suite.status := 1
+        return suite
     suite.json := options.output_format == 'json'
-    if suite.json and not suite.capture:
-        return test_option_error(suite, '--no-capture cannot be combined with --format=json')
     if options.sanitize:
         match runtime_archive(sanitize=true):
             Ok(archive) => options.sanitizer_archive := archive

@@ -1,6 +1,7 @@
 # Normalize the traditional sigilc flags before the native driver prepares work.
 import std.files.io as io
 import std.files.path as path
+from command_values import property_number, separate_value
 
 const USAGE = 'usage: sigilc [--check | --test | --run] [options] file [-- program arguments]'
 
@@ -59,11 +60,21 @@ export fn legacy_request(args: list[string]) -> LegacyRequest:
             let test_option = flag in ['--filter', '--cases', '--seed', '--max-shrinks', '--sanitize']
             if flag not in ['--format', '--build-dir', '--link-search', '--link-lib', '--link-arg', '--emit'] and not test_option:
                 return legacy_error(`Unknown sigilc option '{flag}'`, 2)
-            if equals is None and index >= args.len():
-                return legacy_error(`Option '{flag}' needs a value`, 2)
+            if equals is None and (index >= args.len() or not separate_value(args.get(index))):
+                return legacy_error(`sigilc: error: argument {flag}: expected one argument`, 2)
             let value = equals is int64 ? argument.slice(equals + 1, argument.len()) : args.get(index)
             index += equals is None ? 1 : 0
+            if flag in ['--cases', '--seed', '--max-shrinks']:
+                let problem = match property_number(flag, value):
+                    Err(issue) => issue.message
+                    Ok(_) => ''
+                if problem != '':
+                    return legacy_error(`sigilc: error: {problem}`, 2)
+            if flag == '--sanitize' and value != 'address':
+                return legacy_error(`sigilc: error: argument --sanitize: invalid choice: '{value}' (choose from 'address')`, 2)
             if flag == '--format':
+                if value not in ['text', 'json']:
+                    return legacy_error(`sigilc: error: argument --format: invalid choice: '{value}' (choose from 'text', 'json')`, 2)
                 format := value
                 check_options := [`--format={value}`]
             else if flag == '--emit':
@@ -79,7 +90,7 @@ export fn legacy_request(args: list[string]) -> LegacyRequest:
             source := argument
         else:
             return legacy_error(USAGE, 2)
-    if source == '' or format not in ['text', 'json']:
+    if source == '':
         return legacy_error(USAGE, 2)
     if program.len() > 0 and not running:
         return legacy_error('Error: arguments after -- require --run')
@@ -123,7 +134,7 @@ export fn legacy_request(args: list[string]) -> LegacyRequest:
     for option in checking ? check_options : options:
         command.append(option)
     command.append(source)
-    if running and program.len() > 0:
+    if running and not checking and program.len() > 0:
         command.append('--')
         for argument in program:
             command.append(argument)
