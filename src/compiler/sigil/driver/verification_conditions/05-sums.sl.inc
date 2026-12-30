@@ -534,6 +534,14 @@
         if layout.generics.names.len() != 0:
             return Err(gap_at(node, `the invariant of {self.shown(kind)}`))
         let frame = self.frame
+        let tested = false
+        for clause in layout.invariants:
+            let condition = clause.children.get(0)
+            tested := tested or condition.kind != 'BooleanLiteral' or condition.value != 'true'
+        let direct = tested and self.is_own_check() and not self.unrun
+        let site = arithmetic_proof_site(node.token, 'record', 'invariant')
+        let watched = self.watch(direct, site, 'check', layout.invariants)
+        self.foreign += 1
         let recurs = self.program.type_recurs(frame.unit, kind)
         for clause in layout.invariants:
             self.field_frame(layout, fields)
@@ -545,6 +553,8 @@
             self.frame := frame
             let tick = '`'
             self.oblige(holds, `{tick}{text}{tick}`, outer ?? node, clause_message(clause))
+        self.foreign -= 1
+        self.unwatch(watched)
         return Ok(None)
 
     # The value of a field that a literal leaves out: a number, a truth value, a string or `None`.

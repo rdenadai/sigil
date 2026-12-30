@@ -288,7 +288,7 @@
         let ty = self.layouts.llvm_type(kind)
         if operator in ['+', '-', '*'] and signed(kind):
             if (node.kind in ['BinaryExpression', 'AssignmentExpression'] and self.substitutions.len() == 0 and
-                self.unit.verified_arithmetic.contains(arithmetic_proof_site(node.token, kind, operator))):
+                self.proven_site(node.token, kind, operator)):
                 let opcode = operator == '+' ? 'add' : operator == '-' ? 'sub' : 'mul'
                 return Ok(Operand { kind: kind, value: self.output(`{opcode} {ty} {left}, {right}`) })
             let operation = operator == '+' ? 'sadd' : operator == '-' ? 'ssub' : 'smul'
@@ -315,7 +315,7 @@
                 self.node_kind(node.children.get(0)) == 'byte' or self.node_kind(node.children.get(1)) == 'byte')
             let limit = byte_shift ? int64(32) : width(kind)
             let invalid = self.output(`icmp uge {ty} {right}, {limit}`)
-            if self.substitutions.len() != 0 or not self.unit.verified_arithmetic.contains(arithmetic_proof_site(node.token, kind, 'shift')):
+            if self.substitutions.len() != 0 or not self.proven_site(node.token, kind, 'shift'):
                 self.guard(invalid, '.invalid_shift', node.token)
         let operation = match operator:
             '&' => 'and'
@@ -333,7 +333,7 @@
         let ty = self.layouts.llvm_type(kind)
         let remainder_only = operator == '%'
         let zero = self.output(`icmp eq {ty} {right}, 0`)
-        if self.substitutions.len() != 0 or not self.unit.verified_arithmetic.contains(arithmetic_proof_site(token, kind, 'divisor')):
+        if self.substitutions.len() != 0 or not self.proven_site(token, kind, 'divisor'):
             self.guard(zero, '.zero_divisor', token)
         if not signed(kind):
             let operation = remainder_only ? 'urem' : 'udiv'
@@ -346,7 +346,7 @@
                 _ => '-9223372036854775808'
             let at_limit = self.output(`icmp eq {ty} {left}, {smallest}`)
             let overflow = self.output(`and i1 {at_limit}, {negative_one}`)
-            if self.substitutions.len() != 0 or not self.unit.verified_arithmetic.contains(arithmetic_proof_site(token, kind, 'quotient')):
+            if self.substitutions.len() != 0 or not self.proven_site(token, kind, 'quotient'):
                 self.guard(overflow, '.integer_overflow', token)
         let divisor = self.output(`select i1 {negative_one}, {ty} 1, {ty} {right}`)
         if operator == '/':
@@ -577,7 +577,10 @@
             self.matrix_call_position(node.token)
         let result_type = foreign ? c_return_type(target.return_type) : self.layouts.llvm_type(target.return_type)
         let function_type = target.c_variadic ? ` {c_variadic_type(target.parameter_types)}` : ''
-        let call = `call {result_type}{function_type} {callee}({', '.join(arguments)})`
+        let proven = (self.substitutions.len() == 0 and
+                      self.unit.verified_calls.contains(`{arithmetic_proof_site(node.token, 'call', target.name)}{self.trap_copy}`))
+        let entry = proven ? `{callee}.proven` : callee
+        let call = `call {result_type}{function_type} {entry}({', '.join(arguments)})`
         let result = ''
         if target.return_type == 'none':
             self.lines.append(`    {call}`)
@@ -586,7 +589,7 @@
         if self.tail_label == callee and self.tail_site(node):
             let position = self.lines.len() - 1
             self.tail_arguments.set(position, arguments)
-            if self.unit.verified_tail_calls.contains(arithmetic_proof_site(node.token, 'tail', target.name)):
+            if proven:
                 self.tail_proved.add(position)
             self.tail_returns.set(position, result == '' ? '    ret void' : `    ret {result_type} {result}`)
         for temporary in c_text:

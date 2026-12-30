@@ -307,8 +307,8 @@
         return Ok(found)
 
     fn element_at(self, value: Term, index: Term, node: Node) -> Result[Term, Gap]:
-        let removal = arithmetic_proof_site(node.token, refinement_storage(value.kind), 'get')
-        self.oblige(self.within(index, length_of(value)), 'this index is inside of the sequence', node, removal=removal)
+        let trap = arithmetic_proof_site(node.token, refinement_storage(value.kind), 'get')
+        self.oblige(self.within(index, length_of(value)), 'this index is inside of the sequence', node, trap=trap)
         return self.read(value, index)
 
     # Statements about every element.

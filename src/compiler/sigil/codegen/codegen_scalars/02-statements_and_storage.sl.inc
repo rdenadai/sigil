@@ -206,7 +206,7 @@
             if node.value == 'invariant':
                 try self.contract_check(node, 'literal', 'record literal', self.contract_caller)
                 return Ok(false)
-            return self.precondition(node)
+            return self.tail_checks ? self.unproven_precondition(node) : self.precondition(node)
         if node.kind == 'UnsafeBlock':
             return self.block(node.children, scoped=false)
         if node.kind == 'LoopStatement':
@@ -428,9 +428,12 @@
         for parameter in self.bind_parameters(signature):
             parameters.append(parameter)
         self.prepare_tail_sites(signature, label)
+        self.prepare_proven_entry(signature)
         try self.lower_body(signature)
         self.lower_tail_edges(parameters)
         let result = self.entry ? 'i32' : self.layouts.llvm_type(self.returns)
+        if self.proven_entry:
+            return Ok(self.entry_functions(result, label, parameters))
         let header = `{result} {label}({', '.join(parameters)})`
         return Ok(self.defined_function(header, self.lines))
 
