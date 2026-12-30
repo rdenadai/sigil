@@ -654,6 +654,9 @@
             let imported = self.imported_values.get(operand.value)
             if imported is Binding:
                 return self.imported_assignment(node, operand, imported, imported.module_name, imported.name)
+            if self.unresolved_name(operand.value):
+                self.error(operand.token, 'E0361', `Undefined variable '{operand.value}'`)
+                return ''
             self.skip(operand.token)
             return ''
         if self.captured_local(index):

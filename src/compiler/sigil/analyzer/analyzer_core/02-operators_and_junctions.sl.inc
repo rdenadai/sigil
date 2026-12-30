@@ -234,11 +234,17 @@
         if not matrix_element(element):
             self.skip(node.token)
             return ''
+        let failed = false
         for index in 0..(node.children.len() - 1):
             let value = node.children.get(index)
             let actual = self.expression_type(value, element)
+            if actual == '' and self.errors.len() != 0:
+                failed := true
+                continue
             if self.place_matrix_value(value, actual, element) == '':
                 return ''
+        if failed:
+            return ''
         return self.records.apply_type('Matrix', [element])
 
     fn matrix_binary(self, node: Node, left_kind: string, right_kind: string) -> string:

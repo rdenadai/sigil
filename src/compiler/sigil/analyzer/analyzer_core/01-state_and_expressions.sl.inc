@@ -44,10 +44,10 @@ export fn module_initializer_kind(kind: string) -> bool:
     return kind in ['AssignmentExpression', 'CallExpression', 'ClassDeclaration', 'ClassMemberAccess',
                     'CoalesceExpression', 'ConstantDeclaration', 'Decorator', 'DestructuringAssignment',
                     'DestructuringDeclaration', 'EffectDeclaration', 'EnumDeclaration', 'ExportDeclaration',
-                    'ExternDeclaration', 'ExternWrapper', 'FunctionDeclaration', 'ImportStatement',
+                    'ExternDeclaration', 'ExternWrapper', 'FunctionDeclaration', 'ImportStatement', 'IndexedCall', 'ReceiverMember', 'AssertMatchesCall',
                     'LiteralDeclaration', 'MainDeclaration', 'ModuleDeclaration', 'OwnedDeclaration',
                     'ProtocolDeclaration', 'RecordDeclaration', 'RefinementDeclaration', 'SafeMemberExpression',
-                    'TernaryExpression', 'TestDeclaration', 'TypeAliasDeclaration', 'UnaryExpression',
+                    'TernaryExpression', 'TestDeclaration', 'TypeAliasDeclaration', 'UnaryExpression', 'UnsafeBlock',
                     'VariableDeclaration']
 
 class ContractProofRequest:
@@ -519,6 +519,9 @@ export class ScalarAnalysis:
                 self.error(node.token, 'E0380', `string literal has an {problem}`)
                 return ''
             return 'string'
+        if node.kind == 'EllipsisLiteral':
+            self.annotate(node, 'ellipsis')
+            return 'ellipsis'
         if node.kind == 'NoneLiteral':
             return 'none'
         if node.kind == 'Parenthesized' and node.children.len() == 1:
@@ -620,6 +623,14 @@ export class ScalarAnalysis:
             let primitive = type_name(node.token.kind)
             if primitive != '' and node.children.len() == 1:
                 return self.primitive_static_member(node, primitive, expected)
+            if (receiver < 0 and self.records.builtin_function(node.value) and self.functions.get(node.value, -1) < 0 and
+                    self.imported_functions.get(node.value) is None):
+                self.error(node.token, 'E0362', `Type '{node.value}' has no members`)
+                return ''
+            if (receiver < 0 and self.functions.get(node.value, -1) < 0 and self.imported_functions.get(node.value) is None and
+                    not self.records.builtin_function(node.value) and self.unresolved_name(node.value)):
+                self.error(node.token, 'E0361', `Undefined variable '{node.value}'`)
+                return ''
         if node.kind == 'ReceiverMember':
             let target = node.children.get(0)
             if target.kind == 'IndexExpression' and target.children.len() == 2:
@@ -757,7 +768,11 @@ export class ScalarAnalysis:
                     let selected = self.module_specialization(receiver, arguments, node, expected)
                     if selected is string:
                         return selected
+            let before_receiver = self.errors.len()
             let source = self.expression_type(receiver)
+            if source == '' and self.errors.len() > before_receiver:
+                let _ = self.expression_type(node.children.get(1))
+                return ''
             if self.records.junction(source):
                 let index = self.expression_type(node.children.get(1))
                 if index == '':

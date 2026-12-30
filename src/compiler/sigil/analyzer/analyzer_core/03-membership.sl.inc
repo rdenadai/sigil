@@ -98,6 +98,14 @@
     fn membership_type(self, node: Node, needle: Node, container: Node) -> string:
         let actual = ''
         let hint = ''
+        if (needle.kind in ['Identifier', 'CallExpression'] and self.lookup(needle.value) < 0 and self.functions.get(needle.value) is None and
+            self.imported_values.get(needle.value) is None and self.unresolved_name(needle.value)):
+            # An unknown needle is reported before the container, and does not hide its errors.
+            let before = self.errors.len()
+            let _ = self.expression_type(needle)
+            if self.errors.len() != before:
+                let _ = self.expression_type(container)
+                return ''
         if needle.kind == 'Identifier' and container.kind in ['ListLiteral', 'TupleLiteral', 'ArrayLiteral', 'SetLiteral', 'MapLiteral', 'JunctionLiteral', 'Parenthesized']:
             let binding = self.lookup(needle.value)
             if binding >= 0:

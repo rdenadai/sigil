@@ -169,7 +169,7 @@
             return ''
         if self.class_text_operand(value, kind):
             return 'none'
-        if (not self.printable_junctions(kind) or
+        if (not self.printable_junctions(kind) or kind == 'ellipsis' or
                 is_c_pointer(kind) and not self.records.contains(kind) or
                 self.records.contains_callable(kind) or self.records.holds_task(kind) or self.holds_cursor(kind)):
             let label = self.method_value_label(value, self.records.shown(kind, source_types=true))
@@ -178,7 +178,7 @@
                 self.error(anchors.get(0), 'E0307', message, note='A function has no text', help=self.method_call_help(value))
                 return ''
             if self.check_composite_text(kind, anchors.get(0), 'E0307', message, {}):
-                self.error(anchors.get(0), 'E0307', message, note=kind == 'cstring' ? 'cstring values have no text' : '')
+                self.error(anchors.get(0), 'E0307', message, note=kind in ['cstring', 'ellipsis'] ? `{kind} values have no text` : '')
             return ''
         if self.records.contains_class(kind) or self.records.protocol_layout(kind) is RecordLayout:
             let shown = self.records.shown(kind, source_types=true)
