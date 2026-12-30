@@ -237,7 +237,8 @@
                                     subject.kind == 'UnaryExpression' and signed_integer_literal(subject) is not None)
             let target = (self.records.base(expected) == 'Option' and result != 'none' ?
                           self.records.arguments(expected).get(0) : expected)
-            if not explicit_literal or not self.can_store(target, result, subject):
+            let wraps = self.records.base(expected) in ['Option', 'Union']
+            if (wraps and not explicit_literal) or not self.can_store(target, result, subject):
                 self.error(subject.token, 'E0300', `The generator gives {self.records.shown(result)}, not {self.records.shown(expected)}`)
                 return ''
             result := expected
