@@ -176,7 +176,8 @@
             self.skip(stage.token)
             return ''
         let previous_errors = self.errors.len()
-        let kind = self.expression_type(left)
+        let hint = left.kind == 'ListLiteral' ? self.matrix_pipe_hint(left, stage, expected) : ''
+        let kind = self.expression_type(left, hint)
         return self.pipe_step(node, expected, kind, previous_errors)
 
     fn pipe_step(self, node: Node, expected: string, kind: string, previous_errors: int64) -> string:

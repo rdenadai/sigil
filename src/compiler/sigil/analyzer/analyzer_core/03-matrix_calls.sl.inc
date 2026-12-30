@@ -225,3 +225,28 @@
             operands.append(collection_argument(arguments.get(position)))
             matrices.append(self.records.base(types.get(index)) == 'Matrix')
         return self.check_matrix_shapes(node, operands, matrices, name == 'matmul')
+
+    # A list on the left of a pipe is visited before generic call inference.
+    # Apply the same known matrix element as in a direct call before a fresh
+    # literal would default to float64.
+    fn matrix_pipe_hint(self, items: Node, stage: Node, expected: string) -> string:
+        let signature = self.imported_functions.get(stage.value)
+        if stage.kind == 'ClassMemberAccess' and stage.children.len() > 0:
+            let module_name = self.module_paths.get(stage.value, '')
+            let owner = self.modules.get(module_name)
+            if owner is ModuleExports:
+                signature := owner.functions.get(stage.children.get(0).value)
+        if signature is not Signature or not self.matrix_public(signature) or signature.name not in ['stack', 'concatenate']:
+            return ''
+        let element = ''
+        for item in items.children:
+            let known = matrix_context(self.matrix_known_argument(item), self.records)
+            if known != '':
+                if element != '' and element != known:
+                    return ''
+                element := known
+        if element == '':
+            element := matrix_context(expected, self.records)
+        if not matrix_element(element):
+            return ''
+        return self.records.apply_type('list', [self.records.apply_type('Matrix', [element])])
