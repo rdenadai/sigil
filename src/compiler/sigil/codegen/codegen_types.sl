@@ -600,10 +600,11 @@ export class LoweredTypes:
             return parts.len() == 2 and self.available(parts.get(0))
         let key = set_element(kind)
         if key != '':
-            return self.available(key) and self.hashable(key)
+            return (key == 'none' or self.available(key)) and self.hashable(key)
         let mapping = map_parts(kind)
         if mapping.len() == 2:
-            return self.available(mapping.get(0)) and self.hashable(mapping.get(0)) and self.available(mapping.get(1))
+            return ((mapping.get(0) == 'none' or self.available(mapping.get(0))) and self.hashable(mapping.get(0)) and
+                    (mapping.get(1) == 'none' or self.available(mapping.get(1))))
         let eventual = task_result(kind)
         if eventual != '':
             return eventual == 'none' or self.available(eventual)

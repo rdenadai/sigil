@@ -184,6 +184,9 @@
             let spread = item.kind == 'SpreadExpression' and family == 'list'
             spreads := spreads or spread
             let item_hint = hint == '' and self.contextual_match(item) ? contextual_element : hint
+            # Empty inner lists cannot infer their open parameter from a value.
+            if item_hint == '' and item.kind == 'ListLiteral' and item.children.len() == 0 and self.records.base(contextual_element) == 'list':
+                item_hint := contextual_element
             let actual = spread ? self.list_spread_type(item, hint, node.token) : self.expression_type(item, item_hint)
             if actual == '':
                 return ''
@@ -244,7 +247,7 @@
             element := placed
         if element == '' and node.children.len() == 0:
             element := '@open'
-        if element == '' or (element == 'none' and hint != 'none'):
+        if element == '':
             self.skip(node.token)
             return ''
         if not self.widen_stored_floats(values, kinds, element):
