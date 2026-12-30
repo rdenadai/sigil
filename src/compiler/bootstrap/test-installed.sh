@@ -7,6 +7,7 @@ output=$2
 
 cd -- "$repo"
 compiler="$output/installed/sigil"
+bash tests/frontend/standalone/verification.sh "$compiler" "$output/verification"
 runner_source=tests/frontend/standalone/runner.sl
 "$compiler" build --build-dir "$output/tools" "$runner_source"
 "$output/tools/runner" "$compiler" "$repo/tests/frontend/standalone/cases" "$output/smoke"

@@ -60,6 +60,9 @@ GADT diagnostic corpus, a seeded property-test suite, the documented examples
 and diagnostics, and the benchmark workloads. The examples and benchmarks run
 in both build modes. The package checks cover locked dependencies, formatting,
 linting, dependency edits and rollback, and publishing to a local Git index.
+The native CI job includes Z3 to verify a safe sum and check an overflow
+counterexample. Local validation without Z3 reports those two checks as
+skipped. Both environments check the missing-solver diagnostic in isolation.
 The examples that spawn subprocesses use
 the platform tools `kill`, `openssl`, `printf`, `sh`, and `wc`.
 The validation output directory retains the release and the installed compiler
