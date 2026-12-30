@@ -252,16 +252,13 @@ keeps the type information needed to distinguish these cases.
   in `tests/analyzer/test_bound_inference.py`, this lets the compiler reach
   the incompatible assignment of `Option[string]` to `Option[bool]` (E0300).
 
-One capture rule still needs a language decision.
-[SEP-007](../proposals/007-functions.md) prohibits assigning to a captured
-variable and permits changing a field on a captured object. Python permits
-a postfix update of a captured scalar in
-`tests/e2e/test_native_unary_ternary.py::test_postfix_updates_captured_variable`.
-Native check and build reject it with E0366, consistent with
-`test_native_rejects_postfix_in_a_return_on_a_captured_name` in
-`tests/frontend/test_native_local_function_analysis.py`. Both implementations
-currently allow the corresponding captured junction update in
-`tests/e2e/junctions/test_operators.py`. Track this as an unresolved difference.
+[SEP-007](../proposals/007-functions.md) applies the same rule to writes
+through `++`, `--` and other assignments. A captured scalar or junction
+binding is read-only (E0366). Both compilers allow a local copy or a mutable
+field of a captured object. Run the postfix cases in
+`tests/e2e/test_native_unary_ternary.py` and
+`tests/e2e/junctions/test_operators.py` with both compilers. A frozen oracle
+from before this correction still accepts the old `return size++` example.
 
 ### Check compile-time evaluation in the standalone executable
 

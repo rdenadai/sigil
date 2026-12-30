@@ -192,43 +192,44 @@ def test_byte_postfix_uses_unsigned_bounds(tmp_path: Path) -> None:
     assert result.stdout == "127\n128\n1\n0\n"
 
 
-def test_postfix_updates_captured_variable(tmp_path: Path) -> None:
+@pytest.mark.parametrize("operator", ["++", "--"])
+def test_postfix_rejects_captured_variable(tmp_path: Path, operator: str) -> None:
     result = _run_and_capture(
         tmp_path,
-        """fn main() -> None:
+        f"""fn main() -> None:
     let value: int32 = 1
 
     fn bump() -> int32:
-        value++
+        value{operator}
         return value
 
     print(bump())
 """,
     )
+    assert result.returncode != 0
+    assert "E0366" in result.stderr
+    assert "Cannot assign to captured variable 'value'" in result.stderr
 
-    assert result.returncode == 0, f"{result.returncode=}, {result.stdout=}, {result.stderr=}"
-    assert result.stdout == "2\n"
 
-
-def test_postfix_updates_captured_class_field(tmp_path: Path) -> None:
+@pytest.mark.parametrize(("operator", "expected"), [("++", 2), ("--", 0)])
+def test_postfix_updates_captured_class_field(tmp_path: Path, operator: str, expected: int) -> None:
     result = _run_and_capture(
         tmp_path,
-        """class Counter:
+        f"""class Counter:
     value: int32 = 1
 
 fn main() -> None:
     let counter: Counter = Counter()
 
     fn bump() -> int32:
-        counter.value++
-        return counter.value
+        return counter.value{operator}
 
     print(bump())
+    print(counter.value)
 """,
     )
-
-    assert result.returncode == 0, f"{result.returncode=}, {result.stdout=}, {result.stderr=}"
-    assert result.stdout == "2\n"
+    assert result.returncode == 0, result.stderr
+    assert result.stdout == f"1\n{expected}\n"
 
 
 def test_option_ternary_accepts_payload_branch(tmp_path: Path) -> None:

@@ -142,7 +142,8 @@ fn first() -> None:
     global_size := 1
     let size = 3
     fn nested() -> int32:
-        return size++
+        let snapshot = size
+        return snapshot++
     let (length,) = (size,)
     let values: array[int32, length] = ![1, 2, 3]
 fn second() -> None:

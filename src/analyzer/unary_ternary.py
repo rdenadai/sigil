@@ -116,6 +116,8 @@ class UnaryTernaryAnalyzerMixin:
             symbol = self._field_receiver(target)  # type: ignore[attr-defined]
             if target.type == ASTType.IDENTIFIER and isinstance(symbol, VariableSymbol) and not symbol.is_mutable:
                 self._raise_error("Postfix increment requires mutable target", node, TypeMismatchError, code="E0366")
+            if target.type == ASTType.IDENTIFIER:
+                self._reject_captured_assignment(str(target.value), target)  # type: ignore[attr-defined]
             if target.type == ASTType.CLASS_MEMBER_ACCESS and target.children:
                 receiver_type = symbol.type if isinstance(symbol, VariableSymbol) else None
                 record_type = receiver_type.base if isinstance(receiver_type, GenericType) else receiver_type

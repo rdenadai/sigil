@@ -659,8 +659,7 @@
                 return self.imported_assignment(node, operand, imported, imported.module_name, imported.name)
             self.skip(operand.token)
             return ''
-        # A captured junction has its own storage inside the closure environment.
-        if self.captured_local(index) and not self.records.junction(self.bindings.get(index).type_name):
+        if self.captured_local(index):
             self.error(operand.token, 'E0366', `Cannot assign to captured variable '{operand.value}'`)
             return ''
         let binding = self.bindings.get(index)
