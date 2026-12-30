@@ -403,8 +403,6 @@
             if self.scope == '':
                 self.error(declaration.token, 'E0371', `'{node.value}' needs a function, and '{declaration.value}' is a variable of the module`,
                            note='The paths of a module variable go through the whole program, so they cannot be followed')
-            else if self.constructor or self.lambda_depth > 0 or self.local_function_floor >= 0:
-                self.skip(node.token)
             else:
                 self.declaration(declaration)
         else if node.kind == 'VariableDeclaration' or node.kind == 'ConstantDeclaration':

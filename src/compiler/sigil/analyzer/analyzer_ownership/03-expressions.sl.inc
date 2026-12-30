@@ -48,6 +48,7 @@
             if node.kind == 'FunctionDeclaration':
                 self.local_names.add(node.value)
             let inner = self.nested_walker()
+            inner.scope := node.kind == 'FunctionDeclaration' ? `{self.scope}.local.{node.token.line}.{node.token.column}` : `{self.scope}.lambda`
             let headed = node.children.len() >= 3 and node.children.get(0).kind == 'Parameters'
             let parameters: list[Node] = headed ? node.children.get(0).children : []
             let body = headed ? node.children.get(2).children : node.children

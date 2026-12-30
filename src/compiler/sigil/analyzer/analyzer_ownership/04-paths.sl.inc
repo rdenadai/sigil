@@ -166,17 +166,15 @@
         let bounded = node.kind == 'ForStatement'
         let body = node.children.get(bounded ? 2 : 1).children
         let condition = bounded ? [] : node.children.get(0).children
-        let targets: list[Node] = bounded ? node.children.get(0).children : []
+        let targets: list[Node] = bounded ? self.bound_names(node.children.get(0)) : []
         if bounded:
             let source = node.children.get(1)
             self.expression(source, 'part')
-            let has_binding = false
             for binding in targets:
                 if self.places.get(binding.value) is not None:
                     self.unknown(binding.token)
                     return false
-                has_binding := has_binding or binding.value != '_'
-            if has_binding:
+            if targets.len() > 0:
                 self.stored_names(source, source, false)
             if self.result.unsupported is not None:
                 return false
