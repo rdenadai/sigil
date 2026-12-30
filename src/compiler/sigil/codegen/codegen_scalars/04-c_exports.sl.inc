@@ -13,7 +13,10 @@ fn internalize_library(sections: list[string]) -> None:
             sections.set(index, ''.join(['define internal ', line.slice(7, line.len())]))
 
 fn emit_export_initializer(sections: list[string], initializers: list[string],
-                           declarations: map[string, string]) -> Result[None, CodegenError]:
+                           declarations: map[string, string], per_thread: bool) -> Result[None, CodegenError]:
+    if per_thread:
+        emit_thread_initializer(sections, initializers)
+        return Ok(None)
     let yield_declaration = 'declare i32 @sched_yield()'
     if declarations.get('sched_yield', yield_declaration) != yield_declaration:
         return Err(CodegenError { message: 'C declaration of sched_yield conflicts with the library initializer' })
@@ -50,6 +53,21 @@ fn emit_export_initializer(sections: list[string], initializers: list[string],
                  '    store i1 false, ptr @.sigil.ffi.entered', '    br label %done', 'done:', '    ret void', '}']:
         sections.append(line)
     return Ok(None)
+
+# Each thread of a C program that calls a library with workers has its own variables, and initializes them.
+fn emit_thread_initializer(sections: list[string], initializers: list[string]) -> None:
+    for line in ['@.sigil.ffi.done = internal thread_local global i1 false',
+                 ''.join(['define internal void ', EXPORT_INIT, '() {']),
+                 'entry:',
+                 '    %done = load i1, ptr @.sigil.ffi.done',
+                 '    br i1 %done, label %finished, label %run',
+                 'run:',
+                 '    store i1 true, ptr @.sigil.ffi.done']:
+        sections.append(line)
+    for initializer in initializers:
+        sections.append(`    call void {initializer}()`)
+    for line in ['    br label %finished', 'finished:', '    ret void', '}']:
+        sections.append(line)
 
 fn emit_c_export(sections: list[string], signature: Signature, layouts: LoweredTypes) -> None:
     let parameters: list[string] = []

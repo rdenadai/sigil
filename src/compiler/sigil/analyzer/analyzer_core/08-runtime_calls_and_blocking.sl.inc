@@ -442,6 +442,11 @@
                 let inferred = self.call_signature(node, imported, expected_result)
                 self.annotate(node, inferred, imported.module_name, imported.name)
                 return inferred
+        # The reference ignores type arguments written on these builtins, so lowering never sees them.
+        if (index < 0 and binding < 0 and node.value in ['print', 'len', 'input', 'reversed', 'hash'] and
+            self.lookup(node.value) < 0 and node.children.len() > 0 and
+            node.children.get(node.children.len() - 1).kind == 'TypeArguments'):
+            node.children.pop()
         if index < 0 and binding < 0 and node.value != 'input' and self.records.builtin_function(node.value):
             for argument in node.children:
                 if argument.kind == 'NamedArgument':
