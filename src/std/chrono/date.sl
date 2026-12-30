@@ -367,8 +367,23 @@ class Reader:
         return total
 
     fn skip(self, text: string) -> bool:
+        if self.problem != '':
+            return false
+        let at = self.at
+        for symbol in text:
+            let code = int32(symbol)
+            if code >= 0x80:
+                return self.skip_bytes(text)
+            if at >= self.data.len() or int32(self.data.get(at)) != code:
+                return false
+            at += 1
+        self.at := at
+        return true
+
+    # A token with bytes outside ASCII, as the names of months and days in Portuguese.
+    fn skip_bytes(self, text: string) -> bool:
         let wanted = encoding.utf8(text)
-        if self.problem != '' or self.at + wanted.len() > self.data.len():
+        if self.at + wanted.len() > self.data.len():
             return false
         for index, value in wanted:
             if self.data.get(self.at + index) != value:
