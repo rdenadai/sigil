@@ -2,15 +2,25 @@
         let element = variadic_tuple_element(collection)
         return element != '' ? element : list_element(collection)
 
+    fn fold_source_kind(self, source: Node, routine: Signature) -> string:
+        # A for loop may annotate its sequence with the backing list
+        # type. The call frame still uses the declared variadic tuple.
+        let position = routine.parameter_index(source.value)
+        if source.kind == 'Identifier' and position >= 0:
+            let declared = routine.parameter_types.get(position)
+            if variadic_tuple_element(declared) != '':
+                return declared
+        return self.node_kind(source)
+
     # A variadic tuple uses frozen list storage. Keep the formatted
     # operation argument alive until the clause releases its last copy.
-    fn fold_input_allowed(self, operation: Signature, iteration: Node) -> bool:
+    fn fold_input_allowed(self, operation: Signature, iteration: Node, routine: Signature) -> bool:
         if operation.parameter_types.len() == 0:
             return true
         let bindings = iteration.children.get(0).children
         let source = iteration.children.get(1)
         let body = iteration.children.get(2).children
-        if (operation.parameter_types != ['string'] or variadic_tuple_element(self.node_kind(source)) == '' or
+        if (operation.parameter_types != ['string'] or variadic_tuple_element(self.fold_source_kind(source, routine)) == '' or
             bindings.len() != 1 or body.len() == 0 or body.get(0).kind != 'VariableDeclaration' or body.get(0).children.len() == 0):
             return false
         let parts = body.get(0).children

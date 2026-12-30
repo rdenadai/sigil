@@ -212,7 +212,8 @@
                             deferred_index := index
                             break
                 let direct = node.children.get(0)
-                if direct.kind in ['PerformExpression', 'StringTemplate', 'ReceiverMember', 'ClassMemberAccess', 'EffectOperandScope'] and self.suspension_type(kind):
+                if ((direct.kind in ['PerformExpression', 'StringTemplate', 'ReceiverMember', 'ClassMemberAccess', 'EffectOperandScope'] or
+                     direct.kind == 'CallExpression' and node.children.len() > 2) and self.suspension_type(kind)):
                     let handled = try self.eager_operand_handler(node, kind)
                     if handled is Operand:
                         return Ok(handled)

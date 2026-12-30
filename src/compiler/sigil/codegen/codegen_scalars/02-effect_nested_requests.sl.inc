@@ -634,7 +634,7 @@
             return Err(unsupported(clause))
         if scalar_cursor and (operation.parameter_types.len() != 1 or operation.parameter_types.get(0) != 'char'):
             return Err(unsupported(clause))
-        if (not self.suspension_value(kind) or not scalar_cursor and not delegated and not self.fold_input_allowed(operation, repeat_loop) or not self.suspension_type(operation.return_type) or
+        if (not self.suspension_value(kind) or not scalar_cursor and not delegated and not self.fold_input_allowed(operation, repeat_loop, routine) or not self.suspension_type(operation.return_type) or
             initial.children.len() == 0 or routine.measure_group != '' or routine.asynchronous):
             return Err(unsupported(clause))
         if not constant_result and (initial.kind != 'VariableDeclaration' or self.node_kind(initial) != kind or
@@ -649,7 +649,7 @@
                 statement.children.get(0).kind != 'StringLiteral'):
                 return Err(unsupported(statement))
         let source = repeat_loop.children.get(1)
-        let collection = self.node_kind(source)
+        let collection = self.fold_source_kind(source, routine)
         let element = self.fold_element(collection)
         let bindings = repeat_loop.children.get(0).children
         if bindings.len() not in [1, 2] or element == '':

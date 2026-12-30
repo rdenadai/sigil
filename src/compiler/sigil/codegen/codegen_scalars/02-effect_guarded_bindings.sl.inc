@@ -141,3 +141,114 @@
         return (size.kind == 'CallExpression' and size.value == 'len' and size.children.len() == 1 and
                 size.children.get(0).kind == 'Identifier' and self.node_kind(size.children.get(0)) in ['string', 'list[string]'] and
                 self.signatures.get(qualified(self.scope, 'len')) is None)
+
+    # A literal text segment proves that the bound string is nonempty.
+    # Save the subject before the optional call and keep the original
+    # match, including the scope of a shadowing identifier, on resume.
+    fn nonempty_match_guard(self, statement: Node, operation: string, result: list[Node], placeholders: list[string]) -> bool:
+        let subject = statement.children.get(0)
+        let arm = statement.children.get(1)
+        let pattern = arm.children.get(0)
+        let guard = arm.children.get(1)
+        if (subject.kind != 'StringTemplate' or not self.stage_literal(subject, {}) or pattern.kind != 'IdentifierPattern' or
+            guard.kind != 'LogicalExpression' or guard.token.value != 'and' or self.count_effect_requests([statement], operation) != 1):
+            return false
+        let left = guard.children.get(0)
+        if (left.kind != 'LogicalExpression' or left.token.value != '>' or left.children.get(1).kind != 'IntegerLiteral' or
+            left.children.get(1).value != '0' or not self.pure_guard_operand(left.children.get(0))):
+            return false
+        let length = left.children.get(0)
+        if length.kind != 'CallExpression' or length.children.get(0).value != pattern.value:
+            return false
+        for part in subject.children:
+            if part.kind != 'TemplateText' or part.value == '':
+                continue
+            let pending: list[Node] = []
+            let value = self.stage_binding(subject, 'string', pending, placeholders)
+            let staged = self.stage_safe_guard(guard.children.get(1), operation, pending, placeholders)
+            if staged is not Node:
+                return false
+            for step in pending:
+                result.append(step)
+            let parts: list[Node] = [...statement.children]
+            parts.set(0, value)
+            parts.set(1, Node(arm.kind, arm.value, arm.token, [pattern, staged, arm.children.get(2)]))
+            result.append(Node(statement.kind, statement.value, statement.token, parts))
+            return true
+        return false
+
+    # A receiver supplied by an unconditional short constructor answer
+    # cannot take the None branch. Keep its construction ahead of the
+    # argument, then run the method prefix separately on each resumption.
+    fn definite_method_operand(self, handler: Node, placeholders: list[string]) -> Option[Node]:
+        let call = handler.children.get(0)
+        if (call.kind != 'CallExpression' or call.children.len() != 0 or self.local_or_global(call.value) is StorageSlot or
+            self.substitutions.len() != 0):
+            return None
+        let routine = self.suspension_routine(call, self.node_kind(call))
+        if (routine is not Signature or routine.asynchronous or routine.measure_group != '' or routine.body.len() != 1 or
+            routine.parameters.len() != 0 or not signed(routine.return_type)):
+            return None
+        let returned = routine.body.get(0)
+        if returned.kind != 'ReturnStatement' or returned.children.len() != 1:
+            return None
+        let choice = returned.children.get(0)
+        if choice.kind != 'CoalesceExpression' or choice.children.get(0).kind != 'SafeMemberExpression':
+            return None
+        let safe = choice.children.get(0)
+        let receiver = safe.children.get(0)
+        let invoke = safe.children.get(1)
+        if (receiver.kind != 'PerformExpression' or receiver.children.len() != 1 or invoke.kind != 'CallExpression' or
+            invoke.children.len() != 1 or invoke.children.get(0).kind != 'PerformExpression'):
+            return None
+        let concrete = option_part(self.node_kind(receiver))
+        let layout = self.layouts.object_layout(concrete)
+        if layout is not LoweredClass or layout.bindings.len() != 0:
+            return None
+        let instance: Option[Node] = None
+        for index in 1..handler.children.len():
+            let clause = handler.children.get(index)
+            if self.effect_key(clause.children.get(clause.children.len() - 2)) != self.effect_key(receiver.children.get(0)):
+                continue
+            let step = clause.children.get(0)
+            if clause.children.len() == 3 and step.kind == 'ResumeExpression' and step.children.len() == 1:
+                let value = step.children.get(0)
+                if (value.kind == 'CallExpression' and value.children.len() == 0 and self.node_kind(value) == concrete and
+                    self.suspension_constructor_input(value)):
+                    let info = self.kinds.get(key(value.kind, value.token, value.value))
+                    if info is Annotation and info.reference_module == '@new':
+                        instance := value
+        if instance is not Node:
+            return None
+        let method = layout.method(invoke.value)
+        let owner = layout.methods.get(invoke.value)
+        if (method is not ClassMethod or method.is_static or owner is not ClassLayout or owner.module_name != self.scope):
+            return None
+        let target = method.signature
+        if (target.asynchronous or target.generics.names.len() != 0 or target.measure_group != '' or
+            target.parameters.len() != 1 or target.return_type != routine.return_type or
+            target.parameter_types.get(0) != self.node_kind(invoke.children.get(0)) or target.body.len() not in [1, 2]):
+            return None
+        let tail = target.body.get(target.body.len() - 1)
+        if tail.kind != 'ReturnStatement' or tail.children.len() != 1:
+            return None
+        let value = tail.children.get(0)
+        let name = target.parameters.get(0).value
+        if (value.kind != 'BinaryExpression' or value.children.get(0).kind != 'Identifier' or value.children.get(0).value != name or
+            value.children.get(1).kind != 'PerformExpression' or value.children.get(1).children.len() != 1):
+            return None
+        let steps: list[Node] = []
+        let _ = self.stage_binding(instance, concrete, steps, placeholders)
+        let arg = self.stage_binding(invoke.children.get(0), target.parameter_types.get(0), steps, placeholders)
+        if target.body.len() == 2:
+            let step = target.body.get(0)
+            if (step.kind != 'CallExpression' or step.value != 'print' or step.children.len() != 1 or
+                step.children.get(0).kind != 'Identifier' or step.children.get(0).value != name):
+                return None
+            steps.append(Node('EffectCleanup', '', step.token, [self.replace_lambda_parameter(step, name, arg)]))
+        let result = self.replace_lambda_parameter(value, name, arg)
+        for offset in 0..steps.len():
+            let step = steps.get(steps.len() - offset - 1)
+            let key_name = `@safe.{call.token.line}.{call.token.column}.{offset}`
+            result := self.staged_member(Node('EffectOperandScope', key_name, call.token, [step, result]), routine.return_type, placeholders)
+        return result

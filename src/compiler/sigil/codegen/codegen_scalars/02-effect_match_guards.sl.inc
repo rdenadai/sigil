@@ -63,6 +63,8 @@
                     changed.set(1, Node(arm.kind, arm.value, arm.token, [pattern, staged, action]))
                     result.append(Node(statement.kind, statement.value, statement.token, changed))
                     continue
+            if arm.children.len() == 3 and self.nonempty_match_guard(statement, operation, result, placeholders):
+                continue
             if arm.children.len() == 3 and self.paired_guard(statement, operation, result, placeholders):
                 continue
             if (arm.children.len() == 3 and subject.kind == 'IntegerLiteral' and pattern.kind == subject.kind and
@@ -641,11 +643,19 @@
             not self.suspension_prefix_expression(subject) or guard.kind != 'LogicalExpression' or
             guard.children.len() != 2 or self.count_effect_requests([statement], operation) != 2):
             return false
-        for request in guard.children:
+        let first = guard.children.get(0)
+        let second = guard.children.get(1)
+        let action = false
+        if second.kind == 'IntegerLiteral' and guard.token.value in ['>', '<', '==', '!=', '>=', '<=']:
+            let nested = self.match_action_request(arm.children.get(2))
+            if nested is not Node:
+                return false
+            second := nested
+            action := true
+        for request in [first, second]:
             if (request.kind != 'PerformExpression' or request.children.len() != 1 or
                 self.effect_key(request.children.get(0)) != operation):
                 return false
-        let first = guard.children.get(0)
         let snapshot = Node('EffectListSnapshot', '', subject.token, [subject])
         let held = self.stage_binding(snapshot, self.node_kind(subject), result, placeholders)
         let yes = Node('BooleanLiteral', 'true', statement.token, [])
@@ -668,12 +678,14 @@
                 placeholders.append(id)
                 self.kinds.set(id, Annotation { kind: test_node.kind, token: test_node.token, value: test_node.value, inferred: 'bool' })
             next := Node(check.kind, check.value, check.token, [held, Node('MatchArm', '', arm.token, [pattern, test_node]), fallback])
-        let _ = self.stage_binding(next, 'bool', result, placeholders)
         let comparison = Node(guard.kind, guard.value, guard.token, [answer, guard.children.get(1)])
+        if action:
+            next := Node(check.kind, check.value, check.token, [held, Node('MatchArm', '', arm.token, [pattern, comparison]), fallback])
+        let _ = self.stage_binding(next, 'bool', result, placeholders)
         let parts: list[Node] = [...statement.children]
         parts.set(0, held)
         parts.set(1, Node(arm.kind, arm.value, arm.token, [pattern, comparison, arm.children.get(2)]))
-        result.append(Node(statement.kind, '@match.gated', statement.token, parts))
+        result.append(Node(statement.kind, action ? '@match.action' : '@match.gated', statement.token, parts))
         return true
 
     # An irrefutable item binding is available before the guard. Keep it

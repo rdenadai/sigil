@@ -265,6 +265,8 @@
     fn collect_eager_requests(self, node: Node, requests: list[Node]) -> bool:
         if node.kind == 'EffectOperandFinally':
             return self.collect_eager_requests(node.children.get(0), requests)
+        if node.kind == 'BinaryExpression' and signed(self.node_kind(node)):
+            return self.collect_eager_requests(node.children.get(0), requests) and self.collect_eager_requests(node.children.get(1), requests)
         if node.kind == 'CallExpression' and node.value == 'print' and node.children.len() == 1:
             return self.collect_eager_requests(node.children.get(0), requests)
         if node.kind == 'EffectOperandScope':
@@ -405,6 +407,10 @@
         let placeholders: list[string] = []
         let parts: list[Node] = [...original.children]
         let subject = self.expand_template_call(parts.get(0), placeholders)
+        if subject.kind == 'CallExpression':
+            let method = self.definite_method_operand(original, placeholders)
+            if method is Node:
+                subject := method
         parts.set(0, self.expand_operand_methods(subject, placeholders))
         let handler = Node(original.kind, original.value, original.token, parts)
         let selected = self.eager_operand_request(handler)

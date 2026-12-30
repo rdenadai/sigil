@@ -289,14 +289,15 @@
     # unsupported path must not leave partially captured arguments behind.
     fn capture_expression_prefix(self, statement: Node, value: Node, saved: list[Node],
                                  kinds: list[string], arguments_only: bool = false) -> Option[EffectAppendStage]:
-        if statement.kind not in ['ReturnStatement', 'VariableDeclaration', 'ConstantDeclaration']:
+        let pattern = statement.kind in ['DestructuringDeclaration', 'DestructuringAssignment']
+        if not pattern and statement.kind not in ['ReturnStatement', 'VariableDeclaration', 'ConstantDeclaration']:
             return None
         let captures: list[Node] = []
         let split = self.split_eager_operand(value, captures, arguments_only=arguments_only)
         if split is not EffectAppendStage:
             return None
         let parts: list[Node] = [...statement.children]
-        parts.set(parts.len() - 1, split.statement)
+        parts.set(pattern ? 0 : parts.len() - 1, split.statement)
         for input in captures:
             saved.append(input)
             kinds.append(self.node_kind(input.children.get(0)))
