@@ -1,3 +1,20 @@
+    # The source spelling of an uncalled method matters only at the
+    # expression that reads it, not later uses of a stored Callable.
+    fn method_value_label(self, node: Node, shown: string) -> string:
+        if self.method_value_reads.get(purity_site(node)) is string:
+            return shown.replace('callable', '<lambda>')
+        return shown
+
+    fn method_call_help(self, node: Node, fallback: string = '') -> string:
+        let read = self.method_value_reads.get(purity_site(node))
+        if read is not string:
+            return fallback
+        let name = node.kind == 'ClassMemberAccess' ? `{node.value}.{read}` : read
+        return ''.join(['Did you mean `', name, '()`?'])
+
+    fn operand_call_help(self, left: Node, right: Node) -> string:
+        return self.method_call_help(left, self.method_call_help(right))
+
     fn class_method_value(self, node: Node, receiver: string, member: Node, binding: int64, owner: ClassLayout,
                           method: ClassMethod, on_class: bool, expected: string = '') -> string:
         let name = member.value

@@ -163,8 +163,10 @@
                 # Check invariants in declaration order, just like function
                 # contracts, so earlier module constants are in scope.
                 let layout = self.records.get(node.value)
-                if layout is RecordLayout and layout.invariants.len() > 0:
-                    self.analyze_record_invariants(layout)
+                if layout is RecordLayout:
+                    self.check_record_default_fields(node, layout)
+                    if layout.invariants.len() > 0:
+                        self.analyze_record_invariants(layout)
             else if node.kind == 'ProtocolDeclaration':
                 self.protocol_defaults(node)
             else if node.kind == 'ClassDeclaration':

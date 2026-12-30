@@ -13,7 +13,7 @@
                     if method.signature.pure:
                         return true
         for parsed in nodes:
-            let node = self.unwrap_derived(parsed)
+            let node = self.unwrap_derived(parsed, validate=false)
             let declaration = node.kind == 'ExportDeclaration' and node.value == 'declaration' ? node.children.get(0) : node
             if declaration.kind == 'RefinementDeclaration':
                 return true

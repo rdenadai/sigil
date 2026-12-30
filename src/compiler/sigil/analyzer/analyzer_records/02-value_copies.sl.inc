@@ -83,7 +83,11 @@
             let method = root.methods.get('clone')
             let note = `'{name}.clone' does not have the signature that the built-in operation calls`
             if method is ClassMethod and method.signature.effects.len() > 0:
-                let effects = ', '.join(method.signature.effects)
+                let labels: list[string] = []
+                for identity in method.signature.effects:
+                    let parts = identity.split('.')
+                    labels.append(parts.get(parts.len() - 1))
+                let effects = ', '.join(labels)
                 note := `'{name}.clone' performs {effects}, and the runtime calls it where no handler can run`
             return CloneProblem { note: note, help: 'Declare `fn clone(self) -> Self`' }
         for ancestor in layout.order:

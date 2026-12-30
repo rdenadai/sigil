@@ -273,7 +273,8 @@ export class ScalarAnalysis:
                 if exported is ModuleExports and exported.written_values.contains(check.name):
                     stale := true
             if stale:
-                self.error(check.token, 'E0381', 'Omitted defaults on a mutable callable are not supported; provide the argument explicitly')
+                let site = Token { ...check.token, end_column: 0 }
+                self.error(site, 'E0381', 'Omitted defaults on a mutable callable are not supported; provide the argument explicitly')
 
     fn note_module_write(self, address: string, name: string) -> None:
         # A write to a member of an imported module. A default that captured it is stale after this.
@@ -430,13 +431,6 @@ export class ScalarAnalysis:
         if node.kind == 'TupleCallPart':
             return node.value
         if node.kind == 'DerivedDefaultValue':
-            let problem = self.derived_default_problem(node.value, {})
-            if problem != '':
-                let owner = node.children.get(0).value
-                let field = node.children.get(1).value
-                self.error(node.token, 'E0410', `'{owner}' cannot derive Default: the field '{field}' does not have it`,
-                           note=problem, help=self.default_help(problem))
-                return ''
             return node.value
         if node.kind == 'VerifiedRefinement':
             let actual = self.expression_type(node.children.get(0), refinement_storage(node.value))

@@ -666,7 +666,11 @@
                 continue
             if self.text_container(kind, 0):
                 continue
-            if self.records.is_callable_kind(kind) or self.records.holds_task(kind):
+            if self.method_value_reads.get(purity_site(part)) is string:
+                let label = self.method_value_label(part, self.records.shown(kind))
+                self.error(part.token, 'E0300', `string interpolation does not support value type {label}`,
+                           note='A function has no text', help=self.method_call_help(part))
+            else if self.records.is_callable_kind(kind) or self.records.holds_task(kind):
                 let shown = self.records.shown(kind, source_types=true)
                 let note = self.records.base(kind) == 'Task' ? `{shown} values have no text` : ''
                 self.error(part.token, 'E0300', `string interpolation does not support value type {shown}`, note=note)

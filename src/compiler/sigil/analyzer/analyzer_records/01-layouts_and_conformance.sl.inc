@@ -583,10 +583,18 @@ export class RecordLayouts:
                                 return AnalysisIssue { token: token, code: 'E0304',
                                     message: `Protocol 'Hashable' requires method 'hash'`,
                                     help: `Declare {declaration} in '{owner.node.value}'` }
+                        let owner = self.class_layouts.get(self.base(actual))
+                        if owner is ClassLayout and reason.starts_with('Protocol ') and reason.contains(' requires method '):
+                            let operation = required == 'Comparable' ? 'fn compare(self, other: Self) -> int32' :
+                                            required == 'Cloneable' ? 'fn clone(self) -> Self' : ''
+                            if operation != '':
+                                let advice = ''.join(['Declare `', operation, '` in ', `'{owner.node.value}'`])
+                                return AnalysisIssue { token: token, code: 'E0304', message: reason, help: advice }
                         if reason.starts_with('Type ') and reason.contains(' does not conform to protocol '):
                             let name = self.shown(self.base(required), source_types=true)
+                            let verb = actual.starts_with('$') ? 'Use' : 'Provide'
                             return AnalysisIssue { token: token, code: 'E0304', message: reason,
-                                help: `Provide a type that satisfies protocol '{name}'` }
+                                help: `{verb} a type that satisfies protocol '{name}'` }
                         return AnalysisIssue { token: token, code: 'E0304', message: reason, note: notes.get(0, '') }
         return None
 

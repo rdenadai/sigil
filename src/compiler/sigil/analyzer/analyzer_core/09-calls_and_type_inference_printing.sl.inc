@@ -101,7 +101,7 @@
                     effects.append(definition is EffectOperations ? definition.name : required)
                 effects.sort()
                 self.error(node.token, 'E0307',
-                    `'{self.records.shown(kind)}.to_string' performs {', '.join(effects)}, so its value needs a name`,
+                    `'{self.records.shown(kind, source_types=true)}.to_string' performs {', '.join(effects)}, so its value needs a name`,
                     help='Assign the value to a variable first')
             else:
                 let _ = self.require_call_effects(signature.effects, node.token)
@@ -109,7 +109,7 @@
         self.track_blocking_call(node, method.signature)
         if node.kind not in ['Identifier', 'ClassMemberAccess']:
             self.checked_methods.append(CheckedMethodUse(method.signature, node.token, 'E0307',
-                `'{self.records.shown(kind)}.to_string' performs Blocking, so its value needs a name`))
+                `'{self.records.shown(kind, source_types=true)}.to_string' performs Blocking, so its value needs a name`))
         else:
             self.class_text_uses.append(ClassTextUse(node, method.signature, kind))
         return true
@@ -171,7 +171,11 @@
         if (not self.printable_junctions(kind) or
                 is_c_pointer(kind) and not self.records.contains(kind) or
                 self.records.contains_callable(kind) or self.records.holds_task(kind) or self.holds_cursor(kind)):
-            let message = `print does not support argument type '{self.records.shown(kind, source_types=true)}'`
+            let label = self.method_value_label(value, self.records.shown(kind, source_types=true))
+            let message = `print does not support argument type '{label}'`
+            if self.method_value_reads.get(purity_site(value)) is string:
+                self.error(anchors.get(0), 'E0307', message, note='A function has no text', help=self.method_call_help(value))
+                return ''
             if self.check_composite_text(kind, anchors.get(0), 'E0307', message, {}):
                 self.error(anchors.get(0), 'E0307', message)
             return ''

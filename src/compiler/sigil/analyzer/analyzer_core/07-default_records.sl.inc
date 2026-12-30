@@ -8,12 +8,7 @@
         for field in layout.fields:
             if not field.has_default:
                 let name = `default_field{properties.len()}`
-                for declaration in node.children:
-                    if declaration.kind == 'RecordField' and declaration.value == field.name:
-                        let source = Node('RecordField', field.name, declaration.token, [])
-                        let owner = Node('RecordName', layout.source_name, node.token, [])
-                        defaults.set(name, Node('DerivedDefaultValue', field.kind, declaration.token, [owner, source]))
-                        break
+                defaults.set(name, Node('DerivedDefaultValue', field.kind, node.token, []))
                 properties.append(`{field.name}: {name}`)
         let lines = [`fn default_record{generics}() -> {record_type}:`,
                      `    return {record_type} \{ {', '.join(properties)} \}`]
@@ -30,3 +25,19 @@
         let bounds = self.derived_parameters(node.children.get(0), layout.generics, request.value)
         let children = [generated.children.get(0), generated.children.get(1), generated.children.get(2), bounds, generated.children.get(4)]
         return [Node(generated.kind, generated.value, generated.token, children)]
+
+    # Validate at the record declaration, before any call in a later body.
+    # The generated default function is visited after all source declarations.
+    fn check_record_default_fields(self, node: Node, layout: RecordLayout) -> None:
+        if layout.static_methods.get('default') is None:
+            return
+        for declaration in node.children:
+            if declaration.kind != 'RecordField':
+                continue
+            let field = layout.field(declaration.value)
+            if field is RecordField and not field.has_default:
+                let problem = self.derived_default_problem(field.kind, {})
+                if problem != '':
+                    let message = `'{node.value}' cannot derive Default: the field '{field.name}' does not have it`
+                    self.error(declaration.token, 'E0410', message, note=problem, help=self.default_help(problem))
+                    return

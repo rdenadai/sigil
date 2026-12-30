@@ -579,7 +579,7 @@
                 if not copied and not self.same_class_signature(own.signature, inherited):
                     self.invalid_overrides += 1
                     self.error(own.node.token, 'E0377', `Override '{name}' has incompatible signature`,
-                               note=self.inherited_signature_note(ancestor, inherited))
+                               note=self.inherited_signature_note(ancestor, inherited, own.signature))
                     return
             if class_modifier(own.node, 'OVERRIDE') != overrides:
                 let message = overrides ? `Method '{name}' overrides an inherited method and requires 'override'` : `'override' is only valid on a method that overrides an inherited method; '{name}' does not`

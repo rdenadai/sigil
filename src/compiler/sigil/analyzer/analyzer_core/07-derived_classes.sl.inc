@@ -1,4 +1,4 @@
-    fn unwrap_derived(self, node: Node) -> Node:
+    fn unwrap_derived(self, node: Node, validate: bool = true) -> Node:
         let subject = node
         let publicly = false
         let c_layout = false
@@ -18,13 +18,20 @@
         if names.len() == 0 and not c_layout:
             return node
         if names.len() != 0:
-            if subject.kind in ['RecordDeclaration', 'EnumDeclaration']:
+            if validate and subject.kind in ['RecordDeclaration', 'EnumDeclaration']:
                 for requested in names:
                     let name = requested.value
                     if name in ['Multipliable', 'Divisible']:
                         self.error(requested.token, 'E0410', `'{name}' cannot be derived`,
                                    note='A type decides what the product or the quotient of two of its values is',
                                    help='The protocols are Stringable, Equatable, Hashable, Comparable, Cloneable, Addable, Subtractable, Negatable, Default')
+                        return subject
+                    if name in ['Equatable', 'Cloneable', 'Hashable', 'Stringable']:
+                        let is_record = subject.kind == 'RecordDeclaration'
+                        let category = is_record ? 'record' : 'enum'
+                        let advice = is_record ? 'Remove it: a record derives only Comparable, Addable, Subtractable, Negatable, and Default' :
+                                     'Remove it: an enum derives only Comparable'
+                        self.error(requested.token, 'E0410', `Every {category} is {name} already`, help=advice)
                         return subject
                     if subject.kind == 'EnumDeclaration' and name == 'Default':
                         self.error(requested.token, 'E0410', 'An enum cannot derive Default',
@@ -175,12 +182,20 @@
                 if method.derived == 'Default' and field.initialized:
                     continue
                 let kind = self.records.substitute(field.kind, self.records.class_bindings(self.records.class_as(layout.self_kind, owner.name)))
-                if kind.contains('$'):
+                if kind.contains('$') and not (method.derived == 'Comparable' and self.records.base(kind) in ['list', 'map', 'set']):
                     continue
                 let problem = self.derive_field_problem(kind, method, layout.generics)
                 if problem != '':
                     let anchor = owner.name == layout.name ? field.node.token : method.node.token
-                    let help = problem.ends_with('without an end') ? 'Give one of the fields a default, or make it an `Option`' : ''
+                    let help = self.default_help(problem)
+                    if method.derived == 'Cloneable':
+                        let failure = self.records.clone_problem(kind, layout.generics)
+                        if failure is CloneProblem:
+                            help := failure.help
+                    if method.derived == 'Comparable':
+                        let failure = self.records.order_problem(kind, layout.generics)
+                        if failure is OrderProblem:
+                            help := failure.help
                     self.error(anchor, 'E0410', `'{layout.node.value}' cannot derive {method.derived}: the field '{name}' does not have it`, note=problem, help=help)
                     break
 
@@ -234,7 +249,10 @@
         let name = method.signature.name
         let task = self.records.holds_task(kind)
         if method.derived == 'Comparable':
-            return self.records.orderable(kind, active) ? '' : `Values of type {shown} have no order`
+            let ordering = self.records.order_problem(kind, active)
+            if ordering is OrderProblem:
+                return ordering.note != '' ? ordering.note : `Values of type {self.records.shown(kind, source_types=true)} have no order`
+            return ''
         if method.derived == 'Equatable':
             return task ? 'Task values have no ==' : ''
         if method.derived == 'Hashable':

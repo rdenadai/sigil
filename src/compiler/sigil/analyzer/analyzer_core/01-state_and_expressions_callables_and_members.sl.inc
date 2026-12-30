@@ -222,6 +222,8 @@
                     self.note_callable_default(node.token, index, '', '')
                 self.annotate(node, result, '@callable-signature', target.name, binding_index=index, variant=target.module_name)
                 return result
+        if target is None and self.snapshot_missing_argument(node, index, arguments.len()):
+            return ''
         let expanded = Node(node.kind, node.value, node.token, arguments)
         let indices: list[string] = []
         let result = self.check_callable_arguments(expanded, effective, self.bindings.get(index).callable_required, indices)

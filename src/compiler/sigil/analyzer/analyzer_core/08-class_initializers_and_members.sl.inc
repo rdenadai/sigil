@@ -28,11 +28,15 @@
             self.bindings.append(Binding { name: field.qualified_name, type_name: field.kind, scope: 'module',
                                            token: field.node.token, mutable: not field.constant })
 
-    fn inherited_signature_note(self, owner: ClassLayout, signature: Signature) -> string:
+    fn inherited_signature_note(self, owner: ClassLayout, signature: Signature, replacement: Signature) -> string:
+        let renamed: map[string, string] = {}
+        if replacement.generics.names.len() == signature.generics.names.len():
+            for index in 0..signature.generics.names.len():
+                renamed.set(`${signature.generics.names.get(index)}`, `${replacement.generics.names.get(index)}`)
         let arguments: list[string] = []
         for item in signature.parameter_types:
-            arguments.append(self.records.shown(item, source_types=true))
-        let result = self.records.shown(signature.return_type, source_types=true)
+            arguments.append(self.records.shown(self.records.substitute(item, renamed), source_types=true))
+        let result = self.records.shown(self.records.substitute(signature.return_type, renamed), source_types=true)
         return `The method of '{owner.node.value}' takes ({', '.join(arguments)}) and returns {result}`
 
     checking_static_initializer: bool = false
@@ -183,7 +187,10 @@
                     self.scope := previous_scope
                     self.collecting_effects := enclosing
                     if actual != '' and not self.can_store(field.kind, actual, value) and not (floating_type(field.kind) and signed_integer_literal(value) is not None):
-                        self.error(member.token, 'E0300', `Cannot assign {self.records.shown(actual)} to {self.records.shown(field.kind)}`, help=self.place_help(value, actual, field.kind, ''))
+                        let wanted = self.records.shown(field.kind, source_types=true)
+                        let given = self.records.shown(actual, source_types=true)
+                        self.error(member.token, 'E0300', `Cannot assign {given} to {wanted}`,
+                                   help=self.place_help(value, actual, field.kind, `Provide a value of type {wanted}`))
             else if member.kind == 'ClassMethod':
                 let method = layout.methods.get(member.value)
                 if method is ClassMethod and method.is_abstract:
@@ -197,15 +204,19 @@
                         self.start_constructor(layout, method)
                     if self.errors.len() == initial_errors:
                         self.function_body(method.signature, `{layout.node.value}.{member.value}`, not method.is_static)
-                        if self.constructor and self.errors.len() == initial_errors and self.unsupported is None:
-                            self.check_constructor_initialization(member.token)
+                        if self.constructor and self.unsupported is None:
+                            if self.errors.len() == initial_errors or self.uninitialized_return:
+                                self.check_constructor_initialization(member.token)
                     self.constructor := false
                     self.active_generics := layout.generics
         self.current_class := ''
         self.active_generics := self.empty_generics
         self.statics.context := ''
 
+    uninitialized_return: bool = false
+
     fn start_constructor(self, layout: ClassLayout, method: ClassMethod) -> None:
+        self.uninitialized_return := false
         self.initialized_fields := {}
         self.assigned_fields := {}
         self.super_anchor := None
@@ -278,6 +289,7 @@
                 if not self.assigned_fields.contains(name) and self.records.base(field.kind) != 'Option':
                     missing.append(name)
         if missing.len() != 0:
+            self.uninitialized_return := true
             missing.sort()
             self.error(token, 'E0367', `Constructor does not initialize field(s): {', '.join(missing)}`)
 

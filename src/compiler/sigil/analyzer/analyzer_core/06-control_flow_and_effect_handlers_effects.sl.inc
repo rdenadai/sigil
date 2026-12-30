@@ -34,8 +34,12 @@
                 if kind == '':
                     return
                 kinds.append(kind)
-            let returned = self.annotation(header.get(1).children.get(0))
+            let result = header.get(1).children.get(0)
+            let before = self.errors.len()
+            let returned = self.annotation(result)
             if returned == '':
+                if self.errors.len() > before and self.errors.get(before).code == 'E0361':
+                    self.errors.set(before, AnalysisIssue { ...self.errors.get(before), token: operation.token })
                 return
             catalog.operations.set(operation.value, Signature(operation.value, operation.token, parameters,
                                                               kinds, returned, [], self.empty_generics))
@@ -237,6 +241,7 @@
             else:
                 for statement in 0..(count - 2):
                     body.append(clause.children.get(statement))
+            let missing_result = bindings.value != 'short' and block_falls_through(body)
             self.enter_scope()
             for part in 0..bindings.children.len():
                 let parameter = bindings.children.get(part)
@@ -271,7 +276,7 @@
             self.handler_subject_depth := outer_subject
             self.loop_depth := enclosing_loop
             self.leave_scope()
-            if bindings.value != 'short' and block_falls_through(body):
+            if missing_result:
                 self.error(clause.token, 'E0375', 'Handler clause must return a handle result or abort')
                 return ''
             self.annotate(clause, result, '@effect-clause', clause.children.get(count - 2).value)
@@ -289,7 +294,7 @@
                 continue
             let definition = self.effect_catalog.get(name.value)
             if definition is not EffectOperations:
-                self.error(name.token, 'E0361', `Unknown effect '{name.value}'`)
+                self.error(effects.token, 'E0361', `Unknown effect '{name.value}'`)
                 return None
             required.append(definition.canonical)
         return required
@@ -434,7 +439,8 @@
         if read is string:
             let name = node.kind == 'ClassMemberAccess' ? `{node.value}.{read}` : read
             let call = self.records.arguments(result).len() == 1 ? `{name}()` : `{name}(...)`
-            self.error(node.token, 'E0371', `The method '{read}' is not called`, help=''.join(['Did you mean `', call, '`?']))
+            let member = node.children.get(node.kind == 'ClassMemberAccess' ? 0 : node.children.len() - 1)
+            self.error(member.token, 'E0371', `The method '{read}' is not called`, help=''.join(['Did you mean `', call, '`?']))
             return
         let task = self.records.base(result) == 'Task'
         let spawned = task and self.already_spawned(node)

@@ -423,7 +423,9 @@
             let problem = self.order_problem(part, active, depth, visited)
             if problem is OrderProblem:
                 let reason = problem.note == '' ? `Values of type {self.shown(part, source_types=true)} have no order` : problem.note
-                return OrderProblem { note: `Field '{layout.source_name}.{field.name}': {reason}`, help: problem.help }
+                let labels = layout.source_name.split('.')
+                let name = labels.get(labels.len() - 1)
+                return OrderProblem { note: `Field '{name}.{field.name}': {reason}`, help: problem.help }
         return None
 
     pub fn merges_key_values(self, target: string, source: string) -> bool:

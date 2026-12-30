@@ -14,7 +14,11 @@
                            actual: string, parent_pool: bool = false) -> None:
         let name = signature.parameters.get(position).value
         let target = self.records.shown(wanted, source_types=true)
-        let source = self.records.shown(actual, source_types=true).replace('@open', 'Unknown')
+        let source = self.method_value_label(value, self.records.shown(actual, source_types=true).replace('@open', 'Unknown'))
+        if self.records.base(actual).starts_with('fn:') and not callable_effects(actual).contains('Blocking'):
+            let target_function = self.top_level_routine(value)
+            if target_function is Signature and target_function.blocking:
+                source := ''.join([source, ' & {Blocking}'])
         let message = (parent_pool ? `Super argument '{name}' type mismatch` :
                        `Argument {position + 1} expects {target}, got {source}`)
         let help = parent_pool ? '' : self.place_help(value, actual, wanted, `Pass a value of type {target}`)
@@ -24,7 +28,7 @@
     # As in type_system/assignability.py, identify the first source
     # alternative that failed conversion, including a nested collection.
     fn union_conversion_note(self, target: string, source: string, note: string = '') -> string:
-        if not source.contains('Union['):
+        if not source.contains('Union[') and not target.contains('Union['):
             return note
         let shape = self.records.base(source)
         if shape == 'Union':
@@ -36,6 +40,14 @@
                     let detail = `{failed}, a member of {union_name}, does not convert to {wanted}`
                     return note == '' ? detail : `{note}. {detail}`
             return note
+        if self.records.base(target) == 'Union':
+            let name = self.records.shown(target, source_types=true)
+            if not name.starts_with('Union['):
+                let members: list[string] = []
+                for member in self.records.arguments(target):
+                    members.append(self.records.shown(member, source_types=true))
+                let detail = `{name} is Union[{', '.join(members)}]`
+                return note == '' ? detail : `{note}. {detail}`
         if self.records.base(target) == 'Option' and shape != 'Option':
             return self.union_conversion_note(self.records.arguments(target).get(0), source, note)
         if shape == self.records.base(target) and shape in ['list', 'set', 'map', 'tuple', 'tuple...', 'array', 'Option', 'Result']:
@@ -48,6 +60,8 @@
         return note
 
     fn place_help(self, value: Node, source: string, target: string, fallback: string) -> string:
+        if not self.records.is_callable_kind(target) and self.method_value_reads.get(purity_site(value)) is string:
+            return self.method_call_help(value)
         let tick = '`'
         let shown = self.records.shown(target, source_types=true)
         if source == 'none':

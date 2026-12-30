@@ -371,8 +371,10 @@
                 return 'bool'
             let ordered = self.records.orderable(left, self.active_generics)
             if (left != right and not widened_float and not option_equality and not (equality and with_complex)) or (not equality and not ordered):
-                self.error(node.token, 'E0300', `Cannot compare {self.compared_storage_name(left)} with {self.compared_storage_name(right)}`,
-                           note=equality ? self.comparison_choices(left, right) : '')
+                let first = self.method_value_label(lhs, self.compared_storage_name(left))
+                let second = self.method_value_label(rhs, self.compared_storage_name(right))
+                self.error(node.token, 'E0300', `Cannot compare {first} with {second}`,
+                           note=equality ? self.comparison_choices(left, right) : '', help=self.operand_call_help(lhs, rhs))
                 return ''
             return 'bool'
         let method = arithmetic_method(operator)
@@ -454,7 +456,12 @@
                 self.annotate(node, left, '@generic-arithmetic', arithmetic_method(operator))
                 return left
         if left != right or not numeric_type(left):
-            self.error(node.token, 'E0300', `Cannot perform operation '{operator}' between {left} and {right}`)
+            if self.method_value_reads.get(purity_site(lhs)) is string:
+                left := self.method_value_label(lhs, self.records.shown(left))
+            if self.method_value_reads.get(purity_site(rhs)) is string:
+                right := self.method_value_label(rhs, self.records.shown(right))
+            self.error(node.token, 'E0300', `Cannot perform operation '{operator}' between {left} and {right}`,
+                       help=self.operand_call_help(lhs, rhs))
             return ''
         if bitwise and not integer_type(left):
             self.error(node.token, 'E0300', `Operator '{operator}' requires integer operands`)

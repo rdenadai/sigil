@@ -507,7 +507,7 @@
             return
         else if not self.can_store(declared, actual, initializer, node.token):
             let wanted = self.records.shown(declared, source_types=true)
-            let supplied = self.records.shown(actual, source_types=true).replace('@open', 'Unknown')
+            let supplied = self.method_value_label(initializer, self.records.shown(actual, source_types=true).replace('@open', 'Unknown'))
             self.error(node.token, 'E0300', `Cannot assign {supplied} to {wanted}`,
                        note=self.union_conversion_note(declared, actual, `The declaration requires {wanted}`),
                        help=self.place_help(initializer, actual, declared, `Provide a value of type {wanted}`))

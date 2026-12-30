@@ -54,6 +54,12 @@
         let notes: list[string] = []
         let failure = self.records.value_conformance(concrete, target, generics, notes)
         if failure != '':
+            if target in ['Cloneable', 'sigil_module_3_std_8_language_4_core___Cloneable']:
+                let problem = self.records.clone_problem(concrete, generics)
+                if problem is CloneProblem and problem.derived_field:
+                    let name = self.records.shown(concrete, source_types=true)
+                    return AnalysisIssue { token: token, code: 'E0305', message: `'{name}' has no 'clone'`,
+                                           note: problem.note, help: problem.help }
             return AnalysisIssue { token: token, code: 'E0305', message: failure, note: notes.get(0, '') }
         let interface_layout = self.records.protocol_layout(target)
         if (interface_layout is RecordLayout and self.classes.get(self.records.base(concrete)) is None and

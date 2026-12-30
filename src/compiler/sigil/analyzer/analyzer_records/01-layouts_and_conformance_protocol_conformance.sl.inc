@@ -178,7 +178,7 @@
         visited.add(required)
         let protocol_name = self.base(required)
         if actual.slice(0, 1) == '$':
-            return self.covers(actual, required, active) ? '' : bound_failure(actual, protocol_name)
+            return self.covers(actual, required, active) ? '' : bound_failure(self.shown(actual, source_types=true), protocol_name)
         if protocol_name.starts_with('.row.'):
             let row = self.protocol_layout(required)
             if row is RecordLayout:
@@ -190,14 +190,14 @@
                 for method in expected.methods.values():
                     for parameter in method.signature.parameter_types:
                         if parameter.contains('$Self'):
-                            return bound_failure(self.shown(actual), protocol_name)
-            return self.extends_protocol(actual, required) ? '' : bound_failure(self.shown(actual), protocol_name)
+                            return bound_failure(self.shown(actual, source_types=true), protocol_name)
+            return self.extends_protocol(actual, required) ? '' : bound_failure(self.shown(actual, source_types=true), protocol_name)
         let layout = self.get(actual)
         let required_layout = self.protocol_layout(required)
         if required_layout is RecordLayout and required_layout.associated_types.len() > 0 and self.arguments(required).contains('.associated'):
             return self.associated_conformance(actual, required, required_layout, active, visited)
         if self.is_callable_kind(actual):
-            return bound_failure(self.shown(actual), protocol_name)
+            return bound_failure(self.shown(actual, source_types=true), protocol_name)
         let object_layout = self.class_layouts.get(self.base(actual))
         let refined = self.refinements.get(actual)
         if protocol_name == CORE_DEFAULT and (self.base(actual) in ['array', 'tuple'] or
@@ -292,11 +292,11 @@
                 if member is RecordField and self.substitute(member.kind, self.bindings(layout, actual)) == 'string':
                     return ''
                 return `Protocol 'Error' field 'message' has incompatible type`
-            return bound_failure(actual, protocol_name)
+            return bound_failure(self.shown(actual, source_types=true), protocol_name)
         if object_layout is ClassLayout and protocol_name == 'Comparable':
             if self.orderable(actual, active):
                 return ''
-            return self.has_core_method(actual, 'compare') ? bound_failure(self.shown(actual), protocol_name) :
+            return self.has_core_method(actual, 'compare') ? bound_failure(self.shown(actual, source_types=true), protocol_name) :
                    `Protocol 'Comparable' requires method 'compare'`
         let arithmetic = match protocol_name:
             'Addable' => 'add'
@@ -313,7 +313,7 @@
                 let implementation = owner.methods.get(arithmetic)
                 if implementation is ClassMethod and not implementation.signature.blocking and not implementation.signature.asynchronous:
                     return self.derived_arithmetic_problem(actual, owner, implementation, active)
-            return bound_failure(self.shown(actual), protocol_name)
+            return bound_failure(self.shown(actual, source_types=true), protocol_name)
         if arithmetic != '' and layout is RecordLayout and self.record_arithmetic(actual, arithmetic) is Signature:
             let bindings = self.bindings(layout, actual)
             for field in layout.fields:
@@ -345,7 +345,7 @@
             return ''
         if layout is RecordLayout:
             return `Record '{layout.source_name}' cannot conform to protocol '{protocol_name}' with methods`
-        return bound_failure(actual, protocol_name)
+        return bound_failure(self.shown(actual, source_types=true), protocol_name)
 
     pub fn protocol_bindings(self, layout: RecordLayout, kind: string, receiver: string) -> map[string, string]:
         let bound: map[string, string] = {'$Self': receiver}

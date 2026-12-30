@@ -52,9 +52,8 @@
         let value = source
         loop value.kind == 'Parenthesized':
             value := value.children.get(0)
-        if pattern.kind == 'IdentifierPattern' and value.kind == 'Identifier':
-            let origin = self.lookup(value.value)
-            if value.value == 'self' or self.receiver_aliases.contains(origin):
+        if pattern.kind == 'IdentifierPattern':
+            if self.may_be_receiver(value, {}):
                 receivers.add(pattern.value)
         else if pattern.kind == 'TuplePattern' and value.kind == 'TupleLiteral':
             for i in 0..pattern.children.len():
@@ -100,6 +99,8 @@
         let names: set[string] = {}
         if not self.destructured_leaves(pattern, kind, leaves, names):
             self.recover_destructured_names(node, pattern, before)
+            return
+        if self.constructor and not self.constructor_pattern_reads(pattern, value):
             return
         let replacing = node.kind == 'DestructuringAssignment'
         if not replacing and self.invalid_none_binding(pattern, value, kind):
@@ -169,6 +170,8 @@
                     self.annotate(target, leaf.kind, binding.module_name, binding.name)
                     continue
                 self.note_local_write(index)
+                if self.constructor and self.local_names.get(target.value, -1) == index:
+                    let _ = self.receiver_aliases.remove(index)
                 if receivers.contains(target.value):
                     self.receiver_aliases.add(index)
                     self.receiver_values.add(index)

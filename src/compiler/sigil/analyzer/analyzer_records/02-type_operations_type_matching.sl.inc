@@ -380,7 +380,7 @@
                     for entry in effects.children:
                         let name = entry.value == 'Blocking' ? 'Blocking' : self.effect_names.get(entry.value)
                         if name is not string:
-                            return Err(AnalysisIssue { token: entry.token, code: 'E0361', message: `Unknown effect '{entry.value}'` })
+                            return Err(AnalysisIssue { token: effects.token, code: 'E0361', message: `Unknown effect '{entry.value}'` })
                         if not required.contains(name):
                             required.append(name)
                     end -= 1

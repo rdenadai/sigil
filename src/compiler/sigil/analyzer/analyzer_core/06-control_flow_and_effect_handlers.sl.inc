@@ -3,6 +3,8 @@
         let all_return = true
         let initial = self.initialized_fields
         let initial_assigned = self.assigned_fields
+        let aliases = self.receiver_aliases
+        let after: set[int64] = {}
         let outcomes: list[set[string]] = []
         let assigned: list[set[string]] = []
         let reachable: list[map[int64, string]] = []
@@ -22,6 +24,7 @@
             if self.constructor:
                 self.initialized_fields := self.copy_fields(initial)
                 self.assigned_fields := self.copy_fields(initial_assigned)
+                self.receiver_aliases := self.copy_pending(aliases)
             let body = branch.children
             if branch.kind == 'ElseStatement':
                 possible := false
@@ -30,7 +33,7 @@
                 let predicate = branch.children.get(0)
                 let condition = self.expression_type(predicate)
                 if condition != '' and not self.records.accepts('bool', condition):
-                    self.error(branch.token, 'E0300', 'If condition requires bool')
+                    self.error(branch.token, 'E0300', 'If condition requires bool', help=self.method_call_help(predicate))
                     return false
                 # The condition runs on both paths. Only the body is optional.
                 next_numbers := self.copy_integers()
@@ -58,6 +61,9 @@
             if self.constructor:
                 outcomes.append(self.initialized_fields)
                 assigned.append(self.assigned_fields)
+                for index in self.receiver_aliases:
+                    if index < outer:
+                        after.add(index)
         if possible:
             numbers.append(next_numbers)
             pending_paths.append(next_pending)
@@ -71,6 +77,9 @@
             if not exits:
                 outcomes.append(initial)
                 assigned.append(initial_assigned)
+                for index in aliases:
+                    after.add(index)
+            self.receiver_aliases := after
             self.initialized_fields := self.common_fields(outcomes)
             self.assigned_fields := self.common_fields(assigned)
         return exits and all_return
@@ -117,6 +126,8 @@
         return snapshot
 
     fn end_repeated_narrowing(self, body: list[Node], condition: list[Node], on_break: bool = false) -> None:
+        if self.constructor and not on_break:
+            self.loop_receiver_aliases(body)
         if self.narrowed.len() == 0:
             return
         let writes = on_break ? loop_break_names(body) : loop_repeated_names(body, condition)
@@ -135,7 +146,7 @@
         if condition.len() > 0:
             let actual = self.expression_type(condition.get(0))
             if actual != '' and not self.records.accepts('bool', actual):
-                self.error(node.token, 'E0300', 'Loop condition requires bool')
+                self.error(node.token, 'E0300', 'Loop condition requires bool', help=self.method_call_help(condition.get(0)))
                 return false
         let never_entered = condition.len() > 0 and condition.get(0).kind == 'BooleanLiteral' and condition.get(0).value == 'false'
         let facts = never_entered ? self.copy_integers() : {}
@@ -594,7 +605,8 @@
                 if node.children.len() != 0:
                     let value = node.children.get(0)
                     if value.kind != 'Identifier' or value.value != 'self':
-                        self.error(node.token, 'E0378', 'A constructor returns the new object, and no other value')
+                        self.error(node.token, 'E0378', 'A constructor returns the new object, and no other value',
+                                   help='Remove the value. To choose or reuse an object, write a static method that returns it')
                         return true
                 self.check_constructor_initialization(node.token)
                 if node.children.len() != 0:

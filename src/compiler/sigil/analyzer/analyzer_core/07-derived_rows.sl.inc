@@ -99,6 +99,21 @@
                         if index >= 0:
                             layout.static_methods.set(name, self.signatures.get(index))
 
+    fn invalid_order_field(self, owner: Node, declaration: Node, layout: RecordLayout) -> bool:
+        for field in declaration.children:
+            if field.kind != 'RecordField':
+                continue
+            let item = layout.field(field.value)
+            if item is RecordField:
+                let failure = self.records.order_problem(item.kind, layout.generics)
+                if failure is OrderProblem:
+                    let shown = self.records.shown(item.kind, source_types=true)
+                    let note = failure.note == '' ? `Values of type {shown} have no order` : failure.note
+                    let message = `'{owner.value}' cannot derive Comparable: the field '{field.value}' does not have it`
+                    self.error(field.token, 'E0410', message, note=note, help=failure.help)
+                    return true
+        return false
+
     fn check_derived_ordering(self, nodes: list[Node]) -> None:
         for node in nodes:
             let record_layout = node.kind == 'RecordDeclaration' ? self.records.get(node.value) : None
@@ -121,6 +136,13 @@
                 continue
             let problem = self.records.order_problem(kind, self.empty_generics)
             if problem is OrderProblem:
+                if record_layout is RecordLayout and self.invalid_order_field(node, node, record_layout):
+                    return
+                if enumeration is EnumLayout:
+                    for variant in node.children:
+                        let fields = self.records.get(enumeration.records.get(variant.value.split('.').get(1, variant.value), ''))
+                        if fields is RecordLayout and self.invalid_order_field(node, variant, fields):
+                            return
                 let note = problem.note == '' ? 'The fields of the type do not have a finite order' : problem.note
                 self.error(node.token, 'E0410', `'{node.value}' cannot derive Comparable`, note=note, help=problem.help)
 
