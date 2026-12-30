@@ -426,7 +426,7 @@
         if operation.return_type != 'none' and not self.suspension_type(operation.return_type):
             return Err(unsupported(clause))
         for parameter in operation.parameter_types:
-            if not self.suspension_type(parameter):
+            if parameter != 'none' and not self.suspension_type(parameter):
                 return Err(unsupported(clause))
         let subject = node.children.get(0)
         let id = self.next_label()

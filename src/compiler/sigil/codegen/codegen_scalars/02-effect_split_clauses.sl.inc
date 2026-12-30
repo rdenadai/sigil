@@ -2,6 +2,9 @@
     # once. Continuations get their own local slots; the unused original
     # also runs its cleanup.
     fn handle_single_suspension(self, original: Node, clause: Node, kind: string) -> Result[Operand, CodegenError]:
+        let projected = try self.local_try_projection(original, clause, kind)
+        if projected is Operand:
+            return Ok(projected)
         let placeholders: list[string] = []
         let result = self.lower_single_suspension(original, clause, kind, placeholders)
         for id in placeholders:

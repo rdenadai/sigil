@@ -670,7 +670,7 @@
             return '0'
         return self.output(call)
 
-    # A sibling operation with no inputs and a literal tail resume has
+    # A sibling operation with only literal None inputs and a tail resume has
     # neither pre-resume effects nor a pending suffix. Replace direct
     # requests only, leaving nested handler scopes and closures alone.
     fn inline_literal_answers(self, node: Node, clause: Node, statements: list[Node]) -> list[Node]:
@@ -696,8 +696,12 @@
     fn replace_literal_answer(self, node: Node, answers: map[string, Node]) -> Node:
         if node.children.len() == 0 or node.kind in ['HandleExpression', 'LambdaExpression', 'FunctionDeclaration']:
             return node
-        if node.kind == 'PerformExpression' and node.children.len() == 1:
-            let value = answers.get(self.effect_key(node.children.get(0)))
+        if node.kind == 'PerformExpression':
+            # Skip only a literal. A call returning None must still run.
+            for index in 0..(node.children.len() - 1):
+                if node.children.get(index).kind != 'NoneLiteral':
+                    return node
+            let value = answers.get(self.effect_key(node.children.get(node.children.len() - 1)))
             if value is Node and self.node_kind(node) == self.node_kind(value):
                 return value
             return node

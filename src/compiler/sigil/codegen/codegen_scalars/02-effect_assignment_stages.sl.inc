@@ -5,12 +5,16 @@
     fn normalize_effect_writes(self, routine: Signature, statements: list[Node], operation: string,
                                placeholders: list[string]) -> list[Node]:
         let commands: list[Node] = []
-        for statement in statements:
-            if not self.contains_suspended_write(statement, operation):
+        for statement in self.unroll_template_writes(statements, operation):
+            let candidate = statement
+            if statement.kind == 'AssignmentExpression' and statement.children.len() == 2:
+                let source = self.project_write_calls(statement.children.get(1), operation, placeholders)
+                candidate := Node(statement.kind, statement.value, statement.token, [statement.children.get(0), source])
+            if not self.contains_suspended_write(candidate, operation):
                 commands.append(statement)
                 continue
             let staged: list[Node] = []
-            let replacement = self.stage_write_operand(routine, statement, operation, staged, placeholders)
+            let replacement = self.stage_write_operand(routine, candidate, operation, staged, placeholders)
             if replacement is not Node:
                 commands.append(statement)
                 continue
@@ -32,6 +36,16 @@
 
     fn stage_write_operand(self, routine: Signature, node: Node, operation: string, staged: list[Node],
                            placeholders: list[string]) -> Option[Node]:
+        if node.kind == 'EffectWriteCall':
+            let first = node.children.get(0)
+            if first.kind == 'PerformExpression':
+                let ignored = self.stage_write_operand(routine, first, operation, staged, placeholders)
+                if ignored is not Node:
+                    return None
+                return node.children.get(1)
+            let step = Node('EffectWriteInput', '', first.token, [first])
+            let _ = self.stage_binding(step, self.node_kind(first), staged, placeholders)
+            return self.stage_write_operand(routine, node.children.get(1), operation, staged, placeholders)
         if node.kind == 'PerformExpression':
             let kind = self.node_kind(node)
             if not self.suspension_type(kind) or self.effect_key(node.children.get(node.children.len() - 1)) != operation:
@@ -78,7 +92,7 @@
                 return None
             return Node(node.kind, node.value, node.token, [member])
         if node.kind not in ['ReturnStatement', 'VariableDeclaration', 'ConstantDeclaration', 'DestructuringDeclaration',
-                             'BinaryExpression', 'Parenthesized', 'StringTemplate', 'TupleLiteral', 'CallExpression']:
+                             'BinaryExpression', 'Parenthesized', 'StringTemplate', 'TupleLiteral', 'ListLiteral', 'CallExpression']:
             return None
         let parts: list[Node] = [...node.children]
         let pending = self.count_effect_requests([node], operation)
@@ -88,6 +102,11 @@
             let child = parts.get(index)
             let count = self.count_effect_requests([child], operation)
             if count == 0:
+                if (child.kind in ['Identifier', 'ClassMemberAccess'] and self.direct_effect_target(child) and
+                    self.suspension_type(self.node_kind(child))):
+                    let read = Node('EffectWriteInput', '', child.token, [child])
+                    parts.set(index, self.stage_binding(read, self.node_kind(child), staged, placeholders))
+                    continue
                 if child.kind not in ['TemplateText', 'TypeAnnotation', 'IntegerLiteral', 'BooleanLiteral', 'StringLiteral']:
                     return None
                 continue
