@@ -165,4 +165,3 @@
             if member.kind == 'CallExpression':
                 return `it uses the call of '{member.value}'`
         return 'it uses code that has no exact translation'
-
