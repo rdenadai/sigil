@@ -279,6 +279,14 @@
             'divide' => 'a / b'
             _ => ''
 
+    fn check_finishing_operator(self, member: Node, kinds: list[string], result: string, receiver: string) -> bool:
+        let operator = self.finishing_operator(member.value, kinds, result, receiver)
+        if operator == '':
+            return true
+        self.error(member.token, 'E0411', ''.join([`'{member.value}' cannot have @finishes, because `, '`', operator, '` calls it']),
+                   help='Remove @finishes, or give the method another name')
+        return false
+
     fn declare_class_method(self, layout: ClassLayout, member: Node) -> None:
         let fn_node = member.children.get(1)
         let header = fn_node.children
@@ -372,12 +380,8 @@
                     self.skip(part.token)
                     return
         let finishing = member.children.len() > 2 and member.children.get(2).kind == 'FinishingReceiver'
-        if finishing:
-            let operator = self.finishing_operator(member.value, kinds, result, layout.self_kind)
-            if operator != '':
-                self.error(member.token, 'E0411', ''.join([`'{member.value}' cannot have @finishes, because `, '`', operator, '` calls it']),
-                           help='Remove @finishes, or give the method another name')
-                return
+        if finishing and not self.check_finishing_operator(member, kinds, result, layout.self_kind):
+            return
         let generated = first_yield(body)
         let element = ''
         if generated is Node:

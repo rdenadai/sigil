@@ -336,6 +336,8 @@
             let written = type_source(returns.get(0))
             self.error(method.token, 'E0386', `Protocol '{layout.source_name}' method '{method.value}' uses unsupported nested Self type '{written}'`)
             return
+        if finishing and not self.check_finishing_operator(method, kinds, output, '$Self'):
+            return
         let produced = asynchronous ? self.records.apply_type('Task', [output]) : output
         let signature = Signature(method.value, method.token, parameters, kinds, produced, [], self.empty_generics)
         signature.finish_parameter := finishing ? 'self' : ''
