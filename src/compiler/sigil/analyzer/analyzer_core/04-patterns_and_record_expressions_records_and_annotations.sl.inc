@@ -317,8 +317,13 @@
                 return ''
             if entry is RecordField:
                 let hint = generic ? self.records.substitute(entry.kind, found) : entry.kind
-                let unbound = generic and self.open_depth > 0 and hint.contains('$') and self.needs_collection_context(value)
+                let gather = generic and hint.contains('$') and value.kind == 'RecordLiteral'
+                let unbound = gather or generic and self.open_depth > 0 and hint.contains('$') and self.needs_collection_context(value)
+                if gather:
+                    self.open_depth += 1
                 let actual = self.expression_type(value, unbound ? '' : hint)
+                if gather:
+                    self.open_depth -= 1
                 if actual == '':
                     return ''
                 let placed = generic and not self.is_open(actual) ? self.fit_generic_argument(hint, actual, value) : actual

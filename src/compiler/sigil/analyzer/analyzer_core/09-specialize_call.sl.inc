@@ -60,8 +60,11 @@
                     continue
                 let hint = json ? JSON_TYPE :
                     (value.kind == 'MatrixLiteral' and matrix_context(resolved, self.records).starts_with('$') ? '' : resolved)
-                let collect = infer_remaining and written.contains('$') and value.kind in ['TupleLiteral', 'RecordLiteral', 'ListLiteral', 'MapLiteral', 'SetLiteral', 'ArrayLiteral']
+                let collect = infer_remaining and written.contains('$') and value.kind in ['TupleLiteral', 'RecordLiteral', 'ListLiteral', 'MapLiteral', 'SetLiteral', 'ArrayLiteral',
+                    'CoalesceExpression', 'Parenthesized', 'TernaryExpression', 'MatchExpression']
                 if collect:
+                    if hint.contains('$') and value.kind == 'CoalesceExpression':
+                        hint := ''
                     self.open_depth += 1
                 actual := self.expression_type(value, hint)
                 if collect:
@@ -108,6 +111,16 @@
                 let wanted = self.records.substitute(inferred, contextual)
                 let actual = actual_types.get(index)
                 if self.is_open(actual):
+                    # Two arguments of the same parameter type may each
+                    # supply the slot the other leaves open.
+                    let siblings: list[string] = []
+                    for sibling in dependent:
+                        if signature.parameter_types.get(sibling) == template and self.is_open(actual_types.get(sibling)):
+                            siblings.append(actual_types.get(sibling))
+                    if siblings.len() > 1:
+                        let choices = self.fitting_open_types(actual, self.common_open_types(siblings))
+                        if choices.len() == 1:
+                            actual := self.close_type(actual, choices.get(0))
                     let closed = self.close_type(actual, wanted)
                     if self.is_open(closed) or closed.contains('$') and wanted.contains('$') and self.active_generics.names.len() == 0:
                         if not self.reject_open_literal(value, '', []):
