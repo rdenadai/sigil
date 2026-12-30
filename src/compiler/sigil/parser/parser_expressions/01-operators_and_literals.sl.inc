@@ -311,6 +311,11 @@ export class ExpressionParser:
             return self.braces(depth)
         if token.kind == '`':
             return self.interpolation(depth)
+        # The lexer uses COMPLEX for the keyword and imaginary literals.
+        # Both have the same width as their spelling, even before a dot.
+        if token.kind == 'COMPLEX' and token.value != 'complex':
+            let _ = self.advance()
+            return Ok(Node('ComplexLiteral', token.value, token, []))
         let following = self.tokens.get(self.position + 1).kind
         let type_member = token.value.len() == token.end_column - token.column and (
             (type_annotation(token.kind) and token.kind != 'NONE' and token.kind != 'ELLIPSIS' and token.kind != 'SELF_TYPE' and following == '.')
@@ -366,7 +371,6 @@ export class ExpressionParser:
             'SUPER' => 'Identifier'
             'INTEGER' => 'IntegerLiteral'
             'FLOAT' => 'FloatLiteral'
-            'COMPLEX' => 'ComplexLiteral'
             'CUSTOM_NUMERIC' => 'CustomNumericLiteral'
             'BOOLEAN' => 'BooleanLiteral'
             'STRING' => 'StringLiteral'
