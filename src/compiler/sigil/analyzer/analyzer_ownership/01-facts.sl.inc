@@ -1,10 +1,11 @@
 from analyzer_patterns import irrefutable
+from analyzer_effects import EffectOperations, HandlerCoverage
 from lexer_core import Token
 from parser_ast import Node
 from analyzer_classes import ClassLayout, ClassMethod
 from analyzer_purity import purity_site
 from analyzer_records import RecordLayouts
-from analyzer_symbols import AnalysisIssue, Binding, Signature
+from analyzer_symbols import AnalysisIssue, Binding, GenericParameters, Signature
 
 export record OwnershipResult:
     issue: Option[AnalysisIssue] = None
@@ -19,6 +20,7 @@ class OwnedPlace:
     pub ended: Option[Token] = None
     pub reason: string = ''
     pub held: bool = false
+    pub held_depth: int64 = -1
 
     fn new(name: string, kind: string, word: string, declared: Token):
         self.name = name
@@ -71,6 +73,10 @@ class OwnedTry:
 
 class OwnershipWalker:
     tries: list[OwnedTry] = []
+    handlers: list[HandlerCoverage] = []
+    catalog: map[string, EffectOperations]
+    enclosing: map[string, OwnedPlace] = {}
+    outward: list[tuple[Token, string, string, list[string]]] = []
     running: Option[Node] = None
     places: map[string, OwnedPlace] = {}
     finishers: map[string, Signature]
@@ -86,7 +92,8 @@ class OwnershipWalker:
     additional: list[AnalysisIssue] = []
 
     fn new(finishers: map[string, Signature], bindings: list[Binding], scope: string, records: RecordLayouts,
-           builtin_clone: bool, class_memberships: set[string], builtin_loops: set[string]):
+           builtin_clone: bool, class_memberships: set[string], builtin_loops: set[string], catalog: map[string, EffectOperations]):
+        self.catalog = catalog
         self.finishers = finishers
         self.bindings = bindings
         self.scope = scope
@@ -119,6 +126,9 @@ class OwnershipWalker:
     fn use(self, node: Node, position: string) -> None:
         let place = self.places.get(node.value)
         if place is not OwnedPlace:
+            let outer = self.enclosing.get(node.value)
+            if outer is OwnedPlace and not self.local_names.contains(node.value):
+                self.problem(outer, node.token, 'E0395', `is {outer.word} and cannot be used in a function or a handler inside this one`)
             return
         for cycle in self.loops:
             if cycle.outer.get(place.name) is not None and cycle.reads.get(place.name) is None:

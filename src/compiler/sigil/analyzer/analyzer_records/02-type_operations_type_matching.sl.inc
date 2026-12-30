@@ -311,9 +311,8 @@
                 if length < 0:
                     return Err(AnalysisIssue { token: node.token, code: 'E0380', message: 'Array length must be a non-negative compile-time integer' })
                 return Ok(self.apply_type('array', [element, string(length)]))
-            if name == 'TUPLE' and node.children.len() == 0:
-                let tick = '`'
-                return Err(AnalysisIssue { token: node.token, code: 'E0372', message: `Type 'tuple' needs type arguments, as in {tick}tuple[int32, string]{tick}` })
+            if node.children.len() == 0 and name in ['LIST', 'SET', 'MAP', 'TUPLE', 'ARRAY', 'CALLABLE']:
+                return Err(self.unresolved_type(node))
             if name == 'TUPLE':
                 if node.children.len() == 2 and node.children.get(1).value == 'ELLIPSIS':
                     let element = try self.annotation(node.children.get(0), parameters, aliases, self_type)
@@ -412,8 +411,8 @@
                 for argument in node.children:
                     kinds.append(try self.annotation(argument, parameters, aliases, self_type))
                 return Ok(self.apply_type(layout.name, kinds))
-            if node.token.kind == 'IDENTIFIER' and node.children.len() == 0:
-                return Err(AnalysisIssue { token: node.token, code: 'E0361', message: `Unknown type '{name}'` })
+            if node.token.kind == 'IDENTIFIER' or name in ['LIST', 'MAP', 'SET', 'UNION']:
+                return Err(self.unresolved_type(node))
         return Err(AnalysisIssue { token: node.token, code: '', message: '' })
 
     pub fn bindings(self, layout: RecordLayout, kind: string, concrete_only: bool = false) -> map[string, string]:

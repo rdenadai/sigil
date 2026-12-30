@@ -220,7 +220,7 @@
     fn check_owned_body(self, signature: Signature, scope: string) -> None:
         let result = analyze_owned_body(signature, self.bindings, self.signatures, self.records, scope,
                                         not self.imported_name('clone') and self.lookup('clone') < 0, self.class_memberships,
-                                        self.builtin_ownership_loops)
+                                        self.builtin_ownership_loops, self.effect_catalog)
         let issue = result.issue
         let unsupported = result.unsupported
         if issue is AnalysisIssue:
@@ -503,6 +503,7 @@
                     exported.append(subject)
                 else:
                     nodes.append(self.strip_finishes(declaration))
+        self.records.collect_value_names(nodes)
         self.install_refinement_error(nodes)
         for node in nodes:
             if node.kind in ['TypeAliasDeclaration', 'RefinementDeclaration']:

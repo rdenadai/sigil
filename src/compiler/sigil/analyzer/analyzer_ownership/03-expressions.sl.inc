@@ -61,7 +61,18 @@
             for index in 0..last:
                 self.expression(node.children.get(index), 'read')
             let operation = node.children.get(last)
-            self.hold(node.token, ''.join(['`perform ', operation.value, '.', operation.children.get(0).value, '`']))
+            let name = operation.children.get(0).value
+            let text = ''.join(['`perform ', operation.value, '.', name, '`'])
+            self.hold_for(node.token, text, self.effect_identity(operation.value), [name])
+            return
+        if node.kind == 'HandleExpression':
+            self.handle_expression(node, position)
+            return
+        if node.kind in ['ResumeExpression', 'AbortExpression']:
+            for child in node.children:
+                self.expression(child, 'alias')
+            if node.kind == 'ResumeExpression':
+                self.hold(node.token, '`resume`')
             return
         if node.kind == 'TryExpression':
             self.expression(node.children.get(0), position)

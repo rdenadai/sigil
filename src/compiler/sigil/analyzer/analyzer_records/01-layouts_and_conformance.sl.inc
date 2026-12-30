@@ -161,6 +161,7 @@ export class RecordLayouts:
     pub effect_names: map[string, string] = {}
     aliases: map[string, string] = {}
     named_types: map[string, Node] = {}
+    value_names: map[string, string] = {}
     resolved_names: map[string, string] = {}
     resolving_names: set[string] = {}
     union_aliases: map[string, string] = {}

@@ -50,6 +50,7 @@
                 copied.ended := current.ended
                 copied.reason := current.reason
                 copied.held := current.held
+                copied.held_depth := current.held_depth
                 next.set(name, copied)
         return next
 
@@ -144,6 +145,7 @@
                         joined.ended := place.ended
                         joined.reason := place.reason
                         joined.held := place.held
+                        joined.held_depth := place.held_depth
             if joined.ended is not None and open is OwnershipPath:
                 self.report_unfinished(joined, open.token, open.reason)
         return self.result.issue is None and self.result.unsupported is None

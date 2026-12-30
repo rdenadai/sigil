@@ -96,24 +96,21 @@
                     place.ended := node.token
                     place.reason := ''.join(['finished by `', node.value, '`'])
 
-        if target is Signature and target.effects.len() > 0:
-            if target.effects.len() > 1:
-                self.unknown(node.token)
-                return
-            let performed = target.effects.get(0)
-            if performed != 'Blocking':
-                self.hold(node.token, ''.join(['a call that performs `', performed, '`']))
+        if target is Signature:
+            for performed in target.effects:
+                self.performed(node.token, performed)
 
-    fn hold(self, token: Token, reason: string) -> None:
+    fn hold(self, token: Token, reason: string, depth: int64 = -1) -> None:
         if self.result.issue is not None or self.result.unsupported is not None:
             return
         for place in self.places.values():
-            if place.ended is not None:
+            if place.ended is not None and (not place.held or place.held_depth <= depth):
                 continue
-            if place.word == 'linear':
+            if place.word == 'linear' and depth < 0:
                 self.report_unfinished(place, token, `before {reason}`, suspended=true, same_exit=true)
             else:
                 place.held := true
+                place.held_depth := depth
                 place.ended := token
                 place.reason := reason
 
@@ -182,8 +179,7 @@
             receiver.ended := member.token
             receiver.reason := ''.join(['finished by `', member.value, '`'])
         for performed in method.effects:
-            if performed != 'Blocking':
-                self.hold(member.token, ''.join(['a call that performs `', performed, '`']))
+            self.performed(member.token, performed)
 
     fn pipe_expression(self, node: Node, position: string) -> None:
         let left = node.children.get(0)

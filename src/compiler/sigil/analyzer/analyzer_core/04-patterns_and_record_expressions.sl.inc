@@ -96,10 +96,7 @@
             self.skip(pattern.token)
             return false
         if pattern.kind == 'TypePattern':
-            if numeric_type(subject) or subject in ['bool', 'string', 'char', 'none']:
-                self.error(pattern.token, 'E0323', `Type test requires a union, Option or protocol subject, got {subject}`)
-            else:
-                self.skip(pattern.token)
+            self.reject_member_subject(subject, pattern.token)
             return false
         if pattern.kind in ['IntegerLiteral', 'FloatLiteral', 'ComplexLiteral', 'CharLiteral', 'ByteLiteral', 'StringLiteral', 'BooleanLiteral', 'NoneLiteral', 'UnaryExpression']:
             let actual = self.pattern_literal(pattern, refinement_storage(subject))

@@ -58,10 +58,38 @@
                             note: `{derived} extends {base}; a {derived} held as {base} would be stored as {base}`,
                             help: `Use {base} alone, or members that are not related by inheritance` }
                 classes.append(part)
-            else if ((self.contains_class(part) and self.base(part) not in ['list', 'map', 'set'] and not self.junction_parameter(part)) or
-                     self.protocol_layout(part) is not None or self.is_callable_kind(part)
-                     or self.base(part) in ['array', 'Iterator', 'ptr', 'range', 'Result', 'any', 'all']):
+            else if self.protocol_layout(part) is not None or part.starts_with('.row.'):
+                let row = part.starts_with('.row.')
+                let category = row ? 'row type' : 'protocol'
+                let hidden = row ? 'row' : 'protocol'
+                let display = self.shown(kind, source_types=true)
+                let member = self.shown(part, source_types=true)
+                return AnalysisIssue { token: token, code: row ? 'E0312' : 'E0300',
+                    message: `{display} has {category} member {member}`,
+                    note: `A union tags each member by its concrete type, and a {hidden} value hides it`,
+                    help: 'Use the record or class types themselves as union members' }
+            else if self.is_callable_kind(part) or self.base(part) in ['array', 'ClassValue', 'Iterator', 'ptr', 'range', 'Result', 'any', 'all']:
+                let display = self.shown(kind, source_types=true)
+                let member = self.shown(part, source_types=true)
+                return AnalysisIssue { token: token, code: 'E0300',
+                    message: `{display} cannot hold a member of type {member}`,
+                    note: 'A union holds scalars, strings, collections, maps, tuples, records, classes, Option values and Tasks',
+                    help: `Keep the value of type {member} in its own variable, field or collection` }
+            else if self.contains_class(part) and self.base(part) not in ['list', 'map', 'set'] and not self.junction_parameter(part):
                 return AnalysisIssue { token: token, code: '', message: '' }
+        return None
+
+    pub fn contained_union_issue(self, kind: string, token: Token) -> Option[AnalysisIssue]:
+        if not kind.contains('Union[') or kind == JSON_TYPE:
+            return None
+        if self.base(kind) == 'Union':
+            let issue = self.union_issue(kind, token)
+            if issue is AnalysisIssue:
+                return issue
+        for child in self.arguments(kind):
+            let issue = self.contained_union_issue(child, token)
+            if issue is AnalysisIssue:
+                return issue
         return None
 
     pub fn apply_type(self, name: string, arguments: list[string]) -> string:

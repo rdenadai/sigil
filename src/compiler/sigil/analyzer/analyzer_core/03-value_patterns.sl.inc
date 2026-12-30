@@ -291,13 +291,7 @@
         let family = self.records.base(held)
         let protocol_value = self.testable_protocol(held)
         if family not in ['Union', 'Option'] and not protocol_value:
-            let raw = refinement_storage(held)
-            if numeric_type(raw) or raw in ['bool', 'string', 'char', 'byte', 'none']:
-                self.error(node.token, 'E0323', `Type test requires a union, Option or protocol subject, got {raw}`,
-                           note='The answer is known from the static type',
-                           help='Test a value whose type is Union[...], Option[...] or a protocol')
-            else:
-                self.skip(node.token)
+            self.reject_member_subject(held, node.token)
             return ''
         let requested = self.annotation(type_node)
         if requested == '':
@@ -320,7 +314,7 @@
         let selected = self.records.base(requested) == 'Union' ? self.records.arguments(requested) : [requested]
         for member in selected:
             if not variants.contains(member):
-                self.error(type_node.token, 'E0322', `{self.records.shown(requested)} is not a member of {self.records.shown(held)}`)
+                self.reject_member_type(type_node.token, requested, held)
                 return ''
         self.annotate(node, 'bool', '@type-test', requested)
         return 'bool'
@@ -390,7 +384,7 @@
             let cases = self.records.base(selected) == 'Union' ? self.records.arguments(selected) : [selected]
             for kind in cases:
                 if not variants.contains(kind):
-                    self.error(annotation.token, 'E0322', `{self.records.shown(selected)} is not a member of {self.records.shown(subject)}`)
+                    self.reject_member_type(annotation.token, selected, subject)
                     return false
             self.selected_pattern_types.set(constant_site(pattern), selected)
             self.annotate(pattern, selected, selects_member=true)
@@ -422,7 +416,7 @@
             if self.records.base(subject) == 'Option':
                 self.annotate(pattern, subject)
                 return true
-            self.error(pattern.token, 'E0322', `None is not a member of {self.records.shown(subject)}`)
+            let _ = self.reject_union_absence(pattern.token, subject)
             return false
         if pattern.kind == 'RangePattern':
             let signed = signed_integer_literal(pattern.children.get(0))
