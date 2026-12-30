@@ -425,6 +425,13 @@
                     if self.records.junction(receiver):
                         return self.junction_field_assignment(node, left, receiver, origin)
                     if self.records.base(receiver) == 'Entry':
+                        # The entry itself has immutable slots. A value it
+                        # holds may still be a mutable class instance.
+                        let selector = left.children.get(0)
+                        if selector.kind == 'ClassMemberAccess' and selector.children.len() == 1 and selector.value in ['key', 'value']:
+                            let kind = self.records.arguments(receiver).get(selector.value == 'key' ? 0 : 1)
+                            self.annotate(selector, kind, '@entry-field', selector.value)
+                            return self.nested_field_assignment(node, left, origin, kind, first=selector.children.get(0))
                         self.error(left.token, 'E0365', 'Invalid assignment target')
                         return ''
                     let selected = left.children.get(0)

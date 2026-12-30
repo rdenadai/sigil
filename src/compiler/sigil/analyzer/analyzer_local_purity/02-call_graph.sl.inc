@@ -88,7 +88,8 @@
 
     fn through_call(self, signature: Signature, module_name: string, owner: string, site: Node,
                     types: map[string, string] = {}, owned: list[int64] = [], display: string = '',
-                    overriding: bool = false, supplied: int64 = 0, owned_self: bool = false, pulled: bool = false) -> Option[PurityFailure]:
+                    overriding: bool = false, supplied: int64 = 0, owned_self: bool = false, pulled: bool = false,
+                    through_self: bool = false) -> Option[PurityFailure]:
         let failure = self.routine(signature, module_name, owner, types, owned, supplied, owned_self, pulled)
         if failure is not PurityFailure:
             return None
@@ -98,6 +99,8 @@
         let action = overriding ? `can call the override '{target}'` : `calls '{target}'`
         let note = `'{target}' {failure.action} at line {failure.token.line}`
         let steps = failure.note == '' ? note : ''.join([note, '; ', failure.note])
+        if through_self and failure.code == 'E0391' and failure.description == 'changes `self`':
+            return PurityFailure { ...failure, token: site.token, action: action, note: steps }
         return PurityFailure { token: site.token, code: self.active_defaults.len() != 0 ? failure.code : '',
                                description: `{action}, which {failure.reason}`,
                                action: action, reason: failure.reason, note: steps }
@@ -159,7 +162,7 @@
                     return true
         return false
 
-    fn dispatch(self, site: Node, info: Annotation, module_name: string) -> Option[PurityFailure]:
+    fn dispatch(self, site: Node, info: Annotation, module_name: string, through_self: bool = false) -> Option[PurityFailure]:
         # Implicit protocol calls on borrowed values must account for every
         # available override, including classes not constructed by this function.
         let pulled = info.reference_module == '@pulled-iterator'
@@ -207,7 +210,8 @@
                     let types = unit.layouts.class_bindings(target_kind)
                     let display = exhaustive ? `{target.node.value}.{method_name}` : ''
                     let failure = self.through_call(method.signature, target.module_name, target.name, site, types,
-                                                    display=display, overriding=exhaustive and target.name != declared.name, pulled=pulled)
+                                                    display=display, overriding=exhaustive and target.name != declared.name,
+                                                    pulled=pulled, through_self=through_self)
                     if failure is PurityFailure and rejected is None:
                         rejected := failure
                     if pulled and failure is None and method.signature.generator_element == '':

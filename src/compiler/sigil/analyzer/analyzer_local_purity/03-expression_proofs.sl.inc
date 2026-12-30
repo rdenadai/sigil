@@ -29,6 +29,9 @@
                     if owned_collection and node.children.len() == 0 and text_scalar(refinement_storage(field)):
                         return None
                     if owner == '' or owner != self.constructor_owner:
+                        if self.contract_mode and parameter is BorrowedParameter and parameter.name == 'self':
+                            return PurityFailure { token: parameter.token, code: 'E0391', description: 'changes `self`',
+                                                   action: `assigns the field '{node.value}'`, reason: 'changes `self`' }
                         if parameter is BorrowedParameter:
                             let description = `changes its parameter '{parameter.name}'`
                             let action = `assigns the field '{node.value}'`
@@ -75,7 +78,7 @@
                         let help = `Declare '{node.value}' with {tick}pure fn{tick} in the protocol '{target}'`
                         return PurityFailure { token: node.token, description: action, action: action, reason: action, help: help }
             if info.reference_module in ['@method', '@method-fallback', '@super']:
-                return self.dispatch(node, info, module_name)
+                return self.dispatch(node, info, module_name, through_self=parameter is BorrowedParameter and parameter.name == 'self')
             if (info.reference_module == '@provided-clone' and node.value == 'clone' and
                 unit is ModuleExports and self.structural(receiver, unit, {})):
                 return None
@@ -235,6 +238,8 @@
             return failure
         let parameter: Option[BorrowedParameter] = None
         let selection = node.children.get(0)
+        if writing and assignment is Token and self.contract_mode and node.value == 'self' and owner != '':
+            parameter := BorrowedParameter { token: assignment, name: 'self' }
         if writing and assignment is Token and owner == '' and self.borrowed_classes:
             let root = `{module_name}:{info.binding_index}`
             let name = subject.parameter ? subject.name : self.input_names.get(root, '')
@@ -245,6 +250,8 @@
             # Record invariants borrow the enclosing record as a whole.
             let name = subject.scope.starts_with('.record.invariant.') ? '.contract.record' : subject.name
             parameter := BorrowedParameter { token: node.token, name: name }
+        if self.contract_mode and owner == '' and node.value == 'self' and selection.kind == 'CallExpression':
+            parameter := BorrowedParameter { token: selection.token, name: 'self' }
         let key = `{module_name}:{info.binding_index}`
         let fresh = not self.assigned.contains(key) and self.fresh_instances.get(key, '') == subject.type_name
         if fresh and not writing and selection.kind == 'CallExpression':
