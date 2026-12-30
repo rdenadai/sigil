@@ -433,6 +433,9 @@
                 self.failed_integer_paths.append(failed)
         self.known_integers := self.common_integers(continuing, outer)
         # A return reaches finally but cannot reach the next statement.
+        # The join may end an outer narrowing, never export a new one
+        # from the protected body or its catches.
+        normal_facts.append(outside)
         self.narrowed := self.try_narrowing(self.common_narrowing(normal_facts), cleanup)
         self.annotate(node, 'none', inert ? '@infallible-handler' : '')
         return all_return
