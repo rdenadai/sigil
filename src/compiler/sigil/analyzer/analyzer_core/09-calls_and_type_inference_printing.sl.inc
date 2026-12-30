@@ -19,7 +19,7 @@
             let printed = self.records.substitute(kind, bindings)
             if self.records.holds_task(printed) or self.holds_cursor(printed):
                 let anchor = self.annotated_classes.get(signature.class_instantiation, token)
-                self.error(anchor, 'E0307', `print does not support argument type '{self.records.shown(printed)}'`)
+                self.reject_print_use(printed, anchor)
                 return false
             if self.records.junction(printed) and not self.records.junction_printable(printed):
                 self.error(token, 'E0382', `print does not support junction member type in '{self.records.shown(printed)}'`)
@@ -46,8 +46,13 @@
                     for kind in item.signature.print_uses:
                         let printed = self.records.substitute(kind, bindings)
                         if not printed.contains('$') and self.holds_cursor(printed):
-                            self.error(token, 'E0307', `print does not support argument type '{self.records.shown(printed)}'`)
+                            self.reject_print_use(printed, token)
                             return
+
+    fn reject_print_use(self, kind: string, token: Token) -> None:
+        let message = `print does not support argument type '{self.records.shown(kind, source_types=true)}'`
+        if self.check_composite_text(kind, token, 'E0307', message, {}, generic_body=true):
+            self.error(token, 'E0307', message)
 
     fn remember_print_use(self, kind: string) -> None:
         let signature = self.current_signature
