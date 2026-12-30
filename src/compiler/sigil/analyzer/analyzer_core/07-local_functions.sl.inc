@@ -115,7 +115,8 @@
         let generic_owner = self.local_generic_owner
         if signature.generics.names.len() != 0:
             self.local_generic_owner := `{binding}`
-        self.enter_scope()
+        self.enter_scope(inherit_numbers=true)
+        self.known_integers := self.copy_integers()
         self.scope := `{scope}.local.{signature.token.line}.{signature.token.column}`
         self.current_signature := signature
         let output = signature.asynchronous ? self.records.arguments(signature.return_type).get(0) : signature.return_type

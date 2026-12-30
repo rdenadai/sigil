@@ -545,7 +545,7 @@
         else:
             self.module_names.set(name, index)
         let immutable = immutable_pattern or node.kind == 'ConstantDeclaration'
-        if not immutable and number is not None and scoped:
+        if not immutable and number is not None:
             self.known_integers.set(index, number ?? 0)
         self.bindings.append(Binding {
             name: name,

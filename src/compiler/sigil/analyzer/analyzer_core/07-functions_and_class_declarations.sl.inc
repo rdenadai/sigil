@@ -1,6 +1,9 @@
     fn function_body(self, signature: Signature, method_scope: string = '', instance: bool = false, clauses_only: bool = false) -> None:
         self.local_names := {}
-        self.known_integers := {}
+        # A body may update module integer facts locally, but its declaration
+        # does not run it or alter what subsequent declarations can see.
+        let outside_numbers = self.known_integers
+        self.known_integers := self.copy_integers()
         self.current_signature := signature
         self.narrowed := {}
         self.scope := method_scope == '' ? signature.name : method_scope
@@ -48,6 +51,7 @@
             if not clauses_only and not self.constructor and signature.generator_element == '' and signature.name != 'main' and returned != 'none' and not returns and self.errors.len() == initial_errors:
                 self.error(signature.token, 'E0369', `Function '{signature.name}' must return {returned} on all paths`)
         self.scope := ''
+        self.known_integers := outside_numbers
         self.current_signature := None
         self.active_generics := self.empty_generics
         self.local_names := {}

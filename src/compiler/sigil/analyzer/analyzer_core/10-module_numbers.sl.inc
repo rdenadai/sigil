@@ -23,7 +23,7 @@
         self.module_numbers := imported
 
     # During registration only initializers preceding the signature have run.
-    # Do not expose mutable module values as constants to function bodies.
+    # Function bodies use their own snapshot of visible bindings instead.
     fn remember_module_number(self, name: string, value: Option[Node]) -> None:
         if name == '_':
             return
