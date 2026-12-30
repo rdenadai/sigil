@@ -65,7 +65,8 @@
                 if node.value == 'spawn' and node.children.len() > 0:
                     self.running := node.children.get(0)
                 let wrapped = node.value in ['Ok', 'Err']
-                self.together(node.children, wrapped ? 'store' : position)
+                let role = position == 'part' ? 'part' : 'store'
+                self.together(node.children, wrapped ? role : position)
                 self.running := previous
                 return
         if self.places.get(node.value) is not None:
@@ -75,6 +76,12 @@
             if child.kind != 'TypeArguments':
                 arguments.append(child)
         self.together(arguments)
+        if self.records.class_layouts.get(node.value) is not None and not self.local_names.contains(node.value):
+            for argument in arguments:
+                for variable in self.passed(argument):
+                    let passed = self.places.get(variable.value)
+                    if passed is OwnedPlace:
+                        passed.given_to := node.value
         if target is Signature and target.finish_parameter != '':
             let index: int64 = 0
             for child in arguments:
@@ -155,7 +162,30 @@
                     selected := candidate.signature
         return selected
 
-    fn read_member(self, node: Node) -> None:
+    fn safe_member(self, node: Node) -> None:
+        let receiver = node.children.get(0)
+        let selector = node.children.get(1)
+        self.expression(receiver, 'read')
+        let before = self.snapshot(self.places)
+        let variable = receiver.kind == 'Identifier' ? self.places.get(receiver.value) : None
+        if variable is OwnedPlace and self.records.base(variable.kind) == 'Option':
+            let inner = self.records.arguments(variable.kind).get(0)
+            self.read_member(Node('ClassMemberAccess', receiver.value, receiver.token, [selector]), optional_kind=inner)
+            # A missing receiver has nothing to finish. Only argument moves
+            # can differ between the two paths.
+            let after = self.places.get(receiver.value)
+            if after is OwnedPlace:
+                before.set(receiver.value, after)
+        else if selector.kind == 'CallExpression':
+            self.together(selector.children)
+        else if selector.children.len() != 0:
+            self.unknown(selector.token)
+            return
+        let absent = OwnershipPath(before, node.token, 'when the value before `?.` is None')
+        let present = OwnershipPath(self.places, node.token, 'when it is not None')
+        let _ = self.merge_paths([absent, present])
+
+    fn read_member(self, node: Node, optional_kind: string = '') -> None:
         self.use(node, 'read')
         if node.children.len() != 1:
             self.unknown(node.token)
@@ -173,7 +203,8 @@
                 # Imported finisher metadata is needed before we can follow the call.
                 self.unknown(member.token)
             return
-        let family = self.records.base(place.kind)
+        let selected = optional_kind == '' ? place : OwnedPlace(place.name, optional_kind, place.word, place.declared)
+        let family = self.records.base(selected.kind)
         let builtin = family in ['list', 'set', 'array', 'map']
         let storing = family == 'list' and member.value in ['append', 'insert', 'set'] or family == 'set' and member.value == 'add' or family in ['array', 'map'] and member.value == 'set'
         self.together(member.children, storing ? 'store' : 'read')
@@ -183,12 +214,12 @@
         if receiver.ended is not None:
             self.use(node, 'read')
             return
-        if member.value == 'clone' and (builtin or self.records.has_core_method(place.kind, 'clone')):
+        if member.value == 'clone' and (builtin or self.records.has_core_method(selected.kind, 'clone')):
             self.problem(place, node.token, 'E0395', `is {place.word} and cannot have a copy`)
             return
         if builtin:
             return
-        let method = self.owned_method(place, member.value)
+        let method = self.owned_method(selected, member.value)
         if not direct or method is not Signature:
             self.unknown(member.token)
             return

@@ -75,6 +75,42 @@ fn main() -> None:
 """,
             [],
         ),
+        (
+            """@finishes(tx)
+fn done[X](tx: X, n: int32) -> int32:
+    return n
+fn main() -> None:
+    linear let tx = 1
+    let few = any(1, 2)
+    print(done(tx, few))
+""",
+            [("E0395", "`tx` would be finished by `done` once for each member of the junction")],
+        ),
+        (
+            """protocol Ender:
+    @finishes
+    fn end(self) -> None
+fn f[E: Ender](e: E) -> None:
+    linear let a = e
+    a.end()
+fn main() -> None:
+    print(1)
+""",
+            [],
+        ),
+        (
+            """class Child:
+    @finishes
+    pub fn end(self) -> None:
+        print(1)
+fn f(found: Option[Child]) -> None:
+    linear let a = found
+    a?.end()
+fn main() -> None:
+    f(None)
+""",
+            [],
+        ),
     ],
 )
 def test_native_flow_diagnostics(

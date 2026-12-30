@@ -11,6 +11,8 @@
             if owned:
                 let kind = self.binding_kind(decl)
                 self.places.set(decl.value, OwnedPlace(decl.value, kind, node.value, decl.token))
+        else if node.kind == 'UnsafeBlock':
+            return self.body(node.children, signature)
         else if node.kind == 'TryStatement':
             return self.try_statement(node, signature)
         else if node.kind in ['DestructuringDeclaration', 'DestructuringAssignment']:

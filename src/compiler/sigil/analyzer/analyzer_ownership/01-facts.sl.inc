@@ -19,6 +19,7 @@ class OwnedPlace:
     pub declared: Token
     pub ended: Option[Token] = None
     pub reason: string = ''
+    pub given_to: string = ''
     pub held: bool = false
     pub held_depth: int64 = -1
 
@@ -143,7 +144,7 @@ class OwnershipWalker:
             self.problem(place, node.token, 'E0395', `was {place.reason} above`)
         else if position == 'alias':
             self.problem(place, node.token, 'E0395', `is {place.word} and cannot have a second name`,
-                         help=''.join(['Use `', place.name, '` itself: this value has one name']))
+                         help=self.records.base(place.kind) in ['Option', 'Union'] ? self.member_advice(place) : ''.join(['Use `', place.name, '` itself: this value has one name']))
         else if position in ['return', 'store']:
             place.ended := node.token
             place.reason := position == 'return' ? 'returned' : 'stored in another value'

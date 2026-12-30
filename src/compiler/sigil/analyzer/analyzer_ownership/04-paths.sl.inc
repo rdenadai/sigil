@@ -7,34 +7,24 @@
     fn report_unfinished(self, place: OwnedPlace, token: Token, ending: string, suspended: bool = false, same_exit: bool = false) -> None:
         if place.word != 'linear':
             return
-        let names: list[string] = []
-        let layout = self.records.class_layouts.get(self.records.base(place.kind))
-        if layout is ClassLayout:
-            for ancestor in layout.order:
-                let owner = self.records.class_layouts.get(ancestor)
-                if owner is ClassLayout:
-                    for name in owner.methods.keys():
-                        let method = owner.methods.get(name)
-                        if method is ClassMethod and method.signature.finish_parameter == 'self' and not names.contains(name):
-                            names.append(name)
+        let names = self.finishing_methods(place.kind)
         for signature in self.finishers.values():
             if not self.local_names.contains(signature.name) and signature.finish_parameter != '' and signature.generics.names.len() == 0:
                 for index in 0..signature.parameters.len():
-                    if signature.parameters.get(index).value == signature.finish_parameter and signature.parameter_types.get(index) == place.kind:
+                    if signature.parameters.get(index).value == signature.finish_parameter and signature.parameter_types.get(index) == place.kind and not names.contains(signature.name):
                         names.append(signature.name)
-        for required in self.owned_protocols(place.kind):
-            for name in required.methods.keys():
-                let method = required.methods.get(name)
-                if method is ClassMethod and method.signature.finish_parameter == 'self' and not names.contains(name):
-                    names.append(name)
-        let help = ''.join(['Nothing with @finishes ends a value of ', place.kind, ', so a plain `let` fits; or return it or store it'])
+        let shown = self.records.shown(place.kind, source_types=true)
+        let help = ''.join(['Nothing with @finishes ends a value of ', shown, ', so a plain `let` fits; or return it or store it'])
         if names.len() != 0:
-            let wrapped: list[string] = []
-            for name in names:
-                wrapped.append(''.join(['`', name, '`']))
-            let last = wrapped.pop() ?? ''
-            let listed = wrapped.len() == 0 ? last : `{', '.join(wrapped)} or {last}`
-            help := `Call {listed}, return it, or store it in another value`
+            help := `Call {self.listed(names)}, return it, or store it in another value`
+        else if place.kind.starts_with('$'):
+            help := 'Call a method or a function with @finishes, return it, or store it in another value'
+        else if self.records.base(place.kind) in ['Option', 'Union']:
+            help := self.member_advice(place)
+        if place.given_to != '':
+            let owner = place.given_to
+            let call = `{owner}({place.name})`
+            help += ''.join(['. To give it to ', owner, ', call a function with @finishes(', place.name, ') that returns `', call, '`'])
         self.problem(place, token, 'E0394', `is not finished {ending}`, help=help, suspended=suspended, same_exit=same_exit)
 
     fn check_exit(self, token: Token, function_name: string, returned: bool) -> None:
@@ -49,6 +39,7 @@
             let current = source.get(name)
             if current is OwnedPlace:
                 let copied = OwnedPlace(name, current.kind, current.word, current.declared)
+                copied.given_to := current.given_to
                 copied.ended := current.ended
                 copied.reason := current.reason
                 copied.held := current.held

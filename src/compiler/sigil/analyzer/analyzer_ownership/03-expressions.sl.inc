@@ -62,6 +62,9 @@
         if node.kind == 'CallExpression':
             self.call(node, position)
             return
+        if node.kind == 'SafeMemberExpression':
+            self.safe_member(node)
+            return
         if node.kind == 'ClassMemberAccess':
             self.read_member(node)
             return
