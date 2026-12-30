@@ -131,7 +131,7 @@
     fn string_for(self, node: Node, source: Node) -> Result[bool, CodegenError]:
         let initial = try self.expression(source)
         let owned = Operand { kind: 'string', value: self.retain(initial), owned: true }
-        self.hold_temporary(owned)
+        let holder = self.hold_temporary(owned)
         let checks = self.prepare_loop_contracts(leading_contracts(node.children.get(2).children))
         let offset = self.entry_slot('i64')
         let storage = self.entry_slot('i32')
@@ -148,6 +148,9 @@
         self.lines.append(`{condition}:`)
         try self.check_loop_header(checks)
         let position = self.output(`load i64, ptr {offset}`)
+        # A resumed frame enters the loop without the values above it.
+        if self.resumable is ResumableFrames:
+            owned := Operand { ...owned, value: self.output(`load ptr, ptr {holder}`) }
         let next = self.next_string_scalar(owned.value, position, storage)
         let more = self.output(`icmp ne i64 {next}, 0`)
         self.lines.append(`    br i1 {more}, label %{body}, label %{done}`)
@@ -165,6 +168,8 @@
         try self.for_body(node, LoopLabels { entry: condition, exit: done, scope_start: self.managed_slots.len(),
                                             task_scope_depth: self.task_scopes.len() }, operands)
         self.lines.append(`{done}:`)
+        if self.resumable is ResumableFrames:
+            owned := Operand { ...owned, value: self.output(`load ptr, ptr {holder}`) }
         let _ = self.managed_slots.pop()
         self.release(owned)
         return Ok(false)

@@ -82,6 +82,10 @@
         if node.kind == 'EffectWriteInput':
             return self.expression(node.children.get(0))
         if self.resumable is ResumableFrames:
+            if node.kind in ['ClassMemberAccess', 'ReceiverMember']:
+                let chained = try self.resumable_chain(node)
+                if chained is Operand:
+                    return Ok(chained)
             if node.kind in ['CallExpression', 'ClassMemberAccess']:
                 let callee = try self.resumable_callee(node)
                 if callee is Signature:
@@ -408,7 +412,9 @@
                 if receiver == 'none' or self.layouts.available(receiver):
                     if receiver.starts_with('map[') and self.local_counter_update(node, receiver):
                         return self.increment_counter(self.load_slot(stored, receiver), node)
-                    return self.member_access(self.read_expression_slot(stored, receiver), node.children.get(0), node.token)
+                    let held = self.held_operand(Node('EffectGlobalReceiver', node.value, node.token, []))
+                    let located = held is HeldOperand ? self.read_held(held) : self.read_expression_slot(stored, receiver)
+                    return self.member_access(located, node.children.get(0), node.token)
         if node.kind == 'ReceiverMember':
             let receiver = try self.expression(node.children.get(0))
             return self.member_access(receiver, node.children.get(1), node.token)
