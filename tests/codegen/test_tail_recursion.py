@@ -99,7 +99,7 @@ fn main() -> None:
     assert "tail.entry" in text
 
 
-def test_nested_match_storage_is_restored() -> None:
+def test_nested_match_slots_are_outside_the_loop() -> None:
     text = compile_ir("""fn walk(n: int32) -> None:
     if n > 0:
         match n:
@@ -109,7 +109,12 @@ def test_nested_match_storage_is_restored() -> None:
 fn main() -> None:
     walk(1)
 """)
-    assert text.count('call void @"llvm.stackrestore.p0"') == 2
+    body = text.split('define void @"sigil__walk"')[1].split("\n}")[0]
+    setup, loop = body.split('br label %"entry"', 1)
+    assert "alloca" in setup
+    assert "alloca" not in loop
+    assert loop.count('br label %"entry"') == 2
+    assert "llvm.stackrestore" not in body
 
 
 def test_comptime_uses_same_loop(tmp_path, runner) -> None:

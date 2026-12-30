@@ -127,7 +127,9 @@ def _loop_header(function: ir.Function) -> tuple[list, Any]:
     assert len(slots) == len(function.args) - 1
     builder = ir.IRBuilder(setup)
     restore = None
-    if any(isinstance(i, ir.AllocaInstr) for block in function.blocks[1:] for i in block.instructions):
+    # _move_stack_slots_to_entry hoists every fixed-size slot, including
+    # slots created inside match arms. Only dynamic storage needs a restore.
+    if any(isinstance(i, ir.AllocaInstr) and i.operands for block in function.blocks[1:] for i in block.instructions):
         # A local in a branch (including a compiler temporary) may allocate
         # only on some paths. Reclaim its storage before each logical entry.
         pointer = ir.IntType(8).as_pointer()
