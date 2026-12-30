@@ -70,9 +70,17 @@ Decided on 2026-12-30.
   Publish it only after the switch of the default.
 - Before `v1.0.0`, raise `MINOR` for a new feature or an incompatible change and
   `PATCH` for a fix.
-- `v1.0.0` follows three stages, in this order: implement every `accepted` SEP,
-  port the tests that are still in Python to Sigil, then a larger stage of fine
-  tuning.
+- `v1.0.0` follows these stages, in this order:
+  1. Implement SEP-123 (dependency injection and managed resources), then
+     SEP-122 (unified test API), which depends on it.
+  2. Implement SEP-119 (union type syntax) and SEP-120 (closed error sets), so
+     that new tests use the final syntax.
+  3. Port the tests that are still in Python to Sigil with the SEP-122 API.
+     Group programs by topic, keep one file for each syntax error, and expect
+     the exact list of diagnostics.
+  4. Implement SEP-094 (native dependencies), which SEP-111 to SEP-115 need,
+     then the other `accepted` SEPs.
+  5. A larger stage of fine tuning.
 
 ## Layout
 
