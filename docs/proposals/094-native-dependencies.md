@@ -78,6 +78,9 @@ is missing, and not the header. It checks only the libraries that the program
 uses, so a program without a database never needs SQLite. The check never runs
 the file that it makes.
 
+A library that is there but lacks a function that Sigil needs gets a message of its own: it says that the
+library was found but cannot be used, and shows the error of the tool.
+
 When several features of a program need the same library, the message names one.
 
 ## Decisions
@@ -152,3 +155,4 @@ the license of each library in the same table.
 
 - Removed FFTW, BLAS and LAPACK as reasons: SEP-096 to SEP-098 are written in Sigil.
 - Documented the crypto library that archive passwords load while the program runs, and named the `--link-search` flag.
+- A library that is found but lacks a needed function has its own message.

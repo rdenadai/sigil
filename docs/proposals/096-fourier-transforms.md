@@ -79,7 +79,7 @@ numbers, so a wrong call is a mistake in the program and ends it, as in `matmul`
 | no values along the axis | ends the program |
 | `irfft` with a `length` below 1, also when the spectrum has `length // 2 + 1` numbers | ends the program |
 | another axis of length 0 | an empty matrix, as for `sum` |
-| a matrix of rank zero, an axis that does not exist, the same axis twice in `axes` | ends the program |
+| a matrix of rank zero (also with `axes` empty), an axis that does not exist, the same axis twice in `axes` | ends the program |
 | `axes` is an empty list | the values as they are, as complex numbers |
 | `irfft` with a spectrum that is not `length // 2 + 1` long | ends the program |
 | `frequencies` with a `length` below 1, or a `step` that is not finite and above 0 | ends the program |
@@ -243,3 +243,4 @@ fn main() -> None:
 ### Update — 2026-12-30
 
 - A requested `irfft` length has to be positive, and examples show the empty cases.
+- A matrix of rank zero is an error also with an empty `axes`.

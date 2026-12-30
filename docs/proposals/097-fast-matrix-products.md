@@ -61,7 +61,9 @@ optimized files. Numeric Sigil code gets the same treatment, and so it is fast i
 |---|---|
 | Time of a build | about one second once, after an installation or a change of the compiler. Then only the link, as for the C runtime. `opt` itself takes 0.04 s for the matrix product, and 0.15 s for the kernels of SEP-098 |
 | Tools | `opt` is needed for a program with matrices also in a normal build. It comes with `llc`, in the same package |
-| Errors and positions | a kernel reports none. The code around it checks everything first, and reports the line of the call as today |
+| Errors and positions | the code around a kernel checks what it can first. A failure that only the kernel can see, such as `svd` that does not converge, comes back as a status code, and the Sigil function reports it at the line of the call |
+| Memory | the Sigil function allocates and frees every buffer. A kernel only borrows the pointers |
+| Self-hosted compiler | building the kernels belongs to the parity list of [#657](https://git.rdenadai.dev/rdenadai/sigil/pulls/657), with the same rules |
 | `sigil test --sanitize` | needs a second object with the checks, as the C runtime has. We tried it: an element behind the end is found |
 | Cache | the key has the text of the kernel, the compiler, and the version of `opt` and `llc` |
 | `comptime` | the kernels are linked into the runtime that evaluates expressions. `--check` builds nothing, as today |
@@ -178,3 +180,4 @@ fn main() -> None:
 ### Update — 2026-12-30
 
 - Recorded that the integer product stays in C for now, and that kernels are linked by use, also for lists.
+- A kernel reports a failure as a status code, borrows its buffers, and is part of the parity list of the self-hosted compiler.
