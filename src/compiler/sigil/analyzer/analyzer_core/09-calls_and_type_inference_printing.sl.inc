@@ -178,7 +178,7 @@
                 self.error(anchors.get(0), 'E0307', message, note='A function has no text', help=self.method_call_help(value))
                 return ''
             if self.check_composite_text(kind, anchors.get(0), 'E0307', message, {}):
-                self.error(anchors.get(0), 'E0307', message, note=kind == 'cstring' ? 'cstring values have no text' : '')
+                self.error(anchors.get(0), 'E0307', message, note=kind in ['cstring', 'ellipsis'] ? `{kind} values have no text` : '')
             return ''
         if self.records.contains_class(kind) or self.records.protocol_layout(kind) is RecordLayout:
             let shown = self.records.shown(kind, source_types=true)

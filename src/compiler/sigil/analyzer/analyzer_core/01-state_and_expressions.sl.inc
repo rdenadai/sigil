@@ -623,7 +623,8 @@ export class ScalarAnalysis:
             let primitive = type_name(node.token.kind)
             if primitive != '' and node.children.len() == 1:
                 return self.primitive_static_member(node, primitive, expected)
-            if receiver < 0 and self.records.builtin_function(node.value) and self.unresolved_name(node.value):
+            if (receiver < 0 and self.records.builtin_function(node.value) and self.functions.get(node.value, -1) < 0 and
+                    self.imported_functions.get(node.value) is None):
                 self.error(node.token, 'E0362', `Type '{node.value}' has no members`)
                 return ''
             if (receiver < 0 and self.functions.get(node.value, -1) < 0 and self.imported_functions.get(node.value) is None and
