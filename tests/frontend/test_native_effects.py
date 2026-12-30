@@ -464,3 +464,36 @@ async fn main() -> None:
     assert [(entry["code"], entry["message"]) for entry in diagnostics] == [
         ("E0374", "Blocking call in async fn would stop every Task"),
     ]
+
+
+@pytest.mark.e2e
+@pytest.mark.parametrize(
+    "effect_list, nested, allowed",
+    [("Blocking", False, True), ("IO", False, False), ("IO, Blocking", False, False), ("Blocking", True, False)],
+)
+def test_callable_effect_compatibility(
+    native_check_binary: Path, tmp_path: Path, effect_list: str, nested: bool, allowed: bool
+) -> None:
+    from tests.analyzer.purity.programs import errors
+
+    target = f"Callable[string] & {{{effect_list}}}"
+    if nested:
+        target = f"Callable[{target}, string]"
+    parameter = "f: Callable[string]" if nested else ""
+    source = f"""effect IO:
+    fn read() -> string:
+        ...
+fn run(work: {target}) -> None:
+    None
+fn plain({parameter}) -> string:
+    return ''
+fn main() -> None:
+    run(plain)
+"""
+    reference = errors(tmp_path, source)
+    assert [code for code, _, _ in reference] == ([] if allowed else ["E0307"])
+    (tmp_path / "main.sl").write_text(source, encoding="utf-8")
+    result = run_check(native_check_binary, tmp_path, "--format=json", "main.sl")
+    assert result.returncode == 0, result.stderr
+    diagnostics = json.loads(result.stdout)["diagnostics"]
+    assert [(d["code"], d["message"]) for d in diagnostics] == [(code, message) for code, _, message in reference]

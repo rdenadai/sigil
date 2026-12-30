@@ -21,23 +21,31 @@
                 return false
         return true
 
-    pub fn same_callable_type(self, left: string, right: string) -> bool:
+    pub fn same_callable_type(self, left: string, right: string, nested: bool = false) -> bool:
         if self.same_extent_type(left, right):
             return true
         if not (self.is_callable_kind(left) and self.is_callable_kind(right)):
             return false
         if self.base(left) == 'PureCallable' and self.base(right) != 'PureCallable':
             return false
+        if nested and self.base(right) == 'PureCallable' and self.base(left) != 'PureCallable':
+            return false
+        # A nonblocking function can fill a blocking slot. User effects
+        # define the handler interface and nested signatures are invariant.
         let accepted = callable_effects(left)
-        for required in callable_effects(right):
+        let provided = callable_effects(right)
+        for required in provided:
             if not accepted.contains(required):
+                return false
+        for effect_name in accepted:
+            if (nested or effect_name != 'Blocking') and not provided.contains(effect_name):
                 return false
         let a = self.arguments(left)
         let b = self.arguments(right)
         if a.len() != b.len():
             return false
         for index in 0..a.len():
-            if not self.same_callable_type(a.get(index), b.get(index)):
+            if not self.same_callable_type(a.get(index), b.get(index), nested=true):
                 return false
         return true
 
@@ -105,7 +113,14 @@
             return describe_record_type(kind)
         if shape.base == 'PureCallable':
             return 'callable & {}'
-        if shape.base == 'Callable' or shape.base.starts_with('Callable!'):
+        if shape.base.starts_with('Callable!'):
+            let names: list[string] = []
+            for effect_name in callable_effects(kind):
+                let parts = effect_name.split('.')
+                names.append(parts.get(parts.len() - 1))
+            names.sort()
+            return ''.join(['callable & {', ', '.join(names), '}'])
+        if shape.base == 'Callable':
             return 'callable'
         if shape.base == 'Lambda':
             return '<lambda>'
