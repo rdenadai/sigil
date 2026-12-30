@@ -1,7 +1,7 @@
 
     # If the request does not consume any bindings, the saved aggregate is
     # enough for each continuation to project the fields independently.
-    fn project_bound_inputs(self, commands: list[Node], operation: string, placeholders: list[string]) -> list[Node]:
+    fn project_bound_inputs(self, commands: list[Node], operation: string, placeholders: list[string], routine: Signature) -> list[Node]:
         let pending: list[Node] = []
         let skip = false
         for pos in 0..commands.len():
@@ -9,6 +9,12 @@
                 skip := false
                 continue
             let step = commands.get(pos)
+            if self.project_tuple_operand(step, operation, pending, placeholders):
+                continue
+            if self.project_match_condition(step, operation, pending, placeholders):
+                continue
+            if self.project_optional_input(step, operation, pending, placeholders, routine):
+                continue
             if self.project_match_inputs(step, operation, pending, placeholders):
                 continue
             if (step.kind == 'DestructuringDeclaration' and step.value == 'const' and step.children.len() == 2 and
@@ -115,4 +121,151 @@
         let children: list[Node] = [...step.children]
         children.set(index, rebuilt)
         pending.append(Node(step.kind, step.value, step.token, children))
+        return true
+
+    # Lift the subject of a match to the same frame as an ordinary
+    # optional expression. Capture earlier call arguments, while later
+    # arguments belong to each invocation of the continuation.
+    fn project_optional_input(self, step: Node, operation: string, pending: list[Node], placeholders: list[string], routine: Signature) -> bool:
+        if step.kind != 'ReturnStatement' or step.children.len() != 1 or self.count_effect_requests([step], operation) != 1:
+            return false
+        let value = step.children.get(0)
+        let index: int64 = 0
+        let part = value
+        if value.kind == 'CallExpression':
+            loop index < value.children.len() and self.count_effect_requests([value.children.get(index)], operation) == 0:
+                let input = value.children.get(index)
+                if not self.suspension_type(self.node_kind(input)) or not self.suspension_input_call(input):
+                    return false
+                index += 1
+            if index == value.children.len():
+                return false
+            part := value.children.get(index)
+        let source = part
+        if part.kind == 'MatchExpression':
+            source := part.children.get(0)
+        else:
+            if value.kind != 'CallExpression' or part.kind != 'LogicalExpression' or part.token.value not in ['and', 'or']:
+                return false
+            let left = part.children.get(0)
+            if left.kind == 'BooleanLiteral' and left.value == (part.token.value == 'and' ? 'true' : 'false'):
+                source := part.children.get(1)
+        let fallback = self.suspension_fallback(source, {}, routine=routine)
+        if fallback is not Node or fallback.kind != 'SafeMemberExpression' or not self.suspension_type(self.node_kind(source)):
+            return false
+        let fields: list[Node] = [...value.children]
+        for pos in 0..index:
+            let input = fields.get(pos)
+            let capture = Node('EffectWriteInput', '', input.token, [input])
+            fields.set(pos, self.stage_binding(capture, self.node_kind(input), pending, placeholders))
+        let projected = self.stage_binding(source, self.node_kind(source), pending, placeholders)
+        if part.kind == 'MatchExpression':
+            let children: list[Node] = [...part.children]
+            children.set(0, projected)
+            projected := Node(part.kind, part.value, part.token, children)
+        if value.kind == 'CallExpression':
+            fields.set(index, projected)
+            projected := Node(value.kind, value.value, value.token, fields)
+        pending.append(Node(step.kind, step.value, step.token, [projected]))
+        return true
+
+    fn suspended_condition(self, flag: Node, routine: Signature, used: set[string]) -> bool:
+        let index = routine.parameter_index(flag.value)
+        if index >= 0:
+            return routine.parameter_types.get(index) == 'bool'
+        return flag.value.starts_with('@suspended.field.') and used.contains(flag.value) and self.node_kind(flag) == 'bool'
+
+    fn condition_slot(self, suspension: EffectSuspension, flag: Node) -> int64:
+        for index in 0..suspension.bindings.len():
+            if suspension.bindings.get(index).value == flag.value:
+                return suspension.computation.parameters.len() + index
+        return suspension.computation.parameter_index(flag.value)
+
+    # An irrefutable identifier pattern can provide a leading condition
+    # before an optional argument. Save the subject and that comparison
+    # once; the resumed match still introduces its own scoped binding.
+    fn project_match_condition(self, step: Node, operation: string, pending: list[Node], placeholders: list[string]) -> bool:
+        if step.kind != 'ReturnStatement' or step.children.len() != 1 or self.count_effect_requests([step], operation) != 1:
+            return false
+        let expr = step.children.get(0)
+        if expr.kind != 'MatchExpression' or expr.children.len() < 3:
+            return false
+        let subject = expr.children.get(0)
+        let arm = expr.children.get(1)
+        if arm.children.len() != 3 or arm.children.get(0).kind != 'IdentifierPattern':
+            return false
+        let pattern = arm.children.get(0)
+        let test = arm.children.get(1)
+        let guard = test.kind == 'CallExpression' and test.children.len() == 1 ? test.children.get(0) : test
+        if guard.kind != 'LogicalExpression' or guard.token.value not in ['and', 'or']:
+            return false
+        let left = guard.children.get(0)
+        let right = guard.children.get(1)
+        if (left.kind != 'LogicalExpression' or left.token.value not in ['>', '<', '>=', '<=', '==', '!='] or
+            left.children.get(1).kind != 'IntegerLiteral' or not self.suspension_type(self.node_kind(subject)) or
+            self.suspension_fallback(right, {}) is not Node or self.count_effect_requests([right], operation) != 1):
+            return false
+        let read = left.children.get(0)
+        let bound = read
+        if read.kind == 'CallExpression' and self.pure_guard_operand(read):
+            bound := read.children.get(0)
+        if bound.kind != 'Identifier' or bound.value != pattern.value:
+            return false
+        let staged = Node('EffectWriteInput', '', subject.token, [subject])
+        let held = self.stage_binding(staged, self.node_kind(subject), pending, placeholders)
+        let input = read is bound ? held : Node(read.kind, read.value, read.token, [held])
+        let comparison = Node(left.kind, left.value, left.token, [input, left.children.get(1)])
+        let flag = self.stage_binding(Node('EffectWriteInput', '', left.token, [comparison]), 'bool', pending, placeholders)
+        let condition = Node(guard.kind, guard.value, guard.token, [flag, right])
+        let answer = self.stage_binding(condition, 'bool', pending, placeholders)
+        let replacement = test is guard ? answer : Node(test.kind, test.value, test.token, [answer])
+        let fields: list[Node] = [...expr.children]
+        fields.set(0, held)
+        fields.set(1, Node(arm.kind, arm.value, arm.token, [pattern, replacement, arm.children.get(2)]))
+        let resumed = Node(expr.kind, expr.value, expr.token, fields)
+        pending.append(Node(step.kind, step.value, step.token, [resumed]))
+        return true
+
+    # An exhaustive, single-arm tuple match has no failure path. Evaluate
+    # its bound left operand while the tuple is live, before dispatch. The
+    # callback needs only that value and the answer, not the rest binding.
+    fn project_tuple_operand(self, step: Node, operation: string, pending: list[Node], placeholders: list[string]) -> bool:
+        if step.kind != 'ReturnStatement' or step.children.len() != 1:
+            return false
+        let expr = step.children.get(0)
+        if expr.kind != 'MatchExpression' or expr.children.len() != 2 or not fixed_tuple_kind(self.node_kind(expr.children.get(0))):
+            return false
+        let arm = expr.children.get(1)
+        if arm.children.len() != 2 or arm.children.get(0).kind != 'TuplePattern':
+            return false
+        let action = arm.children.get(1)
+        if action.kind != 'BinaryExpression' or action.children.len() != 2 or self.count_effect_requests([expr], operation) != 1:
+            return false
+        let left = action.children.get(0)
+        let request = action.children.get(1)
+        let kind = self.node_kind(left)
+        if (request.kind != 'PerformExpression' or self.effect_key(request.children.get(request.children.len() - 1)) != operation or
+            not signed(kind) or kind != self.node_kind(expr) or kind != self.node_kind(action)):
+            return false
+        let prefix = Node(arm.kind, arm.value, arm.token, [arm.children.get(0), left])
+        let matched = Node(expr.kind, expr.value, expr.token, [expr.children.get(0), prefix])
+        let held = self.stage_binding(Node('EffectWriteInput', '', expr.token, [matched]), kind, pending, placeholders)
+        let resumed = Node(action.kind, action.value, action.token, [held, request])
+        pending.append(Node(step.kind, step.value, step.token, [resumed]))
+        return true
+
+    # Matrix writes mutate shared storage and therefore stay in the body
+    # between requests. Never replay a write on the later continuation.
+    fn matrix_stage(self, node: Node, name: string) -> bool:
+        if node.kind != 'ClassMemberAccess' or node.children.len() != 1:
+            return false
+        let member = node.children.get(0)
+        if member.kind != 'CallExpression' or member.value != name:
+            return false
+        let info = self.kinds.get(key(member.kind, member.token, member.value))
+        if info is not Annotation or info.reference_module != '@matrix-member':
+            return false
+        for arg in member.children:
+            if not self.suspension_input_call(arg):
+                return false
         return true

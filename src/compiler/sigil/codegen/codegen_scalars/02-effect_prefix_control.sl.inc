@@ -130,10 +130,11 @@
             let flag = value.children.get(0)
             if flag.kind != 'Identifier' or routine is not Signature:
                 return None
-            let index = routine.parameter_index(flag.value)
-            if index < 0 or routine.parameter_types.get(index) != 'bool':
+            if not self.suspended_condition(flag, routine, used):
                 return None
             node := value.children.get(1)
+        if node.kind == 'MatchExpression':
+            node := node.children.get(0)
         loop node.children.len() > 0:
             if not conditional and node.kind == 'CoalesceExpression' and node.children.get(0).kind == 'Identifier':
                 let fallback = node.children.get(1)
@@ -236,7 +237,7 @@
         let present = self.suspension_gate_open(suspension.request, address)
         let skip = optional_call ? self.output(`xor i1 {present}, true`) : present
         if condition is Node:
-            let position = suspension.computation.parameter_index(condition.children.get(0).value)
+            let position = self.condition_slot(suspension, condition.children.get(0))
             let field = self.output(`getelementptr inbounds {shape}, ptr {resumption.frame}, i32 0, i32 {position}`)
             let flag = self.output(`load i1, ptr {field}`)
             let shorted = condition.token.value == 'or' ? flag : self.output(`xor i1 {flag}, true`)
@@ -380,7 +381,7 @@
             return self.suspension_input_call(node)
         if node.kind == 'MatchExpression' and node.value == '@match.gate':
             return true
-        if node.kind == 'RecordLiteral' and self.suspension_input_call(node):
+        if node.kind in ['RecordLiteral', 'MatrixLiteral'] and self.suspension_input_call(node):
             return self.suspension_type(self.node_kind(node))
         if node.kind in ['TemplateText', 'NoneLiteral']:
             return true
@@ -558,7 +559,7 @@
         if node.kind == 'ReceiverMember' and node.children.len() == 2 and node.children.get(1).kind == 'ClassMemberAccess' and node.children.get(1).children.len() == 0:
             let value = node.children.get(0)
             return self.layouts.record_layout(self.node_kind(value)) is LoweredRecord and self.suspension_input_call(value)
-        if node.kind in ['EffectWriteInput', 'EffectListSnapshot', 'EffectDefaultSlot']:
+        if node.kind in ['EffectWriteInput', 'EffectListSnapshot', 'EffectDefaultSlot'] or self.matrix_stage(node, 'get'):
             return true
         if node.kind == 'ClassMemberAccess' and node.children.len() == 1:
             let info = self.kinds.get(key(node.kind, node.token, node.value))

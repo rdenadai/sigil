@@ -247,7 +247,7 @@
                          (step.kind != 'ForStatement' or not self.suspension_quiet_statement(step, used, false)) and
                          (step.kind != 'AssignmentExpression' or not self.suspension_quiet_statement(step, used, false)) and
                          (step.kind != 'TryStatement' or step.value != '@effect.prepare') and
-                         not self.staged_append(step, used) and
+                         not self.staged_append(step, used) and not self.matrix_stage(step, 'set') and
                          (step.kind != 'MatchStatement' or not self.quiet_print_match(step)) and
                          (suspension.cleanup.len() != 0 or not self.intervening_operation(step, operation)) and
                          (step.kind != 'CallExpression' or not self.suspension_input_call(step))):

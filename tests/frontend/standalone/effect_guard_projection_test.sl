@@ -44,3 +44,21 @@ test 'a failed pattern never runs a guarded operation':
             return resume true
     assert_eq(calls, 0)
     assert_eq(result, 0)
+
+class Offset:
+    pub fn plus(self, value: int32) -> int32:
+        return value + 10
+
+fn decide(box: Option[Offset], number: int32) -> int32 & {Ask}:
+    return match number:
+        n if n > 0 and (box?.plus(perform Ask.pick()) ?? 0) > 10 => n
+        _ => 9
+
+test 'a short-circuited guard skips the optional method argument':
+    let calls: int32 = 0
+    let result: int32 = handle decide(Offset(), 0):
+        effect Ask.pick():
+            calls += 1
+            return resume 2
+    assert_eq(calls, 0)
+    assert_eq(result, 9)

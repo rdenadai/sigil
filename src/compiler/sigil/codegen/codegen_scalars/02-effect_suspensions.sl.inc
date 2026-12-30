@@ -341,7 +341,7 @@
             let request = self.first_effect_suspension(value, used)
             if request is None and forwarding is None and wrapped is None:
                 request := self.branch_request(value, constants, used)
-            if request is None and forwarding is None and wrapped is None:
+            if request is None and forwarding is None and (wrapped is None or value.kind == 'MatchExpression'):
                 let fallback = self.suspension_fallback(value, used, routine=computation)
                 if fallback is Node:
                     let receiver = fallback.children.get(0)
