@@ -313,6 +313,31 @@
         return Ok(ConstantRange { first: first.number, last: last.number, step: step, kind: kind,
                                   inclusive: inline_range and node.value == '..=' })
 
+    # A range whose entire body appends one scalar literal has no
+    # per-iteration inputs. Run the first iteration through the normal
+    # evaluator, including writability, freezing and numeric coercion.
+    fn repeated_append(self, body: list[Node], name: string, locals: ConstantScope) -> Option[ConstantValue]:
+        if self.cpu_budget is None or body.len() != 1:
+            return None
+        let call = body.get(0)
+        if call.kind != 'ClassMemberAccess' or call.value == name or call.children.len() != 1:
+            return None
+        let method = call.children.get(0)
+        if method.kind != 'CallExpression' or method.value != 'append' or method.children.len() != 1:
+            return None
+        if method.children.get(0).kind not in ['IntegerLiteral', 'FloatLiteral', 'BooleanLiteral', 'CharLiteral', 'ByteLiteral', 'StringLiteral']:
+            return None
+        let target = locals.value(call.value)
+        if target is not ConstantValue or self.records.base(target.kind) != 'list':
+            return None
+        let elements = self.records.arguments(target.kind)
+        if elements.len() != 1:
+            return None
+        let element = elements.get(0)
+        if element in ['int8', 'int32', 'int64', 'float32', 'float64', 'bool', 'char', 'byte', 'string']:
+            return target
+        return None
+
     fn for_statement(self, node: Node, locals: ConstantScope, depth: int64, hint: string) -> Result[ConstantControl, ConstantProblem]:
         let bindings = node.children.get(0).children
         if bindings.len() != 1 or bindings.get(0).kind not in ['IdentifierPattern', 'WildcardPattern']:
@@ -325,18 +350,32 @@
             return self.for_values(values, body, name, locals, depth, hint, iterable)
         let bounds = try self.range_bounds(iterable, locals, depth)
         let next = bounds.first
+        let target = self.repeated_append(body, name, locals)
+        let repeated: Option[ConstantValue] = None
+        let cost: int64 = 0
         loop not self.exhausted() and depth < MAX_DEPTH:
             self.steps += 1
             let done = bounds.step > 0 ? next > bounds.last : next < bounds.last
             if done or not bounds.inclusive and next == bounds.last:
                 return Ok(ConstantControl())
-            let iteration = ConstantScope({}, locals)
-            iteration.values.set(name, ConstantValue(bounds.kind, next))
-            let control = try self.block(body, iteration, depth, hint)
-            if control.kind == 'return':
-                return Ok(control)
-            if control.kind == 'break' or next == bounds.last:
-                return Ok(ConstantControl())
+            if target is ConstantValue and repeated is ConstantValue:
+                target.items.append(repeated)
+                target.revision += 1
+                self.steps += cost
+                if next == bounds.last:
+                    return Ok(ConstantControl())
+            else:
+                let start = self.steps
+                let iteration = ConstantScope({}, locals)
+                iteration.values.set(name, ConstantValue(bounds.kind, next))
+                let control = try self.block(body, iteration, depth, hint)
+                if control.kind == 'return':
+                    return Ok(control)
+                if control.kind == 'break' or next == bounds.last:
+                    return Ok(ConstantControl())
+                if target is ConstantValue:
+                    repeated := target.items.get(target.items.len() - 1)
+                    cost := self.steps - start
             if ((bounds.step > 0 and next > int64.highest() - bounds.step) or
                 (bounds.step < 0 and next < int64.lowest() - bounds.step)):
                 return Ok(ConstantControl())

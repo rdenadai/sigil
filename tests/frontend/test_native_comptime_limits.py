@@ -42,13 +42,13 @@ fn main() -> None:
 
 
 def test_comptime_counts_byte_elements_at_their_storage_width(native_check_binary: Path, tmp_path: Path) -> None:
-    source = NESTED + """const FITS = comptime many(131073)
-const TOO_DEEP = comptime chain(65)
+    source = NESTED + """const FITS = comptime many(1048576)
+const LARGE = comptime many(1048577)
 fn main() -> None:
     print(1)
 """
     (tmp_path / "main.sl").write_text(source, encoding="utf-8")
     errors = build_errors(native_check_binary, tmp_path)
     assert [(d["code"], d["line"], d["message"]) for d in errors] == [
-        ("E0409", NESTED.count("\n") + 2, "the value has more than 64 values inside each other"),
+        ("E0409", NESTED.count("\n") + 2, "the value is larger than 1 MiB"),
     ]
