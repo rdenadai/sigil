@@ -426,6 +426,7 @@
         let refined_choice = self.records.refinements.get(self.refinement_target(expected)) is RefinementLayout
         let hint = (wide_choice ? '@wide-float' : expected == 'int8' ? expected :
                     refined_choice or expected == JSON_TYPE or self.records.junction(expected) or
+                    self.records.class_layouts.contains(self.records.base(expected)) or
                     self.records.base(expected) in ['Result', 'PureCallable'] ? expected : '')
         let collection_hint = self.collection_context(expected)
         let left_arm = node.children.get(1)

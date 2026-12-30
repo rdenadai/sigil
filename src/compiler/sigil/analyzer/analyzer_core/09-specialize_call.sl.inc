@@ -21,6 +21,12 @@
         let matrix = self.matrix_public(signature)
         if matrix:
             self.matrix_call_context(signature, arguments, positions, expected, bindings, fixed)
+        if signature.class_constructor and type_arguments.len() == 0 and expected != '' and not matrix:
+            let chosen = self.expected_class_arguments(signature.return_type, expected)
+            for name, kind in chosen:
+                if not self.is_open(kind) and kind != 'Unknown':
+                    fixed.set(name, kind)
+                    bindings.set(name, kind)
         let infer_remaining = bindings.len() < signature.generics.names.len()
         let actual_types: list[string] = []
         let dependent: list[int64] = []
@@ -320,3 +326,31 @@
         if self.errors.len() == prior_errors:
             self.check_known_preconditions(origin, signature, arguments, positions, bindings, inherited=inherited_precondition)
         return result
+
+    # src/analyzer/generics.py::_expected_class_arguments. Only a unique
+    # compatible class among the possible destinations selects arguments.
+    fn expected_class_arguments(self, constructed: string, expected: string) -> map[string, string]:
+        let place = expected
+        loop self.records.base(place) == 'Option':
+            place := self.records.arguments(place).get(0)
+        let members = self.records.base(place) == 'Union' ? self.records.arguments(place) : [place]
+        let chosen: map[string, string] = {}
+        for member in members:
+            let base = self.records.base(member)
+            if not self.records.class_layouts.contains(base):
+                continue
+            let projected = self.records.class_as(constructed, base)
+            let slots = self.records.arguments(projected)
+            let actual = self.records.arguments(member)
+            if slots.len() == 0 or slots.len() != actual.len():
+                continue
+            let selected: map[string, string] = {}
+            for index in 0..slots.len():
+                let slot = slots.get(index)
+                if slot.starts_with('$'):
+                    selected.set(slot, actual.get(index))
+            if selected.len() > 0:
+                if chosen.len() > 0:
+                    return {}
+                chosen := selected
+        return chosen
