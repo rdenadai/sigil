@@ -48,6 +48,9 @@
                 continue
             seen.add(current)
             let base = self.records.base(current)
+            # A weak handle keeps the control block alive, never its referent.
+            if base == WEAK_TYPE:
+                continue
             if (base in ['Iterator', 'Task'] or current.starts_with('$') or self.records.is_callable_kind(current) or
                 self.records.protocol_layout(current) is not None):
                 return true
