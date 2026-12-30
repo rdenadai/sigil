@@ -386,6 +386,8 @@ export class RecordLayouts:
         if (compound and (self.class_types.get(name) is not None or self.contains(name) or
                           self.enum_type(name) is not None or node.token.kind != 'IDENTIFIER')):
             return Err(AnalysisIssue { token: node.token, code: 'E0372', message: `Type bound '{type_source(node)}' is not a protocol` })
+        if name == 'UNION':
+            return Err(AnalysisIssue { token: owner, code: 'E0372', message: `Type bound '{type_source(node)}' is not a protocol` })
         if node.children.len() == 0 and builtin_protocol(name) and (self.prelude.len() == 0 or self.prelude.get(name) is not None):
             return Ok(name)
         if name.contains('.') or name in ['Default', 'Parsable', 'Bounded', 'Closeable', 'Iterable', 'Reversible', 'Container', 'Indexable', 'Collection', 'Sequence', 'row']:
