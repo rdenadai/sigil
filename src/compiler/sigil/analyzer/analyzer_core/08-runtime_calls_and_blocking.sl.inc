@@ -12,9 +12,13 @@
         self.error(node.token, 'E0306', `'{name}' expects {expected} arguments, got {supplied}{detail}`, help=help)
 
     fn blocking_input(self, node: Node) -> string:
-        if node.children.len() != 0:
-            self.error(node.token, 'E0306', 'input expects 0 arguments')
-            return ''
+        let expanded: list[Node] = []
+        for argument in node.children:
+            if argument.kind == 'SpreadExpression' and not self.expand_spread(argument, expanded):
+                return ''
+            if argument.kind != 'SpreadExpression' or expanded.len() != 0:
+                self.error(node.token, 'E0306', 'input expects 0 arguments')
+                return ''
         if self.in_async_function():
             self.error(node.token, 'E0374', 'Blocking call in async fn would stop every Task',
                        help='Await io.read_line() from std.files.io instead of calling input()')

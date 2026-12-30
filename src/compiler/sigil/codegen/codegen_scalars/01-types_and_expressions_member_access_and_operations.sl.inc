@@ -466,6 +466,13 @@
         if info is Annotation and info.reference_module == '@task-builtin':
             return self.task_builtin(node, info.reference_name)
         if info is Annotation and info.reference_module == '@blocking-input':
+            # Zero-width spreads can still run user code before the read.
+            if node.children.len() != 0:
+                let start = self.managed_slots.len()
+                let operands = try self.builtin_operands(node)
+                if operands.len() != 0:
+                    return Err(unsupported(node))
+                self.release_temporaries(start)
             self.native_declarations.set('sigil_input_line', 'declare ptr @sigil_input_line()')
             return Ok(Operand { kind: 'string', value: self.output('call ptr @sigil_input_line()'), owned: true })
         let scope = self.scope
