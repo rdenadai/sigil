@@ -67,7 +67,7 @@
         let signature = index < 0 ? self.imported_functions.get(node.value) : self.signatures.get(index)
         if signature is Signature and signature.generics.names.len() != 0:
             self.error(node.token, 'E0372', `Generic function '{node.value}' requires explicit specialization`)
-            return ''
+            return self.invalid_c_callback(node)
         if signature is not Signature or signature.c_variadic or signature.proof_only or signature.name == 'main':
             return self.invalid_c_callback(node)
         if signature.asynchronous:

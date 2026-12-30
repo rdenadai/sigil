@@ -562,12 +562,12 @@
         else if node.kind == 'VariableDeclaration' or node.kind == 'ConstantDeclaration':
             let before = self.errors.len()
             self.declaration(node)
-            if self.errors.len() > before:
+            if self.errors.len() > 0:
                 let names = self.scope != '' or self.parent_scopes.len() > 0 ? self.local_names : self.module_names
                 let index = names.get(node.value, -1)
                 if index == -1:
                     names.set(node.value, FAILED_BINDING)
-                else if index >= 0 and node.kind == 'ConstantDeclaration':
+                else if index >= 0 and self.errors.len() > before and node.kind == 'ConstantDeclaration':
                     self.failed_initializers.add(index)
         else if node.kind in ['DestructuringDeclaration', 'DestructuringAssignment']:
             self.destructure(node)

@@ -62,8 +62,8 @@
 
     # An invalid declaration still introduces its names. Do not infer
     # extra unknown-name errors from a failed initializer or unpack.
-    fn recover_destructured_names(self, node: Node, pattern: Node, before: int64) -> None:
-        if node.kind == 'DestructuringAssignment' or self.errors.len() == before:
+    fn recover_destructured_names(self, node: Node, pattern: Node) -> None:
+        if node.kind == 'DestructuringAssignment' or self.errors.len() == 0:
             return
         let names: set[string] = {}
         self.comptime_pattern_names(pattern, names)
@@ -86,11 +86,10 @@
         let outer = self.unpacked_numbers
         let captured: map[string, int64] = {}
         self.unpacked_numbers := captured
-        let before = self.errors.len()
         let kind = node.kind == 'DestructuringAssignment' ? self.assignment_source(value, pattern) : self.expression_type(value)
         self.unpacked_numbers := outer
         if kind == '':
-            self.recover_destructured_names(node, pattern, before)
+            self.recover_destructured_names(node, pattern)
             return
         if kind == 'none':
             self.error(node.token, 'E0373', 'Destructuring None requires a concrete type')
@@ -98,7 +97,7 @@
         let leaves: list[DestructuredLeaf] = []
         let names: set[string] = {}
         if not self.destructured_leaves(pattern, kind, leaves, names):
-            self.recover_destructured_names(node, pattern, before)
+            self.recover_destructured_names(node, pattern)
             return
         if self.constructor and not self.constructor_pattern_reads(pattern, value):
             return
