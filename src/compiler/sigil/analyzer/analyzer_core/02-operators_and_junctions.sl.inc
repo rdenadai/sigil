@@ -371,7 +371,8 @@
                 return 'bool'
             let ordered = self.records.orderable(left, self.active_generics)
             if (left != right and not widened_float and not option_equality and not (equality and with_complex)) or (not equality and not ordered):
-                self.error(node.token, 'E0300', `Cannot compare {self.compared_storage_name(left)} with {self.compared_storage_name(right)}`)
+                self.error(node.token, 'E0300', `Cannot compare {self.compared_storage_name(left)} with {self.compared_storage_name(right)}`,
+                           note=equality ? self.comparison_choices(left, right) : '')
                 return ''
             return 'bool'
         let method = arithmetic_method(operator)
@@ -525,6 +526,18 @@
         let method = self.core_class_method(kind, name)
         if method is ClassMethod:
             self.checked_methods.append(CheckedMethodUse(method.signature, token, code, message))
+
+    fn comparison_choices(self, left: string, right: string) -> string:
+        for kind in [left, right]:
+            let family = self.records.base(kind)
+            if family not in ['Union', 'Option']:
+                continue
+            let names = self.pattern_names(self.union_members(kind))
+            let last = names.pop() ?? ''
+            if family == 'Option':
+                names.insert(0, 'None')
+            return `{self.records.shown(kind, source_types=true)} can only be {', '.join(names)} or {last}`
+        return ''
 
     fn compare_classes(self, node: Node, left: string, right: string, equality: bool) -> string:
         let receiver = self.classes.get(self.records.base(left))

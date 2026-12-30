@@ -363,7 +363,7 @@
         if family == 'Matrix' and member.kind == 'CallExpression':
             return self.matrix_member(node, receiver, member, binding, expected)
         if family == 'Option':
-            self.error(node.token, 'E0362', `Type '{self.records.shown(receiver)}' has no members`)
+            self.error(node.token, 'E0362', `Type '{self.records.shown(receiver, source_types=true)}' has no members`)
             return ''
         if family == 'tuple' and member.kind == 'CallExpression' and member.value == 'len':
             if member.children.len() != 0:
