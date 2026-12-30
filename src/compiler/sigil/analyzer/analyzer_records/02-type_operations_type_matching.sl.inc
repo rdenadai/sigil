@@ -391,7 +391,7 @@
                     return Ok(`${parameter}`)
                 if name == 'SELF_TYPE':
                     return Err(AnalysisIssue { token: node.token, code: 'E0371', message: `'Self' is only valid inside a class` })
-                let primitive = name == 'NONE' ? 'none' : type_name(name)
+                let primitive = name == 'NONE' ? 'none' : name == 'ELLIPSIS' ? 'ellipsis' : type_name(name)
                 if primitive != '':
                     return Ok(primitive)
             if self.named_type(name):

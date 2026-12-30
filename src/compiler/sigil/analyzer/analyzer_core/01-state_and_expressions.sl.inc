@@ -519,6 +519,9 @@ export class ScalarAnalysis:
                 self.error(node.token, 'E0380', `string literal has an {problem}`)
                 return ''
             return 'string'
+        if node.kind == 'EllipsisLiteral':
+            self.annotate(node, 'ellipsis')
+            return 'ellipsis'
         if node.kind == 'NoneLiteral':
             return 'none'
         if node.kind == 'Parenthesized' and node.children.len() == 1:
