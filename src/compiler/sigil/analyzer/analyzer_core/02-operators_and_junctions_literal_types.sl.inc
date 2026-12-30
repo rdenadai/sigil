@@ -160,9 +160,72 @@
             let member = self.records.base(arm) == 'Option' ? self.records.arguments(arm).get(0) : arm
             if self.collection_literal_member(node, member):
                 if hint != '':
-                    return payload
+                    return self.choose_literal_member(node, payload)
                 hint := member
         return hint == '' ? payload : hint
+
+    # With two members of the same shape, keep a directly assignable
+    # literal first. Only then try the contextual conversions of its
+    # elements. Do not analyze a branch twice or run a predicate here.
+    fn choose_literal_member(self, node: Node, payload: string) -> string:
+        if node.children.len() == 0:
+            return payload
+        let first = ''
+        for arm in self.records.arguments(payload):
+            let member = self.records.base(arm) == 'Option' ? self.records.arguments(arm).get(0) : arm
+            if self.collection_literal_member(node, member):
+                if self.literal_fits_member(node, member, false):
+                    return payload
+                if first == '' and self.literal_fits_member(node, member, true):
+                    first := member
+        return first == '' ? payload : first
+
+    fn literal_fits_member(self, node: Node, member: string, adapt: bool) -> bool:
+        let target = member
+        loop node.kind != 'NoneLiteral' and self.records.base(target) == 'Option':
+            target := self.records.arguments(target).get(0)
+        if adapt:
+            target := refinement_storage(target)
+        if self.records.base(target) == 'Union':
+            for part in self.records.arguments(target):
+                if self.literal_fits_member(node, part, adapt):
+                    return true
+            return false
+        if self.collection_literal_member(node, target):
+            let arguments = self.records.arguments(target)
+            let fixed = self.records.base(target) in ['tuple', 'Entry']
+            for index in 0..node.children.len():
+                let child = node.children.get(index)
+                if child.kind == 'MapEntry':
+                    if (not self.literal_fits_member(child.children.get(0), arguments.get(0), adapt) or
+                       not self.literal_fits_member(child.children.get(1), arguments.get(1), adapt)):
+                        return false
+                else if child.kind == 'SpreadExpression':
+                    if not self.literal_fits_member(child.children.get(0), target, false):
+                        return false
+                else if not self.literal_fits_member(child, arguments.get(fixed ? index : 0), adapt):
+                    return false
+            return true
+        if node.kind == 'Parenthesized':
+            return self.literal_fits_member(node.children.get(0), target, adapt)
+        let number = signed_integer_literal(node)
+        if number is int64:
+            let own = fits_int32(number) ? 'int32' : 'int64'
+            return self.records.accepts(target, own) or (adapt and target in ['int8', 'int32', 'int64'] and fits_integer(target, number))
+        let source = match node.kind:
+            'FloatLiteral' => 'float32'
+            'StringLiteral' => 'string'
+            'BooleanLiteral' => 'bool'
+            'CharLiteral' => 'char'
+            'ByteLiteral' => 'byte'
+            'ComplexLiteral' => 'complex'
+            'NoneLiteral' => 'none'
+            _ => ''
+        if node.kind == 'Identifier':
+            let index = self.lookup(node.value)
+            if index >= 0:
+                source := self.bindings.get(index).type_name
+        return source != '' and self.records.accepts(target, source)
 
     # A numeric join before union injection is sound only if the
     # destination has one numeric arm. With several, every fresh value
