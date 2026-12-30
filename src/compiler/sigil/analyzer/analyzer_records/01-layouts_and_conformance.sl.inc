@@ -457,9 +457,11 @@ export class RecordLayouts:
                 let actual = known.get(`${name}`, '')
                 if actual == '':
                     continue
-                let required = generics.bounds.get(name, [])
-                if required.len() == 1:
-                    let kind = self.substitute(required.get(0), known)
+                # Each protocol may supply a missing argument. Earlier
+                # deductions stay fixed, and validate_bounds checks every
+                # requirement against the completed substitution.
+                for required in generics.bounds.get(name, []):
+                    let kind = self.substitute(required, known)
                     self.infer_protocol_application(kind, actual, generics, known, active)
             if known.len() == previous or known.len() == generics.names.len():
                 return

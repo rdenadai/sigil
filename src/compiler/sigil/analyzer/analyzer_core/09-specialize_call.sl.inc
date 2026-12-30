@@ -245,12 +245,18 @@
                 for owner in signature.generics.names:
                     let actual = bindings.get(`${owner}`, '')
                     if actual != '':
+                        let requirements: list[string] = []
+                        let mentions = false
                         for bound in signature.generics.bounds.get(owner, []):
-                            let layout = self.records.protocol_layout(bound)
-                            if layout is RecordLayout and self.records.arguments(bound) == [`${name}`]:
-                                let tick = '`'
-                                let given = self.records.shown(actual, source_types=true)
-                                note := `'{name}' comes from the bound {tick}{layout.source_name}[{name}]{tick} of '{owner}', and {given} does not satisfy it`
+                            requirements.append(self.records.shown(bound, source_types=true))
+                            if self.records.arguments(bound).contains(`${name}`):
+                                mentions := true
+                        if mentions:
+                            let tick = '`'
+                            let given = self.records.shown(actual, source_types=true)
+                            let text = ' & '.join(requirements)
+                            note := `'{name}' comes from the bound {tick}{text}{tick} of '{owner}', and {given} does not satisfy it`
+                            break
                 self.error(node.token, 'E0373', `Could not infer type parameter '{name}'`, note=note)
                 return ''
         if matrix and self.matrix_source_call(signature.name) and positions.get(0) >= 0:
