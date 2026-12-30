@@ -1,6 +1,6 @@
 from analyzer_comptime_eval import constant_site
 from analyzer_scalars import integer_literal, integer_type, refinement_storage
-from analyzer_records import RefinementLayout
+from analyzer_records import RecordLayouts, RefinementLayout
 from analyzer_symbols import Signature
 from lexer_core import Token
 from source_text import decode_source_text
@@ -31,6 +31,10 @@ export record ProofObligation:
     consistency: bool = false
     removal: string = ''
     recursive_entry: bool = false
+    # For the promises of a call: the facts that hold before them.
+    reachable_before: int64 = -1
+    # Whether a called function is known by its contract up to here.
+    after_calls: bool = false
 
 class LoopPaths:
     pub exits: list[ProofBranch] = []
@@ -78,6 +82,9 @@ fn either(left: string, right: string) -> string:
 fn negated(value: string) -> string:
     return value == 'true' ? 'false' : value == 'false' ? 'true' : `(not {value})`
 
+fn quoted_operator(node: Node) -> string:
+    return ''.join(['`', node.token.value, '`'])
+
 class VerificationConditions:
     source_lines: list[string] = []
     partial: bool = false
@@ -109,11 +116,21 @@ class VerificationConditions:
     proving_lemma: bool = false
     unrun: bool = false
     defined: string = 'true'
+    routines: map[string, Signature] = {}
+    records: Option[RecordLayouts] = None
+    open: set[string] = {}
+    call_results: map[string, string] = {}
+    following: int64 = 0
+    specifying: bool = false
 
     fn new(unit: CompileUnit, lemmas: map[string, Signature]):
         self.source_lines := unit.source
         self.lemma_calls := unit.analysis.erased_lemma_statements
         self.lemmas := lemmas
+        self.records := unit.analysis.records
+        for routine in unit.analysis.signatures:
+            if not routine.class_callable and not routine.name.starts_with('.'):
+                self.routines.set(routine.name, routine)
         for annotation in unit.analysis.annotations:
             let site = proof_site(annotation.kind, annotation.token, annotation.value)
             self.kinds.set(site, annotation.inferred)
@@ -136,12 +153,14 @@ class VerificationConditions:
             # the lemma's conclusion instead of assuming that it succeeded.
             self.defined := both(self.defined, claim)
             return
+        if self.following > 0:
+            removal := ''
         let detail = ''
         if clause is Node and clause.children.len() > 2 and clause.children.get(2).kind == 'ContractMessage':
             detail := clause.children.get(2).value
         self.obligations.append(ProofObligation {
             token: token, message: message, clause_message: detail, facts: self.facts.len(), goal: claim, removal: removal,
-            recursive_entry: recursive_entry, loop_values: self.loop_values,
+            recursive_entry: recursive_entry, loop_values: self.loop_values, after_calls: self.call_results.len() > 0,
         })
         self.facts.append(`(assert {claim})`)
 
@@ -308,7 +327,11 @@ class VerificationConditions:
                 if (kind != value.kind and (kind in ['byte', 'int8'] or value.kind == 'int64')):
                     return self.checked_number(node, kind, value.value, 'conversion')
                 return ProofTerm { kind: kind, value: value.value }
-        return self.unsupported_at(node, `it uses {node.kind}`)
+            if value.kind != '':
+                return self.unsupported_at(node, `it uses a conversion from {self.shown_kind(value.kind)} to {self.shown_kind(kind)}`)
+        else if node.kind == 'CallExpression':
+            return self.call(node, depth + 1)
+        return self.unsupported_at(node, self.unmodeled(node))
 
     fn unary(self, node: Node, depth: int64) -> ProofTerm:
         let part = self.term(node.children.get(0), depth)
@@ -321,7 +344,7 @@ class VerificationConditions:
             let removable = kind in ['int8', 'int32', 'int64'] and node.children.get(0).kind != 'IntegerLiteral'
             let removal = removable ? arithmetic_proof_site(node.token, kind, 'negate') : ''
             return self.checked_number(node, kind, `(- {part.value})`, 'negation', removal)
-        return self.unsupported_at(node, `it uses the operator '{node.token.value}'`)
+        return self.unsupported_at(node, ''.join(['it uses the operator ', quoted_operator(node), ' here']))
 
     fn comparison_chain(self, node: Node, depth: int64) -> ProofTerm:
         let operators = node.children.get(0).children
@@ -381,7 +404,10 @@ class VerificationConditions:
                 return self.checked_number(node, kind, `({operator} {left.value} {right.value})`, action, removal)
             if operator in ['//', '%']:
                 return self.integer_division(node, kind, left.value, right.value)
-        return self.unsupported_at(node, `it uses the operator '{node.token.value}'`)
+        let here = operator in ['<', '>', '<=', '>=', '==', '!=', 'IN', 'in'] ? ' here' : ''
+        if left.kind.starts_with('float') or right.kind.starts_with('float'):
+            return self.unsupported_at(node, `it uses a value of type {left.kind}`)
+        return self.unsupported_at(node, ''.join(['it uses the operator ', quoted_operator(node), here]))
 
     fn integer_division(self, node: Node, kind: string, left: string, right: string) -> ProofTerm:
         let anchor = Token { ...node.token, end_column: 0 }
@@ -455,7 +481,7 @@ class VerificationConditions:
             self.names.append(length)
             return true
         if kind != 'bool' and not integer_type(kind):
-            let _ = self.unsupported_at(parameter, `it takes a parameter of type {kind}`)
+            let _ = self.unsupported_at(parameter, `it uses a value of type {self.shown_kind(kind)}`)
             return false
         let variable = `v{self.names.len() + 1}`
         let sort = kind == 'bool' ? 'Bool' : 'Int'

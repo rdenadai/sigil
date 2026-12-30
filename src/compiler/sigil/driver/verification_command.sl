@@ -91,16 +91,22 @@ fn proof_finding(proof: FunctionProof, obligation: ProofObligation, answer: Solv
             reason := `prove or refute {statement}`
         return verification_finding(obligation.token, 'E0426', `the solver could not {reason}`,
                                     note=`it reached its {limit} limit`)
+    if obligation.consistency and answer.state == 'unsat' and obligation.reachable_before >= 0:
+        return verification_finding(obligation.token, 'E0428',
+                                    `{obligation.message} promises what no value can keep, so everything would follow from it`,
+                                    help='Change the clauses that contradict each other')
     if obligation.consistency and answer.state == 'unsat':
         return verification_finding(obligation.token, 'E0428',
                                     `{obligation.message} can never hold together, so everything would follow from them`,
                                     help='Change the clauses that contradict each other')
     if not obligation.consistency and answer.state == 'sat':
-        return verification_finding(obligation.token, 'E0425', obligation.message, note=counterexample(proof, obligation, answer))
+        let help = obligation.after_calls ? 'Only the contract of a called function is known here; a stronger `ensures` can help' : ''
+        return verification_finding(obligation.token, 'E0425', obligation.message, note=counterexample(proof, obligation, answer), help=help)
     return None
 
 fn verification_subject(routine: Signature, strict: bool) -> bool:
-    if routine.native_intrinsic != '' or routine.c_import_name != '' or routine.name.starts_with('$'):
+    # Names with these starts are code that the compiler made from the source.
+    if routine.native_intrinsic != '' or routine.c_import_name != '' or routine.name.starts_with('$') or routine.name.starts_with('.'):
         return false
     if routine.pure or routine.proof_only or strict:
         return true
@@ -192,6 +198,15 @@ async fn verify_unit(unit: CompileUnit, solver: VerificationSolver, entries: lis
             let issue: Option[Diagnostic] = match result:
                 Ok(answer) => proof_finding(proof, obligation, answer)
                 Err(_) => None
+            if issue is Diagnostic and obligation.consistency and obligation.reachable_before > 0:
+                # Nothing is wrong with a promise that the program never gets to.
+                let start = ProofObligation { ...obligation, facts: obligation.reachable_before }
+                let reached = await ask_verification_solver(solver, query_for(proof, start), resources)
+                let unreachable = match reached:
+                    Ok(answer) => answer.state == 'unsat'
+                    Err(_) => false
+                if unreachable:
+                    continue
             if issue is Diagnostic:
                 proved := false
                 if obligation.consistency:

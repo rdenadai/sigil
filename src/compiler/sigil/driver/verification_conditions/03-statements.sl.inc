@@ -1,6 +1,8 @@
     fn statement(self, node: Node, postconditions: list[Node]) -> bool:
         if node.kind == 'LoopStatement':
             return self.iteration(node, postconditions)
+        if node.kind == 'ForStatement':
+            return self.range_iteration(node, postconditions)
         if node.kind in ['BreakStatement', 'ContinueStatement'] and self.loops.len() != 0:
             let frame = self.loops.get(self.loops.len() - 1)
             let edge = ProofBranch { condition: self.path_condition, values: self.values.clone() }
@@ -59,6 +61,15 @@
                 self.check(node.token, 'cannot prove the assertion', `({comparator} {left.value} {right.value})`)
                 return true
             return false
+        if node.kind == 'CallExpression':
+            if node.value == 'print' and not self.routines.contains('print') and node.children.len() == 1:
+                let shown = node.children.get(0)
+                let parts = shown.kind == 'StringTemplate' ? shown.children : [shown]
+                for part in parts:
+                    if part.kind not in ['StringLiteral', 'TemplateText'] and self.term(part).kind == '':
+                        return false
+                return true
+            return self.term(node).kind != ''
         if node.kind == 'ReturnStatement':
             if node.children.len() == 1 and postconditions.len() == 0 and self.recursive_name != '':
                 let call = node.children.get(0)
@@ -70,16 +81,18 @@
             let locals = self.values
             self.values := self.original.clone()
             self.values.set('result', value)
+            self.specifying := true
             for clause in postconditions:
                 let value = self.term(clause.children.get(0))
                 if value.kind != 'bool':
                     return false
                 self.check(Token { ...clause.token, end_column: 0 }, `cannot prove that {self.clause_source(clause)} holds`, value.value,
                            arithmetic_proof_site(clause.token, 'contract', 'ensures'), clause=clause)
+            self.specifying := false
             self.values := locals
             self.path_condition := 'false'
             return true
-        let _ = self.unsupported_at(node, `it uses {node.kind}`)
+        let _ = self.unsupported_at(node, self.unmodeled(node))
         return false
 
     fn block(self, statements: list[Node], postconditions: list[Node]) -> bool:
@@ -177,6 +190,11 @@
 
     fn function(self, unit: CompileUnit, signature: Signature, property_test: bool) -> FunctionProof:
         self.proving_lemma := signature.proof_only
+        if signature.effects.len() != 0:
+            let plural = signature.effects.len() == 1 ? '' : 's'
+            self.unsupported := signature.token
+            self.reason := `it has the effect{plural} {', '.join(signature.effects)}`
+            return self.result()
         if signature.generics.names.len() != 0 or signature.asynchronous:
             self.unsupported := signature.token
             self.reason := signature.asynchronous ? 'it is async' : 'it is generic'
@@ -184,7 +202,8 @@
         for index in 0..signature.parameters.len():
             let parameter = signature.parameters.get(index)
             let kind = signature.parameter_types.get(index)
-            let storage = property_test ? refinement_storage(kind) : kind
+            # A value of a refined type keeps the conditions of its type.
+            let storage = refinement_storage(kind)
             if not self.parameter(parameter, storage, property_test):
                 return self.result()
             if storage != kind and not self.property_domain(unit, parameter, kind):
@@ -196,7 +215,9 @@
                 if node.value == 'ensures':
                     postconditions.append(node)
                 else if node.value == 'requires':
+                    self.specifying := true
                     let value = self.term(node.children.get(0))
+                    self.specifying := false
                     if value.kind != 'bool':
                         return self.result()
                     self.facts.append(`(assert {value.value})`)
