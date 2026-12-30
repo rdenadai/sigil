@@ -227,7 +227,7 @@
         if (node.children.len() > 2 and node is original and forwarding is None and
             (not instance and subject.children.len() == entry.parameters.len() or
              instance and entry.parameters.len() == 1 and subject.children.get(0).children.len() == 0) and
-            self.inactive_request(commands, operation_key, constants)):
+            (self.inactive_argument_bindings(commands, operation_key) or self.inactive_request(commands, operation_key, constants))):
             let remaining = [subject]
             for index in 1..node.children.len():
                 if node.children.get(index) is not clause:

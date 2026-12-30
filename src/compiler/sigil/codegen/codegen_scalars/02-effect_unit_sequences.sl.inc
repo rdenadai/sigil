@@ -79,3 +79,26 @@
         shared.sort()
         suspension.stage_captures := shared
         return suspension
+
+    # An operation not present in a straight-line wrapper cannot suspend
+    # the wrapper through an ordinary operand either. Keep the original
+    # handler for the terminal request, including all payload conversions.
+    fn inactive_argument_bindings(self, commands: list[Node], operation: string) -> bool:
+        if commands.len() == 0:
+            return false
+        let returned = commands.get(commands.len() - 1)
+        if returned.kind != 'ReturnStatement' or returned.children.len() != 1:
+            return false
+        let request = returned.children.get(0)
+        if (request.kind != 'PerformExpression' or request.children.len() == 0 or
+            self.effect_key(request.children.get(request.children.len() - 1)) == operation):
+            return false
+        for index in 0..(commands.len() - 1):
+            let step = commands.get(index)
+            if (step.kind not in ['VariableDeclaration', 'ConstantDeclaration'] or step.children.len() == 0 or
+                not self.suspension_input_call(step.children.get(step.children.len() - 1))):
+                return false
+        for index in 0..(request.children.len() - 1):
+            if not self.suspension_input_call(request.children.get(index)):
+                return false
+        return true
