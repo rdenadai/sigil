@@ -80,6 +80,9 @@
             return ''
         let callback = arguments.get(count - 1)
         let anchor = anchors.get(count - 1)
+        if callback.kind == 'LambdaExpression' and callback.children.get(0).children.len() != count - 1:
+            self.error(anchor, 'E0307', `{name} expects a {reducing ? 'binary' : 'unary'} callback`)
+            return ''
         let family = 'Callable'
         if callback.kind == 'Identifier' and self.lookup(callback.value) < 0:
             let index = self.functions.get(callback.value, -1)

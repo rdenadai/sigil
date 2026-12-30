@@ -31,7 +31,8 @@
                 self.checking_default := false
                 self.before_instance := false
                 if kind == 'int8' and actual != '' and not self.fits_narrow_literal(kind, default):
-                    self.error(default.token, 'E0307', `Argument {index + 1} expects {kind}, got {actual}`)
+                    self.error(default.token, 'E0307', `Argument {index + 1} expects {kind}, got {actual}`,
+                               note=`Parameter '{param.value}' is declared as {kind}`, help=`Pass a value of type {kind}`)
                     break
                 if actual != '' and not self.can_store(kind, actual, default):
                     self.error(default.token, 'E0300', `Default for parameter '{param.value}' expects {kind}, got {actual}`)
