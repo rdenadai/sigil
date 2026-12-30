@@ -24,7 +24,13 @@
     fn infer_call_argument(self, template: string, actual: string, fixed: map[string, string], bindings: map[string, string]) -> string:
         let family = self.records.base(template)
         if family == 'Option' and actual != 'none' and self.records.base(actual) != 'Option':
-            return self.records.infer(self.records.arguments(template).get(0), actual, fixed, bindings)
+            let payload = self.records.arguments(template).get(0)
+            # A plain argument only decides a bare Option[T] if neither
+            # the other parameters nor the expected result determine T.
+            # specialize_call revisits these in its missing-parameter pass.
+            if payload.starts_with('$') and self.records.base(payload) == payload:
+                return ''
+            return self.records.infer(payload, actual, fixed, bindings)
         if family == 'Union':
             # Substitution can reorder members. Compare the resolved union
             # before pairing generic arguments by position.

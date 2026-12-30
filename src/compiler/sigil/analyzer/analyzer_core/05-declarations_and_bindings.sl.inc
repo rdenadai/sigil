@@ -12,6 +12,7 @@
                 if self.records.named_type(node.value) or self.records.contains(node.value) or self.records.enum_type(node.value) is not None or self.imported_name(node.value):
                     self.error(node.token, 'E0360', `Record '{node.value}' already declared`)
                     return
+                let _ = self.records.shadow_prelude_protocol(node.value)
                 self.records.declare(node.value, node.token, generics, self.record_identity(node.value))
                 if self.c_records.contains(node.value):
                     let layout = self.records.get(node.value)

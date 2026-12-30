@@ -405,3 +405,23 @@ fn main() -> None:
     )
     result = build_and_run(native_codegen, tmp_path)
     assert (result.returncode, result.stdout, result.stderr) == (0, "4294967299\n-7\nok\n", "")
+
+
+@pytest.mark.e2e
+def test_plain_option_argument_uses_the_direct_parameter_type(native_codegen: Path, tmp_path: Path) -> None:
+    (tmp_path / "main.sl").write_text(
+        """fn first[T](a: T, b: Option[T]) -> T:
+    return b ?? a
+
+fn fallback[T](b: Option[T], a: T) -> T:
+    return b ?? a
+
+fn main() -> None:
+    let wide: int64 = 5
+    print(first(wide, 1))
+    print(fallback(2, wide))
+    print(first(2.5, 3))
+"""
+    )
+    result = build_and_run(native_codegen, tmp_path)
+    assert (result.returncode, result.stdout, result.stderr) == (0, "1\n2\n3\n", "")
