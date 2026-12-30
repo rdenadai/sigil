@@ -296,7 +296,7 @@ _ANNOTATIONS: list[tuple[str, ASTType, Any]] = [
     ("float32", ASTType.FLOAT_LITERAL, "0.0"),
     ("float64", ASTType.FLOAT_LITERAL, "0.0"),
     ("bool", ASTType.BOOLEAN_LITERAL, "false"),
-    ("byte", ASTType.BYTE_LITERAL, "0b0"),
+    ("byte", ASTType.BYTE_LITERAL, "\\0"),
     ("string", ASTType.STRING_LITERAL, ""),
     ("complex", ASTType.COMPLEX_LITERAL, "0i"),
     ("Ellipsis", ASTType.ELLIPSIS_LITERAL, "..."),
