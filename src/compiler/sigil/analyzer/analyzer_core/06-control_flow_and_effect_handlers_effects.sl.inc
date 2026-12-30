@@ -378,6 +378,7 @@
                 self.function_row_bounds(header, params, returns, generics)
                 self.set_generic_bounds(header, node.token, generics, routine=true)
             if returns.children.len() > 0:
+                let before = self.errors.len()
                 let written = self.rewrite_signature_row(returns.children.get(0), generics)
                 result := self.annotation(written, generics)
                 if result == '':
@@ -389,6 +390,12 @@
                             Err(issue) => issue
                             _ => None
                         if failure is AnalysisIssue and failure.code == 'E0361':
+                            # These two end the signature at the parameter, so the result is not read.
+                            if (self.errors.len() > before and (failure.message.starts_with('Unknown effect ') or
+                                                                failure.message.starts_with('Unknown generic type '))):
+                                let _ = self.errors.pop()
+                                let _ = self.annotation_issue(failure)
+                                return
                             self.rejected_parameters.append(failure)
                     return
             for param in params.children:
