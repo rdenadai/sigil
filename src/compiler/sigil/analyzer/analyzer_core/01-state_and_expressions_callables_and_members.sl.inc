@@ -116,6 +116,20 @@
             signature.module_name := self.module_name
             signature.pure := explicit_promise
             signature.capture_floor := first_binding
+            # A rejected callback prevents evaluation before the evaluator
+            # can run the body. Diagnose the outer site like other unknown
+            # comptime operands, preserving the original purity explanation.
+            let site = self.active_comptime_site
+            if site is Node and not explicit_promise:
+                let failure = self.initial_purity(signature, name, {})
+                if failure is PurityFailure and failure.description != '' and failure.code != 'E0392':
+                    let where = `See line {failure.token.line}`
+                    if failure.note != '':
+                        where := '; '.join([where, failure.note])
+                    let why = 'A pure function is needed because the type that receives it ends with `& {}`'
+                    let message = `cannot evaluate this expression: This function is not pure: it {failure.description}`
+                    self.error(site.token, 'E0405', message, note=`{where}. {why}`)
+                    return ''
             self.pure_callbacks.append(FunctionReference(signature, node.token))
         types.append(returned)
         let family = pure_callback ? 'PureCallable' : required.len() == 0 ? 'Lambda' : callable_effect_family('Callable', required)

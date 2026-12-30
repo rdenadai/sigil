@@ -1,6 +1,5 @@
 """Callback proofs while the lambda still belongs to the expression tree."""
 
-import os
 from pathlib import Path
 
 import pytest
@@ -27,14 +26,8 @@ fn main() -> None:
     result = run_program(tmp_path, source, capture_native_output=True)
     if noisy:
         assert result.returncode != 0
-        # The standalone evaluator observes the effect at the comptime site.
-        # The bootstrap reaches the same rejection through the callback proof.
-        if os.environ.get("SIGIL_STANDALONE_E2E"):
-            assert "E0406" in result.stderr
-            assert "this comptime expression can perform an effect" in result.stderr
-        else:
-            assert "E0405" in result.stderr
-            assert "This function is not pure: it calls 'loud', which prints" in result.stderr
+        assert "E0405" in result.stderr
+        assert "This function is not pure: it calls 'loud', which prints" in result.stderr
     else:
         assert result.returncode == 0, result.stderr
         assert result.stdout == "4\n"
