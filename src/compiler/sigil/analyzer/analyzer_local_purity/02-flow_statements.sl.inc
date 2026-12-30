@@ -7,7 +7,10 @@
     # equation for resolving its implicit operations at specialization.
     fn remember_variant_parts(self, unit: ModuleExports, root: string, pattern: string, part: string) -> None:
         if part.starts_with('$__variant_'):
-            self.variant_parts.set(part, (root, pattern))
+            # Recursive calls can refine an already projected parameter.
+            # Collapse that second projection to the outer condition.
+            let (whole, prior) = self.variant_parts.get(root) ?? (root, '')
+            self.variant_parts.set(part, (whole, prior == '' ? pattern : '@inside'))
         else if part.contains('$__variant_'):
             for child in unit.layouts.arguments(part):
                 self.remember_variant_parts(unit, root, pattern, child)
