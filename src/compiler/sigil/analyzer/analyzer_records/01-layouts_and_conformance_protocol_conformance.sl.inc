@@ -494,6 +494,8 @@
         if (kind == place or refinement_storage(kind) == place or
             self.refinements.get(place) is RefinementLayout and self.accepts(place, kind)):
             return true
+        if kind == JSON_TYPE or place == JSON_TYPE:
+            return self.accepts(place, kind)
         if self.protocol_layout(place) is RecordLayout:
             return self.value_conformance(kind, place, GenericParameters()) == ''
         if self.class_ancestors.get(self.base(kind)) is not None and self.class_as(kind, self.base(place)) == place:

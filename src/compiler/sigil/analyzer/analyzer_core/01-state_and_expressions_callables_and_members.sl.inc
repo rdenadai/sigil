@@ -343,6 +343,9 @@
         return true
 
     fn contains_protocol_element(self, kind: string) -> bool:
+        # Json is recursive and contains no protocol witnesses.
+        if kind == JSON_TYPE:
+            return false
         if self.records.protocol_layout(kind) is RecordLayout:
             return true
         if self.records.base(kind) in ['tuple', 'tuple...', 'Option', 'Result', 'Union', 'list', 'set', 'map', 'array', 'Iterator']:
