@@ -109,6 +109,7 @@ export class Signature:
     pub stored_fields: list[string] = []
     pub pure_methods: list[PureMethodUse] = []
     pub pure_variants: map[string, tuple[string, string]] = {}
+    pub capture_floor: int64 = -1
     pub hash_uses: list[string] = []
     pub boxed_records: list[tuple[string, string]] = []
     pub print_uses: list[string] = []

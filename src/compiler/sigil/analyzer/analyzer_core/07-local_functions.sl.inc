@@ -18,11 +18,12 @@
         let generics = self.empty_generics
         let available = self.active_generics
         let required: list[string] = []
-        let asynchronous = headed and node.children.get(0).value == 'async++'
+        let asynchronous = headed and node.children.get(0).value.starts_with('async+')
+        let promised = self.has_pure_signature(node)
         if headed:
             let effects = node.children.get(4)
-            if (node.children.get(0).value not in ['++', 'async++'] or
-                effects.value != '' and effects.children.len() == 0 or asynchronous and effects.children.len() != 0):
+            if (node.children.get(0).value not in ['++', 'async++', '+pure+', 'async+pure+'] or
+                (promised or asynchronous) and effects.children.len() != 0):
                 self.skip(node.token)
                 return
             let declared = self.declared_effects(effects)
@@ -66,7 +67,10 @@
         for kind in signature.parameter_types:
             parts.append(kind)
         parts.append(signature.return_type)
-        let closure_kind = self.records.apply_type(callable_effect_family('Callable', required), parts)
+        signature.pure := promised
+        signature.capture_floor := self.bindings.len()
+        let family = promised ? 'PureCallable' : callable_effect_family('Callable', required)
+        let closure_kind = self.records.apply_type(family, parts)
         let binding = self.bindings.len()
         self.bind_declaration(node, closure_kind, None, immutable_pattern=true)
         if self.lambda_capture_problem(node, parameters) != '':

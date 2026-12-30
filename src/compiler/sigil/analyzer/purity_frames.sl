@@ -41,6 +41,7 @@ export class Frame:
     pub name: string
     pub declared_pure: bool = false
     pub required_effects: list[string] = []
+    pub capture_floor: int64 = -1
     pub asynchronous: bool = false
     pub facts: Facts = Facts()
     pub parameters: map[string, int64] = {}

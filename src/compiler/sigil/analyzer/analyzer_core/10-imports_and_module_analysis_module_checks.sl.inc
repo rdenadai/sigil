@@ -100,6 +100,9 @@
                            note=failure.note, help=failure.help == '' ? 'Remove the statement, or drop `pure`' : failure.help)
 
     fn check_purity_promises(self) -> None:
+        for signature in self.local_functions.values():
+            if signature.pure:
+                self.check_purity(signature, signature.name, {})
         for signature in self.signatures:
             if signature.pure and signature.native_intrinsic == '':
                 self.check_purity(signature, signature.name, {})

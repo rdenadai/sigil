@@ -72,7 +72,6 @@
             self.bindings.append(Binding { name: param.value, type_name: kind, mutable: true, parameter: true,
                                            scope: self.scope, token: param.token })
         let value = body.get(0)
-        let first_annotation = self.annotations.len()
         # A lambda returns to its own caller even when it is created in
         # a handler clause, a protected statement or another function.
         let outer_return = self.expected_return
@@ -99,21 +98,12 @@
             return ''
         let returned = result == '' ? inferred : result
         if pure_callback:
-            for index in first_annotation..self.annotations.len():
-                let info = self.annotations.get(index)
-                let binding = info.binding_index
-                if binding >= 0 and binding < first_binding and self.bindings.get(binding).scope != 'module':
-                    let capture = self.bindings.get(binding)
-                    if text_scalar(refinement_storage(capture.type_name)) or (
-                        capture.parameter and self.records.base(capture.type_name) == 'PureCallable'):
-                        continue
-                    self.skip(info.token)
-                    return ''
             let name = `<lambda:{node.token.line}:{node.token.column}>`
             let body = [Node('ReturnStatement', '', value.token, [value])]
             let signature = Signature(name, node.token, params.children, types.clone(), returned, body, self.empty_generics)
             signature.module_name := self.module_name
             signature.pure := explicit_promise
+            signature.capture_floor := first_binding
             self.pure_callbacks.append(FunctionReference(signature, node.token))
         types.append(returned)
         let family = pure_callback ? 'PureCallable' : required.len() == 0 ? 'Lambda' : callable_effect_family('Callable', required)

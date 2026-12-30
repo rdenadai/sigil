@@ -152,6 +152,12 @@
         let value = self.lookup_cell(frame, key)
         let binding = self.binding(info.binding_index, module_name)
         let unit = self.units.get(module_name)
+        if (value is None and binding is Binding and unit is ModuleExports and info.binding_index < frame.capture_floor and
+            unit.layouts.base(binding.type_name) == 'PureCallable' and
+            unit.layouts.arguments(binding.type_name).len() == arguments.len() + 1):
+            if not self.mutable_part(info.inferred, unit, {}):
+                return -1
+            return self.unfollowed(frame, arguments, self.reason(node, module_name, `calls '{node.value}'`), true)
         if value is not int64 or value < 0 or binding is not Binding or unit is not ModuleExports:
             self.flow_failed := true
             return -1

@@ -13,6 +13,7 @@
         let layout = self.classes.get(owner)
         self.names.set(frame.index, layout is ClassLayout ? `{layout.node.value}.{signature.name}` : signature.name)
         frame.declared_pure := signature.pure
+        frame.capture_floor := signature.capture_floor
         frame.asynchronous := signature.asynchronous
         frame.required_effects := signature.effects
         if (signature.c_import_name != '' or
@@ -171,11 +172,19 @@
                     let read = self.reason(node, module_name, `reads the module variable '{name}'`)
                     frame.facts.add(Fact { kind: 'read', subject: key }, read)
                 return self.flow.outside(AliasRoot { kind: 'module', owner: key })
-            # A standalone lambda proof has no frame for its enclosing
-            # function. Captured scalars never alias its mutable storage.
-            if (frame.name.starts_with('<lambda:') and global_value is Binding and
-                text_scalar(refinement_storage(global_value.type_name))):
-                return -1
+            # A separate check of a nested function has no enclosing
+            # frame. Remember each borrowed outer binding by its symbol ID.
+            if global_value is Binding and info.binding_index >= 0 and info.binding_index < frame.capture_floor:
+                if not self.can_change(global_value.type_name):
+                    return -1
+                let key = `{info.binding_index}`
+                let existing = frame.scope.get(key)
+                if existing is int64:
+                    return existing
+                let cell = self.flow.arena.make()
+                frame.captured.append(cell)
+                frame.scope.set(key, cell)
+                return cell
         let binding = self.variable(node, module_name)
         let value = self.lookup_cell(frame, binding)
         if value is int64:
