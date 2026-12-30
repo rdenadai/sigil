@@ -1,4 +1,3 @@
-from analyzer_comptime_math import ConstantValue
 from lexer_core import Token
 from parser_ast import Node
 
@@ -9,6 +8,11 @@ export record AnalysisIssue:
     note: string = ''
     help: string = ''
 
+export record ScalarConstant:
+    number: int64
+    real: float64
+    text: string
+
 export record Binding:
     name: string
     type_name: string
@@ -16,7 +20,7 @@ export record Binding:
     token: Token
     mutable: bool
     integer_value: Option[int64] = None
-    scalar_constant: Option[ConstantValue] = None
+    scalar_constant: Option[ScalarConstant] = None
     parameter: bool = false
     pattern_name: bool = false
     module_name: string = ''

@@ -31,8 +31,8 @@
                 continue
             let known = self.bindings.get(index)
             let scalar = known.scalar_constant
-            if not known.mutable and scalar is ConstantValue:
-                values.set(known.name, scalar)
+            if not known.mutable and scalar is ScalarConstant:
+                values.set(known.name, ConstantValue(known.type_name, scalar.number, scalar.real, scalar.text))
                 continue
             let value = known.integer_value
             if not known.mutable and value is int64 and integer_type(known.type_name):
@@ -40,8 +40,8 @@
         for name, imported in self.imported_values:
             let shadow = only_module ? self.module_names.get(name, -1) : self.lookup(name)
             let scalar = imported.scalar_constant
-            if shadow < 0 and not imported.mutable and scalar is ConstantValue:
-                values.set(name, scalar)
+            if shadow < 0 and not imported.mutable and scalar is ScalarConstant:
+                values.set(name, ConstantValue(imported.type_name, scalar.number, scalar.real, scalar.text))
                 continue
             let value = imported.integer_value
             if shadow < 0 and not imported.mutable and value is int64 and integer_type(imported.type_name):

@@ -484,12 +484,12 @@
                        note=`The declaration requires {wanted}`, help=`Provide a value of type {wanted}`)
         else if declared != actual and self.records.base(declared) == 'Iterator' and self.records.base(actual) == 'Iterator':
             self.annotate(initializer, declared, '@iterator-conversion', actual)
-        let scalar: Option[ConstantValue] = None
+        let scalar: Option[ScalarConstant] = None
         if node.kind == 'ConstantDeclaration' and text_scalar(declared) and number is None:
             let known = self.literal_binding_value(initializer, declared)
             if known is ConstantValue:
                 scalar := match constant_cast(declared, known):
-                    Ok(value) => value
+                    Ok(value) => ScalarConstant { number: value.number, real: value.real, text: value.text }
                     Err(_) => None
         self.bind_declaration(node, declared, number, callable_required=callable_required, callable_kind=callable_kind, scalar=scalar)
         if declared == 'Option[Unknown]':
@@ -508,7 +508,7 @@
                 required += 1
         return required
 
-    fn bind_declaration(self, node: Node, declared: string, number: Option[int64], immutable_pattern: bool = false, binding_name: string = '', callable_required: int64 = -1, callable_kind: string = '', scalar: Option[ConstantValue] = None) -> None:
+    fn bind_declaration(self, node: Node, declared: string, number: Option[int64], immutable_pattern: bool = false, binding_name: string = '', callable_required: int64 = -1, callable_kind: string = '', scalar: Option[ScalarConstant] = None) -> None:
         let name = binding_name == '' ? node.value : binding_name
         let scope = self.scope != '' ? self.scope : 'module'
         let index = self.bindings.len()

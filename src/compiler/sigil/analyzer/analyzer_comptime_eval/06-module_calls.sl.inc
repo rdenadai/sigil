@@ -65,8 +65,8 @@
 
     fn comptime_binding_value(self, binding: Binding) -> Option[ConstantValue]:
         let scalar = binding.scalar_constant
-        if not binding.mutable and scalar is ConstantValue:
-            return scalar
+        if not binding.mutable and scalar is ScalarConstant:
+            return ConstantValue(binding.type_name, scalar.number, scalar.real, scalar.text)
         let value = binding.integer_value
         if not binding.mutable and value is int64 and integer_type(binding.type_name):
             return ConstantValue(binding.type_name, value)
