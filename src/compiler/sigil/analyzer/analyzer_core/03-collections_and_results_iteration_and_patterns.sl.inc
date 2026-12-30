@@ -544,6 +544,8 @@
         if numeric_type(left) and numeric_type(right):
             for kind in ['complex', 'float64', 'float32', 'int64', 'int32', 'int8', 'byte']:
                 if left == kind or right == kind:
+                    if kind in ['float64', 'complex'] and not self.widen_stored_floats([left_arm, right_arm], [left, right], 'float64'):
+                        return ''
                     return kind
         if left == 'none' or right == 'none':
             let payload = left == 'none' ? right : left
