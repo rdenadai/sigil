@@ -452,7 +452,7 @@
         if actual == '':
             if self.errors.len() > diagnostics:
                 let issue = self.errors.get(diagnostics)
-                if initializer.kind == 'HandleExpression' or issue.code in ['E0375', 'E0380']:
+                if initializer.kind == 'HandleExpression' or issue.code in ['E0375', 'E0380', 'E0401']:
                     self.bind_declaration(node, '', None)
             return
         if self.records.has_open_enum(actual):
