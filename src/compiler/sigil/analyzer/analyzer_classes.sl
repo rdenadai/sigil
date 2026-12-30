@@ -277,7 +277,7 @@ export class Construction:
             if present:
                 self.ready.add(field)
 
-    fn problem(self, token: Token, action: string, field: string = '') -> None:
+    fn problem(self, token: Token, action: string, field: string = '', pattern: bool = false) -> None:
         let missing = field
         if missing == '':
             for name in self.fields:
@@ -295,6 +295,10 @@ export class Construction:
             return
         let at = own ? use : self.anchor
         if not self.reported.add(`{at.line}:{at.column}`):
+            return
+        if pattern and own and self.called == '' and self.initializer == '':
+            self.issues.append(AnalysisIssue { token: token, code: 'E0367',
+                message: `Field '{field}' read before constructor initialization` })
             return
         let prefix = self.initializer == '' ? `The constructor of '{owner.node.value}'` : `The initializer of '{self.initializer}'`
         let method = self.method
@@ -441,7 +445,7 @@ export class Construction:
         for pattern in patterns:
             for field in pattern.children:
                 if self.owners.contains(field.value):
-                    self.problem(field.token, 'reads', field.value)
+                    self.problem(field.token, 'reads', field.value, pattern=true)
 
     fn branches(self, node: Node) -> None:
         let paths: list[set[string]] = []

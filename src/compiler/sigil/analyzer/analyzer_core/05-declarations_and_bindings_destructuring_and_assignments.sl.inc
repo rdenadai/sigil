@@ -61,6 +61,17 @@
                 if i < value.children.len():
                     self.unpacked_receivers(pattern.children.get(i), value.children.get(i), receivers)
 
+    # An invalid declaration still introduces its names. Do not infer
+    # extra unknown-name errors from a failed initializer or unpack.
+    fn recover_destructured_names(self, node: Node, pattern: Node, before: int64) -> None:
+        if node.kind == 'DestructuringAssignment' or self.errors.len() == before:
+            return
+        let names: set[string] = {}
+        self.comptime_pattern_names(pattern, names)
+        for name in names:
+            if self.lookup(name) < 0:
+                self.bind_declaration(pattern, '', None, binding_name=name)
+
     fn destructure(self, node: Node) -> None:
         let value = node.children.get(0)
         let pattern = node.children.get(1)
@@ -76,9 +87,11 @@
         let outer = self.unpacked_numbers
         let captured: map[string, int64] = {}
         self.unpacked_numbers := captured
+        let before = self.errors.len()
         let kind = node.kind == 'DestructuringAssignment' ? self.assignment_source(value, pattern) : self.expression_type(value)
         self.unpacked_numbers := outer
         if kind == '':
+            self.recover_destructured_names(node, pattern, before)
             return
         if kind == 'none':
             self.error(node.token, 'E0373', 'Destructuring None requires a concrete type')
@@ -86,6 +99,7 @@
         let leaves: list[DestructuredLeaf] = []
         let names: set[string] = {}
         if not self.destructured_leaves(pattern, kind, leaves, names):
+            self.recover_destructured_names(node, pattern, before)
             return
         let replacing = node.kind == 'DestructuringAssignment'
         if not replacing and self.invalid_none_binding(pattern, value, kind):
@@ -283,7 +297,9 @@
             seen.add(name)
             let member = symbol.field(name)
             if member is not RecordField:
-                self.error(field.token, 'E0308', `Unknown record field '{name}'`)
+                self.error(field.token, 'E0308', `Unknown record field '{name}'`,
+                    note=`Record '{symbol.source_name}' does not declare a field named '{name}'`,
+                    help='Use one of the record\'s declared fields')
                 return false
             if not self.destructured_leaves(field.children.get(0), self.records.substitute(member.kind, arguments), leaves, names):
                 return false
@@ -317,13 +333,13 @@
                 return false
         return true
 
-    fn compound_assignment(self, node: Node, index: int64, target: string, actual: string) -> string:
+    fn compound_assignment(self, node: Node, index: int64, target: string, actual: string, destination: string = '') -> string:
         if target.starts_with('.refined.'):
             return self.refinement_assignment_error(target, node.token)
         if self.records.base(target) == 'Option':
             let inner = self.records.arguments(target).get(0)
             if numeric_type(inner) or self.records.base(inner) == 'Matrix':
-                return self.compound_assignment(node, index, inner, actual) == '' ? '' : target
+                return self.compound_assignment(node, index, inner, actual, target) == '' ? '' : target
         let spelling = node.token.kind
         let matrix = self.records.base(target) == 'Matrix' or self.records.base(actual) == 'Matrix'
         let operation = spelling.slice(0, spelling.len() - 1)
@@ -337,7 +353,8 @@
         let byte_update = integer_type(result) and ((target == 'byte' and integer_type(source)) or
                                                    (target == 'int8' and source == 'byte'))
         if not truncates and not byte_update and not self.records.accepts(target, result):
-            self.error(node.token, 'E0300', `Cannot assign {result} to {target}`)
+            let receiver = destination == '' ? target : destination
+            self.error(node.token, 'E0300', `Cannot assign {result} to {receiver}`)
             return ''
         let _ = self.known_integers.remove(index)
         return target
