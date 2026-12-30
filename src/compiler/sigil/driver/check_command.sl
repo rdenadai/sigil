@@ -4,6 +4,7 @@ import std.files.path as path
 from cli_help import help_text
 from source_project import load_project
 from compiler_diagnostics import SourceFailure, diagnostic_json, diagnostic_text
+from verification_cache import saved_text
 from verification_command import verify_source_units
 from source_unit import CompileUnit
 
@@ -119,6 +120,8 @@ export class VerificationPlan:
     pub format: string = 'text'
     pub status: int32 = 0
     pub units: list[CompileUnit] = []
+    # A check reads what a build saved, and writes nothing.
+    pub saved: string = ''
 
 export fn prepare_verification(args: list[string]) -> VerificationPlan:
     let plan = VerificationPlan()
@@ -138,9 +141,11 @@ export fn prepare_verification(args: list[string]) -> VerificationPlan:
         Err(issue) => plan.status := check_failure(request.filename, request.format, issue)
     plan.filename := request.filename
     plan.format := request.format
+    let build_folder = path.join(path.parent(request.filename), 'build')
+    plan.saved := saved_text(path.join(build_folder, `.{path.stem(request.filename)}.proofs.json`))
     return plan
 
 export async fn finish_verification(plan: VerificationPlan) -> int32:
     if plan.units.len() == 0:
         return plan.status
-    return await verify_source_units(plan.filename, plan.format, plan.units)
+    return await verify_source_units(plan.filename, plan.format, plan.units, saved=plan.saved)

@@ -2,6 +2,7 @@ from analyzer_scalars import integer_literal
 from compiler_diagnostics import Diagnostic
 from lexer_core import Token
 from parser_ast import Node
+from verification_cache import AnswerCache
 from verification_conditions import Conditions, Obligation, Subject, CallShown, Gap, FollowResult, followed_conditions
 from verification_program import Program, Target, node_site
 from verification_script import Term, Script, value_term, FORM_VALUE
@@ -12,9 +13,25 @@ from verification_solver import ask_verification_solver, verification_question
 # Ask the solver about every obligation of a function, and say what it could
 # not prove. Port of src/verification/report.py.
 
-export record Questions:
-    solver: VerificationSolver
-    resources: int64
+# Asks the solver, unless an earlier run saved the answer.
+export class Questions:
+    pub solver: VerificationSolver
+    pub resources: int64
+    pub cache: AnswerCache
+
+    fn new(solver: VerificationSolver, resources: int64, cache: AnswerCache):
+        self.solver = solver
+        self.resources = resources
+        self.cache = cache
+
+async fn ask_question(questions: Questions, text: string) -> Result[SolverAnswer, SolverProblem]:
+    let key = questions.cache.key(text)
+    let saved = questions.cache.load(key, questions.resources)
+    if saved is SolverAnswer:
+        return Ok(saved)
+    let answer = try await ask_verification_solver(questions.solver, text, questions.resources)
+    questions.cache.store(key, answer, questions.resources)
+    return Ok(answer)
 
 # What the solver said of a function.
 export class Checked:
@@ -70,16 +87,16 @@ async fn ask_facts(questions: Questions, script: Script, facts: int64, goals: li
     # always, so there the integers have their turn when the bits were too hard.
     let bits: Option[SolverAnswer] = None
     if after(script.first_hard_product, facts):
-        let answer = try await ask_verification_solver(questions.solver, query(script, facts, goals, names, false), questions.resources)
+        let answer = try await ask_question(questions, query(script, facts, goals, names, false))
         if answer.state != 'unknown' or answer.timed_out or after(script.first_product, facts):
             return Ok(answer)
         bits := answer
-    let whole = try await ask_verification_solver(questions.solver, query(script, facts, goals, names, true), questions.resources)
+    let whole = try await ask_question(questions, query(script, facts, goals, names, true))
     if whole.state == 'unsat' or whole.state == 'sat' and after(script.first_unknown, facts):
         return Ok(whole)
     if bits is SolverAnswer:
         return Ok(bits)
-    return await ask_verification_solver(questions.solver, query(script, facts, goals, names, false), questions.resources)
+    return await ask_question(questions, query(script, facts, goals, names, false))
 
 fn holds_text(obligation: Obligation) -> string:
     return obligation.text.ends_with('`') ? `{obligation.text} holds` : obligation.text
