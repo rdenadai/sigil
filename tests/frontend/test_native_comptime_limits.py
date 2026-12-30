@@ -4,15 +4,19 @@ from pathlib import Path
 
 from tests.comptime.test_evaluation import NESTED
 from tests.frontend.native_check import build_errors
+from tests.frontend.native_linker import invoke
 
 
 def test_comptime_counts_value_depth_and_each_shared_occurrence(native_check_binary: Path, tmp_path: Path) -> None:
-    source = NESTED + """const FITS = comptime chain(64)
+    source = (
+        NESTED
+        + """const FITS = comptime chain(64)
 const TOO_DEEP = comptime chain(65)
 const LARGE = comptime shared(18)
 fn main() -> None:
     print(1)
 """
+    )
     (tmp_path / "main.sl").write_text(source, encoding="utf-8")
     errors = build_errors(native_check_binary, tmp_path)
     first = NESTED.count("\n") + 1
@@ -42,11 +46,14 @@ fn main() -> None:
 
 
 def test_comptime_counts_byte_elements_at_their_storage_width(native_check_binary: Path, tmp_path: Path) -> None:
-    source = NESTED + """const FITS = comptime many(1048576)
+    source = (
+        NESTED
+        + """const FITS = comptime many(1048576)
 const LARGE = comptime many(1048577)
 fn main() -> None:
     print(1)
 """
+    )
     (tmp_path / "main.sl").write_text(source, encoding="utf-8")
     errors = build_errors(native_check_binary, tmp_path)
     assert [(d["code"], d["line"], d["message"]) for d in errors] == [
@@ -72,3 +79,23 @@ fn main() -> None:
         ("E0409", 6, "the evaluation needs more than 256 MiB of memory"),
         ("E0409", 8, "the value is larger than 1 MiB"),
     ]
+
+
+def test_comptime_full_mebibyte_reaches_the_executable(
+    standalone_linker: tuple[Path, dict[str, str]], tmp_path: Path
+) -> None:
+    source = tmp_path / "src" / "main.sl"
+    source.parent.mkdir(exist_ok=True)
+    source.write_text(
+        NESTED
+        + """const VALUE = comptime many(1048576)
+fn main() -> None:
+    print(len(VALUE))
+    print(VALUE.get(0))
+    print(VALUE.get(1048575))
+""",
+        encoding="utf-8",
+    )
+    result = invoke(standalone_linker, source, "run", str(source))
+    assert result.returncode == 0, result.stderr
+    assert result.stdout == "1048576\n1\n1\n"
