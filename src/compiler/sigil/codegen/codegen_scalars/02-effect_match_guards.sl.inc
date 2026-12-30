@@ -5,12 +5,15 @@
     # arms and normal subject ownership. Neither path re-evaluates a call.
     fn expose_match_gates(self, commands: list[Node], operation: string, placeholders: list[string], routine: Signature, invocation: Node) -> list[Node]:
         let result: list[Node] = []
-        let selected_body = self.select_guard_branch(commands, routine, invocation)
+        let grouped = self.common_type_request(commands, operation, placeholders)
+        let selected_body = self.select_guard_branch(grouped, routine, invocation)
         let items = self.match_item_fold(selected_body, operation, placeholders)
         if items.len() != 0:
             return items
         for raw in self.expand_guard_iterations(self.counted_match(selected_body), operation, placeholders):
             let statement = raw
+            if statement.kind == 'ReturnStatement' and self.stage_choice_call(statement, operation, result, placeholders):
+                continue
             if statement.kind == 'ReturnStatement' and self.returned_match_gate(statement, operation, result, placeholders):
                 continue
             if statement.kind in ['ForStatement', 'ConditionalStatement'] and self.eager_echo_scope(statement, operation, result, placeholders):

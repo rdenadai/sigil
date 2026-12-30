@@ -38,7 +38,7 @@
         if statement.kind == 'AssignmentExpression':
             let target = statement.children.get(0)
             return (target.kind == 'Identifier' and target.value in local_names and
-                    self.tail_capture_quiet(statement.children.get(1)))
+                    (self.tail_capture_quiet(statement.children.get(1)) or self.closed_loop_handler(statement.children.get(1), local_names)))
         if statement.kind == 'CallExpression' and statement.value == 'print':
             for argument in statement.children:
                 if not self.tail_capture_quiet(argument):
@@ -376,6 +376,8 @@
                 return true
         if node.kind in ['EffectWriteInput', 'EffectListSnapshot', 'EffectDefaultSlot']:
             return true
+        if node.kind == 'MatchExpression' and node.value == '@match.answer':
+            return self.suspension_input_call(node)
         if node.kind == 'MatchExpression' and node.value == '@match.gate':
             return true
         if node.kind == 'RecordLiteral' and self.suspension_input_call(node):
@@ -549,6 +551,9 @@
         return true
 
     fn suspension_input_call(self, node: Node) -> bool:
+        if node.kind == 'ReceiverMember' and node.children.len() == 2 and node.children.get(1).kind == 'ClassMemberAccess' and node.children.get(1).children.len() == 0:
+            let value = node.children.get(0)
+            return self.layouts.record_layout(self.node_kind(value)) is LoweredRecord and self.suspension_input_call(value)
         if node.kind in ['EffectWriteInput', 'EffectListSnapshot', 'EffectDefaultSlot']:
             return true
         if node.kind == 'ClassMemberAccess' and node.children.len() == 1:

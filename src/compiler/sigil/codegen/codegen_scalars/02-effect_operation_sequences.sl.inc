@@ -476,3 +476,48 @@
         steps.append(Node(binding.kind, binding.value, binding.token, fields))
         steps.append(returned)
         return steps
+
+    # When every arm resumes, select the answer under the original
+    # pattern and guard before dispatching the next operation. The arm's
+    # bindings may go out of scope while the selected value stays live.
+    fn forward_match_result(self, callback: Signature, clause: Node, placeholders: list[string]) -> list[Node]:
+        let choice = clause.children.get(0)
+        let finish = clause.children.get(1)
+        if (choice.kind != 'MatchStatement' or choice.children.len() < 3 or callback.body.len() != 4 or
+            finish.kind != 'ReturnStatement' or finish.children.len() != 1 or not self.stage_literal(finish.children.get(0), {})):
+            return []
+        let first = callback.body.get(0)
+        let next = callback.body.get(1)
+        let echo = callback.body.get(2)
+        let returned = callback.body.get(3)
+        if (first.children.len() == 0 or next.kind != 'PerformExpression' or next.children.len() != 1 or
+            echo.kind != 'CallExpression' or echo.value != 'print' or echo.children.len() != 1 or
+            echo.children.get(0).kind != 'Identifier' or echo.children.get(0).value != first.value or
+            returned.kind != 'ReturnStatement' or returned.children.len() != 1 or not self.stage_literal(returned.children.get(0), {})):
+            return []
+        let request = first.children.get(first.children.len() - 1)
+        let kind = self.node_kind(first)
+        if (request.kind != 'PerformExpression' or request.children.len() != 1 or self.node_kind(request) != kind or
+            self.effect_key(request.children.get(0)) != self.effect_key(clause.children.get(2)) or
+            self.effect_key(next.children.get(0)) == self.effect_key(clause.children.get(2)) or not self.suspension_type(kind)):
+            return []
+        let parts = [choice.children.get(0)]
+        for index in 1..choice.children.len():
+            let arm = choice.children.get(index)
+            let fields: list[Node] = [...arm.children]
+            let action = fields.get(fields.len() - 1)
+            if (action.kind != 'ResumeExpression' or action.children.len() != 1 or self.node_kind(action.children.get(0)) != kind or
+                not self.suspension_input_call(action.children.get(0))):
+                return []
+            if index == choice.children.len() - 1 and (fields.len() != 2 or fields.get(0).kind != 'WildcardPattern'):
+                return []
+            fields.set(fields.len() - 1, action.children.get(0))
+            parts.append(Node(arm.kind, arm.value, arm.token, fields))
+        let selected = Node('MatchExpression', '@match.answer', choice.token, parts)
+        let id = key(selected.kind, selected.token, selected.value)
+        placeholders.append(id)
+        self.kinds.set(id, Annotation { kind: selected.kind, token: selected.token, value: selected.value, inferred: kind })
+        let steps: list[Node] = []
+        let answer = self.stage_binding(selected, kind, steps, placeholders)
+        let print_value = Node(echo.kind, echo.value, echo.token, [answer])
+        return [...steps, next, print_value, finish]

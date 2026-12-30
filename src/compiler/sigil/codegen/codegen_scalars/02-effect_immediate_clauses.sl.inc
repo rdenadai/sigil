@@ -500,3 +500,210 @@
         return (callback.kind == 'CallExpression' and callback.value == target.parameters.get(0).value and
                 callback.children.len() == 1 and callback.children.get(0).kind == 'Identifier' and
                 callback.children.get(0).value == target.parameters.get(1).value)
+
+    fn closed_clause_try(self, statement: Node) -> bool:
+        if statement.kind != 'TryStatement':
+            return false
+        if self.suspension_input_call(statement):
+            return true
+        return (statement.children.len() == 2 and statement.children.get(1).kind == 'FinallyClause' and
+                self.terminal_clause_value(statement.children.get(0)) and self.suspension_input_call(statement.children.get(1)))
+
+    # A discarded request must release the protected body without
+    # running the suffix after the try. On completion, preserve bindings
+    # across the finalizer and resume the original lexical scope.
+    fn expose_clause_try(self, body: list[Node], routine: Signature, placeholders: Option[list[string]]) -> list[Node]:
+        if placeholders is not list[string]:
+            return body
+        let prefix: list[Node] = []
+        for step in body:
+            if step.kind != 'TryStatement':
+                prefix.append(step)
+                continue
+            if (step.children.len() != 2 or step.children.get(1).kind != 'FinallyClause' or
+                step.children.get(0).children.len() == 0 or prefix.len() + 1 == body.len()):
+                return body
+            let block = step.children.get(0)
+            let actions = self.expose_forwarded_requests(block.children, routine)
+            let first = actions.get(0)
+            if first.kind == 'DestructuringDeclaration' and first.children.len() == 2:
+                let source = first.children.get(0)
+                if source.kind != 'TupleLiteral' or source.children.len() == 0:
+                    return body
+                let target = self.first_clause_request(source.children.get(0))
+                if target is not Node or not self.suspension_type(self.node_kind(target)):
+                    return body
+                let expanded: list[Node] = []
+                let answer = self.stage_binding(target, self.node_kind(target), expanded, placeholders)
+                let fields: list[Node] = [...source.children]
+                fields.set(0, answer)
+                let tuple_node = Node(source.kind, source.value, source.token, fields)
+                expanded.append(Node(first.kind, first.value, first.token, [tuple_node, first.children.get(1)]))
+                for index in 1..actions.len():
+                    expanded.append(actions.get(index))
+                actions := expanded
+            else:
+                let found = false
+                for action in actions:
+                    if action.kind == 'VariableDeclaration' and action.children.len() > 0:
+                        let value = action.children.get(action.children.len() - 1)
+                        if value.kind == 'PerformExpression':
+                            found := true
+                if not found:
+                    return body
+            let after: list[Node] = []
+            for index in (prefix.len() + 1)..body.len():
+                after.append(body.get(index))
+            let protected = Node(block.kind, block.value, block.token, actions)
+            let tail = Node(block.kind, block.value, block.token, after)
+            prefix.append(Node('EffectBoundTry', '', step.token, [protected, step.children.get(1), tail]))
+            return prefix
+        return body
+
+    fn first_clause_request(self, value: Node) -> Option[Node]:
+        if value.kind == 'PerformExpression':
+            return value
+        if value.kind != 'CallExpression' or value.children.len() == 0:
+            return self.forwarded_request(value)
+        let info = self.kinds.get(key(value.kind, value.token, value.value))
+        let helper = self.signatures.get(qualified(self.scope, value.value))
+        if (info is not Annotation or info.reference_module != self.scope or info.reference_name != value.value or
+            helper is not Signature or helper.parameters.len() != 1 or helper.parameter_types.get(0) != 'bool' or
+            helper.generics.names.len() != 0 or helper.asynchronous or self.has_precondition(helper) or
+            value.children.len() != 1 or value.children.get(0).kind != 'BooleanLiteral'):
+            return None
+        let branches = self.recursive_return_branches(helper, value, helper.body)
+        if branches.len() != 3 or branches.get(0).kind != 'Identifier' or branches.get(0).value != helper.parameters.get(0).value:
+            return None
+        let selected = branches.get(value.children.get(0).value == 'true' ? 1 : 2)
+        return selected.kind == 'PerformExpression' and selected.children.len() == 1 ? selected : None
+
+    # A self-contained handle in a prefix loop finishes before the
+    # surrounding operation. Prove every request is handled locally and
+    # every clause resumes exactly once without an effectful suffix.
+    fn closed_loop_handler(self, value: Node, locals: set[string]) -> bool:
+        if (value.kind != 'BinaryExpression' or value.children.len() != 2 or
+            not self.tail_capture_quiet(value.children.get(0))):
+            return false
+        let handled = value.children.get(1)
+        if handled.kind != 'HandleExpression' or handled.children.len() != 2:
+            return false
+        let call = handled.children.get(0)
+        let clause = handled.children.get(1)
+        let count = clause.children.len() - 2
+        if (call.kind != 'CallExpression' or call.children.len() != 0 or count < 1 or
+            clause.children.get(count + 1).children.len() != 0 or single_shot_clause(clause) is None):
+            return false
+        let target = self.signatures.get(qualified(self.scope, call.value))
+        let info = self.kinds.get(key(call.kind, call.token, call.value))
+        if (target is not Signature or info is not Annotation or info.reference_module != self.scope or
+            info.reference_name != call.value or target.parameters.len() != 0 or target.body.len() != 1 or
+            target.asynchronous or target.generics.names.len() != 0 or target.body.get(0).kind != 'ReturnStatement'):
+            return false
+        let answer = self.delegated_answer([clause.children.get(count - 1)])
+        if answer is not Node or not self.tail_capture_quiet(answer):
+            return false
+        for index in 0..(count - 1):
+            let step = clause.children.get(index)
+            if (step.kind != 'AssignmentExpression' or step.children.get(0).kind != 'Identifier' or
+                step.children.get(0).value not in locals or not self.tail_capture_quiet(step.children.get(1))):
+                return false
+        let operation = self.effect_key(clause.children.get(count))
+        return self.only_closed_requests(target.body.get(0), operation)
+
+    fn only_closed_requests(self, node: Node, operation: string) -> bool:
+        if node.kind == 'PerformExpression':
+            return node.children.len() == 1 and self.effect_key(node.children.get(0)) == operation
+        if node.kind not in ['ReturnStatement', 'Parenthesized', 'BinaryExpression', 'IntegerLiteral']:
+            return false
+        for child in node.children:
+            if not self.only_closed_requests(child, operation):
+                return false
+        return true
+
+    # A local type test has no observable side effects. If both paths
+    # begin with the same nullary request, capture one response and run
+    # the original test inside the resumed frame to preserve narrowing.
+    fn common_type_request(self, commands: list[Node], operation: string, placeholders: list[string]) -> list[Node]:
+        if commands.len() < 4:
+            return commands
+        let output: list[Node] = []
+        for index in 0..(commands.len() - 2):
+            let choice = commands.get(index)
+            if choice.kind != 'ConditionalStatement' or choice.children.len() != 1:
+                output.append(choice)
+                continue
+            let branch = choice.children.get(0)
+            if branch.kind != 'IfStatement' or branch.children.get(0).kind != 'TypeTest':
+                return commands
+            let test = branch.children.get(0)
+            let name = test.children.get(0)
+            let block = branch.children.get(1)
+            let steps = block.children
+            if (name.kind != 'Identifier' or steps.len() < 2 or steps.get(steps.len() - 1).kind != 'ReturnStatement' or
+                self.count_effect_requests(commands, operation) != 2):
+                return commands
+            let stored = false
+            for previous in output:
+                if previous.kind == 'VariableDeclaration' and previous.value == name.value:
+                    stored := true
+            if not stored:
+                return commands
+            let yes = steps.get(0)
+            let no = commands.get(index + 1)
+            for declaration in [yes, no]:
+                if declaration.kind != 'VariableDeclaration' or declaration.children.len() == 0:
+                    return commands
+                let value = declaration.children.get(declaration.children.len() - 1)
+                if (value.kind != 'PerformExpression' or value.children.len() != 1 or self.effect_key(value.children.get(0)) != operation or
+                    self.node_kind(value) != self.node_kind(declaration) or not self.suspension_type(self.node_kind(value))):
+                    return commands
+            let request = yes.children.get(yes.children.len() - 1)
+            let answer = self.stage_binding(request, self.node_kind(request), output, placeholders)
+            let rewritten: list[Node] = [...steps]
+            rewritten.set(0, Node(yes.kind, yes.value, yes.token, [answer]))
+            let body = Node(block.kind, block.value, block.token, rewritten)
+            let arm = Node(branch.kind, branch.value, branch.token, [test, body])
+            output.append(Node(choice.kind, choice.value, choice.token, [arm]))
+            output.append(Node(no.kind, no.value, no.token, [answer]))
+            for tail in (index + 2)..commands.len():
+                output.append(commands.get(tail))
+            return output
+        return commands
+
+    # Keep lambda creation lazy when a helper performs while selecting
+    # the first argument. Only the request belongs to the entry frame.
+    fn stage_choice_call(self, statement: Node, operation: string, output: list[Node], placeholders: list[string]) -> bool:
+        if statement.children.len() != 1:
+            return false
+        let call = statement.children.get(0)
+        if call.kind != 'CallExpression' or call.children.len() == 0 or call.children.get(0).kind != 'TernaryExpression':
+            return false
+        let choice = call.children.get(0)
+        let test = choice.children.get(0)
+        if test.kind != 'CallExpression' or test.children.len() != 1 or test.children.get(0).kind != 'Identifier':
+            return false
+        let info = self.kinds.get(key(test.kind, test.token, test.value))
+        let helper = self.signatures.get(qualified(self.scope, test.value))
+        if (info is not Annotation or info.reference_module != self.scope or info.reference_name != test.value or
+            helper is not Signature or helper.parameters.len() != 1 or helper.asynchronous or helper.generics.names.len() != 0 or
+            helper.body.len() != 1 or helper.return_type != 'bool' or self.has_precondition(helper)):
+            return false
+        let last = helper.body.get(0)
+        if last.kind != 'ReturnStatement' or last.children.len() != 1:
+            return false
+        let check = last.children.get(0)
+        if check.kind != 'LogicalExpression' or check.value not in ['==', '!='] or not self.stage_literal(check.children.get(1), {}):
+            return false
+        let request = check.children.get(0)
+        if (request.kind != 'PerformExpression' or request.children.len() != 2 or request.children.get(0).kind != 'Identifier' or
+            request.children.get(0).value != helper.parameters.get(0).value or self.effect_key(request.children.get(1)) != operation or
+            self.node_kind(test.children.get(0)) != helper.parameter_types.get(0) or not self.suspension_type(self.node_kind(request))):
+            return false
+        let forwarded = Node(request.kind, request.value, request.token, [test.children.get(0), request.children.get(1)])
+        let answer = self.stage_binding(forwarded, self.node_kind(request), output, placeholders)
+        let condition = Node(check.kind, check.value, check.token, [answer, check.children.get(1)])
+        let parts: list[Node] = [...call.children]
+        parts.set(0, Node(choice.kind, choice.value, choice.token, [condition, choice.children.get(1), choice.children.get(2)]))
+        output.append(Node(statement.kind, statement.value, statement.token, [Node(call.kind, call.value, call.token, parts)]))
+        return true

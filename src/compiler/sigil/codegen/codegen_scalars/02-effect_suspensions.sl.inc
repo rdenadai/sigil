@@ -267,7 +267,7 @@
                 request_node := statement
                 break
             if (statement.kind == 'ForStatement' and statement.value == '@repeat.clause' or
-                wrapped is None and forwarding is None and self.suspension_prefix_control(statement, saved)):
+                (wrapped is None or prefix.len() < outer_prefix_count) and forwarding is None and self.suspension_prefix_control(statement, saved)):
                 constants := {}
                 prefix.append(statement)
                 continue

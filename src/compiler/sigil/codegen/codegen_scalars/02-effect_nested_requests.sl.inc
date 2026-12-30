@@ -489,6 +489,10 @@
             if scoped.len() > 0:
                 return scoped
         if request.kind == 'VariableDeclaration' and source.return_type == routine.return_type:
+            if count == 2 and placeholders is list[string]:
+                let selected = self.forward_match_result(source, clause, placeholders)
+                if selected.len() > 0:
+                    return selected
             if placeholders is list[string] and count >= 3:
                 let once = self.forward_break_resume(source, clause, returned, placeholders)
                 if once.len() > 0:
@@ -529,7 +533,7 @@
         let body: list[Node] = []
         for index in 0..count:
             let statement = clause.children.get(index)
-            if self.terminal_clause_value(statement) or statement.kind == 'TryStatement' and self.suspension_input_call(statement):
+            if self.terminal_clause_value(statement) or self.closed_clause_try(statement):
                 body.append(statement)
                 continue
             # Only replace a direct return or local initializer. A bare
@@ -557,7 +561,7 @@
                     return statements
             parts.set(parts.len() - 1, answer)
             body.append(Node(statement.kind, statement.value, statement.token, parts))
-        return body
+        return self.expose_clause_try(body, routine, placeholders)
 
     # A branch can finish a handler by resuming a callback with a
     # literal arithmetic suffix. Substitute only immediate tail returns,

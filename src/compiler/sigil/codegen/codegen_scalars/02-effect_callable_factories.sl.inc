@@ -152,8 +152,16 @@
                 return true
         return false
 
-    fn direct_handler_arguments(self, nodes: list[Node], routine: Signature, index: int64, targets: set[string]) -> bool:
+    fn direct_handler_arguments(self, nodes: list[Node], routine: Signature, index: int64, targets: set[string],
+                                owner: Option[Signature] = None, depth: int64 = 0, lexical: list[Node] = []) -> bool:
         for node in nodes:
+            let enclosing = owner
+            let body = lexical
+            if node.kind in ['FunctionDeclaration', 'MainDeclaration']:
+                body := node.children.get(2).children
+                enclosing := self.signatures.get(qualified(self.scope, node.value))
+                if enclosing is Signature and (enclosing.token.line != node.token.line or enclosing.token.column != node.token.column):
+                    enclosing := None
             if node.value == routine.name:
                 if node.kind == 'CallExpression':
                     if node.children.len() != routine.parameters.len():
@@ -163,13 +171,27 @@
                             return false
                     let argument = node.children.get(index)
                     let info = self.kinds.get(key(argument.kind, argument.token, argument.value))
-                    if (argument.kind != 'Identifier' or info is not Annotation or info.reference_name != argument.value or
-                        info.reference_module != self.scope):
+                    if argument.kind != 'Identifier' or info is not Annotation:
                         return false
-                    targets.add(argument.value)
+                    if info.reference_name == argument.value and info.reference_module == self.scope:
+                        targets.add(argument.value)
+                    else if not self.fixed_factory_argument(body, argument, routine.parameter_types.get(index), targets):
+                        # A private wrapper can forward its own immutable
+                        # parameter. Prove every caller supplies the same
+                        # function before treating the argument as fixed.
+                        if (depth >= 8 or enclosing is not Signature or enclosing.name == routine.name or
+                            enclosing.c_export_name != '' or enclosing.class_callable or enclosing.generics.names.len() != 0 or
+                            self.unit.analysis.exports.functions.get(enclosing.name) is not None):
+                            return false
+                        let slot = enclosing.parameter_index(argument.value)
+                        if (slot < 0 or enclosing.parameter_types.get(slot) != routine.parameter_types.get(index) or
+                            self.handler_parameter_shadowed(enclosing.body, argument.value) or
+                            self.effect_factory_binding_written(enclosing.body, argument.value) or
+                            not self.direct_handler_arguments(self.unit.nodes, enclosing, slot, targets, depth=depth + 1)):
+                            return false
                 else if node.kind != 'FunctionDeclaration':
                     return false
-            if not self.direct_handler_arguments(node.children, routine, index, targets):
+            if not self.direct_handler_arguments(node.children, routine, index, targets, owner=enclosing, depth=depth, lexical=body):
                 return false
         return true
 
@@ -741,3 +763,26 @@
             return None
         let value = Node('ReturnStatement', '', tail.token, [tail])
         return Signature('', tail.token, [], [], returned_type, [value], GenericParameters())
+
+    # Track an immutable factory result supplied from the caller's
+    # lexical body. Reject shadowing rather than assuming equal spellings
+    # refer to the same closure.
+    fn fixed_factory_argument(self, body: list[Node], argument: Node, kind: string, targets: set[string]) -> bool:
+        if body.len() == 0 or self.effect_factory_binding_written(body, argument.value):
+            return false
+        let declaration: Option[Node] = None
+        for step in body:
+            if step.kind in ['VariableDeclaration', 'ConstantDeclaration'] and step.value == argument.value:
+                if declaration is Node or step.children.len() == 0 or self.node_kind(step) != kind:
+                    return false
+                declaration := step
+            else if self.handler_parameter_shadowed([step], argument.value):
+                return false
+        if declaration is not Node or declaration.token.line >= argument.token.line:
+            return false
+        let source = declaration.children.get(declaration.children.len() - 1)
+        let candidate = self.effect_factory_signature(declaration, source, kind)
+        if candidate is not Signature or candidate.name == '':
+            return false
+        targets.add(candidate.name)
+        return true
