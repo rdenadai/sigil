@@ -374,7 +374,7 @@
                 let hidden = `_.{node.token.line}.{node.token.column}`
                 self.bind_declaration(node, result, None, binding_name=hidden)
             return
-        if node.value == '_' or node.children.len() == 0:
+        if node.children.len() == 0:
             self.skip(node.token)
             return
         let scoped = self.scope != '' or self.parent_scopes.len() > 0
@@ -532,7 +532,8 @@
         return required
 
     fn bind_declaration(self, node: Node, declared: string, number: Option[int64], immutable_pattern: bool = false, binding_name: string = '', callable_required: int64 = -1, callable_kind: string = '', scalar: Option[ScalarConstant] = None) -> None:
-        let name = binding_name == '' ? node.value : binding_name
+        let name = node.value == '_' and binding_name == '' ? `_.{node.token.line}.{node.token.column}` :
+                   binding_name == '' ? node.value : binding_name
         let scope = self.scope != '' ? self.scope : 'module'
         let index = self.bindings.len()
         let scoped = self.scope != '' or self.parent_scopes.len() > 0

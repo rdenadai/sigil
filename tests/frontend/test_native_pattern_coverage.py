@@ -145,3 +145,31 @@ def test_inferred_union_checks_storage_at_list_literal(
     diagnostics = json.loads(result.stdout)["diagnostics"]
     assert [(d["code"], d["line"], d["message"]) for d in diagnostics] == reference
     assert diagnostics[0]["column"] == 17
+
+
+@pytest.mark.parametrize(
+    "statement",
+    [
+        "update := 2",
+        "Counter := 2",
+        "unknown = 2",
+        "let _ = 2\n    let _: string = 'b'\n    const _ = 3",
+        "match (None, 1):\n        (None, b) => print(b)\n        _ => print(1)",
+    ],
+)
+def test_native_discard_and_assignment_targets(native_check_binary: Path, tmp_path: Path, statement: str) -> None:
+    from tests.analyzer.purity.programs import errors
+
+    source = f"""fn update() -> int32:
+    return 1
+class Counter:
+    value: int32 = 0
+fn main() -> None:
+    {statement}
+"""
+    reference = errors(tmp_path, source)
+    (tmp_path / "main.sl").write_text(source)
+    result = run_check(native_check_binary, tmp_path, "--format=json", "main.sl")
+    assert result.returncode == 0, result.stderr
+    diagnostics = json.loads(result.stdout)["diagnostics"]
+    assert [(d["code"], d["line"], d["message"]) for d in diagnostics] == reference

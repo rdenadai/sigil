@@ -433,7 +433,11 @@
             let imported = self.imported_values.get(left.value)
             if imported is Binding:
                 return self.imported_assignment(node, left, imported, imported.module_name, imported.name)
-            self.skip(left.token)
+            if (self.functions.get(left.value, -1) >= 0 or self.records.named_type(left.value) or
+                self.classes.get(left.value) is ClassLayout or self.imported_name(left.value)):
+                self.error(left.token, 'E0365', `Cannot assign to non-variable '{left.value}'`)
+            else:
+                self.error(left.token, 'E0361', `Undefined variable '{left.value}'`)
             return ''
         if self.captured_local(index):
             self.error(left.token, 'E0366', `Cannot assign to captured variable '{left.value}'`)
