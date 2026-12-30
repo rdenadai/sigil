@@ -234,11 +234,12 @@
 
     fn junction_builtin_member(self, node: Node, left: Operand, right: Operand) -> Result[Operand, CodegenError]:
         let family = self.layouts.reference_family(left.kind)
-        if node.value == 'get' and family in ['list', 'array']:
-            let element = family == 'list' ? list_element(left.kind) : array_parts(left.kind).get(0)
+        if node.value == 'get' and family in ['list', 'array', 'tuple']:
+            let element = family == 'list' ? list_element(left.kind) :
+                family == 'tuple' ? variadic_tuple_element(left.kind) : array_parts(left.kind).get(0)
             let index = try self.coerce(right, 'int64', node)
             let slot = self.entry_slot(self.layouts.element_storage_type(element))
-            let access = family == 'array' ? 'sigil_array_get' : list_access_name(element, 'get')
+            let access = family == 'array' ? 'sigil_array_get' : family == 'tuple' ? 'sigil_tuple_get' : list_access_name(element, 'get')
             let status = self.output(`call i8 @{access}(ptr {left.value}, i64 {index}, ptr {slot})`)
             self.check_indexed_status(status, left, index, 'get', node.token)
             return Ok(Operand { kind: element, value: self.load_element(slot, element), owned: self.needs_storage(element) })

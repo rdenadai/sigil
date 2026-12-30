@@ -128,7 +128,8 @@
                 held := true
                 break
         let stable = held ? self.hold_argument(receiver) : receiver
-        let element = family == 'list' ? list_element(receiver.kind) : array_parts(receiver.kind).get(0)
+        let element = family == 'list' ? list_element(receiver.kind) :
+            family == 'tuple' ? variadic_tuple_element(receiver.kind) : array_parts(receiver.kind).get(0)
         let result = try self.sequence_operation(stable, member, element, token, family)
         if not held:
             self.release(receiver)
@@ -202,7 +203,8 @@
             self.release(value)
             self.check_indexed_status(status, receiver, index, name, token)
             return Ok(Operand { kind: 'none', value: '' })
-        let access = family == 'array' ? 'sigil_array_get' : name == 'remove' ? 'sigil_list_pop' : list_access_name(element, 'get')
+        let access = family == 'array' ? 'sigil_array_get' : family == 'tuple' ? 'sigil_tuple_get' :
+            name == 'remove' ? 'sigil_list_pop' : list_access_name(element, 'get')
         let status = self.output(`call i8 @{access}({arguments})`)
         self.check_indexed_status(status, receiver, index, name, token)
         return Ok(Operand { kind: element, value: self.load_element(slot, element), owned: self.needs_storage(element) })

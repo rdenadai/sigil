@@ -274,11 +274,11 @@
         if family == 'Option':
             self.error(node.token, 'E0362', `Type '{self.records.shown(receiver)}' has no members`)
             return ''
-        if family == 'tuple...' and member.kind == 'CallExpression' and member.value == 'contains':
+        if family == 'tuple...' and member.kind == 'CallExpression' and member.value in ['contains', 'get']:
             let element = self.records.arguments(receiver).get(0)
-            if not self.require_equality(element, member.token):
+            if member.value == 'contains' and not self.require_equality(element, member.token):
                 return ''
-            let shape = collection_method('list', 'contains', element, element, 1, member.token)
+            let shape = collection_method('list', member.value, element, element, member.children.len(), member.token)
             if shape is Signature:
                 shape.name := member.value
                 let result = self.call_signature(member, shape, '')
