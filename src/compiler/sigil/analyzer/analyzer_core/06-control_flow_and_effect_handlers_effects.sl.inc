@@ -50,8 +50,9 @@
     fn require_effect(self, effect_name: string, token: Token, operation: string = '') -> bool:
         if effect_name != 'Blocking' and self.effect_coverage.len() > 0:
             self.effect_coverage.get(self.effect_coverage.len() - 1).suspension(token)
-        if self.asserting_pattern:
-            self.error(token, 'E0375', 'An assert_matches pattern cannot perform an effect; bind the value with let first')
+        let assertion = self.asserting_pattern
+        if assertion is Token:
+            self.error(assertion, 'E0375', 'An assert_matches pattern cannot perform an effect; bind the value with let first')
             return false
         let current = self.current_signature
         if current is None and self.current_class != '' and self.collecting_effects is None:

@@ -319,3 +319,27 @@ class Counter:
         7,
         "Constructor does not initialize field(s): value",
     )
+
+
+@pytest.mark.e2e
+@pytest.mark.parametrize("operation", ["perform Log.write('a')", "tag()"])
+def test_assert_matches_reports_interpolated_effect_at_assertion(
+    native_codegen: Path, tmp_path: Path, operation: str
+) -> None:
+    (tmp_path / "main.sl").write_text(
+        f"""effect Log:
+    fn write(message: string) -> string:
+        ...
+
+fn tag() -> string & {{Log}}:
+    return perform Log.write('t')
+
+fn logged() -> int32 & {{Log}}:
+    assert_matches('a!', `{{{operation}}}`)
+    return 1
+""",
+        encoding="utf-8",
+    )
+    checked = run_check(native_codegen, tmp_path, "--format=json", "main.sl")
+    [issue] = json.loads(checked.stdout)["diagnostics"]
+    assert (issue["code"], issue["line"], issue["column"]) == ("E0375", 9, 5)

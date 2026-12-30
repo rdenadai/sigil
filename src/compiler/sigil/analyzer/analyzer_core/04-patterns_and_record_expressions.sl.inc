@@ -54,7 +54,7 @@
                 (self.records.base(subject) == 'Option' and self.records.base(self.records.arguments(subject).get(0)) == 'Union')):
             return self.union_pattern(pattern, subject, names)
         if option and pattern.kind in ['StructPattern', 'ListPattern', 'TuplePattern', 'ResultPattern', 'RangePattern',
-                                       'IntegerLiteral', 'FloatLiteral', 'CharLiteral', 'ByteLiteral', 'StringLiteral',
+                                       'IntegerLiteral', 'FloatLiteral', 'CharLiteral', 'ByteLiteral', 'StringLiteral', 'StringTemplate',
                                        'BooleanLiteral', 'UnaryExpression']:
             return self.union_pattern(pattern, subject, names)
         if pattern.kind == 'RangePattern':
@@ -109,7 +109,7 @@
         if pattern.kind == 'TypePattern':
             self.reject_member_subject(subject, pattern.token)
             return false
-        if pattern.kind in ['IntegerLiteral', 'FloatLiteral', 'ComplexLiteral', 'CharLiteral', 'ByteLiteral', 'StringLiteral', 'BooleanLiteral', 'NoneLiteral', 'UnaryExpression']:
+        if pattern.kind in ['IntegerLiteral', 'FloatLiteral', 'ComplexLiteral', 'CharLiteral', 'ByteLiteral', 'StringLiteral', 'StringTemplate', 'BooleanLiteral', 'NoneLiteral', 'UnaryExpression']:
             let actual = self.pattern_literal(pattern, refinement_storage(subject))
             if actual == '':
                 return false

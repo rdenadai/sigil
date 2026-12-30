@@ -447,7 +447,7 @@
         if kind == '':
             return ''
         let old = self.asserting_pattern
-        self.asserting_pattern := true
+        self.asserting_pattern := node.token
         let valid = self.check_pattern(node.children.get(1), kind, PatternBindings())
         self.asserting_pattern := old
         return valid ? 'none' : ''

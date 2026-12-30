@@ -89,7 +89,7 @@ export class ScalarAnalysis:
     pub effect_catalog: map[string, EffectOperations] = {}
     effect_coverage: list[HandlerCoverage] = []
     propagating_computations: list[HandlerCoverage] = []
-    asserting_pattern: bool = false
+    asserting_pattern: Option[Token] = None
     blocking_calls: list[BlockingEdge] = []
     bound_checks: list[BoundUse] = []
     collection_checks: list[CollectionCheck] = []

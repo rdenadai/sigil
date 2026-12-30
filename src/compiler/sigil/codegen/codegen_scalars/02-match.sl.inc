@@ -230,7 +230,7 @@
         if pattern.kind == 'OrPattern':
             return self.test_pattern_alternatives(pattern, value, rejected, names, rests)
         if pattern.kind in ['IntegerLiteral', 'FloatLiteral', 'CharLiteral', 'ByteLiteral',
-                            'StringLiteral', 'BooleanLiteral', 'NoneLiteral', 'UnaryExpression']:
+                            'StringLiteral', 'StringTemplate', 'BooleanLiteral', 'NoneLiteral', 'UnaryExpression']:
             let expected = try self.expression(pattern)
             let tested = Operand { ...value, kind: refinement_storage(value.kind) }
             let same = try self.compare_identity(pattern, tested, expected)
