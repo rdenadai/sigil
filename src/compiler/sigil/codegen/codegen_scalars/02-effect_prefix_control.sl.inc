@@ -1,4 +1,6 @@
     fn suspension_prefix_control(self, statement: Node, saved: list[Node]) -> bool:
+        if statement.kind == 'TryStatement' and statement.value == '@effect.prepare':
+            return true
         if statement.kind == 'MatchStatement':
             return self.quiet_print_match(statement)
         if statement.kind not in ['LoopStatement', 'ForStatement', 'ConditionalStatement', 'AssignmentExpression']:
@@ -115,13 +117,6 @@
 
     # Only constructor calls with a complete, non-suspending declaration
     # may be evaluated as arguments before the handler is active.
-    fn suspension_constructor_input(self, node: Node) -> bool:
-        let layout = self.layouts.object_layout(self.node_kind(node))
-        if layout is not LoweredClass or layout.source.bases.len() != 0:
-            return false
-        let constructor = layout.source.methods.get('new')
-        return constructor is not ClassMethod or not user_effects(constructor.signature)
-
     # A zero-argument operation cannot trigger other effects while evaluating
     # its payload. Only walk unconditional first operands of enclosing nodes.
     fn suspension_fallback(self, value: Node, used: set[string], routine: Option[Signature] = None) -> Option[Node]:
@@ -551,6 +546,10 @@
         return true
 
     fn suspension_input_call(self, node: Node) -> bool:
+        if node.kind == 'LambdaExpression':
+            # The closure is allocated now; its body only runs if invoked.
+            let kind = self.node_kind(node)
+            return callable_parts(kind).len() > 0 and self.suspension_type(kind)
         if node.kind == 'ReceiverMember' and node.children.len() == 2 and node.children.get(1).kind == 'ClassMemberAccess' and node.children.get(1).children.len() == 0:
             let value = node.children.get(0)
             return self.layouts.record_layout(self.node_kind(value)) is LoweredRecord and self.suspension_input_call(value)
@@ -754,3 +753,38 @@
             if not self.inactive_request(node.children, operation, constants):
                 return false
         return true
+
+    # A catch returning directly to the same destination can re-enter the
+    # handler with its own pattern binding. Do not turn a pending finally
+    # or a captured handler local into a separate dynamic scope.
+    fn protected_returns(self, commands: list[Node], handler: Node, clause: Node, kind: string, operation: string) -> list[Node]:
+        if self.substitutions.len() != 0 or self.count_effect_requests(commands, operation) < 2:
+            return commands
+        let steps: list[Node] = [...commands]
+        for position in 0..steps.len():
+            let statement = steps.get(position)
+            if (statement.kind != 'TryStatement' or statement.children.len() < 2 or
+                statement.children.get(statement.children.len() - 1).kind == 'FinallyClause' or
+                self.count_effect_requests([statement.children.get(0)], operation) != 1 or self.clause_capture_names(clause).len() != 0):
+                continue
+            let branches: list[Node] = [...statement.children]
+            for index in 1..branches.len():
+                let branch = branches.get(index)
+                let last = branch.children.len() - 1
+                let block = branch.children.get(last)
+                if block.kind != 'Block' or block.children.len() != 1:
+                    continue
+                let returned = block.children.get(0)
+                if returned.kind != 'ReturnStatement' or returned.children.len() != 1:
+                    continue
+                let value = returned.children.get(0)
+                if self.node_kind(value) != kind or self.count_effect_requests([value], operation) != 1:
+                    continue
+                let subject = Node('EffectBranch', `@catch.{value.token.line}.{value.token.column}`, value.token, [value])
+                let handled = Node(handler.kind, handler.value, handler.token, [subject, clause])
+                let result = Node(returned.kind, returned.value, returned.token, [handled])
+                let parts: list[Node] = [...branch.children]
+                parts.set(last, Node(block.kind, block.value, block.token, [result]))
+                branches.set(index, Node(branch.kind, branch.value, branch.token, parts))
+            steps.set(position, Node(statement.kind, statement.value, statement.token, branches))
+        return steps

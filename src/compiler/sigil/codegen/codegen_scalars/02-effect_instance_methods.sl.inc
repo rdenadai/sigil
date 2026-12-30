@@ -384,11 +384,13 @@
     # Select the destination arm while the receiver is still in its
     # entry state. The condition is local to this suspended call, but the
     # field write is visible to the handler after every resume.
-    fn guarded_receiver_write(self, commands: list[Node], operation: string, placeholders: list[string]) -> list[Node]:
+    fn guarded_receiver_write(self, commands: list[Node], operation: string, placeholders: list[string], routine: Signature) -> list[Node]:
         if commands.len() != 1 or commands.get(0).kind != 'ReturnStatement' or commands.get(0).children.len() != 1:
             return commands
         let returned = commands.get(0)
         let choice = returned.children.get(0)
+        if choice.kind == 'StringTemplate':
+            return self.receiver_template_fields(commands, routine, choice, operation, placeholders)
         if choice.kind not in ['TernaryExpression', 'MatchExpression'] or choice.children.len() != 3:
             return commands
         let condition = choice.children.get(0)
@@ -501,6 +503,297 @@
         entry.effects := signature.effects
         return EffectSuspension(entry, operation, request, [], [], [], 0, signature.body, routine.parameter_types, None)
 
+    # A field-chain call first evaluates its receiver, then its argument,
+    # then the list receiver of append. A handler can replace either field
+    # before resuming. Keep each identity, and re-read the list only when
+    # the original method asks for its length.
+    fn expose_receiver_appends(self, routine: Signature, commands: list[Node], placeholders: list[string]) -> list[Node]:
+        let output: list[Node] = []
+        for statement in commands:
+            let value = statement
+            if statement.kind == 'VariableDeclaration' and statement.children.len() > 0:
+                value := statement.children.get(statement.children.len() - 1)
+            if value.kind != 'ClassMemberAccess' or value.children.len() != 1 or value.children.get(0).kind != 'ClassMemberAccess':
+                output.append(statement)
+                continue
+            let index = routine.parameter_index(value.value)
+            if index < 0:
+                output.append(statement)
+                continue
+            let steps = self.capture_receiver_append(value, routine.parameter_types.get(index), statement, placeholders)
+            if steps.len() == 0:
+                output.append(statement)
+            else:
+                for step in steps:
+                    output.append(step)
+        return output
+
+    fn capture_receiver_append(self, value: Node, parameter: string, statement: Node, placeholders: list[string]) -> list[Node]:
+        let path = [value]
+        let kind = parameter
+        let member = value.children.get(0)
+        loop member.kind == 'ClassMemberAccess' and member.children.len() == 1:
+            let layout = self.layouts.object_layout(kind)
+            if layout is not LoweredClass:
+                return []
+            let position = layout.field_index(member.value)
+            if position < 0:
+                return []
+            kind := layout.fields.get(position).kind
+            path.append(member)
+            member := member.children.get(0)
+        let owner = self.layouts.object_layout(kind)
+        if (owner is not LoweredClass or owner.bindings.len() != 0 or member.kind != 'CallExpression' or
+            member.children.len() != 1 or not self.tail_capture_quiet(member.children.get(0)) or self.node_kind(member.children.get(0)) != 'string'):
+            return []
+        let method = owner.method(member.value)
+        let layout = owner.methods.get(member.value)
+        if (method is not ClassMethod or method.is_static or layout is not ClassLayout or
+            layout.module_name != self.scope or layout.name != owner.source.name):
+            return []
+        let entry = method.signature
+        if (entry.body.len() != 2 or entry.parameter_types != ['string'] or entry.return_type != 'int64' or
+            entry.asynchronous or entry.generics.names.len() != 0 or self.has_precondition(entry)):
+            return []
+        for unit in self.layouts.modules.values():
+            let records = unit.analysis.records
+            for name, parents in records.class_ancestors:
+                if parents.contains(layout.name):
+                    let child = records.class_layouts.get(name)
+                    if child is ClassLayout and child.methods.contains(member.value):
+                        return []
+        let mutation = entry.body.get(0)
+        let finish = entry.body.get(1)
+        if (mutation.kind != 'ClassMemberAccess' or mutation.value != 'self' or mutation.children.len() != 1 or
+            finish.kind != 'ReturnStatement' or finish.children.len() != 1):
+            return []
+        let field = mutation.children.get(0)
+        let length = finish.children.get(0)
+        if (field.kind != 'ClassMemberAccess' or field.children.len() != 1 or length.kind != 'CallExpression' or length.value != 'len' or
+            length.children.len() != 1 or self.signatures.get(qualified(self.scope, 'len')) is Signature):
+            return []
+        let ref = length.children.get(0)
+        let append = field.children.get(0)
+        if (ref.kind != 'ClassMemberAccess' or ref.value != 'self' or ref.children.len() != 1 or ref.children.get(0).value != field.value or
+            ref.children.get(0).children.len() != 0 or self.node_kind(ref) != 'list[string]' or
+            append.kind != 'CallExpression' or append.value != 'append' or append.children.len() != 1):
+            return []
+        let template = append.children.get(0)
+        if template.kind != 'StringTemplate' or template.children.len() == 0:
+            return []
+        let request = template.children.get(template.children.len() - 1)
+        if request.kind != 'PerformExpression' or request.children.len() != 1 or self.node_kind(request) != 'string':
+            return []
+        for index in 0..(template.children.len() - 1):
+            let part = template.children.get(index)
+            if part.kind != 'TemplateText' and (part.kind != 'Identifier' or part.value != entry.parameters.get(0).value):
+                return []
+        let steps: list[Node] = []
+        let chain: list[Node] = []
+        for index in 0..path.len():
+            let part = path.get(path.len() - index - 1)
+            chain := [Node(part.kind, part.value, part.token, chain)]
+        let receiver = self.stage_binding(Node('EffectWriteInput', '', value.token, chain), kind, steps, placeholders)
+        let arg = self.stage_binding(member.children.get(0), 'string', steps, placeholders)
+        let read = self.staged_member(Node('ClassMemberAccess', receiver.value, ref.token, ref.children), 'list[string]', placeholders)
+        let collection = self.stage_binding(Node('EffectWriteInput', '', ref.token, [read]), 'list[string]', steps, placeholders)
+        let answer = self.stage_binding(request, 'string', steps, placeholders)
+        let parts: list[Node] = [...template.children]
+        parts.set(parts.len() - 1, answer)
+        let substituted = self.replace_lambda_parameter(Node(template.kind, template.value, template.token, parts),
+                                                       entry.parameters.get(0).value, arg)
+        let action = Node(append.kind, append.value, append.token, [substituted])
+        steps.append(self.staged_member(Node('ClassMemberAccess', collection.value, member.token, [action]), 'none', placeholders))
+        if statement.kind == 'VariableDeclaration':
+            let size = Node(length.kind, length.value, length.token, [read])
+            let fields: list[Node] = [...statement.children]
+            fields.set(fields.len() - 1, Node('EffectWriteInput', '', size.token, [size]))
+            steps.append(Node(statement.kind, statement.value, statement.token, fields))
+        return steps
+
     fn staged_append(self, statement: Node, saved: set[string]) -> bool:
         let member = self.effect_list_member(statement, saved, 'append', 1)
         return member is Node and self.suspension_input_call(member.children.get(0))
+
+    # Formatting an object can invoke an effectful to_string. Snapshot
+    # earlier fields before dispatch and evaluate later receiver projections
+    # only when their own interpolation is reached.
+    fn receiver_template_fields(self, original: list[Node], routine: Signature, template: Node, operation: string,
+                                placeholders: list[string]) -> list[Node]:
+        if routine.parameter_types.len() == 0 or routine.parameters.get(0).value != 'self':
+            return original
+        let kind = routine.parameter_types.get(0)
+        let owner = self.layouts.object_layout(kind)
+        if owner is not LoweredClass:
+            return original
+        let steps: list[Node] = []
+        let parts: list[Node] = []
+        let dispatches: int64 = 0
+        for field in template.children:
+            if field.kind == 'TemplateText':
+                parts.append(field)
+                continue
+            if field.value != 'self' or field.kind not in ['Identifier', 'ClassMemberAccess']:
+                return original
+            let receiver = field
+            let concrete = kind
+            if field.kind == 'ClassMemberAccess':
+                if field.children.len() != 1 or field.children.get(0).kind != 'ClassMemberAccess' or field.children.get(0).children.len() != 0:
+                    return original
+                let index = owner.field_index(field.children.get(0).value)
+                if index < 0:
+                    return original
+                concrete := owner.fields.get(index).kind
+                receiver := self.stage_binding(Node('EffectWriteInput', '', field.token, [field]), concrete, steps, placeholders)
+                if concrete == 'string' or self.suspension_value(concrete):
+                    parts.append(receiver)
+                    continue
+            let layout = self.layouts.object_layout(concrete)
+            if layout is not LoweredClass or layout.bindings.len() != 0:
+                return original
+            let implementation = layout.methods.get('to_string')
+            let method = layout.method('to_string')
+            if (implementation is not ClassLayout or implementation.module_name != self.scope or method is not ClassMethod or
+                method.is_static or method.signature.return_type != 'string' or method.signature.body.len() != 1 or
+                self.has_precondition(method.signature) or method.signature.asynchronous):
+                return original
+            for unit in self.layouts.modules.values():
+                let records = unit.analysis.records
+                for name, parents in records.class_ancestors:
+                    if parents.contains(implementation.name):
+                        let child = records.class_layouts.get(name)
+                        if child is ClassLayout and child.methods.contains('to_string'):
+                            return original
+            let returned = method.signature.body.get(0)
+            if returned.kind != 'ReturnStatement' or returned.children.len() != 1:
+                return original
+            let written = returned.children.get(0)
+            if written.kind != 'StringTemplate':
+                return original
+            for value in written.children:
+                if value.kind == 'TemplateText':
+                    parts.append(value)
+                    continue
+                if (value.kind != 'PerformExpression' or value.children.len() != 2 or self.node_kind(value) != 'string' or
+                    self.effect_key(value.children.get(1)) != operation):
+                    return original
+                let input = value.children.get(0)
+                if (input.kind != 'ClassMemberAccess' or input.value != 'self' or input.children.len() != 1 or
+                    input.children.get(0).kind != 'ClassMemberAccess' or input.children.get(0).children.len() != 0 or
+                    self.node_kind(input) != 'string'):
+                    return original
+                let read = self.staged_member(Node(input.kind, receiver.value, input.token, input.children), 'string', placeholders)
+                let held = self.stage_binding(Node('EffectWriteInput', '', read.token, [read]), 'string', steps, placeholders)
+                let request = Node(value.kind, value.value, value.token, [held, value.children.get(1)])
+                parts.append(self.stage_binding(request, 'string', steps, placeholders))
+                dispatches += 1
+        if dispatches == 0:
+            return original
+        let result = Node(template.kind, template.value, template.token, parts)
+        let finish = original.get(0)
+        steps.append(Node(finish.kind, finish.value, finish.token, [result]))
+        return steps
+
+    # A pure string wrapper depends only on the result. Count pending
+    # wrappers at dispatch and consume one owned string at each unwind.
+    # A copied frame with cleanup would need a separate discard action.
+    fn deferred_template(self, subject: Node, clause: Node, delayed: list[Node]) -> Option[Node]:
+        if (subject.kind != 'CallExpression' or clause.children.len() != 4 or
+            self.local_or_global(subject.value) is StorageSlot):
+            return None
+        let binding = clause.children.get(0)
+        let returned = clause.children.get(1)
+        if (binding.kind != 'VariableDeclaration' or binding.children.len() == 0 or self.node_kind(binding) != 'string' or
+            binding.value == '_' or returned.kind != 'ReturnStatement' or returned.children.len() != 1):
+            return None
+        let resume_value = binding.children.get(binding.children.len() - 1)
+        let template = returned.children.get(0)
+        if (resume_value.kind != 'ResumeExpression' or resume_value.children.len() != 1 or
+            template.kind != 'StringTemplate' or template.children.len() == 0):
+            return None
+        for part in template.children:
+            if part.kind != 'TemplateText' and (part.kind != 'Identifier' or part.value != binding.value):
+                return None
+        let names = clause.children.get(3)
+        let short = Node(names.kind, 'short', names.token, names.children)
+        let head = Node(clause.kind, clause.value, clause.token, [resume_value, clause.children.get(2), short])
+        if single_shot_clause(head) is None or not self.template_without_cleanup([subject], 0):
+            return None
+        delayed.append(clause)
+        return head
+
+    fn template_without_cleanup(self, nodes: list[Node], depth: int64) -> bool:
+        if depth > 6:
+            return false
+        for node in nodes:
+            if node.kind in ['FinallyClause', 'TryStatement', 'HandleExpression', 'AwaitExpression', 'SafeMemberExpression',
+                             'ReceiverMember', 'IndexedCall', 'LambdaExpression', 'FunctionDeclaration', 'TryExpression']:
+                return false
+            if node.kind == 'ClassMemberAccess' and node.children.len() == 1 and node.children.get(0).kind == 'CallExpression':
+                # Account for overrides as well as the static method.
+                let call = node.children.get(0)
+                let found = false
+                for layout in self.unit.analysis.records.class_layouts.values():
+                    let method = layout.methods.get(call.value)
+                    if method is ClassMethod:
+                        let signature = method.signature
+                        if (layout.module_name != self.scope or signature.asynchronous or signature.body.len() == 0 or
+                            signature.parameters.len() != call.children.len() or not self.template_without_cleanup(signature.body, depth + 1)):
+                            return false
+                        found := true
+                if not found or not self.template_without_cleanup(call.children, depth):
+                    return false
+                continue
+            if node.kind == 'CallExpression':
+                let reference = self.kinds.get(key(node.kind, node.token, node.value))
+                if reference is Annotation and reference.reference_module == '@new':
+                    let concrete_layout = self.layouts.object_layout(self.node_kind(node))
+                    if concrete_layout is not LoweredClass:
+                        return false
+                    for owner in concrete_layout.source.order:
+                        let base = self.unit.analysis.records.class_layouts.get(owner)
+                        if base is not ClassLayout or base.module_name != self.scope:
+                            return false
+                        for field in base.fields.values():
+                            if suspending_default(field.initializer_effects):
+                                return false
+                        let constructor = base.methods.get('new')
+                        if constructor is ClassMethod and user_effects(constructor.signature):
+                            return false
+                else:
+                    let target = self.signatures.get(qualified(self.scope, node.value))
+                    if target is Signature:
+                        if (target.module_name != self.scope or target.asynchronous or target.body.len() == 0 or
+                            target.parameters.len() != node.children.len() or not self.template_without_cleanup(target.body, depth + 1)):
+                            return false
+                    else if node.value not in ['print', 'any', 'all']:
+                        return false
+            if not self.template_without_cleanup(node.children, depth):
+                return false
+        return true
+
+    # Rewriting self to a snapshot name gives the selector a new key.
+    # Keep the result annotation until every continuation is emitted.
+    fn staged_member(self, member: Node, kind: string, placeholders: list[string]) -> Node:
+        let site = key(member.kind, member.token, member.value)
+        if self.kinds.get(site) is None:
+            self.kinds.set(site, Annotation { kind: member.kind, token: member.token, value: member.value, inferred: kind })
+            placeholders.append(site)
+        return member
+
+    fn suspension_constructor_input(self, node: Node) -> bool:
+        let layout = self.layouts.object_layout(self.node_kind(node))
+        if layout is not LoweredClass:
+            return false
+        for name in layout.source.order:
+            let base = self.unit.analysis.records.class_layouts.get(name)
+            if base is not ClassLayout:
+                return false
+            let constructor = base.methods.get('new')
+            if constructor is ClassMethod and user_effects(constructor.signature):
+                return false
+            for field in base.fields.values():
+                if suspending_default(field.initializer_effects):
+                    return false
+        let declared = layout.source.methods.get('new')
+        return declared is not ClassMethod or not user_effects(declared.signature)

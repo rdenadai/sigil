@@ -396,3 +396,84 @@
             return []
         let forwarded = Node(request.kind, request.value, request.token, [action.children.get(0), request.children.get(1)])
         return [subject.children.get(1), result.children.get(0), binding, forwarded]
+
+    # For a bounded literal source with the same operation on success
+    # and failure, perform the fallible part once before dispatch. The
+    # resulting prefix, operation argument and post-iteration suffix all
+    # belong to that snapshot, so catch/continue never retries the call.
+    fn expand_caught_iterations(self, commands: list[Node], routine: Signature, operation: string,
+                                placeholders: list[string]) -> list[Node]:
+        if commands.len() != 3 or sum_parts(routine.return_type) != ['string', 'string']:
+            return commands
+        let initial = commands.get(0)
+        let iteration = commands.get(1)
+        let returned = commands.get(2)
+        if (initial.kind != 'VariableDeclaration' or self.node_kind(initial) != 'string' or initial.children.len() == 0 or
+            iteration.kind != 'ForStatement' or iteration.children.len() != 3 or returned.kind != 'ReturnStatement'):
+            return commands
+        let empty = initial.children.get(initial.children.len() - 1)
+        let names = iteration.children.get(0).children
+        let source = iteration.children.get(1)
+        let body = iteration.children.get(2).children
+        if (empty.kind != 'StringLiteral' or empty.value != '' or names.len() != 1 or names.get(0).kind != 'IdentifierPattern' or
+            source.kind != 'ListLiteral' or source.children.len() == 0 or source.children.len() > 8 or body.len() != 2):
+            return commands
+        let attempt = body.get(0)
+        let after = body.get(1)
+        if (attempt.kind != 'TryStatement' or attempt.children.len() != 2 or attempt.children.get(1).kind != 'CatchClause' or
+            attempt.children.get(1).children.len() != 2 or attempt.children.get(1).children.get(0).kind != 'IdentifierPattern'):
+            return commands
+        let protected = attempt.children.get(0)
+        let catcher = attempt.children.get(1)
+        let recovery = catcher.children.get(1)
+        if (protected.children.len() != 1 or recovery.children.len() != 2 or recovery.children.get(1).kind != 'ContinueStatement' or
+            catcher.children.get(0).value == initial.value or names.get(0).value == initial.value):
+            return commands
+        let success = protected.children.get(0)
+        let failure = recovery.children.get(0)
+        for step in [success, failure, after]:
+            if (step.kind != 'AssignmentExpression' or step.token.value != ':=' or step.children.get(0).kind != 'Identifier' or
+                step.children.get(0).value != initial.value):
+                return commands
+            let text = step.children.get(1)
+            if (text.kind != 'StringTemplate' or text.children.len() != (step is after ? 2 : 3) or
+                text.children.get(0).kind != 'Identifier' or text.children.get(0).value != initial.value):
+                return commands
+        let valid = success.children.get(1)
+        let invalid = failure.children.get(1)
+        let suffix = after.children.get(1)
+        let checked = valid.children.get(1)
+        let reason = invalid.children.get(1)
+        if (suffix.children.get(1).kind != 'TemplateText' or reason.kind != 'Identifier' or reason.value != catcher.children.get(0).value or
+            checked.kind != 'TryExpression' or checked.children.len() != 1 or not self.suspension_input_call(checked.children.get(0))):
+            return commands
+        let yes = valid.children.get(2)
+        let no = invalid.children.get(2)
+        for request in [yes, no]:
+            if (request.kind != 'PerformExpression' or request.children.len() != 2 or self.node_kind(request) != 'string' or
+                request.children.get(0).kind != 'StringLiteral' or self.effect_key(request.children.get(1)) != operation):
+                return commands
+        let steps = [initial]
+        for item in source.children:
+            if item.kind != 'StringLiteral' and (item.kind != 'Identifier' or routine.parameter_index(item.value) < 0):
+                return commands
+            let key = self.stage_binding(yes.children.get(0), 'string', steps, placeholders)
+            let ending = Node(suffix.kind, suffix.value, suffix.token, [suffix.children.get(1)])
+            let trail = self.stage_binding(ending, 'string', steps, placeholders)
+            let value = self.replace_lambda_parameter(checked, names.get(0).value, item)
+            let left = Node(valid.kind, valid.value, valid.token, [valid.children.get(0), value])
+            let right = Node(invalid.kind, invalid.value, invalid.token, [invalid.children.get(0), reason])
+            let write = Node(success.kind, success.value, success.token, [success.children.get(0), left])
+            let recover = Node(failure.kind, failure.value, failure.token, [failure.children.get(0), right])
+            let change = Node(failure.kind, failure.value, failure.token, [key, no.children.get(0)])
+            let skip = Node(failure.kind, failure.value, failure.token, [trail, empty])
+            let block = Node(protected.kind, protected.value, protected.token, [write])
+            let fallback = Node(recovery.kind, recovery.value, recovery.token, [recover, change, skip])
+            let caught = Node(catcher.kind, catcher.value, catcher.token, [catcher.children.get(0), fallback])
+            steps.append(Node(attempt.kind, '@effect.prepare', attempt.token, [block, caught]))
+            let request = Node(yes.kind, yes.value, yes.token, [key, yes.children.get(1)])
+            let answer = self.stage_binding(request, 'string', steps, placeholders)
+            let text = Node(valid.kind, valid.value, valid.token, [valid.children.get(0), answer, trail])
+            steps.append(Node(after.kind, after.value, after.token, [after.children.get(0), text]))
+        steps.append(returned)
+        return steps

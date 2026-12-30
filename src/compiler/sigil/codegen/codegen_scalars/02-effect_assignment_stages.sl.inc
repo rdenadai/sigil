@@ -539,3 +539,193 @@
                 return None
         let fixed = self.decorated_suspension_target(routine)
         return fixed is Signature ? fixed : routine
+
+    # Two consecutive protected operations can keep *both* originals
+    # suspended while a delegated request is in flight. Only completed
+    # copies run the suffix. Discard unwinds the inner scope first.
+    fn copied_clause_groups(self, original: list[Node], routine: Signature, nested: Node, placeholders: list[string]) -> list[Node]:
+        let call = nested.children.get(0)
+        if call.kind != 'CallExpression' or call.children.len() != 0 or routine.parameters.len() != 0:
+            return original
+        let target = self.signatures.get(qualified(self.scope, call.value))
+        if (target is not Signature or target.module_name != self.scope or target.return_type != routine.return_type or
+            target.body.len() != 3 or target.asynchronous or target.generics.names.len() != 0 or
+            target.measure_group != '' or target.parameters.len() != 0 or self.has_precondition(target)):
+            return original
+        let returned = target.body.get(2)
+        if (returned.kind != 'ReturnStatement' or returned.children.len() != 1 or
+            not self.stage_literal(returned.children.get(0), {}) or self.node_kind(returned.children.get(0)) != target.return_type):
+            return original
+        for index in 0..2:
+            let scope = target.body.get(index)
+            let clause = nested.children.get(index + 1)
+            if (scope.kind != 'TryStatement' or scope.children.len() != 2 or scope.children.get(1).kind != 'FinallyClause' or
+                scope.children.get(0).children.len() != 1 or clause.children.len() < 4):
+                return original
+            for action in scope.children.get(1).children:
+                if not self.literal_cleanup_print(action):
+                    return original
+            let request = scope.children.get(0).children.get(0)
+            if (request.kind != 'PerformExpression' or request.children.len() != 2 or
+                not self.stage_literal(request.children.get(0), {}) or
+                self.effect_key(request.children.get(1)) != self.effect_key(clause.children.get(clause.children.len() - 2))):
+                return original
+        let first = nested.children.get(1)
+        let next = nested.children.get(2)
+        let outer = target.body.get(0).children.get(1)
+        let inner = target.body.get(1).children.get(1)
+        let count = next.children.len() - 2
+        let answer = self.delegated_answer([next.children.get(count - 1)])
+        if answer is not Node or not self.stage_literal(answer, {}):
+            return original
+        let operation = ''
+        for index in 0..(count - 1):
+            let command = next.children.get(index)
+            if self.literal_cleanup_print(command):
+                continue
+            if (command.kind != 'PerformExpression' or command.children.len() != 2 or
+                not self.stage_literal(command.children.get(0), {}) or not self.suspension_type(self.node_kind(command))):
+                return original
+            let key = self.effect_key(command.children.get(1))
+            if operation != '' and operation != key:
+                return original
+            operation := key
+        if operation == '':
+            return original
+        let steps: list[Node] = []
+        let names: set[string] = {}
+        for index in 0..(first.children.len() - 3):
+            let binding = first.children.get(index)
+            if self.literal_cleanup_print(binding):
+                steps.append(binding)
+                continue
+            if (binding.kind != 'VariableDeclaration' or binding.children.len() == 0 or binding.value == '_' or
+                names.contains(binding.value) or self.node_kind(binding) != routine.return_type):
+                return original
+            let action = binding.children.get(binding.children.len() - 1)
+            if action.kind != 'ResumeExpression' or action.children.len() != 1 or not self.stage_literal(action.children.get(0), {}):
+                return original
+            names.add(binding.value)
+            for step in outer.children:
+                steps.append(step)
+            for position in 0..(count - 1):
+                let command = next.children.get(position)
+                if command.kind == 'PerformExpression':
+                    let _ = self.stage_binding(command, self.node_kind(command), steps, placeholders)
+                else:
+                    steps.append(command)
+            for step in inner.children:
+                steps.append(step)
+            let parts: list[Node] = [...binding.children]
+            parts.set(parts.len() - 1, returned.children.get(0))
+            steps.append(Node(binding.kind, binding.value, binding.token, parts))
+        let finish = first.children.get(first.children.len() - 3)
+        if (names.len() == 0 or finish.kind != 'ReturnStatement' or finish.children.len() != 1 or
+            finish.children.get(0).kind != 'Identifier' or not names.contains(finish.children.get(0).value)):
+            return original
+        let block = Node('Block', '', call.token, steps)
+        let pending = Node(inner.kind, '', inner.token, [...inner.children, ...outer.children])
+        let tail = Node('Block', '', finish.token, [finish])
+        return [Node('EffectBoundTry', '', nested.token, [block, pending, tail, outer])]
+
+    fn literal_cleanup_print(self, step: Node) -> bool:
+        return (step.kind == 'CallExpression' and step.value == 'print' and step.children.len() == 1 and
+                self.stage_literal(step.children.get(0), {}) and self.effect_append_cleanup([step], {}))
+
+    # A guarded clause can forward the request following a protected
+    # region. Separate the request still owning that region from the one
+    # that runs after it closes. Every copied prefix then owns a distinct
+    # original while the final tail resume consumes its copy.
+    fn guarded_delegate(self, commands: list[Node], routine: Signature, active: Node, placeholders: list[string]) -> list[Node]:
+        let body = commands
+        let clause = active
+        let forwarding = false
+        if body.len() == 1 and body.get(0).kind == 'ReturnStatement' and body.get(0).children.len() == 1:
+            let nested = body.get(0).children.get(0)
+            if nested.kind != 'HandleExpression' or nested.children.len() != 2:
+                return commands
+            let call = nested.children.get(0)
+            if call.kind != 'CallExpression' or routine.parameter_index(call.value) >= 0:
+                return commands
+            let target = self.signatures.get(qualified(self.scope, call.value))
+            if (target is not Signature or target.module_name != self.scope or target.asynchronous or target.measure_group != '' or
+                target.generics.names.len() != 0 or target.return_type != routine.return_type or
+                target.parameters.len() != call.children.len() or self.has_precondition(target)):
+                return commands
+            for argument in call.children:
+                if argument.kind != 'Identifier' or routine.parameter_index(argument.value) < 0:
+                    return commands
+            body := target.body
+            clause := nested.children.get(1)
+            forwarding := true
+        if body.len() != 3 or clause.children.len() < 5:
+            return commands
+        let scope = body.get(0)
+        let last = body.get(2)
+        let count = clause.children.len() - 2
+        let names = clause.children.get(count + 1).children
+        let branch = clause.children.get(0)
+        if (scope.kind != 'TryStatement' or scope.children.len() != 2 or scope.children.get(1).kind != 'FinallyClause' or
+            scope.children.get(0).children.len() == 0 or last.kind != 'ReturnStatement' or last.children.len() != 1 or
+            not self.stage_literal(last.children.get(0), {}) or names.len() != 1 or
+            branch.kind != 'ConditionalStatement' or branch.children.len() != 1):
+            return commands
+        let prefix = scope.children.get(0)
+        let cleanup = scope.children.get(1)
+        let initial = prefix.children.get(0)
+        let next = body.get(1)
+        let parameter = names.get(0).value
+        let operation = self.effect_key(clause.children.get(count))
+        for request in [initial, next]:
+            if (request.kind != 'PerformExpression' or request.children.len() != 2 or
+                request.children.get(0).kind != 'StringLiteral' or self.effect_key(request.children.get(1)) != operation):
+                return commands
+        let condition = branch.children.get(0).children.get(0)
+        let taken = branch.children.get(0).children.get(1).children
+        if (condition.kind != 'LogicalExpression' or condition.value != '==' or condition.children.len() != 2 or
+            condition.children.get(0).kind != 'Identifier' or condition.children.get(0).value != parameter or
+            condition.children.get(1).kind != 'StringLiteral' or condition.children.get(1).value != next.children.get(0).value or
+            condition.children.get(1).value == initial.children.get(0).value or taken.len() != 2):
+            return commands
+        let binding = taken.get(0)
+        let answer = self.delegated_answer([taken.get(1)])
+        if (binding.kind != 'VariableDeclaration' or binding.children.len() == 0 or answer is not Node or
+            answer.kind != 'Identifier' or answer.value != binding.value):
+            return commands
+        let request = binding.children.get(binding.children.len() - 1)
+        if (request.kind != 'PerformExpression' or request.children.len() != 2 or request.children.get(0).kind != 'Identifier' or
+            request.children.get(0).value != parameter or self.effect_key(request.children.get(1)) == operation or
+            not self.suspension_type(self.node_kind(request))):
+            return commands
+        let dispatched = self.replace_lambda_parameter(request, parameter, next.children.get(0))
+        for index in 1..prefix.children.len():
+            if not self.literal_cleanup_print(prefix.children.get(index)):
+                return commands
+        for step in cleanup.children:
+            if not self.literal_cleanup_print(step):
+                return commands
+        if not forwarding:
+            let tail = Node('Block', '', last.token, [dispatched, last])
+            return [Node('EffectBoundTry', '', scope.token, [prefix, cleanup, tail])]
+        let steps: list[Node] = []
+        for index in 1..count:
+            let action = clause.children.get(index)
+            if index == count - 1:
+                if action.kind != 'ReturnStatement' or action.children.len() != 1:
+                    return commands
+                action := action.children.get(0)
+            else if self.literal_cleanup_print(action):
+                steps.append(action)
+                continue
+            if (action.kind != 'ResumeExpression' or action.children.len() != 1 or
+                action.children.get(0).kind != 'Identifier' or action.children.get(0).value != parameter):
+                return commands
+            for position in 1..prefix.children.len():
+                steps.append(prefix.children.get(position))
+            for step in cleanup.children:
+                steps.append(step)
+            let _ = self.stage_binding(dispatched, self.node_kind(dispatched), steps, placeholders)
+        let block = Node('Block', '', scope.token, steps)
+        let tail = Node('Block', '', last.token, [last])
+        let consumed = Node(cleanup.kind, '', cleanup.token, [])
+        return [Node('EffectBoundTry', '', scope.token, [block, cleanup, tail, consumed])]

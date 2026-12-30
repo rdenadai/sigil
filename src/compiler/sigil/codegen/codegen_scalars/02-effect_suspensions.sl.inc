@@ -113,11 +113,14 @@
         let commands = self.expose_forwarded_requests(computation.body, computation, callbacks=callbacks)
         if forwarding is None and not instance:
             commands := self.expose_immediate_clause(commands, computation, subject, placeholders)
+            commands := self.guarded_delegate(commands, computation, clause, placeholders)
             commands := self.delegated_scope(commands, computation, subject, placeholders)
             commands := self.delegated_range(commands, computation)
             commands := self.terminal_handler_body(commands, computation, subject, placeholders=placeholders)
             commands := self.expose_default_calls(commands)
+            commands := self.expand_caught_iterations(commands, computation, self.effect_key(target), placeholders)
             commands := self.split_range_bounds(commands, self.effect_key(target), placeholders)
+            commands := self.expose_receiver_appends(computation, commands, placeholders)
             commands := self.expose_recursive_operand(computation, commands, subject, placeholders)
             commands := self.local_suspension_calls(computation, commands, placeholders)
             commands := self.expose_record_requests(commands, self.effect_key(target), placeholders)
@@ -125,9 +128,11 @@
                 commands := self.inline_literal_answers(node, clause, commands)
             commands := self.expose_match_gates(commands, self.effect_key(target), placeholders, computation, subject)
             commands := self.expose_result_gate(commands, self.effect_key(target), placeholders)
+            if node.children.len() == 2:
+                commands := self.protected_returns(commands, node, clause, computation.return_type, self.effect_key(target))
         if forwarding is None:
             if instance:
-                commands := self.guarded_receiver_write(commands, self.effect_key(target), placeholders)
+                commands := self.guarded_receiver_write(commands, self.effect_key(target), placeholders, computation)
             commands := self.normalize_effect_writes(computation, commands, self.effect_key(target), placeholders)
         # A literal argument can select a single branch before capturing
         # its operands. Only fold branches that have no entry-side effects.
@@ -596,6 +601,8 @@
             return Ok(None)
         let emitter = self.suspension_emitter(provider)
         emitter.returns := 'none'
+        let members = sum_parts(suspension.computation.return_type)
+        emitter.effect_catch_kind := members.len() == 2 ? members.get(1) : ''
         let prefix_performs = suspension.prefix_performs
         if prefix_performs:
             emitter.effect_handlers := '%handlers'

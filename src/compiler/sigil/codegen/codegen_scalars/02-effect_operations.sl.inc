@@ -184,7 +184,12 @@
         let deferred_index: int64 = -1
         for index in 1..node.children.len():
             let clause = node.children.get(index)
-            if single_shot_clause(clause, direct_loops) is None:
+            if single_shot_clause(clause, direct_loops, result_clause=kind.starts_with('Result[')) is None:
+                if kind == 'string' and self.direct_siblings(node, index):
+                    deferred := self.deferred_template(node.children.get(0), clause, delayed)
+                    if deferred is Node:
+                        deferred_index := index
+                        break
                 if self.suspension_value(kind) and self.direct_siblings(node, index):
                     if not direct_loops:
                         settled := self.loop_discard_actions(node.children.get(0), clause)
@@ -241,7 +246,7 @@
 
     fn install_effect_handler(self, clause: Node, kind: string, outer: string, identity: string,
                               result_slot: string, direct_loops: bool = false, pending: string = '') -> Result[string, CodegenError]:
-        let body = single_shot_clause(clause, direct_loops)
+        let body = single_shot_clause(clause, direct_loops, result_clause=kind.starts_with('Result['))
         if body is not list[Node]:
             return Err(unsupported(clause))
         let count = clause.children.len()
@@ -432,7 +437,7 @@
             arguments.append(`ptr {slot.address}`)
             emitter.values.set(name, StorageSlot { ...slot, address: pointer })
         if first.kind != 'ResumeExpression':
-            emitter.bind(first.value, Operand { kind: kind, value: '%result' })
+            emitter.bind(first.value, Operand { kind: kind, value: '%result', owned: self.needs_storage(kind) })
         if not (try emitter.block(tail, scoped=false)):
             if clause.value != '@pass-through':
                 return Err(unsupported(clause))

@@ -23,6 +23,8 @@
                 names.add(command.value)
                 outer.append(command)
                 continue
+            if expression.children.len() == 3 and commands.len() == 1 and command.kind == 'ReturnStatement':
+                return self.copied_clause_groups(commands, routine, expression, placeholders)
             if expression.children.len() != 2:
                 return commands
             let call = expression.children.get(0)

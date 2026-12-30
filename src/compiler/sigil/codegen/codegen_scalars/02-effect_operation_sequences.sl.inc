@@ -253,6 +253,8 @@
     fn count_effect_requests(self, commands: list[Node], operation: string) -> int64:
         let count: int64 = 0
         for node in commands:
+            if node.kind == 'HandleExpression' and node.children.len() == 2 and node.children.get(0).kind == 'EffectBranch':
+                continue
             if node.kind == 'PerformExpression' and self.effect_key(node.children.get(node.children.len() - 1)) == operation:
                 count += 1
             count += self.count_effect_requests(node.children, operation)
