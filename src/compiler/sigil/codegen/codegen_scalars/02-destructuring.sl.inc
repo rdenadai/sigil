@@ -8,7 +8,7 @@
 
     fn destructure(self, node: Node, module_scope: bool = false) -> Result[None, CodegenError]:
         let pattern = node.children.get(1)
-        let source = try self.destructured_source(node.children.get(0), pattern)
+        let source = try self.destructured_source(node.children.get(0), direct_tuple_plan(node.children.get(0), [pattern]))
         let names: map[string, Operand] = {}
         let projections: list[Operand] = []
         if pattern.kind == 'TuplePattern' and variadic_tuple_element(source.kind) != '':

@@ -48,10 +48,7 @@
         let tuple_source = value
         loop tuple_source.kind == 'Parenthesized':
             tuple_source := tuple_source.children.get(0)
-        if pattern.kind == 'TuplePattern' and tuple_source.kind == 'TupleLiteral':
-            let count = pattern.children.len()
-            let rest = count > 0 and pattern.children.get(count - 1).kind == 'RestPattern'
-            self.unpacked_prefix.set(`{tuple_source.token.line}:{tuple_source.token.column}`, rest ? count - 1 : count)
+        self.mark_direct_tuple(direct_tuple_plan(tuple_source, [pattern]))
         let outer = self.unpacked_numbers
         let captured: map[string, int64] = {}
         self.unpacked_numbers := captured

@@ -15,7 +15,7 @@ from analyzer_blocking import BlockingEdge, BoundUse, CheckedMethodUse, ClassTex
 from analyzer_effects import EffectOperations, HandlerCoverage, callable_effect_family, callable_effects, single_shot_clause
 from analyzer_ffi import c_llvm_type, compiler_c_signature, is_c_callback, is_c_identifier, is_c_pointer, is_c_scalar, reserved_c_name, runtime_c_name
 from analyzer_iterators import PIPELINE_ERROR_KIND, first_yield
-from analyzer_flow import after_contracts, discarded_expression, assignment_names, block_falls_through, leading_contracts, loop_break_names, loop_has_break, loop_never_exits, loop_repeated_names
+from analyzer_flow import after_contracts, direct_tuple_plan, match_tuple_plan, discarded_expression, assignment_names, block_falls_through, leading_contracts, loop_break_names, loop_has_break, loop_never_exits, loop_repeated_names
 from analyzer_purity import PurityFailure, prove_pure, purity_site
 from analyzer_local_purity import PendingRead, changed_constants, prove_contract_conditions, prove_local_purity, prove_operation_purity, resolve_module_reads
 from analyzer_ownership import analyze_owned_body

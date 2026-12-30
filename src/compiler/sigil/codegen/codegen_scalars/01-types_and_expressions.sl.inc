@@ -9,7 +9,7 @@ from analyzer_collections import SortArguments, collection_argument, collection_
 from analyzer_effects import EffectOperations, callable_effects, last_resumes, single_shot_clause
 from analyzer_patterns import catch_payload_pattern
 from analyzer_ffi import is_c_pointer
-from analyzer_flow import after_contracts, discarded_expression, leading_contracts, loop_never_exits
+from analyzer_flow import after_contracts, direct_tuple_plan, match_tuple_plan, discarded_expression, leading_contracts, loop_never_exits
 from analyzer_iterators import PIPELINE_ERROR_KIND
 from analyzer_pipes import lower_pipe_stage, replace_pipe_placeholder
 from analyzer_scalars import arithmetic_method, compatible, integer_literal, minimum_integer_magnitude, refinement_storage

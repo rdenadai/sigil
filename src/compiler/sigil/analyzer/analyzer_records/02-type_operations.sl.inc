@@ -403,6 +403,16 @@
             if done.contains(key):
                 return ''
             path.add(key)
+            if self.persistent_collection(kind):
+                # Persistent nodes only reference older versions. Their type
+                # arguments still have to admit a finite snapshot.
+                for part in self.arguments(kind):
+                    let cycle = self.frozen_class_cycle(part, frozen, path, done, depth + 1)
+                    if cycle != '':
+                        return cycle
+                let _ = path.remove(key)
+                done.add(key)
+                return ''
             for name in layout.order:
                 let owner = self.class_layouts.get(name)
                 if owner is ClassLayout:

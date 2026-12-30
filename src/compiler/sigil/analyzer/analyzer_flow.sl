@@ -221,3 +221,46 @@ export fn discarded_expression(kind: string) -> bool:
                     'PipeExpression', 'RangeExpression', 'ReceiverMember', 'RecordLiteral', 'SafeMemberExpression',
                     'SetLiteral', 'StringLiteral', 'StringTemplate', 'TernaryExpression', 'TryExpression', 'TupleLiteral',
                     'TypeTest', 'UnaryExpression']
+
+# A tuple consumed by patterns need only freeze the suffix that some arm
+# can keep as a tuple. The plan contains one child per direct element.
+export fn direct_tuple_plan(value: Node, patterns: list[Node]) -> Option[Node]:
+    let source = value
+    loop source.kind == 'Parenthesized':
+        source := source.children.get(0)
+    if source.kind != 'TupleLiteral':
+        return None
+    let pending = patterns.clone()
+    let tuples: list[Node] = []
+    let count = source.children.len()
+    loop pending.len() > 0:
+        let pattern = pending.pop()
+        if pattern is not Node:
+            break
+        if pattern.kind in ['OrPattern', 'TypePattern']:
+            for child in pattern.children:
+                pending.append(child)
+        else if pattern.kind == 'TuplePattern':
+            tuples.append(pattern)
+            let length = pattern.children.len()
+            if length > 0:
+                let last = pattern.children.get(length - 1)
+                if last.kind == 'RestPattern' and last.value != '_' and length - 1 < count:
+                    count := length - 1
+        else if pattern.kind != 'WildcardPattern':
+            return None
+    let children: list[Node] = []
+    for index in 0..count:
+        let child = source.children.get(index)
+        let nested: list[Node] = []
+        for pattern in tuples:
+            if index < pattern.children.len() and pattern.children.get(index).kind != 'RestPattern':
+                nested.append(pattern.children.get(index))
+        children.append(direct_tuple_plan(child, nested) ?? Node('WildcardPattern', '_', child.token, []))
+    return Node('TuplePattern', '', source.token, children)
+
+export fn match_tuple_plan(node: Node) -> Option[Node]:
+    let patterns: list[Node] = []
+    for index in 1..node.children.len():
+        patterns.append(node.children.get(index).children.get(0))
+    return direct_tuple_plan(node.children.get(0), patterns)

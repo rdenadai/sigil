@@ -266,8 +266,16 @@
                             patterns.append(entry)
         return false
 
+    fn mark_direct_tuple(self, plan: Option[Node]) -> None:
+        if plan is Node and plan.kind == 'TuplePattern':
+            self.unpacked_prefix.set(`{plan.token.line}:{plan.token.column}`, plan.children.len())
+            for child in plan.children:
+                self.mark_direct_tuple(child)
+
     fn match_value(self, node: Node, expected: string) -> string:
         let operand = node.children.get(0)
+        let plan = match_tuple_plan(node)
+        self.mark_direct_tuple(plan)
         let subject = self.match_reads_option(node) ? self.option_storage_type(operand) : self.expression_type(operand)
         if subject == '' or node.children.len() < 2:
             return ''
@@ -281,9 +289,17 @@
         let patterns: list[Node] = []
         let family = self.records.base(subject)
         let union_subject = family == 'Union' or (family == 'Option' and self.records.base(self.records.arguments(subject).get(0)) == 'Union')
-        if family == 'tuple' and (not self.fixed_tuple_matchable(subject) or self.records.frozen_class_cycle(subject) != ''):
-            self.skip(node.token)
-            return ''
+        if family == 'tuple':
+            if not self.fixed_tuple_matchable(subject):
+                self.skip(node.token)
+                return ''
+            let fields = self.records.arguments(subject)
+            let direct = plan is Node ? plan.children.len() : 0
+            for index in direct..fields.len():
+                let cycle = self.records.frozen_class_cycle(fields.get(index), frozen=true)
+                if cycle != '':
+                    self.error(operand.token, 'E0379', `Recursive class field involving '{cycle}'`)
+                    return ''
         let optional_class = family == 'Option' and (self.records.junction_parameter(subject) or
             self.classes.get(self.records.base(self.records.arguments(subject).get(0))) is ClassLayout)
         let class_subject = self.classes.get(family) is ClassLayout

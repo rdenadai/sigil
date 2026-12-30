@@ -1,6 +1,6 @@
     fn emit_match(self, node: Node, kind: string) -> Result[Operand, CodegenError]:
         let start = self.managed_slots.len()
-        let evaluated = try self.expression(node.children.get(0))
+        let evaluated = try self.destructured_source(node.children.get(0), match_tuple_plan(node))
         if self.needs_storage(evaluated.kind):
             let _ = self.hold_temporary(Operand { ...evaluated, value: self.retain(evaluated), owned: true })
         # The temporary owns the subject while each arm borrows its bindings.
