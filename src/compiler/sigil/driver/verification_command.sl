@@ -219,7 +219,7 @@ export async fn property_refutations(units: list[CompileUnit], names: list[strin
         let name = selected.get(routine.name)
         if name is not string or routine.parameters.len() == 0 or routine.test_generators.len() != 0:
             continue
-        let proof = verification_conditions(unit, routine)
+        let proof = verification_conditions(unit, routine, property_test=true)
         if proof.unsupported is not None:
             continue
         let candidates: list[list[int64]] = []

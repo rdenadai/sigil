@@ -1,4 +1,5 @@
-from analyzer_scalars import integer_literal, integer_type
+from analyzer_scalars import integer_literal, integer_type, refinement_storage
+from analyzer_records import RefinementLayout
 from analyzer_symbols import Signature
 from lexer_core import Token
 from parser_ast import Node
@@ -403,13 +404,49 @@ class VerificationConditions:
             kinds: self.parameter_kinds, unsupported: self.unsupported, reason: self.reason,
         }
 
-    fn function(self, signature: Signature) -> FunctionProof:
+    # A solver-generated counterexample must inhabit the same domain as
+    # random arguments. Predicates see only their own implicit value.
+    fn property_domain(self, unit: CompileUnit, parameter: Node, kind: string) -> bool:
+        let chain: list[RefinementLayout] = []
+        let current = kind
+        loop current.starts_with('.refined.'):
+            let layout = unit.analysis.records.refinements.get(current)
+            if layout is not RefinementLayout:
+                let _ = self.unsupported_at(parameter, 'it uses an unavailable refinement')
+                return false
+            chain.append(layout)
+            current := layout.parent
+        let previous = self.values
+        let argument = previous.get(parameter.value)
+        if argument is not ProofTerm:
+            return false
+        self.values := {}
+        self.values.set('value', argument)
+        let index = chain.len()
+        loop index > 0:
+            index -= 1
+            let predicate = chain.get(index).node.children.get(1).children.get(0)
+            let test = self.term(predicate)
+            if test.kind != 'bool':
+                self.values := previous
+                let _ = self.unsupported_at(parameter, 'it has an unsupported refinement predicate')
+                return false
+            self.facts.append(`(assert {test.value})`)
+        self.values := previous
+        return true
+
+    fn function(self, unit: CompileUnit, signature: Signature, property_test: bool) -> FunctionProof:
         if signature.generics.names.len() != 0 or signature.asynchronous:
             self.unsupported := signature.token
             self.reason := signature.asynchronous ? 'it is async' : 'it is generic'
             return self.result()
         for index in 0..signature.parameters.len():
-            if not self.parameter(signature.parameters.get(index), signature.parameter_types.get(index)):
+            let parameter = signature.parameters.get(index)
+            let kind = signature.parameter_types.get(index)
+            let storage = property_test ? refinement_storage(kind) : kind
+            if not self.parameter(parameter, storage):
+                return self.result()
+            if storage != kind and not self.property_domain(unit, parameter, kind):
                 return self.result()
         let postconditions: list[Node] = []
         let precondition: Option[Token] = None
@@ -447,5 +484,5 @@ class VerificationConditions:
             let _ = self.unsupported_at(postconditions.get(0), 'it has a postcondition on an implicit return')
         return self.result()
 
-export fn verification_conditions(unit: CompileUnit, routine: Signature) -> FunctionProof:
-    return VerificationConditions(unit).function(routine)
+export fn verification_conditions(unit: CompileUnit, routine: Signature, property_test: bool = false) -> FunctionProof:
+    return VerificationConditions(unit).function(unit, routine, property_test)
