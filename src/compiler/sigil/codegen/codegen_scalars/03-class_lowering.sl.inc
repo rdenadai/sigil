@@ -179,6 +179,13 @@
             let effectful = self.effectful_fields(layout)
             if not creating or effectful and self.effect_signal == 'null':
                 return Err(unsupported(node))
+            # An implicit constructor has no parameters, but its empty
+            # tuple spreads must still run before any field initializer.
+            let base = self.managed_slots.len()
+            let supplied = try self.builtin_operands(invocation)
+            if supplied.len() != 0:
+                return Err(unsupported(invocation))
+            self.release_temporaries(base)
             let created = self.object_invoke(callee, layout.source.name, [], effectful=effectful)
             if effectful:
                 try self.check_effect_abort()
@@ -469,7 +476,7 @@
             let old_slot = self.object_field(before, layout, index)
             let copied = self.snapshot(self.load_slot(old_slot, old_slot.kind), '%freeze')
             let new_slot = self.object_field(instance, layout, index)
-            self.lines.append(`    store {self.layouts.llvm_type(new_slot.kind)} {copied}, ptr {new_slot.address}`)
+            self.lines.append(`    store {self.layouts.payload_type(new_slot.kind)} {copied}, ptr {new_slot.address}`)
         self.lines.append(`    call void @sigil_snapshot_leave(ptr {visit})`)
         self.lines.append(`    ret ptr {instance.value}`)
         return self.defined_function(`ptr {class_symbol(name, 'copy')}(ptr %source, i1 %freeze)`, self.lines)

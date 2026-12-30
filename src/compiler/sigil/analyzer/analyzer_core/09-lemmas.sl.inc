@@ -9,7 +9,7 @@
         for argument in call.children:
             if argument.kind == 'TypeArguments':
                 continue
-            let value = argument.kind == 'NamedArgument' ? argument.children.get(0) : argument
+            let value = argument.kind in ['NamedArgument', 'SpreadExpression'] ? argument.children.get(0) : argument
             let forbidden = self.loop_contract_exit(value)
             if forbidden != '':
                 let tick = '`'
