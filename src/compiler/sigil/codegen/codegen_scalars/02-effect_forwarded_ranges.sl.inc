@@ -161,6 +161,9 @@
         let ty = self.layouts.llvm_type(stage.returned)
         let kinds = [collection, 'int64', element, stage.returned]
         let delegated = initial.kind == 'EffectLoopResult' and initial.value == '@forward'
+        let tagged = stage.returned == 'string' and request.children.len() == 2
+        if tagged:
+            kinds.append('string')
         if delegated:
             kinds.append('int32')
         if collection == 'string':
@@ -184,13 +187,14 @@
             after := walker.output(`call i64 @sigil_string_next_scalar(ptr %items, i64 %bytes, ptr {character})`)
             more := walker.output(`icmp ne i64 {after}, 0`)
         else:
-            let length = fixed.len() == 2 ? fixed.get(1) : walker.list_length('%items')
+            let length = fixed.len() == 2 ? fixed.get(1) : walker.collection_length(Operand { kind: collection, value: '%items' })
             more := walker.output(`icmp ult i64 {index}, {length}`)
         walker.lines.append(`    br i1 {more}, label %load_item, label %done`)
         walker.lines.append('done:')
         if try walker.block(cleanup, scoped=true):
             return Err(unsupported(request))
-        walker.lines.append(`    ret {ty} %total`)
+        let finished = walker.retain(Operand { kind: stage.returned, value: '%total' })
+        walker.lines.append(`    ret {ty} {finished}`)
         walker.lines.append('load_item:')
         let item = Operand { kind: element, value: '', owned: self.needs_storage(element) }
         if collection == 'string':
@@ -202,7 +206,7 @@
             item := Operand { ...item, value: walker.retain(walker.read_array_element(owner, index, element)) }
         else:
             let storage = walker.entry_slot(self.layouts.element_storage_type(element))
-            let access = list_access_name(element, 'get')
+            let access = set_element(collection) != '' ? 'sigil_set_get' : list_access_name(element, 'get')
             let _ = walker.output(`call i8 @{access}(ptr %items, i64 {index}, ptr {storage})`)
             item := Operand { ...item, value: walker.load_element(storage, element) }
         let next = walker.output(`add i64 {index}, 1`)
@@ -246,6 +250,10 @@
         walker.lines.append(`    store i1 false, ptr {used}`)
         let actual = EffectResumption { ...stage, frame: frame, original_used: used }
         let payload = 'null'
+        if tagged:
+            walker.save_suspension_value(frame, shape, 4, Operand { kind: 'string', value: '%input' })
+            payload := walker.entry_slot('ptr')
+            walker.lines.append(`    store ptr %input, ptr {payload}`)
         if delegated:
             walker.save_suspension_value(frame, shape, 4, Operand { kind: 'int32', value: supplied })
             if request.children.len() == 2:
@@ -266,7 +274,7 @@
             walker.lines.append('finish:')
         walker.release(item)
         walker.lines.append(`    ret {ty} {result}`)
-        let offset = collection == 'string' ? ', i64 %bytes' : ''
+        let offset = collection == 'string' ? ', i64 %bytes' : (tagged ? ', ptr %input' : '')
         let signature = `ptr %items, i64 %cursor, {ty} %total, ptr %handlers, ptr %signal, ptr %environment{offset}`
         let header = `internal {ty} @{label}.walk({signature})`
         self.native_declarations.set(`@{label}.walk`, '\n'.join(walker.defined_function(header, walker.lines)))
@@ -299,6 +307,8 @@
         let cursor = continuation.output(`load i64, ptr {cursor_address}`)
         continuation.bind_suspension_values('%frame', shape, kinds, bindings, offset=3 - bindings.len())
         continuation.bind_suspension_values('%frame', shape, kinds, [initial], offset=3)
+        if tagged:
+            continuation.bind_suspension_values('%frame', shape, kinds, [request.children.get(0)], offset=4)
         if delegated:
             continuation.bind_suspension_values('%frame', shape, kinds, [initial.children.get(0)], offset=4)
         if initial.kind == 'EffectLoopResult' and initial.value == '@scalar':
@@ -326,6 +336,10 @@
         let stopped = initial.kind == 'EffectLoopResult' and initial.value == '@stop'
         let following = stopped ? '-1' : continuation.output(`add i64 {cursor}, 1`)
         let suffix = ''
+        if tagged:
+            let held = continuation.output(`getelementptr inbounds {shape}, ptr %frame, i32 0, i32 4`)
+            let input = continuation.output(`load ptr, ptr {held}`)
+            suffix := `, ptr {input}`
         if collection == 'string':
             let address = continuation.output(`getelementptr inbounds {shape}, ptr %frame, i32 0, i32 4`)
             let following_byte = continuation.output(`load i64, ptr {address}`)
@@ -333,7 +347,7 @@
         let state = `ptr {items}, i64 {following}, {ty} {total.value}, ptr %handlers, ptr %signal, ptr %environment{suffix}`
         let answer = continuation.output(`call {ty} @{label}.walk({state})`)
         try continuation.check_effect_abort()
-        try continuation.emit_return_value(Operand { kind: stage.returned, value: answer })
+        try continuation.emit_return_value(Operand { kind: stage.returned, value: answer, owned: self.needs_storage(stage.returned) })
         let argument = self.layouts.payload_type(stage.argument)
         let callback = `internal {ty} {active.callback}({argument} %answer, ptr %handlers, ptr %signal, ptr %frame, ptr %environment)`
         self.native_declarations.set(active.callback, '\n'.join(continuation.defined_function(callback, continuation.lines)))
@@ -534,3 +548,123 @@
         let body = Node(block.kind, block.value, block.token, [...commands, ...trailing])
         let looped = Node(iteration.kind, iteration.value, iteration.token, [iteration.children.get(0), source, body])
         return [seed, looped, finish]
+
+    # A template fold snapshots the current string and the current item.
+    # Only immutable record projections and tuple bindings can precede the
+    # request without extra storage. The suffix still runs for every answer.
+    fn template_item_request(self, body: list[Node], item: string, element: string, total: string) -> Option[Node]:
+        if body.len() == 0:
+            return None
+        let position: int64 = 0
+        let first = body.get(0)
+        if first.kind == 'DestructuringDeclaration':
+            if (first.children.len() != 2 or first.children.get(0).kind != 'Identifier' or first.children.get(0).value != item or
+                first.children.get(1).kind != 'TuplePattern' or not fixed_tuple_kind(element) or body.len() < 3):
+                return None
+            position := 1
+        let statement = body.get(position)
+        if (statement.kind == 'VariableDeclaration' and position + 2 == body.len() and statement.children.len() > 0):
+            let request = statement.children.get(statement.children.len() - 1)
+            let assignment = body.get(position + 1)
+            if (request.kind != 'PerformExpression' or assignment.kind != 'AssignmentExpression' or
+                assignment.children.get(0).kind != 'Identifier' or assignment.children.get(0).value != total or
+                not self.suspension_input_call(assignment.children.get(1))):
+                return None
+            return request
+        if (statement.kind != 'AssignmentExpression' or statement.children.get(0).kind != 'Identifier' or
+            statement.children.get(0).value != total or statement.children.get(1).kind != 'StringTemplate'):
+            return None
+        for index in (position + 1)..body.len():
+            let echo = body.get(index)
+            if echo.kind != 'CallExpression' or echo.value != 'print' or echo.children.len() != 1:
+                return None
+        for part in statement.children.get(1).children:
+            if part.kind == 'PerformExpression':
+                return part
+            if part.kind == 'TemplateText' or part.kind == 'Identifier' and part.value == total:
+                continue
+            let projection = part.kind == 'BinaryExpression' ? part.children.get(0) : part
+            if (projection.kind != 'ClassMemberAccess' or projection.value != item or projection.children.len() != 1 or
+                projection.children.get(0).kind != 'ClassMemberAccess' or self.layouts.record_layout(element) is not LoweredRecord):
+                return None
+            if part.kind == 'BinaryExpression':
+                let value = part.children.get(1)
+                return value.kind == 'PerformExpression' ? value : None
+        return None
+
+    fn handle_template_fold(self, node: Node, clause: Node, routine: Signature, operation: Signature,
+                            operation_key: string, statements: list[Node]) -> Result[Operand, CodegenError]:
+        let count = statements.len()
+        let subject = node.children.get(0)
+        let initial = statements.get(count - 3)
+        let iteration = statements.get(count - 2)
+        let returned = statements.get(count - 1)
+        let source = iteration.children.get(1)
+        let collection = self.node_kind(source)
+        let bindings = iteration.children.get(0).children
+        if (source.kind != 'Identifier' or list_element(collection) == '' or bindings.len() != 1 or
+            bindings.get(0).kind != 'IdentifierPattern' or bindings.get(0).value == initial.value or
+            initial.kind != 'VariableDeclaration' or self.node_kind(initial) != 'string' or initial.children.len() == 0 or
+            returned.kind != 'ReturnStatement' or returned.children.len() != 1 or returned.children.get(0).kind != 'Identifier' or
+            returned.children.get(0).value != initial.value or routine.measure_group != '' or routine.asynchronous or
+            routine.parameters.len() != subject.children.len() or operation.parameter_types.len() > 1 or
+            self.count_effect_requests(statements, operation_key) != 1):
+            return Err(unsupported(clause))
+        let seed = initial.children.get(initial.children.len() - 1)
+        if seed.kind not in ['StringLiteral', 'StringTemplate'] or not self.stage_literal(seed, {}):
+            return Err(unsupported(initial))
+        let body = iteration.children.get(2).children
+        let request = self.template_item_request(body, bindings.get(0).value, list_element(collection), initial.value)
+        if (request is not Node or request.children.len() != operation.parameter_types.len() + 1 or
+            self.effect_key(request.children.get(request.children.len() - 1)) != operation_key):
+            return Err(unsupported(iteration))
+        let start = self.managed_slots.len()
+        let arguments = try self.call_arguments(subject, routine, self.scope, symbol(self.scope, routine.name))
+        let input = ''
+        if operation.parameter_types.len() == 1:
+            let name = request.children.get(0)
+            let position = routine.parameter_index(name.value)
+            if (name.kind != 'Identifier' or position < 0 or operation.parameter_types.get(0) != 'string' or
+                routine.parameter_types.get(position) != 'string' or name.value == bindings.get(0).value or name.value == initial.value):
+                return Err(unsupported(name))
+            input := `, ptr {arguments.get(position).value}`
+        let items = Operand { kind: collection, value: '' }
+        if count == 3:
+            let position = routine.parameter_index(source.value)
+            if position < 0 or routine.parameter_types.get(position) != collection:
+                return Err(unsupported(source))
+            items := arguments.get(position)
+        else:
+            let declaration = statements.get(0)
+            if (declaration.kind != 'VariableDeclaration' or declaration.value != source.value or declaration.children.len() == 0):
+                return Err(unsupported(declaration))
+            let value = declaration.children.get(declaration.children.len() - 1)
+            if value.kind != 'ListLiteral' or not self.suspension_input_call(value):
+                return Err(unsupported(value))
+            let outside = self.values
+            self.values := {}
+            for index in 0..arguments.len():
+                let held = arguments.get(index)
+                self.bind(routine.parameters.get(index).value, Operand { ...held, owned: false })
+            let list_value = self.expression(value)
+            self.values := outside
+            items := self.hold_argument(try list_value)
+        let value = self.hold_argument(try self.expression(seed))
+        let name = encoding.hex(encoding.utf8(self.scope))
+        let label = `.sigil.effect.loop.template.{name}.{node.token.line}.{node.token.column}.{self.next_label()}`
+        let previous = self.effect_signal
+        if previous == 'null':
+            self.effect_signal := self.entry_slot('ptr')
+            self.lines.append(`    store ptr null, ptr {self.effect_signal}`)
+        let context = try self.clause_environment(clause, self.effect_handlers)
+        let stage = EffectResumption { callback: `@{label}.resume`, returned: 'string', argument: operation.return_type,
+            handlers: '%handlers', signal: '%signal', frame: '%frame', original_used: '%used' }
+        let _ = try self.emit_split_clause(label, clause, stage, self.effect_handlers, operation, 'null',
+                                           environment=context, define_only=true)
+        try self.emit_collection_fold(label, stage, collection, bindings, initial, request, body, [], false)
+        let args = `ptr {items.value}, i64 0, ptr {value.value}, ptr {self.effect_handlers}, ptr {self.effect_signal}, ptr {context}{input}`
+        let result = self.output(`call ptr @{label}.walk({args})`)
+        try self.check_effect_abort()
+        self.release_temporaries(start)
+        self.effect_signal := previous
+        return Ok(Operand { kind: 'string', value: result, owned: true })

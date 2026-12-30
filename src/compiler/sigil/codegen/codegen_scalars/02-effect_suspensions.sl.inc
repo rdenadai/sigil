@@ -21,7 +21,7 @@
             explicit := self.expose_template_receiver(subject)
         let method_input = (subject.kind == 'ClassMemberAccess' and self.values.get(subject.value) is StorageSlot and
                             self.first_effect_suspension(subject, {subject.value}) is Node)
-        if (subject.kind in ['TupleLiteral', 'ListLiteral', 'ArrayLiteral', 'RecordLiteral', 'BinaryExpression', 'Parenthesized', 'CastExpression'] or
+        if (subject.kind in ['TupleLiteral', 'ListLiteral', 'ArrayLiteral', 'RecordLiteral', 'MapLiteral', 'BinaryExpression', 'Parenthesized', 'CastExpression'] or
             explicit is not subject or method_input):
             let expression = Node('EffectBranch', '@expression', subject.token, [explicit])
             let parts: list[Node] = [...node.children]
@@ -73,7 +73,7 @@
             if info is Annotation and info.reference_module == '@new':
                 return self.handle_constructor_suspension(node, clause, kind, placeholders)
             return self.handle_provider_suspension(node, clause, kind)
-        if not instance and entry.parameter_types == ['Iterator[int32]'] and entry.body.len() == 3 and entry.body.get(1).kind == 'ForStatement':
+        if not instance and self.resumable_iterator_body(entry):
             return self.handle_iterator_request(node, clause, kind, owner=entry)
         let target = clause.children.get(clause.children.len() - 2)
         let early: list[Node] = []
@@ -153,7 +153,7 @@
                 return self.receiver_loop(node, clause, kind, computation, statements, reference)
             if not instance:
                 statements := self.scalar_cursor_loop(statements)
-        if ((node.children.len() == 2 or statements.len() == 3 and statements.get(0).kind == 'EffectLoopResult') and
+        if ((node.children.len() == 2 or kind == 'string' or statements.len() == 3 and statements.get(0).kind == 'EffectLoopResult') and
             forwarding is None and not instance and statements.len() in [3, 4] and
             statements.get(statements.len() - 2).kind == 'ForStatement' and
             self.fold_element(self.node_kind(statements.get(statements.len() - 2).children.get(1))) != ''):

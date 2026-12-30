@@ -526,6 +526,8 @@
     fn fold_element(self, collection: string) -> string:
         if collection == 'string':
             return 'char'
+        if set_element(collection) != '':
+            return set_element(collection)
         let fixed = array_parts(collection)
         return fixed.len() == 2 ? fixed.get(0) : list_element(collection)
 
@@ -539,6 +541,8 @@
         let repeat_loop = statements.get(count - 2)
         let returned = statements.get(count - 1)
         let kind = routine.return_type
+        if kind == 'string' and cleanup.len() == 0:
+            return self.handle_template_fold(node, clause, routine, operation, operation_key, statements)
         let constant_result = initial.kind == 'EffectLoopResult'
         let scalar_cursor = constant_result and initial.value == '@scalar'
         let delegated = constant_result and initial.value == '@forward'

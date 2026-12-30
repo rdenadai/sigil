@@ -323,7 +323,7 @@
         else if node.kind == 'LogicalExpression':
             if node.token.value not in ['<', '>', '==', '!=', '<=', '>=']:
                 return None
-        else if node.kind not in ['PerformExpression', 'BinaryExpression', 'Parenthesized', 'CastExpression', 'ListLiteral', 'ArrayLiteral', 'RecordLiteral', 'TupleLiteral']:
+        else if node.kind not in ['PerformExpression', 'BinaryExpression', 'Parenthesized', 'CastExpression', 'ListLiteral', 'ArrayLiteral', 'RecordLiteral', 'TupleLiteral', 'MapLiteral', 'MapEntry']:
             return None
         let parts: list[Node] = [...node.children]
         let limit = arguments_only ? node.children.len() - 1 : node.children.len()
