@@ -7,6 +7,7 @@ import pytest
 
 from src.cli.command import main
 from tests.frontend.native_check import run_check
+from tests.frontend.test_native_objects import build_and_run
 
 
 def check_patterns(
@@ -94,3 +95,55 @@ def test_long_variant_spelling(
         f"enum Kind:\n    {name}\nfn f(x: Kind):\n    match x:\n        {typo} => print(0)\n        _ => print(1)\n"
     )
     check_patterns(native_check_binary, tmp_path, capsys, source, ["E0321"])
+
+
+@pytest.mark.parametrize(
+    ("arms", "codes"),
+    [
+        ("Red => 1\n        Green => 2", []),
+        ("Red => 1\n        other => 2", []),
+        ("Red if false => 1\n        Green => 2\n        _ => 3", []),
+        ("Red => 1\n        Green => 2\n        other => 3", ["E0321"]),
+        ("Red: Color => 1\n        Green: Color => 2\n        _ => 3", ["E0321"]),
+        ("Red => 1\n        Red => 2\n        Green => 3", ["E0321"]),
+        ("v: Color => 1\n        Red => 2", ["E0321"]),
+    ],
+)
+def test_optional_enum_coverage(
+    native_check_binary: Path, tmp_path: Path, capsys: pytest.CaptureFixture[str], arms: str, codes: list[str]
+) -> None:
+    source = f"""enum Color:
+    Red
+    Green
+fn f(x: Option[Color]) -> int32:
+    return match x:
+        None => 0
+        {arms}
+"""
+    check_patterns(native_check_binary, tmp_path, capsys, source, codes)
+
+
+@pytest.mark.e2e
+def test_optional_enum_bare_variants_execute(native_codegen: Path, tmp_path: Path) -> None:
+    (tmp_path / "main.sl").write_text(
+        """enum Shape:
+    Circle { radius: float64 }
+    Rect { width: float64, height: float64 = 1.0 }
+    Empty
+
+fn identify(s: Option[Shape]) -> int32:
+    return match s:
+        None => 0
+        Circle => 1
+        Rect => 2
+        Empty => 3
+
+fn main() -> None:
+    print(identify(None))
+    print(identify(Shape.Circle { radius: 2.0 }))
+    print(identify(Shape.Rect { width: 3.0 }))
+    print(identify(Shape.Empty))
+"""
+    )
+    run = build_and_run(native_codegen, tmp_path)
+    assert (run.returncode, run.stdout, run.stderr) == (0, "0\n1\n2\n3\n", "")

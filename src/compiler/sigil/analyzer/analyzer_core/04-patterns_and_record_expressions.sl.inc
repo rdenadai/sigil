@@ -302,6 +302,17 @@
             for child in plan.children:
                 self.mark_direct_tuple(child)
 
+    fn optional_arms_complete(self, subject: string, patterns: list[Node]) -> bool:
+        if self.records.enum_type(self.records.arguments(subject).get(0)) is EnumLayout:
+            return covers_match(subject, patterns, self.records)
+        let absent = false
+        for prior in patterns:
+            absent := absent or prior.kind == 'NoneLiteral'
+        for member in self.union_members(subject):
+            if not self.covered_member(member, patterns, literal_coverage=false):
+                return false
+        return absent
+
     fn match_value(self, node: Node, expected: string) -> string:
         let operand = node.children.get(0)
         let plan = match_tuple_plan(node)
@@ -407,16 +418,25 @@
                     invalid_arm := true
                     continue
                 return ''
-            if family == 'Option' and pattern.kind in ['WildcardPattern', 'IdentifierPattern']:
-                let absent_arm = false
-                let present_arm = true
-                for prior in patterns:
-                    absent_arm := absent_arm or prior.kind == 'NoneLiteral'
-                for member in self.union_members(subject):
-                    if not self.covered_member(member, patterns, literal_coverage=false):
-                        present_arm := false
-                        break
-                if absent_arm and present_arm:
+            if family == 'Option':
+                let payload = self.records.arguments(subject).get(0)
+                let owner = self.records.enum_type(payload)
+                let catch_all = pattern.kind in ['WildcardPattern', 'IdentifierPattern']
+                if owner is EnumLayout:
+                    # Bare variant names are identifiers too. Count each
+                    # variant separately before considering the whole Option.
+                    let inner = pattern.kind == 'TypePattern' ? pattern.children.get(0) : pattern
+                    if owner.records.get(variant_name(inner)) is not None:
+                        catch_all := false
+                        let prior_variants: list[Node] = []
+                        for prior in patterns:
+                            if prior.kind != 'NoneLiteral':
+                                prior_variants.append(prior.kind == 'TypePattern' ? prior.children.get(0) : prior)
+                        if unreachable_variant(inner, payload, owner, prior_variants, self.records):
+                            self.error(pattern.token, 'E0321', 'Match arm can never match: earlier arms cover every variant it selects',
+                                       help=self.variant_spelling(prior_bindings, 'Remove the arm, or move it before the arms that cover its variants'))
+                            return ''
+                if catch_all and self.optional_arms_complete(subject, patterns):
                     self.error(pattern.token, 'E0321', 'Match arm can never match: earlier arms cover every member it selects',
                                help=self.variant_spelling(prior_bindings, 'Remove the arm, or move it before the arms that cover its members'))
                     return ''
