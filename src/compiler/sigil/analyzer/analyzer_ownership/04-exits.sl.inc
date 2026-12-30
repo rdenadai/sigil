@@ -29,7 +29,7 @@
         let names: list[string] = []
         for place in path.places.values():
             if outer.get(place.name) is None:
-                if place.ended is None:
+                if place.ended is None or place.held:
                     self.report_unfinished(place, path.token, path.reason, same_exit=true)
                 names.append(place.name)
         for name in names:

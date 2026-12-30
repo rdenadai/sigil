@@ -38,7 +38,7 @@
     fn check_exit(self, token: Token, function_name: string, returned: bool) -> None:
         let ending = returned ? 'when this `return` leaves the function' : ''.join(['at the end of `', function_name, '`'])
         for place in self.places.values():
-            if place.ended is None:
+            if place.ended is None or place.held:
                 self.report_unfinished(place, returned ? token : place.declared, ending)
 
     fn snapshot(self, source: map[string, OwnedPlace]) -> map[string, OwnedPlace]:
@@ -80,7 +80,7 @@
         let after: map[string, OwnedPlace] = {}
         for place in self.places.values():
             if before.get(place.name) is None:
-                if place.ended is None:
+                if place.ended is None or place.held:
                     self.report_unfinished(place, place.declared, 'at the end of its block')
             else:
                 after.set(place.name, place)
@@ -139,14 +139,17 @@
             for path in paths:
                 let place = path.places.get(name)
                 if place is OwnedPlace:
-                    if place.ended is None and open is None:
+                    if (place.ended is None or place.held) and open is None:
                         open := path
-                    else if place.ended is not None and joined.ended is None:
+                    # A finished value dominates a held value, otherwise the
+                    # outermost handler determines when the hold is released.
+                    if place.ended is not None and (joined.ended is None or
+                        joined.held and (not place.held or place.held_depth < joined.held_depth)):
                         joined.ended := place.ended
                         joined.reason := place.reason
                         joined.held := place.held
                         joined.held_depth := place.held_depth
-            if joined.ended is not None and open is OwnershipPath:
+            if joined.ended is not None and not joined.held and open is OwnershipPath:
                 self.report_unfinished(joined, open.token, open.reason)
         return self.result.issue is None and self.result.unsupported is None
 

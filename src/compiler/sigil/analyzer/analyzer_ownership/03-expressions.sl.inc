@@ -96,7 +96,11 @@
             for child in node.children:
                 self.expression(child, position == 'part' ? 'part' : 'store')
             return
-        if node.kind in ['NamedArgument', 'CastExpression', 'SpreadExpression', 'JunctionLiteral']:
+        if node.kind == 'SpreadExpression':
+            # Spreading reads the source container and stores its elements.
+            self.expression(node.children.get(0), 'read')
+            return
+        if node.kind in ['NamedArgument', 'CastExpression', 'JunctionLiteral']:
             for child in node.children:
                 self.expression(child, node.kind == 'JunctionLiteral' ? 'alias' : position)
             return
