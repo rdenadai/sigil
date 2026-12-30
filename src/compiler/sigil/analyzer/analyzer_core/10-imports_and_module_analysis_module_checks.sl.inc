@@ -646,6 +646,8 @@
         self.signature_phase := false
         # Numeric suffix templates can call the generated refinement cast.
         self.bind_refinement_functions(nodes)
+        if not self.check_numeric_dependencies(nodes):
+            return
         for node in nodes:
             if node.kind == 'LiteralDeclaration' and not self.numeric_needs_values(node.children.get(1)):
                 self.declare_numeric_literal(node)

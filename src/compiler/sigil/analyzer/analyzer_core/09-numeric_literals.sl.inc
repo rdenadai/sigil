@@ -14,6 +14,45 @@
                 return true
         return false
 
+    # Walk source templates before substituting synthetic positions. A
+    # cycle is diagnosed at the edge back into the active expansion.
+    fn numeric_dependencies(self, node: Node, templates: map[string, Node],
+                            active: set[string], completed: set[string]) -> bool:
+        if node.kind == 'CustomNumericLiteral':
+            let parsed = self.numeric_payload(node)
+            if parsed is None:
+                self.skip(node.token)
+                return false
+            let (_, _, suffix) = parsed ?? ('', '', '')
+            if active.contains(suffix):
+                self.error(node.token, 'E0379', `Recursive numeric literal expansion for suffix '{suffix}'`)
+                return false
+            let template = templates.get(suffix)
+            if template is Node and not completed.contains(suffix):
+                active.add(suffix)
+                if not self.numeric_dependencies(template, templates, active, completed):
+                    return false
+                let _ = active.remove(suffix)
+                completed.add(suffix)
+            return true
+        for child in node.children:
+            if not self.numeric_dependencies(child, templates, active, completed):
+                return false
+        return true
+
+    fn check_numeric_dependencies(self, nodes: list[Node]) -> bool:
+        let templates: map[string, Node] = {}
+        for node in nodes:
+            if node.kind == 'LiteralDeclaration':
+                templates.set(node.value, node.children.get(1))
+        let completed: set[string] = {}
+        for node in nodes:
+            if node.kind == 'LiteralDeclaration' and not completed.contains(node.value):
+                if not self.numeric_dependencies(node.children.get(1), templates, {node.value}, completed):
+                    return false
+                completed.add(node.value)
+        return true
+
     fn declare_numeric_literal(self, node: Node) -> None:
         let suffix = node.value
         let location = Token { ...node.children.get(2).token, end_column: 0 }
@@ -28,7 +67,10 @@
             let declared = self.annotation(node.children.get(0), self.empty_generics)
             if declared == '':
                 return
+            let before = self.errors.len()
             let template = self.bind_numeric_names(node.children.get(1))
+            if self.errors.len() != before:
+                return
             let conversion = Node('NumericTemplate', declared, node.token, [node.children.get(0), template])
             self.numeric_literals.set(suffix, conversion)
             self.validate_numeric_template(conversion)
@@ -43,6 +85,8 @@
             if binding is Binding:
                 name := `.literal.{binding.module_name}.{binding.name}`
                 self.imported_values.set(name, binding)
+            else if self.unresolved_name(name) and not self.functions.contains(name) and not self.imported_functions.contains(name):
+                self.error(node.token, 'E0361', `Undefined variable '{name}'`)
         else if node.kind == 'CallExpression':
             let index = self.functions.get(name, -1)
             let helper = index < 0 ? self.imported_functions.get(name) : self.signatures.get(index)
