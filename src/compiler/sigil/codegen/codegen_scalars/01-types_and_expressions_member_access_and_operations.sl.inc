@@ -404,7 +404,18 @@
         return Ok(Operand { kind: kind, value: result })
 
     fn logic(self, node: Node) -> Result[string, CodegenError]:
-        let lhs = try self.condition(node.children.get(0))
+        let links = [node]
+        let first = node.children.get(0)
+        loop first.kind in ['BinaryExpression', 'LogicalExpression'] and first.token.kind in ['AND', 'OR'] and self.node_kind(first) == 'bool':
+            links.append(first)
+            first := first.children.get(0)
+        let result = try self.condition(first)
+        loop links.len() > 0:
+            let link = links.remove(links.len() - 1)
+            result := try self.logic_step(link, result)
+        return Ok(result)
+
+    fn logic_step(self, node: Node, lhs: string) -> Result[string, CodegenError]:
         let label = self.next_label()
         let slot = `%logic{label}`
         self.allocations.append(`    {slot} = alloca i1`)

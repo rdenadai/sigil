@@ -11,7 +11,9 @@
     fn emit_chain(self, node: Node) -> Result[Operand, CodegenError]:
         let pending: list[Node] = []
         let current = node
-        loop self.chain_link(current):
+        # The first call may use a static receiver or an argument binding
+        # that has no independently materialized operand.
+        loop self.chain_link(current) and self.chain_link(current.children.get(0)):
             pending.append(current)
             current := current.children.get(0)
         let value = try self.expression(current)

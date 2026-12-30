@@ -215,7 +215,7 @@
         return Ok(self.advance())
 
     fn member(self, depth: int64, chain: bool = true) -> Result[Node, ParseIssue]:
-        if depth >= 128:
+        if depth >= 512:
             return Err(ParseIssue { message: 'member chain limit exceeded', token: self.peek() })
         let name = try self.member_name()
         let kind = self.peek().kind
