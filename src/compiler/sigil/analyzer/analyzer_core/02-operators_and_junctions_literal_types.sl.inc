@@ -199,18 +199,22 @@
                 open_items.append(item)
         # Numeric siblings in a fresh list have a common representation
         # before injection. Do not widen an unrelated mixed list or a spread.
-        if union_numbers and kinds.len() > 0:
-            let numbers = not spreads
+        if not spreads and (union_numbers or family == 'list' and hint == '' and kinds.len() > 1):
+            let numbers = true
             for kind in kinds:
                 if not numeric_type(kind):
                     numbers := false
                     break
             if numbers:
                 for candidate in ['complex', 'float64', 'float32', 'int64', 'int32', 'int8', 'byte']:
-                    if kinds.contains(candidate) and self.records.accepts(hint, candidate):
-                        return self.checked_collection(self.records.apply_type(family, [candidate]), node.token)
-                    if kinds.contains(candidate):
+                    if not kinds.contains(candidate):
+                        continue
+                    if hint != '' and not self.records.accepts(hint, candidate):
                         break
+                    if not self.widen_stored_floats(values, kinds, candidate):
+                        return ''
+                    return self.checked_collection(self.records.apply_type(family, [candidate]), node.token)
+        if union_numbers:
             for index in 0..kinds.len():
                 let kind = kinds.get(index)
                 let item = values.get(index)
