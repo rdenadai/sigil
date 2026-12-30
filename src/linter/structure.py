@@ -1,4 +1,5 @@
-"""Control rules, unreachable-code (L0003) and duplicate-match-arm (L0005), and sql-template (L0501)."""
+"""Control rules, unreachable-code (L0003) and duplicate-match-arm (L0005), and the rules about std calls,
+sql-template (L0501) and print-in-server (L0504)."""
 
 from __future__ import annotations
 
@@ -7,7 +8,7 @@ from dataclasses import fields, is_dataclass
 from typing import Any
 
 from src.analyzer.symbols import qualified_codegen_name
-from src.linter.rules import DUPLICATE_MATCH_ARM, SQL_TEMPLATE, UNREACHABLE_CODE, LintDiagnostic
+from src.linter.rules import DUPLICATE_MATCH_ARM, PRINT_IN_SERVER, SQL_TEMPLATE, UNREACHABLE_CODE, LintDiagnostic
 from src.parser.schema import ASTNode, ASTType
 from src.specialization.nodes import walk_protected_nodes
 
@@ -28,6 +29,16 @@ CLAUSE_TYPES = {
 MATCH_TYPES = {ASTType.MATCH_STATEMENT, ASTType.MATCH_EXPRESSION}
 CATCH_ALL = ("_",)
 _SQLITE = qualified_codegen_name("std.data.sqlite", "")
+# The calls that make a program answer others until somebody stops it
+_SERVERS = frozenset(
+    qualified_codegen_name(module, name)
+    for module, name in (
+        ("std.network.net", "listen"),
+        ("std.network.http.server", "serve"),
+        ("std.network.http.server", "serve_on"),
+        ("std.network.http.blocking", "serve"),
+    )
+)
 
 
 def structure_findings(program: list[ASTNode], source_lines: list[str]) -> list[LintDiagnostic]:
@@ -38,6 +49,30 @@ def structure_findings(program: list[ASTNode], source_lines: list[str]) -> list[
         elif item.type in MATCH_TYPES:
             findings.extend(_duplicate_arms(item))
     return findings
+
+
+def server_print_findings(analyzed: list[ASTNode]) -> list[LintDiagnostic]:
+    """Report the first print of a module that starts a server. The analyzed tree has the names of the std calls."""
+    calls = [node for node in walk_protected_nodes(analyzed) if node.type == ASTType.CALL_EXPRESSION]
+    if not any(call.metadata.get("codegen_name") in _SERVERS for call in calls):
+        return []
+    tokens = [call.token for call in calls if call.value == "print" and "codegen_name" not in call.metadata]
+    first = min(
+        (token for token in tokens if token is not None), key=lambda token: (token.line, token.column), default=None
+    )
+    if first is None:
+        return []
+    return [
+        LintDiagnostic(
+            "`print` in a server can wait in a buffer",
+            PRINT_IN_SERVER,
+            first.line,
+            first.column,
+            first.end_column,
+            note="into a pipe or a file, the text of a busy or synchronous server arrives late",
+            help="report with `log.info` of std.system.log",
+        )
+    ]
 
 
 def sql_findings(analyzed: list[ASTNode]) -> list[LintDiagnostic]:

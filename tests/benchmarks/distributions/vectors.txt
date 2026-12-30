@@ -1,0 +1,708 @@
+# Vectors of the prototype of SEP-103, not yet a frozen revision. replay.sl describes the format.
+# x86-64 Linux with glibc; see README.md. cases.py wrote the inputs.
+## The old calls, and their place between distribution calls
+case old-calls seed=42 revision=candidate
+call float -> ok f:3fb5780b2e0c2ec0 draws=1 words=15780b2e0c2ec716 path=- next=6104d9866d113a7e
+call int_between 1 6 -> ok i:2 draws=2 words=6104d9866d113a7e,ae17533239e499a1 path=- next=ecb8ad4703b360a1
+call float -> ok f:3fed9715a8e0766c draws=1 words=ecb8ad4703b360a1 path=- next=fde6dc7fe2ec5e64
+call int_between 1 6 -> ok i:5 draws=1 words=fde6dc7fe2ec5e64 path=- next=c50da53101795238
+call float -> ok f:3fe8a1b4a6202f2a draws=1 words=c50da53101795238 path=- next=b82154855a65ddb2
+call int_between 1 6 -> ok i:3 draws=1 words=b82154855a65ddb2 path=- next=d99a2743ebe60087
+# the first example of SEP-103: the last two draws take no word
+case sep-example seed=42 revision=candidate
+call poisson 4028000000000000 -> ok i:6 draws=2 words=15780b2e0c2ec716,6104d9866d113a7e path=poisson.ptrs,ptrs.squeeze next=ae17533239e499a1
+call binomial 13 3ff0000000000000 -> ok i:13 draws=0 words=- path=constant next=ae17533239e499a1
+call geometric 3ff0000000000000 -> ok i:1 draws=0 words=- path=constant next=ae17533239e499a1
+call float -> ok f:3fe5c2ea66473c93 draws=1 words=ae17533239e499a1 path=- next=ecb8ad4703b360a1
+case interleaved-aliases seed=7 revision=candidate
+call normal 0000000000000000 3ff0000000000000 -> ok f:bfc366bc5865025d draws=2 words=b358faf74ef9765a,475c3d964f482cd2 path=- next=d6f1d349952c7996
+alias poisson 4059000000000000 -> ok i:80 draws=6 words=d6f1d349952c7996,fb2938731e807240,fda904ec7e540318,df6e1ce3b6218c49,0f8d72c295ec5854,1abc4dcb546f61dc path=poisson.ptrs,ptrs.reject,ptrs.tail,ptrs.log next=67594f96cac88520
+call float -> ok f:3fd9d653e5b2b220 draws=1 words=67594f96cac88520 path=- next=26dd6ba0018e0163
+alias normal 0000000000000000 3ff0000000000000 -> ok f:bffe0607aeacf898 draws=2 words=26dd6ba0018e0163,8a971122d61f6197 path=- next=bb5b0f3891f29fd8
+call exponential 0000000000000000 -> err InvalidParameter exponential rate draws=0 words=- path=- next=bb5b0f3891f29fd8
+call int_between -5 5 -> ok i:3 draws=1 words=bb5b0f3891f29fd8 path=- next=f0600caa8d7589d1
+call gamma 4000000000000000 3fe0000000000000 -> ok f:3ff033f5126191f0 draws=3 words=f0600caa8d7589d1,e17f6f7e8acc7a17,73903d0540d9c6ba path=gamma.squeeze next=8f95c6110184b24b
+## Results that take no word
+case constant seed=42 revision=candidate
+call normal 400c000000000000 0000000000000000 -> ok f:400c000000000000 draws=0 words=- path=constant next=15780b2e0c2ec716
+call normal 8000000000000000 8000000000000000 -> ok f:8000000000000000 draws=0 words=- path=constant next=15780b2e0c2ec716
+call lognormal 3ff0000000000000 0000000000000000 -> ok f:4005bf0a8b145769 draws=0 words=- path=constant next=15780b2e0c2ec716
+call lognormal 408f400000000000 0000000000000000 -> err SampleOutOfRange lognormal - draws=0 words=- path=constant next=15780b2e0c2ec716
+call lognormal c08f400000000000 0000000000000000 -> err SampleOutOfRange lognormal - draws=0 words=- path=constant next=15780b2e0c2ec716
+call binomial 0 3fe0000000000000 -> ok i:0 draws=0 words=- path=constant next=15780b2e0c2ec716
+call binomial 7 0000000000000000 -> ok i:0 draws=0 words=- path=constant next=15780b2e0c2ec716
+call binomial 7 3ff0000000000000 -> ok i:7 draws=0 words=- path=constant next=15780b2e0c2ec716
+call binomial 9007199254740991 3ff0000000000000 -> ok i:9007199254740991 draws=0 words=- path=constant next=15780b2e0c2ec716
+call poisson 0000000000000000 -> ok i:0 draws=0 words=- path=constant next=15780b2e0c2ec716
+call geometric 3ff0000000000000 -> ok i:1 draws=0 words=- path=constant next=15780b2e0c2ec716
+call triangular 4000000000000000 4000000000000000 4000000000000000 -> ok f:4000000000000000 draws=0 words=- path=constant next=15780b2e0c2ec716
+## Rejected before the first word
+case invalid-normal seed=42 revision=candidate
+call normal 7ff8000000000000 3ff0000000000000 -> err InvalidParameter normal mean draws=0 words=- path=- next=15780b2e0c2ec716
+call normal 0000000000000000 7ff0000000000000 -> err InvalidParameter normal deviation draws=0 words=- path=- next=15780b2e0c2ec716
+call normal 0000000000000000 bff0000000000000 -> err InvalidParameter normal deviation draws=0 words=- path=- next=15780b2e0c2ec716
+call normal 7ff8000000000000 0000000000000000 -> err InvalidParameter normal mean draws=0 words=- path=- next=15780b2e0c2ec716
+case invalid-lognormal seed=42 revision=candidate
+call lognormal 7ff0000000000000 3ff0000000000000 -> err InvalidParameter lognormal mean draws=0 words=- path=- next=15780b2e0c2ec716
+call lognormal 0000000000000000 7ff8000000000000 -> err InvalidParameter lognormal deviation draws=0 words=- path=- next=15780b2e0c2ec716
+call lognormal 0000000000000000 bff0000000000000 -> err InvalidParameter lognormal deviation draws=0 words=- path=- next=15780b2e0c2ec716
+case invalid-exponential seed=42 revision=candidate
+call exponential 0000000000000000 -> err InvalidParameter exponential rate draws=0 words=- path=- next=15780b2e0c2ec716
+call exponential bff0000000000000 -> err InvalidParameter exponential rate draws=0 words=- path=- next=15780b2e0c2ec716
+call exponential 7ff8000000000000 -> err InvalidParameter exponential rate draws=0 words=- path=- next=15780b2e0c2ec716
+call exponential 7ff0000000000000 -> err InvalidParameter exponential rate draws=0 words=- path=- next=15780b2e0c2ec716
+case invalid-binomial seed=42 revision=candidate
+call binomial -1 3fe0000000000000 -> err InvalidParameter binomial trials draws=0 words=- path=- next=15780b2e0c2ec716
+call binomial 1 bfb999999999999a -> err InvalidParameter binomial probability draws=0 words=- path=- next=15780b2e0c2ec716
+call binomial 1 3ff8000000000000 -> err InvalidParameter binomial probability draws=0 words=- path=- next=15780b2e0c2ec716
+call binomial 1 7ff8000000000000 -> err InvalidParameter binomial probability draws=0 words=- path=- next=15780b2e0c2ec716
+call binomial 0 4000000000000000 -> err InvalidParameter binomial probability draws=0 words=- path=- next=15780b2e0c2ec716
+call binomial -1 4000000000000000 -> err InvalidParameter binomial trials draws=0 words=- path=- next=15780b2e0c2ec716
+call binomial 9007199254740992 3fe0000000000000 -> err UnsupportedRange binomial trials draws=0 words=- path=- next=15780b2e0c2ec716
+call binomial 9007199254740992 0000000000000000 -> err UnsupportedRange binomial trials draws=0 words=- path=- next=15780b2e0c2ec716
+case invalid-poisson seed=42 revision=candidate
+call poisson bff0000000000000 -> err InvalidParameter poisson rate draws=0 words=- path=- next=15780b2e0c2ec716
+call poisson 7ff8000000000000 -> err InvalidParameter poisson rate draws=0 words=- path=- next=15780b2e0c2ec716
+call poisson 7ff0000000000000 -> err InvalidParameter poisson rate draws=0 words=- path=- next=15780b2e0c2ec716
+call poisson 4340000000000000 -> err UnsupportedRange poisson rate draws=0 words=- path=- next=15780b2e0c2ec716
+case invalid-geometric seed=42 revision=candidate
+call geometric 0000000000000000 -> err InvalidParameter geometric probability draws=0 words=- path=- next=15780b2e0c2ec716
+call geometric bfe0000000000000 -> err InvalidParameter geometric probability draws=0 words=- path=- next=15780b2e0c2ec716
+call geometric 3ff0000000000001 -> err InvalidParameter geometric probability draws=0 words=- path=- next=15780b2e0c2ec716
+call geometric 7ff8000000000000 -> err InvalidParameter geometric probability draws=0 words=- path=- next=15780b2e0c2ec716
+call geometric 3d06849b86a12b9a -> err UnsupportedRange geometric probability draws=0 words=- path=- next=15780b2e0c2ec716
+call geometric 0000000000000001 -> err UnsupportedRange geometric probability draws=0 words=- path=- next=15780b2e0c2ec716
+case invalid-triangular seed=42 revision=candidate
+call triangular 7ff8000000000000 0000000000000000 3ff0000000000000 -> err InvalidParameter triangular low draws=0 words=- path=- next=15780b2e0c2ec716
+call triangular 3ff0000000000000 0000000000000000 4000000000000000 -> err InvalidParameter triangular mode draws=0 words=- path=- next=15780b2e0c2ec716
+call triangular 0000000000000000 4000000000000000 3ff0000000000000 -> err InvalidParameter triangular high draws=0 words=- path=- next=15780b2e0c2ec716
+call triangular ffe1ccf385ebc8a0 0000000000000000 7fe1ccf385ebc8a0 -> err UnsupportedRange triangular high draws=0 words=- path=- next=15780b2e0c2ec716
+case invalid-gamma seed=42 revision=candidate
+call gamma 0000000000000000 3ff0000000000000 -> err InvalidParameter gamma shape draws=0 words=- path=- next=15780b2e0c2ec716
+call gamma 3ff0000000000000 0000000000000000 -> err InvalidParameter gamma scale draws=0 words=- path=- next=15780b2e0c2ec716
+call gamma 7ff0000000000000 3ff0000000000000 -> err InvalidParameter gamma shape draws=0 words=- path=- next=15780b2e0c2ec716
+call gamma 3ff0000000000000 7ff8000000000000 -> err InvalidParameter gamma scale draws=0 words=- path=- next=15780b2e0c2ec716
+call gamma 017124e63593f5e1 3ff0000000000000 -> err UnsupportedRange gamma shape draws=0 words=- path=- next=15780b2e0c2ec716
+case invalid-beta seed=42 revision=candidate
+call beta 0000000000000000 3ff0000000000000 -> err InvalidParameter beta alpha draws=0 words=- path=- next=15780b2e0c2ec716
+call beta 3ff0000000000000 bff0000000000000 -> err InvalidParameter beta beta draws=0 words=- path=- next=15780b2e0c2ec716
+call beta 7ff8000000000000 3ff0000000000000 -> err InvalidParameter beta alpha draws=0 words=- path=- next=15780b2e0c2ec716
+call beta 017124e63593f5e1 3ff0000000000000 -> err UnsupportedRange beta alpha draws=0 words=- path=- next=15780b2e0c2ec716
+call beta 3ff0000000000000 017124e63593f5e1 -> err UnsupportedRange beta beta draws=0 words=- path=- next=15780b2e0c2ec716
+case invalid-pareto seed=42 revision=candidate
+call pareto 0000000000000000 3ff0000000000000 -> err InvalidParameter pareto shape draws=0 words=- path=- next=15780b2e0c2ec716
+call pareto 3ff0000000000000 0000000000000000 -> err InvalidParameter pareto scale draws=0 words=- path=- next=15780b2e0c2ec716
+call pareto 7ff0000000000000 3ff0000000000000 -> err InvalidParameter pareto shape draws=0 words=- path=- next=15780b2e0c2ec716
+case invalid-weibull seed=42 revision=candidate
+call weibull 0000000000000000 3ff0000000000000 -> err InvalidParameter weibull shape draws=0 words=- path=- next=15780b2e0c2ec716
+call weibull 3ff0000000000000 bff0000000000000 -> err InvalidParameter weibull scale draws=0 words=- path=- next=15780b2e0c2ec716
+call weibull 3ff0000000000000 7ff0000000000000 -> err InvalidParameter weibull scale draws=0 words=- path=- next=15780b2e0c2ec716
+## Seeded runs
+case seeded-normal-0 seed=1000 revision=candidate
+call normal 0000000000000000 3ff0000000000000 -> ok f:3fe51047b7b7e2ad draws=2 words=c6d7ffb7827ee1d1,0fc66894407e02a8 path=- next=a9649552edd00354
+call normal 0000000000000000 3ff0000000000000 -> ok f:bfea6ad0085662a8 draws=2 words=a9649552edd00354,6e6c716a6d1138b3 path=- next=2c7aa41b97bc2109
+call normal 0000000000000000 3ff0000000000000 -> ok f:bff88fb4d9ed58b1 draws=2 words=2c7aa41b97bc2109,6734ff8389a4e3bc path=- next=6ba4af785dd21bbb
+call normal 0000000000000000 3ff0000000000000 -> ok f:bfc2eb23b21113dc draws=2 words=6ba4af785dd21bbb,bb6a5ec8fce2b0d2 path=- next=7520b03412285084
+case seeded-normal-1 seed=1001 revision=candidate
+call normal 4024000000000000 4004000000000000 -> ok f:40283f3f16156da8 draws=2 words=586f70befa22bca2,26a95a8e2d12df50 path=- next=81b55c29fac88fb6
+call normal 4024000000000000 4004000000000000 -> ok f:4026da54c811bfda draws=2 words=81b55c29fac88fb6,d4d4ed881ff83398 path=- next=1dcdac83ae2b61f7
+call normal 4024000000000000 4004000000000000 -> ok f:40162e926814cccf draws=2 words=1dcdac83ae2b61f7,6a1cf8a23bff2907 path=- next=7617a0c742efcfd2
+call normal 4024000000000000 4004000000000000 -> ok f:4029fbefe28c922c draws=2 words=7617a0c742efcfd2,f4bfb881ff7dc083 path=- next=d9f4aeee3c8a244c
+case seeded-normal-2 seed=1002 revision=candidate
+call normal bff0000000000000 01a56e1fc2f8f359 -> ok f:bff0000000000000 draws=2 words=f58b6a20da17e50b,b27e9fef534cd7db path=- next=3b682d6835604152
+call normal bff0000000000000 01a56e1fc2f8f359 -> ok f:bff0000000000000 draws=2 words=3b682d6835604152,2469144468b9df1f path=- next=e0675ec172e91d58
+call normal bff0000000000000 01a56e1fc2f8f359 -> ok f:bff0000000000000 draws=2 words=e0675ec172e91d58,15798ceec1bc2165 path=- next=ff09a2f56264edd3
+call normal bff0000000000000 01a56e1fc2f8f359 -> ok f:bff0000000000000 draws=2 words=ff09a2f56264edd3,a95c628caa57e503 path=- next=25f10bb0a2fc1001
+case seeded-lognormal-0 seed=1000 revision=candidate
+call lognormal 0000000000000000 3ff0000000000000 -> ok f:3ffee6f3e0b6127b draws=2 words=c6d7ffb7827ee1d1,0fc66894407e02a8 path=- next=a9649552edd00354
+call lognormal 0000000000000000 3ff0000000000000 -> ok f:3fdc082cf59b7fd9 draws=2 words=a9649552edd00354,6e6c716a6d1138b3 path=- next=2c7aa41b97bc2109
+call lognormal 0000000000000000 3ff0000000000000 -> ok f:3fcb937477fed915 draws=2 words=2c7aa41b97bc2109,6734ff8389a4e3bc path=- next=6ba4af785dd21bbb
+call lognormal 0000000000000000 3ff0000000000000 -> ok f:3feb9a714cf3dcff draws=2 words=6ba4af785dd21bbb,bb6a5ec8fce2b0d2 path=- next=7520b03412285084
+case seeded-lognormal-1 seed=1001 revision=candidate
+call lognormal 4000000000000000 3fd0000000000000 -> ok f:4022463dac09b7f6 draws=2 words=586f70befa22bca2,26a95a8e2d12df50 path=- next=81b55c29fac88fb6
+call lognormal 4000000000000000 3fd0000000000000 -> ok f:40210b3a5f4d6edf draws=2 words=81b55c29fac88fb6,d4d4ed881ff83398 path=- next=1dcdac83ae2b61f7
+call lognormal 4000000000000000 3fd0000000000000 -> ok f:4012ee89a38cdfe7 draws=2 words=1dcdac83ae2b61f7,6a1cf8a23bff2907 path=- next=7617a0c742efcfd2
+call lognormal 4000000000000000 3fd0000000000000 -> ok f:4023eebb06465e8d draws=2 words=7617a0c742efcfd2,f4bfb881ff7dc083 path=- next=d9f4aeee3c8a244c
+case seeded-exponential-0 seed=1000 revision=candidate
+call exponential 3ff0000000000000 -> ok f:3fd02b8cfcd1ac45 draws=1 words=c6d7ffb7827ee1d1 path=- next=0fc66894407e02a8
+call exponential 3ff0000000000000 -> ok f:40064b4305a8158f draws=1 words=0fc66894407e02a8 path=- next=a9649552edd00354
+call exponential 3ff0000000000000 -> ok f:3fda6de154b38f8f draws=1 words=a9649552edd00354 path=- next=6e6c716a6d1138b3
+call exponential 3ff0000000000000 -> ok f:3feae845a155a2e1 draws=1 words=6e6c716a6d1138b3 path=- next=2c7aa41b97bc2109
+case seeded-exponential-1 seed=1001 revision=candidate
+call exponential 4004000000000000 -> ok f:3fdb35dc7a8019c3 draws=1 words=586f70befa22bca2 path=- next=26a95a8e2d12df50
+call exponential 4004000000000000 -> ok f:3fe8323d9261b666 draws=1 words=26a95a8e2d12df50 path=- next=81b55c29fac88fb6
+call exponential 4004000000000000 -> ok f:3fd167b749b39122 draws=1 words=81b55c29fac88fb6 path=- next=d4d4ed881ff83398
+call exponential 4004000000000000 -> ok f:3fb2e9284c7c1e92 draws=1 words=d4d4ed881ff83398 path=- next=1dcdac83ae2b61f7
+case seeded-exponential-2 seed=1002 revision=candidate
+call exponential 01a56e1fc2f8f359 -> ok f:7defe149ffc6bbbe draws=1 words=f58b6a20da17e50b path=- next=b27e9fef534cd7db
+call exponential 01a56e1fc2f8f359 -> ok f:7e213b42eb6133cd draws=1 words=b27e9fef534cd7db path=- next=3b682d6835604152
+call exponential 01a56e1fc2f8f359 -> ok f:7e417332385dbb78 draws=1 words=3b682d6835604152 path=- next=2469144468b9df1f
+call exponential 01a56e1fc2f8f359 -> ok f:7e474c50138e27c0 draws=1 words=2469144468b9df1f path=- next=e0675ec172e91d58
+case seeded-triangular-0 seed=1000 revision=candidate
+call triangular 0000000000000000 3ff0000000000000 4010000000000000 -> ok f:4002e7c7c266bd58 draws=1 words=c6d7ffb7827ee1d1 path=triangular.right next=0fc66894407e02a8
+call triangular 0000000000000000 3ff0000000000000 4010000000000000 -> ok f:3fdfc63463091cfc draws=1 words=0fc66894407e02a8 path=triangular.left next=a9649552edd00354
+call triangular 0000000000000000 3ff0000000000000 4010000000000000 -> ok f:3fffc315f9b02ad8 draws=1 words=a9649552edd00354 path=triangular.right next=6e6c716a6d1138b3
+call triangular 0000000000000000 3ff0000000000000 4010000000000000 -> ok f:3ff63430a0da80e2 draws=1 words=6e6c716a6d1138b3 path=triangular.right next=2c7aa41b97bc2109
+case seeded-triangular-1 seed=1001 revision=candidate
+call triangular c008000000000000 c008000000000000 4014000000000000 -> ok f:bff78eb34928b170 draws=1 words=586f70befa22bca2 path=triangular.right next=26a95a8e2d12df50
+call triangular c008000000000000 c008000000000000 4014000000000000 -> ok f:c002f838a1da9ef8 draws=1 words=26a95a8e2d12df50 path=triangular.right next=81b55c29fac88fb6
+call triangular c008000000000000 c008000000000000 4014000000000000 -> ok f:bfe3cea6a1330160 draws=1 words=81b55c29fac88fb6 path=triangular.right next=d4d4ed881ff83398
+call triangular c008000000000000 c008000000000000 4014000000000000 -> ok f:3ffb701e27ae8772 draws=1 words=d4d4ed881ff83398 path=triangular.right next=1dcdac83ae2b61f7
+case seeded-triangular-2 seed=1002 revision=candidate
+call triangular c008000000000000 4014000000000000 4014000000000000 -> ok f:401356f834e402ba draws=1 words=f58b6a20da17e50b path=triangular.left next=b27e9fef534cd7db
+call triangular c008000000000000 4014000000000000 4014000000000000 -> ok f:400d70d52ad9ddc8 draws=1 words=b27e9fef534cd7db path=triangular.left next=3b682d6835604152
+call triangular c008000000000000 4014000000000000 4014000000000000 -> ok f:3feb5249d73a7b24 draws=1 words=3b682d6835604152 path=triangular.left next=2469144468b9df1f
+call triangular c008000000000000 4014000000000000 4014000000000000 -> ok f:3f9176aba8d30680 draws=1 words=2469144468b9df1f path=triangular.left next=e0675ec172e91d58
+case seeded-triangular-3 seed=1003 revision=candidate
+call triangular 0000000000000000 0000000000000001 0000000000000002 -> ok f:0000000000000001 draws=1 words=cd96a69fa5d00b5a path=triangular.right next=c5bbab726694ba9e
+call triangular 0000000000000000 0000000000000001 0000000000000002 -> ok f:0000000000000001 draws=1 words=c5bbab726694ba9e path=triangular.right next=355f57ec980c969a
+call triangular 0000000000000000 0000000000000001 0000000000000002 -> ok f:0000000000000001 draws=1 words=355f57ec980c969a path=triangular.left next=47d46fb9ee8fd4f2
+call triangular 0000000000000000 0000000000000001 0000000000000002 -> ok f:0000000000000001 draws=1 words=47d46fb9ee8fd4f2 path=triangular.left next=cb4bf1a06feb17bf
+case seeded-gamma-0 seed=1000 revision=candidate
+call gamma 4000000000000000 3fe0000000000000 -> ok f:3ff55a396e1ee11f draws=3 words=c6d7ffb7827ee1d1,0fc66894407e02a8,a9649552edd00354 path=gamma.squeeze next=6e6c716a6d1138b3
+call gamma 4000000000000000 3fe0000000000000 -> ok f:3ff4827a2e3952ee draws=3 words=6e6c716a6d1138b3,2c7aa41b97bc2109,6734ff8389a4e3bc path=gamma.squeeze next=6ba4af785dd21bbb
+call gamma 4000000000000000 3fe0000000000000 -> ok f:3fe7ba8e0a1d9d9a draws=3 words=6ba4af785dd21bbb,bb6a5ec8fce2b0d2,7520b03412285084 path=gamma.squeeze next=c1bfda343440b215
+call gamma 4000000000000000 3fe0000000000000 -> ok f:3ff53902d8cdf182 draws=3 words=c1bfda343440b215,eaf3160bd993c2b9,ee67f7331dd9542e path=gamma.squeeze next=104c8f4a42db667b
+case seeded-gamma-1 seed=1001 revision=candidate
+call gamma 3fe0000000000000 3ff0000000000000 -> ok f:3ff9f0bbc068cabf draws=4 words=586f70befa22bca2,26a95a8e2d12df50,81b55c29fac88fb6,d4d4ed881ff83398 path=gamma.small,gamma.squeeze next=1dcdac83ae2b61f7
+call gamma 3fe0000000000000 3ff0000000000000 -> ok f:3fb8e585ab7f00d0 draws=4 words=1dcdac83ae2b61f7,6a1cf8a23bff2907,7617a0c742efcfd2,f4bfb881ff7dc083 path=gamma.small,gamma.squeeze next=d9f4aeee3c8a244c
+call gamma 3fe0000000000000 3ff0000000000000 -> ok f:3fc21afb9f62409b draws=4 words=d9f4aeee3c8a244c,6799f9a5b9217e6d,e58e719b004f58d4,70ab8c3c18c25269 path=gamma.small,gamma.squeeze next=23f1924f7abc3fe3
+call gamma 3fe0000000000000 3ff0000000000000 -> ok f:3fe4cb8527d43ff0 draws=4 words=23f1924f7abc3fe3,37b9ee72743a0627,9f01929dc4aa41cf,a07a0a21dce3f143 path=gamma.small,gamma.squeeze next=858a04f608c6d5bf
+case seeded-gamma-2 seed=1002 revision=candidate
+call gamma 4024000000000000 4008000000000000 -> ok f:403c21d817bd0c32 draws=3 words=f58b6a20da17e50b,b27e9fef534cd7db,3b682d6835604152 path=gamma.squeeze next=2469144468b9df1f
+call gamma 4024000000000000 4008000000000000 -> ok f:40461f324c42a58c draws=3 words=2469144468b9df1f,e0675ec172e91d58,15798ceec1bc2165 path=gamma.squeeze next=ff09a2f56264edd3
+call gamma 4024000000000000 4008000000000000 -> ok f:403c9337ea3ec413 draws=3 words=ff09a2f56264edd3,a95c628caa57e503,25f10bb0a2fc1001 path=gamma.squeeze next=be724cda92de03dc
+call gamma 4024000000000000 4008000000000000 -> ok f:403ea2ae1b86a6f6 draws=3 words=be724cda92de03dc,c93254ecbdbc187f,68d3e33cd65e0310 path=gamma.squeeze next=75e5467e3ad1253a
+case seeded-gamma-3 seed=1003 revision=candidate
+call gamma 3f847ae147ae147b 3ff0000000000000 -> ok f:3472feb50cb8cbd9 draws=4 words=cd96a69fa5d00b5a,c5bbab726694ba9e,355f57ec980c969a,47d46fb9ee8fd4f2 path=gamma.small,gamma.squeeze next=cb4bf1a06feb17bf
+call gamma 3f847ae147ae147b 3ff0000000000000 -> ok f:31cd19cfbe4f9a92 draws=4 words=cb4bf1a06feb17bf,0ecb5aef05280065,7c08a4cafa832418,353cae4c9e548486 path=gamma.small,gamma.squeeze next=76628a01b22f6ed6
+call gamma 3f847ae147ae147b 3ff0000000000000 -> ok f:38a3977c9b5932cb draws=4 words=76628a01b22f6ed6,a4d0b49647a5cdd3,70695846b601ec3f,73bca970c3d5cdd8 path=gamma.small,gamma.squeeze next=aa8fcf584f84f57a
+call gamma 3f847ae147ae147b 3ff0000000000000 -> ok f:3ef7276c8dd0bc2a draws=4 words=aa8fcf584f84f57a,907d1a77105fd343,99575226d2aa3ccc,e9b99d5d7fbb7638 path=gamma.small,gamma.squeeze next=5de2137a33a69707
+case seeded-beta-0 seed=1000 revision=candidate
+call beta 4000000000000000 4008000000000000 -> ok f:3fda8aa142430d4c draws=6 words=c6d7ffb7827ee1d1,0fc66894407e02a8,a9649552edd00354,6e6c716a6d1138b3,2c7aa41b97bc2109,6734ff8389a4e3bc path=gamma.squeeze,gamma.squeeze,beta.lower next=6ba4af785dd21bbb
+call beta 4000000000000000 4008000000000000 -> ok f:3fd1b874c84c1a81 draws=6 words=6ba4af785dd21bbb,bb6a5ec8fce2b0d2,7520b03412285084,c1bfda343440b215,eaf3160bd993c2b9,ee67f7331dd9542e path=gamma.squeeze,gamma.squeeze,beta.lower next=104c8f4a42db667b
+call beta 4000000000000000 4008000000000000 -> ok f:3fcd021a53019d2d draws=6 words=104c8f4a42db667b,c0ad4b32151fd51b,beddfc8fff47b81b,23bc1c9582e9e409,e20164bac94d33cc,7d4c4b96745274fa path=gamma.squeeze,gamma.squeeze,beta.lower next=476630897b5218aa
+call beta 4000000000000000 4008000000000000 -> ok f:3fe113eb70a284a1 draws=6 words=476630897b5218aa,1b87f1f5ef8c59f3,018405b75b03b6cf,a2605d36697af2ff,2ea18ea287130c3f,e954cad034a1fbb6 path=gamma.squeeze,gamma.squeeze,beta.upper next=ba21a5b59819d70f
+case seeded-beta-1 seed=1001 revision=candidate
+call beta 3fe0000000000000 3fe0000000000000 -> ok f:3fee3069126fade0 draws=8 words=586f70befa22bca2,26a95a8e2d12df50,81b55c29fac88fb6,d4d4ed881ff83398,1dcdac83ae2b61f7,6a1cf8a23bff2907,7617a0c742efcfd2,f4bfb881ff7dc083 path=gamma.small,gamma.squeeze,gamma.small,gamma.squeeze,beta.upper next=d9f4aeee3c8a244c
+call beta 3fe0000000000000 3fe0000000000000 -> ok f:3fc6e17c5a11d795 draws=8 words=d9f4aeee3c8a244c,6799f9a5b9217e6d,e58e719b004f58d4,70ab8c3c18c25269,23f1924f7abc3fe3,37b9ee72743a0627,9f01929dc4aa41cf,a07a0a21dce3f143 path=gamma.small,gamma.squeeze,gamma.small,gamma.squeeze,beta.lower next=858a04f608c6d5bf
+call beta 3fe0000000000000 3fe0000000000000 -> ok f:3fdef34fb02d4274 draws=8 words=858a04f608c6d5bf,cb77988478d50d62,1f347a608d881c79,70742c6113d6e420,a150c8bffc201e1c,6dc708b667a63b88,c59706f102f4c69f,d52a3102997f09f2 path=gamma.small,gamma.squeeze,gamma.small,gamma.squeeze,beta.lower next=0e57cd8be8a772b0
+call beta 3fe0000000000000 3fe0000000000000 -> ok f:3fe41c1397c5fbb0 draws=8 words=0e57cd8be8a772b0,4c9a6f866fa08a20,1a0f313ecad1a6cb,a8a6c235c8f20e76,65653ff8e573b5aa,7d35ebb2004e165f,efedcae26b720e16,c7979d7c4d325017 path=gamma.small,gamma.squeeze,gamma.small,gamma.log,beta.upper next=b22851aa76500c5a
+case seeded-beta-2 seed=1002 revision=candidate
+call beta 3f847ae147ae147b 3f847ae147ae147b -> ok f:3204609b27756034 draws=8 words=f58b6a20da17e50b,b27e9fef534cd7db,3b682d6835604152,2469144468b9df1f,e0675ec172e91d58,15798ceec1bc2165,ff09a2f56264edd3,a95c628caa57e503 path=gamma.small,gamma.squeeze,gamma.small,gamma.squeeze,beta.lower next=25f10bb0a2fc1001
+call beta 3f847ae147ae147b 3f847ae147ae147b -> ok f:3fefff78b35c7384 draws=8 words=25f10bb0a2fc1001,be724cda92de03dc,c93254ecbdbc187f,68d3e33cd65e0310,75e5467e3ad1253a,2ebd3a74b0ac61c2,0ff4eb71069906e4,5e8fed6317232db3 path=gamma.small,gamma.squeeze,gamma.small,gamma.squeeze,beta.upper next=09417404e77c9445
+call beta 3f847ae147ae147b 3f847ae147ae147b -> ok f:3feffda866e71a8b draws=8 words=09417404e77c9445,e1d2d3ad6f61c2f5,7428e5757b6c27cd,72a1ca998b9670bf,750809f91e4e6570,c18e4c25b5e7d16f,0bea90280381be7c,6b6a2641107ca20c path=gamma.small,gamma.squeeze,gamma.small,gamma.squeeze,beta.upper next=3fd94638f19fc7f9
+call beta 3f847ae147ae147b 3f847ae147ae147b -> ok f:3ff0000000000000 draws=8 words=3fd94638f19fc7f9,bf1c9477422adbe6,81680f05c9e03ed6,8fa35deaa8c41f8b,787dc0a4837bee72,0210976022bbcde0,b15db8666cdf453f,43c7abd73ead752a path=gamma.small,gamma.squeeze,gamma.small,gamma.squeeze,beta.upper next=fefd1363f13266f6
+case seeded-beta-3 seed=1003 revision=candidate
+call beta 4059000000000000 3ff0000000000000 -> ok f:3fefa82b8c448851 draws=6 words=cd96a69fa5d00b5a,c5bbab726694ba9e,355f57ec980c969a,47d46fb9ee8fd4f2,cb4bf1a06feb17bf,0ecb5aef05280065 path=gamma.squeeze,gamma.squeeze,beta.upper next=7c08a4cafa832418
+call beta 4059000000000000 3ff0000000000000 -> ok f:3feff1cd66199026 draws=6 words=7c08a4cafa832418,353cae4c9e548486,76628a01b22f6ed6,a4d0b49647a5cdd3,70695846b601ec3f,73bca970c3d5cdd8 path=gamma.squeeze,gamma.squeeze,beta.upper next=aa8fcf584f84f57a
+call beta 4059000000000000 3ff0000000000000 -> ok f:3fefd71d27f3dd6a draws=6 words=aa8fcf584f84f57a,907d1a77105fd343,99575226d2aa3ccc,e9b99d5d7fbb7638,5de2137a33a69707,62b8d57acea1a345 path=gamma.squeeze,gamma.squeeze,beta.upper next=b2ad71e36c4ad498
+call beta 4059000000000000 3ff0000000000000 -> ok f:3fefdd7b685f456d draws=6 words=b2ad71e36c4ad498,3648e2d416fe1be5,160967a4eb7815b6,ef3a85221d497442,92063edc1e647224,3089503266b0039c path=gamma.squeeze,gamma.squeeze,beta.upper next=a8fff213a9db7ca2
+case seeded-pareto-0 seed=1000 revision=candidate
+call pareto 4008000000000000 4000000000000000 -> ok f:400167e7c57d98eb draws=1 words=c6d7ffb7827ee1d1 path=- next=0fc66894407e02a8
+call pareto 4008000000000000 4000000000000000 -> ok f:4014410d817edac5 draws=1 words=0fc66894407e02a8 path=- next=a9649552edd00354
+call pareto 4008000000000000 4000000000000000 -> ok f:40025c7901377e68 draws=1 words=a9649552edd00354 path=- next=6e6c716a6d1138b3
+call pareto 4008000000000000 4000000000000000 -> ok f:40052d14f1ebdf4d draws=1 words=6e6c716a6d1138b3 path=- next=2c7aa41b97bc2109
+case seeded-pareto-1 seed=1001 revision=candidate
+call pareto 3fe0000000000000 3ff0000000000000 -> ok f:4020c268131855c4 draws=1 words=586f70befa22bca2 path=- next=26a95a8e2d12df50
+call pareto 3fe0000000000000 3ff0000000000000 -> ok f:4045ec2e42c28174 draws=1 words=26a95a8e2d12df50 path=- next=81b55c29fac88fb6
+call pareto 3fe0000000000000 3ff0000000000000 -> ok f:400f299f1a56d835 draws=1 words=81b55c29fac88fb6 path=- next=d4d4ed881ff83398
+call pareto 3fe0000000000000 3ff0000000000000 -> ok f:3ff72612de7530d9 draws=1 words=d4d4ed881ff83398 path=- next=1dcdac83ae2b61f7
+case seeded-weibull-0 seed=1000 revision=candidate
+call weibull 3ff8000000000000 4000000000000000 -> ok f:3fe9940071fd6651 draws=1 words=c6d7ffb7827ee1d1 path=- next=0fc66894407e02a8
+call weibull 3ff8000000000000 4000000000000000 -> ok f:400faf5364926743 draws=1 words=0fc66894407e02a8 path=- next=a9649552edd00354
+call weibull 3ff8000000000000 4000000000000000 -> ok f:3ff1bed3ae2bd7ca draws=1 words=a9649552edd00354 path=- next=6e6c716a6d1138b3
+call weibull 3ff8000000000000 4000000000000000 -> ok f:3ffc81fe7b73cbc5 draws=1 words=6e6c716a6d1138b3 path=- next=2c7aa41b97bc2109
+case seeded-weibull-1 seed=1001 revision=candidate
+call weibull 3fe0000000000000 3ff0000000000000 -> ok f:3ff21388fef5afd4 draws=1 words=586f70befa22bca2 path=- next=26a95a8e2d12df50
+call weibull 3fe0000000000000 3ff0000000000000 -> ok f:400c963b8e72e131 draws=1 words=26a95a8e2d12df50 path=- next=81b55c29fac88fb6
+call weibull 3fe0000000000000 3ff0000000000000 -> ok f:3fdd95790fc39798 draws=1 words=81b55c29fac88fb6 path=- next=d4d4ed881ff83398
+call weibull 3fe0000000000000 3ff0000000000000 -> ok f:3fa176374035cdd3 draws=1 words=d4d4ed881ff83398 path=- next=1dcdac83ae2b61f7
+case seeded-geometric-0 seed=1000 revision=candidate
+call geometric 3fe0000000000000 -> ok i:1 draws=1 words=c6d7ffb7827ee1d1 path=- next=0fc66894407e02a8
+call geometric 3fe0000000000000 -> ok i:5 draws=1 words=0fc66894407e02a8 path=- next=a9649552edd00354
+call geometric 3fe0000000000000 -> ok i:1 draws=1 words=a9649552edd00354 path=- next=6e6c716a6d1138b3
+call geometric 3fe0000000000000 -> ok i:2 draws=1 words=6e6c716a6d1138b3 path=- next=2c7aa41b97bc2109
+case seeded-geometric-1 seed=1001 revision=candidate
+call geometric 3f50624dd2f1a9fc -> ok i:1063 draws=1 words=586f70befa22bca2 path=- next=26a95a8e2d12df50
+call geometric 3f50624dd2f1a9fc -> ok i:1890 draws=1 words=26a95a8e2d12df50 path=- next=81b55c29fac88fb6
+call geometric 3f50624dd2f1a9fc -> ok i:680 draws=1 words=81b55c29fac88fb6 path=- next=d4d4ed881ff83398
+call geometric 3f50624dd2f1a9fc -> ok i:185 draws=1 words=d4d4ed881ff83398 path=- next=1dcdac83ae2b61f7
+case seeded-geometric-2 seed=1002 revision=candidate
+call geometric 3d06849b86a12b9b -> ok i:4169889198564 draws=1 words=f58b6a20da17e50b path=- next=b27e9fef534cd7db
+call geometric 3d06849b86a12b9b -> ok i:36061893944180 draws=1 words=b27e9fef534cd7db path=- next=3b682d6835604152
+call geometric 3d06849b86a12b9b -> ok i:146076634182984 draws=1 words=3b682d6835604152 path=- next=2469144468b9df1f
+call geometric 3d06849b86a12b9b -> ok i:195032119733465 draws=1 words=2469144468b9df1f path=- next=e0675ec172e91d58
+case seeded-geometric-3 seed=1003 revision=candidate
+call geometric 3fefffffffffffff -> ok i:1 draws=1 words=cd96a69fa5d00b5a path=- next=c5bbab726694ba9e
+call geometric 3fefffffffffffff -> ok i:1 draws=1 words=c5bbab726694ba9e path=- next=355f57ec980c969a
+call geometric 3fefffffffffffff -> ok i:1 draws=1 words=355f57ec980c969a path=- next=47d46fb9ee8fd4f2
+call geometric 3fefffffffffffff -> ok i:1 draws=1 words=47d46fb9ee8fd4f2 path=- next=cb4bf1a06feb17bf
+case seeded-poisson-0 seed=1000 revision=candidate
+call poisson 3bc79ca10c924223 -> ok i:0 draws=1 words=c6d7ffb7827ee1d1 path=poisson.inversion next=0fc66894407e02a8
+call poisson 3bc79ca10c924223 -> ok i:0 draws=1 words=0fc66894407e02a8 path=poisson.inversion next=a9649552edd00354
+call poisson 3bc79ca10c924223 -> ok i:0 draws=1 words=a9649552edd00354 path=poisson.inversion next=6e6c716a6d1138b3
+call poisson 3bc79ca10c924223 -> ok i:0 draws=1 words=6e6c716a6d1138b3 path=poisson.inversion next=2c7aa41b97bc2109
+case seeded-poisson-1 seed=1001 revision=candidate
+call poisson 3fb999999999999a -> ok i:0 draws=1 words=586f70befa22bca2 path=poisson.inversion next=26a95a8e2d12df50
+call poisson 3fb999999999999a -> ok i:0 draws=1 words=26a95a8e2d12df50 path=poisson.inversion next=81b55c29fac88fb6
+call poisson 3fb999999999999a -> ok i:0 draws=1 words=81b55c29fac88fb6 path=poisson.inversion next=d4d4ed881ff83398
+call poisson 3fb999999999999a -> ok i:0 draws=1 words=d4d4ed881ff83398 path=poisson.inversion next=1dcdac83ae2b61f7
+case seeded-poisson-2 seed=1002 revision=candidate
+call poisson 400c000000000000 -> ok i:7 draws=1 words=f58b6a20da17e50b path=poisson.inversion next=b27e9fef534cd7db
+call poisson 400c000000000000 -> ok i:4 draws=1 words=b27e9fef534cd7db path=poisson.inversion next=3b682d6835604152
+call poisson 400c000000000000 -> ok i:2 draws=1 words=3b682d6835604152 path=poisson.inversion next=2469144468b9df1f
+call poisson 400c000000000000 -> ok i:2 draws=1 words=2469144468b9df1f path=poisson.inversion next=e0675ec172e91d58
+case seeded-poisson-3 seed=1003 revision=candidate
+call poisson 4049000000000000 -> ok i:57 draws=2 words=cd96a69fa5d00b5a,c5bbab726694ba9e path=poisson.ptrs,ptrs.log next=355f57ec980c969a
+call poisson 4049000000000000 -> ok i:43 draws=2 words=355f57ec980c969a,47d46fb9ee8fd4f2 path=poisson.ptrs,ptrs.squeeze next=cb4bf1a06feb17bf
+call poisson 4049000000000000 -> ok i:57 draws=2 words=cb4bf1a06feb17bf,0ecb5aef05280065 path=poisson.ptrs,ptrs.squeeze next=7c08a4cafa832418
+call poisson 4049000000000000 -> ok i:50 draws=2 words=7c08a4cafa832418,353cae4c9e548486 path=poisson.ptrs,ptrs.squeeze next=76628a01b22f6ed6
+case seeded-poisson-4 seed=1004 revision=candidate
+call poisson 412e848000000000 -> ok i:999341 draws=2 words=47636bd3f54b944f,ba3acf64a4ef1817 path=poisson.ptrs,ptrs.squeeze next=de0d3d482b38ca52
+call poisson 412e848000000000 -> ok i:1001278 draws=2 words=de0d3d482b38ca52,1e56890155e0c3c7 path=poisson.ptrs,ptrs.squeeze next=8ba1ce13d80e060b
+call poisson 412e848000000000 -> ok i:1000127 draws=2 words=8ba1ce13d80e060b,4a67a1601c23e8ac path=poisson.ptrs,ptrs.squeeze next=f9351c90d04cedc6
+call poisson 412e848000000000 -> ok i:999117 draws=4 words=f9351c90d04cedc6,62fc4ba937e4a55d,375da8c793e68539,00bbd44623068746 path=poisson.ptrs,ptrs.reject,ptrs.squeeze next=0018a060c7ff9e83
+case seeded-poisson-5 seed=1005 revision=candidate
+call poisson 426d1a94a2000000 -> ok i:1000000065257 draws=4 words=b00f99bad70b3497,fadf296c0d30a0c6,85fae3bc694e659d,6e1bf91f79765ba9 path=poisson.ptrs,ptrs.reject,ptrs.squeeze next=68826a70b0600bc7
+call poisson 426d1a94a2000000 -> ok i:999999739607 draws=2 words=68826a70b0600bc7,6cd58d871391e24b path=poisson.ptrs,ptrs.squeeze next=ad65dc1a54e708c0
+call poisson 426d1a94a2000000 -> ok i:1000000517710 draws=2 words=ad65dc1a54e708c0,0b28c546f63e1067 path=poisson.ptrs,ptrs.squeeze next=32818b516c24c347
+call poisson 426d1a94a2000000 -> ok i:999999041366 draws=2 words=32818b516c24c347,0f19b788f8f595ae path=poisson.ptrs,ptrs.squeeze next=eeafe6c6fadcfe32
+case seeded-poisson-6 seed=1006 revision=candidate
+call poisson 433fffffffffffff -> ok i:9007199316634711 draws=2 words=b813b08787884915,ec5c91e7b72bca62 path=poisson.ptrs,ptrs.squeeze next=e0cbd933d7144061
+call poisson 433fffffffffffff -> ok i:9007199382519337 draws=2 words=e0cbd933d7144061,49cae6c2db33b171 path=poisson.ptrs,ptrs.squeeze next=64d0f84fc944ddd8
+call poisson 433fffffffffffff -> ok i:9007199226029136 draws=2 words=64d0f84fc944ddd8,dfbe1bb40720a9dd path=poisson.ptrs,ptrs.squeeze next=0c0b6a355d0db89a
+call poisson 433fffffffffffff -> ok i:9007199031187161 draws=2 words=0c0b6a355d0db89a,26fc24241dafbc2d path=poisson.ptrs,ptrs.log next=65dc086f938dcbfa
+case seeded-binomial-0 seed=1000 revision=candidate
+call binomial 10 3fd3333333333333 -> ok i:4 draws=1 words=c6d7ffb7827ee1d1 path=binomial.inversion next=0fc66894407e02a8
+call binomial 10 3fd3333333333333 -> ok i:1 draws=1 words=0fc66894407e02a8 path=binomial.inversion next=a9649552edd00354
+call binomial 10 3fd3333333333333 -> ok i:4 draws=1 words=a9649552edd00354 path=binomial.inversion next=6e6c716a6d1138b3
+call binomial 10 3fd3333333333333 -> ok i:3 draws=1 words=6e6c716a6d1138b3 path=binomial.inversion next=2c7aa41b97bc2109
+case seeded-binomial-1 seed=1001 revision=candidate
+call binomial 1000 3fd999999999999a -> ok i:393 draws=2 words=586f70befa22bca2,26a95a8e2d12df50 path=binomial.btrs,btrs.squeeze next=81b55c29fac88fb6
+call binomial 1000 3fd999999999999a -> ok i:400 draws=2 words=81b55c29fac88fb6,d4d4ed881ff83398 path=binomial.btrs,btrs.log next=1dcdac83ae2b61f7
+call binomial 1000 3fd999999999999a -> ok i:378 draws=2 words=1dcdac83ae2b61f7,6a1cf8a23bff2907 path=binomial.btrs,btrs.squeeze next=7617a0c742efcfd2
+call binomial 1000 3fd999999999999a -> ok i:398 draws=2 words=7617a0c742efcfd2,f4bfb881ff7dc083 path=binomial.btrs,btrs.log next=d9f4aeee3c8a244c
+case seeded-binomial-2 seed=1002 revision=candidate
+call binomial 1000 3feff7ced916872b -> ok i:997 draws=1 words=f58b6a20da17e50b path=binomial.reflect,binomial.inversion next=b27e9fef534cd7db
+call binomial 1000 3feff7ced916872b -> ok i:999 draws=1 words=b27e9fef534cd7db path=binomial.reflect,binomial.inversion next=3b682d6835604152
+call binomial 1000 3feff7ced916872b -> ok i:1000 draws=1 words=3b682d6835604152 path=binomial.reflect,binomial.inversion next=2469144468b9df1f
+call binomial 1000 3feff7ced916872b -> ok i:1000 draws=1 words=2469144468b9df1f path=binomial.reflect,binomial.inversion next=e0675ec172e91d58
+case seeded-binomial-3 seed=1003 revision=candidate
+call binomial 1000000 3eb0c6f7a0b5ed8d -> ok i:2 draws=1 words=cd96a69fa5d00b5a path=binomial.inversion next=c5bbab726694ba9e
+call binomial 1000000 3eb0c6f7a0b5ed8d -> ok i:2 draws=1 words=c5bbab726694ba9e path=binomial.inversion next=355f57ec980c969a
+call binomial 1000000 3eb0c6f7a0b5ed8d -> ok i:0 draws=1 words=355f57ec980c969a path=binomial.inversion next=47d46fb9ee8fd4f2
+call binomial 1000000 3eb0c6f7a0b5ed8d -> ok i:0 draws=1 words=47d46fb9ee8fd4f2 path=binomial.inversion next=cb4bf1a06feb17bf
+case seeded-binomial-4 seed=1004 revision=candidate
+call binomial 9007199254740991 3fe0000000000000 -> ok i:4503599596099102 draws=2 words=47636bd3f54b944f,ba3acf64a4ef1817 path=binomial.btrs,btrs.squeeze next=de0d3d482b38ca52
+call binomial 9007199254740991 3fe0000000000000 -> ok i:4503599687975386 draws=2 words=de0d3d482b38ca52,1e56890155e0c3c7 path=binomial.btrs,btrs.squeeze next=8ba1ce13d80e060b
+call binomial 9007199254740991 3fe0000000000000 -> ok i:4503599633420820 draws=2 words=8ba1ce13d80e060b,4a67a1601c23e8ac path=binomial.btrs,btrs.squeeze next=f9351c90d04cedc6
+call binomial 9007199254740991 3fe0000000000000 -> ok i:4503599585495165 draws=4 words=f9351c90d04cedc6,62fc4ba937e4a55d,375da8c793e68539,00bbd44623068746 path=binomial.btrs,btrs.reject,btrs.squeeze next=0018a060c7ff9e83
+case seeded-binomial-5 seed=1005 revision=candidate
+call binomial 9007199254740991 3c9cd2b297d889bc -> ok i:1 draws=1 words=b00f99bad70b3497 path=binomial.inversion next=fadf296c0d30a0c6
+call binomial 9007199254740991 3c9cd2b297d889bc -> ok i:3 draws=1 words=fadf296c0d30a0c6 path=binomial.inversion next=85fae3bc694e659d
+call binomial 9007199254740991 3c9cd2b297d889bc -> ok i:1 draws=1 words=85fae3bc694e659d path=binomial.inversion next=6e1bf91f79765ba9
+call binomial 9007199254740991 3c9cd2b297d889bc -> ok i:1 draws=1 words=6e1bf91f79765ba9 path=binomial.inversion next=68826a70b0600bc7
+## Both sides of every switch of algorithm, and the switch
+# rate 9.999999999999998
+case poisson-switch-below seed=42 revision=candidate
+call poisson 4023ffffffffffff -> ok i:6 draws=1 words=15780b2e0c2ec716 path=poisson.inversion next=6104d9866d113a7e
+call poisson 4023ffffffffffff -> ok i:9 draws=1 words=6104d9866d113a7e path=poisson.inversion next=ae17533239e499a1
+call poisson 4023ffffffffffff -> ok i:11 draws=1 words=ae17533239e499a1 path=poisson.inversion next=ecb8ad4703b360a1
+# rate 10.0
+case poisson-switch-at seed=42 revision=candidate
+call poisson 4024000000000000 -> ok i:5 draws=2 words=15780b2e0c2ec716,6104d9866d113a7e path=poisson.ptrs,ptrs.squeeze next=ae17533239e499a1
+call poisson 4024000000000000 -> ok i:13 draws=8 words=ae17533239e499a1,ecb8ad4703b360a1,fde6dc7fe2ec5e64,c50da53101795238,b82154855a65ddb2,d99a2743ebe60087,c2e96e726e97647e,9556615f775fbc3d path=poisson.ptrs,ptrs.reject,ptrs.tail,ptrs.reject,ptrs.log next=aeb53b340c103971
+call poisson 4024000000000000 -> ok i:12 draws=2 words=aeb53b340c103971,4a69db9873af8965 path=poisson.ptrs,ptrs.squeeze next=cd0feda93006c6b6
+# rate 10.000000000000002
+case poisson-switch-above seed=42 revision=candidate
+call poisson 4024000000000001 -> ok i:5 draws=2 words=15780b2e0c2ec716,6104d9866d113a7e path=poisson.ptrs,ptrs.squeeze next=ae17533239e499a1
+call poisson 4024000000000001 -> ok i:13 draws=8 words=ae17533239e499a1,ecb8ad4703b360a1,fde6dc7fe2ec5e64,c50da53101795238,b82154855a65ddb2,d99a2743ebe60087,c2e96e726e97647e,9556615f775fbc3d path=poisson.ptrs,ptrs.reject,ptrs.tail,ptrs.reject,ptrs.log next=aeb53b340c103971
+call poisson 4024000000000001 -> ok i:12 draws=2 words=aeb53b340c103971,4a69db9873af8965 path=poisson.ptrs,ptrs.squeeze next=cd0feda93006c6b6
+# trials 59, probability 0.5
+case binomial-switch-59-3fe0000000000000 seed=42 revision=candidate
+call binomial 59 3fe0000000000000 -> ok i:24 draws=1 words=15780b2e0c2ec716 path=binomial.inversion next=6104d9866d113a7e
+call binomial 59 3fe0000000000000 -> ok i:28 draws=1 words=6104d9866d113a7e path=binomial.inversion next=ae17533239e499a1
+call binomial 59 3fe0000000000000 -> ok i:31 draws=1 words=ae17533239e499a1 path=binomial.inversion next=ecb8ad4703b360a1
+# trials 60, probability 0.5
+case binomial-switch-60-3fe0000000000000 seed=42 revision=candidate
+call binomial 60 3fe0000000000000 -> ok i:24 draws=2 words=15780b2e0c2ec716,6104d9866d113a7e path=binomial.btrs,btrs.squeeze next=ae17533239e499a1
+call binomial 60 3fe0000000000000 -> ok i:33 draws=8 words=ae17533239e499a1,ecb8ad4703b360a1,fde6dc7fe2ec5e64,c50da53101795238,b82154855a65ddb2,d99a2743ebe60087,c2e96e726e97647e,9556615f775fbc3d path=binomial.btrs,btrs.reject,btrs.reject,btrs.reject,btrs.log next=aeb53b340c103971
+call binomial 60 3fe0000000000000 -> ok i:32 draws=2 words=aeb53b340c103971,4a69db9873af8965 path=binomial.btrs,btrs.squeeze next=cd0feda93006c6b6
+# trials 61, probability 0.5
+case binomial-switch-61-3fe0000000000000 seed=42 revision=candidate
+call binomial 61 3fe0000000000000 -> ok i:24 draws=2 words=15780b2e0c2ec716,6104d9866d113a7e path=binomial.btrs,btrs.squeeze next=ae17533239e499a1
+call binomial 61 3fe0000000000000 -> ok i:33 draws=6 words=ae17533239e499a1,ecb8ad4703b360a1,fde6dc7fe2ec5e64,c50da53101795238,b82154855a65ddb2,d99a2743ebe60087 path=binomial.btrs,btrs.reject,btrs.reject,btrs.log next=c2e96e726e97647e
+call binomial 61 3fe0000000000000 -> ok i:34 draws=2 words=c2e96e726e97647e,9556615f775fbc3d path=binomial.btrs,btrs.log next=aeb53b340c103971
+# trials 100, probability 0.29999999999999993
+case binomial-switch-100-3fd3333333333332 seed=42 revision=candidate
+call binomial 100 3fd3333333333332 -> ok i:24 draws=1 words=15780b2e0c2ec716 path=binomial.inversion next=6104d9866d113a7e
+call binomial 100 3fd3333333333332 -> ok i:29 draws=1 words=6104d9866d113a7e path=binomial.inversion next=ae17533239e499a1
+call binomial 100 3fd3333333333332 -> ok i:32 draws=1 words=ae17533239e499a1 path=binomial.inversion next=ecb8ad4703b360a1
+# trials 100, probability 0.3
+case binomial-switch-100-3fd3333333333333 seed=42 revision=candidate
+call binomial 100 3fd3333333333333 -> ok i:22 draws=2 words=15780b2e0c2ec716,6104d9866d113a7e path=binomial.btrs,btrs.squeeze next=ae17533239e499a1
+call binomial 100 3fd3333333333333 -> ok i:34 draws=8 words=ae17533239e499a1,ecb8ad4703b360a1,fde6dc7fe2ec5e64,c50da53101795238,b82154855a65ddb2,d99a2743ebe60087,c2e96e726e97647e,9556615f775fbc3d path=binomial.btrs,btrs.reject,btrs.reject,btrs.reject,btrs.squeeze next=aeb53b340c103971
+call binomial 100 3fd3333333333333 -> ok i:33 draws=2 words=aeb53b340c103971,4a69db9873af8965 path=binomial.btrs,btrs.squeeze next=cd0feda93006c6b6
+# trials 100, probability 0.30000000000000004
+case binomial-switch-100-3fd3333333333334 seed=42 revision=candidate
+call binomial 100 3fd3333333333334 -> ok i:22 draws=2 words=15780b2e0c2ec716,6104d9866d113a7e path=binomial.btrs,btrs.squeeze next=ae17533239e499a1
+call binomial 100 3fd3333333333334 -> ok i:34 draws=8 words=ae17533239e499a1,ecb8ad4703b360a1,fde6dc7fe2ec5e64,c50da53101795238,b82154855a65ddb2,d99a2743ebe60087,c2e96e726e97647e,9556615f775fbc3d path=binomial.btrs,btrs.reject,btrs.reject,btrs.reject,btrs.squeeze next=aeb53b340c103971
+call binomial 100 3fd3333333333334 -> ok i:33 draws=2 words=aeb53b340c103971,4a69db9873af8965 path=binomial.btrs,btrs.squeeze next=cd0feda93006c6b6
+# trials 100, probability 0.7
+case binomial-switch-100-3fe6666666666666 seed=42 revision=candidate
+call binomial 100 3fe6666666666666 -> ok i:78 draws=2 words=15780b2e0c2ec716,6104d9866d113a7e path=binomial.reflect,binomial.btrs,btrs.squeeze next=ae17533239e499a1
+call binomial 100 3fe6666666666666 -> ok i:66 draws=8 words=ae17533239e499a1,ecb8ad4703b360a1,fde6dc7fe2ec5e64,c50da53101795238,b82154855a65ddb2,d99a2743ebe60087,c2e96e726e97647e,9556615f775fbc3d path=binomial.reflect,binomial.btrs,btrs.reject,btrs.reject,btrs.reject,btrs.squeeze next=aeb53b340c103971
+call binomial 100 3fe6666666666666 -> ok i:67 draws=2 words=aeb53b340c103971,4a69db9873af8965 path=binomial.reflect,binomial.btrs,btrs.squeeze next=cd0feda93006c6b6
+# trials 100, probability 0.71
+case binomial-switch-100-3fe6b851eb851eb8 seed=42 revision=candidate
+call binomial 100 3fe6b851eb851eb8 -> ok i:77 draws=1 words=15780b2e0c2ec716 path=binomial.reflect,binomial.inversion next=6104d9866d113a7e
+call binomial 100 3fe6b851eb851eb8 -> ok i:72 draws=1 words=6104d9866d113a7e path=binomial.reflect,binomial.inversion next=ae17533239e499a1
+call binomial 100 3fe6b851eb851eb8 -> ok i:69 draws=1 words=ae17533239e499a1 path=binomial.reflect,binomial.inversion next=ecb8ad4703b360a1
+# probability 0.49999999999999994
+case binomial-reflect-below seed=42 revision=candidate
+call binomial 101 3fdfffffffffffff -> ok i:42 draws=2 words=15780b2e0c2ec716,6104d9866d113a7e path=binomial.btrs,btrs.squeeze next=ae17533239e499a1
+call binomial 101 3fdfffffffffffff -> ok i:55 draws=8 words=ae17533239e499a1,ecb8ad4703b360a1,fde6dc7fe2ec5e64,c50da53101795238,b82154855a65ddb2,d99a2743ebe60087,c2e96e726e97647e,9556615f775fbc3d path=binomial.btrs,btrs.reject,btrs.reject,btrs.reject,btrs.squeeze next=aeb53b340c103971
+call binomial 101 3fdfffffffffffff -> ok i:53 draws=2 words=aeb53b340c103971,4a69db9873af8965 path=binomial.btrs,btrs.squeeze next=cd0feda93006c6b6
+# probability 0.5
+case binomial-reflect-at seed=42 revision=candidate
+call binomial 101 3fe0000000000000 -> ok i:42 draws=2 words=15780b2e0c2ec716,6104d9866d113a7e path=binomial.btrs,btrs.squeeze next=ae17533239e499a1
+call binomial 101 3fe0000000000000 -> ok i:55 draws=8 words=ae17533239e499a1,ecb8ad4703b360a1,fde6dc7fe2ec5e64,c50da53101795238,b82154855a65ddb2,d99a2743ebe60087,c2e96e726e97647e,9556615f775fbc3d path=binomial.btrs,btrs.reject,btrs.reject,btrs.reject,btrs.squeeze next=aeb53b340c103971
+call binomial 101 3fe0000000000000 -> ok i:53 draws=2 words=aeb53b340c103971,4a69db9873af8965 path=binomial.btrs,btrs.squeeze next=cd0feda93006c6b6
+# probability 0.5000000000000001
+case binomial-reflect-above seed=42 revision=candidate
+call binomial 101 3fe0000000000001 -> ok i:59 draws=2 words=15780b2e0c2ec716,6104d9866d113a7e path=binomial.reflect,binomial.btrs,btrs.squeeze next=ae17533239e499a1
+call binomial 101 3fe0000000000001 -> ok i:46 draws=8 words=ae17533239e499a1,ecb8ad4703b360a1,fde6dc7fe2ec5e64,c50da53101795238,b82154855a65ddb2,d99a2743ebe60087,c2e96e726e97647e,9556615f775fbc3d path=binomial.reflect,binomial.btrs,btrs.reject,btrs.reject,btrs.reject,btrs.squeeze next=aeb53b340c103971
+call binomial 101 3fe0000000000001 -> ok i:48 draws=2 words=aeb53b340c103971,4a69db9873af8965 path=binomial.reflect,binomial.btrs,btrs.squeeze next=cd0feda93006c6b6
+# shape 0.9999999999999999
+case gamma-switch-below seed=42 revision=candidate
+call gamma 3fefffffffffffff 4000000000000000 -> ok f:3fe3978566d48a57 draws=4 words=15780b2e0c2ec716,6104d9866d113a7e,ae17533239e499a1,ecb8ad4703b360a1 path=gamma.small,gamma.squeeze next=fde6dc7fe2ec5e64
+call gamma 3fefffffffffffff 4000000000000000 -> ok f:4006f25ad931b8ac draws=4 words=fde6dc7fe2ec5e64,c50da53101795238,b82154855a65ddb2,d99a2743ebe60087 path=gamma.small,gamma.squeeze next=c2e96e726e97647e
+call gamma 3fefffffffffffff 4000000000000000 -> ok f:3fe20b4a2519bf4f draws=4 words=c2e96e726e97647e,9556615f775fbc3d,aeb53b340c103971,4a69db9873af8965 path=gamma.small,gamma.squeeze next=cd0feda93006c6b6
+# shape 1.0
+case gamma-switch-at seed=42 revision=candidate
+call gamma 3ff0000000000000 4000000000000000 -> ok f:3fab2a53a7e44f32 draws=3 words=15780b2e0c2ec716,6104d9866d113a7e,ae17533239e499a1 path=gamma.squeeze next=ecb8ad4703b360a1
+call gamma 3ff0000000000000 4000000000000000 -> ok f:4000b5028473d459 draws=3 words=ecb8ad4703b360a1,fde6dc7fe2ec5e64,c50da53101795238 path=gamma.squeeze next=b82154855a65ddb2
+call gamma 3ff0000000000000 4000000000000000 -> ok f:400231c8bccb962f draws=3 words=b82154855a65ddb2,d99a2743ebe60087,c2e96e726e97647e path=gamma.squeeze next=9556615f775fbc3d
+# shape 1.0000000000000002
+case gamma-switch-above seed=42 revision=candidate
+call gamma 3ff0000000000001 4000000000000000 -> ok f:3fab2a53a7e44f3d draws=3 words=15780b2e0c2ec716,6104d9866d113a7e,ae17533239e499a1 path=gamma.squeeze next=ecb8ad4703b360a1
+call gamma 3ff0000000000001 4000000000000000 -> ok f:4000b5028473d45b draws=3 words=ecb8ad4703b360a1,fde6dc7fe2ec5e64,c50da53101795238 path=gamma.squeeze next=b82154855a65ddb2
+call gamma 3ff0000000000001 4000000000000000 -> ok f:400231c8bccb9631 draws=3 words=b82154855a65ddb2,d99a2743ebe60087,c2e96e726e97647e path=gamma.squeeze next=9556615f775fbc3d
+# cut at 0.25
+case triangular-below seed=42 revision=candidate script=3ffffffffffff800
+call triangular 0000000000000000 3ff0000000000000 4010000000000000 -> ok f:3feffffffffffffe draws=1 words=3ffffffffffff800 path=triangular.left next=15780b2e0c2ec716
+# cut at 0.25
+case triangular-at seed=42 revision=candidate script=4000000000000000
+call triangular 0000000000000000 3ff0000000000000 4010000000000000 -> ok f:3ff0000000000000 draws=1 words=4000000000000000 path=triangular.right next=15780b2e0c2ec716
+# cut at 0.25
+case triangular-lowest seed=42 revision=candidate script=0000000000000000
+call triangular 0000000000000000 3ff0000000000000 4010000000000000 -> ok f:0000000000000000 draws=1 words=0000000000000000 path=triangular.left next=15780b2e0c2ec716
+# cut at 0.25
+case triangular-highest seed=42 revision=candidate script=fffffffffffff800
+call triangular 0000000000000000 3ff0000000000000 4010000000000000 -> ok f:400ffffffb19dc7b draws=1 words=fffffffffffff800 path=triangular.right next=15780b2e0c2ec716
+case triangular-mode-0-u0 seed=42 revision=candidate script=0000000000000000
+call triangular 0000000000000000 0000000000000000 4010000000000000 -> ok f:0000000000000000 draws=1 words=0000000000000000 path=triangular.right next=15780b2e0c2ec716
+case triangular-mode-0-u1 seed=42 revision=candidate script=fffffffffffff800
+call triangular 0000000000000000 0000000000000000 4010000000000000 -> ok f:400ffffffa57d866 draws=1 words=fffffffffffff800 path=triangular.right next=15780b2e0c2ec716
+case triangular-mode-4-u0 seed=42 revision=candidate script=0000000000000000
+call triangular 0000000000000000 4010000000000000 4010000000000000 -> ok f:0000000000000000 draws=1 words=0000000000000000 path=triangular.left next=15780b2e0c2ec716
+case triangular-mode-4-u1 seed=42 revision=candidate script=fffffffffffff800
+call triangular 0000000000000000 4010000000000000 4010000000000000 -> ok f:400fffffffffffff draws=1 words=fffffffffffff800 path=triangular.left next=15780b2e0c2ec716
+## The ends of the open uniform value, and the redraw of zero
+case exponential-lowest seed=42 revision=candidate script=0000000000000800
+call exponential 4000000000000000 -> ok f:40325e4f7b2737fa draws=1 words=0000000000000800 path=- next=15780b2e0c2ec716
+case exponential-highest seed=42 revision=candidate script=fffffffffffff800
+call exponential 4000000000000000 -> ok f:3c90000000000000 draws=1 words=fffffffffffff800 path=- next=15780b2e0c2ec716
+case exponential-zero seed=42 revision=candidate script=0000000000000000,0000000000000000,8000000000000000
+call exponential 4000000000000000 -> ok f:3fd62e42fefa39ef draws=3 words=0000000000000000,0000000000000000,8000000000000000 path=open.zero,open.zero next=15780b2e0c2ec716
+case geometric-lowest seed=42 revision=candidate script=0000000000000800
+call geometric 3fd0000000000000 -> ok i:128 draws=1 words=0000000000000800 path=- next=15780b2e0c2ec716
+case geometric-highest seed=42 revision=candidate script=fffffffffffff800
+call geometric 3fd0000000000000 -> ok i:1 draws=1 words=fffffffffffff800 path=- next=15780b2e0c2ec716
+case geometric-zero seed=42 revision=candidate script=0000000000000000,0000000000000000,8000000000000000
+call geometric 3fd0000000000000 -> ok i:3 draws=3 words=0000000000000000,0000000000000000,8000000000000000 path=open.zero,open.zero next=15780b2e0c2ec716
+case weibull-lowest seed=42 revision=candidate script=0000000000000800
+call weibull 4000000000000000 3ff0000000000000 -> ok f:40183e8e2149f688 draws=1 words=0000000000000800 path=- next=15780b2e0c2ec716
+case weibull-highest seed=42 revision=candidate script=fffffffffffff800
+call weibull 4000000000000000 3ff0000000000000 -> ok f:3e46a09e667f3bcd draws=1 words=fffffffffffff800 path=- next=15780b2e0c2ec716
+case weibull-zero seed=42 revision=candidate script=0000000000000000,0000000000000000,8000000000000000
+call weibull 4000000000000000 3ff0000000000000 -> ok f:3feaa4499161cd47 draws=3 words=0000000000000000,0000000000000000,8000000000000000 path=open.zero,open.zero next=15780b2e0c2ec716
+case pareto-lowest seed=42 revision=candidate script=0000000000000800
+call pareto 4000000000000000 3ff0000000000000 -> ok f:4196a09e667f3bca draws=1 words=0000000000000800 path=- next=15780b2e0c2ec716
+case pareto-highest seed=42 revision=candidate script=fffffffffffff800
+call pareto 4000000000000000 3ff0000000000000 -> ok f:3ff0000000000000 draws=1 words=fffffffffffff800 path=- next=15780b2e0c2ec716
+case pareto-zero seed=42 revision=candidate script=0000000000000000,0000000000000000,8000000000000000
+call pareto 4000000000000000 3ff0000000000000 -> ok f:3ff6a09e667f3bcc draws=3 words=0000000000000000,0000000000000000,8000000000000000 path=open.zero,open.zero next=15780b2e0c2ec716
+case normal-far seed=42 revision=candidate script=0000000000000800,0000000000000000
+call normal 0000000000000000 3ff0000000000000 -> ok f:402124b2800eda48 draws=2 words=0000000000000800,0000000000000000 path=- next=15780b2e0c2ec716
+case lognormal-far seed=42 revision=candidate script=0000000000000800,0000000000000000
+call lognormal 0000000000000000 3ff0000000000000 -> ok f:40b49ff68017bde2 draws=2 words=0000000000000800,0000000000000000 path=- next=15780b2e0c2ec716
+case normal-near seed=42 revision=candidate script=fffffffffffff800,fffffffffffff800
+call normal 0000000000000000 3ff0000000000000 -> ok f:3e50000000000000 draws=2 words=fffffffffffff800,fffffffffffff800 path=- next=15780b2e0c2ec716
+case lognormal-near seed=42 revision=candidate script=fffffffffffff800,fffffffffffff800
+call lognormal 0000000000000000 3ff0000000000000 -> ok f:3ff0000004000000 draws=2 words=fffffffffffff800,fffffffffffff800 path=- next=15780b2e0c2ec716
+case normal-zero seed=42 revision=candidate script=0000000000000000,8000000000000000,0000000000000000
+call normal 0000000000000000 3ff0000000000000 -> ok f:3ff2d6abe44afc43 draws=3 words=0000000000000000,8000000000000000,0000000000000000 path=open.zero next=15780b2e0c2ec716
+case lognormal-zero seed=42 revision=candidate script=0000000000000000,8000000000000000,0000000000000000
+call lognormal 0000000000000000 3ff0000000000000 -> ok f:4009f7b7f6d8e209 draws=3 words=0000000000000000,8000000000000000,0000000000000000 path=open.zero next=15780b2e0c2ec716
+# u = (1-p)^1 gives 2
+case geometric-power seed=42 revision=candidate script=8000000000000000
+call geometric 3fe0000000000000 -> ok i:2 draws=1 words=8000000000000000 path=- next=15780b2e0c2ec716
+case geometric-floor-lowest seed=42 revision=candidate script=0000000000000800
+call geometric 3d06849b86a12b9b -> ok i:3673680056967692 draws=1 words=0000000000000800 path=- next=15780b2e0c2ec716
+case geometric-floor-highest seed=42 revision=candidate script=fffffffffffff800
+call geometric 3d06849b86a12b9b -> ok i:1 draws=1 words=fffffffffffff800 path=- next=15780b2e0c2ec716
+case geometric-above-floor-lowest seed=42 revision=candidate script=0000000000000800
+call geometric 3d06849b86a12b9c -> ok i:3673680056967692 draws=1 words=0000000000000800 path=- next=15780b2e0c2ec716
+case geometric-above-floor-highest seed=42 revision=candidate script=fffffffffffff800
+call geometric 3d06849b86a12b9c -> ok i:1 draws=1 words=fffffffffffff800 path=- next=15780b2e0c2ec716
+## Values that do not fit: the words stay taken, and nothing draws again
+case normal-overflow seed=42 revision=candidate script=0000000000000800,0000000000000000
+call normal 7fe1ccf385ebc8a0 7fe1ccf385ebc8a0 -> err SampleOutOfRange normal - draws=2 words=0000000000000800,0000000000000000 path=- next=15780b2e0c2ec716
+call float -> ok f:3fb5780b2e0c2ec0 draws=1 words=15780b2e0c2ec716 path=- next=6104d9866d113a7e
+case lognormal-overflow seed=42 revision=candidate
+call lognormal 408f400000000000 3ff0000000000000 -> err SampleOutOfRange lognormal - draws=2 words=15780b2e0c2ec716,6104d9866d113a7e path=- next=ae17533239e499a1
+call float -> ok f:3fe5c2ea66473c93 draws=1 words=ae17533239e499a1 path=- next=ecb8ad4703b360a1
+case lognormal-underflow seed=42 revision=candidate
+call lognormal c08f400000000000 3ff0000000000000 -> err SampleOutOfRange lognormal - draws=2 words=15780b2e0c2ec716,6104d9866d113a7e path=- next=ae17533239e499a1
+call float -> ok f:3fe5c2ea66473c93 draws=1 words=ae17533239e499a1 path=- next=ecb8ad4703b360a1
+case exponential-overflow seed=42 revision=candidate
+call exponential 0000000000000001 -> err SampleOutOfRange exponential - draws=1 words=15780b2e0c2ec716 path=- next=6104d9866d113a7e
+call float -> ok f:3fd84136619b444e draws=1 words=6104d9866d113a7e path=- next=ae17533239e499a1
+case exponential-underflow seed=42 revision=candidate script=fffffffffffff800
+call exponential 7fee42d130773b76 -> err SampleOutOfRange exponential - draws=1 words=fffffffffffff800 path=- next=15780b2e0c2ec716
+call float -> ok f:3fb5780b2e0c2ec0 draws=1 words=15780b2e0c2ec716 path=- next=6104d9866d113a7e
+case geometric-unsupported seed=42 revision=candidate
+call geometric 3d06849b86a12b9a -> err UnsupportedRange geometric probability draws=0 words=- path=- next=15780b2e0c2ec716
+call geometric 01a56e1fc2f8f359 -> err UnsupportedRange geometric probability draws=0 words=- path=- next=15780b2e0c2ec716
+call float -> ok f:3fb5780b2e0c2ec0 draws=1 words=15780b2e0c2ec716 path=- next=6104d9866d113a7e
+case pareto-overflow seed=42 revision=candidate script=0000000000000800
+call pareto 3f50624dd2f1a9fc 3ff0000000000000 -> err SampleOutOfRange pareto - draws=1 words=0000000000000800 path=scaled.log next=15780b2e0c2ec716
+call float -> ok f:3fb5780b2e0c2ec0 draws=1 words=15780b2e0c2ec716 path=- next=6104d9866d113a7e
+case weibull-overflow seed=42 revision=candidate script=0000000000000800
+call weibull 3f50624dd2f1a9fc 3ff0000000000000 -> err SampleOutOfRange weibull - draws=1 words=0000000000000800 path=scaled.log next=15780b2e0c2ec716
+call float -> ok f:3fb5780b2e0c2ec0 draws=1 words=15780b2e0c2ec716 path=- next=6104d9866d113a7e
+case weibull-underflow seed=42 revision=candidate script=fffffffffffff800
+call weibull 3f50624dd2f1a9fc 3ff0000000000000 -> err SampleOutOfRange weibull - draws=1 words=fffffffffffff800 path=scaled.log next=15780b2e0c2ec716
+call float -> ok f:3fb5780b2e0c2ec0 draws=1 words=15780b2e0c2ec716 path=- next=6104d9866d113a7e
+case gamma-underflow seed=42 revision=candidate script=8000000000000000,0000000000000000,8000000000000000,0000000000000800
+call gamma 3f50624dd2f1a9fc 3ff0000000000000 -> err SampleOutOfRange gamma - draws=4 words=8000000000000000,0000000000000000,8000000000000000,0000000000000800 path=gamma.small,gamma.squeeze next=15780b2e0c2ec716
+call float -> ok f:3fb5780b2e0c2ec0 draws=1 words=15780b2e0c2ec716 path=- next=6104d9866d113a7e
+case gamma-overflow seed=42 revision=candidate
+call gamma 4024000000000000 7fe1ccf385ebc8a0 -> err SampleOutOfRange gamma - draws=3 words=15780b2e0c2ec716,6104d9866d113a7e,ae17533239e499a1 path=gamma.squeeze next=ecb8ad4703b360a1
+call float -> ok f:3fed9715a8e0766c draws=1 words=ecb8ad4703b360a1 path=- next=fde6dc7fe2ec5e64
+case pareto-through-logs seed=42 revision=candidate script=0000000000000800
+call pareto 3fa999999999999a 01a56e1fc2f8f359 -> ok f:43e56e1fc2f8f240 draws=1 words=0000000000000800 path=scaled.log next=15780b2e0c2ec716
+case weibull-through-logs seed=42 revision=candidate script=0000000000000800
+call weibull 3f747ae147ae147b 01a56e1fc2f8f359 -> ok f:42a30f0fa94706c1 draws=1 words=0000000000000800 path=scaled.log next=15780b2e0c2ec716
+## Inversion: the sum of the rounded probabilities ends below the largest uniform value
+case poisson-highest-0.5 seed=42 revision=candidate script=fffffffffffff800,8000000000000000
+call poisson 3fe0000000000000 -> ok i:14 draws=1 words=fffffffffffff800 path=poisson.inversion next=8000000000000000
+case poisson-highest-1.5 seed=42 revision=candidate script=fffffffffffff800,8000000000000000
+call poisson 3ff8000000000000 -> ok i:21 draws=1 words=fffffffffffff800 path=poisson.inversion next=8000000000000000
+case poisson-highest-3.5 seed=42 revision=candidate script=fffffffffffff800,8000000000000000
+call poisson 400c000000000000 -> ok i:28 draws=1 words=fffffffffffff800 path=poisson.inversion next=8000000000000000
+case poisson-highest-7.25 seed=42 revision=candidate script=fffffffffffff800,8000000000000000
+call poisson 401d000000000000 -> ok i:7 draws=2 words=fffffffffffff800,8000000000000000 path=poisson.inversion,inversion.restart next=15780b2e0c2ec716
+case poisson-highest-9.5 seed=42 revision=candidate script=fffffffffffff800,8000000000000000
+call poisson 4023000000000000 -> ok i:45 draws=1 words=fffffffffffff800 path=poisson.inversion next=8000000000000000
+case binomial-highest-5 seed=42 revision=candidate script=fffffffffffff800,8000000000000000
+call binomial 5 3fd3333333333333 -> ok i:5 draws=1 words=fffffffffffff800 path=binomial.inversion next=8000000000000000
+case binomial-highest-19 seed=42 revision=candidate script=fffffffffffff800,8000000000000000
+call binomial 19 3fe0000000000000 -> ok i:19 draws=1 words=fffffffffffff800 path=binomial.inversion next=8000000000000000
+case binomial-highest-50 seed=42 revision=candidate script=fffffffffffff800,8000000000000000
+call binomial 50 3fc3333333333333 -> ok i:33 draws=1 words=fffffffffffff800 path=binomial.inversion next=8000000000000000
+case binomial-highest-1000 seed=42 revision=candidate script=fffffffffffff800,8000000000000000
+call binomial 1000 3f826e978d4fdf3b -> ok i:9 draws=2 words=fffffffffffff800,8000000000000000 path=binomial.inversion,inversion.restart next=15780b2e0c2ec716
+case binomial-highest-1000000000000000 seed=42 revision=candidate script=fffffffffffff800,8000000000000000
+call binomial 1000000000000000 3ceb05876e5b0120 -> ok i:25 draws=1 words=fffffffffffff800 path=binomial.inversion next=8000000000000000
+case poisson-lowest seed=42 revision=candidate script=0000000000000000
+call poisson 400c000000000000 -> ok i:0 draws=1 words=0000000000000000 path=poisson.inversion next=15780b2e0c2ec716
+case binomial-lowest seed=42 revision=candidate script=0000000000000000
+call binomial 19 3fd3333333333333 -> ok i:0 draws=1 words=0000000000000000 path=binomial.inversion next=15780b2e0c2ec716
+## The branches of the two rejection samplers
+case ptrs-10-squeeze-side-below seed=42 revision=candidate script=11eb851eb851e000,8000000000000000
+call poisson 4024000000000000 -> ok i:4 draws=2 words=11eb851eb851e000,8000000000000000 path=poisson.ptrs,ptrs.log next=15780b2e0c2ec716
+case ptrs-10-squeeze-side-above seed=42 revision=candidate script=11eb851eb851f800,8000000000000000
+call poisson 4024000000000000 -> ok i:4 draws=2 words=11eb851eb851f800,8000000000000000 path=poisson.ptrs,ptrs.log next=15780b2e0c2ec716
+case ptrs-10-squeeze-height-below seed=42 revision=candidate script=8000000000000000,67b4f5d4fc2ac000
+call poisson 4024000000000000 -> ok i:10 draws=2 words=8000000000000000,67b4f5d4fc2ac000 path=poisson.ptrs,ptrs.squeeze next=15780b2e0c2ec716
+case ptrs-10-squeeze-height-above seed=42 revision=candidate script=8000000000000000,67b4f5d4fc2ac800
+call poisson 4024000000000000 -> ok i:10 draws=2 words=8000000000000000,67b4f5d4fc2ac800 path=poisson.ptrs,ptrs.log next=15780b2e0c2ec716
+case ptrs-10-tail-side-below seed=42 revision=candidate script=03126e978d4fd800,8000000000000000
+call poisson 4024000000000000 -> ok i:5 draws=4 words=03126e978d4fd800,8000000000000000,15780b2e0c2ec716,6104d9866d113a7e path=poisson.ptrs,ptrs.below,ptrs.squeeze next=ae17533239e499a1
+case ptrs-10-tail-side-above seed=42 revision=candidate script=0395810624dd2800,8000000000000000
+call poisson 4024000000000000 -> ok i:5 draws=4 words=0395810624dd2800,8000000000000000,15780b2e0c2ec716,6104d9866d113a7e path=poisson.ptrs,ptrs.below,ptrs.squeeze next=ae17533239e499a1
+case ptrs-10-tail-height-below seed=42 revision=candidate script=03126e978d4fd800,03126e978d4fd000
+call poisson 4024000000000000 -> ok i:5 draws=4 words=03126e978d4fd800,03126e978d4fd000,15780b2e0c2ec716,6104d9866d113a7e path=poisson.ptrs,ptrs.below,ptrs.squeeze next=ae17533239e499a1
+case ptrs-10-tail-height-at seed=42 revision=candidate script=03126e978d4fd800,03126e978d4fd800
+call poisson 4024000000000000 -> ok i:5 draws=4 words=03126e978d4fd800,03126e978d4fd800,15780b2e0c2ec716,6104d9866d113a7e path=poisson.ptrs,ptrs.below,ptrs.squeeze next=ae17533239e499a1
+case ptrs-10-far-left seed=42 revision=candidate script=0000000000000800,0000000000000800
+call poisson 4024000000000000 -> ok i:5 draws=4 words=0000000000000800,0000000000000800,15780b2e0c2ec716,6104d9866d113a7e path=poisson.ptrs,ptrs.below,ptrs.squeeze next=ae17533239e499a1
+case ptrs-10-far-right seed=42 revision=candidate script=fffffffffffff800,0000000000000800
+call poisson 4024000000000000 -> ok i:5 draws=4 words=fffffffffffff800,0000000000000800,15780b2e0c2ec716,6104d9866d113a7e path=poisson.ptrs,ptrs.reject,ptrs.squeeze next=ae17533239e499a1
+case ptrs-10-high-candidate seed=42 revision=candidate script=8000000000000000,fffffffffffff800
+call poisson 4024000000000000 -> ok i:5 draws=4 words=8000000000000000,fffffffffffff800,15780b2e0c2ec716,6104d9866d113a7e path=poisson.ptrs,ptrs.reject,ptrs.squeeze next=ae17533239e499a1
+case ptrs-10-zero seed=42 revision=candidate script=0000000000000000,8000000000000000,0000000000000000,8000000000000000
+call poisson 4024000000000000 -> ok i:10 draws=4 words=0000000000000000,8000000000000000,0000000000000000,8000000000000000 path=poisson.ptrs,open.zero,open.zero,ptrs.log next=15780b2e0c2ec716
+case ptrs-1000-squeeze-side-below seed=42 revision=candidate script=11eb851eb851e000,8000000000000000
+call poisson 408f400000000000 -> ok i:941 draws=2 words=11eb851eb851e000,8000000000000000 path=poisson.ptrs,ptrs.log next=15780b2e0c2ec716
+case ptrs-1000-squeeze-side-above seed=42 revision=candidate script=11eb851eb851f800,8000000000000000
+call poisson 408f400000000000 -> ok i:941 draws=2 words=11eb851eb851f800,8000000000000000 path=poisson.ptrs,ptrs.squeeze next=15780b2e0c2ec716
+case ptrs-1000-squeeze-height-below seed=42 revision=candidate script=8000000000000000,e1be4d34721f9000
+call poisson 408f400000000000 -> ok i:1000 draws=2 words=8000000000000000,e1be4d34721f9000 path=poisson.ptrs,ptrs.squeeze next=15780b2e0c2ec716
+case ptrs-1000-squeeze-height-above seed=42 revision=candidate script=8000000000000000,e1be4d34721f9800
+call poisson 408f400000000000 -> ok i:1000 draws=2 words=8000000000000000,e1be4d34721f9800 path=poisson.ptrs,ptrs.log next=15780b2e0c2ec716
+case ptrs-1000-tail-side-below seed=42 revision=candidate script=03126e978d4fd800,8000000000000000
+call poisson 408f400000000000 -> ok i:947 draws=4 words=03126e978d4fd800,8000000000000000,15780b2e0c2ec716,6104d9866d113a7e path=poisson.ptrs,ptrs.tail,ptrs.squeeze next=ae17533239e499a1
+case ptrs-1000-tail-side-above seed=42 revision=candidate script=0395810624dd2800,8000000000000000
+call poisson 408f400000000000 -> ok i:947 draws=4 words=0395810624dd2800,8000000000000000,15780b2e0c2ec716,6104d9866d113a7e path=poisson.ptrs,ptrs.reject,ptrs.squeeze next=ae17533239e499a1
+case ptrs-1000-tail-height-below seed=42 revision=candidate script=03126e978d4fd800,03126e978d4fd000
+call poisson 408f400000000000 -> ok i:947 draws=4 words=03126e978d4fd800,03126e978d4fd000,15780b2e0c2ec716,6104d9866d113a7e path=poisson.ptrs,ptrs.reject,ptrs.squeeze next=ae17533239e499a1
+case ptrs-1000-tail-height-at seed=42 revision=candidate script=03126e978d4fd800,03126e978d4fd800
+call poisson 408f400000000000 -> ok i:947 draws=4 words=03126e978d4fd800,03126e978d4fd800,15780b2e0c2ec716,6104d9866d113a7e path=poisson.ptrs,ptrs.reject,ptrs.squeeze next=ae17533239e499a1
+case ptrs-1000-far-left seed=42 revision=candidate script=0000000000000800,0000000000000800
+call poisson 408f400000000000 -> ok i:947 draws=4 words=0000000000000800,0000000000000800,15780b2e0c2ec716,6104d9866d113a7e path=poisson.ptrs,ptrs.below,ptrs.squeeze next=ae17533239e499a1
+case ptrs-1000-far-right seed=42 revision=candidate script=fffffffffffff800,0000000000000800
+call poisson 408f400000000000 -> ok i:947 draws=4 words=fffffffffffff800,0000000000000800,15780b2e0c2ec716,6104d9866d113a7e path=poisson.ptrs,ptrs.reject,ptrs.squeeze next=ae17533239e499a1
+case ptrs-1000-high-candidate seed=42 revision=candidate script=8000000000000000,fffffffffffff800
+call poisson 408f400000000000 -> ok i:947 draws=4 words=8000000000000000,fffffffffffff800,15780b2e0c2ec716,6104d9866d113a7e path=poisson.ptrs,ptrs.reject,ptrs.squeeze next=ae17533239e499a1
+case ptrs-1000-zero seed=42 revision=candidate script=0000000000000000,8000000000000000,0000000000000000,8000000000000000
+call poisson 408f400000000000 -> ok i:1000 draws=4 words=0000000000000000,8000000000000000,0000000000000000,8000000000000000 path=poisson.ptrs,open.zero,open.zero,ptrs.squeeze next=15780b2e0c2ec716
+case ptrs-9.0072e+15-squeeze-side-below seed=42 revision=candidate script=11eb851eb851e000,8000000000000000
+call poisson 433fffffffffffff -> ok i:9007199078245010 draws=2 words=11eb851eb851e000,8000000000000000 path=poisson.ptrs,ptrs.log next=15780b2e0c2ec716
+case ptrs-9.0072e+15-squeeze-side-above seed=42 revision=candidate script=11eb851eb851f800,8000000000000000
+call poisson 433fffffffffffff -> ok i:9007199078245010 draws=2 words=11eb851eb851f800,8000000000000000 path=poisson.ptrs,ptrs.squeeze next=15780b2e0c2ec716
+case ptrs-9.0072e+15-squeeze-height-below seed=42 revision=candidate script=8000000000000000,ed7dbf07b44ca000
+call poisson 433fffffffffffff -> ok i:9007199254740991 draws=2 words=8000000000000000,ed7dbf07b44ca000 path=poisson.ptrs,ptrs.squeeze next=15780b2e0c2ec716
+case ptrs-9.0072e+15-squeeze-height-above seed=42 revision=candidate script=8000000000000000,ed7dbf07b44ca800
+call poisson 433fffffffffffff -> ok i:9007199254740991 draws=2 words=8000000000000000,ed7dbf07b44ca800 path=poisson.ptrs,ptrs.log next=15780b2e0c2ec716
+case ptrs-9.0072e+15-tail-side-below seed=42 revision=candidate script=03126e978d4fd800,8000000000000000
+call poisson 433fffffffffffff -> ok i:9007199095652958 draws=4 words=03126e978d4fd800,8000000000000000,15780b2e0c2ec716,6104d9866d113a7e path=poisson.ptrs,ptrs.tail,ptrs.squeeze next=ae17533239e499a1
+case ptrs-9.0072e+15-tail-side-above seed=42 revision=candidate script=0395810624dd2800,8000000000000000
+call poisson 433fffffffffffff -> ok i:9007199095652958 draws=4 words=0395810624dd2800,8000000000000000,15780b2e0c2ec716,6104d9866d113a7e path=poisson.ptrs,ptrs.reject,ptrs.squeeze next=ae17533239e499a1
+case ptrs-9.0072e+15-tail-height-below seed=42 revision=candidate script=03126e978d4fd800,03126e978d4fd000
+call poisson 433fffffffffffff -> ok i:9007199095652958 draws=4 words=03126e978d4fd800,03126e978d4fd000,15780b2e0c2ec716,6104d9866d113a7e path=poisson.ptrs,ptrs.reject,ptrs.squeeze next=ae17533239e499a1
+case ptrs-9.0072e+15-tail-height-at seed=42 revision=candidate script=03126e978d4fd800,03126e978d4fd800
+call poisson 433fffffffffffff -> ok i:9007199095652958 draws=4 words=03126e978d4fd800,03126e978d4fd800,15780b2e0c2ec716,6104d9866d113a7e path=poisson.ptrs,ptrs.reject,ptrs.squeeze next=ae17533239e499a1
+case ptrs-9.0072e+15-far-left seed=42 revision=candidate script=0000000000000800,0000000000000800
+call poisson 433fffffffffffff -> ok i:9007199095652958 draws=4 words=0000000000000800,0000000000000800,15780b2e0c2ec716,6104d9866d113a7e path=poisson.ptrs,ptrs.huge,ptrs.squeeze next=ae17533239e499a1
+case ptrs-9.0072e+15-far-right seed=42 revision=candidate script=fffffffffffff800,0000000000000800
+call poisson 433fffffffffffff -> ok i:9007199095652958 draws=4 words=fffffffffffff800,0000000000000800,15780b2e0c2ec716,6104d9866d113a7e path=poisson.ptrs,ptrs.huge,ptrs.squeeze next=ae17533239e499a1
+case ptrs-9.0072e+15-high-candidate seed=42 revision=candidate script=8000000000000000,fffffffffffff800
+call poisson 433fffffffffffff -> ok i:9007199095652958 draws=4 words=8000000000000000,fffffffffffff800,15780b2e0c2ec716,6104d9866d113a7e path=poisson.ptrs,ptrs.reject,ptrs.squeeze next=ae17533239e499a1
+case ptrs-9.0072e+15-zero seed=42 revision=candidate script=0000000000000000,8000000000000000,0000000000000000,8000000000000000
+call poisson 433fffffffffffff -> ok i:9007199254740991 draws=4 words=0000000000000000,8000000000000000,0000000000000000,8000000000000000 path=poisson.ptrs,open.zero,open.zero,ptrs.squeeze next=15780b2e0c2ec716
+case btrs-60-squeeze-side-below seed=42 revision=candidate script=11eb851eb851e000,8000000000000000
+call binomial 60 3fe0000000000000 -> ok i:23 draws=2 words=11eb851eb851e000,8000000000000000 path=binomial.btrs,btrs.log next=15780b2e0c2ec716
+case btrs-60-squeeze-side-above seed=42 revision=candidate script=11eb851eb851f800,8000000000000000
+call binomial 60 3fe0000000000000 -> ok i:23 draws=2 words=11eb851eb851f800,8000000000000000 path=binomial.btrs,btrs.squeeze next=15780b2e0c2ec716
+case btrs-60-squeeze-height-below seed=42 revision=candidate script=8000000000000000,8950eb73a1d21000
+call binomial 60 3fe0000000000000 -> ok i:30 draws=2 words=8000000000000000,8950eb73a1d21000 path=binomial.btrs,btrs.squeeze next=15780b2e0c2ec716
+case btrs-60-squeeze-height-above seed=42 revision=candidate script=8000000000000000,8950eb73a1d21800
+call binomial 60 3fe0000000000000 -> ok i:30 draws=2 words=8000000000000000,8950eb73a1d21800 path=binomial.btrs,btrs.log next=15780b2e0c2ec716
+case btrs-60-tail-side-below seed=42 revision=candidate script=03126e978d4fd800,8000000000000000
+call binomial 60 3fe0000000000000 -> ok i:24 draws=4 words=03126e978d4fd800,8000000000000000,15780b2e0c2ec716,6104d9866d113a7e path=binomial.btrs,btrs.reject,btrs.squeeze next=ae17533239e499a1
+case btrs-60-tail-side-above seed=42 revision=candidate script=0395810624dd2800,8000000000000000
+call binomial 60 3fe0000000000000 -> ok i:24 draws=4 words=0395810624dd2800,8000000000000000,15780b2e0c2ec716,6104d9866d113a7e path=binomial.btrs,btrs.reject,btrs.squeeze next=ae17533239e499a1
+case btrs-60-tail-height-below seed=42 revision=candidate script=03126e978d4fd800,03126e978d4fd000
+call binomial 60 3fe0000000000000 -> ok i:24 draws=4 words=03126e978d4fd800,03126e978d4fd000,15780b2e0c2ec716,6104d9866d113a7e path=binomial.btrs,btrs.reject,btrs.squeeze next=ae17533239e499a1
+case btrs-60-tail-height-at seed=42 revision=candidate script=03126e978d4fd800,03126e978d4fd800
+call binomial 60 3fe0000000000000 -> ok i:24 draws=4 words=03126e978d4fd800,03126e978d4fd800,15780b2e0c2ec716,6104d9866d113a7e path=binomial.btrs,btrs.reject,btrs.squeeze next=ae17533239e499a1
+case btrs-60-far-left seed=42 revision=candidate script=0000000000000800,0000000000000800
+call binomial 60 3fe0000000000000 -> ok i:24 draws=4 words=0000000000000800,0000000000000800,15780b2e0c2ec716,6104d9866d113a7e path=binomial.btrs,btrs.outside,btrs.squeeze next=ae17533239e499a1
+case btrs-60-far-right seed=42 revision=candidate script=fffffffffffff800,0000000000000800
+call binomial 60 3fe0000000000000 -> ok i:24 draws=4 words=fffffffffffff800,0000000000000800,15780b2e0c2ec716,6104d9866d113a7e path=binomial.btrs,btrs.outside,btrs.squeeze next=ae17533239e499a1
+case btrs-60-high-candidate seed=42 revision=candidate script=8000000000000000,fffffffffffff800
+call binomial 60 3fe0000000000000 -> ok i:24 draws=4 words=8000000000000000,fffffffffffff800,15780b2e0c2ec716,6104d9866d113a7e path=binomial.btrs,btrs.reject,btrs.squeeze next=ae17533239e499a1
+case btrs-60-zero seed=42 revision=candidate script=0000000000000000,8000000000000000,0000000000000000,8000000000000000
+call binomial 60 3fe0000000000000 -> ok i:30 draws=4 words=0000000000000000,8000000000000000,0000000000000000,8000000000000000 path=binomial.btrs,open.zero,open.zero,btrs.squeeze next=15780b2e0c2ec716
+case btrs-1000-squeeze-side-below seed=42 revision=candidate script=11eb851eb851e000,8000000000000000
+call binomial 1000 3fd999999999999a -> ok i:371 draws=2 words=11eb851eb851e000,8000000000000000 path=binomial.btrs,btrs.log next=15780b2e0c2ec716
+case btrs-1000-squeeze-side-above seed=42 revision=candidate script=11eb851eb851f800,8000000000000000
+call binomial 1000 3fd999999999999a -> ok i:371 draws=2 words=11eb851eb851f800,8000000000000000 path=binomial.btrs,btrs.squeeze next=15780b2e0c2ec716
+case btrs-1000-squeeze-height-below seed=42 revision=candidate script=8000000000000000,d0de9d4b40799000
+call binomial 1000 3fd999999999999a -> ok i:400 draws=2 words=8000000000000000,d0de9d4b40799000 path=binomial.btrs,btrs.squeeze next=15780b2e0c2ec716
+case btrs-1000-squeeze-height-above seed=42 revision=candidate script=8000000000000000,d0de9d4b40799800
+call binomial 1000 3fd999999999999a -> ok i:400 draws=2 words=8000000000000000,d0de9d4b40799800 path=binomial.btrs,btrs.log next=15780b2e0c2ec716
+case btrs-1000-tail-side-below seed=42 revision=candidate script=03126e978d4fd800,8000000000000000
+call binomial 1000 3fd999999999999a -> ok i:374 draws=4 words=03126e978d4fd800,8000000000000000,15780b2e0c2ec716,6104d9866d113a7e path=binomial.btrs,btrs.reject,btrs.squeeze next=ae17533239e499a1
+case btrs-1000-tail-side-above seed=42 revision=candidate script=0395810624dd2800,8000000000000000
+call binomial 1000 3fd999999999999a -> ok i:374 draws=4 words=0395810624dd2800,8000000000000000,15780b2e0c2ec716,6104d9866d113a7e path=binomial.btrs,btrs.reject,btrs.squeeze next=ae17533239e499a1
+case btrs-1000-tail-height-below seed=42 revision=candidate script=03126e978d4fd800,03126e978d4fd000
+call binomial 1000 3fd999999999999a -> ok i:374 draws=4 words=03126e978d4fd800,03126e978d4fd000,15780b2e0c2ec716,6104d9866d113a7e path=binomial.btrs,btrs.reject,btrs.squeeze next=ae17533239e499a1
+case btrs-1000-tail-height-at seed=42 revision=candidate script=03126e978d4fd800,03126e978d4fd800
+call binomial 1000 3fd999999999999a -> ok i:374 draws=4 words=03126e978d4fd800,03126e978d4fd800,15780b2e0c2ec716,6104d9866d113a7e path=binomial.btrs,btrs.reject,btrs.squeeze next=ae17533239e499a1
+case btrs-1000-far-left seed=42 revision=candidate script=0000000000000800,0000000000000800
+call binomial 1000 3fd999999999999a -> ok i:374 draws=4 words=0000000000000800,0000000000000800,15780b2e0c2ec716,6104d9866d113a7e path=binomial.btrs,btrs.outside,btrs.squeeze next=ae17533239e499a1
+case btrs-1000-far-right seed=42 revision=candidate script=fffffffffffff800,0000000000000800
+call binomial 1000 3fd999999999999a -> ok i:374 draws=4 words=fffffffffffff800,0000000000000800,15780b2e0c2ec716,6104d9866d113a7e path=binomial.btrs,btrs.outside,btrs.squeeze next=ae17533239e499a1
+case btrs-1000-high-candidate seed=42 revision=candidate script=8000000000000000,fffffffffffff800
+call binomial 1000 3fd999999999999a -> ok i:374 draws=4 words=8000000000000000,fffffffffffff800,15780b2e0c2ec716,6104d9866d113a7e path=binomial.btrs,btrs.reject,btrs.squeeze next=ae17533239e499a1
+case btrs-1000-zero seed=42 revision=candidate script=0000000000000000,8000000000000000,0000000000000000,8000000000000000
+call binomial 1000 3fd999999999999a -> ok i:400 draws=4 words=0000000000000000,8000000000000000,0000000000000000,8000000000000000 path=binomial.btrs,open.zero,open.zero,btrs.squeeze next=15780b2e0c2ec716
+case btrs-9007199254740991-squeeze-side-below seed=42 revision=candidate script=11eb851eb851e000,8000000000000000
+call binomial 9007199254740991 3fe0000000000000 -> ok i:4503599539166755 draws=2 words=11eb851eb851e000,8000000000000000 path=binomial.btrs,btrs.log next=15780b2e0c2ec716
+case btrs-9007199254740991-squeeze-side-above seed=42 revision=candidate script=11eb851eb851f800,8000000000000000
+call binomial 9007199254740991 3fe0000000000000 -> ok i:4503599539166755 draws=2 words=11eb851eb851f800,8000000000000000 path=binomial.btrs,btrs.squeeze next=15780b2e0c2ec716
+case btrs-9007199254740991-squeeze-height-below seed=42 revision=candidate script=8000000000000000,eb851e221119a800
+call binomial 9007199254740991 3fe0000000000000 -> ok i:4503599627370496 draws=2 words=8000000000000000,eb851e221119a800 path=binomial.btrs,btrs.squeeze next=15780b2e0c2ec716
+case btrs-9007199254740991-squeeze-height-above seed=42 revision=candidate script=8000000000000000,eb851e221119b000
+call binomial 9007199254740991 3fe0000000000000 -> ok i:4503599627370496 draws=2 words=8000000000000000,eb851e221119b000 path=binomial.btrs,btrs.log next=15780b2e0c2ec716
+case btrs-9007199254740991-tail-side-below seed=42 revision=candidate script=03126e978d4fd800,8000000000000000
+call binomial 9007199254740991 3fe0000000000000 -> ok i:4503599547862223 draws=4 words=03126e978d4fd800,8000000000000000,15780b2e0c2ec716,6104d9866d113a7e path=binomial.btrs,btrs.reject,btrs.squeeze next=ae17533239e499a1
+case btrs-9007199254740991-tail-side-above seed=42 revision=candidate script=0395810624dd2800,8000000000000000
+call binomial 9007199254740991 3fe0000000000000 -> ok i:4503599547862223 draws=4 words=0395810624dd2800,8000000000000000,15780b2e0c2ec716,6104d9866d113a7e path=binomial.btrs,btrs.reject,btrs.squeeze next=ae17533239e499a1
+case btrs-9007199254740991-tail-height-below seed=42 revision=candidate script=03126e978d4fd800,03126e978d4fd000
+call binomial 9007199254740991 3fe0000000000000 -> ok i:4503599547862223 draws=4 words=03126e978d4fd800,03126e978d4fd000,15780b2e0c2ec716,6104d9866d113a7e path=binomial.btrs,btrs.reject,btrs.squeeze next=ae17533239e499a1
+case btrs-9007199254740991-tail-height-at seed=42 revision=candidate script=03126e978d4fd800,03126e978d4fd800
+call binomial 9007199254740991 3fe0000000000000 -> ok i:4503599547862223 draws=4 words=03126e978d4fd800,03126e978d4fd800,15780b2e0c2ec716,6104d9866d113a7e path=binomial.btrs,btrs.reject,btrs.squeeze next=ae17533239e499a1
+case btrs-9007199254740991-far-left seed=42 revision=candidate script=0000000000000800,0000000000000800
+call binomial 9007199254740991 3fe0000000000000 -> ok i:4503599547862223 draws=4 words=0000000000000800,0000000000000800,15780b2e0c2ec716,6104d9866d113a7e path=binomial.btrs,btrs.huge,btrs.squeeze next=ae17533239e499a1
+case btrs-9007199254740991-far-right seed=42 revision=candidate script=fffffffffffff800,0000000000000800
+call binomial 9007199254740991 3fe0000000000000 -> ok i:4503599547862223 draws=4 words=fffffffffffff800,0000000000000800,15780b2e0c2ec716,6104d9866d113a7e path=binomial.btrs,btrs.huge,btrs.squeeze next=ae17533239e499a1
+case btrs-9007199254740991-high-candidate seed=42 revision=candidate script=8000000000000000,fffffffffffff800
+call binomial 9007199254740991 3fe0000000000000 -> ok i:4503599547862223 draws=4 words=8000000000000000,fffffffffffff800,15780b2e0c2ec716,6104d9866d113a7e path=binomial.btrs,btrs.reject,btrs.squeeze next=ae17533239e499a1
+case btrs-9007199254740991-zero seed=42 revision=candidate script=0000000000000000,8000000000000000,0000000000000000,8000000000000000
+call binomial 9007199254740991 3fe0000000000000 -> ok i:4503599627370496 draws=4 words=0000000000000000,8000000000000000,0000000000000000,8000000000000000 path=binomial.btrs,open.zero,open.zero,btrs.squeeze next=15780b2e0c2ec716
+## The branches of gamma and the order of beta
+case gamma-negative seed=42 revision=candidate script=00068db8bac71000,8000000000000000
+call gamma 3ff0000000000000 3ff0000000000000 -> ok f:3f9b2a53a7e44f32 draws=5 words=00068db8bac71000,8000000000000000,15780b2e0c2ec716,6104d9866d113a7e,ae17533239e499a1 path=gamma.negative,gamma.squeeze next=ecb8ad4703b360a1
+case gamma-squeeze seed=42 revision=candidate script=8000000000000000,4000000000000000,8000000000000000
+call gamma 4000000000000000 3ff0000000000000 -> ok f:3ffaaaaaaaaaaaab draws=3 words=8000000000000000,4000000000000000,8000000000000000 path=gamma.squeeze next=15780b2e0c2ec716
+case gamma-log seed=42 revision=candidate script=028f5c28f5c28800,0000000000000000,8000000000000000
+call gamma 4000000000000000 3ff0000000000000 -> ok f:4022e9d09b458aa2 draws=3 words=028f5c28f5c28800,0000000000000000,8000000000000000 path=gamma.log next=15780b2e0c2ec716
+case gamma-reject seed=42 revision=candidate script=028f5c28f5c28800,0000000000000000,fffffffffffff800
+call gamma 4000000000000000 3ff0000000000000 -> ok f:3fd52ffc47ceffa2 draws=6 words=028f5c28f5c28800,0000000000000000,fffffffffffff800,15780b2e0c2ec716,6104d9866d113a7e,ae17533239e499a1 path=gamma.reject,gamma.squeeze next=ecb8ad4703b360a1
+case gamma-huge seed=42 revision=candidate
+call gamma 412e848000000000 3ff0000000000000 -> ok f:412e77e69efd3693 draws=3 words=15780b2e0c2ec716,6104d9866d113a7e,ae17533239e499a1 path=gamma.squeeze next=ecb8ad4703b360a1
+call gamma 4341c37937e08000 3ff0000000000000 -> ok f:4341c379390e00d2 draws=3 words=ecb8ad4703b360a1,fde6dc7fe2ec5e64,c50da53101795238 path=gamma.squeeze next=b82154855a65ddb2
+call gamma 7e37e43c8800759c 3ff0000000000000 -> ok f:7e37e43c8800759c draws=3 words=b82154855a65ddb2,d99a2743ebe60087,c2e96e726e97647e path=gamma.squeeze next=9556615f775fbc3d
+call gamma 7fee42d130773b76 3ff0000000000000 -> ok f:7fee42d130773b76 draws=3 words=9556615f775fbc3d,aeb53b340c103971,4a69db9873af8965 path=gamma.squeeze next=cd0feda93006c6b6
+# equal gammas: the logarithm of their quotient is 0
+case beta-equal seed=42 revision=candidate script=8000000000000000,4000000000000000,8000000000000000,8000000000000000,4000000000000000,8000000000000000
+call beta 4000000000000000 4000000000000000 -> ok f:3fe0000000000000 draws=6 words=8000000000000000,4000000000000000,8000000000000000,8000000000000000,4000000000000000,8000000000000000 path=gamma.squeeze,gamma.squeeze,beta.upper next=15780b2e0c2ec716
+case beta-huge seed=42 revision=candidate
+call beta 412e848000000000 412e848000000000 -> ok f:3fdff7c59a24047e draws=6 words=15780b2e0c2ec716,6104d9866d113a7e,ae17533239e499a1,ecb8ad4703b360a1,fde6dc7fe2ec5e64,c50da53101795238 path=gamma.squeeze,gamma.squeeze,beta.lower next=b82154855a65ddb2
+call beta 4341c37937e08000 4341c37937e08000 -> ok f:3fe000000136de60 draws=6 words=b82154855a65ddb2,d99a2743ebe60087,c2e96e726e97647e,9556615f775fbc3d,aeb53b340c103971,4a69db9873af8965 path=gamma.squeeze,gamma.squeeze,beta.upper next=cd0feda93006c6b6
+call beta 7e37e43c8800759c 7e37e43c8800759c -> ok f:3fe0000000000000 draws=6 words=cd0feda93006c6b6,52480865a4b42742,b60dec3bf2d887cd,e0b55a68b96677fa,9de4159eda9cef95,d9f4b354ec3844d4 path=gamma.squeeze,gamma.squeeze,beta.upper next=b5215f43ed431a77
+case beta-lopsided seed=42 revision=candidate
+call beta 7e37e43c8800759c 3ff0000000000000 -> ok f:3ff0000000000000 draws=6 words=15780b2e0c2ec716,6104d9866d113a7e,ae17533239e499a1,ecb8ad4703b360a1,fde6dc7fe2ec5e64,c50da53101795238 path=gamma.squeeze,gamma.squeeze,beta.upper next=b82154855a65ddb2
+call beta 3ff0000000000000 7e37e43c8800759c -> ok f:01a85e91da08d506 draws=6 words=b82154855a65ddb2,d99a2743ebe60087,c2e96e726e97647e,9556615f775fbc3d,aeb53b340c103971,4a69db9873af8965 path=gamma.squeeze,gamma.squeeze,beta.lower next=cd0feda93006c6b6
+call beta 01a56e1fc2f8f359 7e37e43c8800759c -> ok f:0000000000000000 draws=7 words=cd0feda93006c6b6,52480865a4b42742,b60dec3bf2d887cd,e0b55a68b96677fa,9de4159eda9cef95,d9f4b354ec3844d4,b5215f43ed431a77 path=gamma.small,gamma.squeeze,gamma.squeeze,beta.lower next=b5344cbe421f4f3a
+# both gammas are far below every float
+case beta-tiny seed=42 revision=candidate
+call beta 01a56e1fc2f8f359 01a56e1fc2f8f359 -> ok f:3ff0000000000000 draws=8 words=15780b2e0c2ec716,6104d9866d113a7e,ae17533239e499a1,ecb8ad4703b360a1,fde6dc7fe2ec5e64,c50da53101795238,b82154855a65ddb2,d99a2743ebe60087 path=gamma.small,gamma.squeeze,gamma.small,gamma.squeeze,beta.upper next=c2e96e726e97647e
+call beta 01a56e1fc2f8f359 01a56e1fc2f8f359 -> ok f:0000000000000000 draws=8 words=c2e96e726e97647e,9556615f775fbc3d,aeb53b340c103971,4a69db9873af8965,cd0feda93006c6b6,52480865a4b42742,b60dec3bf2d887cd,e0b55a68b96677fa path=gamma.small,gamma.squeeze,gamma.small,gamma.squeeze,beta.lower next=9de4159eda9cef95
+call beta 01a56e1fc2f8f359 01a56e1fc2f8f359 -> ok f:3ff0000000000000 draws=8 words=9de4159eda9cef95,d9f4b354ec3844d4,b5215f43ed431a77,b5344cbe421f4f3a,17c5ad539dbb98d9,2dd4705aaba5de2b,6faa904a94c529bd,9a1da25458817417 path=gamma.small,gamma.squeeze,gamma.small,gamma.squeeze,beta.upper next=5061938da99c7af0
+call beta 01a56e1fc2f8f359 01a56e1fc2f8f359 -> ok f:3ff0000000000000 draws=8 words=5061938da99c7af0,7d3babc0d1e23440,6624536f5ad584d4,ca03e50015c044b8,a293144f4f3bd3fa,3b38bd77133b0bda,6a0da881492d3bfd,9f6b51d30d502b3a path=gamma.small,gamma.squeeze,gamma.small,gamma.squeeze,beta.upper next=dcf83ab9a2b09168
+call beta 01a56e1fc2f8f359 01a56e1fc2f8f359 -> ok f:0000000000000000 draws=8 words=dcf83ab9a2b09168,f1dbbb3e7caf8512,d06fa2c515268d8a,bf3b601241d6460c,c8dac160a4cf65b7,0b79e57de69e68a1,77ffe08aaffca9f2,f8dae1deeb08090b path=gamma.small,gamma.squeeze,gamma.small,gamma.squeeze,beta.lower next=896c10e1f50e7c45
+call beta 01a56e1fc2f8f359 01a56e1fc2f8f359 -> ok f:3ff0000000000000 draws=8 words=896c10e1f50e7c45,b35f3c33364236ad,cdb713a2484aba0d,d17557ee842fc622,e5fa6d9f51a65be7,202a8f768818eb71,90a2b65696578132,8de344cfe2c7f797 path=gamma.small,gamma.squeeze,gamma.small,gamma.squeeze,beta.upper next=db73c7b4d941a5a9
+case beta-small seed=42 revision=candidate
+call beta 3f50624dd2f1a9fc 3f60624dd2f1a9fc -> ok f:3fdb8e0f10017f88 draws=8 words=15780b2e0c2ec716,6104d9866d113a7e,ae17533239e499a1,ecb8ad4703b360a1,fde6dc7fe2ec5e64,c50da53101795238,b82154855a65ddb2,d99a2743ebe60087 path=gamma.small,gamma.squeeze,gamma.small,gamma.squeeze,beta.lower next=c2e96e726e97647e
+call beta 3f50624dd2f1a9fc 3f60624dd2f1a9fc -> ok f:0000000000000000 draws=8 words=c2e96e726e97647e,9556615f775fbc3d,aeb53b340c103971,4a69db9873af8965,cd0feda93006c6b6,52480865a4b42742,b60dec3bf2d887cd,e0b55a68b96677fa path=gamma.small,gamma.squeeze,gamma.small,gamma.squeeze,beta.lower next=9de4159eda9cef95
+call beta 3f50624dd2f1a9fc 3f60624dd2f1a9fc -> ok f:37a0a666212cb8ef draws=8 words=9de4159eda9cef95,d9f4b354ec3844d4,b5215f43ed431a77,b5344cbe421f4f3a,17c5ad539dbb98d9,2dd4705aaba5de2b,6faa904a94c529bd,9a1da25458817417 path=gamma.small,gamma.squeeze,gamma.small,gamma.squeeze,beta.lower next=5061938da99c7af0
+call beta 3f50624dd2f1a9fc 3f60624dd2f1a9fc -> ok f:3fa731f5409072d3 draws=8 words=5061938da99c7af0,7d3babc0d1e23440,6624536f5ad584d4,ca03e50015c044b8,a293144f4f3bd3fa,3b38bd77133b0bda,6a0da881492d3bfd,9f6b51d30d502b3a path=gamma.small,gamma.squeeze,gamma.small,gamma.squeeze,beta.lower next=dcf83ab9a2b09168
+call beta 3f50624dd2f1a9fc 3f60624dd2f1a9fc -> ok f:26e4b176b2165959 draws=8 words=dcf83ab9a2b09168,f1dbbb3e7caf8512,d06fa2c515268d8a,bf3b601241d6460c,c8dac160a4cf65b7,0b79e57de69e68a1,77ffe08aaffca9f2,f8dae1deeb08090b path=gamma.small,gamma.squeeze,gamma.small,gamma.squeeze,beta.lower next=896c10e1f50e7c45
+call beta 3f50624dd2f1a9fc 3f60624dd2f1a9fc -> ok f:3ff0000000000000 draws=8 words=896c10e1f50e7c45,b35f3c33364236ad,cdb713a2484aba0d,d17557ee842fc622,e5fa6d9f51a65be7,202a8f768818eb71,90a2b65696578132,8de344cfe2c7f797 path=gamma.small,gamma.squeeze,gamma.small,gamma.squeeze,beta.upper next=db73c7b4d941a5a9
