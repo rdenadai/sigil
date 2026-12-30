@@ -337,7 +337,9 @@
             loop written.kind == 'Parenthesized' and written.children.len() == 1:
                 written := written.children.get(0)
             let selector = written.kind == 'ClassMemberAccess' and written.value == 'MapPart' and written.children.len() == 1
-            let hidden = self.lookup('MapPart') >= 0 or self.records.enum_type('MapPart') is not None or self.imported_name('MapPart')
+            let enumeration = self.records.enum_type('MapPart')
+            let hidden = self.lookup('MapPart') >= 0 or self.imported_name('MapPart') or (
+                enumeration is EnumLayout and enumeration.name != 'sigil_module_3_std_8_language_4_core___MapPart')
             if not selector or hidden:
                 self.error(written.token, 'E0344', `map.contains argument 'by' must be written as MapPart.Key or MapPart.Value`)
                 return ''

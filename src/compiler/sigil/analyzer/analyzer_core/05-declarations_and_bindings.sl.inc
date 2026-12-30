@@ -39,6 +39,9 @@
                         layout.associated_types.append(name)
                         generics.names.append(name)
                 self.protocol_nodes.set(canonical, node)
+        let selector = self.records.prelude.get('MapPart')
+        if selector is Node and selector.kind == 'EnumDeclaration' and not self.records.named_type('MapPart') and not self.imported_name('MapPart') and self.uses_map_part(nodes):
+            self.register_enum(selector, 'sigil_module_3_std_8_language_4_core___MapPart')
         for node in nodes:
             if node.kind == 'ProtocolDeclaration':
                 let required_layout = self.records.protocol_layout(node.value)
@@ -66,7 +69,13 @@
                                     self.error(node.token, 'E0379', `The type of field '{field.name}' of '{variant.value}' has no end`)
                                     return
 
-    fn register_enum(self, node: Node) -> None:
+    fn uses_map_part(self, nodes: list[Node]) -> bool:
+        for node in nodes:
+            if node.value == 'MapPart' or self.uses_map_part(node.children):
+                return true
+        return false
+
+    fn register_enum(self, node: Node, qualified: string = '') -> None:
         let header = node.children.get(0)
         for parameter in header.children:
             if parameter.children.len() > 0:
@@ -75,7 +84,7 @@
             self.error(node.token, 'E0360', `Enum '{node.value}' already declared`)
             return
         let generics = self.generic_names(header, node.token)
-        let enumeration = self.records.declare_enum(node.value, self.record_identity(node.value), generics)
+        let enumeration = self.records.declare_enum(node.value, qualified == '' ? self.record_identity(node.value) : qualified, generics)
         for index in 1..node.children.len():
             let variant = node.children.get(index)
             let parts = variant.value.split('.')
@@ -83,7 +92,7 @@
             if enumeration.records.get(name) is not None:
                 self.error(variant.token, 'E0360', `Variant '{variant.value}' already declared`)
                 return
-            let canonical = self.module_name == '' ? variant.value : `{enumeration.name}::{name}`
+            let canonical = self.module_name == '' and qualified == '' ? variant.value : `{enumeration.name}::{name}`
             self.records.declare(variant.value, variant.token, generics, canonical)
             self.records.add_variant(enumeration, name, canonical)
 
