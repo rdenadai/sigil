@@ -8,7 +8,7 @@
     fn pattern_literal(self, node: Node, subject: string) -> string:
         # The sign and its operand need the same width. Retyping only
         # the outer value can emit a double operation on a float operand.
-        let actual = self.infer_expression(node, floating_type(subject) ? subject : '')
+        let actual = self.infer_expression(node, subject == 'float64' ? subject : '')
         if actual == '':
             return ''
         let integer = signed_integer_literal(node)
@@ -76,6 +76,9 @@
         if layout is RecordLayout and written is RecordLayout and layout.name == written.name:
             self.annotate(pattern, subject)
             return self.record_pattern_fields(pattern, subject, layout, names)
+        if layout is RecordLayout and written is RecordLayout:
+            self.error(pattern.token, 'E0300', 'Struct pattern requires a class subject')
+            return false
         self.skip(pattern.token)
         return false
 

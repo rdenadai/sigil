@@ -35,6 +35,18 @@
                     let shown = self.records.shown(subject, source_types=true)
                     self.error(pattern.token, 'E0300', `'{pattern.value}' is a variant of {owner.source_name}, and the subject is {shown}`)
                     return false
+            let parts = pattern.value.split('.')
+            let name = parts.pop() ?? ''
+            let qualifier = '.'.join(parts)
+            if self.module_paths.contains(qualifier):
+                if written is None and self.pattern_nominal_kind(pattern) == '':
+                    self.error(pattern.token, 'E0361', `Unknown type '{pattern.value}'`)
+                    return false
+                if pattern.kind == 'BareStructPattern':
+                    let tick = '`'
+                    let help = `Match its fields with {tick}{pattern.value} \{ ... \}{tick}, or the type with {tick}{name.lower()}: {pattern.value}{tick}`
+                    self.error(pattern.token, 'E0376', `'{pattern.value}' is a type, not a variant`, help=help)
+                    return false
         if self.records.base(selected) == 'Union' and pattern.kind in ['IdentifierPattern', 'BareStructPattern', 'StructPattern']:
             let choice = self.union_enum_choice(pattern, selected)
             if choice != '':
