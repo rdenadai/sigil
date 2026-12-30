@@ -2,6 +2,7 @@ import std.files.path as path
 from analyzer_symbols import Signature
 from analyzer_comptime_eval import constant_site
 from parser_ast import Node
+from parser_decorators import attribute_wrapper
 from compiler_diagnostics import Diagnostic, SourceFailure, diagnostic_json, diagnostic_text, write_report
 from lexer_core import Token
 from source_unit import CompileUnit, arithmetic_proof_site
@@ -21,7 +22,7 @@ record VerificationReport:
 fn verification_finding(token: Token, code: string, message: string, note: string = '', help: string = '') -> Diagnostic:
     return Diagnostic {
         stage: 'verify', code: code, message: message, note: note, help: help, severity: 'warning',
-        line: token.line, column: token.column, end_column: token.end_column,
+        line: token.line, column: token.column,
     }
 
 fn query_for(proof: FunctionProof, obligation: ProofObligation) -> string:
@@ -114,6 +115,55 @@ fn verification_subject(routine: Signature, strict: bool) -> bool:
         if node.kind == 'ContractClause':
             return true
     return false
+
+fn first_contract(node: Node) -> Option[Node]:
+    if node.kind == 'ContractClause':
+        return node
+    for child in node.children:
+        let found = first_contract(child)
+        if found is Node:
+            return found
+    return None
+
+# The flags of the parameter list say whether a function is pure.
+fn is_pure_method(method: Node) -> bool:
+    for child in method.children:
+        if child.kind == 'FunctionDeclaration':
+            for part in child.children:
+                if part.kind == 'Parameters' and part.value.contains('pure'):
+                    return true
+    return false
+
+# Methods are not followed. One that is pure, has a contract, or is strict
+# says so, because nothing shows that it keeps its promise.
+fn method_findings(unit: CompileUnit, strict: bool, only_strict: bool) -> list[Diagnostic]:
+    let found: list[Diagnostic] = []
+    for node in unit.nodes:
+        let declaration = node
+        loop declaration.kind == 'ExportDeclaration' or attribute_wrapper(declaration.kind):
+            declaration := declaration.children.get(declaration.children.len() - 1)
+        if declaration.kind != 'ClassDeclaration':
+            continue
+        let requires_proof = strict or unit.strict_functions.contains(declaration.value)
+        if only_strict and not requires_proof:
+            continue
+        # The reference also reports the contract of a method as code that
+        # is not a function, after the methods of the class.
+        let clauses: list[Diagnostic] = []
+        for member in declaration.children:
+            let clause = first_contract(member)
+            if member.kind != 'ClassMethod' or not (requires_proof or is_pure_method(member) or clause is Node):
+                continue
+            found.append(apply_verification_severity(
+                verification_finding(member.token, 'E0427', `'{declaration.value}.{member.value}' is not verified: it is a method`),
+                requires_proof))
+            if clause is Node:
+                clauses.append(apply_verification_severity(
+                    verification_finding(clause.token, 'E0427', 'this code is not verified: only functions are'),
+                    requires_proof))
+        for finding in clauses:
+            found.append(finding)
+    return found
 
 record ProofVisit:
     index: int64
@@ -235,6 +285,14 @@ async fn verify_unit(unit: CompileUnit, solver: VerificationSolver, entries: lis
             report := VerificationReport { ...report, partial: report.partial + 1 }
         report := (proved ? VerificationReport { ...report, proven: report.proven + 1 } :
                    VerificationReport { ...report, unproven: report.unproven + 1 })
+    # Keep the findings in the order of the source.
+    let at_start: int64 = 0
+    for finding in method_findings(unit, strict, only_strict):
+        loop at_start < entries.len() and entries.get(at_start).line < finding.line:
+            at_start += 1
+        entries.insert(at_start, finding)
+        at_start += 1
+        report := VerificationReport { ...report, skipped: report.skipped + 1 }
     return report
 
 fn apply_verification_severity(issue: Diagnostic, strict: bool) -> Diagnostic:

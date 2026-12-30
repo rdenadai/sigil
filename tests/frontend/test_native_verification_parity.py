@@ -50,6 +50,21 @@ pure fn same(value: Small) -> int32:
     return int32(value)
 """
 
+METHODS = """class Counter:
+    pub count: int32 = 0
+
+    pub fn add(self, value: int32) -> int32:
+        requires value > 0
+        return value
+
+    pub pure fn one(self) -> int32:
+        return 1
+
+pure fn last() -> int32:
+    ensures result >= 0
+    return 1
+"""
+
 
 def findings(diagnostics: str) -> list[tuple[str, str, int, str]]:
     return [
@@ -59,7 +74,7 @@ def findings(diagnostics: str) -> list[tuple[str, str, int, str]]:
 
 
 @pytest.mark.skipif(which("z3") is None, reason="requires z3 on PATH")
-@pytest.mark.parametrize("program", [CALLS, LOOPS, UNMODELLED], ids=["calls", "loops", "unmodelled"])
+@pytest.mark.parametrize("program", [CALLS, LOOPS, UNMODELLED, METHODS], ids=["calls", "loops", "unmodelled", "methods"])
 def test_findings_match_the_reference(
     native_check_binary: Path, tmp_path: Path, capsys: pytest.CaptureFixture[str], program: str
 ) -> None:
