@@ -32,6 +32,9 @@ from tests.frontend.native_check import run_check
         "class Box:\n    x: int32 = 0\nfn main() -> None:\n    let value: Option[Box]",
         "fn main() -> None:\n    let value: array[int32, 4]",
         "fn main() -> None:\n    let value: Object",
+        "fn main() -> None:\n    let (x, y) = (None, 1)",
+        "fn main() -> None:\n    let (a, (x, c)) = (1, (None, 2))",
+        "fn main() -> None:\n    match None:\n        x if 1 == 2 => print(2)\n        _ => print(1)",
     ],
 )
 def test_builtin_and_declaration_errors(tmp_path: Path, request: pytest.FixtureRequest, source: str) -> None:

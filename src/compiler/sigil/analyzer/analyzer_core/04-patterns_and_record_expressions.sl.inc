@@ -223,10 +223,8 @@
         let pattern = arm.children.get(0)
         if not self.check_pattern(pattern, subject, names):
             return ''
-        for name in names.ordered:
-            if name.kind == 'none' and subject_node.kind == 'NoneLiteral':
-                self.error(subject_node.token, 'E0300', `Cannot infer the type of '{name.name}' from None`)
-                return ''
+        if self.invalid_none_binding(pattern, subject_node, subject):
+            return ''
         self.enter_scope()
         for name in names.ordered:
             self.local_names.set(name.name, self.bindings.len())

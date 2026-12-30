@@ -29,6 +29,22 @@
             return fields.get(0)
         return base == 'tuple' and index - slot < fields.len() ? fields.get(index - slot) : ''
 
+    # Only the literal itself lacks an inferred Option element. A call
+    # returning None has an explicit type and is safe to bind.
+    fn invalid_none_binding(self, pattern: Node, value: Node, kind: string) -> bool:
+        if pattern.kind == 'IdentifierPattern' and pattern.value != '_' and value.kind == 'NoneLiteral' and kind == 'none':
+            let name = pattern.value
+            let hint = ''.join(['Declare it on its own, as in `let ', name, ': Option[int32] = None`, or write `_` for this part'])
+            self.error(value.token, 'E0300', `Cannot infer the type of '{name}' from None`, help=hint)
+            return true
+        if pattern.kind == 'TuplePattern' and value.kind == 'TupleLiteral':
+            let parts = self.records.arguments(kind)
+            for i in 0..pattern.children.len():
+                if i < parts.len() and i < value.children.len():
+                    if self.invalid_none_binding(pattern.children.get(i), value.children.get(i), parts.get(i)):
+                        return true
+        return false
+
     fn destructure(self, node: Node) -> None:
         let value = node.children.get(0)
         let pattern = node.children.get(1)
@@ -64,6 +80,8 @@
         if not self.destructured_leaves(pattern, kind, leaves, names):
             return
         let replacing = node.kind == 'DestructuringAssignment'
+        if not replacing and self.invalid_none_binding(pattern, value, kind):
+            return
         if replacing:
             let written: set[string] = {}
             for leaf in leaves:
