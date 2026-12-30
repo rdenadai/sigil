@@ -262,14 +262,45 @@
         # The operands of a method call are only listed inside a frame.
         let previous = self.resumable
         self.resumable := frames
+        let repeated = self.repeated_requests(computation.routine.body, frames, {computation.routine.name})
+        # A frame nests one native call for each resumption, so a computation
+        # that repeats requests takes frames only for what the shapes get wrong.
         let found = false
-        for statement in computation.routine.body:
-            found := found or self.keeps_operands(statement, frames, visited)
+        if repeated < 2:
+            for statement in computation.routine.body:
+                found := found or self.keeps_operands(statement, frames, visited, repeated == 1)
         self.resumable := previous
         return found
 
+    # 2 when a loop makes requests, 1 when a recursive call does, else 0.
+    fn repeated_requests(self, nodes: list[Node], frames: ResumableFrames, path: set[string]) -> int64:
+        let found: int64 = 0
+        for node in nodes:
+            if node.kind == 'LoopStatement' and self.resumable_performs(node, frames, {}):
+                return 2
+            if node.kind == 'ForStatement' and self.resumable_performs(node.children.get(2), frames, {}):
+                return 2
+            if node.kind == 'CallExpression':
+                let target = self.signatures.get(qualified(self.scope, node.value))
+                if target is Signature and self.resumable_reaches(target, frames):
+                    if node.value in path:
+                        found := found > 1 ? found : 1
+                    else:
+                        path.add(node.value)
+                        let inner = self.repeated_requests(target.body, frames, path)
+                        let _ = path.remove(node.value)
+                        found := found > inner ? found : inner
+            let below = self.repeated_requests(node.children, frames, path)
+            found := found > below ? found : below
+        return found
+
     # Whether an operand that requests comes after another value of its expression.
-    fn operand_follows_value(self, node: Node, frames: ResumableFrames) -> bool:
+    fn operand_follows_value(self, node: Node, frames: ResumableFrames, strict: bool) -> bool:
+        # The shapes hold one side of integer arithmetic.
+        if (strict and node.kind == 'BinaryExpression' and node.token.kind in ['+', '-', '*'] and
+            signed(self.node_kind(node)) and not (self.resumable_performs(node.children.get(0), frames, {}) and
+            self.resumable_performs(node.children.get(1), frames, {}))):
+            return false
         if node.kind == 'ChainedComparisonExpression':
             return self.follows_value(node.children, frames)
         return match self.strict_operands(node):
@@ -287,18 +318,18 @@
                 earlier := true
         return false
 
-    fn keeps_operands(self, node: Node, frames: ResumableFrames, visited: set[string]) -> bool:
+    fn keeps_operands(self, node: Node, frames: ResumableFrames, visited: set[string], strict: bool) -> bool:
         if node.kind == 'AssignmentExpression' and node.token.kind != ':=' and node.children.len() == 2:
             if self.resumable_performs(node.children.get(1), frames, {}):
                 return true
-        if self.operand_follows_value(node, frames):
+        if self.operand_follows_value(node, frames, strict):
             return true
         if node.kind == 'CallExpression' and node.value not in visited:
             let target = self.signatures.get(qualified(self.scope, node.value))
             if target is Signature and user_effects(target):
                 visited.add(node.value)
                 for statement in target.body:
-                    if self.keeps_operands(statement, frames, visited):
+                    if self.keeps_operands(statement, frames, visited, strict):
                         return true
         if node.kind == 'ClassMemberAccess' and node.children.len() != 0:
             let call = node.children.get(0)
@@ -309,10 +340,10 @@
                         let method = layout.methods.get(call.value)
                         if method is ClassMethod and self.resumable_reaches(method.signature, frames):
                             for statement in method.signature.body:
-                                if self.keeps_operands(statement, frames, visited):
+                                if self.keeps_operands(statement, frames, visited, strict):
                                     return true
         for child in node.children:
-            if self.keeps_operands(child, frames, visited):
+            if self.keeps_operands(child, frames, visited, strict):
                 return true
         return false
 
