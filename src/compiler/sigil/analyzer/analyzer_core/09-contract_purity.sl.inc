@@ -22,16 +22,17 @@
             let layout = self.classes.get(self.current_class)
             if signature is Signature:
                 name := layout is ClassLayout ? `{layout.node.value}.{signature.name}` : signature.name
-        self.pending_contracts.append(ContractProofRequest(clause, name))
+        self.pending_contracts.append(ContractProofRequest(clause, name, self.current_signature))
 
     fn check_contract_proofs(self) -> None:
         if self.pending_contracts.len() == 0:
             return
         let conditions: list[Node] = []
+        let subjects: list[Option[Signature]] = []
         for request in self.pending_contracts:
-            let clause = request.clause
-            conditions.append(clause.children.get(0))
-        let failures = prove_contract_conditions(conditions, self.module_name, self.exports, self.modules)
+            conditions.append(request.clause)
+            subjects.append(request.routine)
+        let failures = prove_contract_conditions(conditions, self.module_name, self.exports, self.modules, subjects)
         for index in 0..failures.len():
             let failure = failures.get(index)
             if failure is PurityFailure:

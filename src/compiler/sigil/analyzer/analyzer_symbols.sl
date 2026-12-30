@@ -90,6 +90,7 @@ export record PureMethodUse:
     is_static: bool = false
     variant_pattern: string = ''
     variant_part: string = ''
+    clause: string = ''
 
 export class Signature:
     pub name: string

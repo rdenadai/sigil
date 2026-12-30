@@ -38,8 +38,10 @@ const PRIVATE_DRAW = '.test.Draw'
 class ContractProofRequest:
     pub clause: Node
     pub subject: string
+    pub routine: Option[Signature]
 
-    fn new(clause: Node, subject: string):
+    fn new(clause: Node, subject: string, routine: Option[Signature]):
+        self.routine = routine
         self.clause = clause
         self.subject = subject
 

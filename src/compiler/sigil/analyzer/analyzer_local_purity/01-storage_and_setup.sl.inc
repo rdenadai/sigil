@@ -73,6 +73,8 @@ class LocalPurity:
     borrowed_classes: bool = false
     allowed_effect: string = ''
     contract_mode: bool = false
+    contract_routine: Option[Signature] = None
+    contract_clause: string = ''
     active_defaults: set[string] = {}
     type_arguments: map[string, string] = {}
     method_mode: bool = false

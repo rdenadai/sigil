@@ -117,7 +117,7 @@
                 return false
             return self.check_specialized_method(operation, part, call)
         let builds_default = use.bound == CORE_DEFAULT and use.name == 'default'
-        if use.bound == '@operation' or builds_default:
+        if use.bound in ['@operation', '@contract'] or builds_default:
             let failure = prove_operation_purity(kind, use.name, call.token, self.module_name, self.exports, self.modules)
             if failure is not PurityFailure:
                 return true
@@ -126,6 +126,14 @@
             else:
                 let actual = self.records.shown(kind, source_types=true)
                 let method = `{actual}.{use.name}`
+                if use.bound == '@contract':
+                    let clause = ''.join(['`', use.clause, '`'])
+                    let subject = `{clause} clause of '{use.subject}'`
+                    let name = call.target.name
+                    self.error(call.token, 'E0393', `The {subject} must be pure but '{method}' is not`,
+                               note=`'{name}' calls the {subject}`,
+                               help='A contract only reads values, so do this work outside of it')
+                    return false
                 # The concrete operation affects both the caller's body
                 # and the generic target's promise at this specialization.
                 let caller = call.caller

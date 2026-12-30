@@ -528,3 +528,21 @@ fn main() -> None:
         assert "E0401" in result.stderr
         assert "This call breaks the contract of 'valid'" in result.stderr
         assert "This value breaks the contract of 'Step'" in result.stderr
+
+
+@pytest.mark.parametrize(("clause", "value"), [("requires", "x"), ("ensures", "result")])
+def test_generic_contract_checks_the_concrete_equality(tmp_path: Path, clause: str, value: str) -> None:
+    source = f"""class Loud:
+    pub fn equals(self, other: Self) -> bool:
+        print(1)
+        return true
+fn same[T](x: T) -> T:
+    {clause} {value} == {value}
+    return x
+fn main() -> None:
+    let _ = same(Loud())
+"""
+    result = run_program(tmp_path, source, capture_native_output=True)
+    assert result.returncode != 0
+    assert "E0393" in result.stderr
+    assert f"The `{clause}` clause of 'same' must be pure but 'Loud.equals' is not" in result.stderr

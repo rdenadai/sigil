@@ -298,7 +298,17 @@
             let parts = unit.layouts.arguments(container)
             return parts.len() > 0 and self.structural(parts.get(0), unit, {}) ? None : PurityFailure { token: node.token }
         for operand in node.children:
-            if not self.structural(self.kind(operand, module_name), unit, {}):
+            let kind = self.kind(operand, module_name)
+            let routine = self.contract_routine
+            if routine is Signature and token in ['==', '!='] and kind.starts_with('$') and self.active.len() == 0:
+                # A generic contract is checked at every substitution,
+                # including contracts on functions not declared pure.
+                let use = PureMethodUse { receiver: kind, bound: '@contract', name: 'equals',
+                                          subject: routine.name, promised: true, clause: self.contract_clause }
+                if not routine.pure_methods.contains(use):
+                    routine.pure_methods.append(use)
+                continue
+            if not self.structural(kind, unit, {}):
                 return PurityFailure { token: node.token }
         return None
 
@@ -652,13 +662,19 @@ fn contract_write(node: Node) -> Option[PurityFailure]:
     return None
 
 export fn prove_contract_conditions(conditions: list[Node], module_name: string, unit: ModuleExports,
-                                    imports: map[string, ModuleExports]) -> list[Option[PurityFailure]]:
+                                    imports: map[string, ModuleExports],
+                                    subjects: list[Option[Signature]] = []) -> list[Option[PurityFailure]]:
     let proof = LocalPurity(module_name, unit, imports)
     proof.borrowed_inputs := true
     proof.borrowed_classes := true
     proof.contract_mode := true
     let failures: list[Option[PurityFailure]] = []
-    for condition in conditions:
+    for index in 0..conditions.len():
+        let condition = conditions.get(index)
+        if condition.kind == 'ContractClause':
+            proof.contract_routine := subjects.get(index)
+            proof.contract_clause := condition.value
+            condition := condition.children.get(0)
         let written = contract_write(condition)
         failures.append(written is PurityFailure ? written : proof.node(condition, module_name, ''))
     return failures
