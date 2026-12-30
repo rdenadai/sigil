@@ -129,6 +129,10 @@
                 if conflict != '':
                     self.error(node.token, 'E0373', conflict)
                     return ''
+            # A concrete argument can constrain a deferred lambda through
+            # a protocol member even when it does not name its type directly.
+            if dependent.len() != 0:
+                self.records.infer_protocol_arguments(signature.generics, bindings, self.active_generics)
             for index in dependent:
                 let argument = arguments.get(positions.get(index))
                 let value = argument.kind == 'NamedArgument' ? argument.children.get(0) : argument

@@ -698,3 +698,25 @@ fn main():
         "cat\ndog\nany('dog', 'cat')\ndog\ncat\nany('cat', 'cat')\n",
         "",
     )
+
+
+@pytest.mark.e2e
+def test_lambda_infers_input_from_another_arguments_protocol_bound(native_codegen: Path, tmp_path: Path) -> None:
+    (tmp_path / "main.sl").write_text(
+        """protocol Source[T]:
+    fn pull(self) -> T
+
+class Words:
+    pub fn pull(self) -> string:
+        return 'hello'
+
+fn use[E, T: Source[E]](source: T, change: Callable[E, E]) -> E:
+    return change(source.pull())
+
+fn main():
+    print(use(Words(), lambda word => word.upper()))
+""",
+        encoding="utf-8",
+    )
+    result = build_and_run(native_codegen, tmp_path)
+    assert (result.returncode, result.stdout, result.stderr) == (0, "HELLO\n", "")
