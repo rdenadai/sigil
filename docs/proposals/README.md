@@ -282,7 +282,7 @@ markers, then run the generator with all merged proposal files present.
 | [101](101-lazy-iterator-adapters.md) | Lazy Iterator Adapters | accepted | 2026-12-27 | 2026-12-29 |  |  |
 | [102](102-scalar-math-and-checked-integers.md) | Scalar and Matrix Math | accepted | 2026-12-27 | 2026-12-29 |  |  |
 | [103](103-seeded-random-distributions.md) | Seeded Random Distributions | accepted | 2026-12-27 | 2026-12-29 |  |  |
-| [104](104-ip-addresses-and-cidr.md) | IP Addresses and CIDR Networks | accepted | 2026-12-27 | 2026-12-29 |  |  |
+| [104](104-ip-addresses-and-cidr.md) | IP Addresses and CIDR Networks | implemented | 2026-12-27 | 2026-12-29 | 2026-12-30 |  |
 | [105](105-matrix-scalar-mapping.md) | Transforming Iterators and Matrices | accepted | 2026-12-27 | 2026-12-29 |  |  |
 | [106](106-matrix-axis-statistics-and-histograms.md) | Statistics, Regression and Histograms | accepted | 2026-12-27 | 2026-12-29 |  |  |
 | [107](107-unicode-normalization-and-graphemes.md) | Unicode Normalization and Graphemes | accepted | 2026-12-27 | 2026-12-29 |  |  |
