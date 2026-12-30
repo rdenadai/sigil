@@ -66,6 +66,53 @@ pure fn last() -> int32:
 """
 
 
+VALUES = """record Span:
+    first: int32
+    last: int32
+    invariant first <= last
+
+enum Shape:
+    Point
+    Rect { width: int32 }
+
+pure fn width(span: Span) -> int32:
+    requires 0 <= span.first and span.last <= 100
+    ensures result >= 0
+    return span.last - span.first
+
+pure fn area(shape: Shape) -> int32:
+    ensures shape != Shape.Point or result == 0
+    return match shape:
+        Point => 0
+        Rect { width } => width
+
+pure fn pick(value: int32?) -> int32:
+    ensures result > 0
+    return value ?? 0
+"""
+
+LISTS = """pure fn first(items: list[int32]) -> int32:
+    return items.get(0)
+
+pure fn appended() -> int64:
+    ensures result == 3
+    let items = [1, 2]
+    items.append(3)
+    return items.len()
+
+pure fn total(n: int32) -> int64:
+    requires 0 <= n <= 1000
+    ensures 0 <= result <= int64(n) * 1000
+    decreases n
+    return n == 0 ? 0 : int64(n) + total(n - 1)
+
+pure fn two(n: int32) -> int64:
+    requires n == 2
+    ensures total(n) == 3
+    return 0
+"""
+
+
 def findings(diagnostics: str) -> list[tuple[str, str, int, str]]:
     return [
         (item["code"], item["severity"], item["line"], item["message"])
@@ -74,7 +121,8 @@ def findings(diagnostics: str) -> list[tuple[str, str, int, str]]:
 
 
 @pytest.mark.skipif(which("z3") is None, reason="requires z3 on PATH")
-@pytest.mark.parametrize("program", [CALLS, LOOPS, UNMODELLED, METHODS], ids=["calls", "loops", "unmodelled", "methods"])
+@pytest.mark.parametrize("program", [CALLS, LOOPS, UNMODELLED, METHODS, VALUES, LISTS],
+    ids=["calls", "loops", "unmodelled", "methods", "values", "lists"],)
 def test_findings_match_the_reference(
     native_check_binary: Path, tmp_path: Path, capsys: pytest.CaptureFixture[str], program: str
 ) -> None:

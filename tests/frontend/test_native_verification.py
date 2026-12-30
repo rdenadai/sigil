@@ -234,7 +234,7 @@ pure fn same_size(text: string) -> bool:
     assert (result.returncode, result.stderr) == (0, "")
     (diagnostic,) = json.loads(result.stdout)["diagnostics"]
     assert (diagnostic["code"], diagnostic["line"]) == ("E0425", 16)
-    assert diagnostic["note"] == "counterexample: len(text) = 1"
+    assert diagnostic["note"] == "counterexample: text = '...' with 1 character"
 
 
 def test_native_verified_list_reads_keep_unproven_bounds(
@@ -343,8 +343,8 @@ def test_only_proved_lemmas_supply_facts_in_either_declaration_order(
     if valid:
         assert issues == []
     else:
-        assert {issue["code"] for issue in issues} == {"E0425", "E0427"}
-        assert any("without a complete proof" in issue["message"] for issue in issues)
+        assert {issue["code"] for issue in issues} == {"E0425"}
+        assert any("give no fact" in issue["message"] for issue in issues)
 
 
 @pytest.mark.e2e
