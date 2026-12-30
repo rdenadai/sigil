@@ -1,4 +1,14 @@
     fn expression(self, node: Node) -> Result[Operand, CodegenError]:
+        if node.kind == 'EffectDefaultSlot':
+            let global_slot = self.global_slots.get(qualified(self.scope, node.value))
+            if global_slot is not StorageSlot:
+                return Err(unsupported(node))
+            return Ok(self.load_slot(global_slot, global_slot.kind))
+        if node.kind == 'EffectListSnapshot':
+            let source = try self.expression(node.children.get(0))
+            let copy = self.copy_pattern_tail(ListRestBinding(node, source, '0'))
+            self.release(source)
+            return Ok(copy)
         if node.kind == 'EffectWriteInput':
             return self.expression(node.children.get(0))
         # Peel left-associated integer expressions without reordering operands

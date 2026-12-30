@@ -291,6 +291,7 @@ class ScalarFunction:
     effect_returns: bool = false
     effect_clause_output: Option[EffectClauseOutput] = None
     effect_resumption: Option[EffectResumption] = None
+    staged_abort: string = ''
     consuming_resumes: set[string] = {}
     replaced_call: Option[Token] = None
     forwarded_value: Option[Operand] = None

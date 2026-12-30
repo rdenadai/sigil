@@ -408,7 +408,8 @@
     # An immediate request in a known callback needs no captured inputs.
     # Keep a pure scalar suffix at the site of each inner resume. Any
     # intervening outer request still uses the ordinary suspension frame.
-    fn terminal_handler_body(self, statements: list[Node], routine: Signature, subject: Node) -> list[Node]:
+    fn terminal_handler_body(self, statements: list[Node], routine: Signature, subject: Node,
+                             placeholders: Option[list[string]] = None) -> list[Node]:
         if statements.len() != 1 or routine.measure_group != '' or routine.asynchronous:
             return statements
         let returned = statements.get(0)
@@ -440,6 +441,10 @@
             source.measure_group != '' or source.body.len() == 0 or source.generics.names.len() != 0):
             return statements
         let request = source.body.get(0)
+        if request.kind == 'VariableDeclaration' and source.return_type == routine.return_type:
+            if placeholders is list[string] and clause.children.get(0).kind == 'ForStatement':
+                return self.forwarded_range_requests(source, clause, returned, placeholders)
+            return self.delegate_request_prefix(routine, source, returned, nested, clause)
         let suffix: Option[Node] = None
         if request.kind == 'ReturnStatement' and request.children.len() == 1:
             request := request.children.get(0)

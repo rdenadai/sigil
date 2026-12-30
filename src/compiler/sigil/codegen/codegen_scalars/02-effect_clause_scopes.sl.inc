@@ -28,10 +28,14 @@
                 clause.children.get(2).children.len() != 0):
                 return statements
             let action = clause.children.get(0)
-            if (action.kind != 'TryStatement' or action.children.len() != 2 or action.children.get(1).kind != 'FinallyClause'):
-                return statements
-            let protected = action.children.get(0)
-            let binding = self.delegated_answer(protected.children)
+            let wrapped = action.kind == 'TryStatement' and action.children.len() == 2 and action.children.get(1).kind == 'FinallyClause'
+            let binding: Option[Node] = None
+            if wrapped:
+                binding := self.delegated_answer(action.children.get(0).children)
+            else if action.kind == 'ResumeExpression' and action.children.len() == 1:
+                binding := action.children.get(0)
+            else if action.kind == 'ReturnStatement':
+                binding := self.delegated_answer([action])
             if binding is not Node or not self.suspension_input_call(binding):
                 return statements
             let position = routine.parameter_index(call.value)
@@ -68,7 +72,6 @@
                     return statements
                 used.add(binding_node.value)
                 body.append(binding_node)
-            let cleanup = action.children.get(1)
             let extra: list[Node] = []
             if statement.kind == 'ReturnStatement':
                 body.append(last)
@@ -82,7 +85,10 @@
                     extra.append(statements.get(index))
                 if extra.len() == 0:
                     return statements
-            let block = Node('Block', '', protected.token, body)
+            if not wrapped:
+                return [...outer, ...body, ...extra]
+            let cleanup = action.children.get(1)
+            let block = Node('Block', '', action.children.get(0).token, body)
             if extra.len() == 0:
                 outer.append(Node(action.kind, action.value, action.token, [block, cleanup]))
             else:
@@ -104,3 +110,45 @@
                 return None
             result := binding.children.get(binding.children.len() - 1)
         return result.kind == 'ResumeExpression' and result.children.len() == 1 ? result.children.get(0) : None
+
+    # When the first operation belongs to the outer scope, the continuation
+    # is the remainder of the callback under its original, inner handler.
+    # Keep the first answer as a parameter of that branch so that each outer
+    # resume gets independent inner locals and the same enclosing captures.
+    fn delegate_request_prefix(self, routine: Signature, callback: Signature, returned: Node,
+                               nested: Node, clause: Node) -> list[Node]:
+        let first = callback.body.get(0)
+        if (callback.body.len() < 3 or first.value == '_' or routine.parameter_index(first.value) >= 0 or
+            callback.body.get(1).kind != 'VariableDeclaration'):
+            return [returned]
+        let second = callback.body.get(1)
+        let initial = first.children.get(first.children.len() - 1)
+        let next = second.children.get(second.children.len() - 1)
+        let operation = self.effect_key(clause.children.get(clause.children.len() - 2))
+        if (initial.kind != 'PerformExpression' or initial.children.len() != 1 or
+            self.effect_key(initial.children.get(0)) == operation or
+            next.kind != 'PerformExpression' or next.children.len() != 1 or
+            self.effect_key(next.children.get(0)) != operation or
+            self.count_effect_requests(callback.body, operation) != 1 or
+            self.count_effect_requests(callback.body, self.effect_key(initial.children.get(0))) != 1):
+            return [returned]
+        # Retain only the saved binding, not its already executed initializer.
+        let remaining: list[Node] = [...callback.body]
+        remaining.set(0, Node(first.kind, first.value, first.token, []))
+        let branch = Node('EffectBranch', '@delegated', nested.token, remaining)
+        let handled = Node(nested.kind, nested.value, nested.token, [branch, clause])
+        return [first, Node(returned.kind, returned.value, returned.token, [handled])]
+
+    fn handle_delegated_branch(self, node: Node, clause: Node, kind: string) -> Result[Operand, CodegenError]:
+        let subject = node.children.get(0)
+        let first = subject.children.get(0)
+        let second = subject.children.get(1)
+        let request = second.children.get(second.children.len() - 1)
+        let operation = try self.effect_operation(request.children.get(0))
+        let body: list[Node] = []
+        for index in 1..subject.children.len():
+            body.append(subject.children.get(index))
+        let kinds = [self.node_kind(first)]
+        let signature = Signature(subject.value, subject.token, [first], kinds, kind, body, GenericParameters())
+        let suspension = EffectSuspension(signature, operation, request, [], [], [], 0, body, kinds, None)
+        return self.emit_suspension(node, clause, kind, suspension)

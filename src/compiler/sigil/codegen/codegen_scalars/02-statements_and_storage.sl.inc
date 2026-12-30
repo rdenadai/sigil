@@ -132,6 +132,8 @@
             else:
                 let child = node.children.get(0)
                 let operand = try self.expression(child)
+                if node.kind == 'AbortExpression' and self.staged_abort != '':
+                    self.lines.append(`    store i1 true, ptr {self.staged_abort}`)
                 try self.emit_return_value(try self.convert(operand, self.returns, child))
             return Ok(true)
         if node.kind == 'OwnedDeclaration':

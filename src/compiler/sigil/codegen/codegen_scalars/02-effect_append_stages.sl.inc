@@ -126,6 +126,16 @@
         let kinds = suspension.frame_kinds.clone()
         loop cursor < statements.len():
             let binding = statements.get(cursor)
+            if (binding.kind == 'MatchStatement' and binding.value in ['@match.gated', '@match.action'] and
+                stages.len() + 1 == count and cursor > 0 and kinds.get(kinds.len() - 1) == 'bool'):
+                let selected = self.gated_request(binding)
+                if selected is not Node:
+                    return false
+                stages.append(self.binding_stage([binding], [], selected))
+                suspension.stages := stages
+                suspension.remainder := self.suspension_remainder(None, statements, cursor)
+                suspension.frame_kinds := kinds
+                return true
             if (binding.kind not in ['VariableDeclaration', 'ConstantDeclaration'] or used.contains(binding.value)
                 or binding.value == '_' or not self.suspension_type(self.node_kind(binding))):
                 return false
@@ -569,7 +579,13 @@
         for field in node.children:
             if field.kind != 'NamedArgument' or field.children.len() != 1:
                 return None
-            let value = self.stage_field(field.children.get(0), operation, pending, placeholders)
+            let argument = field.children.get(0)
+            let value = self.stage_field(argument, operation, pending, placeholders)
+            if value is None and self.stable_field_input(argument) and self.suspension_type(self.node_kind(argument)):
+                # Receiver field reads precede missing defaults. Keep the
+                # value itself, not a later read from a possibly changed object.
+                let input = Node('EffectWriteInput', '', argument.token, [argument])
+                value := self.stage_binding(input, self.node_kind(argument), pending, placeholders)
             if value is not Node:
                 return None
             supplied.add(field.value)
@@ -583,6 +599,11 @@
             if self.stage_literal(initializer, {}):
                 continue
             let value = self.stage_field(initializer, operation, pending, placeholders)
+            if value is None and initializer.kind == 'Identifier':
+                let global_slot = self.global_slots.get(qualified(layout.scope, initializer.value))
+                if global_slot is StorageSlot and self.suspension_type(global_slot.kind):
+                    let input = Node('EffectDefaultSlot', initializer.value, initializer.token, [])
+                    value := self.stage_binding(input, global_slot.kind, pending, placeholders)
             if value is not Node:
                 return None
             fields.append(Node('NamedArgument', field.name, initializer.token, [value]))
@@ -680,3 +701,11 @@
                 return node
             fields.append(Node('NamedArgument', field.name, initial.token, [value]))
         return Node(node.kind, node.value, node.token, fields)
+
+    fn stable_field_input(self, expression: Node) -> bool:
+        if expression.kind == 'ClassMemberAccess':
+            return (expression.children.len() == 1 and expression.children.get(0).kind == 'ClassMemberAccess' and
+                    expression.children.get(0).children.len() == 0)
+        if expression.kind == 'BinaryExpression':
+            return self.stable_field_input(expression.children.get(0)) and self.stable_field_input(expression.children.get(1))
+        return expression.kind == 'Identifier' or self.stage_literal(expression, {})

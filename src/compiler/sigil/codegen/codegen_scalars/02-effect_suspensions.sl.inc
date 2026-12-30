@@ -13,6 +13,8 @@
         let node = original
         let subject = node.children.get(0)
         if subject.kind == 'EffectBranch':
+            if subject.value == '@delegated':
+                return self.handle_delegated_branch(node, clause, kind)
             return self.handle_match_suspension(node, clause, kind)
         let explicit = self.explicit_default_call(subject)
         if (subject.kind in ['TupleLiteral', 'ListLiteral', 'ArrayLiteral', 'RecordLiteral', 'BinaryExpression', 'Parenthesized', 'CastExpression'] or
@@ -85,8 +87,9 @@
             callbacks := self.confirmed_callback_requests(computation, subject)
         let commands = self.expose_forwarded_requests(computation.body, computation, callbacks=callbacks)
         if forwarding is None and not instance:
+            commands := self.expose_immediate_clause(commands, computation, subject)
             commands := self.delegated_scope(commands, computation, subject)
-            commands := self.terminal_handler_body(commands, computation, subject)
+            commands := self.terminal_handler_body(commands, computation, subject, placeholders=placeholders)
             commands := self.expose_default_calls(commands)
             commands := self.local_suspension_calls(computation, commands, placeholders)
             commands := self.expose_record_requests(commands, self.effect_key(target), placeholders)
@@ -225,8 +228,8 @@
                 prefix_performs := true
                 continue
             if statement.kind in ['ConditionalStatement', 'MatchStatement'] and forwarding is None:
-                if statement.value == '@match.gated':
-                    request_node := statement.children.get(1).children.get(1)
+                if statement.value in ['@match.gated', '@match.action']:
+                    request_node := self.gated_request(statement)
                     fallback_slot := frame_kinds.len() - 1
                     optional_call := true
                 else:
@@ -313,9 +316,9 @@
         let suspension = EffectSuspension(computation, operation, request, cleanup, prefix, saved, outer_bindings,
                                           remainder, frame_kinds, forwarding, prefix_performs=prefix_performs)
         let count_requests = self.count_effect_requests(commands, operation_key)
-        if (node.children.len() == 2 and wrapped is None and forwarding is None and prefix.len() == 0 and
+        if (prefix_operations.len() == node.children.len() - 2 and wrapped is None and forwarding is None and prefix.len() == 0 and
             not instance and (self.wrap_suspended_match_arms(suspension, node, clause, operation_key) or
-            self.wrap_suspended_choices(suspension, node, clause, operation_key))):
+            node.children.len() == 2 and self.wrap_suspended_choices(suspension, node, clause, operation_key))):
             count_requests := 1
         if count_requests != 1:
             if wrapped is Node:
@@ -610,6 +613,10 @@
             # Only descend into the first argument. Later arguments may
             # depend on side effects which must happen before suspension.
             return self.first_effect_suspension(node.children.get(0), saved)
+        if node.kind == 'MapLiteral' and node.children.len() != 0:
+            let entry = node.children.get(0)
+            if entry.kind == 'MapEntry' and self.stage_literal(entry.children.get(0), saved):
+                return self.first_effect_suspension(entry.children.get(1), saved)
         if node.kind == 'StringTemplate':
             for part in node.children:
                 if part.kind != 'TemplateText':
@@ -634,14 +641,6 @@
                  left.kind in ['IntegerLiteral', 'FloatLiteral', 'BooleanLiteral', 'CharLiteral', 'ByteLiteral'])):
                 return self.first_effect_suspension(node.children.get(1), saved)
         return None
-
-    fn count_effect_requests(self, commands: list[Node], operation: string) -> int64:
-        let count: int64 = 0
-        for node in commands:
-            if node.kind == 'PerformExpression' and self.effect_key(node.children.get(node.children.len() - 1)) == operation:
-                count += 1
-            count += self.count_effect_requests(node.children, operation)
-        return count
 
     fn emit_suspended_effect(self, resumption: EffectResumption, discard: string, suspension: EffectSuspension,
                               provider: Option[ScalarFunction] = None, staged: bool = false) -> Result[None, CodegenError]:
@@ -739,7 +738,9 @@
         emitter.consuming_resumes := last_resumes(written)
         emitter.substitutions := self.substitutions
         emitter.effect_returns := true
-        let shape = `[{names.len() + 1} x ptr]`
+        let shape = `[{names.len() + 2} x ptr]`
+        if staged:
+            emitter.staged_abort := emitter.effect_capture(shape, names.len() + 1)
         emitter.effect_handlers := staged ? emitter.effect_capture(shape, 0) : '%outside'
         emitter.effect_signal := '%signal'
         let callback_argument = staged ? '%resume_at' : resumption.callback
@@ -792,4 +793,7 @@
         let produced = self.invoke_split(returned, resumption.callback, `{supplied} {argument.value}, {effect_state}`)
         self.release(argument)
         try self.check_effect_abort()
-        return Ok(Operand { kind: resumption.returned, value: produced, owned: self.needs_storage(resumption.returned) })
+        let value = Operand { kind: resumption.returned, value: produced, owned: self.needs_storage(resumption.returned) }
+        if self.staged_abort != '':
+            try self.unwind_staged_abort(value)
+        return Ok(value)

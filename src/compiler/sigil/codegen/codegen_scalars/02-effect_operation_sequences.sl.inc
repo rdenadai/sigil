@@ -83,13 +83,14 @@
         let returned = self.layouts.llvm_type(first.returned)
         let next_binding = next.statement.children.get(0).children.get(0)
         let source = next_binding.children.get(next_binding.children.len() - 1)
-        let guard = source.kind == 'CoalesceExpression'
+        let match_gate = next_binding.kind == 'MatchStatement'
+        let guard = source.kind == 'CoalesceExpression' or match_gate
         let stored_type = self.layouts.payload_type(first.returned)
         let selected = guard ? continuation.entry_slot(stored_type) : ''
         let id = continuation.next_label()
         if guard:
-            let index = suspension.computation.parameter_index(source.children.get(0).value)
-            continuation.emit_option_guard(suspension, index, resumption, selected, id, false, environment='%environment')
+            let index = match_gate ? suspension.frame_kinds.len() - 1 : suspension.computation.parameter_index(source.children.get(0).value)
+            continuation.emit_option_guard(suspension, index, resumption, selected, id, match_gate, environment='%environment')
         let result = continuation.invoke_split(returned, `@{label}.clause`, ', '.join(arguments))
         if suspension.cleanup.len() != 0:
             # A non-consuming resume leaves this stage's original pending,
@@ -195,3 +196,23 @@
         shared.sort()
         suspension.stage_captures := shared
         return suspension
+
+    fn count_effect_requests(self, commands: list[Node], operation: string) -> int64:
+        let count: int64 = 0
+        for node in commands:
+            if node.kind == 'PerformExpression' and self.effect_key(node.children.get(node.children.len() - 1)) == operation:
+                count += 1
+            count += self.count_effect_requests(node.children, operation)
+        return count
+
+    # The inner clause already owns the result. On an abort, forward it
+    # through the pending clauses without executing their post-resume code.
+    # Ordinary return unwinding still runs their finally and releases locals.
+    fn unwind_staged_abort(self, result: Operand) -> Result[None, CodegenError]:
+        let stop = self.output(`load i1, ptr {self.staged_abort}`)
+        let label = self.next_label()
+        self.lines.append(`    br i1 {stop}, label %staged_abort{label}, label %staged_resume{label}`)
+        self.lines.append(`staged_abort{label}:`)
+        try self.emit_return_value(result)
+        self.lines.append(`staged_resume{label}:`)
+        return Ok(None)

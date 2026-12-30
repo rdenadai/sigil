@@ -1,5 +1,5 @@
     fn suspension_prefix_control(self, statement: Node, saved: list[Node]) -> bool:
-        if statement.kind not in ['LoopStatement', 'ForStatement', 'ConditionalStatement']:
+        if statement.kind not in ['LoopStatement', 'ForStatement', 'ConditionalStatement', 'AssignmentExpression']:
             return false
         let local_names: set[string] = {}
         for declaration in saved:
@@ -372,7 +372,7 @@
         return kind != 'none' and self.layouts.available(kind)
 
     fn suspension_prefix_expression(self, node: Node) -> bool:
-        if node.kind == 'EffectWriteInput':
+        if node.kind in ['EffectWriteInput', 'EffectListSnapshot', 'EffectDefaultSlot']:
             return true
         if node.kind == 'MatchExpression' and node.value == '@match.gate':
             return true
@@ -420,7 +420,7 @@
             last.kind != 'ReturnStatement' or last.children.len() != 1):
             return false
         let dispatch = last.children.get(0)
-        if dispatch.kind != 'MatchExpression' or dispatch.children.get(0).kind != 'Identifier':
+        if dispatch.kind != 'MatchExpression' or not self.suspension_input_call(dispatch.children.get(0)):
             return false
         if self.clause_capture_names(clause).len() != 0:
             return false
@@ -545,7 +545,7 @@
         return true
 
     fn suspension_input_call(self, node: Node) -> bool:
-        if node.kind == 'EffectWriteInput':
+        if node.kind in ['EffectWriteInput', 'EffectListSnapshot', 'EffectDefaultSlot']:
             return true
         if node.kind == 'ClassMemberAccess' and node.children.len() == 1:
             let info = self.kinds.get(key(node.kind, node.token, node.value))
@@ -652,7 +652,16 @@
                 return None
             return self.branch_request(first.children.get(1), constants, saved)
         if node.kind == 'ConditionalStatement':
-            return self.branch_request(node.children.get(0).children.get(0), constants, saved)
+            for branch in node.children:
+                if branch.kind == 'ElseStatement':
+                    return None
+                let condition = branch.children.get(0)
+                if condition.kind != 'BooleanLiteral' or condition.value != 'false':
+                    return self.branch_request(condition, constants, saved)
+            return None
+        if (node.kind == 'LogicalExpression' and node.token.value not in ['and', 'or'] and
+            self.stage_literal(node.children.get(0), saved)):
+            return self.branch_request(node.children.get(1), constants, saved)
         if node.kind in ['CallExpression', 'ListLiteral', 'ArrayLiteral', 'Parenthesized', 'CastExpression', 'LogicalExpression']:
             if node.children.len() == 0:
                 return None
@@ -670,9 +679,15 @@
     # both the continuation frame and the active handler chain.
     fn clause_environment(self, clause: Node, outer: string, shared: list[string] = []) -> Result[string, CodegenError]:
         let names = shared.len() == 0 ? self.clause_capture_names(clause) : shared
-        let shape = `[{names.len() + 1} x ptr]`
+        let shape = `[{names.len() + 2} x ptr]`
         let environment = self.entry_slot(shape)
         self.lines.append(`    store ptr {outer}, ptr {environment}`)
+        # Distinguish an explicit abort from a clause's ordinary return.
+        # Only the active handler shares this flag across its pending frames.
+        let stopped = self.entry_slot('i1')
+        self.lines.append(`    store i1 false, ptr {stopped}`)
+        let address = self.output(`getelementptr inbounds {shape}, ptr {environment}, i32 0, i32 {names.len() + 1}`)
+        self.lines.append(`    store ptr {stopped}, ptr {address}`)
         for index in 0..names.len():
             let slot = self.values.get(names.get(index))
             if slot is not StorageSlot:
