@@ -422,7 +422,7 @@
             let actual = self.expression_type(argument, wanted)
             if actual == '':
                 return ''
-            if self.records.junction(actual) and not self.records.junction_parameter(wanted) and wanted != 'bool':
+            if self.records.junction(actual) and not self.records.takes_junction(wanted, actual) and wanted != 'bool':
                 if not self.junction_argument_fits(wanted, actual, argument, 0):
                     self.skip(argument.token)
                     return ''

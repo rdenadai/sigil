@@ -284,9 +284,9 @@
                 return ''
             let wanted = types.get(position)
             let actual = self.expression_type(argument, wanted)
-            if self.records.base(result) == 'Task' and self.records.junction(actual) and not self.records.junction_parameter(wanted) and wanted != 'bool':
+            if self.records.base(result) == 'Task' and self.records.junction(actual) and not self.records.takes_junction(wanted, actual) and wanted != 'bool':
                 return self.junction_task_error(node.token)
-            if (indices is list[string] and self.records.junction(actual) and not self.records.junction_parameter(wanted) and
+            if (indices is list[string] and self.records.junction(actual) and not self.records.takes_junction(wanted, actual) and
                 wanted != 'bool' and self.junction_argument_fits(wanted, actual, argument, 0)):
                 if node.children.len() != count:
                     self.skip(argument.token)

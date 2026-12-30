@@ -474,6 +474,9 @@
     pub fn junction(self, kind: string) -> bool:
         return self.base(kind) in ['any', 'all']
 
+    pub fn takes_junction(self, target: string, actual: string) -> bool:
+        return self.junction_parameter(target) or self.base(target) == 'Union' and self.accepts(target, actual)
+
     pub fn junction_parameter(self, kind: string) -> bool:
         let payload = kind
         loop self.base(payload) == 'Option':

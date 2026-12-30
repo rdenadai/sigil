@@ -357,7 +357,7 @@
                     return ''
                 continue
             if (signature.native_intrinsic == '' and
-                self.records.junction(actual) and not self.records.junction_parameter(wanted) and wanted != 'bool' and
+                self.records.junction(actual) and not self.records.takes_junction(wanted, actual) and wanted != 'bool' and
                 self.junction_argument_fits(wanted, actual, value, 0)):
                 if self.records.holds_task(result):
                     return self.junction_task_error(node.token)

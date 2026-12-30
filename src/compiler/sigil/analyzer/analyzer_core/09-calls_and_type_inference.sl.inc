@@ -239,7 +239,7 @@
                 if help != '':
                     self.error(value.token, 'E0300', `Cannot use {self.records.shown(actual)} as an element of Matrix[{wanted}]`, help=help)
                     break
-            if self.records.junction(actual) and not self.records.junction_parameter(wanted) and wanted != 'bool':
+            if self.records.junction(actual) and not self.records.takes_junction(wanted, actual) and wanted != 'bool':
                 if self.records.base(signature.return_type) == 'Task':
                     return self.junction_task_error(node.token)
                 let refined = self.records.refinements.get(wanted)
