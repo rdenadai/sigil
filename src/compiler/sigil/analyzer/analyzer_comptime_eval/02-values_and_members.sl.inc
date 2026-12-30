@@ -367,6 +367,22 @@
             return Err(unsupported(member))
         let family = self.records.base(receiver.kind)
         let count = member.children.len()
+        if member.value in ['add', 'subtract', 'multiply', 'divide', 'negate'] and (integer_type(receiver.kind) or
+            floating_type(receiver.kind) or self.records.record_arithmetic(receiver.kind, member.value) is Signature):
+            let operator = match member.value:
+                'add' => '+'
+                'subtract' or 'negate' => '-'
+                'multiply' => '*'
+                _ => '/'
+            let token = Token { ...member.token, kind: operator, value: operator }
+            let operation = Node('BinaryExpression', operator, token, [])
+            if member.value == 'negate' and count == 0:
+                return self.constant_operator(operation, receiver, None, depth + 1)
+            if count == 1 and member.value != 'negate':
+                let argument = member.children.get(0)
+                let value = argument.kind == 'NamedArgument' ? argument.children.get(0) : argument
+                let other = try self.constant_typed_expression(value, receiver.kind, locals, depth + 1)
+                return self.constant_operator(operation, receiver, other, depth + 1, receiver.kind)
         if family == 'Matrix' and receiver.variant == 'vector' and count == 0:
             if member.value == 'rank':
                 return Ok(ConstantValue('int64', 1))

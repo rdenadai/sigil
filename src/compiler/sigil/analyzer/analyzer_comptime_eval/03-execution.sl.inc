@@ -38,7 +38,32 @@
             if not self.records.class_layouts.contains(family) and family not in ['array', 'list', 'set', 'map']:
                 same := (try constant_binary('==', left, right)).number != 0
             return Ok(boolean_value(same != (node.value == 'is not')))
-        return constant_binary(operator, left, right, wide)
+        return self.constant_operator(node, left, right, depth + 1, wide)
+
+    # The operands have already been evaluated. Use locals so dispatching to a
+    # user method or generated record function never repeats their effects.
+    fn constant_operator(self, node: Node, left: ConstantValue, right: Option[ConstantValue],
+                         depth: int64, hint: string = '') -> Result[ConstantValue, ConstantProblem]:
+        let operator = node.token.kind
+        let method = right is None and operator == '-' ? 'negate' : arithmetic_method(operator)
+        if method != '' and (self.constant_class(left.kind) is ClassLayout or self.records.get(left.kind) is RecordLayout):
+            let scope = ConstantScope({'.left': left})
+            let args: list[Node] = []
+            if right is ConstantValue:
+                scope.values.set('.right', right)
+                args.append(Node('Identifier', '.right', node.token, []))
+            let owner = self.constant_class(left.kind)
+            if owner is ClassLayout and self.records.has_core_method(left.kind, method):
+                let invocation = Node('CallExpression', method, node.token, args)
+                return self.constant_object_member(left, owner, invocation, scope, depth + 1, not left.frozen)
+            let declared = self.records.record_arithmetic(left.kind, method)
+            if declared is Signature:
+                let operands = [Node('Identifier', '.left', node.token, []), ...args]
+                let invocation = Node('CallExpression', declared.name, node.token, operands)
+                return self.evaluate_signature(invocation, declared, scope, depth + 1, self.defining_module(declared, self.comptime_module))
+        if right is ConstantValue:
+            return constant_binary(operator, left, right, hint)
+        return constant_unary(operator, left)
 
     # Preserve the members for further operations. Conditions read the cached
     # reduction, including the empty identities any() = false and all() = true.
@@ -52,15 +77,15 @@
         let kind = self.records.base(hint) == mode ? hint : self.records.apply_type(mode, types)
         return ConstantValue(kind, truth ? 1 : 0, items=items)
 
-    fn constant_unary_members(self, operator: string, value: ConstantValue, depth: int64) -> Result[ConstantValue, ConstantProblem]:
+    fn constant_unary_members(self, node: Node, value: ConstantValue, depth: int64) -> Result[ConstantValue, ConstantProblem]:
         self.steps += 1
         if self.steps > MAX_STEPS or depth > MAX_DEPTH:
             return Err(step_limit())
         if not self.records.junction(value.kind):
-            return constant_unary(operator, value)
+            return self.constant_operator(node, value, None, depth + 1)
         let items: list[ConstantValue] = []
         for member in value.items:
-            items.append(try self.constant_unary_members(operator, member, depth + 1))
+            items.append(try self.constant_unary_members(node, member, depth + 1))
         return Ok(self.constant_junction(self.records.base(value.kind), items))
 
     fn constant_binary_members(self, node: Node, left: ConstantValue, right: ConstantValue,
@@ -74,7 +99,7 @@
             if node.token.kind == 'IN' or node.value == 'not in':
                 let contains = try self.constant_membership(left, right, depth)
                 return Ok(boolean_value(contains != (node.value == 'not in')))
-            return constant_binary(node.token.kind, left, right, hint)
+            return self.constant_operator(node, left, right, depth + 1, hint)
         let mode = self.records.base(first ? left.kind : right.kind)
         let items: list[ConstantValue] = []
         let lhs = first ? left.items : [left]

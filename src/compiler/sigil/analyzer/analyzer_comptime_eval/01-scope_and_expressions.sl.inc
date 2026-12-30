@@ -4,11 +4,12 @@ import std.formats.regex as regex
 from std.formats.regex import Match, Regex, RegexError
 from analyzer_classes import ClassLayout, ClassMethod
 from analyzer_comptime_math import ConstantProblem, ConstantValue, boolean_value, constant_binary, constant_cast, constant_failure, constant_text, constant_unary, floating_value, string_value
-from analyzer_scalars import fits_int32, fitting_decimal, floating_type, integer_literal, integer_type, minimum_integer_magnitude, refinement_storage, type_name
+from analyzer_scalars import arithmetic_method, fits_int32, fitting_decimal, floating_type, integer_literal, integer_type, minimum_integer_magnitude, refinement_storage, type_name
 from analyzer_symbols import Binding, Signature
 from analyzer_records import EnumLayout, JSON_MODULE, JSON_TYPE, ModuleExports, RecordField, RecordLayout, RecordLayouts, RefinementLayout
 from analyzer_text_literals import byte_literal_value
 from source_text import decode_source_text
+from lexer_core import Token
 from parser_ast import Node
 
 const MAX_DEPTH: int64 = 128
@@ -177,7 +178,7 @@ export class ConstantEvaluator:
             if node.token.kind == '-' and child.kind == 'IntegerLiteral' and minimum_integer_magnitude(child.value):
                 return Ok(ConstantValue('int64', int64.lowest()))
             let value = try self.evaluate(child, locals, depth + 1, hint)
-            return self.constant_unary_members(node.token.kind, value, depth + 1)
+            return self.constant_unary_members(node, value, depth + 1)
         if node.kind == 'ChainedComparisonExpression':
             # Evaluate a shared middle operand once and stop at the first false pair.
             let operators = node.children.get(0).children
