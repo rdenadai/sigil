@@ -5,6 +5,7 @@ from pathlib import Path
 
 import pytest
 
+from src.runtime_sources import RuntimeParts
 from tests.frontend.native_check import run_check
 from tests.frontend.test_native_objects import build_and_run
 
@@ -176,7 +177,7 @@ async fn main() -> None:
 """,
         encoding="utf-8",
     )
-    result = build_and_run(native_codegen, tmp_path)
+    result = build_and_run(native_codegen, tmp_path, runtime=RuntimeParts(async_runtime=True))
     assert (result.returncode, result.stdout, result.stderr) == (0, "1\n", "")
 
 
