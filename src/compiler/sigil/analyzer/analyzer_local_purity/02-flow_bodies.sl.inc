@@ -10,6 +10,11 @@
             return self.flow.frames.get(previous)
         let frame = self.flow.create(signature.name)
         self.contexts.set(identity, frame.index)
+        if types.len() > 0:
+            let choices: list[string] = []
+            for key in keys:
+                choices.append(types.get(key, ''))
+            self.frame_arguments.set(frame.index, choices)
         let layout = self.classes.get(owner)
         self.names.set(frame.index, layout is ClassLayout ? `{layout.node.value}.{signature.name}` : signature.name)
         frame.declared_pure := signature.pure
@@ -313,7 +318,7 @@
                 let cell = self.scan_value(frame, child, module_name)
                 let name = node.kind == 'TupleLiteral' ? `{index}` : '*'
                 if node.kind == 'TupleLiteral':
-                    self.copy_keys(frame, child, module_name, self.kind(child, module_name), cell)
+                    self.copy_keys(frame, node, module_name, self.kind(child, module_name), cell)
                 let _ = arena.join(arena.field(value, name), cell)
             if node.kind in ['MapLiteral', 'SetLiteral']:
                 let unit = self.units.get(module_name)

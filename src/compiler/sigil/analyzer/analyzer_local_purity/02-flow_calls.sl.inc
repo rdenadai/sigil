@@ -314,8 +314,8 @@
             let protocol_type = unit.layouts.protocol_layout(info.reference_name)
             if protocol_type is RecordLayout:
                 let method = protocol_type.methods.get(node.value)
-                if node.value == 'to_string' and protocol_type.name == CORE_STRINGABLE:
-                    return self.operate(frame, node, module_name, info.reference_name, 'to_string', [receiver])
+                if self.core_operation(protocol_type.name, node.value) and info.reference_module == '@protocol-method':
+                    return self.operate(frame, node, module_name, info.reference_name, node.value, [receiver, ...arguments])
                 if (method is ClassMethod and method.signature.finish_parameter == '' and frame.declared_pure and
                     info.reference_module == '@bound-method' and method.signature.effects.len() == 0 and
                     method.signature.parameters.len() == arguments.len() and not self.can_change(info.inferred)):

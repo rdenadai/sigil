@@ -6,6 +6,15 @@
                 return `{parts.get(parts.len() - 1)}:{cause.line}`
         return `line {cause.line}`
 
+    fn supplied_argument(self, unit: ModuleExports, bound: string, choices: list[string]) -> string:
+        if choices.contains(bound):
+            return bound
+        for part in self.text_parts(bound, unit):
+            let supplied = self.supplied_argument(unit, part, choices)
+            if supplied != '':
+                return supplied
+        return ''
+
     fn first_impurity(self, frame: Frame) -> Option[PurityFailure]:
         let facts = frame.facts
         let choice = self.first_of(frame)
@@ -29,11 +38,30 @@
                 let index = steps.len() - 1
                 let origin = steps.get(index)
                 let unit = self.units.get(origin.home)
+                let concrete = step.bound_type
+                # Collapse consecutive specializations that pass this same
+                # argument through. A wrapper may nest it in a collection.
+                loop index > 0:
+                    let caller = steps.get(index - 1)
+                    let home = self.units.get(caller.home)
+                    if home is not ModuleExports or caller.callee == '':
+                        break
+                    let choices = self.frame_arguments.get(int64(caller.callee))
+                    if choices is not list[string]:
+                        break
+                    let argument = self.supplied_argument(home, concrete, choices)
+                    if argument == '':
+                        break
+                    concrete := argument
+                    let _ = steps.pop()
+                    index -= 1
+                    origin := caller
+                    unit := home
                 if unit is ModuleExports:
-                    let actual = unit.layouts.shown(step.bound_type, source_types=true)
+                    let actual = unit.layouts.shown(concrete, source_types=true)
                     let prefix = origin.bound_type == '' ? origin.text.split(' with ').get(0) : origin.text
                     steps.set(index, Cause { ...origin, text: `{prefix} with {actual}`,
-                                            bound_type: step.bound_type, callee: step.callee })
+                                            bound_type: concrete, callee: step.callee })
                     continue
             steps.append(step)
         if steps.len() == 0:

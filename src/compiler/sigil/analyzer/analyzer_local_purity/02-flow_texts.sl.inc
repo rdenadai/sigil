@@ -1,5 +1,11 @@
     # The compiler invokes methods implicitly when it shows a value, compares
     # elements, or re-indexes keys after a copy. The receiver can be a subclass.
+    fn core_operation(self, protocol_name: string, name: string) -> bool:
+        return ((name == 'to_string' and protocol_name == CORE_STRINGABLE) or
+                (name == 'equals' and protocol_name in [CORE_EQUATABLE, CORE_HASHABLE, CORE_COMPARABLE]) or
+                (name == 'hash' and protocol_name == CORE_HASHABLE) or
+                (name == 'compare' and protocol_name == CORE_COMPARABLE))
+
     fn core_call(self, frame: Frame, site: Node, module_name: string, owner: ClassLayout, method: ClassMethod,
                  cells: list[int64], overriding: bool = false, receiver_kind: string = '', bound_type: string = '',
                  description: string = '') -> int64:
@@ -210,30 +216,33 @@
                     break
         return result
 
-    fn compare(self, frame: Frame, site: Node, module_name: string, kind: string, left: int64, right: int64) -> None:
-        let _ = self.operate(frame, site, module_name, kind, 'equals', [left, right])
-        let _ = self.operate(frame, site, module_name, kind, 'equals', [right, left])
-        self.copy_keys(frame, site, module_name, kind, left)
-        self.copy_keys(frame, site, module_name, kind, right)
+    fn compare(self, frame: Frame, site: Node, module_name: string, kind: string, left: int64, right: int64,
+               argument: string = '') -> None:
+        let _ = self.operate(frame, site, module_name, kind, 'equals', [left, right], argument)
+        let _ = self.operate(frame, site, module_name, kind, 'equals', [right, left], argument)
+        self.copy_keys(frame, site, module_name, kind, left, argument)
+        self.copy_keys(frame, site, module_name, kind, right, argument)
 
-    fn look_up(self, frame: Frame, site: Node, module_name: string, kind: string, element: int64, value: int64) -> None:
-        let _ = self.operate(frame, site, module_name, kind, 'hash', [element])
-        let _ = self.operate(frame, site, module_name, kind, 'hash', [value])
-        self.compare(frame, site, module_name, kind, element, value)
+    fn look_up(self, frame: Frame, site: Node, module_name: string, kind: string, element: int64, value: int64,
+               argument: string = '') -> None:
+        let _ = self.operate(frame, site, module_name, kind, 'hash', [element], argument)
+        let _ = self.operate(frame, site, module_name, kind, 'hash', [value], argument)
+        self.compare(frame, site, module_name, kind, element, value, argument)
 
-    fn copy_keys(self, frame: Frame, site: Node, module_name: string, kind: string, value: int64) -> None:
+    fn copy_keys(self, frame: Frame, site: Node, module_name: string, kind: string, value: int64, argument: string = '') -> None:
         let unit = self.units.get(module_name)
         if unit is not ModuleExports or self.structural(kind, unit, {}):
             return
         if kind.starts_with('$'):
             let _ = self.operate(frame, site, module_name, kind, 'copy()', [value])
+        let bound = argument == '' and self.type_arguments.values().contains(kind) ? kind : argument
         let key = self.key_type(kind, unit)
         if key != '':
             let keys = value >= 0 ? self.flow.arena.field(value, '*') : -1
-            self.look_up(frame, site, module_name, key, keys, keys)
+            self.look_up(frame, site, module_name, key, keys, keys, bound)
         for member in self.text_parts(kind, unit):
             let part = value >= 0 ? self.flow.arena.collapse(value) : -1
-            self.copy_keys(frame, site, module_name, member, part)
+            self.copy_keys(frame, site, module_name, member, part, bound)
 
     # Comparing with None reads only the presence tag. With different
     # operand types either value can supply an equality or ordering method.

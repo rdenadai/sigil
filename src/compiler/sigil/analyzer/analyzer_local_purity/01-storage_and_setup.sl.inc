@@ -6,7 +6,7 @@ from analyzer_classes import ClassField, ClassLayout, ClassMethod
 from analyzer_collections import collection_argument, map_needle_index, mutates_collection
 from analyzer_effects import EffectOperations
 from analyzer_purity import PurityFailure
-from analyzer_records import CORE_STRINGABLE, EnumLayout, FROM_JSON, JSON_MODULE, ModuleExports, RecordField, RecordLayout, RefinementLayout
+from analyzer_records import CORE_COMPARABLE, CORE_EQUATABLE, CORE_HASHABLE, CORE_STRINGABLE, EnumLayout, FROM_JSON, JSON_MODULE, ModuleExports, RecordField, RecordLayout, RefinementLayout
 from analyzer_symbols import Annotation, Binding, GenericParameters, PureMethodUse, Signature
 from analyzer_text import text_scalar
 from lexer_core import Token
@@ -77,6 +77,7 @@ class LocalPurity:
     contract_clause: string = ''
     active_defaults: set[string] = {}
     type_arguments: map[string, string] = {}
+    frame_arguments: map[int64, list[string]] = {}
     method_mode: bool = false
     checking_pure_body: bool = false
     owns_receiver: bool = false
