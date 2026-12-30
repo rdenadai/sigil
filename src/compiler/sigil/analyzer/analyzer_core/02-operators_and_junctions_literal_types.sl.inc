@@ -303,6 +303,16 @@
                         return ''
                     kinds.set(index, placed)
         self.close_open_arms(values, kinds)
+        # A generic element cannot dictate the type of a nonempty value.
+        # Once siblings have supplied their evidence, its shape can still
+        # close an empty nested literal, as in list[tuple[string, list[T]]].
+        if hint == '' and contextual_element != '':
+            for index in 0..kinds.len():
+                let kind = kinds.get(index)
+                if self.is_open(kind):
+                    let closed = self.close_type(kind, contextual_element)
+                    self.close_literal(values.get(index), closed)
+                    kinds.set(index, closed)
         if family == 'list' and hint == '':
             if expected_family == 'Union' and kinds.contains('none'):
                 let fitting: list[string] = []
