@@ -140,6 +140,8 @@ export class Program:
                 let target = self.modules.get(node.value, -1)
                 if target < 0:
                     continue
+                if node.children.len() == 0:
+                    modules.set(node.value.split('.').pop() ?? node.value, target)
                 for child in node.children:
                     if child.kind == 'ModuleAlias':
                         modules.set(child.value, target)

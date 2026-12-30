@@ -18,8 +18,11 @@ export class CompileUnit:
     pub verification_solver: string = ''
     pub verification_strict: bool = false
     pub strict_functions: set[string] = {}
-    pub verified_tail_calls: set[string] = {}
+    # The checks that `--verify=remove` leaves out: calls that skip the checks at entry, and other checks.
+    pub verified_calls: set[string] = {}
     pub verified_arithmetic: set[string] = {}
+    # The functions that need a second entry, without those checks.
+    pub proven_entries: set[string] = {}
 
     fn new(filename: string, nodes: list[Node], analysis: ScalarAnalysis, source: list[string]):
         self.filename = filename

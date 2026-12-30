@@ -88,12 +88,6 @@ export class Obligation:
     pub states: list[NamedTerm] = []
     pub in_loop: bool = false
     pub key: string = ''
-    # The check that a build can leave out when this holds.
-    pub removal: string = ''
-    # One of the checks that a proven recursive call skips. All of one call have to hold.
-    pub recursive_entry: bool = false
-    # A check at entry that a recursive call skips as well: without it no call can be proven.
-    pub entry_guard: bool = false
 
     fn new(text: string, token: Token, goal: string, path: string, facts: int64):
         self.text = text
@@ -117,6 +111,26 @@ export class Subject:
         self.unit = unit
         self.node = node
 
+# A check of the program that a build can leave out, as `--verify=remove` does.
+export class CheckSite:
+    # The key by which code generation finds it.
+    pub site: string
+    # 'assert' for one of the source, 'call' for the checks that a call runs, 'check' for any other.
+    pub kind: string
+    # What must hold so that it holds, and that it does not stop the program in another way.
+    pub needs: set[string] = {}
+    # The functions that run in it, of which only the contract was read.
+    pub uses: set[string] = {}
+    # The clauses that it tests.
+    pub clauses: list[Node] = []
+    # The called function of a call.
+    pub unit: int64 = -1
+    pub name: string = ''
+
+    fn new(site: string, kind: string):
+        self.site = site
+        self.kind = kind
+
 export class Conditions:
     pub script: Script
     pub obligations: list[Obligation]
@@ -129,6 +143,9 @@ export class Conditions:
     # The lemmas that it calls, and the functions in those calls.
     pub rests: set[string]
     pub unit: int64
+    pub checks: map[string, CheckSite] = {}
+    # The operations of the function itself that can stop it, with what must hold so that they do not.
+    pub traps: map[string, set[string]] = {}
 
     fn new(script: Script, obligations: list[Obligation], parameters: list[NamedTerm], calls: list[CallShown],
            partial: bool, has_loop: bool, uses: set[string], rests: set[string], unit: int64):
@@ -359,6 +376,14 @@ export class Follower:
     clauses: int64 = 0
     defined: set[string] = {}
     memos: map[string, Memo] = {}
+    pub checks: map[string, CheckSite] = {}
+    pub traps: map[string, set[string]] = {}
+    # The checks of the program that run in the code that is followed now.
+    watching: list[CheckSite] = []
+    # Set while the condition of a type is read, which is code of another function.
+    foreign: int64 = 0
+    # Set while a loop's measure is computed to compare it, which code generation does in a second place.
+    copy_mark: string = ''
     subject_target: Option[Target] = None
     entry_measure: Option[Term] = None
 
@@ -379,28 +404,54 @@ export class Follower:
             self.script.add_fact(fact)
 
     fn is_code_of_function(self) -> bool:
-        return not self.trusting and self.open.len() <= 1
+        return not self.trusting and self.foreign == 0 and self.open.len() <= 1
 
-    fn oblige(self, goal: string, text: string, node: Node, message: string = '', removal: string = '',
-              tail: string = '') -> None:
-        let key = `{node_site(node)}|{text}`
+    # Whether a check that runs here is one of the verified function.
+    fn is_own_check(self) -> bool:
+        return self.site is None and self.is_code_of_function()
+
+    # Collect what a check of the program needs, when it is one that a build can leave out.
+    fn watch(self, direct: bool, place: string, kind: string, clauses: list[Node]) -> bool:
+        if not direct:
+            return false
+        let site = `{place}{self.copy_mark}`
+        let found = self.checks.get(site)
+        if found is not CheckSite:
+            let made = CheckSite(site, kind)
+            made.clauses := clauses
+            self.checks.set(site, made)
+        let check = self.checks.get(site)
+        if check is CheckSite:
+            self.watching.append(check)
+        return true
+
+    fn unwatch(self, watched: bool) -> None:
+        if watched:
+            let _ = self.watching.pop()
+
+    fn oblige(self, goal: string, text: string, node: Node, message: string = '', trap: string = '') -> None:
+        # Each copy of a measure is its own place: the proof of one does not hold for the other.
+        let key = `{node_site(node)}{self.copy_mark}|{text}`
         if self.unrun:
             # No check of it runs, so nothing stops the program here: what follows counts only where the goal holds.
             if not self.trusting and goal != 'true':
-                self.add_obligation(goal, text, node, message, key, '')
+                self.add_obligation(goal, text, node, message, key)
             self.path := self.script.both(self.path, goal)
             return
-        let removes = removal != '' and self.site is None and self.is_code_of_function()
-        if not self.trusting and (goal != 'true' or removes or tail != ''):
-            self.add_obligation(goal, text, node, message, key, removes ? removal : '')
-            if tail != '':
-                let made = self.obligations.get(self.obligations.len() - 1)
-                made.removal := tail
-                made.recursive_entry := true
+        if trap != '' and self.is_own_check():
+            let place = `{trap}{self.copy_mark}`
+            let needs = self.traps.get(place, {})
+            needs.add(key)
+            self.traps.set(place, needs)
+        if not self.trusting:
+            for check in self.watching:
+                check.needs.add(key)
+        if not self.trusting and goal != 'true':
+            self.add_obligation(goal, text, node, message, key)
         if not self.refused.contains(key):
             self.assume(goal)
 
-    fn add_obligation(self, goal: string, text: string, node: Node, message: string, key: string, removal: string) -> None:
+    fn add_obligation(self, goal: string, text: string, node: Node, message: string, key: string) -> None:
         let token = node.token
         let place = ''
         let around = self.site
@@ -418,12 +469,16 @@ export class Follower:
             made.states.append(NamedTerm(name, value))
         made.in_loop := self.inside > 0
         made.key := key
-        made.removal := removal
         self.obligations.append(made)
 
-    fn require_checks(self, checks: list[Check], node: Node, removal: string = '') -> None:
+    fn require_checks(self, checks: list[Check], node: Node, kind: string = '', operator: string = '') -> None:
         for check in checks:
-            self.oblige(check.goal, check.text, node, removal=check.trap == 'overflow' ? removal : '')
+            let name = match check.trap:
+                'overflow' => operator
+                'zero' => 'divisor'
+                _ => check.trap
+            let trap = name == '' ? '' : arithmetic_proof_site(node.token, kind, name)
+            self.oblige(check.goal, check.text, node, trap=trap)
 
     # Ask whether the facts since `before` can hold, because everything follows from a contradiction.
     fn check_consistency(self, text: string, node: Node, before: int64) -> None:
@@ -584,9 +639,8 @@ export class Follower:
             return clause.value
         return source_between(self.facts().unit.source, clause.token, end.token)
 
-    fn check_clause(self, clause: Node, site: Node, tail: string = '') -> Result[None, Gap]:
+    fn check_clause(self, clause: Node, site: Node) -> Result[None, Gap]:
         let goal = try self.clause_truth(clause.children.get(0))
         let tick = '`'
-        let removal = clause.value == 'ensures' ? arithmetic_proof_site(clause.token, 'contract', 'ensures') : ''
-        self.oblige(goal, `{tick}{self.clause_text(clause)}{tick}`, site, clause_message(clause), removal, tail)
+        self.oblige(goal, `{tick}{self.clause_text(clause)}{tick}`, site, clause_message(clause))
         return Ok(None)

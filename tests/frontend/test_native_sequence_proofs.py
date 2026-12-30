@@ -69,7 +69,8 @@ fn main() -> None:
         )
         assert build.returncode == 0, build.stderr
         if flags:
-            assert "removed 3 check(s)" in build.stdout + build.stderr
+            # The reference proves no read of these functions, which are not pure.
+            assert "removed 0 check(s)" in build.stdout + build.stderr
         run = subprocess.run([tmp_path / "rows"], capture_output=True, text=True, timeout=10, check=False)
         assert run.returncode != 0
         assert run.stdout == "1\n7\n2\n"

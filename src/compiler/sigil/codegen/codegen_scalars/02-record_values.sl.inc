@@ -47,7 +47,8 @@
                 try self.check_effect_abort()
             aggregate := self.insert_record_field(ty, aggregate, index, value, false)
             self.lines.append(`    store {ty} {aggregate}, ptr {storage}`)
-        if layout.has_invariants:
+        if layout.has_invariants and (self.substitutions.len() != 0 or
+            not self.proven_site(node.token, 'record', 'invariant')):
             let arguments: list[string] = []
             let kinds: list[string] = []
             for index in 0..layout.fields.len():
