@@ -52,6 +52,10 @@
         # fresh arguments into the outer parameter as for a shared closure.
         frame.local_calls.append(call)
         self.connect_result(callee, call)
+        # A write to a freshly initialized field precedes any later alias
+        # of that field. Only defer facts still missing from a recursive call.
+        if callee.done and not self.flow_failed:
+            self.flow.apply_local_call(frame, call)
 
     # The next expression can immediately assign through a returned alias.
     # Apply the known paths now. The fixed point fills in later discoveries.

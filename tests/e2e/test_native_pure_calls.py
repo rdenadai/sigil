@@ -88,3 +88,24 @@ fn main() -> None:
     result = run_program(tmp_path, source, capture_native_output=True)
     assert result.returncode == 0, result.stderr
     assert result.stdout == "1\n"
+
+
+def test_persistent_append_builds_an_independent_tail(tmp_path: Path) -> None:
+    source = """from std.data.collections import PersistentVector
+let seen: list[int32] = []
+class Item:
+    pub n: int32 = 1
+    pub fn equals(self, other: Self) -> bool:
+        seen.append(1)
+        return self.n == other.n
+pure fn size(items: PersistentVector[Item], item: Item) -> int64:
+    return items.append(item).len()
+fn main() -> None:
+    let items = PersistentVector[Item]([Item()])
+    print(size(items, Item()))
+    print(items.len())
+    print(seen.len())
+"""
+    result = run_program(tmp_path, source, capture_native_output=True)
+    assert result.returncode == 0, result.stderr
+    assert result.stdout == "2\n1\n0\n"

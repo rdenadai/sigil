@@ -484,7 +484,7 @@ export class Frames:
         else if fact.kind not in ['capture', 'escape']:
             frame.facts.add(fact, cause)
 
-    fn apply_local_call(self, frame: Frame, call: LocalCall) -> None:
+    pub fn apply_local_call(self, frame: Frame, call: LocalCall) -> None:
         let callee = self.frames.get(call.callee)
         let facts = callee.declared_pure ? callee.facts.promised(callee.name) : callee.facts
         self.late := call.late
