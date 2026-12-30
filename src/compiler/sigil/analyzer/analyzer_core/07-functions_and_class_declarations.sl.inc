@@ -159,6 +159,8 @@
                 if not is_static and not annotated and member.children.len() == 1:
                     self.error(member.token, 'E0373', `Class field '{member.value}' requires a type`)
                     break
+                if annotated and self.reject_row_fields(written, 'class'):
+                    break
                 let kind = annotated ? self.annotation(written) : 'none'
                 if kind == '':
                     break

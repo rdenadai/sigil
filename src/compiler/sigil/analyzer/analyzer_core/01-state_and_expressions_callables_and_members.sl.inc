@@ -438,6 +438,11 @@
 
     fn place_protocol(self, node: Node, concrete: string, target: string, interface_layout: RecordLayout, anchor: Token, checked: bool = false) -> None:
         if self.records.base(concrete) == 'Union':
+            if target.starts_with('.row.'):
+                let problem = self.records.row_problem(concrete, interface_layout, anchor)
+                if problem is AnalysisIssue:
+                    let _ = self.annotation_issue(problem)
+                return
             for member in self.records.arguments(concrete):
                 self.place_protocol(node, member, target, interface_layout, anchor, checked)
                 if self.errors.len() != 0 or self.unsupported is not None:

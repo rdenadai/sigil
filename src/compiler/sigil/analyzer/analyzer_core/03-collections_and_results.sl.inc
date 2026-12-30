@@ -145,7 +145,12 @@
         let selected = kind
         if member.children.len() == 1:
             let child = member.children.get(0)
-            let layout = self.classes.get(self.records.base(kind))
+            let family = self.records.base(kind)
+            if (interface_layout.name.starts_with('.row.') and family in ['list', 'set', 'map', 'array'] and
+                child.kind == 'CallExpression' and mutates_collection(child.value)):
+                self.error(member.token, 'E0366', `Cannot mutate constant {family} '{member.value}'`)
+                return ''
+            let layout = self.classes.get(family)
             selected := (layout is ClassLayout ? self.class_member(node, layout, child, -1, receiver_kind=kind) :
                          self.value_member(node, kind, child, -1))
         else if member.children.len() != 0:

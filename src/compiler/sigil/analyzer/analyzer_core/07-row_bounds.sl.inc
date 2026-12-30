@@ -66,3 +66,14 @@
                 if layout is RecordLayout:
                     return layout.field(name)
         return None
+
+    fn reject_row_fields(self, node: Node, owner: string) -> bool:
+        if node.kind == 'TypeAnnotation' and node.value == '<row>':
+            self.error(node.token, 'E0312', `Row types are not allowed in {owner} fields`,
+                       help='Use a named protocol for the field, or a record type')
+            return true
+        let found = false
+        for child in node.children:
+            if self.reject_row_fields(child, owner):
+                found := true
+        return found

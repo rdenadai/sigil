@@ -508,6 +508,8 @@
                 return
             let first = member.children.get(0)
             let written = first.kind == 'TypeAnnotation'
+            if written and self.reject_row_fields(first, 'record'):
+                return
             let kind = written ? self.annotation(first, layout.generics) : ''
             if written and kind == '':
                 return
