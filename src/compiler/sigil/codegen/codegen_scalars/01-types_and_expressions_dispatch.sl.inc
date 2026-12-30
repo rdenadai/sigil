@@ -4,6 +4,23 @@
     # Only peel stages that evaluate their receiver first. Placeholder pipes
     # can evaluate earlier arguments before the input and stay on the normal path.
     fn chain_link(self, node: Node) -> bool:
+        # Direct calls evaluate the first positional argument before their
+        # remaining arguments. Exclude dispatches with an implicit receiver,
+        # special evaluation rules or effect handlers.
+        if node.kind == 'CallExpression' and node.children.len() != 0:
+            let first = node.children.get(0)
+            if first.kind != 'CallExpression':
+                return false
+            let info = self.kinds.get(key(node.kind, node.token, node.value))
+            if info is not Annotation or info.reference_module.starts_with('@'):
+                return false
+            let scope = info.reference_module == '' ? self.scope : info.reference_module
+            let name = info.reference_module == '' ? node.value : info.reference_name
+            let target = self.signatures.get(qualified(scope, name))
+            return (target is Signature and target.generics.names.len() == 0 and target.effects.len() == 0 and
+                    not target.asynchronous and not target.proof_only and target.native_intrinsic == '' and
+                    target.c_import_name == '' and target.parameter_types.len() == node.children.len() and
+                    not junction_kind(self.node_kind(node)) and self.local_callable_slot(node, info) is None)
         if node.kind == 'ReceiverMember':
             return node.children.len() == 2 and node.children.get(1).kind == 'CallExpression'
         return node.kind == 'PipeExpression' and node.children.get(1).kind == 'Identifier'
