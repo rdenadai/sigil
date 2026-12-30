@@ -213,6 +213,8 @@
         self.copy_calls.append(CopyCall(self.current_signature, signature, substitutions, node.token))
         self.collection_checks.append(CollectionCheck(signature, substitutions, signature.type_uses.len(),
                                                        signature.hash_uses.len(), node.token))
+        if not self.check_order_uses(signature, substitutions, node.token):
+            return ''
         for kind in signature.iteration_uses:
             if not self.check_iteration_element(self.records.substitute(kind, substitutions), node.token):
                 return ''

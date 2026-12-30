@@ -37,6 +37,8 @@
             self.records.import_type(kind, owner)
         for kind in signature.hash_uses:
             self.records.import_type(kind, owner)
+        for (kind, _) in signature.order_uses:
+            self.records.import_type(kind, owner)
         for kind in signature.iteration_uses:
             self.records.import_type(kind, owner)
         for requirements in signature.generics.bounds.values():

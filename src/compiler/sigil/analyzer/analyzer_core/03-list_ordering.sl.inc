@@ -39,8 +39,7 @@
         let key = callback is Node ? self.sort_key_type(callback, element) : element
         if key == '':
             return ''
-        let kind = self.records.shown(key)
-        let message = callback is Node ? `list.sort cannot order by type {kind}` : `list.sort does not support element type {kind}`
+        let message = callback is Node ? 'list.sort cannot order by type' : 'list.sort does not support element type'
         if not self.check_list_order(key, member.token, message):
             return ''
         let descending = arguments.descending
@@ -58,7 +57,7 @@
         return 'none'
 
     fn list_search(self, node: Node, member: Node, receiver: string, element: string, binding: int64) -> string:
-        let message = `list.search does not support element type {self.records.shown(element)}`
+        let message = 'list.search does not support element type'
         if not self.check_list_order(element, member.token, message):
             return ''
         let value = Node('Parameter', 'value', member.token, [Node('TypeAnnotation', '', member.token, [])])
@@ -69,13 +68,24 @@
         self.annotate(node, result, binding_index=binding)
         return result
 
-    fn check_list_order(self, kind: string, token: Token, message: string) -> bool:
+    fn check_order_uses(self, signature: Signature, bindings: map[string, string], token: Token, start: int64 = 0) -> bool:
+        for index in start..signature.order_uses.len():
+            let (template, prefix) = signature.order_uses.get(index)
+            if not self.check_list_order(self.records.substitute(template, bindings), token, prefix):
+                return false
+        return true
+
+    fn check_list_order(self, kind: string, token: Token, prefix: string) -> bool:
         let problem = self.records.order_problem(kind, self.active_generics)
+        let message = `{prefix} {self.records.shown(kind)}`
         if problem is OrderProblem:
-            if kind.contains('$'):
-                self.skip(token)
-            else:
-                self.error(token, 'E0300', message, note=problem.note, help=problem.help)
+            let signature = self.current_signature
+            if signature is Signature and kind.contains('$'):
+                let obligation = (kind, prefix)
+                if not signature.order_uses.contains(obligation):
+                    signature.order_uses.append(obligation)
+                return true
+            self.error(token, 'E0300', message, note=problem.note, help=problem.help)
             return false
         self.check_order_effects(kind, token, 'E0300', message)
         return true

@@ -297,6 +297,9 @@
                 self.annotate(member, result, '@collection', receiver)
                 self.annotate(node, result, binding_index=binding)
                 return result
+        if receiver == 'string':
+            self.error(member.token, 'E0362', `Unknown string member '{member.value}'`)
+            return ''
         if family not in ['list', 'set', 'map', 'array']:
             let result = self.record_member(receiver, member, node.token, expected)
             self.annotate(node, result, binding_index=binding)

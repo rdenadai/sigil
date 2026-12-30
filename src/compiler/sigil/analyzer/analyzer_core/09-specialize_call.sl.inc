@@ -253,6 +253,8 @@
             let compared = self.records.substitute(kind, bindings)
             if not self.supports_comparing_tasks(compared, node.token) or not self.require_equality(compared, node.token):
                 return ''
+        if not self.check_order_uses(signature, bindings, node.token):
+            return ''
         for kind in signature.iteration_uses:
             if not self.check_iteration_element(self.records.substitute(kind, bindings), node.token):
                 return ''

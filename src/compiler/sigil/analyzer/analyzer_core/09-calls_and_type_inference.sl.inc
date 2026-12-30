@@ -247,9 +247,14 @@
                         signature.name != node.value and self.imported_functions.get(node.value) is None and
                         not signature.name.starts_with('.refinement.') and signature.name != `string.{node.value}` and
                         signature.name != 'float.to_string' or
-                        signature.class_callable and not signature.class_constructor and obligation_anchor is None or
-                        not self.junction_argument_fits(wanted, actual, value, 0)):
+                        signature.class_callable and not signature.class_constructor and obligation_anchor is None):
                     self.skip(value.token)
+                    return ''
+                if not self.junction_argument_fits(wanted, actual, value, 0):
+                    let shown = self.records.shown(wanted)
+                    let name = signature.parameters.get(part).value
+                    self.error(value.token, 'E0307', `Argument {part + 1} expects {shown}, got {self.records.shown(actual)}`,
+                               note=`Parameter '{name}' is declared as {shown}`, help=`Pass a value of type {shown}`)
                     return ''
                 distributed.append(part)
                 routed.append(actual)
