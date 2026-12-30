@@ -204,3 +204,17 @@ in both build modes, including allocator calls during map insertion.
 
 [Time parsing, lookups and the hosts of large networks](ip_addresses/README.md) of `std.network.ip` in both build
 modes.
+
+## HTTP requests
+
+`http_requests/server.sl` answers one client on a keep-alive connection, both in one process. It prints the allocations
+and the nanoseconds of one request, and then the answer, which has to be the same in both builds. It needs Linux and the
+GNU linker. Build it in each of the two commits, and then run the two programs in turns:
+
+```sh
+uv run python -m src.main tests/benchmarks/http_requests/server.sl --optimize \
+  --link-arg="$PWD/tests/benchmarks/persistent_versions/allocations.c" \
+  --link-arg=-Wl,--wrap=malloc,--wrap=calloc,--wrap=realloc,--wrap=free
+# the target, the headers of the answer, and the requests
+tests/benchmarks/http_requests/build/server '/a?page=2' 4 10000
+```
