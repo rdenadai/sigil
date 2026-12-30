@@ -75,7 +75,7 @@
                     message: `{display} cannot hold a member of type {member}`,
                     note: 'A union holds scalars, strings, collections, maps, tuples, records, classes, Option values and Tasks',
                     help: `Keep the value of type {member} in its own variable, field or collection` }
-            else if self.contains_class(part) and self.base(part) not in ['list', 'map', 'set', 'tuple', 'tuple...'] and not self.junction_parameter(part):
+            else if self.contains_class(part) and self.base(part) not in ['Option', 'list', 'map', 'set', 'tuple', 'tuple...'] and not self.junction_parameter(part):
                 return AnalysisIssue { token: token, code: '', message: '' }
         return None
 
