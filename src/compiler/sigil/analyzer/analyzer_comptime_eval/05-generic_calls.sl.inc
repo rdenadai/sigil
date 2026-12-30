@@ -80,10 +80,41 @@
             if size not in [4, 8]:
                 return Err(constant_failure('invalid floating point width'))
             let input = values.get(0)
-            unsafe:
-                if signature.native_intrinsic == 'sigil_encoding_float_bits':
-                    return Ok(ConstantValue('int64', sigil_encoding_float_bits(input.real, size)))
-                return floating_value('float64', sigil_encoding_float_of(input.number, size))
+            if signature.native_intrinsic == 'sigil_encoding_float_bits':
+                let writer = Writer()
+                writer.float(input.real, size)
+                let bits: int64 = 0
+                for part in writer.to_bytes():
+                    bits := (bits << 8) | int64(part)
+                return Ok(ConstantValue('int64', bits))
+            let bytes: list[byte] = []
+            for index in 0..size:
+                bytes.append(byte((input.number >> (8 * (size - index - 1))) & 255))
+            return match Reader(bytes).float(size):
+                Ok(value) => floating_value('float64', value)
+                Err(issue) => Err(constant_failure(issue.message))
+        if signature.native_intrinsic in ['sigil_encoding_part', 'sigil_encoding_append_bytes']:
+            let append = signature.native_intrinsic == 'sigil_encoding_append_bytes'
+            let offset: int64 = append ? 1 : 0
+            let source = values.get(offset)
+            let start = values.get(offset + 1).number
+            let length = values.get(offset + 2).number
+            if append:
+                let destination = values.get(0)
+                if destination.frozen:
+                    return Err(effectful())
+                if start < 0 or length < start or length > source.items.len():
+                    return Err(constant_failure('invalid byte range'))
+                for index in start..length:
+                    destination.items.append(source.items.get(index))
+                destination.revision += 1
+                return Ok(ConstantValue('none'))
+            if start < 0 or length < 0 or start > source.items.len() - length:
+                return Err(constant_failure('invalid byte range'))
+            let items: list[ConstantValue] = []
+            for index in start..(start + length):
+                items.append(source.items.get(index))
+            return Ok(ConstantValue(source.kind, items=items))
         if signature.pure and signature.native_intrinsic in ['sigil_digest_of', 'sigil_digest_hmac_sha256',
                                                            'sigil_digest_same', 'sigil_digest_crc32']:
             return self.constant_digest(signature.native_intrinsic, values)

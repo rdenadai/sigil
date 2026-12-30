@@ -1,3 +1,4 @@
+from std.formats.binary import Reader, Writer
 import std.files.digest as digest
 import std.chrono.time as comptime_clock
 import std.numbers.math as math
@@ -23,8 +24,6 @@ const SPECULATIVE_STEPS: int64 = 50000
 # POSIX clock() counts processor time in millionths of a second. Keep
 # parsing, scheduling delays and code generation outside the module budget.
 extern 'C' fn clock() -> int64
-extern 'C' fn sigil_encoding_float_bits(value: float64, bytes: int64) -> int64
-extern 'C' fn sigil_encoding_float_of(bits: int64, bytes: int64) -> float64
 
 fn processor_ticks() -> int64:
     unsafe:
