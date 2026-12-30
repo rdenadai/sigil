@@ -98,7 +98,7 @@
     fn membership_type(self, node: Node, needle: Node, container: Node) -> string:
         let actual = ''
         let hint = ''
-        if (needle.kind == 'Identifier' and self.lookup(needle.value) < 0 and self.functions.get(needle.value) is None and
+        if (needle.kind in ['Identifier', 'CallExpression'] and self.lookup(needle.value) < 0 and self.functions.get(needle.value) is None and
             self.imported_values.get(needle.value) is None and self.unresolved_name(needle.value)):
             # An unknown needle is reported before the container, and does not hide its errors.
             let before = self.errors.len()
