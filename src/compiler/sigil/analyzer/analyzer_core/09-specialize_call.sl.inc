@@ -255,7 +255,7 @@
                 return ''
         if matrix:
             let first = positions.len() == 0 ? int64(-1) : positions.get(0)
-            let anchor = first < 0 ? node.token : collection_argument(arguments.get(first)).token
+            let anchor = first < 0 or not self.matrix_operation(signature.name) ? node.token : collection_argument(arguments.get(first)).token
             if not self.matrix_elements_valid(signature.name, bindings.get('$T', ''), self.matrix_operation_requirement(signature.name), anchor):
                 return ''
         if signature.native_intrinsic == 'sigil_worker_channel' and not self.worker_sendable(bindings.get('$T', ''), node.token):
@@ -381,6 +381,11 @@
             if placed == '':
                 return ''
             if not self.can_store(wanted, placed, value):
+                if matrix and signature.parameter_types.get(index) == '$T' and matrix_element(wanted):
+                    let reason = matrix_conversion(actual, wanted)
+                    if reason != '':
+                        self.error(value.token, 'E0300', `Cannot use {self.records.shown(actual, source_types=true)} as an element of Matrix[{wanted}]`, help=reason)
+                        return ''
                 self.argument_type_error(value, signature, index, wanted, actual)
                 return ''
         if matrix and self.matrix_operation(signature.name):

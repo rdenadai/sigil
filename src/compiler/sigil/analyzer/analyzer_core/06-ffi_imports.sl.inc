@@ -47,7 +47,9 @@
                 return
             if not is_c_scalar(kind) and not is_c_pointer(kind) and not is_c_callback(kind) and kind != 'string':
                 self.error(node.token, 'E0333', `Parameter '{param.value}' of type {self.records.shown(kind, source_types=true)} cannot cross the C boundary`,
-                           help='Use a C scalar, ptr[T] or cstring, or string for a C string argument')
+                           help=self.records.base(kind) == 'Matrix' ?
+                                'A matrix has no C layout yet: pass its elements one by one, or copy them into memory that C owns' :
+                                'Use a C scalar, ptr[T] or cstring, or string for a C string argument')
                 return
             formal.append(param)
             kinds.append(kind)
