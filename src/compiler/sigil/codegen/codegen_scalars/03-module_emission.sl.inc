@@ -162,34 +162,6 @@ fn register_unit(unit: CompileUnit, functions: map[string, Signature], layouts: 
         functions.set(qualified(unit.analysis.module_name, signature.name), signature)
     return Ok(None)
 
-fn select_http_listener(units: list[CompileUnit], functions: map[string, Signature]) -> Result[None, CodegenError]:
-    let server = 'std.network.http.server'
-    let name = 'listen_with_tls'
-    let listener = functions.get(qualified(server, name))
-    if listener is not Signature:
-        return Ok(None)
-    let certificate = regex.compile(r'\bcertificate\b')
-    let pending: list[Node] = []
-    for unit in units:
-        if not unit.analysis.module_name.starts_with('std.'):
-            for node in unit.nodes:
-                pending.append(node)
-    loop pending.len() > 0:
-        let node = pending.remove(pending.len() - 1)
-        if certificate.match(node.value):
-            return Ok(None)
-        for child in node.children:
-            pending.append(child)
-    let fallback = functions.get(qualified(server, 'listen_without_tls'))
-    if fallback is not Signature:
-        return Err(CodegenError { message: 'Missing the HTTP listener diagnostic for unnamed TLS arguments' })
-    let selected = Signature(name, fallback.token, fallback.parameters, fallback.parameter_types,
-                             fallback.return_type, fallback.body, fallback.generics)
-    selected.module_name := server
-    selected.asynchronous := fallback.asynchronous
-    functions.set(qualified(server, name), selected)
-    return Ok(None)
-
 fn method_dispatch_symbol(receiver: string, name: string, arguments: list[string], from_super: bool) -> string:
     let mode = from_super ? 'super' : 'virtual'
     let suffix = encoding.hex(encoding.utf8(', '.join(arguments)))
@@ -350,7 +322,6 @@ export fn emit_scalar_ir(units: list[CompileUnit], library: bool = false, test_c
     layouts.testing := testing
     for index in 0..units.len():
         try register_unit(units.get(index), functions, layouts, index == last, index == last and testing)
-    try select_http_listener(units, functions)
     if last < 0:
         return Err(CodegenError { message: 'Native codegen requires an entry source' })
     let entry = units.get(last)

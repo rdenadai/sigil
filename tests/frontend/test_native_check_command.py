@@ -418,7 +418,9 @@ def test_standalone_check_rejects_invalid_arguments(
     result = run_check(native_check_binary, tmp_path, *args)
     assert result.returncode == 2
     assert result.stdout == ""
-    assert "usage: sigil check" in result.stderr
+    # As the reference, the command names too many arguments at its top level.
+    usage = "usage: sigil [-h]" if args == ("a.sl", "b.sl") else "usage: sigil check"
+    assert usage in result.stderr
     assert list(tmp_path.iterdir()) == []
 
 

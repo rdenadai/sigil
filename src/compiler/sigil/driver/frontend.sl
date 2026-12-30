@@ -4,6 +4,7 @@ import std.formats.encoding as encoding
 import std.system.env as env
 import std.system.process as process
 from cli_help import help_text
+from cli_usage import usage_problem
 from analyzer_graph import analyze_graph
 from check_command import check_command, finish_verification, prepare_verification, wants_verification
 from codegen_driver import compile_object, emit_object
@@ -16,6 +17,10 @@ from native_build import finish_build, finish_tests, prepare_build, prepare_test
 from package_commands import is_package_command, package_command
 from parser_ast import Node
 from parser_core import Parser
+
+const COMMANDS = ['run', 'build', 'check', 'test', 'fmt', 'lint', 'new', 'fetch', 'add', 'remove', 'update', 'tree', 'publish']
+# The other programs of the compiler call these.
+const INTERNAL_COMMANDS = ['legacy', 'parse-wire', 'semantic-wire', 'emit-object', 'compile-object']
 
 fn hex_text(value: string) -> string:
     return encoding.hex(encoding.utf8(value))
@@ -125,41 +130,19 @@ fn object_status(source: string, filename: string, destination: string) -> int32
         Ok(_) => 0
         Err(issue) => codegen_failure(issue)
 
-fn command_help() -> string:
-    return '\n'.join([
-        'usage: sigil <command> [options]', '       sigil <script> [--] [args...]', '',
-        '  build   Compile a Sigil program or C library',
-        '  run     Compile and run a Sigil program',
-        '  check   Check a Sigil source file',
-        '  test    Run a test file or discover tests in a directory',
-        '  fmt     Format files or standard input',
-        '  lint    Report lint findings',
-        '  new     Create a project',
-        '  fetch   Fetch the project dependencies',
-        '  add     Add a dependency',
-        '  remove  Remove a dependency',
-        '  update  Update the package lock',
-        '  tree    Show the dependency tree',
-        '  publish Update a package registry index',
-        '',
-        'For command options, run sigil <command> --help.',
-    ])
-
-
 fn compile_before_executor() -> int32:
     let args = command_args
     if args.len() == 0 and legacy:
         return legacy_call.status
-    if args.len() == 0:
-        let _ = io.stderr().write_line('usage: sigil <command> [options]')
-        return 2
+    if not legacy and (args.len() == 0 or args.get(0) not in INTERNAL_COMMANDS):
+        let problem = usage_problem(args, COMMANDS)
+        if problem is string:
+            let _ = io.stderr().write_line(problem)
+            process.exit(2)
     if args.len() == 1 and args.get(0) in ['-h', '--help']:
         print(help_text('sigil'))
         return 0
-    let command = args.get(0)
-    if not known_command(command):
-        let _ = io.stderr().write_line(command_help())
-        let _ = io.stderr().write_line(`sigil: error: invalid choice: '{command}'`)
+    if not known_command(args.get(0)):
         return 2
     if args.len() > 0 and args.get(0) == 'fmt':
         return format_command(args, packet)
