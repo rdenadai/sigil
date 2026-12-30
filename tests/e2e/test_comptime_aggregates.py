@@ -389,3 +389,19 @@ Conf { ports: [80, 443, 80], best: 2 }
 [[80, 443, 80], [80, 443, 80]]
 """
     run_with_asan(tmp_path, source, expected)
+
+
+def test_comptime_integer_lists_keep_storage_width_and_order(tmp_path: Path) -> None:
+    source = """
+    fn small() -> list[int8]:
+        return [-128, -1, 0, 34, 92, 127]
+    fn words() -> list[int64]:
+        return [4294967296, -4294967296]
+    fn flags() -> list[bool]:
+        return [true, false, true]
+    fn main() -> None:
+        print(comptime small())
+        print(comptime words())
+        print(comptime flags())
+    """
+    run_with_asan(tmp_path, source, "[-128, -1, 0, 34, 92, 127]\n[4294967296, -4294967296]\n[true, false, true]\n")

@@ -26,6 +26,9 @@
             return self.inject_union(payload, kind, node)
         if stored.variant != '' and stored.fields.len() == 0:
             return Ok(Operand { kind: kind, value: enum_constant(kind, stored.variant) })
+        let element = list_element(kind)
+        if stored.items.len() != 0 and element in ['int8', 'byte', 'bool', 'int32', 'int64']:
+            return Ok(self.comptime_integer_list(node, stored, element))
         let children: list[Node] = []
         for item in stored.items:
             let location = self.next_label().to_string()
@@ -55,3 +58,30 @@
             return stored.variant == '' ? self.record_expression(record_node, kind) :
                 self.enum_record_expression(record_node, kind, stored.variant)
         return Err(unsupported(node))
+
+    # The runtime copies plain integer storage. Emit one constant array instead
+    # of a synthetic AST, a stack slot and a checked append for every element.
+    fn comptime_integer_list(self, node: Node, stored: ConstantValue, element: string) -> Operand:
+        let count = stored.items.len()
+        let storage = self.layouts.element_storage_type(element)
+        let parts: list[string] = []
+        let data = ''
+        if storage == 'i8':
+            let digits = '0123456789ABCDEF'
+            let escapes: list[string] = []
+            for high in 0..16:
+                for low in 0..16:
+                    escapes.append(''.join(['\\', digits.slice(high, high + 1), digits.slice(low, low + 1)]))
+            for item in stored.items:
+                parts.append(escapes.get(item.number & 255))
+            data := ''.join(['c"', ''.join(parts), '"'])
+        else:
+            for item in stored.items:
+                parts.append(`{storage} {item.number}`)
+            data := `[{', '.join(parts)}]`
+        let label = `@.sigil.comptime.list.{self.native_declarations.len()}`
+        self.native_declarations.set(label, `{label} = private unnamed_addr constant [{count} x {storage}] {data}`)
+        self.element_types.add(element)
+        let pointer = self.output(`call ptr @sigil_list_new(ptr @{element_operations(element)}, ptr {label}, i64 {count})`)
+        self.guard(self.output(`icmp eq ptr {pointer}, null`), '.out_of_memory', node.token)
+        return Operand { kind: stored.kind, value: pointer, owned: true }
