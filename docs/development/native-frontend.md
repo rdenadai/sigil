@@ -203,6 +203,9 @@ migration, the failing examples are tracked in #466.
 
 ### Compare the standalone compiler with the reference
 
+For a pinned release, use the [paired suite runner](../../tests/benchmarks/native/README.md#compare-the-same-pytest-selection)
+to retain per-case results, direct compiler invocations, timings and peak RSS.
+
 Use the same checkout, LLVM, worker count and filters for both runs. Set
 `compiler` to the absolute path of the installed stage 2 executable. The
 following example runs the end-to-end and package suites. The Python test

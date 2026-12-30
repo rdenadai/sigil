@@ -29,3 +29,43 @@ From the repository root, validate the maintained benchmark programs with one co
 ```
 
 This builds each workload with and without optimization and checks its exit status, checksum and stderr. Append a workload name such as `collatz` to run only that program. The checked-in checksums come from the reference models and are verified against them by the reference test suite. The validation command itself runs without Python.
+
+## Compare the same pytest selection
+
+Use a trusted, installed stage 2 release produced by the isolated bootstrap
+and a checkout containing its source commit. The comparison runner lives in
+the test suite and uses Python, pytest, xdist and GNU time. The released
+compiler and its bootstrap do not depend on the runner.
+
+From the repository root, activate the Python test environment. Choose a new
+report directory, a worker count and one or more pytest node IDs. For example:
+
+```sh
+source .venv/bin/activate
+bash tests/benchmarks/native/compare-suite.sh "$PWD/build/installed/sigil" \
+    build/paired-linker 2 \
+    tests/e2e/test_cli_sigil.py::test_link_flags_link_a_library \
+    tests/e2e/test_cli_sigil.py::test_missing_library_is_a_link_error
+```
+
+The command checks local file consistency against the installed manifest.
+Verify the archive against the trusted release digest before installation.
+The runner extracts two independent copies of the commit from `BUILD-INFO`,
+then uses the same interpreter, worker count and test selection for each.
+It records separate logs, JUnit XML, wall and CPU seconds, and peak RSS in
+KiB for each run. GNU time reports the maximum resident set observed for
+a process in the timed command, not the sum across concurrent workers.
+
+Inspect `cases.csv` by pytest node ID. The command columns record observed
+subprocess launch attempts from the test process, without source text or
+arguments. A blank column provides no evidence of a direct compiler launch.
+A test may use a shared fixture, a persistent reference compiler, or a Python
+API. A native launch alone does not establish that an executable was linked.
+Inspect the assertions for successful builds and expected errors. Skips,
+expected failures and differences remain visible. A failed pytest run, a
+different result or selection, or a comparison without a native launch
+returns a nonzero status.
+
+Use the full selection only for the final comparison. A small selection
+can include startup and runtime preparation costs that dominate the measured
+time. Do not extrapolate its timings to the full suite.
