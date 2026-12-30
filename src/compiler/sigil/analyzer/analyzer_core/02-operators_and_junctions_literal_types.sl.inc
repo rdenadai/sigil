@@ -342,6 +342,8 @@
             if next == '' or not self.check_key_conversion(key_hint, next, first):
                 return ''
             let placed = self.collection_placement(key_hint, next, first)
+            if family == 'set' and key_hint == '' and key != '' and placed != '' and placed != key and self.reject_protocol_literal(node, family, key, placed):
+                return ''
             if placed == '' or key != '' and placed != key:
                 self.skip(entry.token)
                 return ''
