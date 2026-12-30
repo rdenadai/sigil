@@ -159,7 +159,7 @@ cat file.sl | sigil fmt --stdin
   a later version can add wrapping.
 - Sorting imports. Rejected: import order is module initialization order.
 
-## Open questions
+## Resolved questions
 
 None. Comments are recovered from the source text instead of the AST, and
 folders use the shared discovery helper instead of module discovery.
@@ -184,3 +184,7 @@ aligned with extra spaces; they are left for a separate change.
 ### Update — 2026-12-28
 
 - Linked formatting rules to source layout and related command-line tools.
+
+### Update — 2026-12-30
+
+- Renamed the section of settled questions.

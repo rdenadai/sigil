@@ -54,7 +54,8 @@ optimized files. Numeric Sigil code gets the same treatment, and so it is fast i
 - The inner loops are in modules of their own, the **kernels**, in `src/std/numbers/kernels/`.
 - The compiler builds them once, always with `opt -O3`, and keeps the object file in the cache where the
   objects of the C runtime are. Every later program links it.
-- Only a program that uses matrices links them.
+- Only a program that uses a function with a kernel links them. That includes a transform of a list
+  ([SEP-096](096-fourier-transforms.md)).
 
 | Question | Answer |
 |---|---|
@@ -139,6 +140,7 @@ fn main() -> None:
   larger ones, vectors and batches, and values with NaN, infinities, and `-0.0`. It runs in a normal and in an
   optimized build.
 - A benchmark checks that no size becomes slower, small ones included.
+- The integer product does not change: the tests keep its overflow errors and the element that they name.
 
 ## Alternatives considered
 
@@ -159,7 +161,7 @@ fn main() -> None:
 | Threads | none: workers exist for that |
 | Kernels in packages of users | no. A package has `--optimize` like every program |
 | Numeric code of the standard library is always optimized, and built once like the C runtime? | yes |
-| Integers in Sigil too? | later, if at all: they work, and the error message would need extra work |
+| Integers in Sigil too? | not now: the checked integer product stays in C |
 
 ## Not included
 
@@ -172,3 +174,7 @@ fn main() -> None:
 - Consolidated the approved optimization decisions and recorded the matrix
   prerequisite. The public matmul contract stays unchanged.
 - Set the approval milestone to 2026-12-26. The implementation remains pending.
+
+### Update — 2026-12-30
+
+- Recorded that the integer product stays in C for now, and that kernels are linked by use, also for lists.

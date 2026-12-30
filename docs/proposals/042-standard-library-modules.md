@@ -576,7 +576,7 @@ native tests, and programs without `std` imports declare no `std` symbols.
 - **One module per builtin type, such as `std.list`:** duplicates methods that
   the compiler already provides.
 
-## Open questions
+## Resolved questions
 
 None.
 
@@ -592,3 +592,7 @@ None.
 ### Update — 2026-12-28
 
 - Connected the standard library layout to imports and package management.
+
+### Update — 2026-12-30
+
+- Renamed the section of settled questions.

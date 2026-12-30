@@ -164,6 +164,10 @@ and a call that returns None beside a value is error `E0300`.
   an infinity or NaN; floating-point `%` by zero produces NaN. Binary
   division and remainder still reject direct zero literals as divisors.
 
+> **Accepted change, not implemented:** [SEP-095](095-complex-numbers-as-elements.md) makes a
+> `complex` division by zero at run time give an infinity or a NaN, where it ends the program today,
+> and adds `**` for `complex`.
+
 ### Shifts
 
 `>>` and `>>=` are logical right shifts: they zero-fill for both signed
@@ -214,3 +218,7 @@ total++
 
 - Recorded primitive types as the basis for operators and linked chained comparisons
   and matrix arithmetic.
+
+### Update — 2026-12-30
+
+- Linked the accepted complex division and power changes of SEP-095.
