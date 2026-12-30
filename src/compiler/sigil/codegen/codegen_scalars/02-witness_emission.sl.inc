@@ -34,8 +34,9 @@
                 if required is not ClassMethod or required.is_static or required.signature.asynchronous:
                     return Err(CodegenError { message: `Native codegen cannot lower protocol method {concrete}.{method_name}` })
                 let text_protocol = layout.name == CORE_STRINGABLE or layout.parents.contains(CORE_STRINGABLE)
-                let provided_text = (text_protocol and method_name == 'to_string' and
-                    (concrete_record is LoweredRecord or concrete_class is LoweredClass and concrete_class.method(method_name) is None))
+                let provided_text = (method_name == 'to_string' and required.signature.parameter_types.len() == 0 and
+                    required.signature.return_type == 'string' and (concrete_record is LoweredRecord or
+                    text_protocol and concrete_class is LoweredClass and concrete_class.method(method_name) is None))
                 if provided_text:
                     try self.emit_protocol_text(sections, adapter, concrete, required.node, concrete_record is LoweredRecord)
                     entries.append(`ptr {adapter}`)

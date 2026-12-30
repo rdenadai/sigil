@@ -126,6 +126,29 @@
                 return false
         return true
 
+    fn builtin_sized(self, kind: string) -> bool:
+        return refinement_storage(kind) == 'string' or self.base(kind) in ['list', 'set', 'map', 'array', 'tuple', 'tuple...']
+
+    # Structural protocols may combine methods supplied by the compiler.
+    # A built-in that meets a bound still cannot be boxed as a protocol value.
+    pub fn provides_instance_requirements(self, kind: string, layout: RecordLayout, active: GenericParameters) -> bool:
+        if layout.methods.len() == 0:
+            return false
+        for method in layout.methods.values():
+            let signature = method.signature
+            if self.is_equality_requirement(method):
+                if not self.equatable_value(kind) or signature.name == 'hash' and not self.hashable(kind, active, 0):
+                    return false
+                continue
+            if method.is_static or signature.asynchronous or signature.generics.names.len() != 0 or signature.parameter_types.len() != 0:
+                return false
+            if signature.name == 'to_string' and signature.return_type == 'string' and self.stringable_value(kind, active, {}):
+                continue
+            if signature.name == 'len' and signature.return_type == 'int64' and self.builtin_sized(kind):
+                continue
+            return false
+        return true
+
     fn conformance(self, actual: string, required: string, active: GenericParameters, visited: set[string] = {},
                    notes: list[string] = []) -> string:
         if visited.contains(required):
@@ -177,8 +200,7 @@
             if element != '' and self.arguments(required).get(0, '') == element:
                 return ''
             return bound_failure(self.shown(actual, source_types=true), required_layout.source_name)
-        if protocol_name == CORE_SIZED and (refinement_storage(actual) == 'string' or
-            self.base(actual) in ['list', 'set', 'map', 'array', 'tuple', 'tuple...']):
+        if protocol_name == CORE_SIZED and self.builtin_sized(actual):
             return ''
         if protocol_name == TO_JSON and self.accepts(JSON_TYPE, actual):
             return ''
@@ -225,7 +247,7 @@
             if object_layout is ClassLayout:
                 let fields = self.check_class_fields(object_layout, actual, required_layout, required, notes)
                 return fields != '' ? fields : self.check_class_methods(object_layout, actual, required_layout, required)
-            let has_methods = self.provides_equality_requirements(actual, required_layout, active)
+            let has_methods = self.provides_instance_requirements(actual, required_layout, active)
             if layout is RecordLayout:
                 if required_layout.methods.len() > 0 and not has_methods and not self.record_static_methods(layout, actual, required_layout, required):
                     return `Record '{layout.source_name}' cannot conform to protocol '{required_layout.source_name}' with methods`

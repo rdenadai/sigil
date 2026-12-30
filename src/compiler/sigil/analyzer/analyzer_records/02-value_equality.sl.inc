@@ -14,14 +14,6 @@
         return (signature.name == 'equals' and signature.parameter_types == ['$Self'] and
                 signature.parameters.get(0).value == 'other' and signature.return_type == 'bool')
 
-    pub fn provides_equality_requirements(self, kind: string, layout: RecordLayout, active: GenericParameters) -> bool:
-        if layout.methods.len() == 0 or not self.equatable_value(kind):
-            return false
-        for method in layout.methods.values():
-            if not self.is_equality_requirement(method) or method.signature.name == 'hash' and not self.hashable(kind, active, 0):
-                return false
-        return true
-
     pub fn equatable_value(self, kind: string) -> bool:
         if self.holds_task(kind) or self.is_callable_kind(kind) or self.base(kind) in ['Iterator', 'any', 'all']:
             return false

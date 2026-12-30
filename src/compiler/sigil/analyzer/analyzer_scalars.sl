@@ -135,7 +135,7 @@ export fn castable(source: string, target: string) -> bool:
         return real_target or target == 'bool' or target == 'char'
     if source == 'char':
         return target in ['byte', 'int32', 'int64', 'string']
-    return source == 'bool' and target == 'string'
+    return source in ['bool', 'complex'] and target == 'string'
 
 fn decimal_exponent(text: string) -> Option[int64]:
     let clean = text.replace('_', '').lower()

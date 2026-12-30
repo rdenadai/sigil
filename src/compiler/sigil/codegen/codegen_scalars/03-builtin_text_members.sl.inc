@@ -4,6 +4,9 @@
         if method:
             let selector = Node('CallExpression', 'len', node.token, [])
             return self.member_access(receiver, selector, node.token)
+        return self.builtin_length_of(receiver, argument)
+
+    fn builtin_length_of(self, receiver: Operand, argument: Node) -> Result[Operand, CodegenError]:
         let family = self.layouts.reference_family(receiver.kind)
         let length = ''
         if family == 'string':

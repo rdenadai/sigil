@@ -58,7 +58,7 @@
         let interface_layout = self.records.protocol_layout(target)
         if (interface_layout is RecordLayout and self.classes.get(self.records.base(concrete)) is None and
             self.records.get(concrete) is None and self.records.protocol_layout(concrete) is None and
-            self.records.provides_equality_requirements(concrete, interface_layout, generics)):
+            self.records.provides_instance_requirements(concrete, interface_layout, generics)):
             return self.unboxed_protocol_issue(self.records.shown(concrete, source_types=true), interface_layout.source_name, token)
         return None
 

@@ -105,6 +105,12 @@
         let protocol_layout = self.layouts.protocol_layout(receiver.kind)
         if protocol_layout is LoweredProtocol:
             return self.protocol_member(receiver, protocol_layout, member, token)
+        if (method_value is Annotation and method_value.reference_module in ['@bound-method', '@tuple-length'] and
+            member.kind == 'CallExpression' and member.children.len() == 0):
+            if member.value == 'len':
+                return self.builtin_length_of(receiver, member)
+            if member.value == 'to_string':
+                return self.format_text(receiver, member)
         let family = self.layouts.reference_family(receiver.kind)
         if (member.kind == 'CallExpression' and member.value == 'contains' and
             (variadic_tuple_element(receiver.kind) != '' or family == 'string' and junction_kind(self.node_kind(member)))):
