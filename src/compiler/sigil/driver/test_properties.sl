@@ -1,6 +1,10 @@
 import std.chrono.time as time
 import std.files.path as path
 import std.files.io as io
+import std.files.fs as fs
+import std.concurrent.worker as worker
+from std.concurrent.worker import WorkerError
+from std.files.io import IoError
 import std.formats.encoding as encoding
 import std.system.process as process
 import std.system.env as env
@@ -335,10 +339,27 @@ fn simpler(left: list[int64], right: list[int64]) -> bool:
 fn can_try(search: ShrinkSearch) -> bool:
     return search.remaining > 0 and search.started.elapsed().seconds() < 60.0
 
-async fn replay_property(search: ShrinkSearch, choices: list[int64], show: bool, mode: string = 'replay') -> PropertyReplay:
-    let written = await io.write_bytes(search.input_file, encode_choices(choices), atomic=true)
-    let ready = match written:
+# Replay input lives in the private staging directory for exactly one child.
+# Close it before spawning that child. Only persisted failures need durable writes.
+fn write_choices(filename: string, choices: list[int64]) -> Result[None, IoError]:
+    let stream = try fs.create_new(filename)
+    let written = stream.write_bytes(encode_choices(choices))
+    let closed = stream.close()
+    try written
+    try closed
+    return Ok(None)
+
+fn stage_choices(filename: string, choices: list[int64]) -> bool:
+    return match write_choices(filename, choices):
         Ok(_) => true
+        Err(_) => false
+
+async fn prepare_replay(filename: string, choices: list[int64]) -> Result[bool, WorkerError]:
+    return await worker.join(try worker.spawn(stage_choices, filename, choices))
+
+async fn replay_property(search: ShrinkSearch, choices: list[int64], show: bool, mode: string = 'replay') -> PropertyReplay:
+    let ready = match await prepare_replay(search.input_file, choices):
+        Ok(value) => value
         Err(_) => false
     if not ready:
         return PropertyReplay { execution: PropertyRun {} }
