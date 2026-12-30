@@ -134,6 +134,13 @@ fn emit_module(name: string, analysis: ScalarAnalysis, annotations: bool = true)
                 let method = layout.methods.get(name)
                 if method is ClassMethod:
                     let signature = method.signature
+                    if method.derived != '':
+                        let overrides = method.node.children.get(0).children.len() > 0
+                        let written = ['METHOD_DERIVED', hex_text(layout.name), hex_text(name), hex_text(method.derived),
+                                       hex_text(overrides ? 'override' : 'new')]
+                        for field in layout.derived_fields:
+                            written.append(hex_text(field))
+                        print('\t'.join(written))
                     if signature.blocking:
                         print('\t'.join(['METHOD_BLOCKING', hex_text(layout.name), hex_text(name)]))
                     if signature.generator_element != '':

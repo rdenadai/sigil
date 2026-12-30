@@ -121,7 +121,17 @@ def native_class_symbols(tables, bodies, namespaced, types):
                 "methods"
             ].items():
                 kinds = tuple(wire_type(kind, types) for kind in raw_types)
-                if inherited:
+                if name in data["derived_methods"]:
+                    # Only the compatibility adapter needs a Python AST. The
+                    # native analyzer determines the methods and field order.
+                    from src.analyzer.classes.derive import _written
+
+                    protocol, override, members = data["derived_methods"][name]
+                    declaration = _written(name, symbol.name, members, symbol.declaration.token, overrides=override)
+                    if declaration.metadata["derived"] != protocol:
+                        raise NativeUnsupported(f"inconsistent native derive for {symbol.name}.{name}")
+                    symbol.declaration.children.append(declaration)
+                elif inherited:
                     declaration = inherited_constructor(symbol, parameters, kinds, public, synthetic_types[module])
                     symbol.declaration.children.append(declaration)
                 else:
