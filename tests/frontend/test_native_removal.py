@@ -115,6 +115,21 @@ PROGRAMS = {
         7,
         "requires n >= 0",
     ),
+    # A `match` statement is not known to end, so no check of a contract goes in a function that calls it.
+    "call of a function with a match": (
+        "fn log(n: int32) -> None:\n    requires n > 0\n    match n:\n        1 => print(1)\n        _ => print(n)\n\n"
+        "fn f(n: int32) -> int32:\n    requires n > 0\n    log(n)\n    return n\n\n"
+        "fn main() -> None:\n    print(f(3))\n    print(f(int32(input())))\n",
+        0,
+        "requires n > 0",
+    ),
+    "a clause that is true": (
+        "pure fn any(n: int32) -> int32:\n    requires true\n    ensures true\n    return n\n\n"
+        "pure fn f(n: int32) -> int32:\n    requires n > 0\n    return any(n)\n\n"
+        "fn main() -> None:\n    print(f(3))\n    print(f(int32(input())))\n",
+        0,
+        "requires n > 0",
+    ),
 }
 # The other module of the program that imports one.
 HELPER = "export " + HALF

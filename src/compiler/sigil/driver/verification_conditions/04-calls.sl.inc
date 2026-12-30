@@ -349,7 +349,8 @@
         let call_site = arithmetic_proof_site(node.token, 'call', name)
         let tested: list[Node] = []
         for part in routine.body:
-            if part.kind == 'ContractClause' and (part.value == 'requires' or again and part.value == 'decreases'):
+            if (part.kind == 'ContractClause' and not written_true(part) and
+                    (part.value == 'requires' or again and part.value == 'decreases')):
                 tested.append(part)
         for part in routine.body:
             if part.kind != 'ContractClause':
@@ -403,7 +404,7 @@
         return Ok(returned)
 
     fn watch_call(self, direct: bool, site: string, clauses: list[Node], target: Target) -> bool:
-        if not self.watch(direct, site, 'call', clauses):
+        if clauses.len() == 0 or not self.watch(direct, site, 'call', clauses):
             return false
         let check = self.checks.get(`{site}{self.copy_mark}`)
         if check is CheckSite:

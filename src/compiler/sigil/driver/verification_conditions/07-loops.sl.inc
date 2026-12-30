@@ -484,6 +484,11 @@ class ChangedLists:
         self.settled = settled
         self.touched = touched
 
+# A clause that is written as `true` is no check of the program, so none is removed.
+fn written_true(clause: Node) -> bool:
+    let condition = clause.children.get(0)
+    return condition.kind == 'BooleanLiteral' and condition.value == 'true'
+
 export fn followed_conditions(program: Program, subject: Subject, proven: set[string],
                               refused: set[string] = {}) -> FollowResult:
     let follower = Follower(program, refused, proven)

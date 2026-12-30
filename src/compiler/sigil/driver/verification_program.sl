@@ -109,7 +109,7 @@ const ENDING: list[string] = [
     'TernaryExpression', 'CastExpression', 'AssignmentExpression', 'CallExpression', 'ClassMemberAccess',
     'ReceiverMember', 'Parenthesized', 'Block', 'ForBindings', 'Condition', 'ContractClause', 'ContractMessage',
     'SourceEnd', 'SourceStart', 'PassStatement', 'NoneLiteral', 'RecordLiteral', 'NamedArgument',
-    'CoalesceExpression', 'TypeTest', 'MatchExpression', 'MatchStatement', 'MatchArm', 'MapEntry',
+    'CoalesceExpression', 'TypeTest', 'MatchExpression', 'MatchArm', 'MapEntry',
     'ShorthandPattern', 'WildcardPattern', 'IdentifierPattern', 'TypePattern', 'BindingPattern', 'OrPattern',
     'ResultPattern', 'RangePattern', 'StructPattern', 'BareStructPattern', 'RestPattern', 'TupleLiteral',
     'ListLiteral', 'ArrayLiteral', 'TuplePattern', 'SpreadExpression', 'DestructuringDeclaration',

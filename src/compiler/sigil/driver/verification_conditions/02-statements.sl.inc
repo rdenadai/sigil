@@ -74,7 +74,7 @@
         self.path := after
         for node in ensures:
             let site = arithmetic_proof_site(node.token, 'contract', 'ensures')
-            let watched = self.watch(self.is_own_check(), site, 'check', [node])
+            let watched = self.watch(self.is_own_check() and not written_true(node), site, 'check', [node])
             try self.check_clause(node, node)
             self.unwatch(watched)
         return Ok(None)
