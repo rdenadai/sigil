@@ -298,6 +298,61 @@ fn contains_loop(nodes: list[Node]) -> bool:
             return true
     return false
 
+fn spill_slot(name: string) -> string:
+    return `%spill.{name.replace('%', '')}`
+
+# The type of an instruction that yields a number or a flag, or nothing.
+fn scalar_result(instruction: string) -> string:
+    let words = instruction.split(' ')
+    let operation = words.get(0)
+    if operation in ['icmp', 'fcmp']:
+        return 'i1'
+    let found = ''
+    if operation in ['sext', 'zext', 'trunc', 'sitofp', 'uitofp', 'fptosi', 'fptoui', 'fpext', 'fptrunc', 'ptrtoint',
+                     'bitcast']:
+        found := words.get(words.len() - 1)
+    else if operation == 'load':
+        found := words.get(1).replace(',', '')
+    else if operation in ['add', 'sub', 'mul', 'sdiv', 'udiv', 'srem', 'urem', 'and', 'or', 'xor', 'shl', 'ashr',
+                          'lshr', 'fadd', 'fsub', 'fmul', 'fdiv', 'frem', 'fneg', 'call']:
+        for index in 1..words.len():
+            if words.get(index) not in ['nsw', 'nuw', 'exact', 'fast']:
+                found := words.get(index)
+                break
+    else if operation == 'extractvalue':
+        for kind in ['i8', 'i16', 'i32', 'i64']:
+            if instruction.starts_with(`extractvalue \{ {kind}, i1 \} `):
+                found := instruction.ends_with(', 0') ? kind : 'i1'
+    return found in ['i1', 'i8', 'i16', 'i32', 'i64', 'i128', 'float', 'double'] ? found : ''
+
+fn local_names(line: string) -> list[string]:
+    let names: list[string] = []
+    let parts = line.split('%')
+    for index in 1..parts.len():
+        let name = parts.get(index)
+        for mark in [',', ' ', ')', ']', '}']:
+            name := name.split(mark).get(0)
+        names.append(`%{name}`)
+    return names
+
+fn replace_local(line: string, name: string, value: string) -> string:
+    let parts = line.split('%')
+    let result = parts.get(0)
+    for index in 1..parts.len():
+        let part = parts.get(index)
+        let first = part
+        for mark in [',', ' ', ')', ']', '}']:
+            first := first.split(mark).get(0)
+        if `%{first}` != name:
+            result := `{result}%{part}`
+            continue
+        let rest = part.split(first)
+        let tail = rest.get(1)
+        for position in 2..rest.len():
+            tail := `{tail}{first}{rest.get(position)}`
+        result := `{result}{value}{tail}`
+    return result
+
 # A value that its statement computed before a request.
 class HeldOperand:
     pub node: Node

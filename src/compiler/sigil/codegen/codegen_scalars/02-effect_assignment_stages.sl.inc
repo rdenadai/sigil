@@ -560,8 +560,9 @@
         let reference = self.kinds.get(key(invocation.kind, invocation.token, name))
         if reference is Annotation and reference.reference_module != '' and reference.reference_module != self.scope:
             return None
+        # A frame evaluates any argument. The shapes only move some of them.
         for argument in invocation.children:
-            if not self.suspension_input_call(argument):
+            if self.resumable is not ResumableFrames and not self.suspension_input_call(argument):
                 return None
         for parameter in routine.parameter_types:
             if not self.suspension_type(parameter):

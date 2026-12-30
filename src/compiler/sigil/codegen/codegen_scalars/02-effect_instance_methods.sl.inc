@@ -44,7 +44,7 @@
         else if signature.return_type != kind:
             return None
         for argument in member.children:
-            if not self.suspension_input_call(argument):
+            if self.resumable is not ResumableFrames and not self.suspension_input_call(argument):
                 return None
         let receiver = Node('Parameter', 'self', signature.token, [])
         let routine = Signature(signature.name, signature.token, [receiver, ...signature.parameters],

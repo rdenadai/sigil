@@ -56,6 +56,10 @@
                     found.append(item)
             else if fixed_tuple_kind(self.node_kind(source)):
                 found.append(source)
+            else if node.kind == 'ListLiteral' and self.node_kind(source).starts_with('list['):
+                # The literal copies a list where it is written, before a later
+                # request can change it.
+                found.append(Node('EffectListSnapshot', child.value, child.token, [source]))
             else:
                 found.append(child)
         return Ok(found)
@@ -143,7 +147,8 @@
                 let ty = self.layouts.llvm_type(operand.kind)
                 slot := self.entry_slot(ty)
                 self.lines.append(`    store {ty} {operand.value}, ptr {slot}`)
-            self.resumable_held.append(HeldOperand(item, slot, operand))
+            let read = item.kind == 'EffectListSnapshot' ? item.children.get(0) : item
+            self.resumable_held.append(HeldOperand(read, slot, operand))
         let result = try self.expression(node)
         # The result can borrow from a held operand, which is released below.
         if slots.len() != 0 and result.kind != 'none' and self.needs_storage(result.kind) and not result.owned:

@@ -105,6 +105,9 @@
             return true
         if node.kind == 'CallExpression' and node.value not in visited:
             let target = self.signatures.get(qualified(self.scope, node.value))
+            # Such a call runs in a child frame, which adds a state to this one.
+            if target is Signature and self.resumable_reaches(target, frames):
+                return true
             if target is Signature and user_effects(target):
                 visited.add(node.value)
                 for statement in target.body:
@@ -399,6 +402,8 @@
             if kind != 'none':
                 return Err(CodegenError { message: `Native codegen has no lowering for a computation without a return: {routine.name}` })
             try step.emit_return_value(Operand { kind: 'none', value: '0' })
+
+        step.spill_frame_scalars()
 
         if frames.unframed:
             return Err(CodegenError { message: `Native codegen has no lowering for an indirect effectful call in {routine.name}` })
