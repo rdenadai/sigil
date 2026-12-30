@@ -1,3 +1,10 @@
+    fn declare_native(self, callee: string, result_type: string, parameters: list[string]) -> Result[None, CodegenError]:
+        let declaration = `declare {result_type} @{callee}({', '.join(parameters)})`
+        if self.native_declarations.get(callee, declaration) != declaration:
+            return Err(CodegenError { message: `Conflicting native declarations for {callee}` })
+        self.native_declarations.set(callee, declaration)
+        return Ok(None)
+
     fn native_call(self, target: Signature, values: list[Operand], node: Node) -> Result[Operand, CodegenError]:
         let kind = target.return_type
         if kind != 'none' and not self.layouts.available(kind):
@@ -86,10 +93,7 @@
             parameters.append('ptr')
             arguments.append(`ptr {slot}`)
             result_type := 'void'
-        let declaration = `declare {result_type} @{callee}({', '.join(parameters)})`
-        if self.native_declarations.get(callee, declaration) != declaration:
-            return Err(CodegenError { message: `Conflicting native declarations for {callee}` })
-        self.native_declarations.set(callee, declaration)
+        try self.declare_native(callee, result_type, parameters)
         let call = `call {result_type} @{callee}({', '.join(arguments)})`
         let result = ''
         if result_type == 'void':

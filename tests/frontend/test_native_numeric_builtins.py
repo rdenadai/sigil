@@ -200,3 +200,25 @@ def test_native_list_of_optional_int8_literals(native_codegen: Path, tmp_path: P
     )
     result = build_and_run(native_codegen, tmp_path)
     assert (result.returncode, result.stdout, result.stderr) == (0, "[1, None, -128, 127]\n", "")
+
+
+@pytest.mark.e2e
+def test_math_callbacks_take_two_arguments_and_keep_nonfinite_constants(native_codegen: Path, tmp_path: Path) -> None:
+    (tmp_path / "main.sl").write_text(
+        """import std.numbers.math as math
+
+const MISSING: float64 = comptime math.NAN
+const LIMIT: float64 = comptime -math.INFINITY
+
+fn main() -> None:
+    let distance = math.hypot
+    let power = math.pow
+    print(distance(3.0, 4.0))
+    print(power(2.0, 3.0))
+    print(math.is_nan(MISSING))
+    print(LIMIT)
+""",
+        encoding="utf-8",
+    )
+    result = build_and_run(native_codegen, tmp_path)
+    assert (result.returncode, result.stdout, result.stderr) == (0, "5\n8\ntrue\n-inf\n", "")

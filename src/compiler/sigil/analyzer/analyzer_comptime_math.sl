@@ -51,8 +51,6 @@ export fn scalar_value(kind: string, number: int64) -> Result[ConstantValue, Con
 
 export fn floating_value(kind: string, value: float64) -> Result[ConstantValue, ConstantProblem]:
     let rounded = kind == 'float32' ? float64(float32(value)) : value
-    if not math.is_finite(rounded):
-        return Err(ConstantProblem { code: 'E0407', message: 'native comptime currently embeds only finite floating-point values' })
     return Ok(ConstantValue(kind, real=rounded))
 
 fn real_of(value: ConstantValue) -> float64:
@@ -102,7 +100,7 @@ export fn constant_cast(kind: string, value: ConstantValue) -> Result[ConstantVa
         if value.kind == 'string':
             return parse_integer(kind, value.text)
         if floating_type(value.kind):
-            if value.real < -9223372036854775808.0 or value.real >= 9223372036854775808.0:
+            if not math.is_finite(value.real) or value.real < -9223372036854775808.0 or value.real >= 9223372036854775808.0:
                 return Err(constant_failure('the float value does not fit the integer type'))
             return scalar_value(kind, int64(value.real))
         return scalar_value(kind, value.number)

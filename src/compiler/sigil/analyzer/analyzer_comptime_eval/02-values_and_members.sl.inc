@@ -291,6 +291,8 @@
     fn module_math(self, member: Node, locals: ConstantScope, depth: int64) -> Result[ConstantValue, ConstantProblem]:
         if member.kind != 'CallExpression':
             return match member.value:
+                'INFINITY' => floating_value('float64', math.INFINITY)
+                'NAN' => floating_value('float64', math.NAN)
                 'PI' => floating_value('float64', math.PI)
                 'TAU' => floating_value('float64', math.TAU)
                 'E' => floating_value('float64', math.E)

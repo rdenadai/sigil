@@ -17,7 +17,9 @@
         if info is not Annotation or info.reference_name == '' or info.reference_module.starts_with('@'):
             return Err(unsupported(node))
         let declared = self.signatures.get(qualified(info.reference_module, info.reference_name))
-        if declared is not Signature or declared.c_import_name != '' or declared.native_intrinsic != '':
+        if declared is not Signature or declared.c_import_name != '':
+            return Err(unsupported(node))
+        if declared.native_intrinsic != '' and declared.module_name != 'std.numbers.math':
             return Err(unsupported(node))
         let callee = declared
         let target = symbol(declared.module_name, declared.name)
@@ -31,6 +33,7 @@
         if self.native_declarations.get(name) is None:
             let parameters = ['ptr %environment', 'ptr %handlers', 'ptr %signal']
             let arguments: list[string] = []
+            let scalar_types: list[string] = []
             if user_effects(callee):
                 arguments.append('ptr %handlers')
                 arguments.append('ptr %signal')
@@ -40,8 +43,17 @@
                 let ty = self.layouts.payload_type(callee.parameter_types.get(index))
                 let argument = `{ty} %arg{index}`
                 parameters.append(argument)
+                if callee.native_intrinsic != '':
+                    scalar_types.append(ty)
                 arguments.append(argument)
             let result = self.layouts.llvm_type(callee.return_type)
+            if callee.native_intrinsic != '':
+                # Math intrinsics use the scalar ABI without the closure prefix.
+                # Keep the wrapper name tied to the original Sigil symbol.
+                let implementation = callee.native_intrinsic
+                let label = implementation.starts_with('llvm.') ? `{implementation}.f64` : implementation
+                try self.declare_native(label, result, scalar_types)
+                target := `@{label}`
             let call = `call {result} {target}({', '.join(arguments)})`
             let lines = [`define internal {result} {name}({', '.join(parameters)}) \{`, 'entry:']
             if result == 'void':
