@@ -384,6 +384,19 @@
                 return true
         return false
 
+    fn initialize_fields(self, holder: Operand, layout: LoweredClass) -> Result[None, CodegenError]:
+        let instance = holder.value
+        for index in 0..layout.fields.len():
+            let field = layout.fields.get(index)
+            if field.initialized:
+                let callee = class_symbol(layout.field_owners.get(index), `default.{field.node.value}`)
+                let suspends = suspending_default(field.initializer_effects)
+                let value = self.object_invoke(callee, field.kind, [], instance, suspends)
+                if suspends:
+                    try self.check_effect_abort()
+                self.store_object_field(self.object_field(holder, layout, index), value)
+        return Ok(None)
+
     fn lower_factory(self, layout: LoweredClass) -> Result[list[string], CodegenError]:
         let name = layout.source.name
         let constructor = layout.source.methods.get('new')
@@ -401,15 +414,7 @@
         let holder = self.allocate_instance(layout)
         let instance = holder.value
         let owned = self.hold_temporary(holder)
-        for index in 0..layout.fields.len():
-            let field = layout.fields.get(index)
-            if field.initialized:
-                let callee = class_symbol(layout.field_owners.get(index), `default.{field.node.value}`)
-                let suspends = suspending_default(field.initializer_effects)
-                let value = self.object_invoke(callee, field.kind, [], instance, suspends)
-                if suspends:
-                    try self.check_effect_abort()
-                self.store_object_field(self.object_field(holder, layout, index), value)
+        try self.initialize_fields(holder, layout)
         let result = instance
         if constructor is ClassMethod:
             let arguments: list[Operand] = []

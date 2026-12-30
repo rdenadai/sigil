@@ -275,8 +275,9 @@
         if entry.return_type != kind:
             return Err(unsupported(clause))
         let supplied: int64 = 0
-        for argument in subject.children:
-            if argument.kind == 'TypeArguments':
+        for index in 0..subject.children.len():
+            let argument = subject.children.get(index)
+            if argument.kind == 'TypeArguments' or (subject.kind == 'IndexedCall' and index == subject.children.len() - 1):
                 continue
             if argument.kind in ['NamedArgument', 'SpreadExpression'] or not self.suspension_input_call(argument):
                 return Err(unsupported(argument))

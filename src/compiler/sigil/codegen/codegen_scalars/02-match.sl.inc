@@ -116,7 +116,9 @@
             self.lines.append(`    br label %{next_arm}`)
             self.lines.append(`match_guard_yes{label}:`)
         let body = arm.children.get(arm.children.len() - 1)
-        if tail_return:
+        # An abort exits the enclosing clause even in a non-tail match.
+        # Its return path unwinds the subject and any pattern bindings.
+        if tail_return or (body.kind == 'AbortExpression' and self.effect_resumption is EffectResumption):
             if not (try self.statement(body)):
                 return Err(unsupported(body))
             loop self.managed_slots.len() > start:

@@ -15,14 +15,14 @@
         if subject.kind == 'EffectBranch':
             return self.handle_match_suspension(node, clause, kind)
         let explicit = self.explicit_default_call(subject)
-        if (subject.kind in ['TupleLiteral', 'ListLiteral', 'RecordLiteral', 'BinaryExpression', 'Parenthesized', 'CastExpression'] or
+        if (subject.kind in ['TupleLiteral', 'ListLiteral', 'ArrayLiteral', 'RecordLiteral', 'BinaryExpression', 'Parenthesized', 'CastExpression'] or
             explicit is not subject):
             let expression = Node('EffectBranch', '@expression', subject.token, [explicit])
             let parts: list[Node] = [...node.children]
             parts.set(0, expression)
             return self.handle_match_suspension(Node(node.kind, node.value, node.token, parts), clause, kind)
         let instance = subject.kind == 'ClassMemberAccess'
-        if subject.kind != 'CallExpression' and not instance:
+        if subject.kind not in ['CallExpression', 'IndexedCall'] and not instance:
             return Err(unsupported(clause))
         let binding = self.local_or_global(subject.value)
         if not instance and binding is StorageSlot:
@@ -53,6 +53,9 @@
                 calls.set(0, subject)
                 node := Node(original.kind, original.value, original.token, calls)
         if entry is not Signature:
+            let info = self.kinds.get(key(subject.kind, subject.token, subject.value))
+            if info is Annotation and info.reference_module == '@new':
+                return self.handle_constructor_suspension(node, clause, kind, placeholders)
             return self.handle_provider_suspension(node, clause, kind)
         let target = clause.children.get(clause.children.len() - 2)
         let early: list[Node] = []
@@ -121,9 +124,9 @@
         let operation_key = self.effect_key(reference)
         if (node.children.len() == 2 and forwarding is None and not instance and statements.len() in [3, 4] and
             statements.get(statements.len() - 2).kind == 'ForStatement' and
-            list_element(self.node_kind(statements.get(statements.len() - 2).children.get(1))) != ''):
+            self.fold_element(self.node_kind(statements.get(statements.len() - 2).children.get(1))) != ''):
             let operation = try self.effect_operation(reference)
-            return self.handle_list_fold(node, clause, computation, operation, operation_key, statements, cleanup)
+            return self.handle_collection_fold(node, clause, computation, operation, operation_key, statements, cleanup)
         if node.children.len() == 2 and wrapped is None and forwarding is None and not instance:
             if statements.len() == 3 and statements.get(1).kind == 'ForStatement' and computation.parameters.len() == 0:
                 let operation = try self.effect_operation(reference)
@@ -462,6 +465,9 @@
         if subject.kind == 'EffectBranch':
             try self.save_match_inputs(signature, frame, frame_type)
             return Ok(frame)
+        if signature.name == '@new':
+            try self.save_constructor_frame(subject, signature.return_type, frame, frame_type)
+            return Ok(frame)
         if subject.kind == 'ClassMemberAccess':
             try self.save_method_frame(subject, frame, frame_type)
             return Ok(frame)
@@ -582,10 +588,15 @@
                 return self.first_effect_suspension(member.children.get(0), saved)
         if node.kind == 'PerformExpression':
             return node
-        if node.kind in ['CallExpression', 'TupleLiteral', 'ListLiteral', 'CastExpression', 'CoalesceExpression'] and node.children.len() != 0:
+        if node.kind in ['CallExpression', 'TupleLiteral', 'ListLiteral', 'ArrayLiteral', 'CastExpression', 'CoalesceExpression'] and node.children.len() != 0:
             # Only descend into the first argument. Later arguments may
             # depend on side effects which must happen before suspension.
             return self.first_effect_suspension(node.children.get(0), saved)
+        if node.kind == 'StringTemplate':
+            for part in node.children:
+                if part.kind != 'TemplateText':
+                    return self.first_effect_suspension(part, saved)
+            return None
         if node.kind == 'TernaryExpression':
             let condition = node.children.get(0)
             if condition.kind == 'LogicalExpression':

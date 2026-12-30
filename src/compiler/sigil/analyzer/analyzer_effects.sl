@@ -89,6 +89,19 @@ fn single_shot_statement(node: Node, allow_try: bool) -> Option[Node]:
         return single_shot_loop(node, allow_try)
     if node.kind == 'TryStatement':
         return single_shot_try(node, allow_try)
+    if node.kind == 'MatchStatement' and node.children.len() > 1:
+        # Only an unconditional catch-all closes every path. A guarded
+        # wildcard must leave the ordinary fall-through check in place.
+        let last = node.children.get(node.children.len() - 1)
+        if last.children.len() == 2 and last.children.get(0).kind == 'WildcardPattern':
+            let terminal = true
+            for index in 1..node.children.len():
+                let arm = node.children.get(index)
+                if arm.children.get(arm.children.len() - 1).kind != 'AbortExpression':
+                    terminal := false
+            if terminal:
+                let expression = Node('MatchExpression', node.value, node.token, node.children)
+                return single_shot_return(Node('ReturnStatement', '', node.token, [expression]), allow_try)
     if node.kind != 'ConditionalStatement':
         return clause_prefix(node, allow_try) ? node : None
     let branches: list[Node] = []

@@ -315,7 +315,7 @@
         else if node.kind == 'LogicalExpression':
             if node.token.value not in ['<', '>', '==', '!=', '<=', '>=']:
                 return None
-        else if node.kind not in ['BinaryExpression', 'Parenthesized', 'CastExpression', 'ListLiteral', 'RecordLiteral', 'TupleLiteral']:
+        else if node.kind not in ['BinaryExpression', 'Parenthesized', 'CastExpression', 'ListLiteral', 'ArrayLiteral', 'RecordLiteral', 'TupleLiteral']:
             return None
         let parts: list[Node] = [...node.children]
         for index in 0..node.children.len():
@@ -373,7 +373,7 @@
         if node.kind == 'CallExpression' and self.suspension_input_call(node):
             return true
         if node.kind not in ['Identifier', 'IntegerLiteral', 'BooleanLiteral', 'FloatLiteral', 'CharLiteral', 'ByteLiteral',
-                             'StringLiteral', 'StringTemplate', 'ListLiteral', 'TupleLiteral', 'CastExpression',
+                             'StringLiteral', 'StringTemplate', 'ListLiteral', 'ArrayLiteral', 'TupleLiteral', 'CastExpression',
                              'UnaryExpression', 'BinaryExpression', 'Parenthesized', 'LogicalExpression']:
             return false
         if not self.suspension_type(self.node_kind(node)):
@@ -637,7 +637,7 @@
             return self.branch_request(first.children.get(1), constants, saved)
         if node.kind == 'ConditionalStatement':
             return self.branch_request(node.children.get(0).children.get(0), constants, saved)
-        if node.kind in ['CallExpression', 'ListLiteral', 'Parenthesized', 'CastExpression', 'LogicalExpression']:
+        if node.kind in ['CallExpression', 'ListLiteral', 'ArrayLiteral', 'Parenthesized', 'CastExpression', 'LogicalExpression']:
             if node.children.len() == 0:
                 return None
             return self.branch_request(node.children.get(0), constants, saved)

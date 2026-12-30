@@ -80,3 +80,87 @@
             return None
         let explicit = Node(member.kind, member.value, member.token, [request])
         return Node(call.kind, call.value, call.token, [explicit])
+
+    # A constructor may suspend between field writes. The allocation and
+    # field defaults belong to its entry, not to the resumed continuation.
+    # As with an instance method, snapshots share the original receiver.
+    fn handle_constructor_suspension(self, node: Node, clause: Node, kind: string,
+                                     placeholders: list[string]) -> Result[Operand, CodegenError]:
+        let layout = self.layouts.object_layout(kind)
+        if (layout is not LoweredClass or layout.source.module_name != self.scope or
+            layout.parent_constructor != '' or layout.named_dispatch or self.effectful_fields(layout)):
+            return Err(unsupported(clause))
+        let constructor = layout.source.methods.get('new')
+        if constructor is not ClassMethod or not constructor.available:
+            return Err(unsupported(clause))
+        let signature = constructor.signature
+        let subject = node.children.get(0)
+        let supplied: int64 = 0
+        for index in 0..subject.children.len():
+            let argument = subject.children.get(index)
+            if argument.kind == 'TypeArguments' or (subject.kind == 'IndexedCall' and index == subject.children.len() - 1):
+                continue
+            if not self.suspension_input_call(argument):
+                return Err(unsupported(argument))
+            supplied += 1
+        if supplied != signature.parameters.len() or not user_effects(signature):
+            return Err(unsupported(subject))
+        let target = clause.children.get(clause.children.len() - 2)
+        let operation = self.effect_key(target)
+        let prefix: list[Node] = []
+        let remainder: list[Node] = []
+        let request: Option[Node] = None
+        for statement in signature.body:
+            if statement.kind != 'AssignmentExpression' or statement.children.len() != 2:
+                return Err(unsupported(statement))
+            let field = statement.children.get(0)
+            if field.kind != 'ClassMemberAccess' or field.value != 'self' or field.children.len() != 1:
+                return Err(unsupported(field))
+            let value = statement.children.get(1)
+            if value.kind == 'PerformExpression' and request is None:
+                let reference = value.children.get(value.children.len() - 1)
+                if self.effect_key(reference) != operation:
+                    return Err(unsupported(reference))
+                request := value
+            else if not self.suspension_input_call(value):
+                return Err(unsupported(value))
+            if request is None:
+                prefix.append(statement)
+            else:
+                remainder.append(statement)
+        if request is not Node or self.count_effect_requests(signature.body, operation) != 1:
+            return Err(unsupported(clause))
+        let receiver = Node('Parameter', 'self', signature.token, [])
+        let returned = Node('Identifier', 'self', signature.token, [])
+        let id = key(returned.kind, returned.token, returned.value)
+        if self.kinds.get(id) is not None:
+            return Err(unsupported(subject))
+        self.kinds.set(id, Annotation { kind: returned.kind, value: returned.value, token: returned.token, inferred: kind })
+        placeholders.append(id)
+        remainder.append(Node('ReturnStatement', 'RETURN', signature.token, [returned]))
+        let entry = Signature('@new', signature.token, [receiver, ...signature.parameters],
+                              [kind, ...signature.parameter_types], kind, signature.body, signature.generics)
+        entry.module_name := self.scope
+        entry.effects := signature.effects
+        let provider = self.suspension_emitter(None)
+        provider.substitutions := layout.bindings
+        let contract = try self.effect_operation(target)
+        let frame = EffectSuspension(entry, contract, request, [], prefix, [], 0, remainder, entry.parameter_types, None)
+        return self.emit_suspension(node, clause, kind, frame, provider=provider)
+
+    fn save_constructor_frame(self, subject: Node, kind: string, frame: string, shape: string) -> Result[None, CodegenError]:
+        let layout = self.layouts.object_layout(kind)
+        if layout is not LoweredClass:
+            return Err(unsupported(subject))
+        let method = layout.source.methods.get('new')
+        if method is not ClassMethod:
+            return Err(unsupported(subject))
+        let signature = method.signature
+        let callee = class_symbol(kind, 'factory')
+        let arguments = try self.call_arguments(subject, signature, self.scope, callee, bindings=signature.class_bindings)
+        let instance = self.hold_argument(self.allocate_instance(layout))
+        try self.initialize_fields(instance, layout)
+        self.save_suspension_value(frame, shape, 0, instance)
+        for index in 0..arguments.len():
+            self.save_suspension_value(frame, shape, index + 1, arguments.get(index))
+        return Ok(None)

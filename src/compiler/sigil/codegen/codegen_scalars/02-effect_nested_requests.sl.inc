@@ -102,7 +102,7 @@
                                   'MatchStatement', 'IntegerPattern', 'LiteralPattern', 'RangePattern', 'IdentifierPattern',
                                   'WildcardPattern', 'AssignmentExpression', 'BinaryExpression', 'ConditionalStatement',
                                   'LogicalExpression', 'SpreadExpression', 'NoneLiteral', 'CoalesceExpression', 'RecordLiteral', 'NamedArgument',
-                                  'IfStatement', 'ElseStatement', 'Block', 'CastExpression', 'ListLiteral', 'TupleLiteral']:
+                                  'IfStatement', 'ElseStatement', 'Block', 'CastExpression', 'ListLiteral', 'ArrayLiteral', 'TupleLiteral']:
             return false
         # In an alternative arm that cannot perform, or after the last
         # request in a returning branch, no further prefix is reconstructed.
@@ -405,9 +405,9 @@
         emitter.lines.append(`    ret {returned} {result}`)
         return Ok(None)
 
-    # A handler that never resumes its inner computation can discard an
-    # immediate request without allocating an inner frame. There may be no
-    # earlier work, input argument, pending cleanup or conversion to skip.
+    # An immediate request in a known callback needs no captured inputs.
+    # Keep a pure scalar suffix at the site of each inner resume. Any
+    # intervening outer request still uses the ordinary suspension frame.
     fn terminal_handler_body(self, statements: list[Node], routine: Signature, subject: Node) -> list[Node]:
         if statements.len() != 1 or routine.measure_group != '' or routine.asynchronous:
             return statements
@@ -440,17 +440,47 @@
             source.measure_group != '' or source.body.len() == 0 or source.generics.names.len() != 0):
             return statements
         let request = source.body.get(0)
+        let suffix: Option[Node] = None
         if request.kind == 'ReturnStatement' and request.children.len() == 1:
             request := request.children.get(0)
+            if (request.kind == 'BinaryExpression' and request.children.len() == 2 and
+                request.children.get(1).kind == 'IntegerLiteral' and self.suspension_value(source.return_type)):
+                suffix := request
+                request := request.children.get(0)
         if (request.kind != 'PerformExpression' or request.children.len() != 1 or
             self.effect_key(request.children.get(0)) != self.effect_key(clause.children.get(count))):
             return statements
         let body: list[Node] = []
         for index in 0..count:
             let statement = clause.children.get(index)
-            if not self.terminal_clause_value(statement):
+            if self.terminal_clause_value(statement):
+                body.append(statement)
+                continue
+            # Only replace a direct return or local initializer. A bare
+            # resume or a nested clause has different control-flow rules.
+            if (source.body.len() != 1 or source.body.get(0).kind != 'ReturnStatement' or
+                source.return_type != routine.return_type or statement.children.len() == 0 or
+                statement.kind not in ['ReturnStatement', 'VariableDeclaration', 'ConstantDeclaration']):
                 return statements
-            body.append(statement)
+            let parts: list[Node] = [...statement.children]
+            let action = parts.get(parts.len() - 1)
+            if action.kind not in ['ResumeExpression', 'AbortExpression'] or action.children.len() != 1:
+                return statements
+            let answer = action.children.get(0)
+            if not self.terminal_clause_value(answer):
+                return statements
+            if action.kind == 'AbortExpression':
+                if statement.kind != 'ReturnStatement':
+                    return statements
+            else:
+                if self.node_kind(answer) != self.node_kind(request):
+                    return statements
+                if suffix is Node:
+                    answer := Node(suffix.kind, suffix.value, suffix.token, [answer, suffix.children.get(1)])
+                else if self.node_kind(request) != source.return_type:
+                    return statements
+            parts.set(parts.len() - 1, answer)
+            body.append(Node(statement.kind, statement.value, statement.token, parts))
         return body
 
     fn terminal_clause_value(self, node: Node) -> bool:
@@ -470,10 +500,14 @@
                 return false
         return true
 
-    # List folds retain the source for the whole handler and an element
+    fn fold_element(self, collection: string) -> string:
+        let fixed = array_parts(collection)
+        return fixed.len() == 2 ? fixed.get(0) : list_element(collection)
+
+    # List and array folds retain the source for the whole handler and an element
     # for the duration of its own clause. Each answer starts at the same
     # saved cursor, but the following iteration re-reads the shared list.
-    fn handle_list_fold(self, node: Node, clause: Node, routine: Signature, operation: Signature, operation_key: string,
+    fn handle_collection_fold(self, node: Node, clause: Node, routine: Signature, operation: Signature, operation_key: string,
                         statements: list[Node], cleanup: list[Node]) -> Result[Operand, CodegenError]:
         let count = statements.len()
         let initial = statements.get(count - 3)
@@ -494,7 +528,7 @@
                 return Err(unsupported(statement))
         let source = repeat_loop.children.get(1)
         let collection = self.node_kind(source)
-        let element = list_element(collection)
+        let element = self.fold_element(collection)
         let bindings = repeat_loop.children.get(0).children
         if bindings.len() not in [1, 2] or element == '':
             return Err(unsupported(repeat_loop))
@@ -537,7 +571,7 @@
                 if binding.kind != 'VariableDeclaration' or source.kind != 'Identifier' or source.value != binding.value:
                     return Err(unsupported(binding))
                 items_node := binding.children.get(binding.children.len() - 1)
-            if items_node.kind != 'ListLiteral':
+            if items_node.kind not in ['ListLiteral', 'ArrayLiteral']:
                 return Err(unsupported(items_node))
             for child in items_node.children:
                 if not self.stage_literal(child, {}):
@@ -555,7 +589,7 @@
             handlers: '%handlers', signal: '%signal', frame: '%frame', original_used: '%used' }
         let _ = try self.emit_split_clause(label, clause, stage, self.effect_handlers, operation, 'null',
                                             environment=context, define_only=true)
-        try self.emit_list_fold(label, stage, collection, bindings, initial, request, body, cleanup, guarded)
+        try self.emit_collection_fold(label, stage, collection, bindings, initial, request, body, cleanup, guarded)
         let ty = self.layouts.llvm_type(kind)
         let state = `ptr {items.value}, i64 0, {ty} {value.value}, ptr {self.effect_handlers}, ptr {self.effect_signal}, ptr {context}`
         let result = self.output(`call {ty} @{label}.walk({state})`)
@@ -564,9 +598,9 @@
         self.effect_signal := previous
         return Ok(Operand { kind: kind, value: result })
 
-    fn emit_list_fold(self, label: string, stage: EffectResumption, collection: string, bindings: list[Node], initial: Node,
+    fn emit_collection_fold(self, label: string, stage: EffectResumption, collection: string, bindings: list[Node], initial: Node,
                       request: Node, body: list[Node], cleanup: list[Node], guarded: bool) -> Result[None, CodegenError]:
-        let element = list_element(collection)
+        let element = self.fold_element(collection)
         let ty = self.layouts.llvm_type(stage.returned)
         let shape = self.effect_storage_type([collection, 'int64', element, stage.returned])
         let walker = self.suspension_emitter(None)
@@ -576,7 +610,8 @@
         walker.lines.append('    br label %test')
         walker.lines.append('test:')
         let index = walker.output(`load i64, ptr {position}`)
-        let length = walker.list_length('%items')
+        let fixed = array_parts(collection)
+        let length = fixed.len() == 2 ? fixed.get(1) : walker.list_length('%items')
         let more = walker.output(`icmp ult i64 {index}, {length}`)
         walker.lines.append(`    br i1 {more}, label %load_item, label %done`)
         walker.lines.append('done:')
@@ -584,10 +619,17 @@
             return Err(unsupported(request))
         walker.lines.append(`    ret {ty} %total`)
         walker.lines.append('load_item:')
-        let storage = walker.entry_slot(self.layouts.element_storage_type(element))
-        let access = list_access_name(element, 'get')
-        let _ = walker.output(`call i8 @{access}(ptr %items, i64 {index}, ptr {storage})`)
-        let item = Operand { kind: element, value: walker.load_element(storage, element), owned: self.needs_storage(element) }
+        let item = Operand { kind: element, value: '', owned: self.needs_storage(element) }
+        if fixed.len() == 2:
+            # Array element loads borrow directly from storage. Keep a
+            # separate reference in case the handler overwrites that slot.
+            let owner = Operand { kind: collection, value: '%items' }
+            item := Operand { ...item, value: walker.retain(walker.read_array_element(owner, index, element)) }
+        else:
+            let storage = walker.entry_slot(self.layouts.element_storage_type(element))
+            let access = list_access_name(element, 'get')
+            let _ = walker.output(`call i8 @{access}(ptr %items, i64 {index}, ptr {storage})`)
+            item := Operand { ...item, value: walker.load_element(storage, element) }
         let next = walker.output(`add i64 {index}, 1`)
         if guarded:
             walker.lines.append(`    store i64 {next}, ptr {position}`)

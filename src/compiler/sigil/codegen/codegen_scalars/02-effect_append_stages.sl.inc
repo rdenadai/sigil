@@ -175,7 +175,8 @@
                 let step = statements.get(cursor)
                 if step.kind in ['VariableDeclaration', 'ConstantDeclaration'] and step.children.len() > 0:
                     let initializer = step.children.get(step.children.len() - 1)
-                    if not self.suspension_input_call(initializer):
+                    if (not self.suspension_input_call(initializer) and
+                        not self.intervening_operation(initializer, operation)):
                         break
                     let stored = self.node_kind(step)
                     if used.contains(step.value) or step.value == '_' or not self.suspension_type(stored):
@@ -183,12 +184,27 @@
                     kinds.append(stored)
                     used.add(step.value)
                 else if (not self.suspension_prefix_perform(step, direct) and
+                         not self.intervening_operation(step, operation) and
                          (step.kind != 'CallExpression' or not self.suspension_input_call(step))):
                     break
                 body.append(step)
                 cursor += 1
             stages.append(self.binding_stage(body, inputs, request))
         return false
+
+    # Callbacks between stages inherit the enclosing handler chain.
+    # Keep a different operation in that callback, once per resumed path,
+    # and snapshot its result before dispatching the next local request.
+    fn intervening_operation(self, node: Node, operation: string) -> bool:
+        if node.kind != 'PerformExpression':
+            return false
+        let count = node.children.len() - 1
+        if self.effect_key(node.children.get(count)) == operation:
+            return false
+        for index in 0..count:
+            if not self.suspension_input_call(node.children.get(index)):
+                return false
+        return true
 
     fn binding_stage(self, body: list[Node], inputs: list[Node], request: Node) -> EffectAppendStage:
         let statements = Node('Block', '', request.token, body)
@@ -326,7 +342,7 @@
             let info = self.kinds.get(key(node.kind, node.token, node.value))
             if info is not Annotation or info.reference_module not in ['@static-receiver', '@bound-static']:
                 return None
-        else if node.kind not in ['CallExpression', 'ListLiteral', 'TupleLiteral', 'JunctionLiteral', 'StringTemplate']:
+        else if node.kind not in ['CallExpression', 'ListLiteral', 'ArrayLiteral', 'TupleLiteral', 'JunctionLiteral', 'StringTemplate']:
             return None
         for child in node.children:
             if self.stage_literal(child, saved):
@@ -493,14 +509,32 @@
             source.kind != 'RangeExpression' or source.value != '..' or source.children.len() != 2 or
             source.children.get(0).kind != 'IntegerLiteral' or source.children.get(0).value != '0' or
             source.children.get(1).kind != 'IntegerLiteral' or not self.positive_loop_count(source.children.get(1).value) or
-            body.len() != 2 or self.count_effect_requests(body, operation_key) != 1):
+            body.len() not in [1, 2] or self.count_effect_requests(body, operation_key) != 1 or
+            self.references_loop_index(body, bindings.get(0).value)):
             return Err(unsupported(clause))
+        if body.len() == 1:
+            # The accumulator is already a per-iteration snapshot. A direct
+            # assignment can therefore use the same continuation as a fold
+            # with a separate local for the answer.
+            let step = body.get(0)
+            if (step.kind != 'AssignmentExpression' or step.token.value != ':=' or
+                step.children.get(0).kind != 'Identifier' or step.children.get(0).value != initial.value):
+                return Err(unsupported(step))
+            let names: set[string] = {}
+            names.add(initial.value)
+            let request = self.first_effect_suspension(step.children.get(1), names)
+            if request is not Node or request.children.len() != 1:
+                return Err(unsupported(step))
+            let frame = EffectSuspension(computation, operation, request, [], [initial], [initial], 0,
+                                         [returned], [kind, 'int64'], None)
+            let stage = Node('FeedbackStage', source.children.get(1).value, source.token, [step])
+            frame.stages := [EffectAppendStage(stage, request)]
+            return self.emit_suspension(node, clause, kind, frame)
         let item = body.get(0)
         let update = body.get(1)
         if (item.kind != 'VariableDeclaration' or item.value == initial.value or not self.suspension_value(self.node_kind(item)) or
             update.kind != 'AssignmentExpression' or update.token.value != ':=' or update.children.get(0).kind != 'Identifier' or
-            update.children.get(0).value != initial.value or not self.tail_capture_quiet(update.children.get(1)) or
-            self.references_loop_index(body, bindings.get(0).value)):
+            update.children.get(0).value != initial.value or not self.tail_capture_quiet(update.children.get(1))):
             return Err(unsupported(clause))
         let saved = [initial]
         let kinds = [kind]
@@ -539,7 +573,7 @@
             let replacement = self.suspended_constructor(value, operation, pending, placeholders)
             if value.kind == 'ListLiteral':
                 replacement := self.suspended_collection(value, operation, pending, placeholders)
-            else if value.kind in ['CallExpression', 'BinaryExpression', 'TupleLiteral']:
+            else if value.kind in ['CallExpression', 'BinaryExpression', 'TupleLiteral', 'StringTemplate']:
                 replacement := self.suspended_operand_bindings(value, operation, pending, placeholders)
             if replacement is not Node or pending.len() == 0 or self.count_effect_requests(pending, operation) == 0:
                 commands.append(statement)
@@ -655,6 +689,14 @@
                 return None
         let parts: list[Node] = []
         for child in value.children:
+            if value.kind == 'StringTemplate':
+                if child.kind == 'TemplateText':
+                    parts.append(child)
+                    continue
+                # Deferring conversion of a mutable object would change
+                # what the template observes after the next operation.
+                if child.kind != 'PerformExpression' or self.node_kind(child) != 'string':
+                    return None
             let kind = self.node_kind(child)
             if (child.kind in ['NamedArgument', 'SpreadExpression', 'TypeArguments'] or not self.suspension_type(kind) or
                 self.count_effect_requests([child], operation) != 1):

@@ -143,11 +143,12 @@
     fn handle_effect_value(self, node: Node, kind: string) -> Result[Operand, CodegenError]:
         let direct_loops = self.direct_loop_handler(node.children.get(0))
         let deferred: Option[Node] = None
+        let delayed: list[Node] = []
         for index in 1..node.children.len():
             let clause = node.children.get(index)
             if single_shot_clause(clause, direct_loops) is None:
                 if direct_loops and node.children.len() == 2 and self.suspension_value(kind):
-                    deferred := self.deferred_loop_head(node.children.get(0), clause, kind)
+                    deferred := self.deferred_loop_head(node.children.get(0), clause, kind, delayed)
                     if deferred is Node:
                         break
                 if node.children.get(0).kind == 'PerformExpression':
@@ -187,7 +188,7 @@
         let _ = self.effect_exits.pop()
         self.effect_handlers := outer
         if deferred is Node:
-            try self.finish_deferred_loop(node.children.get(1), kind, pending, storage)
+            try self.finish_deferred_loop(delayed.get(0), kind, pending, storage)
         self.effect_signal := previous_signal
         return Ok(Operand { kind: kind, value: self.output(`load {ty}, ptr {storage}`), owned: self.needs_storage(kind) })
 
@@ -302,7 +303,7 @@
     # state to retain at a leading, unconditional resume. Every pending
     # clause has the same suffix and the same outer bindings. Count those
     # suffixes rather than nesting calls on the machine stack.
-    fn deferred_loop_head(self, subject: Node, clause: Node, kind: string) -> Option[Node]:
+    fn deferred_loop_head(self, subject: Node, clause: Node, kind: string, delayed: list[Node]) -> Option[Node]:
         if subject.kind != 'CallExpression' or clause.children.len() < 4:
             return None
         let target = self.signatures.get(qualified(self.scope, subject.value))
@@ -317,6 +318,10 @@
         if not looping or bindings.children.len() != 0 or bindings.value == 'short':
             return None
         let first = clause.children.get(0)
+        if first.kind != 'ResumeExpression':
+            let unrolled = self.singleton_resume_loop(clause, kind, delayed)
+            if unrolled is Node:
+                return unrolled
         let action = first
         if first.kind in ['VariableDeclaration', 'ConstantDeclaration']:
             if first.children.len() == 0 or self.node_kind(first) != kind:
@@ -327,6 +332,7 @@
         for index in 1..(count - 2):
             if not self.deferred_tail_safe(clause.children.get(index)):
                 return None
+        delayed.append(clause)
         let short = Node(bindings.kind, 'short', bindings.token, [])
         return Node(clause.kind, clause.value, clause.token, [action, clause.children.get(count - 2), short])
 
@@ -396,3 +402,106 @@
         self.lines.append(`    br label %deferred_check{id}`)
         self.lines.append(`deferred_done{id}:`)
         return Ok(None)
+
+    # A loop with one statically known iteration can also use a counted
+    # continuation. Preserve assignments to outer variables in the head;
+    # recreate only literal locals while unwinding the deferred suffixes.
+    fn singleton_resume_loop(self, clause: Node, kind: string, delayed: list[Node]) -> Option[Node]:
+        let last = clause.children.len() - 2
+        let index: int64 = 0
+        let head: list[Node] = []
+        let locals: list[Node] = []
+        loop index < last:
+            let part = clause.children.get(index)
+            if part.kind == 'AssignmentExpression' and locals.len() == 0 and self.deferred_tail_safe(part):
+                head.append(part)
+            else if (part.kind in ['VariableDeclaration', 'ConstantDeclaration'] and part.children.len() != 0 and
+                     part.children.get(part.children.len() - 1).kind == 'IntegerLiteral'):
+                locals.append(part)
+            else:
+                break
+            index += 1
+        if index >= last - 1:
+            return None
+        let repeat_loop = clause.children.get(index)
+        let name = ''
+        let lower: Option[Node] = None
+        let upper: Option[Node] = None
+        let body: list[Node] = []
+        if repeat_loop.kind == 'ForStatement' and repeat_loop.children.len() == 3:
+            let patterns = repeat_loop.children.get(0).children
+            let source = repeat_loop.children.get(1)
+            if (patterns.len() != 1 or patterns.get(0).kind != 'IdentifierPattern' or
+                source.kind != 'RangeExpression' or source.value != '..' or source.children.len() != 2):
+                return None
+            name := patterns.get(0).value
+            lower := source.children.get(0)
+            upper := source.children.get(1)
+            body := repeat_loop.children.get(2).children
+        else if repeat_loop.kind == 'LoopStatement' and repeat_loop.children.len() == 2 and locals.len() > 0:
+            let condition = repeat_loop.children.get(0)
+            if condition.kind != 'Condition' or condition.children.len() != 1:
+                return None
+            let comparison = condition.children.get(0)
+            let counter = locals.get(locals.len() - 1)
+            name := counter.value
+            if (comparison.kind != 'LogicalExpression' or comparison.value != '<' or
+                comparison.children.get(0).kind != 'Identifier' or comparison.children.get(0).value != name):
+                return None
+            lower := counter.children.get(counter.children.len() - 1)
+            upper := comparison.children.get(1)
+            body := [...repeat_loop.children.get(1).children]
+            if body.len() < 2:
+                return None
+            let increment = body.get(body.len() - 1)
+            if (increment.kind != 'AssignmentExpression' or increment.token.value != ':=' or
+                increment.children.get(0).kind != 'Identifier' or increment.children.get(0).value != name):
+                return None
+            let sum = increment.children.get(1)
+            if (sum.kind != 'BinaryExpression' or sum.value != '+' or sum.children.get(0).kind != 'Identifier' or
+                sum.children.get(0).value != name or sum.children.get(1).kind != 'IntegerLiteral' or sum.children.get(1).value != '1'):
+                return None
+            let _ = body.pop()
+            let _ = locals.pop()
+        else:
+            return None
+        if (lower is not Node or upper is not Node or lower.kind != 'IntegerLiteral' or upper.kind != 'IntegerLiteral' or
+            (lower.value != '0' and not self.positive_loop_count(lower.value)) or not self.positive_loop_count(upper.value) or
+            int64(upper.value) != int64(lower.value) + 1 or body.len() == 0):
+            return None
+        let first = body.get(0)
+        if (first.kind not in ['VariableDeclaration', 'ConstantDeclaration'] or self.node_kind(first) != kind or
+            first.children.len() == 0 or first.value == name):
+            return None
+        let resume_node = first.children.get(first.children.len() - 1)
+        if (resume_node.kind != 'ResumeExpression' or resume_node.children.len() != 1 or
+            resume_node.children.get(0).kind != 'Identifier' or resume_node.children.get(0).value != name):
+            return None
+        let suffix: list[Node] = [...locals]
+        for position in 1..body.len():
+            suffix.append(body.get(position))
+        for position in (index + 1)..last:
+            suffix.append(clause.children.get(position))
+        if self.references_loop_index(suffix, name):
+            return None
+        for part in suffix:
+            if (not self.deferred_tail_safe(part) or self.deferred_loop_control(part) or
+                (part.kind in ['VariableDeclaration', 'ConstantDeclaration'] and part.value == first.value)):
+                return None
+        let reference = clause.children.get(last)
+        let bindings = clause.children.get(last + 1)
+        let action = Node(resume_node.kind, resume_node.value, resume_node.token, [lower])
+        head.append(Node('ReturnStatement', 'RETURN', first.token, [action]))
+        let entry = Node(clause.kind, clause.value, clause.token, [...head, reference, bindings])
+        if single_shot_clause(entry) is None:
+            return None
+        delayed.append(Node(clause.kind, clause.value, clause.token, [first, ...suffix, reference, bindings]))
+        return entry
+
+    fn deferred_loop_control(self, node: Node) -> bool:
+        if node.kind in ['BreakStatement', 'ContinueStatement']:
+            return true
+        for child in node.children:
+            if self.deferred_loop_control(child):
+                return true
+        return false

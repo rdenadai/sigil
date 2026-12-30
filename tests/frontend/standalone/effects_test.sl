@@ -691,3 +691,93 @@ test 'repeated handlers capture a string by reference across managed stages':
             return answer
     assert_eq(trace, 'start/a1/a1x')
     assert_eq(result, 'a1xa1xx')
+
+fn offset_default(left: int32, right: int32 = perform RepeatedChoice.pick()) -> int32:
+    return left + right
+
+test 'a default suspends after the explicit arguments have been saved':
+    let events: list[string] = []
+    let result = handle offset_default(mark_offset(events)):
+        effect RepeatedChoice.pick():
+            let left = resume 1
+            let right = resume 2
+            return left + right
+    assert_eq(result, 23)
+    assert_eq(events, ['before'])
+
+fn exchange_factory(word: string) -> (Callable[string] & {Exchange}):
+    let callback: Callable[string] & {Exchange} = lambda -> string & {Exchange} => perform Exchange.change(word)
+    return callback
+
+test 'a returned closure keeps its creation time string during both resumptions':
+    let word = `a{1}`
+    let operation: Callable[string] & {Exchange} = exchange_factory(word)
+    word := 'later'
+    let result = handle operation():
+        effect Exchange.change(previous):
+            let left = resume `{previous}x`
+            let right = resume previous
+            return `{left}|{right}`
+    assert_eq(result, 'a1x|a1')
+    assert_eq(word, 'later')
+
+fn sum_choices(values: list[int32]) -> int32 & {RepeatedChoice}:
+    let total: int32 = 0
+    for index, item in values:
+        let number: int32 = perform RepeatedChoice.pick()
+        total := total + int32(index) + item + number
+    return total
+
+test 'resuming a list loop restores the cursor and the partial sum independently':
+    let result = handle sum_choices([1, 2]):
+        effect RepeatedChoice.pick():
+            let a = resume 1
+            let b = resume 2
+            return a + b
+    assert_eq(result, 28)
+
+class SharedReceiver[T]:
+    item: T
+    choice: int32 = 0
+
+    fn new(item: T) & {RepeatedChoice}:
+        self.item = item
+        self.choice := perform RepeatedChoice.pick()
+
+test 'constructor continuations share the allocated object and its managed fields':
+    let instance = handle SharedReceiver[string](`note{1}`):
+        effect RepeatedChoice.pick():
+            let a = resume 3
+            let b = resume 4
+            assert_eq(a.item, b.item)
+            return a
+    assert_eq(instance.item, 'note1')
+    assert_eq(instance.choice, 4)
+
+test 'every arm of a terminal handler match aborts':
+    let result = handle two_choices():
+        effect Choice.pick(value):
+            match value:
+                1 => abort 41
+                _ => abort 42
+    assert_eq(result, 41)
+
+fn count_choices() -> int32 & {RepeatedChoice}:
+    let total: int32 = 0
+    for i in 0..10000:
+        total := total + perform RepeatedChoice.pick()
+    return total
+
+test 'singleton clause loops defer their suffix without consuming the native stack':
+    let calls: int32 = 0
+    let result = handle count_choices():
+        effect RepeatedChoice.pick():
+            calls := calls + 1
+            let best: int32 = 0
+            for k in 2..3:
+                let value: int32 = resume k
+                if value > best:
+                    best := value
+            return best
+    assert_eq(result, 20000)
+    assert_eq(calls, 10000)
