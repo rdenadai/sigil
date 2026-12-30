@@ -188,6 +188,8 @@
         if operator in ['==', '!=']:
             if left_kind == right_kind:
                 return 'bool'
+            if self.records.base(left_kind) in ['Option', 'Union'] or self.records.base(right_kind) in ['Option', 'Union']:
+                return self.scalar_binary(node, left_kind, right_kind)
             self.error(node.token, 'E0300', `Cannot compare {left_kind} with {right_kind}`)
             return ''
         let explanation = match operator:
