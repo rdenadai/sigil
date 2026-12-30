@@ -16,7 +16,13 @@ record ProofBranch:
     condition: string
     values: map[string, ProofTerm]
 
+export record LoopVariable:
+    name: string
+    symbol: string
+    kind: string
+
 export record ProofObligation:
+    loop_values: list[LoopVariable] = []
     token: Token
     message: string
     facts: int64
@@ -25,7 +31,13 @@ export record ProofObligation:
     removal: string = ''
     recursive_entry: bool = false
 
+class LoopPaths:
+    pub exits: list[ProofBranch] = []
+    pub repeats: list[ProofBranch] = []
+
 export record FunctionProof:
+    partial: bool = false
+    has_loop: bool = false
     facts: list[string] = []
     obligations: list[ProofObligation] = []
     names: list[string] = []
@@ -66,6 +78,11 @@ fn negated(value: string) -> string:
     return value == 'true' ? 'false' : value == 'false' ? 'true' : `(not {value})`
 
 class VerificationConditions:
+    source_lines: list[string] = []
+    partial: bool = false
+    has_loop: bool = false
+    loops: list[LoopPaths] = []
+    loop_values: list[LoopVariable] = []
     kinds: map[string, string] = {}
     comparison_checks: set[string] = {}
     length_calls: set[string] = {}
@@ -93,6 +110,7 @@ class VerificationConditions:
     defined: string = 'true'
 
     fn new(unit: CompileUnit, lemmas: map[string, Signature]):
+        self.source_lines := unit.source
         self.lemma_calls := unit.analysis.erased_lemma_statements
         self.lemmas := lemmas
         for annotation in unit.analysis.annotations:
@@ -118,7 +136,7 @@ class VerificationConditions:
             return
         self.obligations.append(ProofObligation {
             token: token, message: message, facts: self.facts.len(), goal: claim, removal: removal,
-            recursive_entry: recursive_entry,
+            recursive_entry: recursive_entry, loop_values: self.loop_values,
         })
         self.facts.append(`(assert {claim})`)
 

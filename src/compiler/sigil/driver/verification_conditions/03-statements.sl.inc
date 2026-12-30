@@ -1,10 +1,34 @@
     fn statement(self, node: Node, postconditions: list[Node]) -> bool:
+        if node.kind == 'LoopStatement':
+            return self.iteration(node, postconditions)
+        if node.kind in ['BreakStatement', 'ContinueStatement'] and self.loops.len() != 0:
+            let frame = self.loops.get(self.loops.len() - 1)
+            let edge = ProofBranch { condition: self.path_condition, values: self.values.clone() }
+            if node.kind == 'BreakStatement':
+                frame.exits.append(edge)
+            else:
+                frame.repeats.append(edge)
+            self.path_condition := 'false'
+            return true
         if self.lemma_calls.contains(constant_site(node)):
             return self.lemma_call(node)
         if node.kind == 'PassStatement':
             return true
         if node.kind == 'ConditionalStatement':
             return self.conditional(node, postconditions)
+        if node.kind == 'AssignmentExpression' and node.token.kind in ['+=', '-=', '*=']:
+            let target = node.children.get(0)
+            let current = self.values.get(target.value)
+            if target.kind != 'Identifier' or current is not ProofTerm or current.kind not in ['int8', 'int32', 'int64']:
+                return false
+            let right = self.term(node.children.get(1))
+            if right.kind != current.kind:
+                return false
+            let op = node.token.kind.slice(0, 1)
+            let action = op == '+' ? 'sum' : op == '-' ? 'difference' : 'product'
+            let updated = self.checked_number(node, current.kind, `({op} {current.value} {right.value})`, action)
+            self.values.set(target.value, updated)
+            return true
         if node.kind in ['VariableDeclaration', 'ConstantDeclaration', 'AssignmentExpression']:
             let assigning = node.kind == 'AssignmentExpression'
             let variable = assigning ? node.children.get(0).value : node.value
@@ -92,6 +116,10 @@
                 return false
             if self.path_condition != 'false':
                 continued.append(ProofBranch { condition: self.path_condition, values: self.values })
+        self.merge_paths(outer, remaining, continued)
+        return true
+
+    fn merge_paths(self, outer: map[string, ProofTerm], remaining: string, continued: list[ProofBranch]) -> None:
         self.values := outer
         self.path_condition := remaining
         for branch in continued:
@@ -108,11 +136,10 @@
                         value: `(ite {branch.condition} {value.value} {merged.value})`,
                     })
             self.values.set(name, merged)
-        return true
 
     fn result(self) -> FunctionProof:
         return FunctionProof {
-            facts: self.facts, obligations: self.obligations, names: self.names, parameters: self.parameter_names,
+            partial: self.partial, has_loop: self.has_loop, facts: self.facts, obligations: self.obligations, names: self.names, parameters: self.parameter_names,
             kinds: self.parameter_kinds, unsupported: self.unsupported, reason: self.reason,
         }
 

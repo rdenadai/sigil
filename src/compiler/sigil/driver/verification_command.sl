@@ -12,6 +12,7 @@ from verification_solver import BUILD_RESOURCES, CHECK_RESOURCES, SolverAnswer, 
 from verification_solver import ask_verification_solver, find_verification_solver, verification_question
 
 record VerificationReport:
+    partial: int64 = 0
     proven: int64 = 0
     unproven: int64 = 0
     skipped: int64 = 0
@@ -29,9 +30,12 @@ fn query_for(proof: FunctionProof, obligation: ProofObligation) -> string:
         lines.append(proof.facts.get(index))
     if obligation.goal != '':
         lines.append(`(assert (not {obligation.goal}))`)
-    return verification_question(lines, obligation.consistency ? [] : proof.names, whole=true)
+    let names = proof.names.clone()
+    for variable in obligation.loop_values:
+        names.append(variable.symbol)
+    return verification_question(lines, obligation.consistency ? [] : names, whole=true)
 
-fn counterexample(proof: FunctionProof, answer: SolverAnswer) -> string:
+fn counterexample(proof: FunctionProof, obligation: ProofObligation, answer: SolverAnswer) -> string:
     let values: list[string] = []
     for index in 0..proof.names.len():
         let value = answer.values.get(proof.names.get(index))
@@ -41,7 +45,20 @@ fn counterexample(proof: FunctionProof, answer: SolverAnswer) -> string:
             let kind = proof.kinds.get(index)
             let label = kind == 'string' or kind.starts_with('list[') ? `len({name})` : name
             values.append(`{label} = {written}`)
-    return values.len() == 0 ? '' : `counterexample: {', '.join(values)}`
+    let parts: list[string] = []
+    if values.len() != 0:
+        parts.append(', '.join(values))
+    let state: list[string] = []
+    for variable in obligation.loop_values:
+        let value = answer.values.get(variable.symbol)
+        if value is int64:
+            let written = variable.kind == 'bool' ? (value == 0 ? 'false' : 'true') : string(value)
+            state.append(`{variable.name} = {written}`)
+    if state.len() != 0:
+        parts.append(`in the loop {', '.join(state)}`)
+        parts.append('it is from a state in the middle of the loop, which may never occur')
+        parts.append('a stronger invariant can exclude it')
+    return parts.len() == 0 ? '' : `counterexample: {'; '.join(parts)}`
 
 fn proof_finding(proof: FunctionProof, obligation: ProofObligation, answer: SolverAnswer) -> Option[Diagnostic]:
     if answer.state == 'unknown':
@@ -53,7 +70,7 @@ fn proof_finding(proof: FunctionProof, obligation: ProofObligation, answer: Solv
                                     'the assumptions can never hold together, so everything would follow from them',
                                     help='Change the clauses that contradict each other')
     if not obligation.consistency and answer.state == 'sat':
-        return verification_finding(obligation.token, 'E0425', obligation.message, note=counterexample(proof, answer))
+        return verification_finding(obligation.token, 'E0425', obligation.message, note=counterexample(proof, obligation, answer))
     return None
 
 fn verification_subject(routine: Signature, strict: bool) -> bool:
@@ -162,17 +179,19 @@ async fn verify_unit(unit: CompileUnit, solver: VerificationSolver, entries: lis
                     if obligation.recursive_entry:
                         # Only this edge is proved. A failing sibling retains
                         # its entry checks and its arithmetic overflow guards.
-                        if consistent and not routine.proof_only:
+                        if consistent and not proof.has_loop and not routine.proof_only:
                             unit.verified_tail_calls.add(obligation.removal)
                     else:
                         removable.append(obligation.removal)
-        if proved and routine.proof_only and not routine.class_callable and routine.measure_group == '':
+        if proved and not proof.partial and routine.proof_only and not routine.class_callable and routine.measure_group == '':
             lemmas.set(routine.name, routine)
-        if removes and not proved:
+        if removes and (not proved or proof.has_loop):
             local_proofs(unit, routine)
-        if proved and not routine.proof_only and routine.generics.names.len() == 0:
+        if proved and not proof.has_loop and not routine.proof_only and routine.generics.names.len() == 0:
             for site in removable:
                 unit.verified_arithmetic.add(site)
+        if proved and proof.partial:
+            report := VerificationReport { ...report, partial: report.partial + 1 }
         report := (proved ? VerificationReport { ...report, proven: report.proven + 1 } :
                    VerificationReport { ...report, unproven: report.unproven + 1 })
     return report
@@ -198,7 +217,7 @@ async fn verify_program(units: list[CompileUnit], solver: VerificationSolver, st
         let report = await verify_unit(unit, solver, entries, strict, only_strict, resources, removes)
         findings.set(unit.filename, entries)
         total := VerificationReport {
-            proven: total.proven + report.proven, unproven: total.unproven + report.unproven,
+            partial: total.partial + report.partial, proven: total.proven + report.proven, unproven: total.unproven + report.unproven,
             skipped: total.skipped + report.skipped, error: report.error,
         }
         if total.error is SolverProblem:
@@ -253,7 +272,8 @@ export async fn verify_source_units(input: string, format: string, units: list[C
             for unit in units:
                 removed += unit.verified_arithmetic.len() + unit.verified_tail_calls.len()
         let summary = removes ? `; removed {removed} check(s)` : ''
-        write_report(2, `verified {report.proven} function(s), {report.unproven} not proven, {report.skipped} not verified{summary}\n`)
+        let ending = report.partial == 0 ? '' : ` ({report.partial} only if they end)`
+        write_report(2, `verified {report.proven} function(s){ending}, {report.unproven} not proven, {report.skipped} not verified{summary}\n`)
     for unit in units:
         let entries = findings.get(unit.filename, [])
         let display = unit.filename == entry.filename ? filename : path.relative(unit.filename, root) ?? unit.filename
