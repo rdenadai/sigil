@@ -482,7 +482,7 @@
 
     fn analyze_statement(self, node: Node) -> bool:
         if self.scope == '' and self.parent_scopes.len() == 0 and not self.module_initializer_kind(node.kind):
-            self.error(node.token, 'E0387', `Top-level {node.kind} is not supported during module initialization`,
+            self.error(Token { ...node.token, end_column: 0 }, 'E0387', `Top-level {node.kind} is not supported during module initialization`,
                        help='Put it in a function; the program starts at `fn main()`')
             return false
         if node.kind == 'EllipsisLiteral':
