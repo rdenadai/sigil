@@ -413,3 +413,30 @@ fn main() -> None:
     )
     result = build_and_run(native_codegen, tmp_path)
     assert (result.returncode, result.stdout, result.stderr) == (0, "[-4, 0, 4294967299, -3]\n", "")
+
+
+@pytest.mark.e2e
+def test_native_named_collection_operands_preserve_source_order(native_codegen: Path, tmp_path: Path) -> None:
+    (tmp_path / "main.sl").write_text(
+        """fn word(s: string) -> string:
+    print(s)
+    return `{s}!`
+
+fn at() -> int64:
+    print('index')
+    return 0
+
+fn main() -> None:
+    let items: list[string] = []
+    items.append(value='first')
+    items.set(value=word('second'), index=at())
+    print(items.get(index=0))
+    let table: map[string, string] = {}
+    table.set(value=word('third'), key=word('key'))
+    print(table.get(fallback='missing', key='key!'))
+    print(table.get(fallback=word('none'), key='other'))
+"""
+    )
+    execution = build_and_run(native_codegen, tmp_path)
+    expected = "second\nindex\nsecond!\nthird\nkey\nthird!\nnone\nnone!\n"
+    assert (execution.returncode, execution.stdout, execution.stderr) == (0, expected, "")
