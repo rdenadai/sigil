@@ -58,7 +58,7 @@ jobs:
           apt-get -o APT::Update::Error-Mode=any update
           DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
             "llvm-20=$llvm_version" 7zip build-essential ca-certificates curl git libsqlite3-dev libssl-dev libuv1-dev \
-            openssl pkg-config tzdata xz-utils z3 zip zlib1g-dev
+            openssl pkg-config procps tzdata xz-utils z3 zip zlib1g-dev
           printf '%s\n' "$LLVM_BIN" >> "$GITHUB_PATH"
 
           node_release="node-${node_version}-linux-${node_arch}"
@@ -223,32 +223,35 @@ jobs:
           workspace=$(mktemp -d)
           trap 'rm -rf -- "$workspace"' EXIT
           uv run python -m src.frontend.build --unoptimized --llvm-library "$llvm" "$workspace/seed"
-          mkdir "$workspace/toolchain"
-          for tool in ar as basename cc chmod cmp cp dirname git gzip install ld ln mkdir mktemp mv pkg-config readelf realpath rm sha256sum tar xargs; do
-            ln -s "$(command -v "$tool")" "$workspace/toolchain/$tool"
-          done
+          bash .forgejo/ci/native-path.sh "$workspace/toolchain"
           export PATH="$workspace/toolchain"
           /bin/bash src/compiler/bootstrap/build-runtime.sh "$PWD" "$workspace/runtime.a"
-          /bin/bash src/compiler/bootstrap/rebuild.sh "$PWD" "$workspace/seed" "$workspace/runtime.a" "$llvm" "$workspace/installed" --portable
-          /bin/bash src/compiler/bootstrap/build-runtime.sh "$PWD" "$workspace/installed/sigil.runtime.asan.a" --sanitize=address
+          /bin/bash src/compiler/bootstrap/rebuild.sh "$PWD" "$workspace/seed" "$workspace/runtime.a" "$llvm" "$workspace/compiler" --portable
+          /bin/bash src/compiler/bootstrap/build-runtime.sh "$PWD" "$workspace/compiler/sigil.runtime.asan.a" --sanitize=address
           revision=$(git rev-parse HEAD)
           epoch=$(git show -s --format=%ct "$revision")
           for archive in "$workspace/sigil.tar.gz" "$workspace/sigil-repeated.tar.gz"; do
-            /bin/bash src/compiler/bootstrap/bundle.sh "$PWD" "$workspace/installed" "$revision" "$epoch" "$archive"
+            /bin/bash src/compiler/bootstrap/bundle.sh "$PWD" "$workspace/compiler" "$revision" "$epoch" "$archive"
           done
           cmp -- "$workspace/sigil.tar.gz" "$workspace/sigil-repeated.tar.gz"
           digest=$(sha256sum < "$workspace/sigil.tar.gz")
           digest=${digest%% *}
-          /bin/bash src/compiler/bootstrap/install-bundle.sh "$workspace/sigil.tar.gz" "$digest" "$revision" "$workspace/bundle"
+          /bin/bash src/compiler/bootstrap/install-bundle.sh "$workspace/sigil.tar.gz" "$digest" "$revision" "$workspace/installed"
           llvm_dir=$(dirname -- "$llvm")
           export LD_LIBRARY_PATH="$llvm_dir${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
-          unset SIGIL_RUNTIME_ARCHIVE SIGIL_SANITIZED_RUNTIME_ARCHIVE
-          diagnostics=$("$workspace/bundle/sigilc" --check --format=json docs/examples/03-advanced/16h-iterable.sl)
+          unset SIGIL_RUNTIME_ARCHIVE SIGIL_SANITIZED_RUNTIME_ARCHIVE PYTHONHOME PYTHONPATH VIRTUAL_ENV
+          export XDG_CACHE_HOME="$workspace/cache"
+          diagnostics=$("$workspace/installed/sigilc" --check --format=json docs/examples/03-advanced/16h-iterable.sl)
           [[ "$diagnostics" == *'"diagnostics":[]}' ]]
-          "$workspace/bundle/sigil" test --seed=42 --cases=20 --filter 'split then join' \
+          "$workspace/installed/sigil" test --seed=42 --cases=20 --filter 'split then join' \
             --build-dir "$workspace/test" tests/properties/text_test.sl
-          "$workspace/bundle/sigil" test --sanitize=address --seed=42 --cases=20 --filter 'split then join' \
+          "$workspace/installed/sigil" test --sanitize=address --seed=42 --cases=20 --filter 'split then join' \
             --build-dir "$workspace/sanitized-test" tests/properties/text_test.sl
+
+          # Keep package edits and generated files out of the performance checkout.
+          mkdir "$workspace/source"
+          git archive "$revision" | tar -xf - -C "$workspace/source"
+          bash "$workspace/source/src/compiler/bootstrap/test-installed.sh" "$workspace/source" "$workspace"
 
       # Time limits fail when other tests compete for the CPU, so these run alone without coverage.
       - name: Run compiler performance tests

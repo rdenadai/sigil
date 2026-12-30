@@ -14,6 +14,19 @@ regression can stay on `main` until the next of them. Run the native tests a
 change touches locally before opening its pull request, and start a run by hand
 after a group of merges.
 
+On Linux x86-64 the scheduled and manual builds also exercise the installed
+bundle. Python produces the initial compiler. From that point the job uses
+only the programs listed in [native-path.sh](native-path.sh). The two compiler
+stages must reproduce the same object, and two packages must match. After
+installation the job runs the [downstream checks](../../src/compiler/bootstrap/test-installed.sh)
+against a fresh archive of the same commit so package edits stay out of the
+performance checkout.
+
+The [native bootstrap workflow](../workflows/native-bootstrap.yml) starts
+from a trusted archive instead. It uses the same restricted toolchain and
+downstream checks and verifies the seed digest and revision. Only this path
+validates rebuilding without Python from the start.
+
 Fast and native tests write separate Python coverage data files. Coverage.py
 instruments spawned Python compiler processes, including those launched and
 forked by native-test workers. Before combining the data, CI checks that native coverage

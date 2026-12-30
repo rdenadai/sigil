@@ -36,7 +36,7 @@ jobs:
           apt-get -o APT::Update::Error-Mode=any update
           DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
             'llvm-20=1:20.1.2-0ubuntu1~24.04.3' build-essential ca-certificates curl git \
-            libsqlite3-dev libssl-dev libuv1-dev openssl pkg-config xz-utils z3 zlib1g-dev
+            libsqlite3-dev libssl-dev libuv1-dev openssl pkg-config procps xz-utils z3 zlib1g-dev
 
           node_release=node-v22.24.0-linux-x64
           node_sha256=d97f6cf3dcda8aac8401ffc168b0e6b6debb387a10816752e40e4bc88de33fa2
@@ -71,14 +71,7 @@ jobs:
           trap 'rm -rf -- "$workspace"' EXIT
           curl --proto '=https' --proto-redir '=https' -fsSL --retry 3 \
             --output "$workspace/seed.tar.gz" -- "$SIGIL_SEED_URL"
-          mkdir "$workspace/toolchain"
-          for tool in ar as bash basename cat cc chmod cmp cp dirname git gzip install ld ln mkdir mktemp mv pkg-config readelf realpath rm sha256sum sleep tar xargs sh wc openssl z3; do
-            ln -s "$(command -v "$tool")" "$workspace/toolchain/$tool"
-          done
-          # These commands also have shell builtins. The examples spawn executables directly.
-          for tool in kill printf; do
-            ln -s "$(type -P "$tool")" "$workspace/toolchain/$tool"
-          done
+          bash .forgejo/ci/native-path.sh "$workspace/toolchain"
           export PATH="$workspace/toolchain"
           bash src/compiler/bootstrap/validate.sh "$PWD" "$workspace/seed.tar.gz" \
             "$SIGIL_SEED_SHA256" "$SIGIL_SEED_REVISION" "$llvm" "$workspace/validation"
