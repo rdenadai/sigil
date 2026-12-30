@@ -76,6 +76,12 @@ async fn answer(request: Request) -> Result[Response, Error]:
         return Ok(Response(204))
     if path == '/own':
         return Ok(http.text('own', headers={'content-type': 'text/x', 'Content-Length': '99', 'connection': 'x', 'Date': 'now'}))
+    if path == '/fields':
+        let found = http.text('x', headers={'X-Empty': '', 'X-Tab': 'a\\tb ', 'X-Text': 'caf\\u{e9}', 'Date': 'now'})
+        found.headers.add('Set-Cookie', 'a=1')
+        found.headers.add('x-empty', '')
+        found.headers.add('set-cookie', 'b=2')
+        return Ok(found)
     if path == '/go':
         return Ok(http.redirect('/show'))
     return Ok(http.html('<p>', status=404))
@@ -340,6 +346,16 @@ def test_answers(server: Server) -> None:
     # As browsers send it
     assert "[(q[a], é|)]" in body(talk(server.port, "GET /show?q[a]=é| HTTP/1.1\r\nHost: h\r\n".encode() + LAST))
     assert body(ask("http://other/show")).startswith("GET|/show|")
+
+
+def test_the_bytes_of_a_head(server: Server) -> None:
+    """Names are in lower case, the values of a name stay together and in order, and each one has a line."""
+    answer = talk(server.port, b"GET /fields HTTP/1.1\r\nHost: h\r\n" + LAST)
+    assert answer == (
+        b"HTTP/1.1 200 \r\nx-empty: \r\nx-empty: \r\nx-tab: a\tb \r\nx-text: caf\xc3\xa9\r\ndate: now\r\n"
+        b"content-type: text/plain; charset=utf-8\r\nset-cookie: a=1\r\nset-cookie: b=2\r\n"
+        b"content-length: 1\r\nconnection: close\r\n\r\nx"
+    )
 
 
 def test_errors_of_a_handler(binary: Path) -> None:

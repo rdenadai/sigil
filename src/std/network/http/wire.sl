@@ -74,7 +74,15 @@ export fn headers_of(values: Fields) -> Headers:
             found.add(header.key, header.value)
     return found
 
+# Most names are in lower case already, and then they need no copy.
 export pure fn lower(text: string) -> string:
+    let has_capital = false
+    for letter in text:
+        if c'A' <= letter <= c'Z':
+            has_capital := true
+            break
+    if not has_capital:
+        return text
     let data = encoding.utf8(text)
     for at in 0..data.len():
         let letter = data.get(at)
@@ -263,7 +271,10 @@ export pure fn is_blank(letter: byte) -> bool:
     return letter == b' ' or letter == b'\t'
 
 export pure fn is_token(text: string) -> bool:
-    for letter in encoding.utf8(text):
+    return is_token_data(encoding.utf8(text))
+
+pure fn is_token_data(data: list[byte]) -> bool:
+    for letter in data:
         let small = byte(letter | 0x20)
         let plain = small >= b'a' and small <= b'z' or letter >= b'0' and letter <= b'9'
         if not plain:
@@ -273,7 +284,7 @@ export pure fn is_token(text: string) -> bool:
                 _ => false
             if not punctuation:
                 return false
-    return text != ''
+    return data.len() > 0
 
 # How a message shows where its body ends
 export enum BodyEnd:
@@ -432,16 +443,26 @@ export fn body_length(headers: Headers) -> Result[int64, HttpError]:
 
 # The first line and the headers as bytes. A name or a value that would end its line is an error.
 export fn head_bytes(start: string, headers: Headers) -> Result[list[byte], HttpError]:
-    let lines = [start]
+    let found = encoding.utf8(start)
+    found.append(b'\r')
+    found.append(b'\n')
     for header in headers.to_list():
-        if not is_token(header.key):
+        let name = encoding.utf8(header.key)
+        if not is_token_data(name):
             return Err(failed(HttpReason.InvalidArgument, 'the name of a header is wrong'))
-        for letter in encoding.utf8(header.value):
+        let value = encoding.utf8(header.value)
+        for letter in value:
             if int32(letter) < 32 and letter != b'\t' or int32(letter) == 127:
                 return Err(failed(HttpReason.InvalidArgument, `the header '{header.key}' has a line end or another control character`))
-        lines.append(`{header.key}: {header.value}`)
-    lines.append('\r\n')
-    return Ok(encoding.utf8('\r\n'.join(lines)))
+        append_all(found, name)
+        found.append(b':')
+        found.append(b' ')
+        append_all(found, value)
+        found.append(b'\r')
+        found.append(b'\n')
+    found.append(b'\r')
+    found.append(b'\n')
+    return Ok(found)
 
 export fn chunk_of(data: list[byte]) -> list[byte]:
     let digits = ''
