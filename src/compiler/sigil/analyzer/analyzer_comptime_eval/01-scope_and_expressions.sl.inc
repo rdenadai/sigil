@@ -208,10 +208,10 @@ export class ConstantEvaluator:
             Err(problem) if problem.code == '@return-result' => Err(ConstantProblem { message: problem.message })
             _ => result
 
-    fn exhausted(self) -> bool:
+    fn exhausted(self, depth: int64 = 0) -> bool:
         let cpu = self.cpu_budget
         if cpu is not EvaluationTime:
-            return self.steps > SPECULATIVE_STEPS
+            return depth > MAX_DEPTH or self.steps > SPECULATIVE_STEPS
         if self.steps < self.next_sample:
             return false
         self.next_sample := self.steps + 1024
@@ -232,7 +232,7 @@ export class ConstantEvaluator:
         let budget = self.check_budget
         if budget is CheckBudget and self.steps % 128 == 1 and budget.expired():
             return Err(step_limit())
-        if self.exhausted() or depth > MAX_DEPTH:
+        if self.exhausted(depth):
             return Err(step_limit())
         if (node.kind == 'CustomNumericLiteral' or node.kind == 'UnaryExpression' and node.token.kind == '-' and
             node.children.get(0).kind == 'CustomNumericLiteral'):

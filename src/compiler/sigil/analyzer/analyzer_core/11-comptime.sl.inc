@@ -11,7 +11,7 @@
             self.deferred_comptime := true
             return None
         let evaluator = self.comptime_evaluator()
-        return match evaluator.expression(node.children.get(0), self.signature_constants):
+        return match self.isolated_expression(node, node.children.get(0), evaluator, self.signature_constants, '', speculative=true):
             Ok(value) => value
             Err(problem) => self.missing_signature_constant(problem)
 
@@ -136,8 +136,7 @@
         # for codegen. Explicit checks inside the operand still run here.
         let storage = self.embedded_type(inferred)
         let environment = self.comptime_environment(false)
-        let result = self.check_budget.checking ? evaluator.expression(operand, environment, storage) :
-                     self.isolated_expression(node, operand, evaluator, environment, storage)
+        let result = self.isolated_expression(node, operand, evaluator, environment, storage, speculative=self.check_budget.checking)
         return match result:
             Ok(value) => self.record_comptime(node, inferred, value)
             Err(problem) if self.check_budget.checking and problem.code == 'E0409' => self.pending_comptime_value(inferred)
@@ -259,14 +258,17 @@
         return ''
 
     fn isolated_expression(self, node: Node, operand: Node, evaluator: ConstantEvaluator,
-                           environment: map[string, ConstantValue], storage: string) -> Result[ConstantValue, ConstantProblem]:
-        let budget = self.evaluation_time
+                           environment: map[string, ConstantValue], storage: string,
+                           speculative: bool = false) -> Result[ConstantValue, ConstantProblem]:
+        # A failed signature probe must not consume the module's build budget.
+        let budget = speculative ? EvaluationTime() : self.evaluation_time
         if budget.remaining <= 0:
             return Err(ConstantProblem { code: 'E0409', message: 'the evaluations of this module take longer than 10 seconds of processor time together' })
         let stream = evaluation_stream()
         let pid = begin_evaluation(stream, budget.remaining)
         if pid == 0:
-            evaluator.cpu_budget := budget
+            if not speculative:
+                evaluator.cpu_budget := budget
             let result = evaluator.expression(operand, environment, storage)
             let _ = evaluation_timer(0)
             # Validate before encoding so shared trees never expand past

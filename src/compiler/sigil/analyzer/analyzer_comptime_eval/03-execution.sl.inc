@@ -95,7 +95,7 @@
 
     fn constant_unary_members(self, node: Node, value: ConstantValue, depth: int64) -> Result[ConstantValue, ConstantProblem]:
         self.steps += 1
-        if self.exhausted() or depth > MAX_DEPTH:
+        if self.exhausted(depth):
             return Err(step_limit())
         if not self.records.junction(value.kind):
             return self.constant_operator(node, value, None, depth + 1)
@@ -107,7 +107,7 @@
     fn constant_binary_members(self, node: Node, left: ConstantValue, right: ConstantValue,
                                depth: int64, hint: string) -> Result[ConstantValue, ConstantProblem]:
         self.steps += 1
-        if self.exhausted() or depth > MAX_DEPTH:
+        if self.exhausted(depth):
             return Err(step_limit())
         let first = self.records.junction(left.kind)
         let second = self.records.junction(right.kind)
@@ -281,7 +281,7 @@
     fn loop_statement(self, node: Node, locals: ConstantScope, depth: int64, hint: string) -> Result[ConstantControl, ConstantProblem]:
         let condition = node.children.get(0).children
         let body = node.children.get(1).children
-        loop not self.exhausted() and depth < MAX_DEPTH:
+        loop not self.exhausted(depth + 1):
             self.steps += 1
             if condition.len() > 0:
                 let test = try self.evaluate(condition.get(0), locals, depth)
@@ -353,7 +353,7 @@
         let target = self.repeated_append(body, name, locals)
         let repeated: Option[ConstantValue] = None
         let cost: int64 = 0
-        loop not self.exhausted() and depth < MAX_DEPTH:
+        loop not self.exhausted(depth + 1):
             self.steps += 1
             let done = bounds.step > 0 ? next > bounds.last : next < bounds.last
             if done or not bounds.inclusive and next == bounds.last:
@@ -396,7 +396,7 @@
         let revision = source.revision
         for value in values:
             self.steps += 1
-            if self.exhausted() or depth > MAX_DEPTH:
+            if self.exhausted(depth):
                 return Err(step_limit())
             let iteration = ConstantScope({}, locals)
             iteration.values.set(name, value)
@@ -412,7 +412,7 @@
     fn block(self, body: list[Node], locals: ConstantScope, depth: int64, hint: string = '') -> Result[ConstantControl, ConstantProblem]:
         for statement in body:
             self.steps += 1
-            if self.exhausted() or depth > MAX_DEPTH:
+            if self.exhausted(depth):
                 return Err(step_limit())
             if statement.kind == 'ContractClause':
                 if statement.value == 'requires':

@@ -131,7 +131,7 @@
 
     fn constant_equal(self, a: ConstantValue, b: ConstantValue, depth: int64) -> Result[bool, ConstantProblem]:
         self.steps += 1
-        if self.exhausted() or depth > MAX_DEPTH:
+        if self.exhausted(depth):
             return Err(step_limit())
         let family = self.records.base(a.kind)
         if (self.records.enum_type(a.kind) is EnumLayout or self.records.get(a.kind) is RecordLayout or
@@ -304,7 +304,7 @@
         if value.frozen or family not in ['list', 'array', 'map', 'set', 'tuple', 'Option', 'Result', 'Union']:
             return Ok(value)
         self.steps += 1 + value.items.len()
-        if self.exhausted() or depth > MAX_DEPTH:
+        if self.exhausted(depth):
             return Err(step_limit())
         let items: list[ConstantValue] = []
         for part in value.items:

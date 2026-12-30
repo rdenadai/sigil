@@ -62,22 +62,23 @@ fn main() -> None:
 
 
 def test_comptime_memory_failure_does_not_abort_the_next_expression(native_check_binary: Path, tmp_path: Path) -> None:
-    source = """fn double_text(n: int32) -> string:
-    let s = 'x'
-    for _ in 0..n:
-        s := `{s}{s}`
-    return s
-const EXHAUSTED = comptime double_text(30)
-const VALID = comptime double_text(4)
-const TOO_BIG = comptime double_text(21)
+    source = """fn hold() -> int64:
+    let items: list[string] = []
+    let block = 'x'.repeat(524288)
+    for i in 0..1024:
+        items.append(`{block}{i}`)
+    return len(items)
+const EXHAUSTED = comptime hold()
+const VALID = comptime 8 + 1
+const TOO_BIG = comptime 'x'.repeat(1048577)
 fn main() -> None:
     print(VALID)
 """
     (tmp_path / "main.sl").write_text(source, encoding="utf-8")
     errors = build_errors(native_check_binary, tmp_path)
     assert [(d["code"], d["line"], d["message"]) for d in errors] == [
-        ("E0409", 6, "the evaluation needs more than 256 MiB of memory"),
-        ("E0409", 8, "the value is larger than 1 MiB"),
+        ("E0409", 7, "the evaluation needs more than 256 MiB of memory"),
+        ("E0409", 9, "the value is larger than 1 MiB"),
     ]
 
 
@@ -99,3 +100,17 @@ fn main() -> None:
     result = invoke(standalone_linker, source, "run", str(source))
     assert result.returncode == 0, result.stderr
     assert result.stdout == "1048576\n1\n1\n"
+
+
+def test_comptime_stack_failure_is_reported_by_the_parent(native_check_binary: Path, tmp_path: Path) -> None:
+    source = """fn deep(x: int64) -> int64:
+    return deep(x + 1) + 1
+const VALUE = comptime deep(1)
+fn main() -> None:
+    print(1)
+"""
+    (tmp_path / "main.sl").write_text(source, encoding="utf-8")
+    errors = build_errors(native_check_binary, tmp_path)
+    assert [(d["code"], d["line"], d["message"]) for d in errors] == [
+        ("E0409", 3, "the calls are too deep for the 8 MiB of stack that an evaluation has"),
+    ]

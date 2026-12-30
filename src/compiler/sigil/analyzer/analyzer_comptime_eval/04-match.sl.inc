@@ -27,7 +27,7 @@
     fn matches_pattern(self, pattern: Node, value: ConstantValue, scope: ConstantScope,
                        depth: int64) -> Result[bool, ConstantProblem]:
         self.steps += 1
-        if self.exhausted() or depth > MAX_DEPTH:
+        if self.exhausted(depth):
             return Err(step_limit())
         let kind = pattern.kind
         if kind == 'WildcardPattern':
