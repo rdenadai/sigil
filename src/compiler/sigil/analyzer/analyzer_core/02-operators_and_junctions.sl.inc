@@ -294,6 +294,12 @@
             self.error(node.token, 'E0300', message)
         return ''
 
+    fn compared_storage_name(self, kind: string) -> string:
+        if self.records.base(kind) == 'list':
+            let element = refinement_storage(self.records.arguments(kind).get(0))
+            return `list[{self.records.shown(element)}]`
+        return self.records.shown(kind)
+
     fn scalar_binary(self, node: Node, left_kind: string, right_kind: string, distributed: bool = false) -> string:
         let lhs = node.children.get(0)
         let rhs = node.children.get(1)
@@ -364,7 +370,7 @@
                 return 'bool'
             let ordered = self.records.orderable(left, self.active_generics)
             if (left != right and not widened_float and not option_equality and not (equality and with_complex)) or (not equality and not ordered):
-                self.error(node.token, 'E0300', `Cannot compare {left} with {right}`)
+                self.error(node.token, 'E0300', `Cannot compare {self.compared_storage_name(left)} with {self.compared_storage_name(right)}`)
                 return ''
             return 'bool'
         let method = arithmetic_method(operator)

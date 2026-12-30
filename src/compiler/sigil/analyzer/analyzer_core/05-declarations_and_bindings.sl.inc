@@ -483,6 +483,8 @@
             return
         let inferred = actual == 'none' and initializer.kind == 'NoneLiteral' ? self.records.apply_type('Option', ['Unknown']) : actual
         let declared = annotated ? written : inferred
+        if not annotated and floating_type(declared):
+            self.mark_float_placement(initializer, true)
         if self.records.merges_collection_keys(declared, actual):
             self.merged_key_error(initializer.token, declared, actual)
             return

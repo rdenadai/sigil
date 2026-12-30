@@ -24,10 +24,24 @@
         if previous is LargeFloat and previous.kind != kind:
             self.large_floats.set(key, LargeFloat { ...previous, kind: kind })
 
+    # A storage declaration pins a literal's type. A comparison or
+    # a lambda expression can instead suggest choosing float64.
+    fn mark_float_placement(self, node: Node, declared: bool) -> None:
+        if self.large_floats.len() != 0 and node.kind == 'FloatLiteral':
+            let key = purity_site(node)
+            let entry = self.large_floats.get(key)
+            if entry is LargeFloat:
+                self.large_floats.set(key, LargeFloat { ...entry, explicit: declared })
+
     fn report_large_floats(self) -> None:
+        let reported: set[string] = {}
         for entry in self.large_floats.values():
             if fitting_decimal(entry.spelling, entry.kind):
                 continue
+            let site = `{entry.token.line}:{entry.token.column}`
+            if site in reported:
+                continue
+            reported.add(site)
             let can_widen = entry.kind == 'float32' and not entry.explicit and fitting_decimal(entry.spelling, 'float64')
             let note = can_widen ? 'A float literal is a float32 where nothing expects a float64' : ''
             let backtick = '`'

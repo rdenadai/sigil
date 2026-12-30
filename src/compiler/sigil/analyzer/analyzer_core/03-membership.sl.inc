@@ -65,6 +65,8 @@
                 # the fresh list tries to form a union containing None.
                 if empty or self.records.base(actual) == 'Option':
                     hint := self.records.apply_type('list', [actual])
+        if container.kind == 'RangeExpression' and needle.kind == 'Identifier':
+            actual := self.expression_type(needle)
         let held = self.expression_type(container, hint)
         if held == '':
             return ''
@@ -89,6 +91,7 @@
             return self.class_membership_type(node, needle, held)
         if actual == '':
             actual := self.expression_type(needle, element)
+            self.mark_float_placement(needle, false)
         if actual == '':
             return ''
         if (family in ['list', 'array', 'map', 'set'] and self.records.junction(actual) and

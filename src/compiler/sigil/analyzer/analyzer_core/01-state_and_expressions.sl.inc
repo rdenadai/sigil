@@ -392,7 +392,7 @@ export class ScalarAnalysis:
         if node.kind == 'CustomNumericLiteral':
             return self.custom_numeric_type(node, node, false)
         if node.kind == 'NumericValuePlaceholder':
-            self.errors.append(AnalysisIssue { token: node.token, code: 'E0383',
+            self.errors.append(AnalysisIssue { token: node.token, code: 'E0371',
                                                message: '\'$value\' is only valid inside a literal declaration' })
             return ''
         if node.kind == 'IntegerLiteral':

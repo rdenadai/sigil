@@ -180,6 +180,23 @@
         self.generated_positions += lines
         return self.expand_numeric_template(template, payload, negative, offset)
 
+    # Expansion positions keep annotations distinct, but a delayed
+    # overflow must still reference the original token. A duplicated
+    # $value therefore only reports once at the suffix's source location.
+    fn numeric_float_origins(self, template: Node, expanded: Node, written: Token, declared: string) -> None:
+        if self.large_floats.len() == 0:
+            return
+        if template.kind in ['NumericValuePlaceholder', 'FloatLiteral']:
+            let payload = expanded.kind == 'UnaryExpression' ? expanded.children.get(0) : expanded
+            let key = purity_site(payload)
+            let entry = self.large_floats.get(key)
+            if entry is LargeFloat:
+                let site = template.kind == 'NumericValuePlaceholder' ? written : template.token
+                self.large_floats.set(key, LargeFloat { ...entry, token: site, explicit: entry.explicit or floating_type(declared) })
+            return
+        for index in 0..template.children.len():
+            self.numeric_float_origins(template.children.get(index), expanded.children.get(index), written, declared)
+
     fn numeric_conversion_type(self, expanded: Node, declared: string, location: Token) -> string:
         let first_error = self.errors.len()
         let initial_missing = self.unsupported
@@ -213,6 +230,7 @@
             let payload = Node(family, value, token, [])
             let expanded = self.numeric_conversion(template, payload, false)
             let checked = self.numeric_conversion_type(expanded, declared, template.token)
+            self.numeric_float_origins(template, expanded, token, declared)
             if checked != '' and self.errors.len() == before and self.unsupported == previous:
                 return
             if issue is None and self.errors.len() > before:
@@ -257,6 +275,7 @@
         let payload = Node(family, text, token, [])
         let expanded = self.numeric_conversion(template, payload, negative)
         let checked = self.numeric_conversion_type(expanded, declared, origin.token)
+        self.numeric_float_origins(template, expanded, written.token, declared)
         if checked != '':
             self.numeric_expansions.set(site, Node('NumericExpansion', declared, origin.token, [expanded]))
         return checked

@@ -8,7 +8,8 @@
         let help = missing.len() == 0 ? `Provide {expected} arguments` : `Provide {', '.join(missing)}`
         if signature.native_intrinsic == 'compare':
             help := missing.len() == 0 ? 'Provide 1 arguments' : `Provide 'other'`
-        self.error(node.token, 'E0306', `'{node.value}' expects {expected} arguments, got {supplied}{detail}`, help=help)
+        let name = node.value.starts_with('.literal.') ? signature.name : node.value
+        self.error(node.token, 'E0306', `'{name}' expects {expected} arguments, got {supplied}{detail}`, help=help)
 
     fn blocking_input(self, node: Node) -> string:
         if node.children.len() != 0:

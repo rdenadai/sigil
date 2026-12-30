@@ -92,6 +92,7 @@
         self.expected_return := result
         self.try_scope_depth := 0
         let inferred = self.expression_type(value, result)
+        self.mark_float_placement(value, false)
         self.try_scope_depth := outer_try
         self.expected_return := outer_return
         self.scope := scope
