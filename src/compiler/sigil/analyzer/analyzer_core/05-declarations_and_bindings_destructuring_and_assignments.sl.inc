@@ -605,7 +605,7 @@
         let symbol = self.bindings.get(index)
         if symbol.scope == 'module':
             return
-        let held = self.narrowed.get(index, symbol.type_name)
+        let held = self.gadt_kind(self.narrowed.get(index, symbol.type_name))
         let family = self.records.base(held)
         if self.testable_protocol(held) and keep and selected != 'none':
             self.narrowed.set(index, selected)
