@@ -380,7 +380,8 @@
 
     fn generic_numeric_rank(self, kind: string, value: Node) -> int32:
         if numeric_type(kind) or self.records.base(kind) in ['array', 'list', 'set', 'tuple', 'map']:
-            return argument_rank(value)
+            let rank = argument_rank(value)
+            return kind == 'int64' and rank == 3 ? 2 : rank
         return 4
 
     fn collect_numeric_hints(self, pattern: string, actual: string, value: Node,

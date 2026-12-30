@@ -75,9 +75,12 @@
                         continue
                     actual_types.append(actual)
                     continue
+                # Integer match arms contribute width before we commit to a
+                # sibling's default literal type. Context-dependent arms wait.
+                let defer_match = self.contextual_match(value) and argument_rank(value) < 2
                 if infer_remaining and (value.kind == 'LambdaExpression' or
                     value.kind == 'JunctionLiteral' and value.children.len() == 0 and self.records.junction(written) or
-                    not json and written.contains('$') and (self.needs_collection_context(value) or self.contextual_match(value) or self.needs_variant_context(value))):
+                    not json and written.contains('$') and (self.needs_collection_context(value) or defer_match or self.needs_variant_context(value))):
                     dependent.append(index)
                     actual_types.append('')
                     continue

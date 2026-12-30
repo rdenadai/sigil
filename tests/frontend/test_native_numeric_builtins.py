@@ -162,3 +162,28 @@ def test_extrema_reject_out_of_range_expression(native_check_binary: Path, tmp_p
     result = run_check(native_check_binary, tmp_path, "main.sl")
     assert result.returncode == 1
     assert "E0380" in result.stderr and "Value 128 out of range for int8" in result.stderr
+
+
+@pytest.mark.e2e
+def test_integer_match_and_sibling_arguments_share_the_wider_type(native_codegen: Path, tmp_path: Path) -> None:
+    (tmp_path / "main.sl").write_text(
+        """fn first[T](a: T, b: T) -> T:
+    return a
+fn main():
+    let n: int64 = 2
+    let small = [first(match n:
+        1 => 3
+        _ => 4
+    , n)]
+    let wide = [first(match n:
+        1 => 3
+        _ => 5000000000
+    , 4)]
+    let a: list[int64] = small
+    let b: list[int64] = wide
+    print(a)
+    print(b)
+"""
+    )
+    result = build_and_run(native_codegen, tmp_path)
+    assert (result.returncode, result.stdout, result.stderr) == (0, "[4]\n[5000000000]\n", "")
