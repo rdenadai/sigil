@@ -20,7 +20,8 @@
                 if issue is AnalysisIssue:
                     return issue
             return None
-        if target == CORE_STRINGABLE and (numeric_type(concrete) or concrete in ['bool', 'char', 'string', 'none']):
+        if target == CORE_STRINGABLE and (numeric_type(concrete) or concrete in ['bool', 'char', 'string', 'none'] or
+                                          self.records.enum_type(concrete) is EnumLayout):
             return self.unboxed_protocol_issue(self.records.shown(concrete, source_types=true), 'Stringable', token)
         if target in [CORE_EQUATABLE, CORE_HASHABLE]:
             let protocol_name = target == CORE_HASHABLE ? 'Hashable' : 'Equatable'

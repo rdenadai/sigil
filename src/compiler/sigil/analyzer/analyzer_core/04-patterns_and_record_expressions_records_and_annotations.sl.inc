@@ -327,6 +327,16 @@
                 self.error(argument.token, 'E0308', `Unknown field '{name}'`)
                 return ''
             if entry is RecordField:
+                # Initializers run through generated functions after the full layout
+                # is available. Preserve declaration order for inferred field types.
+                let caller = self.current_signature
+                let inferred = layout.inferred_fields.get(name)
+                if (inferred is Token and caller is Signature and caller.token.line < inferred.line and
+                    caller.name.starts_with(self.record_initializer_name(layout, '')) and
+                    self.records.ordered.contains(layout)):
+                    self.error(inferred, 'E0373', `The type of field '{name}' of '{layout.source_name}' is not known yet`,
+                               help=`Write the type of '{name}'`)
+                    return ''
                 let hint = generic ? self.records.substitute(entry.kind, found) : entry.kind
                 let gather = generic and hint.contains('$') and value.kind == 'RecordLiteral'
                 let unbound = gather or generic and self.open_depth > 0 and hint.contains('$') and self.needs_collection_context(value)
@@ -538,6 +548,8 @@
                         self.skip(initializer.token)
                         return
                     self.generate_record_initializer(layout, member, first, initializer)
+                if not written:
+                    layout.inferred_fields.set(member.value, member.token)
                 layout.defaults.set(member.value, initializer)
             if self.records.base(kind) == 'Result' and self.records.base(self.records.arguments(kind).get(0)) == 'Union':
                 self.skip(member.token)

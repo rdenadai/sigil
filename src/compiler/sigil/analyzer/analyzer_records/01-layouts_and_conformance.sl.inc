@@ -84,6 +84,7 @@ export class RecordLayout:
     pub fields: list[RecordField] = []
     pub defaults: map[string, Node] = {}
     pub default_routines: map[string, Signature] = {}
+    pub inferred_fields: map[string, Token] = {}
     pub row_open: bool = false
     pub c_layout: bool = false
     pub ordered_by_fields: bool = false
