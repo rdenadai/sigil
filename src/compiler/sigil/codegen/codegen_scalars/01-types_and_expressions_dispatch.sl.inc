@@ -233,7 +233,7 @@
             let stored = lexical is StorageSlot ? lexical : self.referenced_global(node)
             if stored is not StorageSlot:
                 return Err(unsupported(node))
-            return Ok(self.load_slot(stored, kind))
+            return Ok(self.read_expression_slot(stored, kind))
         if node.kind == 'RecordLiteral':
             if object_call is Annotation and object_call.variant != '' and self.layouts.enum_layout(kind) is EnumLayout:
                 return self.enum_record_expression(node, kind, object_call.variant)
@@ -315,7 +315,7 @@
                     if method.reference_module == '@junction-callable':
                         return self.call_junction_value(member, self.load_slot(imported, imported.kind), method)
                     return self.call_value(member, imported, imported.kind)
-                let located = self.load_slot(imported, kind)
+                let located = self.read_expression_slot(imported, kind)
                 if object_call is Annotation and (object_call.reference_module == '@static-chain' or object_call.variant == '@module-chain'):
                     let selector = self.static_selector(node)
                     if selector is not Node:
@@ -329,7 +329,7 @@
                 if receiver == 'none' or self.layouts.available(receiver):
                     if receiver.starts_with('map[') and self.local_counter_update(node, receiver):
                         return self.increment_counter(self.load_slot(stored, receiver), node)
-                    return self.member_access(self.load_slot(stored, receiver), node.children.get(0), node.token)
+                    return self.member_access(self.read_expression_slot(stored, receiver), node.children.get(0), node.token)
         if node.kind == 'ReceiverMember':
             let receiver = try self.expression(node.children.get(0))
             return self.member_access(receiver, node.children.get(1), node.token)

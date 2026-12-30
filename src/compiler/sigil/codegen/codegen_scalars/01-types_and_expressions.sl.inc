@@ -425,6 +425,15 @@ class ScalarFunction:
                 return self.global_slots.get(qualified(owner.module_name, name))
         return None
 
+    # A callback (including hash or equals inside a collection operation)
+    # can replace a module binding before its current value is consumed.
+    # Keep the selected payload alive, leaving lvalue loads borrowed.
+    fn read_expression_slot(self, stored: StorageSlot, narrowed: string) -> Operand:
+        let value = self.load_slot(stored, narrowed)
+        if stored.address.starts_with('@.sigil_global_') and self.needs_storage(value.kind):
+            return Operand { ...value, value: self.retain(value), owned: true }
+        return value
+
     fn load_slot(self, stored: StorageSlot, narrowed: string) -> Operand:
         let ty = self.layouts.payload_type(stored.kind)
         let loaded = self.output(`load {ty}, ptr {stored.address}`)
