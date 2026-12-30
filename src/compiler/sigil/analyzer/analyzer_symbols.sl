@@ -106,6 +106,7 @@ export class Signature:
     pub class_bindings: map[string, string] = {}
     pub class_instantiation: string = ''
     pub type_uses: list[string] = []
+    pub arm_collections: list[tuple[string, list[tuple[string, string]]]] = []
     pub tuple_copies: list[string] = []
     pub stored_fields: list[string] = []
     pub pure_methods: list[PureMethodUse] = []
@@ -157,6 +158,7 @@ export class CopyCall:
     pub target: Signature
     pub bindings: map[string, string]
     pub token: Token
+    pub collections: int64 = 0
     pub methods: int64 = 0
     pub overrides_only: bool = false
     pub tuples: int64 = 0

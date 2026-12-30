@@ -249,12 +249,22 @@
         if signature.generics.bounds.len() > 0:
             self.bound_checks.append(BoundUse(signature.generics, bindings, self.active_generics, node.token))
         let current = self.current_signature
-        self.track_type_arguments(node.token, signature, bindings)
         let same_declaration = (current is Signature and
                                current.token == signature.token and current.module_name == signature.module_name)
         let recursive = (same_declaration or signature.module_name == self.module_name and signature.name == self.scope or
                         (signature.class_constructor and self.records.base(signature.return_type) == self.current_class))
-        if recursive and self.records.grows_recursively(signature.generics.names, bindings):
+        # A concrete recursive call can make the arm containing it
+        # impossible. Its expanding argument then never feeds back.
+        let repeats = true
+        if same_declaration:
+            for variable, required in self.gadt_equalities:
+                let actual = bindings.get(variable, variable)
+                if not self.records.solve_variant_equations(actual, self.records.substitute(required, bindings), {}):
+                    repeats := false
+                    break
+        if repeats:
+            self.track_type_arguments(node.token, signature, bindings)
+        if recursive and repeats and self.records.grows_recursively(signature.generics.names, bindings):
             self.error(node.token, 'E0379', `Generic specialization of '{signature.name}' recursively expands type arguments`)
             return ''
         for kind in signature.type_uses:

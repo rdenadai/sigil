@@ -458,7 +458,15 @@
             return ''
         let signature = self.current_signature
         if signature is Signature and kind.contains('$') and not signature.type_uses.contains(kind):
-            signature.type_uses.append(kind)
+            if self.gadt_equalities.len() == 0:
+                signature.type_uses.append(kind)
+            else:
+                let constraints: list[tuple[string, string]] = []
+                for parameter, required in self.gadt_equalities:
+                    constraints.append((parameter, required))
+                let use = (kind, constraints)
+                if not signature.arm_collections.contains(use):
+                    signature.arm_collections.append(use)
         return kind
 
     fn coalesce_expression(self, node: Node, expected: string) -> string:

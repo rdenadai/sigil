@@ -43,6 +43,30 @@
             for call in self.copy_calls:
                 let caller = call.caller
                 let target = call.target
+                let collections = target.arm_collections.len()
+                for index in call.collections..collections:
+                    let (kind, conditions) = target.arm_collections.get(index)
+                    let remaining: list[tuple[string, string]] = []
+                    let possible = true
+                    for (left, right) in conditions:
+                        let actual = self.records.substitute(left, call.bindings)
+                        let required = self.records.substitute(right, call.bindings)
+                        if not self.records.solve_variant_equations(actual, required, {}):
+                            possible := false
+                            break
+                        if actual != required:
+                            remaining.append((actual, required))
+                    if not possible:
+                        continue
+                    let concrete = self.records.substitute(kind, call.bindings)
+                    if caller is Signature and (remaining.len() > 0 or concrete.contains('$')):
+                        let use = (concrete, remaining)
+                        if not caller.arm_collections.contains(use):
+                            caller.arm_collections.append(use)
+                            changed := true
+                    else if self.checked_collection(concrete, call.token) == '':
+                        return
+                call.collections := collections
                 let tuples = call.overrides_only ? 0 : target.tuple_copies.len()
                 for index in call.tuples..tuples:
                     let template = self.records.substitute(target.tuple_copies.get(index), target.class_bindings)
