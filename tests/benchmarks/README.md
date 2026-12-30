@@ -211,6 +211,11 @@ string work and the steps of an HTTP JSON answer.
 [Time parsing, lookups and the hosts of large networks](ip_addresses/README.md) of `std.network.ip` in both build
 modes.
 
+### Seeded distributions
+
+[The prototype of SEP-103](distributions/README.md): eleven samplers, their replay vectors, statistical checks and
+times.
+
 ## HTTP requests
 
 `http_requests/server.sl` answers one client on a keep-alive connection, both in one process. It prints the allocations
