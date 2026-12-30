@@ -347,15 +347,17 @@ export fn emit_scalar_ir(units: list[CompileUnit], library: bool = false, test_c
         return Err(CodegenError { message: 'Native codegen requires an entry source' })
     let entry = units.get(last)
     let script: Option[Signature] = None
+    let exports = c_exports(units)
     let entry_function = functions.get(qualified(entry.analysis.module_name, 'main'))
     if library and entry_function is Signature:
-        return Err(CodegenError { message: 'A library for C cannot declare main' })
+        return Err(CodegenError { message: 'A library for C cannot declare main. Please remove main from the library.' })
     if not library and not testing and entry_function is None:
         for node in entry.nodes:
             if executable_module_statement(node):
                 script := Signature('main', node.token, [], [], 'none', [], GenericParameters())
                 break
-        if script is None:
+        # A linked host can provide main and invoke any exported C entry point.
+        if script is None and exports.len() == 0:
             return Err(CodegenError { message: 'Native codegen requires a main function or executable top-level statements' })
     # LLVM must see sized types before parsing instructions that access their fields.
     let type_declarations: list[string] = []
@@ -477,7 +479,6 @@ export fn emit_scalar_ir(units: list[CompileUnit], library: bool = false, test_c
         let hooks = ScalarFunction(entry, functions, constants, layouts, element_types, external, globals)
         for line in hooks.worker_module_hooks(initializers):
             sections.append(line)
-    let exports = c_exports(units)
     let entry_steps = exports.len() == 0 ? initializers : [EXPORT_INIT]
     for unit in units:
         let steps = module_steps.get(unit.analysis.module_name, [])
