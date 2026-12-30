@@ -55,7 +55,7 @@
         if operator == '=':
             self.error(node.token, 'E0367', `Cannot initialize an initialized variable with '='`)
             return ''
-        return self.field_update_type(node, kind)
+        return self.field_update_type(node, kind, on_class=true)
 
     field_receiver_count: int64 = 0
 
@@ -151,8 +151,10 @@
         let member = projected ?? left.children.get(0)
         if member.children.len() != 0 and projected is None:
             return self.nested_field_assignment(node, left, binding, receiver_kind)
-        if self.static_owner(layout, member.value) is ClassLayout:
-            self.error(member.token, 'E0368', `Static field '{member.value}' must be used on its class`)
+        let storage = self.static_owner(layout, member.value)
+        if storage is ClassLayout:
+            self.error(member.token, 'E0368', `Static field '{member.value}' must be used on its class`,
+                       help=''.join(['Write `', storage.node.value, '.', member.value, '`']))
             return ''
         let owner = self.find_class_owner(layout, member.value, false)
         if owner is not ClassLayout or member.children.len() != 0:
@@ -200,7 +202,7 @@
             self.annotate(left, kind, binding_index=binding)
         return kind
 
-    fn field_update_type(self, node: Node, kind: string) -> string:
+    fn field_update_type(self, node: Node, kind: string, on_class: bool = false) -> string:
         if node.token.kind in ['++', '--']:
             if numeric_type(kind) or kind == 'byte':
                 return kind
@@ -232,5 +234,7 @@
                 self.error(node.token, 'E0300', `Cannot assign {result} to {kind}`)
                 return ''
         else if not self.can_store(kind, actual, value) and not (floating_type(kind) and signed_integer_literal(value) is not None):
-            self.error(node.token, 'E0300', `Cannot assign {self.records.shown(actual)} to {self.records.shown(kind)}`)
+            let wanted = self.records.shown(kind, source_types=true)
+            let given = self.records.shown(actual, source_types=true)
+            self.error(node.token, 'E0300', `Cannot assign {given} to {wanted}`, help=on_class ? `Provide a value of type {wanted}` : '')
         return kind

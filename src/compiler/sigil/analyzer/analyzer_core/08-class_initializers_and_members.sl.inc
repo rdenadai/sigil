@@ -28,6 +28,15 @@
             self.bindings.append(Binding { name: field.qualified_name, type_name: field.kind, scope: 'module',
                                            token: field.node.token, mutable: not field.constant })
 
+    fn inherited_signature_note(self, owner: ClassLayout, signature: Signature) -> string:
+        let arguments: list[string] = []
+        for item in signature.parameter_types:
+            arguments.append(self.records.shown(item, source_types=true))
+        let result = self.records.shown(signature.return_type, source_types=true)
+        return `The method of '{owner.node.value}' takes ({', '.join(arguments)}) and returns {result}`
+
+    checking_static_initializer: bool = false
+
     fn static_initializer(self, layout: ClassLayout, field: ClassField) -> None:
         if not field.initialized:
             if not field.eager:
@@ -38,11 +47,13 @@
         if not field.eager:
             self.statics.roots.append(StaticRoot { name: name, token: member.token })
             self.statics.context := name
+        self.checking_static_initializer := true
         self.before_instance := true
         let written = member.children.get(0).kind == 'TypeAnnotation'
         let value = member.children.get(written ? 1 : 0)
         let actual = self.expression_type(value, written ? field.kind : '')
         self.before_instance := false
+        self.checking_static_initializer := false
         self.statics.context := `class:{layout.name}`
         if not written and actual != '':
             if self.records.stores_c_pointer(actual):
@@ -50,7 +61,10 @@
             field.kind := actual
             self.annotate(member, actual)
         else if actual != '' and not self.can_store(field.kind, actual, value) and not (floating_type(field.kind) and signed_integer_literal(value) is not None):
-            self.error(member.token, 'E0300', `Cannot assign {self.records.shown(actual)} to {self.records.shown(field.kind)}`, help=self.place_help(value, actual, field.kind, ''))
+            let wanted = self.records.shown(field.kind, source_types=true)
+            let given = self.records.shown(actual, source_types=true)
+            self.error(member.token, 'E0300', `Cannot assign {given} to {wanted}`, note=`The declaration requires {wanted}`,
+                       help=self.place_help(value, actual, field.kind, `Provide a value of type {wanted}`))
         if not field.eager:
             self.report_static_binding(field)
 
@@ -475,7 +489,8 @@
                 if not self.can_access_class_member(owner, method.public, member, 'method'):
                     return ''
                 if method.is_abstract:
-                    self.error(member.token, 'E0377', `super method '{member.value}' is abstract in '{owner.node.value}'`)
+                    self.error(member.token, 'E0377', `super method '{member.value}' is abstract in '{owner.node.value}'`,
+                               help='Call a method that has a body')
                     return ''
                 self.track_blocking_call(member, method.signature)
                 let precondition = self.method_precondition_signature(layout.self_kind, owner, member.value)
@@ -551,7 +566,8 @@
         let storage = self.static_owner(layout, name)
         if storage is ClassLayout and member.kind == 'ClassMemberAccess':
             if not on_class:
-                self.error(member.token, 'E0368', `Static field '{name}' must be used on its class`)
+                self.error(member.token, 'E0368', `Static field '{name}' must be used on its class`,
+                           help=''.join(['Write `', storage.node.value, '.', name, '`']))
                 return ''
             return self.static_access(node, member, storage)
         if on_class and calling and name == 'new' and layout.methods.get(name) is not None:

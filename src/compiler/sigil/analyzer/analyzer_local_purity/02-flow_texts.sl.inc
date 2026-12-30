@@ -1,7 +1,8 @@
     # The compiler invokes methods implicitly when it shows a value, compares
     # elements, or re-indexes keys after a copy. The receiver can be a subclass.
     fn core_call(self, frame: Frame, site: Node, module_name: string, owner: ClassLayout, method: ClassMethod,
-                 cells: list[int64], overriding: bool = false, receiver_kind: string = '', bound_type: string = '') -> int64:
+                 cells: list[int64], overriding: bool = false, receiver_kind: string = '', bound_type: string = '',
+                 description: string = '') -> int64:
         let signature = method.signature
         let offset: int64 = method.is_static ? 0 : 1
         if method.derived != '' and signature.name in ['add', 'negate', 'subtract', 'clone', 'equals', 'hash', 'compare', 'to_string']:
@@ -16,7 +17,7 @@
             arguments.set(signature.parameters.get(index).value, cells.get(index + offset))
         let display = `{owner.node.value}.{signature.name}`
         let verb = overriding ? 'can call the override' : 'calls'
-        let text = `{verb} '{display}'`
+        let text = description == '' ? `{verb} '{display}'` : description
         let types: map[string, string] = {}
         if owner.generics.names.len() > 0:
             let unit = self.units.get(module_name)

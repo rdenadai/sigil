@@ -211,7 +211,9 @@ export class RecordLayouts:
             return Ok('')
         if self.resolving_names.contains(name):
             let reason = declaration.kind == 'RefinementDeclaration' ? 'it is its own base' : 'it names itself'
-            return Err(AnalysisIssue { token: declaration.token, code: 'E0400', message: `The type '{name}' has no end: {reason}` })
+            return Err(AnalysisIssue { token: declaration.token, code: 'E0400', message: `The type '{name}' has no end: {reason}`,
+                                       help: declaration.kind == 'RefinementDeclaration' ? '' :
+                                             'Declare a record, an enum or a class, which can hold values of its own type' })
         self.resolving_names.add(name)
         let base = self.annotation(declaration.children.get(0))
         let refinement = self.refinement_declarations.get(name)

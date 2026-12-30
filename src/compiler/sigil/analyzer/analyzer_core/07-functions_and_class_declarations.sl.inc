@@ -165,11 +165,13 @@
                 let written = member.children.get(0)
                 let is_static = class_modifier(member, 'STATIC')
                 if is_static and layout.generics.names.len() != 0:
-                    self.error(member.token, 'E0381', `Generic class '{layout.node.value}' cannot declare the static field '{member.value}'`)
+                    self.error(member.token, 'E0381', `Generic class '{layout.node.value}' cannot declare the static field '{member.value}'`,
+                               help='Declare it in a class without type parameters, or as a variable of the module')
                     break
                 let annotated = written.kind == 'TypeAnnotation'
                 if not is_static and not annotated and member.children.len() == 1:
-                    self.error(member.token, 'E0373', `Class field '{member.value}' requires a type`)
+                    self.error(member.token, 'E0373', `Class field '{member.value}' requires a type`,
+                               help=''.join(['Declare its type, as in `', member.value, ': int32`']))
                     break
                 if annotated and self.reject_row_fields(written, 'class'):
                     break
@@ -573,8 +575,10 @@
                 let copied = (name == 'clone' and own.signature.return_type == layout.self_kind and
                              own.signature.parameters.len() == 0 and own.signature.generics.names.len() == 0 and
                              own.signature.effects.len() == 0 and self.records.has_core_method(ancestor.self_kind, 'clone'))
-                if not copied and not self.same_class_signature(own.signature, self.member_signature(layout.self_kind, ancestor, previous, comparison=true)):
-                    self.error(own.node.token, 'E0377', `Override '{name}' has incompatible signature`)
+                let inherited = self.member_signature(layout.self_kind, ancestor, previous, comparison=true)
+                if not copied and not self.same_class_signature(own.signature, inherited):
+                    self.error(own.node.token, 'E0377', `Override '{name}' has incompatible signature`,
+                               note=self.inherited_signature_note(ancestor, inherited))
                     return
             if class_modifier(own.node, 'OVERRIDE') != overrides:
                 let message = overrides ? `Method '{name}' overrides an inherited method and requires 'override'` : `'override' is only valid on a method that overrides an inherited method; '{name}' does not`
@@ -625,7 +629,9 @@
                 let family = self.records.base(actual)
                 let prior = specializations.get(family)
                 if prior is string and prior != actual:
-                    self.error(layout.node.token, 'E0377', `Class '{layout.node.value}' inherits from both {prior} and {actual}`)
+                    let left = self.records.shown(prior, source_types=true)
+                    let right = self.records.shown(actual, source_types=true)
+                    self.error(layout.node.token, 'E0377', `Class '{layout.node.value}' inherits from both {left} and {right}`)
                     return false
                 specializations.set(family, actual)
         return true
@@ -774,7 +780,8 @@
                     break
                 visited.add(key)
                 if method.is_abstract and selected.start > 0:
-                    self.error(layout.node.token, 'E0377', `In class '{layout.node.value}', 'super.{selected.name}' of a base calls the abstract method of base '{owner.node.value}'`)
+                    self.error(layout.node.token, 'E0377', `In class '{layout.node.value}', 'super.{selected.name}' of a base calls the abstract method of base '{owner.node.value}'`,
+                               help=`Override '{selected.name}' without 'super', or change the order of the bases`)
                     return
                 let pending: list[Node] = []
                 for statement in method.signature.body:

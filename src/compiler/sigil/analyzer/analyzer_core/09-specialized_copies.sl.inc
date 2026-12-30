@@ -164,7 +164,10 @@
                 if caller is Signature and caller.pure:
                     let reason = failure.reason == '' ? failure.description : failure.reason
                     let invocation = call.overrides_only ? 'can call the override' : 'calls'
-                    let action = `{invocation} '{use.subject}' with {actual}, which {reason}`
+                    let called = `calls '{method}'`
+                    let detail = use.name == 'default' and failure.action.starts_with(called) ?
+                                 failure.action.slice(called.len(), failure.action.len()) : ''
+                    let action = `{invocation} '{use.subject}' with {actual}{detail}, which {reason}`
                     self.error(call.token, 'E0390', `'{caller.name}' is declared pure but {action}`,
                                note=failure.note, help='Remove the statement, or drop `pure`')
                     if use.name == 'default' and self.classes.get(self.records.base(kind)) is not ClassLayout:

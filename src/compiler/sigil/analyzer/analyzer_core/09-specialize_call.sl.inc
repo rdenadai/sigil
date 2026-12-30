@@ -309,7 +309,8 @@
         for kind in signature.hash_uses:
             if not self.check_hashed_value(self.records.substitute(kind, bindings), node.token):
                 return ''
-        self.copy_calls.append(CopyCall(self.current_signature, signature, bindings, node.token))
+        let site = origin.kind == 'IndexedCall' ? origin.token : node.token
+        self.copy_calls.append(CopyCall(self.current_signature, signature, bindings, site))
         self.collection_checks.append(CollectionCheck(signature, bindings, signature.type_uses.len(),
                                                        signature.hash_uses.len(), node.token))
         for kind in signature.comparison_uses:

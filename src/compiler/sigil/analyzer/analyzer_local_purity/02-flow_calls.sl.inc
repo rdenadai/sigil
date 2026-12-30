@@ -119,7 +119,13 @@
             if info.reference_module == '@static-receiver' and member is Annotation:
                 kind := member.reference_name
             if node.value == 'default' and values.len() == 0:
-                return self.scan_default(frame, site ?? node, module_name, kind)
+                let location = self.classes.get(unit.layouts.base(kind)) is ClassLayout ? node : (site ?? node)
+                let description = ''
+                if info.variant.starts_with('$') and not kind.starts_with('$'):
+                    let parameter = info.variant.slice(1, info.variant.len())
+                    let actual = unit.layouts.shown(kind, source_types=true)
+                    description := `calls '{parameter}.default' with {actual}`
+                return self.scan_default(frame, location, module_name, kind, description)
             if info.reference_module == '@bound-static' and kind.starts_with('$') and frame.declared_pure:
                 # Omitted parameters evaluate protocol defaults at the
                 # call site. Let protocol_defaults prove those expressions.
