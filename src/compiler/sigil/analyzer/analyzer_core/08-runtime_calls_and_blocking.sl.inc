@@ -327,6 +327,9 @@
                 return ''
             self.error(node.token, 'E0361', `Unknown callable '{node.value}'`)
             return ''
+        if binding >= 0 and self.bindings.get(binding).type_name != '':
+            self.error(node.token, 'E0364', `'{node.value}' is not callable`)
+            return ''
         if index < 0 or self.lookup(node.value) >= 0 or node.value == 'main':
             self.skip(node.token)
             return ''

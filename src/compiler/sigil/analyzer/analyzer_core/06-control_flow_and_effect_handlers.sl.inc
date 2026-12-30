@@ -494,6 +494,16 @@
             else:
                 self.check_precondition(node)
             self.contract_depth -= 1
+        else if node.kind == 'MainDeclaration':
+            self.error(node.token, 'E0371', 'Nested main declarations are not allowed')
+        else if node.kind == 'Decorator' and self.scope != '':
+            let target = node
+            loop target.kind == 'Decorator':
+                target := target.children.get(1)
+            if target.kind == 'ClassDeclaration':
+                self.error(target.token, 'E0371', 'Class decorators are only supported at module scope')
+            else:
+                self.skip(node.token)
         else if node.kind == 'FunctionDeclaration':
             self.local_function(node)
         else if node.kind in ['TypeAliasDeclaration', 'RefinementDeclaration']:

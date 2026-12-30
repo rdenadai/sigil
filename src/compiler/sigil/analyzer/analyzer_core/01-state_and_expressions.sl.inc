@@ -628,6 +628,9 @@ export class ScalarAnalysis:
                 return ''
             if candidate is Signature and candidate.generics.names.len() == 0 and node.value != 'main':
                 return self.named_function_value(node, candidate, expected)
+            if candidate is Signature and candidate.generics.names.len() > 0:
+                self.error(node.token, 'E0372', `Generic function '{node.value}' requires explicit specialization`)
+                return ''
             if candidate is None and self.records.builtin_function(node.value):
                 let help = ''.join(['Call `', node.value, '(...)`, or give a lambda that calls it'])
                 self.error(node.token, 'E0371', `'{node.value}' can only be called: it is not a value`, help=help)
