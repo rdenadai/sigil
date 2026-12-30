@@ -1,4 +1,10 @@
-    fn c_callback_type(self, annotation: Node, parameter: Node) -> string:
+    fn nested_c_callback(self, annotation: Node) -> bool:
+        for child in annotation.children:
+            if child.kind == 'TypeAnnotation' and (child.value == 'cfn' or self.nested_c_callback(child)):
+                return true
+        return false
+
+    fn c_callback_type(self, annotation: Node, parameter: Node, declaration: Token) -> string:
         let types: list[string] = []
         for child in annotation.children:
             let kind = self.annotation(child)
@@ -11,7 +17,7 @@
         for index in 0..types.len():
             let kind = types.get(index)
             if not is_c_scalar(kind) and not is_c_pointer(kind) and (kind != 'none' or index + 1 != types.len()):
-                self.error(parameter.token, 'E0350',
+                self.error(declaration, 'E0350',
                            `Parameter '{parameter.value}' has type {type_source(annotation)}; a C callback takes and returns C scalars, ptr[T] or cstring`,
                            help='A C callback can also return None')
                 return ''
@@ -50,7 +56,7 @@
             if actual == '':
                 return ''
             if self.records.arguments(actual) != required:
-                self.error(node.token, 'E0350', `Callback of type {actual} does not match {expected}`,
+                self.error(node.token, 'E0350', `Callback of type <lambda> does not match {expected}`,
                            help='A C callback has exactly the parameter and return types of its cfn type')
                 return ''
             self.annotate(node, expected, '@ffi-callback-lambda', actual)
@@ -59,7 +65,10 @@
             return self.invalid_c_callback(node)
         let index = self.functions.get(node.value, -1)
         let signature = index < 0 ? self.imported_functions.get(node.value) : self.signatures.get(index)
-        if signature is not Signature or signature.generics.names.len() != 0 or signature.c_variadic or signature.proof_only or signature.name == 'main':
+        if signature is Signature and signature.generics.names.len() != 0:
+            self.error(node.token, 'E0372', `Generic function '{node.value}' requires explicit specialization`)
+            return ''
+        if signature is not Signature or signature.c_variadic or signature.proof_only or signature.name == 'main':
             return self.invalid_c_callback(node)
         if signature.asynchronous:
             self.error(node.token, 'E0351', 'A C callback cannot be async')
@@ -72,7 +81,7 @@
         let actual = signature.parameter_types.clone()
         actual.append(signature.return_type)
         if actual != required:
-            self.error(node.token, 'E0350', `Callback of type Callable[{', '.join(actual)}] does not match {expected}`,
+            self.error(node.token, 'E0350', `Callback of type {signature.name} does not match {expected}`,
                        help='A C callback has exactly the parameter and return types of its cfn type')
             return ''
         self.c_callback_references.append(FunctionReference(signature, node.token))

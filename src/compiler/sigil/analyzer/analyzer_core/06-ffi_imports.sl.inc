@@ -36,9 +36,13 @@
                 self.error(node.token, 'E0332', `extern '{original}' cannot have default arguments`)
                 return
             let annotation = param.children.get(0)
-            let callback = annotation.value == 'cfn' and not self.records.named_type('cfn') and not self.records.contains('cfn')
+            let builtin_callback = not self.records.named_type('cfn') and not self.records.contains('cfn')
+            if builtin_callback and self.nested_c_callback(annotation):
+                self.error(node.token, 'E0350', `Parameter '{param.value}' nests a cfn type; a C callback must be a parameter type itself`)
+                return
+            let callback = annotation.value == 'cfn' and builtin_callback
             let raw_pointer = annotation.value == 'ptr' and annotation.children.len() == 0 and not self.records.named_type('ptr')
-            let kind = callback ? self.c_callback_type(annotation, param) : raw_pointer ? 'ptr' : self.annotation(annotation)
+            let kind = callback ? self.c_callback_type(annotation, param, node.token) : raw_pointer ? 'ptr' : self.annotation(annotation)
             if kind == '':
                 return
             if not is_c_scalar(kind) and not is_c_pointer(kind) and not is_c_callback(kind) and kind != 'string':

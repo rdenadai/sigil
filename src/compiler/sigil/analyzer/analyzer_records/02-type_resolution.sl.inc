@@ -48,6 +48,8 @@
             if role != '':
                 return AnalysisIssue { token: node.token, code: 'E0361', message: `'{name}' is {role}, not a type` }
             return AnalysisIssue { token: node.token, code: 'E0361', message: `Unknown type '{name}'` }
+        if name == 'cfn':
+            return AnalysisIssue { token: node.token, code: 'E0350', message: 'cfn[...] is a C function pointer: only a parameter of an extern import can have this type' }
         let arity = match name.lower():
             'iterator' => 1
             'list' => 1
