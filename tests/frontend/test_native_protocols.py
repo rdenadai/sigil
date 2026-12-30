@@ -631,13 +631,14 @@ class Labels:
         return iter(self.values)
     pub fn contains(self, value: string) -> bool:
         return value in self.values
-fn visit(items: Words[string]) -> None:
+fn visit(items: Words[string]) -> Result[None, PipelineError]:
     for item in items:
         print(item)
     print('west' in items)
     print('north' in items)
-fn main() -> None:
-    visit(Labels())
+    return Ok(None)
+fn main() -> Result[None, PipelineError]:
+    return visit(Labels())
 """,
         encoding="utf-8",
     )
