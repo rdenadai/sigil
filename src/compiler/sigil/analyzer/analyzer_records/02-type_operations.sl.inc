@@ -34,7 +34,40 @@
                     seen.add(member)
                     members.append(member)
         members.sort()
+        for member in members:
+            if member.contains('.refined.'):
+                members := self.order_refined_members(members)
+                break
         return self.apply_type('Union', members)
+
+    # UnionType sorts by the canonical name of each member. The native
+    # storage prefix of a refinement is not part of its declared name,
+    # including when it occurs inside a collection.
+    fn union_order_key(self, kind: string) -> string:
+        if not kind.contains('.refined.'):
+            return kind
+        let layout = self.refinements.get(kind)
+        if layout is RefinementLayout:
+            return layout.canonical
+        let key = kind
+        for part in self.arguments(kind):
+            if part.contains('.refined.'):
+                key := key.replace(part, self.union_order_key(part))
+        return key
+
+    fn order_refined_members(self, members: list[string]) -> list[string]:
+        let index: map[string, string] = {}
+        for member in members:
+            let key = self.union_order_key(member)
+            if index.contains(key):
+                return members
+            index.set(key, member)
+        let keys = index.keys()
+        keys.sort()
+        let ordered: list[string] = []
+        for key in keys:
+            ordered.append(index.get(key, ''))
+        return ordered
 
     pub fn union_issue(self, kind: string, token: Token) -> Option[AnalysisIssue]:
         let refinement = self.refinement_union_issue(kind, token)
