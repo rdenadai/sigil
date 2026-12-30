@@ -368,6 +368,10 @@
                 return
         for part in body:
             if part.kind == 'ContractClause':
+                if part.value == 'decreases':
+                    self.error(part.token, 'E0400', 'A method takes no `decreases`',
+                               help='Move the recursion to a function at the top of the file, and call it here')
+                    return
                 if constructor and part.value == 'ensures':
                     self.error(part.token, 'E0400', 'A constructor takes only `requires`: a class has no invariant',
                                help='Use a record with an `invariant`, or a function that builds the object and has the `ensures`')
