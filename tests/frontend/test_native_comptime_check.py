@@ -94,3 +94,34 @@ fn read() -> int32:
 """
     assert checked(native_check_binary, tmp_path, source) == ["E0405"]
     assert checked(native_check_binary, tmp_path, source.replace("other.set(0, 5)", "print(other)")) == []
+
+
+@pytest.mark.parametrize(
+    ("source", "code", "message"),
+    [
+        (
+            "extern 'C' fn abs(x: int32) -> int32 & {}\nconst N = comptime abs(1)\n",
+            "E0405",
+            "`comptime` cannot call 'abs', because the compiler does not have the C function",
+        ),
+        (
+            "fn ask() -> int64:\n    print('asked')\n    return 1\nconst ANSWER = ask()\nconst N = comptime ANSWER\n",
+            "E0406",
+            "`comptime` needs an expression without effects, but 'ANSWER', which this expression reads, calls 'ask', which prints",
+        ),
+        (
+            "fn noisy() -> int32 & {Blocking}:\n    input()\n    return 1\n"
+            "fn middle() -> int32 & {Blocking}:\n    return noisy()\nconst N = comptime middle()\n",
+            "E0406",
+            "`comptime` needs an expression without effects, but this expression calls 'middle', which calls 'input', which reads the keyboard",
+        ),
+    ],
+)
+def test_native_check_explains_static_rejection(
+    native_check_binary: Path, tmp_path: Path, source: str, code: str, message: str
+) -> None:
+    (tmp_path / "main.sl").write_text(source, encoding="utf-8")
+    result = run_check(native_check_binary, tmp_path, "--format=json", "main.sl")
+    assert result.returncode == 0, result.stderr
+    [issue] = json.loads(result.stdout)["diagnostics"]
+    assert (issue["code"], issue["message"]) == (code, message)

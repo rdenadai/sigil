@@ -1,5 +1,6 @@
     # SEP-051. A check with no runtime keeps the operand's type but never
     # substitutes an arbitrary integer for a value that a build will compute.
+    active_comptime_site: Option[Node] = None
     pub deferred_comptime: bool = false
     pub check_budget: CheckBudget = CheckBudget()
     pending_module_values: set[string] = {}
@@ -80,10 +81,26 @@
         else if self.pending_integer(source):
             names.add(pattern.value)
 
+    fn comptime_foreign_call(self, site: Node, name: string) -> None:
+        let tick = '`'
+        self.error(site.token, 'E0405', `{tick}comptime{tick} cannot call '{name}', because the compiler does not have the C function`)
+
+    fn comptime_effect(self, site: Node, name: string, subject: string, caller: string) -> None:
+        let action = `calls '{name}', which performs an effect`
+        if name == 'print':
+            action := 'prints'
+        else if name in ['input', 'read_line']:
+            action := `calls '{name}', which reads the keyboard`
+        if caller != '' and caller != name:
+            action := `calls '{caller}', which {action}`
+        let tick = '`'
+        self.error(site.token, 'E0406', `{tick}comptime{tick} needs an expression without effects, but {subject} {action}`,
+                   help='Move the effect out of the code that runs at compile time')
+
     # Inspect calls even in unselected branches. Only the operand can refer
     # to local bindings in the surrounding scope. A callee owns its parameters.
     fn check_constant_reads(self, node: Node, site: Node, at_site: bool, visited: set[string], address: string = '',
-                            locals: set[string] = {}) -> bool:
+                            locals: set[string] = {}, subject: string = 'this expression', caller: string = '') -> bool:
         if node.kind == 'ComptimeExpression' and node is site:
             self.error(site.token, 'E0405', 'the value of this `comptime` expression needs the value itself')
             return false
@@ -119,7 +136,8 @@
                     self.read_constants.set(node.value, site.token)
             let source = self.constant_initializers.get(index)
             if source is Node and visited.add(`binding:{index}`):
-                if not self.check_constant_reads(source, site, at_site, visited, address):
+                let origin = `'{node.value}', which this expression reads,`
+                if not self.check_constant_reads(source, site, at_site, visited, address, subject=origin):
                     return false
         if node.kind == 'ClassMemberAccess' and node.children.len() > 0:
             let paths = owner is ModuleExports ? owner.comptime_paths : self.module_paths
@@ -130,7 +148,7 @@
                 member := member.children.get(0)
             let imported = paths.get(path_name, '')
             if imported != '':
-                return self.check_constant_reads(member, site, at_site, visited, imported)
+                return self.check_constant_reads(member, site, at_site, visited, imported, subject=subject, caller=caller)
         if not bound_here and node.kind in ['CallExpression', 'IndexedCall']:
             let name = node.value
             if at_site and address == '' and self.lookup(name) >= 0:
@@ -145,24 +163,28 @@
             let forbidden = name in ['print', 'input', 'read_line'] and signature is None
             if signature is Signature and visited.add(`{address}:{name}`):
                 if signature.c_import_name != '':
-                    self.error(site.token, 'E0405', `comptime cannot call '{name}', because the compiler does not have the C function`)
+                    self.comptime_foreign_call(site, signature.c_import_name)
                     return false
-                forbidden := signature.asynchronous or signature.blocking or signature.effects.len() != 0 or signature.generator_element != ''
-                if not forbidden:
-                    let target = signature.module_name == '' ? address : signature.module_name
+                if signature.asynchronous:
+                    self.error(site.token, 'E0406', 'async code cannot run at compile time')
+                    return false
+                forbidden := signature.blocking or signature.effects.len() != 0 or signature.generator_element != ''
+                let target = signature.module_name == '' ? address : signature.module_name
+                if not forbidden or not target.starts_with('std.'):
+                    let first_call = caller == '' ? name : caller
                     let shadowed: set[string] = {}
                     for parameter in signature.parameters:
                         shadowed.add(parameter.value)
                     for statement in signature.body:
-                        if not self.check_constant_reads(statement, site, false, visited, target, shadowed):
+                        if not self.check_constant_reads(statement, site, false, visited, target, shadowed, subject, first_call):
                             return false
                         if statement.kind in ['VariableDeclaration', 'ConstantDeclaration']:
                             shadowed.add(statement.value)
             if forbidden:
-                self.error(site.token, 'E0406', 'this comptime expression can perform an effect')
+                self.comptime_effect(site, name, subject, caller)
                 return false
         for child in node.children:
-            if not self.check_constant_reads(child, site, at_site, visited, at_site ? '' : address, locals):
+            if not self.check_constant_reads(child, site, at_site, visited, at_site ? '' : address, locals, subject, caller):
                 return false
         return true
 

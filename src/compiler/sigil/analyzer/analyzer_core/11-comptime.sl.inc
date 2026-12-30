@@ -64,7 +64,10 @@
     fn comptime_expression(self, node: Node, expected: string) -> string:
         let operand = node.children.get(0)
         let errors = self.errors.len()
+        let outer = self.active_comptime_site
+        self.active_comptime_site := node
         let inferred = refinement_storage(self.expression_type(operand, expected))
+        self.active_comptime_site := outer
         if inferred == '' or self.errors.len() != errors:
             return ''
         if not self.embeddable_constant(inferred, {}, 0):

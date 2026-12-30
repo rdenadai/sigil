@@ -61,6 +61,10 @@
             self.track_type_arguments(node.token, signature, signature.class_bindings)
         if self.check_recursion:
             self.track_recursive_call(node, signature)
+        let constant = self.active_comptime_site
+        if constant is Node and signature.c_import_name != '':
+            self.comptime_foreign_call(constant, signature.c_import_name)
+            return ''
         if signature.c_import_name != '' and self.unsafe_depth == 0:
             self.error(node.token, 'E0353', `The call of the C function '{signature.c_import_name}' needs an unsafe: block`,
                        help='The compiler cannot see what C does with its arguments; mark the call with unsafe:')
