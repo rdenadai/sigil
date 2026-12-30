@@ -705,6 +705,11 @@
         let request = suspension.request
         let discarded = self.suspension_emitter(provider)
         discarded.returns := 'none'
+        # The discard callback returns void but catches inside its finally
+        # still bind the enclosing computation's error type.
+        let result_parts = sum_parts(routine.return_type)
+        if result_parts.len() == 2:
+            discarded.effect_catch_kind := result_parts.get(1)
         let frame_shape = self.effect_storage_type(suspension.frame_kinds)
         let offset = self.suspension_offset(suspension)
         discarded.bind_suspension_values('%frame', frame_shape, suspension.frame_kinds, routine.parameters, offset=offset)
