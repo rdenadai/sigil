@@ -125,10 +125,14 @@
                     (owner is ModuleExports ? owner.comptime_paths : {})
         let label = node.value
         let member = node.children.get(0)
-        loop member.kind == 'ClassMemberAccess' and member.children.len() == 1:
-            label := `{label}.{member.value}`
-            member := member.children.get(0)
         let address = paths.get(label, '')
+        loop member.kind == 'ClassMemberAccess' and member.children.len() == 1:
+            let parent = self.modules.get(address)
+            label := `{label}.{member.value}`
+            address := paths.get(label, '')
+            if address == '' and parent is ModuleExports:
+                address := parent.namespaces.get(member.value, '')
+            member := member.children.get(0)
         return address == '' ? None : Node('ClassMemberAccess', address, node.token, [member])
 
     fn module_expression(self, route: Node, locals: ConstantScope, depth: int64) -> Result[ConstantValue, ConstantProblem]:
@@ -141,6 +145,10 @@
         let owner = self.modules.get(address)
         if owner is ModuleExports:
             if member.kind in ['CallExpression', 'IndexedCall']:
+                let target = owner.named_types.get(member.value, '')
+                if self.constant_alias_cast(member, target):
+                    let source = try self.evaluate(member.children.get(0), locals, depth + 1, target)
+                    return constant_cast(target, source)
                 let symbol = owner.functions.get(member.value)
                 if symbol is Signature:
                     return self.evaluate_signature(member, symbol, locals, depth, self.defining_module(symbol, address))
@@ -151,3 +159,7 @@
                     if value is ConstantValue:
                         return Ok(value)
         return Err(ConstantProblem { message: `cannot evaluate '{address}.{member.value}' at compile time` })
+
+    fn constant_alias_cast(self, node: Node, target: string) -> bool:
+        return (node.kind == 'CallExpression' and node.children.len() == 1 and
+                target in ['int8', 'int32', 'int64', 'float32', 'float64', 'bool', 'byte', 'char', 'string'])

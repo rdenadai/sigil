@@ -93,13 +93,13 @@ export fn constant_cast(kind: string, value: ConstantValue) -> Result[ConstantVa
         return Ok(ConstantValue(kind, items=items))
     if kind == 'string':
         return Ok(string_value(try constant_text(value)))
+    if value.kind == 'string' and kind in ['bool', 'char', 'byte', 'int8', 'int32', 'int64', 'float32', 'float64']:
+        return convert_constant_text(kind, value.text)
     if kind == 'bool':
-        return Ok(boolean_value(value.kind == 'string' ? value.text != '' : real_of(value) != 0.0))
+        return Ok(boolean_value(real_of(value) != 0.0))
     if floating_type(kind):
         return floating_value(kind, real_of(value))
     if integer_type(kind):
-        if value.kind == 'string':
-            return parse_integer(kind, value.text)
         if floating_type(value.kind):
             if not math.is_finite(value.real) or value.real < -9223372036854775808.0 or value.real >= 9223372036854775808.0:
                 return Err(constant_failure('the float value does not fit the integer type'))
@@ -107,31 +107,47 @@ export fn constant_cast(kind: string, value: ConstantValue) -> Result[ConstantVa
         return scalar_value(kind, value.number)
     return Err(ConstantProblem { code: 'E0407', message: `native comptime cannot embed '{kind}' yet` })
 
-fn parse_integer(kind: string, text: string) -> Result[ConstantValue, ConstantProblem]:
-    # Accumulating a negative number also covers the minimum signed value.
-    let start: int64 = 0
-    let end = text.len()
-    loop start < end and int32(char(text.slice(start, start + 1))) in [9, 10, 11, 12, 13, 32]:
-        start += 1
-    let sign = start < end ? text.slice(start, start + 1) : ''
-    let negative = sign == '-'
-    if sign in ['+', '-']:
-        start += 1
-    if end > start and text.ends_with('\n'):
-        end -= 1
-    if start == end:
-        return Err(constant_failure('invalid integer conversion'))
-    let limit = negative ? LOW : -HIGH
-    let result: int64 = 0
-    for digit in text.slice(start, end):
-        let decimal = int64(digit) - 48
-        if decimal < 0 or decimal > 9 or result < -922337203685477580:
-            return Err(constant_failure('invalid integer conversion'))
-        let scaled = result * 10
-        if scaled < limit + decimal:
-            return Err(constant_failure('invalid integer conversion'))
-        result := scaled - decimal
-    return scalar_value(kind, negative ? result : -result)
+# Reuse the runtime's non-trapping parsers. Cast syntax has a broader
+# boolean grammar than bool.parse, and narrows byte/int8 after parsing i32.
+fn convert_constant_text(kind: string, text: string) -> Result[ConstantValue, ConstantProblem]:
+    if kind == 'char':
+        if text.len() != 1:
+            return Err(constant_failure('char: the string does not hold exactly one character'))
+        return Ok(ConstantValue('char', int64(char(text))))
+    if kind == 'bool':
+        let start: int64 = 0
+        for character in text:
+            if int32(character) not in [9, 32]:
+                break
+            start += 1
+        let spelling = text.slice(start, text.len()).lower()
+        if spelling in ['true', '1']:
+            return Ok(boolean_value(true))
+        if spelling in ['false', '0', '']:
+            return Ok(boolean_value(false))
+        return match bool.parse(text):
+            Ok(parsed) => Ok(boolean_value(parsed))
+            Err(message) => Err(constant_failure(message))
+    if kind == 'float32':
+        return match float32.parse(text):
+            Ok(parsed) => floating_value(kind, float64(parsed))
+            Err(message) => Err(constant_failure(message))
+    if kind == 'float64':
+        return match float64.parse(text):
+            Ok(parsed) => floating_value(kind, parsed)
+            Err(message) => Err(constant_failure(message))
+    if kind == 'int64':
+        return match int64.parse(text):
+            Ok(parsed) => scalar_value(kind, parsed)
+            Err(message) => Err(constant_failure(message))
+    return match int32.parse(text):
+        Err(message) => Err(constant_failure(message))
+        Ok(parsed) => narrowed_text_integer(kind, int64(parsed))
+
+fn narrowed_text_integer(kind: string, number: int64) -> Result[ConstantValue, ConstantProblem]:
+    if (kind == 'byte' and (number < 0 or number > 255)) or not fits_integer(kind, number):
+        return Err(constant_failure('the parsed value does not fit the integer type'))
+    return scalar_value(kind, number)
 
 fn product(left: int64, right: int64) -> Result[int64, ConstantProblem]:
     if left == 0 or right == 0:

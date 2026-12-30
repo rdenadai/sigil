@@ -348,6 +348,13 @@ export class ConstantEvaluator:
                 return self.constant_super(node, locals, depth + 1)
             let global_function = self.constant_module_function(node.value, self.comptime_module)
             if node.kind == 'CallExpression' and locals.owner(node.value) is None and global_function is None:
+                if self.records.named_type(node.value):
+                    let target = match self.records.alias_type(node.value):
+                        Ok(kind) => kind
+                        Err(_) => ''
+                    if self.constant_alias_cast(node, target):
+                        let source = try self.evaluate(node.children.get(0), locals, depth + 1, target)
+                        return constant_cast(target, source)
                 let layout = self.constant_class(node.value)
                 if layout is ClassLayout:
                     return self.constant_constructor(node, layout, locals, depth + 1)

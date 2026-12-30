@@ -210,7 +210,7 @@
             let source = self.info(receiver, module_name)
             let owned = receiver.kind == 'Identifier' and source is Annotation and self.local_collection(source.binding_index, module_name)
             return self.selector(node.children.get(1), module_name, owner, writing, self.kind(receiver, module_name), owned)
-        if info.reference_module != '' and not info.reference_module.starts_with('@') or info.reference_module in ['@new', '@static-receiver', '@primitive-static', '@bound-static']:
+        if info.reference_module != '' and not info.reference_module.starts_with('@') or info.reference_module in ['@new', '@static-receiver', '@primitive-static', '@bound-static', '@alias-cast']:
             let leaf = node.children.get(0)
             loop leaf.kind == 'ClassMemberAccess' and leaf.children.len() == 1:
                 leaf := leaf.children.get(0)

@@ -290,6 +290,8 @@
                 let owner = self.classes.get(self.records.base(alias))
                 if owner is ClassLayout:
                     return self.construct_class(member, owner, alias, self.alias_arguments(member, alias), origin=node)
+                if alias != '':
+                    return self.alias_cast(member, alias, node)
                 let layout = self.classes.get(exported.class_names.get(member.value, ''))
                 if layout is ClassLayout:
                     if layout.module_name == 'std.data.collections.queues' and layout.node.value == 'PriorityQueue':

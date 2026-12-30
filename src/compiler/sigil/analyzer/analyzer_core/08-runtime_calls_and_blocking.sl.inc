@@ -259,9 +259,6 @@
     fn pipe_type(self, node: Node, expected: string) -> string:
         let left = node.children.get(0)
         let stage = node.children.get(1)
-        if stage.kind == 'Identifier' and stage.value == '_':
-            self.skip(stage.token)
-            return ''
         let previous_errors = self.errors.len()
         let hint = left.kind == 'ListLiteral' ? self.matrix_pipe_hint(left, stage, expected) : ''
         let kind = self.expression_type(left, hint)
@@ -270,9 +267,6 @@
     fn pipe_step(self, node: Node, expected: string, kind: string, previous_errors: int64) -> string:
         let left = node.children.get(0)
         let stage = node.children.get(1)
-        if stage.kind == 'Identifier' and stage.value == '_':
-            self.skip(stage.token)
-            return ''
         if kind == '':
             if (self.errors.len() > previous_errors and stage.value == 'collect' and self.lookup('collect') < 0 and
                 self.functions.get('collect') is None and self.imported_functions.get('collect') is None):
@@ -375,6 +369,16 @@
                 actual := self.finish_expression(site, target, true, actual, false)
         return actual
 
+    fn alias_cast(self, call: Node, target: string, origin: Node) -> string:
+        if target in ['int8', 'int32', 'int64', 'float32', 'float64', 'bool', 'byte', 'char', 'string'] and call.children.len() == 1:
+            let operand = call.children.get(0)
+            if operand.kind not in ['NamedArgument', 'TypeArguments']:
+                let inferred = self.cast_expression(Node('CastExpression', target.upper(), call.token, [operand]))
+                self.annotate(origin, inferred, '@alias-cast', target)
+                return inferred
+        self.error(call.token, 'E0364', `'{call.value}' names a type, not a function`)
+        return ''
+
     fn call_type(self, node: Node, expected_result: string = '') -> string:
         let binding = self.lookup(node.value)
         let routine = self.local_functions.get(binding)
@@ -410,16 +414,7 @@
                 let owner = self.classes.get(self.records.base(target))
                 if owner is ClassLayout:
                     return self.construct_class(node, owner, target, self.alias_arguments(node, target))
-                if target in ['int8', 'int32', 'int64', 'float32', 'float64', 'bool', 'byte', 'char', 'string'] and node.children.len() == 1:
-                    let operand = node.children.get(0)
-                    if operand.kind in ['NamedArgument', 'SpreadExpression', 'TypeArguments']:
-                        self.skip(node.token)
-                        return ''
-                    let inferred = self.cast_expression(Node('CastExpression', target.upper(), node.token, [operand]))
-                    self.annotate(node, inferred, '@alias-cast', target)
-                    return inferred
-                self.error(node.token, 'E0364', `'{node.value}' names a type, not a function`)
-                return ''
+                return self.alias_cast(node, target, node)
             let layout = self.classes.get(self.records.class_types.get(node.value, ''))
             if layout is ClassLayout:
                 return self.construct_class(node, layout, expected_result)
@@ -519,6 +514,8 @@
             return 'int64'
         let sized = self.records.protocol_layout(CORE_SIZED) is None ? 'Sized' : CORE_SIZED
         if receiver.starts_with('$') and self.records.covers(receiver, sized, self.active_generics):
+            if self.spread_length_receiver(node):
+                return ''
             self.annotate(node, 'int64', '@bound-length')
             return 'int64'
         if receiver.starts_with('$'):
@@ -533,9 +530,6 @@
                             return ''
                         self.annotate(node, 'int64', '@bound-length')
                         return 'int64'
-        if family in ['any', 'all']:
-            self.skip(node.token)
-            return ''
         let member = Node('CallExpression', 'len', node.token, [])
         let layout = self.classes.get(family)
         if layout is ClassLayout:
@@ -568,11 +562,18 @@
         self.error(node.token, 'E0307', message, help=help)
         return ''
 
+    fn spread_length_receiver(self, node: Node) -> bool:
+        for part in node.children:
+            if part.kind == 'SpreadExpression':
+                self.error(node.token, 'E0307', 'len cannot spread a value with a len method')
+                return true
+        return false
+
     fn check_length_method(self, node: Node, name: string, method: ClassMethod, signature: Signature) -> bool:
         if method.is_static or signature.parameters.len() != 0 or signature.return_type != 'int64':
             self.error(node.token, 'E0307', `len needs '{name}.len' to be a method len(self) -> int64`)
             return false
-        return true
+        return not self.spread_length_receiver(node)
 
     fn numeric_builtin(self, node: Node) -> string:
         let name = node.value

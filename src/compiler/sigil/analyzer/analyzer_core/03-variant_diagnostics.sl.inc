@@ -126,7 +126,10 @@
         loop member.kind == 'ClassMemberAccess' and member.children.len() > 0:
             member := member.children.get(0)
         if member.kind == 'ClassMemberAccess' and member.value == 'code':
-            self.compared_error_codes.set(purity_site(member), literal.value)
+            let code = match decode_source_text(literal.value):
+                Ok(text) => text
+                Err(_) => ''
+            self.compared_error_codes.set(purity_site(member), code)
 
     fn record_field_help(self, layout: RecordLayout, field: Node) -> string:
         let fallback = `Use one of the record's declared fields`

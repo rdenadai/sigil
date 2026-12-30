@@ -222,7 +222,10 @@
         if object_call is Annotation and object_call.reference_module == '@refinement-cast':
             return self.cast_refinement(node, kind)
         if object_call is Annotation and object_call.reference_module == '@alias-cast':
-            return self.cast(node, kind)
+            let call = node
+            loop call.kind == 'ClassMemberAccess' and call.children.len() == 1:
+                call := call.children.get(0)
+            return self.cast(call, kind)
         if object_call is Annotation and object_call.reference_module == '@primitive-static':
             return self.primitive_static_value(node, object_call.reference_name, kind)
         if object_call is Annotation and object_call.reference_module == '@refined-default':
