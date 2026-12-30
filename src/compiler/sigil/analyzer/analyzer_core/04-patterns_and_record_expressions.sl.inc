@@ -318,6 +318,12 @@
         if pattern.kind in ['BindingPattern', 'OrPattern']:
             self.unknown_subject_pattern(pattern.children.get(0))
             return
+        if pattern.kind in ['BareStructPattern', 'StructPattern'] and pattern.value.contains('.'):
+            let parts = pattern.value.split('.')
+            let _ = parts.pop()
+            if self.records.get(pattern.value) is not RecordLayout and self.records.enum_type('.'.join(parts)) is None:
+                self.error(pattern.token, 'E0361', `Unknown variant '{pattern.value}'`)
+                return
         let message = match pattern.kind:
             'ResultPattern' => 'Result pattern requires a Result value'
             'RangePattern' => 'Range pattern requires an integer subject'
@@ -330,17 +336,13 @@
 
     fn unknown_subject_match(self, node: Node) -> string:
         # Wildcards and literals need no subject type, so their arms are still read.
-        let readable = node.children.len() > 1
-        for index in 1..node.children.len():
-            let pattern = node.children.get(index).children.get(0)
-            readable := readable and (bare_wildcard(pattern) or pattern.kind in ['IntegerLiteral', 'UnaryExpression', 'StringLiteral', 'BooleanLiteral'])
-        if not readable:
-            if node.children.len() > 1:
-                self.unknown_subject_pattern(node.children.get(1).children.get(0))
-            return ''
         let kind = ''
         for index in 1..node.children.len():
             let arm = node.children.get(index)
+            let pattern = arm.children.get(0)
+            if not (bare_wildcard(pattern) or pattern.kind in ['IntegerLiteral', 'UnaryExpression', 'StringLiteral', 'BooleanLiteral']):
+                self.unknown_subject_pattern(pattern)
+                return ''
             kind := self.expression_type(arm.children.get(arm.children.len() - 1))
         return kind
 
