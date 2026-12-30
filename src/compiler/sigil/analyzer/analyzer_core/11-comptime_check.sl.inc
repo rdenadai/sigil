@@ -114,7 +114,8 @@
                 return false
         if not bound_here and node.kind in ['Identifier', 'ClassMemberAccess'] and address in ['', self.module_name]:
             let index = at_site ? self.lookup(node.value) : self.module_names.get(node.value, -1)
-            if index >= 0 and (self.bindings.get(index).mutable or self.bindings.get(index).parameter or node.value == 'self'):
+            if index >= 0 and (self.bindings.get(index).mutable or self.bindings.get(index).parameter or
+                               self.bindings.get(index).pattern_name or node.value == 'self'):
                 let name = node.value
                 if self.module_names.get(name, -1) == index:
                     let tick = '`'

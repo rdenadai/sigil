@@ -75,9 +75,11 @@
             self.error(node.token, 'E0407', ''.join(['a `comptime` value cannot have the type ', shown]),
                        help='Return a number, bool, byte, char or string, or a collection, tuple, record, enum or Option of them')
             return ''
+        # The evaluation budget changes when a value is computed, never
+        # which names and effects are legal in the operand.
+        if not self.check_constant_reads(operand, node, true, {}):
+            return ''
         if self.check_budget.checking:
-            if not self.check_constant_reads(operand, node, true, {}):
-                return ''
             let cached = self.check_budget.cached.get(constant_site(node))
             if cached is ConstantValue and cached.kind == inferred:
                 return self.keep_comptime(node, cached)

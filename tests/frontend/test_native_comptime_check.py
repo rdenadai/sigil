@@ -125,3 +125,22 @@ def test_native_check_explains_static_rejection(
     assert result.returncode == 0, result.stderr
     [issue] = json.loads(result.stdout)["diagnostics"]
     assert (issue["code"], issue["message"]) == (code, message)
+
+
+def test_pattern_shadows_module_constant_in_comptime(native_check_binary: Path, tmp_path: Path) -> None:
+    source = """const B: int64 = 1
+fn same(x: int64) -> int64:
+    return x
+fn f() -> int64:
+    return match 4:
+        B if B > 0 => comptime same(B)
+        _ => 0
+fn main() -> None:
+    print(1)
+"""
+    assert checked(native_check_binary, tmp_path, source) == ["E0405"]
+    result = subprocess.run(
+        [native_check_binary, "build", "main.sl"], cwd=tmp_path, capture_output=True, text=True, check=False
+    )
+    assert result.returncode != 0
+    assert "E0405" in result.stderr and "the value of 'B' is not known at compile time" in result.stderr
