@@ -18,6 +18,8 @@
 
     fn matrix_known_argument(self, argument: Node) -> string:
         let value = collection_argument(argument)
+        if value.kind == 'BooleanLiteral':
+            return 'bool'
         let slot = value.kind == 'Identifier' ? self.lookup(value.value) : -1
         return slot < 0 ? '' : self.bindings.get(slot).type_name
 

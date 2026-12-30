@@ -253,8 +253,11 @@
             let source = collection_argument(arguments.get(positions.get(0)))
             if not self.matrix_source_valid(signature.name, bindings.get('$T', ''), bindings.get('$V', ''), source.token):
                 return ''
-        if matrix and not self.matrix_elements_valid(signature.name, bindings.get('$T', ''), self.matrix_operation_requirement(signature.name), node.token):
-            return ''
+        if matrix:
+            let first = positions.len() == 0 ? int64(-1) : positions.get(0)
+            let anchor = first < 0 ? node.token : collection_argument(arguments.get(first)).token
+            if not self.matrix_elements_valid(signature.name, bindings.get('$T', ''), self.matrix_operation_requirement(signature.name), anchor):
+                return ''
         if signature.native_intrinsic == 'sigil_worker_channel' and not self.worker_sendable(bindings.get('$T', ''), node.token):
             return ''
         if signature.native_intrinsic != '' and not signature.class_callable and signature.native_intrinsic not in [

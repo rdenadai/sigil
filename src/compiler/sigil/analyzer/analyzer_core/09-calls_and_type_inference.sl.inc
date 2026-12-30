@@ -234,7 +234,8 @@
                 self.error(value.token, 'E0307', `{signature.name} computes in float64, which does not hold every int64`,
                            help='Convert the list where the numbers are small enough: `let numbers: list[float64] = values`')
                 break
-            if signature.name in ['matrix.set', 'matrix.clip', 'matrix.pow'] and actual != '' and matrix_element(wanted) and signed_integer_literal(value) is None:
+            let element_call = signature.name in ['matrix.set', 'matrix.clip', 'matrix.pow'] or (signature.name == 'arange' and self.matrix_public(signature))
+            if element_call and actual != '' and matrix_element(wanted) and signed_integer_literal(value) is None:
                 let help = matrix_conversion(actual, wanted)
                 if help != '':
                     self.error(value.token, 'E0300', `Cannot use {self.records.shown(actual)} as an element of Matrix[{wanted}]`, help=help)

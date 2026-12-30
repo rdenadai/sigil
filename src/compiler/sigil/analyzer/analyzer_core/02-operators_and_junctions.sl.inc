@@ -193,15 +193,32 @@
         # An all-literal true division rounds in the enclosing floating context.
         return widen and operator == '/' and kind == 'float32' ? 'float64' : kind
 
+    fn exact_matrix_choice(self, node: Node, element: string) -> bool:
+        if node.kind == 'Parenthesized':
+            return self.exact_matrix_choice(node.children.get(0), element)
+        if node.kind == 'TernaryExpression':
+            return self.exact_matrix_choice(node.children.get(1), element) and self.exact_matrix_choice(node.children.get(2), element)
+        if node.kind == 'MatchExpression':
+            for index in 1..node.children.len():
+                let arm = node.children.get(index)
+                if not self.exact_matrix_choice(arm.children.get(arm.children.len() - 1), element):
+                    return false
+            return true
+        let number = signed_integer_literal(node)
+        if number is not None and not matrix_integer_exact(number ?? 0, element):
+            self.error(node.token, 'E0380', `{element} cannot hold {number ?? 0} exactly`,
+                       help='Choose a wider element type, or write the rounded value as a float')
+            return false
+        return true
+
     fn place_matrix_value(self, node: Node, source: string, element: string) -> string:
         if source == '':
             return ''
         let number = signed_integer_literal(node)
-        if number is not None and floating_type(element) and not matrix_integer_exact(number ?? 0, element):
-            self.error(node.token, 'E0380', `{element} cannot hold {number ?? 0} exactly`,
-                       help='Choose a wider element type, or write the rounded value as a float')
+        let choice = self.is_numeric_choice(node, element)
+        if floating_type(element) and not self.exact_matrix_choice(node, element):
             return ''
-        if element != 'bool' and (number is not None or node.kind == 'FloatLiteral' and floating_type(element)):
+        if element != 'bool' and (choice or number is not None or node.kind == 'FloatLiteral' and floating_type(element)):
             let adjusted = self.adapt_junction_operand(node, source, element)
             if adjusted != source:
                 return adjusted
@@ -257,9 +274,9 @@
             self.error(node.token, 'E0300', `Cannot perform operation '{operator}' between {first} and {second}`,
                        help=`{element} can be bool; use a matrix with a written element type`)
             return ''
-        if not left_matrix and matrix_element(right) and right != 'bool' and argument_rank(lhs) > 0:
+        if not left_matrix and matrix_element(left) and matrix_element(right) and right != 'bool' and argument_rank(lhs) > 0:
             left := self.place_matrix_value(lhs, left, right)
-        if not right_matrix and matrix_element(left) and left != 'bool' and argument_rank(rhs) > 0:
+        if not right_matrix and matrix_element(right) and matrix_element(left) and left != 'bool' and argument_rank(rhs) > 0:
             right := self.place_matrix_value(rhs, right, left)
         if left == '' or right == '':
             return ''
@@ -643,7 +660,11 @@
         let right_junction = self.records.junction(right)
         if not left_junction and not right_junction:
             if node.token.kind != 'IS' and (self.records.base(left) == 'Matrix' or self.records.base(right) == 'Matrix'):
-                return self.matrix_binary(node, left, right)
+                let first = self.records.shown(left, source_types=true)
+                let second = self.records.shown(right, source_types=true)
+                self.error(node.token, 'E0300', `Cannot perform operation '{node.token.kind}' between {first} and {second}`,
+                           help='Compute each value before the junction holds it')
+                return ''
             return self.scalar_binary(node, left, right, distributed=true)
         let left_members = left_junction ? self.records.arguments(left) : [left]
         let right_members = right_junction ? self.records.arguments(right) : [right]
