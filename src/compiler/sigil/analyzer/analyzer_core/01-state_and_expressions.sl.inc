@@ -434,8 +434,7 @@ export class ScalarAnalysis:
         if node.kind == 'IntegerLiteral':
             let value = integer_literal(node.value)
             if value is None:
-                self.error(node.token, 'E0380', 'Integer literal is out of range')
-                return ''
+                return self.large_integer_type(node, expected)
             return fits_int32(value ?? 0) ? 'int32' : 'int64'
         if node.kind == 'FloatLiteral':
             return self.float_literal_type(node, self.refinement_storage_hint(expected))
@@ -645,7 +644,8 @@ export class ScalarAnalysis:
             if node.token.kind == '-' and operand.kind == 'CustomNumericLiteral':
                 return self.custom_numeric_type(node, operand, true)
             let hint = self.refinement_storage_hint(expected)
-            return self.unary_type(node, self.literal_arithmetic(node) and self.floating_literal_target(hint) == 'float64' ? '@wide-float' : '')
+            let real = self.floating_literal_target(hint)
+            return self.unary_type(node, self.literal_arithmetic(node) and floating_type(real) ? real : '')
         if node.kind == 'RangeExpression':
             return self.range_type(node)
         if node.kind == 'StringTemplate':

@@ -81,7 +81,11 @@
                 return self.type_test(node, target)
         let compare = operator in ['==', '!=']
         let right_index = compare and rhs.kind == 'Identifier' ? self.lookup(rhs.value) : -1
-        let widen = expected in ['@wide-float', 'float64'] and self.literal_arithmetic(node)
+        let target = self.floating_literal_target(expected)
+        let real = floating_type(target) and self.literal_arithmetic(node)
+        if real and self.exact_real_expression(node, target):
+            return target
+        let widen = target == 'float64' and real
         let matrix_receiver = rhs.kind == 'Identifier' ? self.lookup(rhs.value) : -1
         let wide_choice = (not compare and matrix_receiver >= 0 and self.bindings.get(matrix_receiver).type_name == 'float64' and
                            self.is_numeric_choice(lhs, 'float64'))
@@ -300,7 +304,11 @@
             let right_integer = signed_integer_literal(rhs) is not None
             let left_literal = left_integer or left_float
             let right_literal = right_integer or right_float
-            if self.is_numeric_choice(rhs, left):
+            if left == 'int64' and right_integer and self.is_numeric_choice(lhs, left):
+                right := left
+            else if right == 'int64' and left_integer and self.is_numeric_choice(rhs, right):
+                left := right
+            else if self.is_numeric_choice(rhs, left):
                 right := self.adapt_junction_operand(rhs, right, left)
             else if self.is_numeric_choice(lhs, right):
                 left := self.adapt_junction_operand(lhs, left, right)

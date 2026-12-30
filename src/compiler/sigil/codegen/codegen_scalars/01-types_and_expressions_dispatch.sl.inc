@@ -156,11 +156,11 @@
         if object_call is Annotation and object_call.reference_module == '@check-refinement-number':
             let value = Operand { kind: refinement_storage(kind), value: object_call.reference_name }
             return self.check_refined_operand(node, kind, value)
-        if object_call is Annotation and object_call.reference_module in ['@refinement-real', '@check-refinement-real']:
+        if object_call is Annotation and object_call.reference_module in ['@integer-real', '@refinement-real', '@check-refinement-real']:
             let storage = refinement_storage(kind)
             let decimal = float_constant(object_call.reference_name)
             let real = storage == 'float32' ? self.output(`fptrunc double {decimal} to float`) : decimal
-            if object_call.reference_module == '@refinement-real':
+            if object_call.reference_module != '@check-refinement-real':
                 return Ok(Operand { kind: kind, value: real })
             return self.check_refined_operand(node, kind, Operand { kind: storage, value: real })
         if object_call is Annotation and object_call.reference_module == '@refinement-cast':
@@ -187,6 +187,10 @@
         if node.kind in ['IntegerLiteral', 'ByteLiteral']:
             let number = node.kind == 'ByteLiteral' ? byte_literal_value(node.value) : integer_literal(node.value)
             if number is not int64:
+                if node.kind == 'IntegerLiteral' and floating(kind):
+                    let decimal = float_constant(node.value)
+                    let real = kind == 'float32' ? self.output(`fptrunc double {decimal} to float`) : decimal
+                    return Ok(Operand { kind: kind, value: real })
                 return Err(unsupported(node))
             let value = floating(kind) ? self.output(`sitofp i64 {number} to {self.layouts.llvm_type(kind)}`) : number.to_string()
             return Ok(Operand { kind: kind, value: value })

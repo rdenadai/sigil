@@ -304,7 +304,8 @@
             self.skip(node.token)
             return ''
         for operand in node.children:
-            let source = refinement_storage(self.expression_type(operand, target in ['float64', 'complex'] ? '@wide-float' : ''))
+            let hint = target in ['float64', 'complex'] ? '@wide-float' : target == 'float32' ? 'float32' : ''
+            let source = refinement_storage(self.expression_type(operand, hint))
             if source == '':
                 return ''
             if target == 'string':

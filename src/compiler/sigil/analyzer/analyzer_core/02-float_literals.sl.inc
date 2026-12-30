@@ -51,3 +51,60 @@
             if part.inferred == 'float64' and part.reference_module == '':
                 self.annotations.set(index, Annotation { ...part, reference_module: '@junction-number' })
         return true
+
+    fn large_integer_type(self, node: Node, expected: string) -> string:
+        let kind = self.floating_literal_target(expected)
+        if not floating_type(kind):
+            self.error(node.token, 'E0380', 'Integer literal is out of range')
+            return ''
+        let spelling = node.value
+        if spelling.slice(0, 2).lower() in ['0x', '0b', '0o']:
+            let bits = prefixed_component_bits(spelling)
+            # Halfway between the largest finite float32 and 2**128
+            # the round-to-nearest result is already infinity.
+            if bits is int64 and (kind == 'float64' or bits < 0x47effffff0000000):
+                return kind
+        else if fitting_decimal(spelling, kind):
+            return kind
+        self.error(node.token, 'E0380', `Value {spelling} out of range for {kind}`)
+        return ''
+
+    # _wide_integer in src/analyzer/conversions.py computes integer
+    # subexpressions exactly before converting them to a floating type.
+    # Stop folding if a step would overflow int64 or divide by zero.
+    fn wide_integer_result(self, node: Node) -> Option[int64]:
+        if node.kind == 'Parenthesized':
+            return self.wide_integer_result(node.children.get(0))
+        let signed = signed_integer_literal(node)
+        if signed is int64:
+            return signed
+        if node.kind == 'UnaryExpression' and node.token.kind == '-':
+            let inner = self.wide_integer_result(node.children.get(0))
+            return inner is int64 and inner != int64.lowest() ? -inner : None
+        if node.kind != 'BinaryExpression':
+            return None
+        let left = self.wide_integer_result(node.children.get(0))
+        let right = self.wide_integer_result(node.children.get(1))
+        return self.wide_integer_operation(node.token.kind, left, right)
+
+    fn wide_integer_operation(self, op: string, left: Option[int64], right: Option[int64]) -> Option[int64]:
+        if left is not int64 or right is not int64 or op not in ['+', '-', '*', '//', '%', '**']:
+            return None
+        if op == '**' and (right < 0 or right >= 64):
+            return None
+        if op == '%' and right == -1:
+            return 0
+        return match constant_binary(op, ConstantValue('int64', left), ConstantValue('int64', right)):
+            Ok(number) => number.number
+            Err(_) => None
+
+    fn exact_real_expression(self, node: Node, target: string) -> bool:
+        let left = self.wide_integer_result(node.children.get(0))
+        let right = self.wide_integer_result(node.children.get(1))
+        if left is not int64 or right is not int64 or fits_int32(left) and fits_int32(right):
+            return false
+        let result = self.wide_integer_operation(node.token.kind, left, right)
+        if result is not int64:
+            return false
+        self.annotate(node, target, '@integer-real', string(result))
+        return true
