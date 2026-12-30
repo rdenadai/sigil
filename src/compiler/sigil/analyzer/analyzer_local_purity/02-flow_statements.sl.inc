@@ -2,12 +2,30 @@
         if value >= 0:
             frame.returns.append(value)
 
+    # A constructor result such as E[list[U]] refines the outer parameter
+    # T to list[U] inside this arm. U is fresh per site, so retain the
+    # equation for resolving its implicit operations at specialization.
+    fn remember_variant_parts(self, unit: ModuleExports, root: string, pattern: string, part: string) -> None:
+        if part.starts_with('$__variant_'):
+            self.variant_parts.set(part, (root, pattern))
+        else if part.contains('$__variant_'):
+            for child in unit.layouts.arguments(part):
+                self.remember_variant_parts(unit, root, pattern, child)
+
     fn scan_match(self, frame: Frame, node: Node, module_name: string) -> int64:
         let subject = self.scan_value(frame, node.children.get(0), module_name)
         let result: int64 = -1
         for index in 1..node.children.len():
             let arm = node.children.get(index)
-            self.bind_pattern(frame, arm.children.get(0), subject, module_name, true)
+            let pattern = arm.children.get(0)
+            let info = self.info(pattern, module_name)
+            if info is Annotation and info.inferred.contains('$__variant_'):
+                let unit = self.units.get(module_name)
+                let equations: map[string, string] = {}
+                if unit is ModuleExports and unit.layouts.solve_variant_equations(self.kind(node.children.get(0), module_name), info.inferred, equations):
+                    for root, template in equations:
+                        self.remember_variant_parts(unit, root, template, template)
+            self.bind_pattern(frame, pattern, subject, module_name, true)
             for part in 1..arm.children.len():
                 let value = self.scan_value(frame, arm.children.get(part), module_name)
                 if part == arm.children.len() - 1:

@@ -77,6 +77,7 @@ class LocalPurity:
     owns_receiver: bool = false
     local_callbacks: set[string] = {}
     fresh_instances: map[string, string] = {}
+    variant_parts: map[string, tuple[string, string]] = {}
     constructor_owner: string = ''
     flow: Frames = Frames()
     value_calls: list[ValueCall] = []

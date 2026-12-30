@@ -83,6 +83,31 @@
                 call.methods := methods
 
     fn check_specialized_method(self, use: PureMethodUse, kind: string, call: CopyCall) -> bool:
+        if use.variant_pattern != '':
+            let operation = PureMethodUse { ...use, variant_pattern: '', variant_part: '' }
+            if not self.records.arguments(use.variant_pattern).contains(use.variant_part):
+                # As in fact_name, a part of a part collapses to a single
+                # condition over the whole and every type it contains.
+                let pending = [kind]
+                let seen: set[string] = {}
+                loop pending.len() > 0:
+                    let current = pending.pop() ?? ''
+                    if current == '' or not seen.add(current):
+                        continue
+                    if not self.check_specialized_method(operation, current, call):
+                        return false
+                    for child in self.records.arguments(current):
+                        pending.append(child)
+                return true
+            let equations: map[string, string] = {}
+            if not self.records.solve_variant_equations(kind, use.variant_pattern, equations):
+                # No value in this specialization can reach the arm.
+                return true
+            let part = equations.get(use.variant_part, '')
+            if part == '' or part.contains('$'):
+                self.skip(call.token)
+                return false
+            return self.check_specialized_method(operation, part, call)
         let builds_default = use.bound == CORE_DEFAULT and use.name == 'default'
         if use.bound == '@operation' or builds_default:
             let failure = prove_operation_purity(kind, use.name, call.token, self.module_name, self.exports, self.modules)

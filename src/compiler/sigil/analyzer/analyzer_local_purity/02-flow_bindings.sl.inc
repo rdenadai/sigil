@@ -39,6 +39,9 @@
     fn bind_pattern(self, frame: Frame, pattern: Node, value: int64, module_name: string,
                     declaration: bool, always: bool = false) -> None:
         if pattern.kind in ['IdentifierPattern', 'ShorthandPattern', 'Identifier', 'BindingPattern']:
+            let info = self.info(pattern, module_name)
+            if pattern.kind == 'IdentifierPattern' and info is Annotation and info.variant != '' and info.binding_index < 0:
+                return
             self.bind_name(frame, pattern, value, module_name, declaration, always)
             return
         if pattern.kind == 'RestPattern':

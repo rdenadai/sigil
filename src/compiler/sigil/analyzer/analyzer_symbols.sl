@@ -88,6 +88,8 @@ export record PureMethodUse:
     subject: string
     promised: bool
     is_static: bool = false
+    variant_pattern: string = ''
+    variant_part: string = ''
 
 export class Signature:
     pub name: string

@@ -75,7 +75,8 @@
             return None
         for fact in frame.facts.found:
             if fact.kind in ['bound', 'promise']:
-                let source = fact.subject
+                let (receiver, variant_pattern) = self.variant_parts.get(fact.subject) ?? (fact.subject, '')
+                let source = receiver
                 let unit = self.units.get(module_name)
                 if source.starts_with('$projection[') and unit is ModuleExports:
                     let parts = unit.layouts.arguments(source)
@@ -88,8 +89,9 @@
                     (layout is not ClassLayout or not layout.generics.names.contains(parameter))):
                     self.flow_failed := true
                     return None
-                let use = PureMethodUse { receiver: fact.subject, bound: '@operation', name: fact.method,
-                                          subject: signature.name, promised: false }
+                let use = PureMethodUse { receiver: receiver, bound: '@operation', name: fact.method,
+                                          subject: signature.name, promised: false, variant_pattern: variant_pattern,
+                                          variant_part: variant_pattern == '' ? '' : fact.subject }
                 if not signature.pure_methods.contains(use):
                     signature.pure_methods.append(use)
         return self.first_impurity(frame)
