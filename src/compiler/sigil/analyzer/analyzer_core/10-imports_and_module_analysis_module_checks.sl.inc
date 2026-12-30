@@ -615,6 +615,14 @@
                 self.register(node)
             else if node.kind == 'ExternWrapper':
                 self.register_extern(node)
+            else if node.kind == 'Decorator':
+                let subject = node
+                loop subject.kind == 'Decorator':
+                    subject := subject.children.get(1)
+                if subject.kind == 'ExternWrapper':
+                    let routine = subject.children.get(subject.children.len() - 1)
+                    let category = routine.kind == 'ExternDeclaration' ? 'extern' : 'C export'
+                    self.error(routine.token, 'E0332', `{category} '{routine.value}' cannot be decorated`)
             else:
                 scanned := self.track_module_numbers(node, nodes, invoked, scanned)
         self.signature_phase := false

@@ -365,7 +365,7 @@
             layout.methods.set(method.value, requirement)
 
     fn stored_pointer_error(self, owner: string, kind: string, token: Token) -> None:
-        self.error(token, 'E0338', `{owner} of type {kind} stores a C pointer; ptr[T] and cstring cannot be stored in collections, Option, Result, tuples, unions, fields or type arguments`)
+        self.error(Token { ...token, end_column: 0 }, 'E0338', `{owner} of type {self.records.shown(kind, source_types=true)} stores a C pointer; ptr[T] and cstring cannot be stored in collections, Option, Result, tuples, unions, fields or type arguments`)
 
     fn declaration(self, node: Node) -> None:
         if node.value == '_' and node.kind == 'VariableDeclaration' and node.children.len() == 1:
@@ -387,7 +387,7 @@
             return
         let first = node.children.get(0)
         let annotated = first.kind == 'TypeAnnotation'
-        let written = annotated ? self.annotation(first) : ''
+        let written = annotated ? self.annotation(first, storage=node.token) : ''
         if annotated and written == '':
             return
         if annotated and node.children.len() != 2:

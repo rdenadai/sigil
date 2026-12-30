@@ -213,3 +213,31 @@ def test_native_library_leaves_signals_to_the_host(
     assert built.returncode == 1
     assert f"a library for C cannot call process.{call.split('(')[0]}: the signals" in built.stderr
     assert not (tmp_path / "build/liblib.a").exists()
+
+
+@pytest.mark.parametrize(
+    ("use", "expected"),
+    [
+        ("fn main() -> None:\n    let value: Option[ptr[byte]] = None", "E0338"),
+        ("fn main() -> None:\n    let value: list[Option[Node]] = []", "E0338"),
+        ("record Holder:\n    node: Node", "E0338"),
+        ("extern 'C' fn by_value(node: Node) -> int32", "E0333"),
+        ("extern 'C' fn by_pointer(node: ptr[Node]) -> int32", ""),
+        (
+            "fn trace(f: Callable[int32]) -> Callable[int32]:\n    return f\n@trace\nextern 'C' fn f() -> int32:\n    return 1",
+            "E0332",
+        ),
+    ],
+)
+def test_native_pointer_storage_and_abi(native_check_binary: Path, tmp_path: Path, use: str, expected: str) -> None:
+    from tests.analyzer.purity.programs import errors
+    from tests.frontend.native_check import run_check
+
+    source = "@repr(C)\nrecord Node:\n    label: cstring\n    next: ptr[Node]\n\n" + use + "\n"
+    reference = errors(tmp_path, source)
+    assert [code for code, _, _ in reference] == ([expected] if expected else [])
+    (tmp_path / "main.sl").write_text(source, encoding="utf-8")
+    result = run_check(native_check_binary, tmp_path, "--format=json", "main.sl")
+    assert result.returncode == 0, result.stderr
+    diagnostics = json.loads(result.stdout)["diagnostics"]
+    assert [(d["code"], d["line"], d["message"]) for d in diagnostics] == reference

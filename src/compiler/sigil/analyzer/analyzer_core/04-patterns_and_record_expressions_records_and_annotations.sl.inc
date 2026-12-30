@@ -180,7 +180,7 @@
             changed := changed or resolved is not child
         return changed ? Node(node.kind, node.value, node.token, parts) : node
 
-    fn annotation(self, node: Node, scope: Option[GenericParameters] = None) -> string:
+    fn annotation(self, node: Node, scope: Option[GenericParameters] = None, storage: Option[Token] = None) -> string:
         if node.kind == 'GroupedReturnType':
             let kind = self.annotation(node.children.get(0), scope)
             self.annotate(node, kind)
@@ -198,7 +198,7 @@
         let receiver = self.current_class == '' ? '' : self.self_kind
         let result = self.records.annotation(self.resolve_array_lengths(node), generics.names, generics.aliases, receiver)
         let inferred = match result:
-            Ok(kind) => self.static_protocol_value(node, kind) ? '' : self.annotated_type(self.gadt_kind(kind), generics, node.token)
+            Ok(kind) => self.static_protocol_value(node, kind) ? '' : self.annotated_type(self.gadt_kind(kind), generics, node.token, storage)
             Err(problem) => self.annotation_issue(problem)
         self.annotate(node, inferred)
         return inferred
@@ -220,15 +220,17 @@
                     return true
         return false
 
-    fn annotated_type(self, kind: string, generics: GenericParameters, token: Token) -> string:
+    fn annotated_type(self, kind: string, generics: GenericParameters, token: Token, storage: Option[Token]) -> string:
         let failure = self.records.type_bound_issue(kind, generics, token)
         if failure is AnalysisIssue:
             return self.annotation_issue(failure)
         if self.records.base(kind) != kind and self.classes.get(self.records.base(kind)) is not None and not kind.contains('$'):
             if self.annotated_classes.get(kind) is None:
                 self.annotated_classes.set(kind, token)
-        if not is_c_pointer(kind) and self.records.stores_c_pointer(kind):
-            self.skip(token)
+        # An @repr(C) struct may itself contain pointers. The restriction
+        # applies when storing it in a Sigil aggregate or crossing the ABI.
+        if not self.records.c_memory_kind(kind) and self.records.stores_c_pointer(kind):
+            self.stored_pointer_error('A value', kind, storage ?? token)
             return ''
         return self.checked_collection(kind, token)
 
