@@ -152,3 +152,33 @@ def test_nested_protocol_arguments_preserve_the_binding(native_check_binary: Pat
         else:
             [error] = diagnostics
             assert (error["code"], error["line"], error["column"]) == ("E0415", 6, 13981)
+
+
+@pytest.mark.e2e
+def test_deep_row_fields_use_the_tree_limit(native_check_binary: Path, tmp_path: Path) -> None:
+    for depth in (900, 1100):
+        annotation = "{x: " * depth + "int32" + "}" * depth
+        (tmp_path / "main.sl").write_text(f"fn f(x: {annotation}) -> None:\n    return\n")
+        result = run_check(native_check_binary, tmp_path, "--format=json", "main.sl")
+        assert result.returncode == 0, result.stderr
+        diagnostics = json.loads(result.stdout)["diagnostics"]
+        if depth == 900:
+            assert diagnostics == []
+        else:
+            [error] = diagnostics
+            assert (error["code"], error["line"], error["column"]) == ("E0415", 1, 4001)
+
+
+@pytest.mark.e2e
+@pytest.mark.parametrize("age", ["int32", "string"])
+def test_nested_row_identity_includes_sorted_fields(native_check_binary: Path, tmp_path: Path, age: str) -> None:
+    source = """fn read(value: {a: {name: string, age: int32}, b: {x: int32}}) -> int32:
+    return value.a.age
+fn use(value: {b: {x: int32}, a: {age: TYPE, name: string}}) -> int32:
+    return read(value)
+"""
+    (tmp_path / "main.sl").write_text(source.replace("TYPE", age))
+    result = run_check(native_check_binary, tmp_path, "--format=json", "main.sl")
+    assert result.returncode == 0, result.stderr
+    codes = [error["code"] for error in json.loads(result.stdout)["diagnostics"]]
+    assert codes == ([] if age == "int32" else ["E0301"])

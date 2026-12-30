@@ -1,4 +1,23 @@
-    fn row_type(self, node: Node, parameters: list[string], aliases: map[string, string], self_type: string) -> Result[string, AnalysisIssue]:
+    # Nested row keys are already encoded. Re-encoding their hex strings
+    # would double the key at each level. Use g/h around embedded keys and
+    # z at the outer boundary, all outside the alphabet of hexadecimal.
+    fn row_identity(self, fields: string) -> string:
+        let chunks = fields.split('.row.')
+        let parts = ['.row.', encoding.hex(encoding.utf8(chunks.get(0)))]
+        for index in 1..chunks.len():
+            let chunk = chunks.get(index)
+            let stop = chunk.find('z')
+            if stop is None:
+                parts.append(encoding.hex(encoding.utf8(`.row.{chunk}`)))
+                continue
+            parts.append('g')
+            parts.append(chunk.slice(0, stop))
+            parts.append('h')
+            parts.append(encoding.hex(encoding.utf8(chunk.slice(stop + 1, chunk.len()))))
+        parts.append('z')
+        return ''.join(parts)
+
+    fn row_type(self, node: Node, parameters: list[string], aliases: map[string, string], self_type: string, depth: int64 = 0) -> Result[string, AnalysisIssue]:
         let fields: map[string, string] = {}
         let open = false
         for field in node.children:
@@ -12,7 +31,7 @@
                 continue
             if fields.contains(name):
                 return Err(AnalysisIssue { token: field.token, code: 'E0311', message: `Duplicate row field '{name}'` })
-            let result = self.annotation(field.children.get(0), parameters, aliases, self_type)
+            let result = self.annotation(field.children.get(0), parameters, aliases, self_type, depth + 1)
             let kind = match result:
                 Ok(value) => value
                 Err(_) => ''
@@ -33,7 +52,7 @@
         if open:
             display.append('...')
             identity.append('...')
-        let canonical = `.row.{encoding.hex(encoding.utf8(','.join(identity)))}`
+        let canonical = self.row_identity(','.join(identity))
         if self.protocols.get(canonical) is None:
             let shown = ''.join(['{', ', '.join(display), '}'])
             let layout = RecordLayout(canonical, node.token, GenericParameters(), shown)

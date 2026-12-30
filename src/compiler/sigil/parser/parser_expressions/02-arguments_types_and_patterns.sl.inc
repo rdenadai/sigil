@@ -248,28 +248,25 @@
             return Ok(Node('TypeNamedArgument', name.value, name, [try self.annotation(depth)]))
         return self.annotation(depth)
 
-    fn row_fields(self, opening: Token, depth: int64) -> Result[list[Node], ParseIssue]:
-        let fields: list[Node] = []
-        let open = false
-        loop self.peek().kind != '}':
-            if open:
-                return Err(ParseIssue { message: 'A row tail must be the last item', token: self.peek() })
-            if self.peek().value == '...':
-                let dots = self.advance()
-                let name = self.peek().kind == 'IDENTIFIER' ? self.advance().value : ''
-                fields.append(Node('RowTail', name, dots, []))
-                open := true
-            else:
-                let field = try self.take('IDENTIFIER')
-                let _ = try self.take(':')
-                fields.append(Node('TypeRowField', field.value, field, [try self.annotation(depth)]))
-            if self.peek().kind != ',':
-                break
-            let _ = self.advance()
+    # A field is an unfinished frame until its annotation is parsed.
+    # A tail or a trailing comma followed by '}' completes the entire row.
+    fn next_row_field(self, frame: Node) -> Result[Node, ParseIssue]:
+        if self.peek().value == '...':
+            let dots = self.advance()
+            let name = self.peek().kind == 'IDENTIFIER' ? self.advance().value : ''
+            frame.children.append(Node('RowTail', name, dots, []))
+            if self.peek().kind == ',':
+                let _ = self.advance()
+                if self.peek().kind != '}':
+                    return Err(ParseIssue { message: 'A row tail must be the last item', token: self.peek() })
+        else if self.peek().kind != '}':
+            let field = try self.take('IDENTIFIER')
+            let _ = try self.take(':')
+            return Ok(Node('TypeRowField', field.value, field, []))
         let _ = try self.take('}')
-        if fields.len() == 0 or fields.get(0).kind == 'RowTail':
-            return Err(ParseIssue { message: 'A row type needs at least one field', token: opening })
-        return Ok(fields)
+        if frame.children.len() == 0 or frame.children.get(0).kind == 'RowTail':
+            return Err(ParseIssue { message: 'A row type needs at least one field', token: frame.token })
+        return Ok(Node('TypeAnnotation', '<row>', frame.token, frame.children))
 
     pub fn return_annotation(self) -> Result[Node, ParseIssue]:
         if self.peek().kind == '(':
@@ -285,14 +282,17 @@
     pub fn annotation(self, depth: int64 = 0, effectful: bool = true) -> Result[Node, ParseIssue]:
         let parents: list[Node] = []
         loop:
-            if parents.len() > 0 and self.peek().kind == 'IDENTIFIER' and self.tokens.get(self.position + 1).kind == '=':
+            let owner = parents.len() > 0 ? parents.get(parents.len() - 1).kind : ''
+            if owner == 'OpenType' and self.peek().kind == 'IDENTIFIER' and self.tokens.get(self.position + 1).kind == '=':
                 let parent = parents.get(parents.len() - 1).token.kind
                 if parent != 'ANY' and parent != 'ALL' and parent != 'ARRAY':
                     let name = self.advance()
                     let _ = self.advance()
                     parents.append(Node('TypeNamedArgument', name.value, name, []))
-            let part = try self.annotation_head(depth + parents.len())
-            if part.kind == 'OpenType':
+            let part = owner == 'OpenRow' ? try self.next_row_field(parents.get(parents.len() - 1)) : try self.annotation_head(depth + parents.len())
+            if owner == 'OpenRow' and part.kind == 'TypeAnnotation':
+                let _ = parents.pop()
+            if part.kind in ['OpenType', 'OpenRow', 'TypeRowField']:
                 parents.append(part)
                 continue
             loop parents.len() > 0:
@@ -301,7 +301,7 @@
                 # retaining an arbitrarily deep tree during error recovery.
                 if parents.len() <= MAX_TREE_DEPTH + 1:
                     frame.children.append(part)
-                if frame.kind == 'TypeNamedArgument':
+                if frame.kind in ['TypeNamedArgument', 'TypeRowField']:
                     let _ = parents.pop()
                     part := frame
                     continue
@@ -311,7 +311,7 @@
                 else if self.peek().kind == ',':
                     let _ = self.advance()
                     break
-                let _ = try self.take(']')
+                let _ = try self.take(frame.kind == 'OpenRow' ? '}' : ']')
                 let _ = parents.pop()
                 if (effectful or parents.len() > 0) and (frame.value == 'CALLABLE' or frame.value == 'Task'):
                     frame.children.append(try self.effects(frame.token))
@@ -322,11 +322,8 @@
     fn annotation_head(self, depth: int64) -> Result[Node, ParseIssue]:
         let token = self.peek()
         if token.kind == '{':
-            # Row fields still descend through the row grammar.
-            if depth >= 128:
-                return Err(ParseIssue { message: 'type nesting limit exceeded', token: token })
             let _ = self.advance()
-            return Ok(Node('TypeAnnotation', '<row>', token, try self.row_fields(token, depth + 1)))
+            return Ok(Node('OpenRow', '<row>', token, []))
         let junction = token.kind == 'ANY' or token.kind == 'ALL'
         if token.kind == '_':
             return Err(ParseIssue { message: `Placeholder '_' is not a valid type annotation`, token: token })

@@ -11,15 +11,15 @@
             let parts = arguments.get(level)
             if parts.len() < parent.children.len():
                 let child = parent.children.get(parts.len())
-                if child.kind in ['TypeAnnotation', 'TypeNamedArgument'] and child.children.len() > 0:
+                if child.kind in ['TypeAnnotation', 'TypeNamedArgument', 'TypeRowField'] and child.children.len() > 0:
                     parents.append(child)
                     arguments.append([])
                 else:
                     parts.append(child)
                 continue
             let folded = Node(parent.kind, parent.value, parent.token, parts)
-            if parent.kind == 'TypeNamedArgument':
-                # Retain the name for protocol lookup with the folded argument.
+            if parent.kind in ['TypeNamedArgument', 'TypeRowField']:
+                # Retain field and binding names with their folded argument.
                 let _ = parents.pop()
                 let _ = arguments.pop()
                 arguments.get(level - 1).append(folded)

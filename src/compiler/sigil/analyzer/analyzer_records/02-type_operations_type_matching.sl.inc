@@ -381,7 +381,7 @@
                     return Err(AnalysisIssue { token: node.token, code: 'E0372', message: 'ClassValue expects a class type' })
                 return Ok(self.apply_type('ClassValue', [instance]))
             if name == '<row>':
-                return self.row_type(node, parameters, aliases, self_type)
+                return self.row_type(node, parameters, aliases, self_type, depth)
             if node.children.len() == 0:
                 if name == 'SELF_TYPE' and self_type != '':
                     return Ok(self_type)
