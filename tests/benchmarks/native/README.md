@@ -69,3 +69,37 @@ returns a nonzero status.
 Use the full selection only for the final comparison. A small selection
 can include startup and runtime preparation costs that dominate the measured
 time. Do not extrapolate its timings to the full suite.
+
+## Inspect native build phases
+
+Use the same installed compiler, LLVM library and checkout as the paired
+run. The script builds a separate instrumented compiler in a new directory.
+It needs the installed runtime archive next to the compiler. Keep the
+result in scratch space and use the unmodified release for end-to-end
+timing and peak memory.
+
+```sh
+seed=/absolute/path/to/sigil
+llvm=/absolute/path/to/libLLVM-20.so
+scratch=$(mktemp -d)
+bash tests/benchmarks/native/profile-build.sh "$seed" "$llvm" "$scratch/profile"
+for mode in cold warm; do
+    XDG_CACHE_HOME="$scratch/cache" "$scratch/profile/frontend" build --optimize \
+        --build-dir="$scratch/work" "$PWD/tests/benchmarks/programs/collatz.sl" > "$scratch/$mode.csv"
+    test "$("$scratch/work/collatz" 1000)" = '59542 178' || exit 1
+    awk -F, '{ns[$1]+=$2} END {for (phase in ns) print phase, ns[phase]/1e6, "ms"}' "$scratch/$mode.csv"
+done
+```
+
+Each line records a completed operation and its elapsed monotonic time in
+nanoseconds. Sum repeated lexer, parser and analyzer samples across modules.
+Ordinary cold executable builds should show `miss`, `ir`, `llvm`, `store`
+and `link`. A warm cache hit should show `hit` and `link` without IR or
+LLVM work. The frontend still loads and analyzes the project on a hit.
+Discard failed builds and inspect missing cache samples before comparing runs.
+
+These intervals omit startup, file loading outside the probes and other
+driver work. Printing samples adds overhead. Python's `phases.py` groups
+module loading with parsing and measures external tools separately. The
+native LLVM interval includes optimization and object emission together.
+Keep the two breakdowns separate and compare total costs with `compare`.
