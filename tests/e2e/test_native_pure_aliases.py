@@ -123,3 +123,29 @@ fn main() -> None:
     else:
         assert result.returncode == 0, result.stderr
         assert result.stdout == "2\n"
+
+
+@pytest.mark.parametrize("before", [False, True])
+def test_fresh_result_retains_the_order_of_field_writes(tmp_path: Path, before: bool) -> None:
+    assign = "box.items := supplied"
+    mutate = "box.items.append(2)"
+    first, second = (assign, mutate) if before else (mutate, assign)
+    source = f"""class Box:
+    pub items: list[int32] = []
+fn make() -> Box:
+    return Box()
+pure fn count(supplied: list[int32]) -> int64:
+    let box = make()
+    {first}
+    {second}
+    return box.items.len()
+fn main():
+    print(count([1]))
+"""
+    result = run_program(tmp_path, source, capture_native_output=True)
+    if before:
+        assert result.returncode != 0
+        assert "E0391" in result.stderr
+    else:
+        assert result.returncode == 0, result.stderr
+        assert result.stdout == "1\n"

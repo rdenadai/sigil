@@ -200,7 +200,7 @@
             let label = expanded ? signature.name : node.value
             let cause = self.reason(origin, module_name, `calls '{label}'`, `{callee.index}`)
             let call = LocalCall(callee.index, arguments, cause)
-            call.result := self.flow.arena.make(opaque=true)
+            call.result := self.flow.arena.make(opaque=true, fresh=callee.done ? self.flow.step : -1)
             self.link_call(frame, callee, call)
             return call.result
         if node.value in ['transform', 'filter', 'each', 'reduce']:

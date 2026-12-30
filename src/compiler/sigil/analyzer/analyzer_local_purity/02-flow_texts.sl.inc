@@ -42,7 +42,7 @@
         let cause = self.reason(site, module_name, text, `{callee.index}`)
         let call = LocalCall(callee.index, arguments, cause)
         call.created := signature.name == 'new'
-        call.result := self.flow.arena.make(opaque=true)
+        call.result := self.flow.arena.make(opaque=true, fresh=callee.done ? self.flow.step : -1)
         self.link_call(frame, callee, call)
         return call.result
 
