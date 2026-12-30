@@ -43,6 +43,13 @@ if log.enabled(Level.Debug):
     log.debug('state', {'rows': count_rows()})
 ```
 
+## In a server
+
+Report what a long-running program does with `log`, not with `print`. `print` writes to the standard output, and
+into a pipe or a file that text stays in a buffer until the buffer is full or the program ends. A supervisor or
+a container then shows nothing for a long time, and `io.stdout().flush()` is rejected in an `async fn`, as it
+could stop every Task. Each line of `log` is written at once.
+
 ## The same fields in several lines
 
 ```text
