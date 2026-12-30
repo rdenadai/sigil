@@ -12,7 +12,7 @@ from lint_names import name_findings
 from lint_purity import pure_findings
 from lint_recursion import recursion_findings
 from lint_safety import safety_findings
-from lint_structure import structure_findings
+from lint_structure import server_print_findings, structure_findings
 from parser_ast import Node
 from project_manifest import read_metadata
 from source_project import load_project
@@ -158,6 +158,8 @@ fn lint_file(run: LintRun, filename: string) -> Result[None, Error]:
     for item in structure_findings(nodes, entry.source):
         findings.append(item)
     for item in recursion_findings(nodes, entry.analysis):
+        findings.append(item)
+    for item in server_print_findings(nodes, entry.analysis):
         findings.append(item)
     for item in safety_findings(nodes, entry.analysis):
         findings.append(item)

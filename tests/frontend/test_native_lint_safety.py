@@ -89,3 +89,114 @@ fn queries(db: sqlite.Database, other: Lookup, value: int64) -> Result[None, Err
     observed = [item for item in findings if item["rule"] == "sql-template"]
     assert [item["line"] for item in observed] == [8, 9]
     assert observed == [item for item in reference(tmp_path) if item["rule"] == "sql-template"]
+
+
+NET = "import std.network.net as net\n"
+LISTEN = """async fn serve_forever() -> Result[None, Error]:
+    let listener = try await net.listen('127.0.0.1', 0)
+    net.stop(listener)
+    return Ok(None)
+"""
+WEB = """async fn answer(request: Request) -> Result[Response, Error]:
+    return Ok(text('x'))
+async fn main() -> Result[None, Error]:
+    print(1)
+    try await {call}
+    return Ok(None)
+"""
+SYNC = """fn answer(request: Request) -> Result[Response, Error]:
+    return Ok(text('x'))
+fn main() -> Result[None, Error]:
+    print(1)
+    try {call}
+    return Ok(None)
+"""
+BOX = """class Box:
+    a: int64
+    fn new(a: int64):
+        self.a = a
+"""
+
+
+def with_server(body: str) -> str:
+    return NET + body + LISTEN
+
+
+@pytest.mark.parametrize(
+    ("source", "expected"),
+    [
+        (with_server("fn f() -> None:\n    print(1)\n    print(2)\n"), 1),
+        (with_server("fn f() -> None:\n    print(\n        1)\n"), 1),
+        (with_server("fn f() -> None:\n    let show = lambda => print('x')\n"), 1),
+        (with_server("fn f() -> None:\n    1 |> print()\n"), 1),
+        (with_server("fn f() -> None:\n    1 |> print\n"), 0),
+        (with_server("fn f() -> None:\n    print[int64](1)\n"), 1),
+        (with_server("fn show[T](x: T) -> None:\n    print(x)\n"), 1),
+        (with_server("fn f(x: None = print('a')) -> None:\n    return None\n"), 0),
+        (with_server("fn g() -> Result[None, Error]:\n    try:\n        print('x')\n    catch e:\n"
+                     "        print('y')\n    return Ok(None)\n"), 1),
+        (with_server("fn g(v: int64) -> None:\n    match v:\n        0 => print('a')\n        _ => print('b')\n"), 1),
+        (with_server(BOX + "        print(a)\n"), 1),
+        (with_server(BOX + "    pub fn show(self) -> None:\n        print(self.a)\n"), 1),
+        # A method with the name `print` counts in the reference; a function with that name does not.
+        (with_server(BOX + "    pub fn print(self) -> None:\n        return None\nfn f() -> None:\n    Box(1).print()\n"), 1),
+        (with_server("fn print(x: string) -> None:\n    return None\nfn f() -> None:\n    print('a')\n"), 0),
+        ("fn listen() -> None:\n    return None\nfn main() -> None:\n    listen()\n    print(1)\n", 0),
+        ("from std.network.net import listen as open_port, stop\nasync fn main() -> Result[None, Error]:\n"
+         "    print(1)\n    stop(try await open_port('127.0.0.1', 0))\n    return Ok(None)\n", 1),
+        # A piped server call is not resolved by the reference.
+        ("import std.network.net as net\nasync fn main() -> Result[None, Error]:\n    print(1)\n"
+         "    net.stop(try await ('127.0.0.1' |> net.listen(0)))\n    return Ok(None)\n", 0),
+        ("from std.network.http import serve, Request, Response, text\n" + WEB.format(call="serve(answer)"), 1),
+        ("from std.network.http import serve as web, Request, Response, text\n" + WEB.format(call="web(answer)"), 1),
+        ("import std.network.http as http\nfrom std.network.http import Request, Response, text\n"
+         + WEB.format(call="http.serve(answer)"), 1),
+        ("from std.network.http import serve, Request, Response, text\n" + WEB.format(call="(answer |> serve())"), 0),
+        ("from std.network.http import serve_on, Request, Response, text\nimport std.network.net as net\n"
+         "async fn answer(request: Request) -> Result[Response, Error]:\n    return Ok(text('x'))\n"
+         "async fn run(listener: net.TcpListener) -> Result[None, Error]:\n    print(1)\n"
+         "    try await serve_on(answer, listener)\n    return Ok(None)\n", 1),
+        ("from std.network.http_sync import serve, Request, Response, text\n" + SYNC.format(call="serve(answer)"), 1),
+        ("import std.network.http_sync as http\nfrom std.network.http_sync import Request, Response, text\n"
+         + SYNC.format(call="http.serve(answer)"), 1),
+    ],
+)
+def test_native_server_print_lint_matches_python(
+    native_codegen: Path, tmp_path: Path, source: str, expected: int
+) -> None:
+    (tmp_path / "main.sl").write_text(source)
+    result = run_lint(native_codegen, tmp_path, "--format=json", "main.sl")
+    assert (result.returncode, result.stderr) == (0, ""), result.stdout
+    observed = [item for item in json.loads(result.stdout)["diagnostics"] if item["rule"] == "print-in-server"]
+    assert observed == [item for item in reference(tmp_path) if item["rule"] == "print-in-server"]
+    assert len(observed) == expected
+
+
+@pytest.mark.parametrize(
+    ("manifest", "program", "status"),
+    [
+        ('[lint]\ndeny = ["print-in-server"]\n', "    print(1)\n", 1),
+        ('[lint]\nallow = ["print-in-server"]\n', "    print(1)\n", 0),
+        ("", "    print(1)  # sigil-lint: allow(print-in-server)\n", 0),
+        ("", "    # sigil-lint: allow(print-in-server)\n    print(1)\n", 0),
+    ],
+)
+def test_native_server_print_levels_match_python(
+    native_codegen: Path, tmp_path: Path, manifest: str, program: str, status: int
+) -> None:
+    (tmp_path / "sigil.toml").write_text('[package]\nname = "example"\nversion = "0.1.0"\n' + manifest)
+    (tmp_path / "main.sl").write_text(with_server("fn f() -> None:\n" + program))
+    native = run_lint(native_codegen, tmp_path, "main.sl")
+    environment = {**os.environ, "PYTHONPATH": str(ROOT)}
+    environment.pop("SIGIL_NATIVE_FRONTEND", None)
+    environment.pop("SIGIL_NATIVE_CODEGEN", None)
+    python = subprocess.run(
+        [sys.executable, "-m", "src.cli", "lint", "main.sl"],
+        cwd=tmp_path,
+        env=environment,
+        text=True,
+        capture_output=True,
+        timeout=20,
+    )
+    assert (native.returncode, native.stdout, native.stderr) == (python.returncode, python.stdout, python.stderr)
+    assert native.returncode == status
