@@ -185,3 +185,36 @@ fn main():
     )
     run = build_and_run(native_codegen, tmp_path)
     assert (run.returncode, run.stdout, run.stderr) == (0, "[1, 2, 3]\n[3, 1, 2]\n", "")
+
+
+@pytest.mark.e2e
+def test_recursive_enum_parts_keep_their_pure_obligations(native_codegen: Path, tmp_path: Path) -> None:
+    source = tmp_path / "main.sl"
+    source.write_text(
+        """enum E[T]:
+    N { value: int64 } -> E[int64]
+    M { keys: list[T], v: T } -> E[map[T, int64]]
+    L { items: list[E[T]] } -> E[list[T]]
+pure fn build[T](e: E[T]) -> T:
+    return match e:
+        N { value } => value
+        M { keys, v } => {v: 1}
+        L { items } => all_of(items)
+pure fn all_of[T](items: list[E[T]]) -> list[T]:
+    let built: list[T] = []
+    for item in items:
+        built.append(build(item))
+    return built
+print(build(E.L { items: [E.N { value: 1 }] }))
+print(build(E.L { items: [E.M { keys: ['a'], v: 'b' }] }))
+""",
+        encoding="utf-8",
+    )
+    run = subprocess.run(
+        [native_codegen, "check", "--format=json", source],
+        capture_output=True,
+        text=True,
+        check=True,
+        timeout=30,
+    )
+    assert json.loads(run.stdout)["diagnostics"] == []

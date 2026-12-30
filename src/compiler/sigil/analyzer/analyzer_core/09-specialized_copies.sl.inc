@@ -75,6 +75,13 @@
                     let kind = self.records.substitute(template, call.bindings)
                     if kind.contains('$') and caller is Signature:
                         let inherited = PureMethodUse { ...use, receiver: kind }
+                        if kind.starts_with('$__variant_') and caller.pure_variants.contains(kind):
+                            # When a recursive call receives a component of
+                            # the arm, carry its condition to the outer type.
+                            let (whole, pattern) = caller.pure_variants.get(kind) ?? (kind, '')
+                            let nested = use.variant_pattern != ''
+                            inherited := PureMethodUse { ...use, receiver: whole, variant_pattern: nested ? '@inside' : pattern,
+                                                         variant_part: nested ? use.variant_part : kind }
                         if not caller.pure_methods.contains(inherited):
                             caller.pure_methods.append(inherited)
                             changed := true

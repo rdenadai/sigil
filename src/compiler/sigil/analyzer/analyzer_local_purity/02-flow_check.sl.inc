@@ -53,6 +53,9 @@
         if self.flow_failed:
             return None
         self.finish_flow()
+        if signature.pure:
+            for part, projection in self.variant_parts:
+                signature.pure_variants.set(part, projection)
         if self.checking_override:
             let direct = self.first_impurity(frame)
             if direct is PurityFailure:
