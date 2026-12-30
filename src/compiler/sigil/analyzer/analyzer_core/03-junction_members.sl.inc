@@ -170,7 +170,8 @@
         if interface_layout is RecordLayout:
             let field = interface_layout.field(member.value)
             if field is not RecordField:
-                self.error(member.token, 'E0362', `Unknown protocol field '{member.value}'`)
+                let name = self.records.shown(self.records.base(receiver), source_types=true)
+                self.error(target.token, 'E0362', `Unknown member '{member.value}' on '{name}'`)
                 return ''
             let kind = self.records.substitute(field.kind, self.records.bindings(interface_layout, receiver))
             if member.children.len() == 1:
@@ -182,7 +183,7 @@
             return kind
         let layout = self.classes.get(self.records.base(receiver))
         if layout is not ClassLayout:
-            self.skip(member.token)
+            self.error(target.token, 'E0382', 'Nested junction field writes require class fields')
             return ''
         let owner = self.find_class_owner(layout, member.value, false)
         if owner is not ClassLayout:
@@ -315,6 +316,14 @@
                 return true
         return false
 
+    fn junction_signature(self, member: string) -> Option[Signature]:
+        let family = self.records.base(member)
+        if not family.starts_with('fn:'):
+            return None
+        let name = family.slice(3, family.len()).split('!').get(0)
+        let index = self.functions.get(name, -1)
+        return index >= 0 ? self.signatures.get(index) : self.imported_functions.get(name)
+
     fn junction_callable_order(self, node: Node, members: list[string], arguments: list[Node],
                                count: int64, order: list[int64]) -> bool:
         let named = false
@@ -328,12 +337,18 @@
         let signatures: list[Signature] = []
         let names: list[string] = []
         for member in members:
-            let family = self.records.base(member)
-            let name = family.starts_with('fn:') ? family.slice(3, family.len()).split('!').get(0) : ''
-            let index = self.functions.get(name, -1)
-            let routine = index >= 0 ? self.signatures.get(index) : self.imported_functions.get(name)
+            let routine = self.junction_signature(member)
             if routine is not Signature or routine.parameters.len() != count:
-                self.error(node.token, 'E0306', `'{node.value}' expects {count} positional arguments`)
+                if named:
+                    if signatures.len() > 0:
+                        self.error(node.token, 'E0382', 'Callable junction members require compatible parameter names')
+                        return false
+                    for child in arguments:
+                        if child.kind == 'NamedArgument':
+                            self.error(child.token, 'E0363', `Unknown argument '{child.value}'`)
+                            return false
+                self.error(node.token, 'E0306', `'{node.value}' expects {count} arguments, got {arguments.len()}`,
+                           help=`Provide {count} arguments`)
                 return false
             let current: list[string] = []
             for parameter in routine.parameters:
@@ -344,28 +359,49 @@
                 self.error(node.token, 'E0382', 'Callable junction members require compatible parameter names')
                 return false
             signatures.append(routine)
+        let first = signatures.get(0)
+        if not named:
+            let defaults = false
+            for parameter in first.parameters:
+                if parameter.children.len() > 1:
+                    defaults := true
+            if not defaults:
+                self.arity_error(node, first, arguments.len())
+                return false
         let position: int64 = 0
+        let named_seen = false
         for argument in arguments:
             let slot = position
             if argument.kind == 'NamedArgument':
+                named_seen := true
                 slot := -1
                 for index in 0..names.len():
                     if names.get(index) == argument.value:
                         slot := index
                         break
+                if slot < 0:
+                    self.error(argument.token, 'E0363', `Unknown argument '{argument.value}'`)
+                    return false
+                if order.contains(slot):
+                    self.error(argument.token, 'E0363', `Argument '{argument.value}' was provided more than once`)
+                    return false
             else:
+                if named_seen:
+                    self.error(argument.token, 'E0363', 'Positional argument cannot follow named argument')
+                    return false
+                if slot >= count:
+                    self.error(node.token, 'E0306', `Function expects at most {count} arguments`,
+                               help=`Provide no more than {count} arguments`)
+                    return false
                 position += 1
-            if slot < 0 or slot >= count or order.contains(slot):
-                self.error(argument.token, 'E0306', `Invalid or repeated argument for '{node.value}'`)
-                return false
             order.append(slot)
-        let first = signatures.get(0)
         for index in 0..count:
             if order.contains(index):
                 continue
             let parameter = first.parameters.get(index)
             if parameter.children.len() < 2:
-                self.error(node.token, 'E0306', `Missing required argument '{parameter.value}'`)
+                self.error(node.token, 'E0306', `Missing required argument '{parameter.value}'`,
+                           help=`Provide argument '{parameter.value}'`)
                 return false
             let initializer = parameter.children.get(1)
             for routine in signatures:
@@ -419,24 +455,39 @@
             if argument.kind in ['SpreadExpression', 'TypeArguments']:
                 self.skip(argument.token)
                 return ''
-            let wanted = parameters.get(order.get(index))
+            let slot = order.get(index)
+            let wanted = parameters.get(slot)
             let actual = self.expression_type(argument, wanted)
             if actual == '':
                 return ''
-            if self.records.junction(actual) and not self.records.takes_junction(wanted, actual) and wanted != 'bool':
-                if not self.junction_argument_fits(wanted, actual, argument, 0):
-                    self.skip(argument.token)
-                    return ''
+            let distribute = self.records.junction(actual) and not self.records.takes_junction(wanted, actual) and wanted != 'bool'
+            let fits = distribute ? self.junction_argument_fits(wanted, actual, argument, 0) : self.can_store(wanted, actual, argument)
+            if not fits:
+                let first = self.junction_signature(members.get(0))
+                let name = first is Signature and first.parameters.len() == count ? first.parameters.get(slot).value : string(slot)
+                let shown = self.records.shown(wanted, source_types=true)
+                let given = self.records.shown(actual, source_types=true)
+                self.error(argument.token, 'E0307', `Argument {slot + 1} expects {shown}, got {given}`,
+                           note=`Parameter '{name}' is declared as {shown}`, help=`Pass a value of type {shown}`)
+                return ''
+            if distribute:
                 distributed.append(actual)
                 indices.append(string(index + 1))
-            else if not self.can_store(wanted, actual, argument):
-                self.error(argument.token, 'E0307', `Argument {index + 1} expects {wanted}, got {actual}`)
-                return ''
         let result = self.junction_call_result(distributed, returns, 0)
         if result == '':
             self.skip(node.token)
         self.annotate(node, result, '@junction-callable', kind, binding_index=binding, variant=','.join(indices))
         return result
+
+    fn indexed_value_call(self, node: Node, target: Node, arguments: list[Node]) -> string:
+        let kind = self.expression_type(target)
+        if kind == '':
+            return ''
+        let members: list[string] = []
+        if not self.records.junction(kind) or not self.junction_callable_members(kind, members, 0):
+            self.error(node.token, 'E0364', 'Indexed call requires a callable junction')
+            return ''
+        return self.junction_callable(Node(node.kind, node.value, node.token, arguments), kind, -1)
 
     fn indexed_call(self, node: Node, expected: string) -> string:
         let target = node.children.get(node.children.len() - 1)
@@ -453,13 +504,7 @@
         let written = self.bracket_type(index)
         if (callee.kind != 'Identifier' or written is not Node or
                 lexical >= 0 and routine is not Signature):
-            let kind = self.expression_type(target)
-            if kind == '':
-                return ''
-            if self.records.junction(kind):
-                return self.junction_callable(Node(node.kind, node.value, node.token, arguments), kind, -1)
-            self.skip(node.token)
-            return ''
+            return self.indexed_value_call(node, target, arguments)
         let index_in_module = lexical >= 0 ? -1 : self.functions.get(callee.value, -1)
         let signature = routine is Signature ? routine :
             index_in_module < 0 ? self.imported_functions.get(callee.value) : self.signatures.get(index_in_module)
@@ -468,8 +513,7 @@
         let layout = self.classes.get(class_name)
         if (not pointer and (signature is not Signature or signature.generics.names.len() == 0) and
             (layout is not ClassLayout or layout.generics.names.len() == 0)):
-            self.skip(node.token)
-            return ''
+            return self.indexed_value_call(node, target, arguments)
         # A bare bracket name was kept as an index by the parser. The callee
         # symbol tells us that this name belongs to the type namespace.
         if written is not Node:
@@ -501,7 +545,7 @@
         let last = member.children.len() - 1
         let types = member.children.get(last)
         if types.kind != 'TypeArguments' or types.children.len() != 1:
-            self.skip(member.token)
+            self.error(member.token, 'E0382', 'Callable junctions do not accept type arguments')
             return ''
         let index = types.children.get(0)
         if index.kind != 'TypeAnnotation' or index.children.len() != 0 or index.token.kind != 'IDENTIFIER':

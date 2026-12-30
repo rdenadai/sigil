@@ -9,6 +9,16 @@
         let element = lower == upper ? lower : lower == 'int64' or upper == 'int64' ? 'int64' : 'int32'
         return self.records.apply_type('range', [element])
 
+    fn junction_contains_union(self, kind: string) -> bool:
+        let family = self.records.base(kind)
+        if family == 'Union':
+            return true
+        if family in ['any', 'all', 'tuple', 'tuple...', 'Result', 'map', 'Option', 'Iterator', 'array', 'list', 'set']:
+            for part in self.records.arguments(kind):
+                if self.junction_contains_union(part):
+                    return true
+        return false
+
     fn junction_literal(self, node: Node, expected: string) -> string:
         let mode = node.value.lower()
         let searched = expected.starts_with('@search:') ? expected.slice(8, expected.len()) : ''
@@ -57,13 +67,24 @@
                         return ''
                     placed.append(hint)
                     continue
+                # The junction stores the converted value without the union tag.
+                # Keep the source annotation for codegen's per-child conversion.
+                let destination = ''
                 for allowed_kind in allowed:
-                    if self.records.base(allowed_kind) != 'Union' and self.records.accepts(allowed_kind, actual):
-                        self.skip(child.token)
-                        return ''
+                    if (not self.junction_contains_union(allowed_kind) and self.records.accepts(allowed_kind, actual) and
+                        self.can_store(allowed_kind, actual, child)):
+                        destination := allowed_kind
+                        break
+                if destination != '':
+                    placed.append(destination)
+                    continue
                 let shown = self.records.shown(actual, source_types=true)
                 let note = allowed.len() == 0 ? '' : self.union_conversion_note(allowed.get(allowed.len() - 1), actual)
                 self.error(child.token, 'E0382', `{shown} is not supported as a junction member`, note=note)
+                return ''
+            if self.junction_contains_union(actual):
+                let shown = self.records.shown(actual, source_types=true)
+                self.error(child.token, 'E0382', `{shown} is not supported as a junction member`)
                 return ''
             let chosen = contextual or preserve_refinement ? actual : refinement_storage(actual)
             if numeric_type(scalar_place) and signed_integer_literal(child) is not None:

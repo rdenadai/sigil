@@ -762,9 +762,8 @@
             let left = kinds.get(index)
             let right = kinds.get(index + 1)
             let operator = operators.get(index)
-            if self.records.junction(left) or self.records.junction(right):
-                self.skip(operator.token)
-                return ''
+            # Every pair must have one ordered type, even when a standalone
+            # comparison of these operands would distribute over a junction.
             if left != right and governing != '':
                 self.error(operator.token, 'E0300', `Cannot compare {self.records.shown(left, source_types=true)} with {self.records.shown(right, source_types=true)}`)
                 return ''
