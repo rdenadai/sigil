@@ -154,8 +154,13 @@
                 self.skip(call.token)
                 return false
             return self.check_specialized_method(operation, part, call)
+        let layout = self.classes.get(self.records.base(kind))
         let builds_default = use.bound == CORE_DEFAULT and use.name == 'default'
-        if use.bound in ['@operation', '@contract'] or builds_default:
+        # A structural operation can call user code inside the value, even
+        # when the outer type has no class method to dispatch to.
+        let provided = use.name in ['to_string', 'equals', 'hash', 'compare', 'clone'] and (
+            layout is not ClassLayout or self.find_class_owner(layout, use.name, true) is None)
+        if use.bound in ['@operation', '@contract'] or builds_default or provided:
             let failure = prove_operation_purity(kind, use.name, call.token, self.module_name, self.exports, self.modules)
             if failure is not PurityFailure:
                 return true
@@ -193,8 +198,29 @@
                 self.error(call.token, 'E0393', `'{use.subject}' is declared pure but '{method}' is not`,
                            help=`Remove the effects of '{method}', or use another type`)
             return false
-        let layout = self.classes.get(self.records.base(kind))
         if layout is not ClassLayout:
+            let protocol_layout = self.records.protocol_layout(kind)
+            if protocol_layout is RecordLayout:
+                # A value erased to a protocol can dispatch to any witness.
+                # Only a promise on the selected requirement survives erasure.
+                let required = protocol_layout.methods.get(use.name)
+                if required is ClassMethod and required.signature.pure:
+                    return true
+                if not self.reported_promise(call.token):
+                    let actual = self.records.shown(kind, source_types=true)
+                    let target = `{actual}.{use.name}`
+                    let routine = call.target.name
+                    let note = use.subject == routine ? '' : `'{routine}' calls '{use.subject}'`
+                    self.error(call.token, 'E0393', `'{use.subject}' is declared pure but '{target}' is not`,
+                               note=note, help=`Remove the effects of '{target}', or use another type`)
+                return false
+            # These provided operations have no user body. Do not infer
+            # that for a record's own static implementation with the same name.
+            let required = self.records.protocol_layout(use.bound)
+            if required is RecordLayout and self.records.provides_instance_requirements(kind, required, self.empty_generics):
+                return true
+            if use.bound == CORE_SIZED and use.name == 'len' and self.records.value_conformance(kind, use.bound, self.empty_generics) == '':
+                return true
             self.skip(call.token)
             return false
         let checked: set[string] = {}
@@ -207,11 +233,11 @@
             if owner is not ClassLayout:
                 self.skip(call.token)
                 return false
-            if checked.add(owner.name) and not self.check_method_target(use, layout, owner, call):
+            if checked.add(owner.name) and not self.check_method_target(use, kind, layout, owner, call):
                 return false
         return true
 
-    fn check_method_target(self, use: PureMethodUse, layout: ClassLayout, owner: ClassLayout, call: CopyCall) -> bool:
+    fn check_method_target(self, use: PureMethodUse, kind: string, layout: ClassLayout, owner: ClassLayout, call: CopyCall) -> bool:
         let home = owner.module_name == self.module_name ? self.exports : self.modules.get(owner.module_name)
         if home is not ModuleExports:
             self.skip(call.token)
@@ -224,8 +250,14 @@
             return true
         # Protocol dispatch supplies every parameter, evaluating any
         # omitted default from the requirement in the calling context.
+        # A method declared in a base sees that base's arguments. They can
+        # differ in name, order and shape from the ones on the receiver.
+        let projected = self.records.class_as(kind, owner.name)
+        let types = self.records.class_bindings(projected)
         let failure = prove_local_purity(method.signature, owner.module_name, home, self.modules, owner=owner.name,
-                                         supplied=method.signature.parameters.len())
+                                         supplied=method.signature.parameters.len(), types=types)
+        if failure is None and types.len() != 0:
+            failure := self.specialized_witness(method.signature, types)
         if failure is not PurityFailure:
             return true
         if failure.description == '':

@@ -11,7 +11,10 @@
                 arguments.append(child)
             loop kinds.len() < arguments.len():
                 let item = arguments.get(kinds.len())
-                if item.kind in ['TypeArguments', 'NamedArgument', 'SpreadExpression']:
+                if item.kind == 'NamedArgument':
+                    self.error(item.token, 'E0306', `'{node.value}' takes no named arguments`, help='Pass the values by position')
+                    return false
+                if item.kind in ['TypeArguments', 'SpreadExpression']:
                     self.skip(item.token)
                     return false
                 let kind = self.expression_type(item)
@@ -85,7 +88,7 @@
                 written_types := argument
             else if argument.kind == 'SpreadExpression' and not signature.c_variadic:
                 if parent_pool:
-                    self.skip(argument.token)
+                    self.error(node.token, 'E0363', 'Multiple-inheritance super requires named arguments')
                     return ''
                 if not self.expand_spread(argument, arguments):
                     return ''
@@ -166,7 +169,8 @@
                         continue
                     if exact_arity and type_count != 0:
                         break
-                    self.error(node.token, 'E0306', `Function expects at most {expected} arguments`)
+                    self.error(node.token, 'E0306', `Function expects at most {expected} arguments`,
+                               help=`Provide no more than {expected} arguments`)
                     return signature.return_type
                 position += 1
             if type_count == 0:
@@ -448,10 +452,15 @@
                 if not self.can_place_numeric_literals(wants.get(index), kinds.get(index), value.children.get(index)):
                     return false
             return true
-        if value.kind == 'MapLiteral' and family == 'map' and kinds.get(0) == wants.get(0):
+        if value.kind == 'MapLiteral' and family == 'map':
+            # Infer key and value independently, before insertion. This is
+            # literal placement, never a conversion of an existing map.
             for entry in value.children:
-                if entry.kind != 'MapEntry' or not self.can_place_numeric_literals(wants.get(1), kinds.get(1), entry.children.get(1)):
+                if entry.kind != 'MapEntry':
                     return false
+                for index in 0..2:
+                    if not self.can_place_numeric_literals(wants.get(index), kinds.get(index), entry.children.get(index)):
+                        return false
             return true
         return false
 
@@ -495,8 +504,9 @@
             for index in 0..value.children.len():
                 let node = value.children.get(index)
                 if value.kind == 'MapLiteral':
-                    if not self.place_numeric_literals(wants.get(1), kinds.get(1), node.children.get(1)):
-                        return false
+                    for part in 0..2:
+                        if not self.place_numeric_literals(wants.get(part), kinds.get(part), node.children.get(part)):
+                            return false
                 else:
                     let position = value.kind == 'TupleLiteral' ? index : 0
                     if not self.place_numeric_literals(wants.get(position), kinds.get(position), node):
