@@ -48,6 +48,13 @@
         if self.collecting_effects is set[string]:
             self.note_omission(node.token, {}, callee)
             return
+        # Creating a closure does not execute its body. Attach a known
+        # blocking call to the lambda, as for input(), not to its creator.
+        if self.lambda_depth > 0 and callee.blocking and not self.checking_default:
+            if self.infer_lambda_blocking or self.lambda_effects.contains('Blocking'):
+                if not self.lambda_effects.contains('Blocking'):
+                    self.lambda_effects.append('Blocking')
+                return
         let current = self.current_signature
         if current is Signature:
             self.blocking_calls.append(BlockingEdge(current, callee, node.token,

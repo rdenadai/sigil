@@ -24,7 +24,11 @@
         # math operations. Creation and mapping return indirect sums.
         let scalar_access = (intrinsic.starts_with('sigil_shared_atomic_') or intrinsic.starts_with('sigil_shared_compare_exchange_') or
                              intrinsic.starts_with('sigil_shared_get_') or intrinsic.starts_with('sigil_shared_set_') or intrinsic == 'sigil_shared_size')
-        if intrinsic != '' and declared.module_name != 'std.numbers.math' and not scalar_access:
+        # These entries pass handles directly. Stream reads additionally
+        # require element operations and cannot use this wrapper.
+        let direct_handle = intrinsic in ['sigil_listener_stop', 'sigil_listener_port', 'sigil_listener_accept',
+                                          'sigil_stream_write', 'sigil_stream_close', 'sigil_io_sleep_for']
+        if intrinsic != '' and declared.module_name != 'std.numbers.math' and not scalar_access and not direct_handle:
             return Err(unsupported(node))
         let callee = declared
         let target = symbol(declared.module_name, declared.name)
