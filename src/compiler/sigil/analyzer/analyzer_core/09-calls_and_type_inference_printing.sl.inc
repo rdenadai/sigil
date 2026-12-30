@@ -148,6 +148,9 @@
                 arguments.append(child)
                 anchors.append(child.token)
         if arguments.len() != 1:
+            for argument in arguments:
+                if argument.kind not in ['NamedArgument', 'SpreadExpression']:
+                    let _ = self.expression_type(argument)
             self.error(node.token, 'E0306', `print expects 1 argument(s), got {arguments.len()}`, help='Provide 1 arguments')
             return ''
         let value = arguments.get(0)
