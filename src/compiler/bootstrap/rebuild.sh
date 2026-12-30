@@ -29,6 +29,9 @@ fi
 "$seed" build --optimize --build-dir "$workspace/tools" "$repo/src/compiler/bootstrap/prepare_sources.sl"
 "$workspace/tools/prepare_sources" "$repo" "$workspace/snapshot"
 
+# The package cache of the compiler calls OpenSSL itself, so no symbol of the runtime asks for it.
+llvm_link+=(--link-arg=-lcrypto)
+
 source_file="$workspace/snapshot/frontend.sl"
 build_compiler() {
     local compiler=$1
