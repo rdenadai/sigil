@@ -155,11 +155,11 @@
         derived.derived := name == 'equals' ? 'Equatable' : requested.value
         layout.methods.set(name, derived)
 
-    fn check_derived_methods(self, layout: ClassLayout) -> None:
+    fn check_derived_methods(self, layout: ClassLayout, defaults: bool = false) -> None:
         if layout.derived_fields.len() == 0:
             return
         for method in layout.methods.values():
-            if method.derived == '':
+            if method.derived == '' or (method.derived == 'Default') != defaults:
                 continue
             for name in layout.derived_fields:
                 let owner = self.find_class_owner(layout, name, false)

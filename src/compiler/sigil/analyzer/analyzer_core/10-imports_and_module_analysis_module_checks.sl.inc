@@ -645,6 +645,9 @@
             if node.kind == 'LiteralDeclaration' and not self.numeric_needs_values(node.children.get(1)):
                 self.declare_numeric_literal(node)
         self.bind_record_derives(nodes)
+        # A field default can depend on a generated refinement predicate.
+        for layout in self.class_order:
+            self.check_derived_methods(layout, defaults=true)
         self.bind_record_initializers()
         self.check_derived_ordering(nodes)
         if self.errors.len() != 0 or self.unsupported is not None:
