@@ -47,11 +47,11 @@
         if source.kind == 'Identifier' and inside:
             self.use(Node('Identifier', source.value, site.token, []), 'alias')
             return
-        let literal = source.kind in ['TupleLiteral', 'MapLiteral', 'ListLiteral', 'ArrayLiteral', 'SetLiteral', 'RecordLiteral', 'MatrixLiteral', 'MapEntry']
+        let is_literal = source.kind in ['TupleLiteral', 'MapLiteral', 'ListLiteral', 'ArrayLiteral', 'SetLiteral', 'RecordLiteral', 'MatrixLiteral', 'MapEntry']
         let wrapper = source.kind == 'CallExpression' and source.value in ['Ok', 'Err']
-        if literal or wrapper or source.kind in ['Parenthesized', 'NamedArgument', 'TryExpression', 'CoalesceExpression', 'CastExpression']:
+        if is_literal or wrapper or source.kind in ['Parenthesized', 'NamedArgument', 'TryExpression', 'CoalesceExpression', 'CastExpression']:
             for child in source.children:
-                self.stored_names(child, site, inside or literal or wrapper)
+                self.stored_names(child, site, inside or is_literal or wrapper)
         else if source.kind == 'TernaryExpression':
             self.stored_names(source.children.get(1), site, inside)
             self.stored_names(source.children.get(2), site, inside)

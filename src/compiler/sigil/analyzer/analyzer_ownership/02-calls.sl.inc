@@ -181,9 +181,9 @@
                 return
             receiver.ended := member.token
             receiver.reason := ''.join(['finished by `', member.value, '`'])
-        for effect in method.effects:
-            if effect != 'Blocking':
-                self.hold(member.token, ''.join(['a call that performs `', effect, '`']))
+        for performed in method.effects:
+            if performed != 'Blocking':
+                self.hold(member.token, ''.join(['a call that performs `', performed, '`']))
 
     fn pipe_expression(self, node: Node, position: string) -> None:
         let left = node.children.get(0)
