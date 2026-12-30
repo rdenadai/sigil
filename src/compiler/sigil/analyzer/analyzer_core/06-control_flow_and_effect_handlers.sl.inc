@@ -291,11 +291,28 @@
         # A handler clause finishes the handled computation, independently of its enclosing function.
         return self.in_handler_clause() ? self.handler_computation_result : self.expected_return
 
+    fn catches_every_error(self, pattern: Node) -> bool:
+        if pattern.kind in ['Identifier', 'IdentifierPattern', 'WildcardPattern']:
+            return true
+        if pattern.kind == 'BindingPattern' or pattern.kind == 'ResultPattern' and pattern.value == 'Err':
+            return self.catches_every_error(pattern.children.get(0))
+        if pattern.kind == 'OrPattern':
+            for part in pattern.children:
+                if self.catches_every_error(part):
+                    return true
+        return false
+
     fn try_statement(self, node: Node) -> bool:
-        if self.finally_depth != 0:
-            self.skip(node.token)
-            return false
+        # Only the protected block benefits from its catch. A failing
+        # catch or finally still needs a surrounding exhaustive catch.
+        let previous = self.finally_caught
         let catches = false
+        for index in 1..node.children.len():
+            let clause = node.children.get(index)
+            if clause.kind == 'CatchClause':
+                catches := true
+                if self.finally_depth != 0 and (clause.children.len() == 1 or self.catches_every_error(clause.children.get(0))):
+                    self.finally_caught := true
         let protected = node.children.get(0).children
         let outside = self.copy_narrowing(self.narrowed)
         self.try_scope_depth += 1
@@ -304,6 +321,7 @@
         self.failed_integer_paths := []
         self.enter_scope(inherit_numbers=true)
         let returned = self.statements(protected)
+        self.finally_caught := previous
         let continuing: list[map[int64, int64]] = []
         if not returned:
             continuing.append(self.known_integers)
@@ -311,10 +329,6 @@
         self.failed_integer_paths := enclosing_failures
         self.leave_scope()
         let after_protected = self.try_narrowing(outside, [node.children.get(0)])
-        for index in 1..node.children.len():
-            let clause = node.children.get(index)
-            if clause.kind == 'CatchClause':
-                catches := true
         let result = self.try_return_kind()
         let returns_result = self.records.base(result) == 'Result'
         if catches and not returns_result:
@@ -329,6 +343,8 @@
             let clause = node.children.get(index)
             if clause.kind == 'FinallyClause':
                 self.narrowed := self.try_narrowing(outside, prior)
+                if self.finally_depth == 0:
+                    self.finally_caught := false
                 self.finally_depth += 1
                 let paths: list[map[int64, int64]] = []
                 for normal in continuing:
@@ -341,6 +357,7 @@
                 continuing := [self.known_integers]
                 self.leave_scope()
                 self.finally_depth -= 1
+                self.finally_caught := previous
             else:
                 self.narrowed := self.copy_narrowing(after_protected)
                 let kind = self.records.arguments(result).get(1)

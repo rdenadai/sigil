@@ -111,6 +111,7 @@ export class ScalarAnalysis:
     constructor: bool = false
     unsafe_depth: int64 = 0
     finally_depth: int64 = 0
+    finally_caught: bool = false
     try_scope_depth: int64 = 0
     before_instance: bool = false
     conditional_value_depth: int64 = 0

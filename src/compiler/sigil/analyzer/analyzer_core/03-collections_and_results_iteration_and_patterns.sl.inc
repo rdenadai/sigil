@@ -276,7 +276,7 @@
             let coverage = self.effect_coverage.get(self.effect_coverage.len() - 1)
             if coverage.propagation is None:
                 coverage.propagation := node.token
-        if self.finally_depth != 0:
+        if self.finally_depth != 0 and not self.finally_caught:
             self.error(node.token, 'E0300', 'try in finally requires an exhaustive catch')
             return ''
         let result = self.try_return_kind()
