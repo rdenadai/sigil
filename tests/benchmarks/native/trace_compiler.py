@@ -9,6 +9,24 @@ import pytest
 
 _active: set[str] | None = None
 _compiler = ""
+_PUBLIC_COMMANDS = {
+    "build",
+    "run",
+    "check",
+    "test",
+    "fmt",
+    "lint",
+    "legacy",
+    "parse-wire",
+    "semantic-wire",
+    "new",
+    "fetch",
+    "add",
+    "remove",
+    "update",
+    "tree",
+    "publish",
+}
 
 
 def _observe(event: str, args: tuple) -> None:
@@ -19,7 +37,7 @@ def _observe(event: str, args: tuple) -> None:
         return
     if _compiler and os.fsdecode(executable) == _compiler:
         mode = str(argv[1]) if len(argv) > 1 else ""
-        if mode not in {"build", "run", "check", "test", "fmt", "lint", "legacy", "parse-wire", "semantic-wire"}:
+        if mode not in _PUBLIC_COMMANDS:
             mode = "other"
         _active.add("native." + mode)
     elif "-m" in argv and os.fsdecode(executable) == sys.executable:

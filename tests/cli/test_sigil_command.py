@@ -15,6 +15,7 @@ import pytest
 import src.main as main_module
 from src import runtime_sources
 from src.cli import main as sigil
+from tests.packages.commands import sigil as public_cli
 
 ROOT = Path(__file__).parents[2]
 
@@ -159,7 +160,7 @@ def test_check_json_writes_the_diagnostics_envelope(tmp_path: Path, capsys: pyte
     source = tmp_path / "bad.sl"
     source.write_text("fn main():\n    let x: int32 = 'text'\n")
 
-    assert sigil(["check", "--format=json", str(source)]) == 0
+    assert public_cli(["check", "--format=json", str(source)]) == 0
 
     envelope = json.loads(capsys.readouterr().out)
     assert envelope["schema"] == "sigilc.diagnostics/1"
@@ -171,7 +172,7 @@ def test_check_text_exits_one_on_errors(tmp_path: Path, capsys: pytest.CaptureFi
     source = tmp_path / "bad.sl"
     source.write_text("fn main():\n    let x: int32 = 'text'\n")
 
-    assert sigil(["check", str(source)]) == 1
+    assert public_cli(["check", str(source)]) == 1
     assert "bad.sl" in capsys.readouterr().err
 
 
@@ -179,7 +180,7 @@ def test_test_uses_the_runner(tmp_path: Path, capsys: pytest.CaptureFixture[str]
     program = tmp_path / "bad_test.sl"
     program.write_text("test 'same':\n    assert true\n\ntest 'same':\n    assert true\n")
 
-    assert sigil(["test", str(program), "--build-dir", str(tmp_path / "build")]) == 1
+    assert public_cli(["test", str(program), "--build-dir", str(tmp_path / "build")]) == 1
     assert "Duplicate test name 'same'" in capsys.readouterr().err
 
 
@@ -269,15 +270,15 @@ def test_bin_wrapper_ignores_a_src_package_in_the_working_directory(tmp_path: Pa
 
 def test_new_creates_a_project_that_checks_and_is_formatted(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
     folder = tmp_path / "hello_app"
-    assert sigil(["new", str(folder)]) == 0
+    assert public_cli(["new", str(folder)]) == 0
     assert sorted(path.name for path in folder.iterdir()) == [".gitignore", "main.sl", "sigil.toml"]
     assert (folder / "sigil.toml").read_text() == '[package]\nname = "hello_app"\nversion = "0.1.0"\n'
-    assert sigil(["check", str(folder / "main.sl")]) == 0
-    assert sigil(["fmt", "--check", str(folder)]) == 0
+    assert public_cli(["check", str(folder / "main.sl")]) == 0
+    assert public_cli(["fmt", "--check", str(folder)]) == 0
     capsys.readouterr()
-    assert sigil(["new", str(folder)]) == 1
+    assert public_cli(["new", str(folder)]) == 1
     assert "already exists" in capsys.readouterr().err
-    assert sigil(["new", str(tmp_path / "my-app")]) == 1
+    assert public_cli(["new", str(tmp_path / "my-app")]) == 1
     assert "is not a package name" in capsys.readouterr().err
     assert not (tmp_path / "my-app").exists()
 
