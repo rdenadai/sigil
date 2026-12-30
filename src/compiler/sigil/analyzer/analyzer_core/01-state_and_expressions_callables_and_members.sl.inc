@@ -741,7 +741,7 @@
         let family = self.records.base(kind)
         if operand.kind == 'RecordLiteral':
             let layout = self.records.get(operand.value)
-            if layout is RecordLayout and layout.name == family:
+            if layout is RecordLayout and layout.name == family and not self.is_open(kind):
                 return kind
         # An aggregate compared with a held value can mix None with a
         # concrete element. Resolve the unique payload before inferring
