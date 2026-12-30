@@ -92,6 +92,7 @@ export class ScalarAnalysis:
     bound_checks: list[BoundUse] = []
     collection_checks: list[CollectionCheck] = []
     copy_calls: list[CopyCall] = []
+    unpacked_numbers: Option[map[string, int64]] = None
     unpacked_prefix: map[string, int64] = {}
     checked_methods: list[CheckedMethodUse] = []
     class_text_uses: list[ClassTextUse] = []

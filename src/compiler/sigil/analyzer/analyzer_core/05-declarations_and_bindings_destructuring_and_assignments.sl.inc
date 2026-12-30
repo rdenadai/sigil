@@ -36,9 +36,9 @@
         loop pending.len() != 0:
             let part = pending.pop()
             if part is Node:
-                let receiver_pattern = part is value and pattern.kind == 'StructPattern'
-                if part.kind == 'AssignmentExpression' or part.kind == 'Identifier' and part.value == 'self' and not receiver_pattern:
-                    # These sources require snapshots or alias tracking while the aggregate is evaluated.
+                let receiver_pattern = part is value and pattern.kind in ['StructPattern', 'IdentifierPattern']
+                if part.kind == 'Identifier' and part.value == 'self' and not receiver_pattern:
+                    # Nested receiver aliases require a path through the aggregate.
                     self.skip(part.token)
                     return
                 for child in part.children:
@@ -52,7 +52,11 @@
             let count = pattern.children.len()
             let rest = count > 0 and pattern.children.get(count - 1).kind == 'RestPattern'
             self.unpacked_prefix.set(`{tuple_source.token.line}:{tuple_source.token.column}`, rest ? count - 1 : count)
+        let outer = self.unpacked_numbers
+        let captured: map[string, int64] = {}
+        self.unpacked_numbers := captured
         let kind = node.kind == 'DestructuringAssignment' ? self.assignment_source(value, pattern) : self.expression_type(value)
+        self.unpacked_numbers := outer
         if kind == '':
             return
         if kind == 'none':
@@ -83,6 +87,12 @@
             let computed = self.literal_binding_value(value, kind)
             if computed is ConstantValue:
                 self.comptime_pattern_integers(pattern, computed, integers)
+        if pattern.kind == 'TuplePattern':
+            self.unpacked_integers(pattern, tuple_source, captured, integers)
+        else if integer_type(kind):
+            let number = self.integer_constant(value)
+            if number is int64:
+                integers.set(pattern.value, number)
         let scoped = self.scope != '' or self.parent_scopes.len() > 0
         let occupied = scoped ? self.local_names : self.module_names
         for leaf in leaves:
@@ -106,8 +116,7 @@
                     return
                 if (not self.records.accepts(binding.type_name, leaf.kind) and
                     not self.place_container_protocols(target, leaf.kind, binding.type_name, target.token)):
-                    # Assignment may contextualize a numeric literal inside an aggregate.
-                    self.skip(target.token)
+                    self.error(target.token, 'E0300', `Cannot assign {self.records.shown(leaf.kind)} to {self.records.shown(binding.type_name)}`)
                     return
                 if self.records.merges_collection_keys(binding.type_name, leaf.kind):
                     self.error(target.token, 'E0300', `Converting {leaf.kind} to {binding.type_name} can merge different keys`)
@@ -127,7 +136,23 @@
                                   self.records.contains(target.value)):
                     self.skip(target.token)
                     return
-                self.bind_declaration(target, leaf.kind, integers.get(target.value), immutable_pattern=node.value == 'const')
+                let number = integers.get(target.value)
+                if number is int64 and integer_type(leaf.kind) and not fits_integer(leaf.kind, number):
+                    self.error(target.token, 'E0380', `Value {number} out of range for {leaf.kind}`)
+                    return
+                self.bind_declaration(target, leaf.kind, number, immutable_pattern=node.value == 'const')
+                if target is pattern:
+                    self.track_receiver_alias(self.bindings.len() - 1, leaf.kind, tuple_source)
+
+    fn unpacked_integers(self, pattern: Node, value: Node, captured: map[string, int64], integers: map[string, int64]) -> None:
+        if pattern.kind == 'IdentifierPattern':
+            let number = captured.get(constant_site(value))
+            if number is int64:
+                integers.set(pattern.value, number)
+        else if pattern.kind == 'TuplePattern' and value.kind == 'TupleLiteral':
+            for index in 0..pattern.children.len():
+                if index < value.children.len():
+                    self.unpacked_integers(pattern.children.get(index), value.children.get(index), captured, integers)
 
     fn comptime_pattern_integers(self, pattern: Node, value: ConstantValue, integers: map[string, int64]) -> None:
         if pattern.kind in ['IdentifierPattern', 'ShorthandPattern'] and integer_type(value.kind):
@@ -149,9 +174,6 @@
         if pattern.kind in ['IdentifierPattern', 'ShorthandPattern', 'RestPattern']:
             if names.contains(pattern.value):
                 self.error(pattern.token, 'E0360', `Pattern name '{pattern.value}' is bound more than once`)
-                return false
-            if kind == 'none':
-                self.skip(pattern.token)
                 return false
             names.add(pattern.value)
             leaves.append(DestructuredLeaf(pattern, kind))
@@ -321,8 +343,10 @@
     fn assignment(self, node: Node) -> string:
         let left = node.children.get(0)
         if self.lambda_depth != 0:
-            self.skip(node.token)
-            return ''
+            let slot = self.local_names.get(left.value, -1)
+            if left.kind != 'Identifier' or slot < 0 or not self.bindings.get(slot).parameter:
+                self.skip(node.token)
+                return ''
         if left.kind != 'Identifier':
             let target = self.static_target(left)
             if target is StaticTarget:

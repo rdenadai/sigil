@@ -321,7 +321,9 @@
         let selector = node.children.get(1)
         let inner = self.records.arguments(receiver).get(0)
         self.conditional_value_depth += 1
+        let before = self.copy_integers()
         let value = self.projected_member(node, inner, selector, expected)
+        self.known_integers := self.common_integers([before, self.known_integers], self.bindings.len())
         self.conditional_value_depth -= 1
         if value == '':
             return ''
@@ -441,12 +443,21 @@
         let previous = self.copy_narrowing(self.narrowed)
         self.apply_condition_facts(node.children.get(0), true)
         let left_context = arm_hint == '' and self.contextual_match(left_arm) ? expected : arm_hint
+        let before = self.copy_integers()
         let left = self.expression_type(left_arm, left_context)
+        let positive_numbers = self.known_integers
+        self.known_integers := before
         let positive = self.copy_narrowing(self.narrowed)
         self.narrowed := previous
         self.apply_condition_facts(node.children.get(0), false)
         let right_context = arm_hint == '' and self.contextual_match(right_arm) ? expected : arm_hint
         let right = self.expression_type(right_arm, right_context)
+        let predicate = node.children.get(0)
+        if predicate.kind == 'BooleanLiteral':
+            if predicate.value == 'true':
+                self.known_integers := positive_numbers
+        else:
+            self.known_integers := self.common_integers([positive_numbers, self.known_integers], self.bindings.len())
         let negative = self.narrowed
         if self.is_open(left) or self.is_open(right):
             let kinds = [left, right]

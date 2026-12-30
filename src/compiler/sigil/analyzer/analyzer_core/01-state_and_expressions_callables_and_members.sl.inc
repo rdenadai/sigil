@@ -53,6 +53,7 @@
         let enclosing_effects = self.lambda_effects
         let enclosing_handlers = self.effect_coverage
         let enclosing_finally = self.finally_depth
+        let outer_numbers = self.known_integers
         self.enter_scope()
         self.lambda_depth += 1
         self.lambda_effects := required
@@ -79,6 +80,7 @@
         self.effect_coverage := enclosing_handlers
         self.finally_depth := enclosing_finally
         self.leave_scope()
+        self.known_integers := outer_numbers
         if inferred == '':
             return ''
         if result != '' and result != 'none' and not self.can_store(result, inferred, value):

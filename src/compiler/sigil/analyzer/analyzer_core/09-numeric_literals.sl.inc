@@ -96,7 +96,7 @@
             return self.imported_values.get(node.value) is not None
         else if node.kind not in ['MatchExpression', 'MatchArm', 'WildcardPattern', 'TypeArguments', 'TypeAnnotation', 'NumericValuePlaceholder', 'IntegerLiteral', 'FloatLiteral', 'StringLiteral',
                              'BooleanLiteral', 'NoneLiteral', 'CharLiteral', 'ByteLiteral', 'Parenthesized',
-                             'UnaryExpression', 'BinaryExpression', 'RecordLiteral', 'NamedArgument', 'TernaryExpression']:
+                             'UnaryExpression', 'BinaryExpression', 'RecordLiteral', 'TupleLiteral', 'NamedArgument', 'TernaryExpression']:
             return false
         for child in node.children:
             if not self.closed_numeric_conversion(child):

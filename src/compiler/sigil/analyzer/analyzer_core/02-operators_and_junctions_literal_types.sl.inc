@@ -305,6 +305,12 @@
             if kind == '':
                 return ''
             types.append(kind)
+            # A later element may assign to a name used in this one.
+            let snapshot = self.unpacked_numbers
+            if snapshot is not None and integer_type(kind):
+                let number = self.integer_constant(value)
+                if number is int64:
+                    snapshot.set(constant_site(value), number)
         let written = self.records.apply_type('tuple', types)
         let signature = self.current_signature
         if signature is Signature and written.contains('$'):
