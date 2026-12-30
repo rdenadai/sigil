@@ -567,7 +567,7 @@
             if missing != '':
                 let name = parameter.value
                 self.error(declaration.token, 'E0396', `Test parameter '{name}' has no builtin generator for '{self.records.shown(missing, source_types=true)}'`,
-                    help=''.join([`Name a generator, as in `, '`', `{name}: {self.records.shown(kind)} from values()`, '`',
+                    help=''.join([`Name a generator, as in `, '`', `{name}: {self.records.shown(kind, source_types=true)} from values()`, '`',
                         ', where `values` draws with std.language.testing.Draw']))
                 return
             kinds.append(kind)

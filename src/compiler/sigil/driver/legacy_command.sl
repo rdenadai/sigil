@@ -1,6 +1,7 @@
 # Normalize the traditional sigilc flags before the native driver prepares work.
 import std.files.io as io
 import std.files.path as path
+from cli_help import help_text
 from command_values import property_number, separate_value
 
 const USAGE = 'usage: sigilc [--check | --test | --run] [options] file [-- program arguments]'
@@ -37,7 +38,7 @@ export fn legacy_request(args: list[string]) -> LegacyRequest:
                 program.append(args.get(position))
             break
         if argument in ['-h', '--help']:
-            print(USAGE)
+            print(help_text('sigilc'))
             return LegacyRequest {}
         if argument == '--check':
             checking := true

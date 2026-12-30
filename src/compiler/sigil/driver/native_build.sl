@@ -1,6 +1,7 @@
 import std.chrono.time as time
 import std.files.fs as fs
 import std.files.io as io
+from cli_help import help_text
 from std.files.io import IoReason
 import std.files.path as path
 import std.system.env as env
@@ -383,7 +384,7 @@ fn stopped(status: int32) -> BuildPlan:
 fn help_or_build(options: BuildOptions, legacy: bool) -> BuildPlan:
     options.legacy := legacy
     if options.help:
-        print(options.run ? RUN_USAGE : BUILD_USAGE)
+        print(help_text(options.run ? 'run' : 'build'))
         return stopped(0)
     return match make_plan(options):
         Ok(value) => value
@@ -613,7 +614,7 @@ fn test_option_error(suite: TestPlan, message: string) -> TestPlan:
 fn test_display(filename: string) -> string:
     let cwd_result = path.absolute('.')
     let cwd = match cwd_result:
-        Ok(value) => value
+        Ok(value) => path.normalize(value)
         Err(_) => ''
     let relative = path.relative(filename, cwd)
     return relative is string and relative != '..' and not relative.starts_with('../') ? relative : filename
@@ -633,7 +634,7 @@ fn bad_test_source(suite: TestPlan, filename: string, problem: Error) -> int32:
 fn setup_tests(options: BuildOptions, suite: TestPlan) -> TestPlan:
     if options.help:
         suite.report := false
-        print(TEST_USAGE)
+        print(help_text('test'))
         return suite
     if options.emits != ['exe']:
         return test_option_error(suite, 'Native tests build executables')
@@ -744,7 +745,7 @@ export async fn finish_tests(suite: TestPlan) -> int32:
             let count = file.cases.len()
             let noun = count == 1 ? 'test' : 'tests'
             let seed = seeds ? ` with seed {suite.properties.seed}` : ''
-            write_report(1, `running {count} {noun} from {file.source}{seed}\n`)
+            write_report(1, `running {count} {noun} from {file.filename}{seed}\n`)
         for index in 0..file.cases.len():
             if suite.fail_fast and failures != 0:
                 break
@@ -767,7 +768,7 @@ export async fn finish_tests(suite: TestPlan) -> int32:
             else:
                 failures += 1
             if suite.json or not succeeded:
-                results.append(TestOutcome { ...result, source: file.source })
+                results.append(TestOutcome { ...result, source: file.filename })
             if not suite.json:
                 report_case(result)
         cleanup(file.build)

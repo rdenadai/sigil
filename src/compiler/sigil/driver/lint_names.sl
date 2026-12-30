@@ -256,7 +256,10 @@ class NameRules:
             self.imports(node)
         else if kind in FUNCTIONS:
             self.function(node)
-        else if kind in ['Block', 'ElseStatement', 'FinallyClause', 'UnsafeBlock']:
+        else if kind == 'UnsafeBlock':
+            # An unsafe block opens no scope.
+            self.statements(node.children)
+        else if kind in ['Block', 'ElseStatement', 'FinallyClause']:
             self.block(node.children)
         else if kind == 'ForStatement':
             self.loop_body(node)

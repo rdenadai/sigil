@@ -1,3 +1,4 @@
+from cli_help import help_text
 from compiler_diagnostics import report_failure
 import std.files.fs as fs
 import std.files.io as io
@@ -51,7 +52,7 @@ fn new_command(args: list[string]) -> int32:
     for index in 1..args.len():
         let arg = args.get(index)
         if not positional and arg in ['--help', '-h']:
-            print(NEW_USAGE)
+            print(help_text('new'))
             return 0
         if not positional and arg == '--':
             positional := true
@@ -107,7 +108,7 @@ fn tree_command(args: list[string]) -> int32:
     for index in 1..args.len():
         let arg = args.get(index)
         if not positional and arg in ['--help', '-h']:
-            print(TREE_USAGE)
+            print(help_text('tree'))
             return 0
         if not positional and arg == '--':
             positional := true
@@ -137,7 +138,7 @@ fn update_command(args: list[string]) -> int32:
         let arg = args.get(index)
         index += 1
         if not positional and arg in ['--help', '-h']:
-            print(UPDATE_USAGE)
+            print(help_text('update'))
             return 0
         if not positional and arg == '--':
             positional := true

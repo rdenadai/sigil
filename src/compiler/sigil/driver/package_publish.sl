@@ -1,6 +1,7 @@
 import std.files.fs as fs
 import std.files.io as io
 import std.files.path as path
+from cli_help import help_text
 from check_command import check_command
 from compiler_diagnostics import report_failure, SourceFailure
 from package_fetch import install_project_text, prepare_packages_for_build
@@ -287,7 +288,7 @@ fn stage_publish(options: PublishOptions, project: ProjectManifest) -> Result[Pu
 
 fn plan(options: PublishOptions) -> Result[PublishPlan, Error]:
     if options.help:
-        print(USAGE)
+        print(help_text('publish'))
         return Ok(PublishPlan {})
     let project = try locate_project(options.target)
     return stage_publish(options, project)
