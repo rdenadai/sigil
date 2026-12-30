@@ -164,6 +164,17 @@
                 hint := member
         return hint == '' ? payload : hint
 
+    # A numeric join before union injection is sound only if the
+    # destination has one numeric arm. With several, every fresh value
+    # first selects its own member, including inside list spreads.
+    fn tagged_numbers(self, expected: string) -> string:
+        let payload = expected
+        loop payload != JSON_TYPE and self.records.base(payload) == 'Option':
+            payload := self.records.arguments(payload).get(0)
+        if self.records.base(payload) == 'Union' and multiple_numeric_members(self.records.arguments(payload)):
+            return payload
+        return ''
+
     fn sequence_type(self, node: Node, expected: string) -> string:
         let family = node.kind == 'ArrayLiteral' ? 'array' : 'list'
         let hint = ''
@@ -208,7 +219,7 @@
                 open_items.append(item)
         # Numeric siblings in a fresh list have a common representation
         # before injection. Do not widen an unrelated mixed list or a spread.
-        if not spreads and (union_numbers or family == 'list' and hint == '' and kinds.len() > 1):
+        if not spreads and (union_numbers and self.tagged_numbers(hint) == '' or family == 'list' and hint == '' and kinds.len() > 1):
             let candidate = numeric_list_member(kinds)
             if candidate != '' and (hint == '' or self.records.accepts(hint, candidate)):
                 if not self.widen_stored_floats(values, kinds, candidate):
@@ -404,7 +415,7 @@
                           self.expression_type(value, hint))
             if actual == '':
                 return ''
-            let contextual = (hint.contains('.refined.') or actual.contains('.refined.') or
+            let contextual = (hint.starts_with('Union[') or hint.contains('.refined.') or actual.contains('.refined.') or
                               self.records.base(actual) == 'Union' and self.records.protocol_layout(hint) is RecordLayout or
                               self.records.base(hint) == 'Option' and not hint.contains('$'))
             let kind = contextual ? self.collection_placement(hint, actual, value) : self.fit_generic_argument(hint, actual, value)

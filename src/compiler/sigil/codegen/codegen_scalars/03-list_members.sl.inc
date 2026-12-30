@@ -68,6 +68,8 @@
     fn list_numeric_payload(self, node: Node, element: string) -> string:
         if not element.starts_with('Union[') or node.children.len() < 2:
             return ''
+        if multiple_numeric_members(self.unit.analysis.records.arguments(element)):
+            return ''
         let kinds: list[string] = []
         for item in node.children:
             if item.kind == 'SpreadExpression':

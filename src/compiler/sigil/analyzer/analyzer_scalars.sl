@@ -82,7 +82,17 @@ export fn floating_type(kind: string) -> bool:
 export fn numeric_type(kind: string) -> bool:
     return integer_type(kind) or floating_type(kind) or kind == 'complex'
 
-# Fresh numeric lists join their elements before any surrounding union is applied.
+# A union with several numeric alternatives preserves each element's tag.
+export fn multiple_numeric_members(members: list[string]) -> bool:
+    let seen = false
+    for member in members:
+        if numeric_type(member):
+            if seen:
+                return true
+            seen := true
+    return false
+
+# Common storage when no separate numeric tags are requested.
 export fn numeric_list_member(kinds: list[string]) -> string:
     for kind in kinds:
         if not numeric_type(kind):

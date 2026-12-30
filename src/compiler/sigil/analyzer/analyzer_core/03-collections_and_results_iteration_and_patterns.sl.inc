@@ -448,7 +448,8 @@
         let right_empty = self.needs_collection_context(right_arm)
         let contextual = (left_empty or right_empty or collection_hint.contains('.refined.') or
                           collection_hint.contains('Option[') or collection_hint.contains('Union['))
-        let arm_hint = (self.junction_destination(expected) ? expected :
+        let numeric_union = self.tagged_numbers(expected)
+        let arm_hint = (self.junction_destination(expected) or numeric_union != '' ? expected :
                         collection_hint != '' and contextual ? collection_hint : hint)
         let previous = self.copy_narrowing(self.narrowed)
         self.apply_condition_facts(node.children.get(0), true)
@@ -542,6 +543,8 @@
             if joined is string:
                 return joined
         if numeric_type(left) and numeric_type(right):
+            if numeric_union != '' and self.records.accepts(numeric_union, left) and self.records.accepts(numeric_union, right):
+                return numeric_union
             for kind in ['complex', 'float64', 'float32', 'int64', 'int32', 'int8', 'byte']:
                 if left == kind or right == kind:
                     if kind in ['float64', 'complex'] and not self.widen_stored_floats([left_arm, right_arm], [left, right], 'float64'):
