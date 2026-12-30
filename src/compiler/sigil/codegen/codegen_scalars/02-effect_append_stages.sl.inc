@@ -110,11 +110,12 @@
         self.native_declarations.set(entry, '\n'.join(continuation.defined_function(header, continuation.lines)))
         return Ok(None)
 
-    # A straight sequence of bindings can suspend repeatedly on the same
-    # operation. Keep only completed answers in a private copy of the frame
-    # per resume. Calls between two bindings then run once for each branch.
+    # A private frame holds completed answers. Intervening calls run once
+    # in each branch before the next binding suspends.
     fn plan_binding_stages(self, suspension: EffectSuspension, operation: string, count: int64,
                            used: set[string], direct: set[string] = {}) -> bool:
+        if suspension.operation.return_type == 'none':
+            return self.plan_unit_requests(suspension, operation, count)
         if (not self.suspension_type(suspension.operation.return_type)
             or (suspension.computation.return_type != 'none' and not self.suspension_type(suspension.computation.return_type))):
             return false

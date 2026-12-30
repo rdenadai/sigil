@@ -211,3 +211,150 @@
         pending.append(Node(next_step.kind, next_step.value, next_step.token, fields))
         pending.append(step)
         return true
+
+    # A sequence of unit-valued requests has no intermediate answer to
+    # save. Keep a separate dispatch for each one, and preserve the last
+    # request in the suffix so every resume runs the ordinary conversion.
+    fn plan_unit_requests(self, suspension: EffectSuspension, operation: string, count: int64) -> bool:
+        let body = suspension.remainder
+        if count < 2 or body.len() < count or suspension.cleanup.len() != 0:
+            return false
+        let stages: list[EffectAppendStage] = []
+        let cursor: int64 = 0
+        for index in 0..count:
+            if cursor >= body.len():
+                return false
+            let request = body.get(cursor)
+            let size = suspension.operation.parameter_types.len()
+            if (request.kind != 'PerformExpression' or request.children.len() != size + 1 or
+                self.effect_key(request.children.get(size)) != operation):
+                return false
+            for position in 0..size:
+                if not self.suspension_input_call(request.children.get(position)):
+                    return false
+            let steps = [request]
+            if index + 1 < count:
+                cursor += 1
+                loop cursor < body.len():
+                    let write = body.get(cursor)
+                    if (write.kind != 'AssignmentExpression' or write.token.value != ':=' or
+                        write.children.get(0).kind != 'Identifier' or not self.suspension_input_call(write.children.get(1))):
+                        break
+                    steps.append(write)
+                    cursor += 1
+            stages.append(self.binding_stage(steps, [], request))
+        suspension.stages := stages
+        suspension.remainder := self.suspension_remainder(None, body, cursor)
+        return true
+
+    # An irrefutable record arm may request the same operation in both
+    # guard and result. Save the first comparison for each resumed frame
+    # and dispatch the second request only on its positive path.
+    fn paired_record_choice(self, step: Node, operation: string, pending: list[Node], placeholders: list[string]) -> bool:
+        if step.kind != 'VariableDeclaration' or step.children.len() == 0:
+            return false
+        let last = step.children.len() - 1
+        let expr = step.children.get(last)
+        if expr.kind != 'MatchExpression' or expr.children.len() != 3 or self.count_effect_requests([expr], operation) != 2:
+            return false
+        let source = expr.children.get(0)
+        let arm = expr.children.get(1)
+        if (source.kind != 'Identifier' or self.layouts.record_layout(self.node_kind(source)) is not LoweredRecord or
+            arm.children.len() != 3 or arm.children.get(0).kind != 'StructPattern'):
+            return false
+        let pattern = arm.children.get(0)
+        for field in pattern.children:
+            if field.kind != 'RestPattern' and (field.kind != 'MapEntry' or field.children.len() != 1 or
+                field.children.get(0).kind not in ['ShorthandPattern', 'IdentifierPattern', 'WildcardPattern']):
+                return false
+        let guard = arm.children.get(1)
+        if (guard.kind != 'LogicalExpression' or guard.token.value not in ['>', '>=', '==', '!=', '<', '<='] or
+            guard.children.get(1).kind != 'IntegerLiteral'):
+            return false
+        let first = guard.children.get(0)
+        let action = arm.children.get(2)
+        let second = self.match_spread_action(action, pattern)
+        if (first.kind != 'PerformExpression' or first.children.len() != 1 or self.effect_key(first.children.get(0)) != operation or
+            second is not Node or self.effect_key(second.children.get(0)) != operation or not signed(self.node_kind(first))):
+            return false
+        let input = self.stage_binding(first, self.node_kind(first), pending, placeholders)
+        let comparison = Node(guard.kind, guard.value, guard.token, [input, guard.children.get(1)])
+        let flag = self.stage_binding(comparison, 'bool', pending, placeholders)
+        let answer = self.gated_answer(second, pending, placeholders)
+        let value = self.replace_literal_answer(action, {operation: answer})
+        let branch = Node(arm.kind, arm.value, arm.token, [pattern, flag, value])
+        let parts: list[Node] = [...step.children]
+        parts.set(last, Node(expr.kind, expr.value, expr.token, [source, branch, expr.children.get(2)]))
+        pending.append(Node(step.kind, step.value, step.token, parts))
+        return true
+
+    # A list literal with a statically successful first pattern can
+    # suspend twice with different answer types. The guard answer is a
+    # boolean frame slot. A false answer bypasses the action dispatcher.
+    fn list_arm_sequence(self, routine: Signature, handlers: map[string, Node]) -> Option[EffectSuspension]:
+        if routine.body.len() != 2 or routine.parameters.len() != 0:
+            return None
+        let binding = routine.body.get(0)
+        let returned = routine.body.get(1)
+        if (binding.kind != 'VariableDeclaration' or binding.children.len() == 0 or returned.kind != 'ReturnStatement' or
+            returned.children.len() != 1):
+            return None
+        let contents = binding.children.get(binding.children.len() - 1)
+        let expr = returned.children.get(0)
+        if (contents.kind != 'ListLiteral' or not self.suspension_prefix_expression(contents) or
+            expr.kind != 'MatchExpression' or expr.children.len() != 3):
+            return None
+        for element in contents.children:
+            if element.kind == 'SpreadExpression':
+                return None
+        let source = expr.children.get(0)
+        let arm = expr.children.get(1)
+        if (source.kind != 'Identifier' or source.value != binding.value or arm.children.len() != 3 or
+            arm.children.get(0).kind != 'ListPattern'):
+            return None
+        let fields = arm.children.get(0).children
+        let rest = fields.len() > 0 and fields.get(fields.len() - 1).kind == 'RestPattern'
+        let required = fields.len() - (rest ? 1 : 0)
+        if contents.children.len() < required or not rest and contents.children.len() != required:
+            return None
+        for index in 0..required:
+            if fields.get(index).kind not in ['IdentifierPattern', 'WildcardPattern']:
+                return None
+        let guard = arm.children.get(1)
+        let action = arm.children.get(2)
+        if (guard.kind != 'PerformExpression' or guard.children.len() != 1 or self.node_kind(guard) != 'bool' or
+            action.kind != 'PerformExpression' or action.children.len() != 1):
+            return None
+        let first = self.effect_key(guard.children.get(0))
+        let second = self.effect_key(action.children.get(0))
+        let primary = handlers.get(first)
+        let alternate = handlers.get(second)
+        if (first == second or primary is not Node or alternate is not Node or self.count_effect_requests([expr], first) != 1 or
+            self.count_effect_requests([expr], second) != 1):
+            return None
+        let contract = match self.effect_operation(guard.children.get(0)):
+            Ok(value) => value
+            Err(_) => None
+        if contract is not Signature:
+            return None
+        let input = Node('SuspensionInput', '@suspended.answer.0', guard.token, [guard])
+        let flag = Node('Identifier', input.value, guard.token, [])
+        let gated = Node('VariableDeclaration', '@match.first.action', action.token, [action])
+        let branch = Node(arm.kind, arm.value, arm.token, [arm.children.get(0), flag, action])
+        let selected = Node(expr.kind, expr.value, expr.token, [source, branch, expr.children.get(2)])
+        let tail = Node(returned.kind, returned.value, returned.token, [selected])
+        let suspension = EffectSuspension(routine, contract, guard, [], [binding], [binding], 0, [tail],
+                                          [self.node_kind(binding), 'bool'], None)
+        suspension.stages := [self.binding_stage([input], [], guard), self.binding_stage([gated], [], action)]
+        suspension.stage_clauses := [primary, alternate]
+        let captures: set[string] = {}
+        for name in self.clause_capture_names(primary):
+            captures.add(name)
+        for name in self.clause_capture_names(alternate):
+            captures.add(name)
+        let shared: list[string] = []
+        for name in captures:
+            shared.append(name)
+        shared.sort()
+        suspension.stage_captures := shared
+        return suspension

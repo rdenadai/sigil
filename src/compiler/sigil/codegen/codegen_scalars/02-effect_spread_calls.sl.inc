@@ -9,6 +9,8 @@
                 skip := false
                 continue
             let step = commands.get(pos)
+            if self.paired_record_choice(step, operation, pending, placeholders):
+                continue
             if self.optional_match_requests(step, operation, pending, placeholders):
                 continue
             if self.coalesced_reply(step, operation, pending, placeholders):

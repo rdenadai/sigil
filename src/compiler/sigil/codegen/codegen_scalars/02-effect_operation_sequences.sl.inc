@@ -96,7 +96,7 @@
         let returned = self.layouts.llvm_type(first.returned)
         let next_binding = next.statement.children.get(0).children.get(0)
         let source = next_binding.children.get(next_binding.children.len() - 1)
-        let match_gate = next_binding.kind == 'MatchStatement'
+        let match_gate = next_binding.kind == 'MatchStatement' or self.materialized_guard(next_binding)
         let guard = source.kind == 'CoalesceExpression' or match_gate
         let stored_type = self.layouts.payload_type(first.returned)
         let selected = guard ? continuation.entry_slot(stored_type) : ''
@@ -147,6 +147,9 @@
         if handlers.len() < 2:
             return None
         if handlers.len() == 2:
+            let guarded = self.list_arm_sequence(routine, handlers)
+            if guarded is EffectSuspension:
+                return guarded
             let choice = self.optional_request_pair(routine, subject, handlers)
             if choice is EffectSuspension:
                 return choice

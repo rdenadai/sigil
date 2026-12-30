@@ -381,7 +381,7 @@
             return self.suspension_input_call(node)
         if node.kind == 'MatchExpression' and node.value == '@match.gate':
             return true
-        if node.kind in ['RecordLiteral', 'MatrixLiteral'] and self.suspension_input_call(node):
+        if node.kind in ['RecordLiteral', 'MatrixLiteral', 'TernaryExpression', 'MatchExpression'] and self.suspension_input_call(node):
             return self.suspension_type(self.node_kind(node))
         if node.kind in ['TemplateText', 'NoneLiteral']:
             return true
