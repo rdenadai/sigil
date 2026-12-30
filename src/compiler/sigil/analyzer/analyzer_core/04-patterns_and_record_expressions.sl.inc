@@ -326,7 +326,13 @@
             for index in direct..fields.len():
                 let cycle = self.records.frozen_class_cycle(fields.get(index), frozen=true)
                 if cycle != '':
-                    self.error(operand.token, 'E0379', `Recursive class field involving '{cycle}'`)
+                    let anchor = operand.token
+                    for position in 1..node.children.len():
+                        let pattern = node.children.get(position).children.get(0)
+                        if pattern.kind == 'BindingPattern':
+                            anchor := pattern.token
+                            break
+                    self.error(anchor, 'E0379', `Recursive class field involving '{cycle}'`)
                     return ''
         let optional_class = family == 'Option' and (self.records.junction_parameter(subject) or
             self.classes.get(self.records.base(self.records.arguments(subject).get(0))) is ClassLayout)
@@ -477,6 +483,11 @@
             let ending = final
             loop ending.kind == 'BindingPattern':
                 ending := ending.children.get(0)
+            if ending.kind == 'TuplePattern' and not covered:
+                let shown = self.records.shown(subject, source_types=true)
+                self.error(ending.token, 'E0376', 'Final tuple pattern must be irrefutable',
+                           note=`Literals, ranges and lists of a fixed length do not cover every {shown}`)
+                return ''
             if not wildcard and not rest_only(ending):
                 self.error(node.token, 'E0376', `Match block must end with a bare '_' wildcard arm`)
                 return ''
@@ -689,6 +700,11 @@
                 return self.equality_member(member, receiver)
             if member.value == 'hash' and self.records.covers(receiver, CORE_HASHABLE, self.active_generics):
                 return self.equality_member(member, receiver)
+            for bound in bounds:
+                let layout = self.records.protocol_layout(bound)
+                if layout is RecordLayout and layout.field(member.value) is RecordField:
+                    let kind = self.records.bounded_field(receiver, member.value, self.active_generics)
+                    return self.field_called_as_method(member, layout.source_name, kind)
         if member.kind == 'ClassMemberAccess':
             let field = self.records.bounded_field(receiver, member.value, self.active_generics)
             if field != '':
