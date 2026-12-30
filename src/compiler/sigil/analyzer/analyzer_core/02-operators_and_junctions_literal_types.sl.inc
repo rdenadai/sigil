@@ -115,6 +115,9 @@
             return target
         if (target.contains('.refined.') or actual.contains('.refined.')) and self.records.accepts(target, actual):
             return target
+        if target == 'Option[int8]' and integer_type(actual):
+            let placed = self.fit_generic_argument('int8', actual, value)
+            return placed == 'int8' ? target : placed
         if self.records.base(target) == 'Option' and (self.records.accepts(target, actual) or
             self.contains_protocol_element(target) and self.can_store(target, actual, value)):
             return target

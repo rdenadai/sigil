@@ -187,3 +187,16 @@ fn main():
     )
     result = build_and_run(native_codegen, tmp_path)
     assert (result.returncode, result.stdout, result.stderr) == (0, "[4]\n[5000000000]\n", "")
+
+
+@pytest.mark.e2e
+def test_native_list_of_optional_int8_literals(native_codegen: Path, tmp_path: Path) -> None:
+    (tmp_path / "main.sl").write_text(
+        """fn main() -> None:
+    let xs: list[Option[int8]] = [1, None, -128, 127]
+    print(xs)
+""",
+        encoding="utf-8",
+    )
+    result = build_and_run(native_codegen, tmp_path)
+    assert (result.returncode, result.stdout, result.stderr) == (0, "[1, None, -128, 127]\n", "")
