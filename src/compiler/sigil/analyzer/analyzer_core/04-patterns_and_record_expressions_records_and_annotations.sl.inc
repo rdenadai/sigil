@@ -26,7 +26,12 @@
                         return ''
                 let parts = layout.source_name.split('.')
                 let variant = parts.get(parts.len() - 1)
-                let placed = self.expected_enum(expected, enumeration)
+                let path = node.value.split('.')
+                let _ = path.pop()
+                let applied = match self.records.alias_type('.'.join(path)):
+                    Ok(underlying) => underlying
+                    Err(issue) => self.annotation_issue(issue)
+                let placed = self.expected_enum(applied == '' ? expected : applied, enumeration)
                 let construction = node
                 let count = node.children.len()
                 if count > 0 and node.children.get(count - 1).kind == 'TypeArguments':
@@ -201,6 +206,8 @@
         return changed ? Node(node.kind, node.value, node.token, parts) : node
 
     fn annotation(self, node: Node, scope: Option[GenericParameters] = None, storage: Option[Token] = None) -> string:
+        if node.kind == 'ResolvedType':
+            return node.value
         if node.kind == 'GroupedReturnType':
             let kind = self.annotation(node.children.get(0), scope)
             self.annotate(node, kind)

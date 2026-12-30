@@ -555,6 +555,23 @@ export class ScalarAnalysis:
                 let refinement = self.records.named_refinement(node.value)
                 if refinement is RefinementLayout:
                     return self.refinement_member(node, node.children.get(0), refinement, expected)
+                if self.records.named_type(node.value):
+                    let alias = match self.records.alias_type(node.value):
+                        Ok(kind) => kind
+                        Err(issue) => self.annotation_issue(issue)
+                    let owner = self.classes.get(self.records.base(alias))
+                    if owner is ClassLayout:
+                        let access = Node(node.kind, node.value, node.token, [node.children.get(0), self.alias_arguments(node, alias)])
+                        return self.class_namespace(node, access, owner, expected)
+                    if self.records.has_primitive_static(alias):
+                        return self.primitive_static_member(node, alias, expected)
+                    if node.children.get(0).value == 'default' and self.records.get(alias) is RecordLayout:
+                        let empty = Node('TypeArguments', '', node.token, [])
+                        return self.aggregate_static_member(Node(node.kind, node.value, node.token, [node.children.get(0), empty]), expected)
+                    if self.records.enum_type(alias) is EnumLayout:
+                        let variant = self.enum_access(node, alias)
+                        if variant is string:
+                            return variant
                 let record_layout = self.records.get(node.value)
                 if record_layout is RecordLayout and record_layout.static_methods.get(node.children.get(0).value) is Signature:
                     return self.record_static_call(node, node.children.get(0), record_layout, expected)

@@ -279,6 +279,10 @@
                 let refinement = self.records.named_refinement(`{path}.{member.value}`)
                 if refinement is RefinementLayout:
                     return self.refinement_cast(member, refinement, node)
+                let alias = exported.named_types.get(member.value, '')
+                let owner = self.classes.get(self.records.base(alias))
+                if owner is ClassLayout:
+                    return self.construct_class(member, owner, alias, self.alias_arguments(member, alias), origin=node)
                 let layout = self.classes.get(exported.class_names.get(member.value, ''))
                 if layout is ClassLayout:
                     if layout.module_name == 'std.data.collections.queues' and layout.node.value == 'PriorityQueue':

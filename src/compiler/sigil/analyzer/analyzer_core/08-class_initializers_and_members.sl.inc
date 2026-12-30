@@ -486,6 +486,14 @@
         self.error(member.token, 'E0362', `Unknown super member '{member.value}'`)
         return ''
 
+    # Aliases already have canonical arguments, including private or qualified types.
+    # Supply them explicitly so constructor inference cannot change the specialization.
+    fn alias_arguments(self, node: Node, kind: string) -> Node:
+        let types: list[Node] = []
+        for part in self.records.arguments(kind):
+            types.append(Node('ResolvedType', part, node.token, []))
+        return Node('TypeArguments', '', node.token, types)
+
     fn class_namespace(self, access: Node, namespace: Node, layout: ClassLayout, expected: string) -> string:
         let member = namespace.children.get(0)
         let written: list[Node] = []

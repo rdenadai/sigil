@@ -289,6 +289,9 @@
                 let target = match self.records.alias_type(node.value):
                     Ok(kind) => kind
                     Err(issue) => self.annotation_issue(issue)
+                let owner = self.classes.get(self.records.base(target))
+                if owner is ClassLayout:
+                    return self.construct_class(node, owner, target, self.alias_arguments(node, target))
                 if target in ['int8', 'int32', 'int64', 'float32', 'float64', 'bool', 'byte', 'char', 'string'] and node.children.len() == 1:
                     let operand = node.children.get(0)
                     if operand.kind in ['NamedArgument', 'SpreadExpression', 'TypeArguments']:
@@ -400,6 +403,18 @@
         if receiver.starts_with('$') and self.records.covers(receiver, sized, self.active_generics):
             self.annotate(node, 'int64', '@bound-length')
             return 'int64'
+        if receiver.starts_with('$'):
+            let bounds = self.active_generics.bounds.get(receiver.slice(1, receiver.len()), [])
+            for bound in self.method_bounds(bounds, 'len'):
+                let required = self.records.protocol_layout(bound)
+                if required is RecordLayout:
+                    let method = required.methods.get('len')
+                    if method is ClassMethod:
+                        let signature = self.bound_method_signature(required, bound, method, receiver)
+                        if not self.check_length_method(node, required.source_name, method, signature):
+                            return ''
+                        self.annotate(node, 'int64', '@bound-length')
+                        return 'int64'
         if family in ['any', 'all']:
             self.skip(node.token)
             return ''

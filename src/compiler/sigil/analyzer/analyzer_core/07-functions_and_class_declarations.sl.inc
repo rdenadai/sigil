@@ -92,14 +92,18 @@
                 let imported = self.imported_base(parent.value)
                 if imported != '':
                     self.records.class_types.set(parent.value, imported)
-            let base = self.classes.get(self.records.class_types.get(parent.value, ''))
+            let alias = match self.records.alias_type(parent.value):
+                Ok(resolved) => resolved
+                Err(problem) => self.annotation_issue(problem)
+            let name = alias == '' ? self.records.class_types.get(parent.value, '') : self.records.base(alias)
+            let base = self.classes.get(name)
             if base is not ClassLayout:
                 self.error(layout.node.token, 'E0361', `Unknown base class '{parent.value}'`)
                 return
             self.resolve_class_order(base)
             if base.order.len() == 0:
                 return
-            let supplied = parent.children.len()
+            let supplied = alias == '' ? parent.children.len() : self.records.arguments(alias).len()
             let wanted = base.generics.names.len()
             if supplied != wanted:
                 let message = supplied > 0 and wanted == 0 ? `'{parent.value}' is not a generic base` : `Generic base '{parent.value}' expects {wanted} argument(s), got {supplied}`

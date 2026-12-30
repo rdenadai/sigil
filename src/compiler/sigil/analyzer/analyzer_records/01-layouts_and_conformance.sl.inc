@@ -185,8 +185,16 @@ export class RecordLayouts:
 
     pub fn import_named_type(self, name: string, kind: string, source: RecordLayouts) -> None:
         self.import_type(kind, source)
+        self.remember_alias(name, kind)
+
+    fn remember_alias(self, name: string, kind: string) -> None:
         self.resolved_names.set(name, kind)
-        if self.base(kind) == 'Union':
+        let enumeration = self.enum_type(kind)
+        if enumeration is EnumLayout:
+            self.aliases.set(name, enumeration.name)
+            for variant in enumeration.variants:
+                self.aliases.set(`{name}.{variant}`, enumeration.records.get(variant, ''))
+        else if self.base(kind) == 'Union':
             self.union_aliases.set(kind, name)
         else if not kind.starts_with('.refined.') and self.get(kind) is RecordLayout:
             self.aliases.set(name, self.base(kind))
@@ -213,9 +221,7 @@ export class RecordLayouts:
             Ok(kind) => kind
             Err(_) => None
         if fixed is string:
-            self.resolved_names.set(name, fixed)
-            if self.base(fixed) == 'Union':
-                self.union_aliases.set(fixed, name)
+            self.remember_alias(name, fixed)
         return resolved
 
     pub fn contains(self, name: string) -> bool:
