@@ -232,6 +232,12 @@
                     self.annotate(node, result, stored.module_name, stored.name, variant='@module-chain')
                     return result
                 child := parent.namespaces.get(member.value, '')
+                # An explicitly re-exported module has its own type
+                # namespace, even when the caller also imports it directly.
+                let exposed = self.modules.get(child)
+                if child != '' and exposed is ModuleExports:
+                    self.import_class_catalog(exposed)
+                    self.import_record_namespace(next, exposed)
             if child == '' and not self.namespace_paths.contains(next):
                 if parent is ModuleExports and (parent.other_names.contains(member.value) or
                         parent.values.get(member.value) is not None or parent.record_types.get(member.value) is not None):
