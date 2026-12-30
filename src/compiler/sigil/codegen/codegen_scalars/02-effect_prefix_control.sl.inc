@@ -239,7 +239,7 @@
                          environment: string = '') -> None:
         let shape = self.effect_storage_type(suspension.frame_kinds)
         let address = self.output(`getelementptr inbounds {shape}, ptr {resumption.frame}, i32 0, i32 {index}`)
-        let present = self.output(`load i1, ptr {address}`)
+        let present = self.suspension_gate_open(suspension.request, address)
         let skip = optional_call ? self.output(`xor i1 {present}, true`) : present
         if condition is Node:
             let position = suspension.computation.parameter_index(condition.children.get(0).value)

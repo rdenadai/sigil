@@ -634,7 +634,8 @@
             items := self.hold_argument(try self.expression(items_node))
         let value = try self.convert(try self.expression(seed), kind, seed)
         let key_value = encoding.hex(encoding.utf8(`{self.scope}:{routine.name}:{kind}`))
-        let label = `.sigil.effect.fold.{key_value}.{node.token.line}.{node.token.column}.{self.next_label()}`
+        let family = collection == 'string' ? 'loop.string' : 'fold'
+        let label = `.sigil.effect.{family}.{key_value}.{node.token.line}.{node.token.column}.{self.next_label()}`
         let previous = self.effect_signal
         if previous == 'null':
             self.effect_signal := self.entry_slot('ptr')

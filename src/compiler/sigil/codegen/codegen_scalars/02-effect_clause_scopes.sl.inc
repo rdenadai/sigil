@@ -1,7 +1,7 @@
     # A direct delegated resume keeps the enclosing clause alive until its
     # callback finishes. Keep the locals outside the try in the snapshot so
     # every resumed or abandoned frame runs finally against its own slots.
-    fn delegated_scope(self, statements: list[Node], routine: Signature, subject: Node) -> list[Node]:
+    fn delegated_scope(self, statements: list[Node], routine: Signature, subject: Node, placeholders: list[string]) -> list[Node]:
         if (routine.parameters.len() != subject.children.len() or routine.asynchronous or
             routine.measure_group != '' or routine.generics.names.len() != 0):
             return statements
@@ -27,11 +27,15 @@
             if (call.kind != 'CallExpression' or call.children.len() != 0 or clause.children.len() not in [3, 4] or
                 clause.children.get(clause.children.len() - 1).children.len() != 0):
                 return statements
-            let action = clause.children.get(0)
+            let position_in_body = outer.len()
+            let entry = self.scoped_resume_entry(clause, outer, placeholders)
+            if entry is not Node:
+                return statements
+            let action = entry
             let wrapped = action.kind == 'TryStatement' and action.children.len() == 2 and action.children.get(1).kind == 'FinallyClause'
             let binding: Option[Node] = None
             let completed: Option[Node] = None
-            if clause.children.len() == 4:
+            if clause.children.len() == 4 and not wrapped:
                 # A try entered after resume runs its cleanup only when the
                 # callback finishes. Discarding the suspension must skip it.
                 let follow = clause.children.get(1)
@@ -93,7 +97,7 @@
                 let fields: list[Node] = [...statement.children]
                 fields.set(fields.len() - 1, last.children.get(0))
                 body.append(Node(statement.kind, statement.value, statement.token, fields))
-                for index in (outer.len() + 1)..statements.len():
+                for index in (position_in_body + 1)..statements.len():
                     extra.append(statements.get(index))
                 if extra.len() == 0:
                     return statements
@@ -191,10 +195,13 @@
             let request = self.protected_entry_request(body.get(0), saved, cleanup)
             let final_clause = statement.children.get(statement.children.len() - 1)
             if final_clause.kind == 'FinallyClause':
-                if not self.effect_append_cleanup(final_clause.children, saved):
-                    return None
                 for command in final_clause.children:
-                    cleanup.append(command)
+                    if command.kind in ['VariableDeclaration', 'ConstantDeclaration'] and command.children.len() > 0:
+                        if not self.tail_capture_quiet(command.children.get(command.children.len() - 1)):
+                            return None
+                    else if not self.effect_append_cleanup([command], saved):
+                        return None
+                cleanup.append(Node('EffectCleanup', '', final_clause.token, final_clause.children))
             return request
         let expression = statement
         if statement.kind == 'AssignmentExpression':
@@ -374,7 +381,8 @@
     fn scoped_clause_node(self, node: Node, names: map[string, string], placeholders: list[string]) -> Option[Node]:
         if node.kind not in ['VariableDeclaration', 'CallExpression', 'ReturnStatement', 'Identifier', 'TypeAnnotation',
                              'StringTemplate', 'TemplateText', 'StringLiteral', 'IntegerLiteral', 'ResumeExpression',
-                             'PerformExpression', 'OperationReference', 'OperationName']:
+                             'PerformExpression', 'OperationReference', 'OperationName', 'TryStatement', 'Block',
+                             'FinallyClause', 'AssignmentExpression', 'BinaryExpression']:
             return None
         let parts: list[Node] = []
         for child in node.children:
@@ -457,3 +465,166 @@
             let block = Node('Block', '', wrapper.token, steps)
             return [Node(wrapper.kind, wrapper.value, wrapper.token, [block, wrapper.children.get(1)])]
         return steps
+
+
+    # A try entered after the request belongs only to completed copies.
+    # Nested entry scopes stay intact for normal returns and catches. The
+    # protected-entry path collects their discard cleanups inside out.
+    fn suspension_enclosed_by(self, statements: list[Node], last: Node, operation: string) -> bool:
+        if last.kind != 'TryStatement' or last.children.len() != 2 or last.children.get(1).kind != 'FinallyClause':
+            return false
+        let body = last.children.get(0).children
+        if body.len() > 0 and body.get(0).kind == 'TryStatement' and self.count_effect_requests(statements, operation) == 1:
+            return false
+        for index in 0..(statements.len() - 1):
+            if self.count_effect_requests([statements.get(index)], operation) > 0:
+                return false
+        return true
+
+    # Clause-local declarations must not shadow the caller's slots after
+    # a forwarded callback completes. Each binding receives a frame name.
+    fn scoped_resume_entry(self, clause: Node, prefix: list[Node], placeholders: list[string]) -> Option[Node]:
+        let action = clause.children.get(0)
+        if clause.children.len() == 4:
+            if action.kind != 'VariableDeclaration' or action.children.len() == 0:
+                return None
+            let initial = action.children.get(action.children.len() - 1)
+            if initial.kind == 'ResumeExpression':
+                return action
+            if not self.tail_capture_quiet(initial):
+                return None
+            let slot = self.scoped_clause_node(action, {}, placeholders)
+            if slot is not Node:
+                return None
+            let renamed = self.scoped_clause_node(clause.children.get(1), {action.value: slot.value}, placeholders)
+            if renamed is not Node or renamed.kind != 'TryStatement':
+                return None
+            prefix.append(slot)
+            action := renamed
+        if action.kind != 'TryStatement':
+            return action
+        let finalizers: list[Node] = []
+        let body = action
+        loop body.kind == 'TryStatement':
+            if body.children.len() != 2 or body.children.get(1).kind != 'FinallyClause':
+                return None
+            let cleanup = body.children.get(1)
+            finalizers := [Node('EffectCleanup', '', cleanup.token, cleanup.children), ...finalizers]
+            let protected = body.children.get(0)
+            if protected.children.len() != 1 or protected.children.get(0).kind != 'TryStatement':
+                if finalizers.len() == 1:
+                    return action
+                let tail = Node(cleanup.kind, cleanup.value, cleanup.token, finalizers)
+                return Node(action.kind, action.value, action.token, [protected, tail])
+            body := protected.children.get(0)
+        return None
+
+    fn save_operation_arguments(self, request: Node, operation: Signature, shape: string, payload: string) -> Result[None, CodegenError]:
+        for index in 0..operation.parameter_types.len():
+            let node = request.children.get(index)
+            let kind = operation.parameter_types.get(index)
+            if node.kind == 'EffectResultPayload':
+                try self.save_success_payload(node, shape, payload, kind)
+                continue
+            let value = try self.convert(try self.expression(node), kind, node)
+            let address = self.output(`getelementptr inbounds {shape}, ptr {payload}, i32 0, i32 {index}`)
+            self.lines.append(`    store {self.layouts.payload_type(kind)} {self.retain(value)}, ptr {address}`)
+        return Ok(None)
+
+
+    # A failed earlier argument reaches its catch before dispatch. Save
+    # the complete result once so the catch and successful continuations
+    # each read the original value, without repeating the call.
+    fn expose_result_gate(self, commands: list[Node], operation: string, placeholders: list[string]) -> list[Node]:
+        let prefix: list[Node] = []
+        for index in 0..commands.len():
+            let statement = commands.get(index)
+            if statement.kind != 'TryStatement':
+                prefix.append(statement)
+                continue
+            if self.count_effect_requests(commands, operation) != 1:
+                return commands
+            let path: list[Node] = []
+            let inner = statement
+            loop inner.kind == 'TryStatement':
+                let block = inner.children.get(0)
+                if block.children.len() == 0 or inner.children.get(inner.children.len() - 1).kind == 'FinallyClause':
+                    return commands
+                path.append(inner)
+                inner := block.children.get(0)
+            let direct = inner.kind == 'PerformExpression'
+            let call = inner
+            if not direct:
+                if (inner.kind != 'AssignmentExpression' or inner.children.get(0).kind != 'Identifier' or
+                    inner.token.value != ':='):
+                    return commands
+                call := inner.children.get(1)
+                if call.kind != 'CallExpression' or call.children.len() != 2:
+                    return commands
+                let callee = self.signatures.get(qualified(self.scope, call.value))
+                if callee is not Signature or user_effects(callee) or callee.asynchronous:
+                    return commands
+            if call.children.len() != 2 or call.children.get(0).kind != 'TryExpression':
+                return commands
+            let attempt = call.children.get(0)
+            let value = attempt.children.get(0)
+            let kind = self.node_kind(value)
+            let members = sum_parts(kind)
+            let request = direct ? inner : call.children.get(1)
+            if (request.kind != 'PerformExpression' or not self.suspension_prefix_expression(value) or
+                members.len() != 2 or self.effect_key(request.children.get(request.children.len() - 1)) != operation):
+                return commands
+            if not direct:
+                for argument in 0..(request.children.len() - 1):
+                    if not self.stage_literal(request.children.get(argument), {}):
+                        return commands
+            let stored = self.stage_binding(value, kind, prefix, placeholders)
+            let checked = Node(attempt.kind, attempt.value, attempt.token, [stored])
+            let arguments = request.children
+            let replacement: list[Node] = []
+            if direct:
+                let argument = Node('EffectResultPayload', '', attempt.token, [stored])
+                arguments := [argument, request.children.get(1)]
+                replacement := [checked, request]
+            else:
+                let resumed = Node(call.kind, call.value, call.token, [checked, request])
+                replacement := [Node(inner.kind, inner.value, inner.token, [inner.children.get(0), resumed])]
+            for depth in 0..path.len():
+                let scope = path.get(path.len() - depth - 1)
+                let block = scope.children.get(0)
+                for tail in 1..block.children.len():
+                    replacement.append(block.children.get(tail))
+                let parts: list[Node] = [...scope.children]
+                parts.set(0, Node(block.kind, block.value, block.token, replacement))
+                replacement := [Node(scope.kind, scope.value, scope.token, parts)]
+            let dispatched = Node('EffectGuardedOperation', request.value, request.token, arguments)
+            prefix.append(Node('EffectTryGate', '', statement.token, [dispatched, replacement.get(0)]))
+            for tail in (index + 1)..commands.len():
+                prefix.append(commands.get(tail))
+            return prefix
+        return commands
+
+    fn save_success_payload(self, node: Node, shape: string, payload: string, kind: string) -> Result[None, CodegenError]:
+        let value = try self.expression(node.children.get(0))
+        let parts = sum_parts(value.kind)
+        if parts.len() != 2 or parts.get(0) != kind:
+            return Err(unsupported(node))
+        let ty = self.layouts.llvm_type(value.kind)
+        let tag = self.output(`extractvalue {ty} {value.value}, 0`)
+        let success = self.output(`icmp ne i8 {tag}, 0`)
+        let id = self.next_label()
+        self.lines.append(`    br i1 {success}, label %payload_ok{id}, label %payload_done{id}`)
+        self.lines.append(`payload_ok{id}:`)
+        let argument = Operand { kind: kind, value: self.output(`extractvalue {ty} {value.value}, 1`) }
+        let address = self.output(`getelementptr inbounds {shape}, ptr {payload}, i32 0, i32 0`)
+        self.lines.append(`    store {self.layouts.payload_type(kind)} {self.retain(argument)}, ptr {address}`)
+        self.lines.append(`    br label %payload_done{id}`)
+        self.lines.append(`payload_done{id}:`)
+        self.release(value)
+        return Ok(None)
+
+    fn suspension_gate_open(self, request: Node, address: string) -> string:
+        if request.kind == 'EffectGuardedOperation':
+            let tag = self.output(`load i8, ptr {address}`)
+            return self.output(`icmp ne i8 {tag}, 0`)
+        return self.output(`load i1, ptr {address}`)

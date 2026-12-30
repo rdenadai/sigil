@@ -89,7 +89,7 @@
         let selected = guard ? continuation.entry_slot(stored_type) : ''
         let id = continuation.next_label()
         if guard:
-            let index = match_gate ? suspension.frame_kinds.len() - 1 : suspension.computation.parameter_index(source.children.get(0).value)
+            let index = match_gate ? position : suspension.computation.parameter_index(source.children.get(0).value)
             continuation.emit_option_guard(suspension, index, resumption, selected, id, match_gate, environment='%environment')
         let result = continuation.invoke_split(returned, `@{label}.clause`, ', '.join(arguments))
         if suspension.cleanup.len() != 0:

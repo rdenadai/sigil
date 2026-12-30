@@ -101,13 +101,14 @@
         let commands = self.expose_forwarded_requests(computation.body, computation, callbacks=callbacks)
         if forwarding is None and not instance:
             commands := self.expose_immediate_clause(commands, computation, subject)
-            commands := self.delegated_scope(commands, computation, subject)
+            commands := self.delegated_scope(commands, computation, subject, placeholders)
             commands := self.delegated_range(commands, computation)
             commands := self.terminal_handler_body(commands, computation, subject, placeholders=placeholders)
             commands := self.expose_default_calls(commands)
             commands := self.local_suspension_calls(computation, commands, placeholders)
             commands := self.expose_record_requests(commands, self.effect_key(target), placeholders)
             commands := self.expose_match_gates(commands, self.effect_key(target), placeholders)
+            commands := self.expose_result_gate(commands, self.effect_key(target), placeholders)
         if forwarding is None:
             commands := self.normalize_effect_writes(computation, commands, self.effect_key(target), placeholders)
         # A literal argument can select a single branch before capturing
@@ -127,8 +128,7 @@
         let outer_prefix_count: int64 = 0
         let last = commands.get(commands.len() - 1)
         # A final try can surround the suspension after earlier local declarations.
-        if (last.kind == 'EffectBoundTry' or
-            last.kind == 'TryStatement' and last.children.len() == 2 and last.children.get(1).kind == 'FinallyClause'):
+        if last.kind == 'EffectBoundTry' or self.suspension_enclosed_by(commands, last, self.effect_key(target)):
             let combined: list[Node] = []
             outer_prefix_count := commands.len() - 1
             for index in 0..outer_prefix_count:
@@ -267,6 +267,12 @@
                 prefix.append(statement)
                 prefix_performs := true
                 continue
+            if statement.kind == 'EffectTryGate' and wrapped is None and forwarding is None:
+                request_node := statement.children.get(0)
+                resumed_call := statement.children.get(1)
+                fallback_slot := frame_kinds.len() - 1
+                optional_call := true
+                break
             if statement.kind in ['ConditionalStatement', 'MatchStatement'] and forwarding is None:
                 if statement.value in ['@match.gated', '@match.action']:
                     request_node := self.gated_request(statement)
@@ -372,7 +378,8 @@
         if count_requests != 1:
             if wrapped is Node:
                 suspension.remainder := self.suspension_remainder(None, statements, prefix.len(), replacement=resumed_call)
-            if (count_requests == 0 or forwarding is EffectForward or optional_call or
+            let gated = suspension.remainder.len() > 0 and suspension.remainder.get(0).kind == 'MatchStatement'
+            if (count_requests == 0 or forwarding is EffectForward or optional_call and not gated or
                 wrapped is None and prefix_operations.len() != node.children.len() - 2 or
                 not self.plan_binding_stages(suspension, operation_key, count_requests, used, direct=prefix_operations)):
                 return Err(unsupported(clause))
@@ -654,15 +661,6 @@
         self.lines.append(`    call void {callback}(ptr {frame}, ptr {payload}{arguments})`)
         return Ok(None)
 
-    fn save_operation_arguments(self, request: Node, operation: Signature, shape: string, payload: string) -> Result[None, CodegenError]:
-        for index in 0..operation.parameter_types.len():
-            let node = request.children.get(index)
-            let kind = operation.parameter_types.get(index)
-            let value = try self.convert(try self.expression(node), kind, node)
-            let address = self.output(`getelementptr inbounds {shape}, ptr {payload}, i32 0, i32 {index}`)
-            self.lines.append(`    store {self.layouts.payload_type(kind)} {self.retain(value)}, ptr {address}`)
-        return Ok(None)
-
     fn first_effect_suspension(self, node: Node, saved: set[string]) -> Option[Node]:
         if node.kind == 'ClassMemberAccess' and saved.contains(node.value) and node.children.len() == 1:
             let member = node.children.get(0)
@@ -670,7 +668,7 @@
                 return self.first_effect_suspension(member.children.get(0), saved)
         if node.kind == 'PerformExpression':
             return node
-        if node.kind in ['CallExpression', 'NamedArgument', 'TupleLiteral', 'ListLiteral', 'ArrayLiteral', 'CastExpression', 'CoalesceExpression'] and node.children.len() != 0:
+        if node.kind in ['CallExpression', 'NamedArgument', 'TupleLiteral', 'ListLiteral', 'ArrayLiteral', 'CastExpression', 'CoalesceExpression', 'TryExpression'] and node.children.len() != 0:
             # Only descend into the first argument. Later arguments may
             # depend on side effects which must happen before suspension.
             return self.first_effect_suspension(node.children.get(0), saved)

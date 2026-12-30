@@ -5,18 +5,27 @@
     # arms and normal subject ownership. Neither path re-evaluates a call.
     fn expose_match_gates(self, commands: list[Node], operation: string, placeholders: list[string]) -> list[Node]:
         let result: list[Node] = []
-        for statement in commands:
+        for raw in self.expand_guard_iterations(commands, operation, placeholders):
+            let statement = raw
             if statement.kind == 'ConditionalStatement':
                 result.append(self.stage_condition_operand(statement, operation, result, placeholders))
                 continue
             if statement.kind != 'MatchStatement' or statement.children.len() < 2:
                 result.append(statement)
                 continue
+            statement := self.expose_arm_request(statement, operation)
             let subject = statement.children.get(0)
             let arm = statement.children.get(1)
             let pattern = arm.children.get(0)
             let guard = arm.children.get(1)
             let action = arm.children.get(arm.children.len() - 1)
+            if arm.children.len() == 3 and subject.kind in ['IntegerLiteral', 'BooleanLiteral'] and pattern.kind == subject.kind and pattern.value == subject.value:
+                let staged = self.stage_safe_guard(guard, operation, result, placeholders)
+                if staged is Node:
+                    let changed: list[Node] = [...statement.children]
+                    changed.set(1, Node(arm.kind, arm.value, arm.token, [pattern, staged, action]))
+                    result.append(Node(statement.kind, statement.value, statement.token, changed))
+                    continue
             let body_gate = action.kind == 'PerformExpression'
             let request = body_gate ? action : self.gated_operation(guard)
             if (not body_gate and arm.children.len() != 3 or request is not Node or request.children.len() != 1 or
@@ -30,8 +39,17 @@
             let input = subject
             if pattern.kind == 'ListPattern' and kind == 'list[string]':
                 input := Node('EffectListSnapshot', '', subject.token, [subject])
-            else if (pattern.kind not in ['BooleanLiteral', 'IntegerLiteral', 'StringLiteral', 'CharLiteral'] and
-                     not (pattern.kind == 'IdentifierPattern' and kind == 'string') or
+            else if pattern.kind == 'StructPattern' and self.layouts.record_layout(kind) is LoweredRecord:
+                # The frame holds this record by value. Restrict repeated
+                # matching to plain captures, without nested mutable tests.
+                let direct = true
+                for field in pattern.children:
+                    if field.children.len() != 1 or field.children.get(0).kind not in ['ShorthandPattern', 'IdentifierPattern', 'WildcardPattern']:
+                        direct := false
+                if not direct:
+                    result.append(statement)
+                    continue
+            else if (pattern.kind not in ['BooleanLiteral', 'IntegerLiteral', 'StringLiteral', 'CharLiteral', 'IdentifierPattern'] or
                      kind != 'string' and not self.suspension_value(kind)):
                 result.append(statement)
                 continue
@@ -176,3 +194,122 @@
             parts.set(index, Node(branch.kind, branch.value, branch.token, [condition, branch.children.get(1)]))
             return Node(statement.kind, statement.value, statement.token, parts)
         return statement
+
+
+    # A direct helper which only performs its operation has no intermediate
+    # frame. Expose the request at the original guard or arm, never earlier.
+    fn expose_arm_request(self, statement: Node, operation: string) -> Node:
+        let arm = statement.children.get(1)
+        for index in 1..arm.children.len():
+            let call = arm.children.get(index)
+            if call.kind != 'CallExpression' or call.children.len() != 0:
+                continue
+            let info = self.kinds.get(key(call.kind, call.token, call.value))
+            if info is not Annotation or info.reference_module != self.scope or info.reference_name != call.value:
+                continue
+            let helper = self.signatures.get(qualified(self.scope, call.value))
+            if (helper is not Signature or helper.asynchronous or helper.body.len() != 1 or
+                helper.generics.names.len() != 0 or helper.parameters.len() != 0 or helper.measure_group != ''):
+                continue
+            let returned = helper.body.get(0)
+            if returned.kind != 'ReturnStatement' or returned.children.len() != 1:
+                continue
+            let request = returned.children.get(0)
+            if (request.kind != 'PerformExpression' or request.children.len() != 1 or
+                self.effect_key(request.children.get(0)) != operation or self.node_kind(request) != helper.return_type):
+                continue
+            let parts: list[Node] = [...arm.children]
+            parts.set(index, request)
+            let changed: list[Node] = [...statement.children]
+            changed.set(1, Node(arm.kind, arm.value, arm.token, parts))
+            return Node(statement.kind, statement.value, statement.token, changed)
+        return statement
+
+    # The first arm has already been proved to match. Store its guard in a
+    # local so the ordinary optional receiver path decides whether to ask
+    # for an argument. A missing receiver never evaluates a default.
+    fn stage_safe_guard(self, guard: Node, operation: string, pending: list[Node], placeholders: list[string]) -> Option[Node]:
+        if (guard.kind != 'LogicalExpression' or guard.token.value not in ['<', '<=', '>', '>=', '==', '!='] or
+            guard.children.len() != 2 or guard.children.get(1).kind != 'IntegerLiteral'):
+            return None
+        let choice = guard.children.get(0)
+        if choice.kind != 'CoalesceExpression' or choice.children.get(1).kind != 'IntegerLiteral':
+            return None
+        let safe = choice.children.get(0)
+        if safe.kind != 'SafeMemberExpression' or safe.children.get(0).kind != 'Identifier':
+            return None
+        let receiver = safe.children.get(0)
+        let call = safe.children.get(1)
+        if call.kind != 'CallExpression' or call.children.len() > 1:
+            return None
+        let layout = self.layouts.object_layout(option_part(self.node_kind(receiver)))
+        if layout is not LoweredClass or layout.bindings.len() != 0:
+            return None
+        let method = layout.method(call.value)
+        if (method is not ClassMethod or method.is_static or method.signature.parameters.len() != 1 or
+            method.signature.asynchronous or method.signature.generics.names.len() != 0 or user_effects(method.signature)):
+            return None
+        let inputs = call.children
+        if inputs.len() == 0:
+            let parameter = method.signature.parameters.get(0)
+            if parameter.children.len() != 2:
+                return None
+            inputs := [parameter.children.get(1)]
+        let request = inputs.get(0)
+        if (request.kind != 'PerformExpression' or request.children.len() != 1 or
+            self.effect_key(request.children.get(0)) != operation):
+            return None
+        let applied = Node(call.kind, call.value, call.token, inputs)
+        let member = Node(safe.kind, safe.value, safe.token, [receiver, applied])
+        let selected = Node(choice.kind, choice.value, choice.token, [member, choice.children.get(1)])
+        let test = Node(guard.kind, guard.value, guard.token, [selected, guard.children.get(1)])
+        return self.stage_binding(test, 'bool', pending, placeholders)
+
+
+    # A bounded literal range of independent matches needs only one stage
+    # per item. Give every subject a stable value, including when the index
+    # shadows a local outside the loop. Never duplicate a label or a jump.
+    fn expand_guard_iterations(self, commands: list[Node], operation: string, placeholders: list[string]) -> list[Node]:
+        let output: list[Node] = []
+        for step in commands:
+            if step.kind != 'ForStatement' or step.children.len() != 3:
+                output.append(step)
+                continue
+            let source = step.children.get(1)
+            let body = step.children.get(2).children
+            let names = step.children.get(0).children
+            if (source.kind != 'RangeExpression' or source.value != '..' or source.children.len() != 2 or
+                names.len() != 1 or names.get(0).kind != 'IdentifierPattern' or body.len() != 1 or
+                body.get(0).kind != 'MatchStatement' or self.count_effect_requests(body, operation) != 1):
+                output.append(step)
+                continue
+            let lower = source.children.get(0)
+            let upper = source.children.get(1)
+            let statement = body.get(0)
+            let subject = statement.children.get(0)
+            if (lower.kind != 'IntegerLiteral' or upper.kind != 'IntegerLiteral' or
+                lower.value != '0' and not self.positive_loop_count(lower.value) or not self.positive_loop_count(upper.value) or
+                int64(lower.value) >= int64(upper.value) or int64(upper.value) - int64(lower.value) > 8 or
+                self.node_kind(subject) not in ['int32', 'int64'] or subject.kind != 'Identifier' or
+                subject.value != names.get(0).value):
+                output.append(step)
+                continue
+            let direct = true
+            for index in 1..statement.children.len():
+                let arm = statement.children.get(index)
+                let action = arm.children.get(arm.children.len() - 1)
+                if (action.kind != 'CallExpression' or action.value != 'print' or
+                    self.references_loop_index(arm.children, subject.value)):
+                    direct := false
+            if not direct:
+                output.append(step)
+                continue
+            for index in int64(lower.value)..int64(upper.value):
+                let value = Node('IntegerLiteral', `{index}`, subject.token, [])
+                let id = key(value.kind, value.token, value.value)
+                placeholders.append(id)
+                self.kinds.set(id, Annotation { kind: value.kind, token: value.token, value: value.value, inferred: self.node_kind(subject) })
+                let parts: list[Node] = [...statement.children]
+                parts.set(0, value)
+                output.append(Node(statement.kind, statement.value, statement.token, parts))
+        return output

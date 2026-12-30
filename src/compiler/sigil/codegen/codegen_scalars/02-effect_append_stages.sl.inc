@@ -144,10 +144,32 @@
                 suspension.frame_kinds := kinds
                 return true
             if (binding.kind == 'MatchStatement' and binding.value in ['@match.gated', '@match.action'] and
-                stages.len() + 1 == count and cursor > 0 and kinds.get(kinds.len() - 1) == 'bool'):
+                kinds.len() > 0 and kinds.get(kinds.len() - 1) == 'bool'):
                 let selected = self.gated_request(binding)
-                if selected is not Node:
+                if (selected is not Node or selected.children.len() != 1 or self.effect_key(selected.children.get(0)) != operation or
+                    self.count_effect_requests([binding], operation) != 1):
                     return false
+                if stages.len() + 1 < count:
+                    # Compute the next snapshot and gate only after the
+                    # current arm has completed for this resumed branch.
+                    let body = [binding]
+                    cursor += 1
+                    loop cursor < statements.len():
+                        let step = statements.get(cursor)
+                        if step.kind != 'VariableDeclaration' or step.children.len() == 0:
+                            break
+                        let value = step.children.get(step.children.len() - 1)
+                        if not self.suspension_prefix_expression(value):
+                            break
+                        let stored = self.node_kind(step)
+                        if used.contains(step.value) or step.value == '_' or not self.suspension_type(stored):
+                            return false
+                        used.add(step.value)
+                        kinds.append(stored)
+                        body.append(step)
+                        cursor += 1
+                    stages.append(self.binding_stage(body, [], selected))
+                    continue
                 stages.append(self.binding_stage([binding], [], selected))
                 suspension.stages := stages
                 suspension.remainder := self.suspension_remainder(None, statements, cursor)
