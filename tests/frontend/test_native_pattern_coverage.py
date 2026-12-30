@@ -369,3 +369,26 @@ fn main() -> None:
     )
     result = build_and_run(native_codegen, tmp_path)
     assert (result.returncode, result.stdout, result.stderr) == (0, "0\ntext\n4\n0\n", "")
+
+
+@pytest.mark.e2e
+def test_nested_empty_lists_learn_from_siblings_and_fallbacks(native_codegen: Path, tmp_path: Path) -> None:
+    from tests.frontend.test_native_objects import build_and_run
+
+    (tmp_path / "main.sl").write_text(
+        """record Group[T]:
+    rows: list[list[T]]
+    sample: T
+
+fn main() -> None:
+    let n = 1
+    let group = Group { rows: [[]], sample: 2 }
+    let rows = [[n], ...[[]]]
+    print(rows.get(1).len())
+    print(group.rows.get(0).len())
+    print((n == 1 ? None : []) ?? [n])
+""",
+        encoding="utf-8",
+    )
+    result = build_and_run(native_codegen, tmp_path)
+    assert (result.returncode, result.stdout, result.stderr) == (0, "0\n0\n[1]\n", "")

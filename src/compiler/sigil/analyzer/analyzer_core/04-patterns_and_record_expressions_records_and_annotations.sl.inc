@@ -349,7 +349,8 @@
                                help=`Write the type of '{name}'`)
                     return ''
                 let hint = generic ? self.records.substitute(entry.kind, found) : entry.kind
-                let gather = generic and hint.contains('$') and value.kind == 'RecordLiteral'
+                let gather = (generic and hint.contains('$') and (value.kind == 'RecordLiteral' or
+                              value.children.len() > 0 and value.kind in ['ListLiteral', 'MapLiteral', 'SetLiteral', 'TupleLiteral']))
                 let unbound = gather or generic and self.open_depth > 0 and hint.contains('$') and self.needs_collection_context(value)
                 if gather:
                     self.open_depth += 1

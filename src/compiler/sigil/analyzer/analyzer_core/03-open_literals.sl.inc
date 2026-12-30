@@ -1,11 +1,25 @@
     # src/analyzer/open_literals.py. The expression is visited once in its
     # lexical scope. Fill its annotation slots when all arms are known.
     fn close_literal(self, node: Node, target: string) -> None:
+        # A list spread is annotated with its source list, but the element
+        # participates in the surrounding join. Close the source itself.
+        if node.kind == 'SpreadExpression':
+            let source = node.children.get(0)
+            let original = self.open_literals.get(self.open_literal_site(source), '')
+            if original != '':
+                let shape = self.records.base(original)
+                let desired = self.records.apply_type(shape, [target])
+                self.close_literal(source, desired)
+                self.place_enum_choice(node, self.records.apply_type('list', [target]))
+            return
         let site = self.open_literal_site(node)
         let kind = self.open_literals.get(site, '')
         if kind == '':
             return
-        let closed = self.close_type(kind, target)
+        let place = target
+        loop self.records.base(place) == 'Option' and self.records.base(kind) != 'Option':
+            place := self.records.arguments(place).get(0)
+        let closed = self.close_type(kind, place)
         if self.is_open(closed):
             return
         self.open_literals.remove(site)
@@ -48,8 +62,8 @@
                 self.close_literal(node.children.get(index), parts.get(index))
         else if node.kind in ['ListLiteral', 'SetLiteral', 'ArrayLiteral'] and parts.len() > 0:
             for child in node.children:
-                self.close_literal(child, child.kind == 'SpreadExpression' ? closed : parts.get(0))
-        else if node.kind in ['SpreadExpression', 'Parenthesized', 'NamedArgument']:
+                self.close_literal(child, parts.get(0))
+        else if node.kind in ['Parenthesized', 'NamedArgument']:
             self.close_literal(node.children.get(0), closed)
         else if node.kind == 'CallExpression' and node.value in ['Ok', 'Err'] and parts.len() == 2:
             for child in node.children:

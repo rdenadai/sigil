@@ -446,8 +446,10 @@
         let right_arm = node.children.get(2)
         let left_empty = self.needs_collection_context(left_arm)
         let right_empty = self.needs_collection_context(right_arm)
+        let contextual = (left_empty or right_empty or collection_hint.contains('.refined.') or
+                          collection_hint.contains('Option[') or collection_hint.contains('Union['))
         let arm_hint = (self.junction_destination(expected) ? expected :
-                        collection_hint != '' and (left_empty or right_empty or collection_hint.contains('.refined.')) ? collection_hint : hint)
+                        collection_hint != '' and contextual ? collection_hint : hint)
         let previous = self.copy_narrowing(self.narrowed)
         self.apply_condition_facts(node.children.get(0), true)
         let left_context = arm_hint == '' and self.contextual_match(left_arm) ? expected : arm_hint
@@ -545,7 +547,7 @@
                     return kind
         if left == 'none' or right == 'none':
             let payload = left == 'none' ? right : left
-            return self.records.base(payload) == 'Option' ? payload : self.records.apply_type('Option', [payload])
+            return self.records.accepts(payload, 'none') ? payload : self.records.apply_type('Option', [payload])
         if self.records.base(left) == 'Option' and self.records.arguments(left).get(0) == right:
             return left
         if self.records.base(right) == 'Option' and self.records.arguments(right).get(0) == left:
