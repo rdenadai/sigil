@@ -158,6 +158,11 @@ names. Their debug text differs from the Python dataclass representation.
 Use `sigilc --check --format=json` for machine-readable diagnostics.
 `sigilc --test` retains the test executable and its intermediate files.
 
+A syntax error keeps the native layout, the message with `--> file:line:column`, and
+not the reference text `Error: ParserError: ... [Type: X] [Value: Y]`. This
+difference is intended: the exit status agrees, and the native layout is easier to
+read.
+
 ### Test and manage projects with the native CLI
 
 The standalone CLI reads package manifests and lockfiles. It offers `new`,
