@@ -388,9 +388,11 @@
                     let substitutions = self.records.class_bindings(self.records.class_as(instance, ancestor))
                     # The dynamic receiver can escape as its base immediately.
                     # Check the promise of a generic override at construction.
-                    if substitutions.len() > 0 and owner.bases.len() > 0:
+                    if substitutions.len() > 0 and layout.bases.len() > 0:
                         for name, method in owner.methods:
-                            if method.signature.pure and self.find_class_owner(owner, name, true, inherited=true) is ClassLayout:
+                            let selected_owner = self.find_class_owner(layout, name, true)
+                            if (name != 'new' and method.signature.pure and selected_owner is ClassLayout and selected_owner.name == owner.name and
+                                self.find_class_owner(layout, name, true, inherited=true) is ClassLayout):
                                 let check = CopyCall(self.current_signature, method.signature, substitutions, (origin ?? node).token)
                                 check.overrides_only := true
                                 self.copy_calls.append(check)

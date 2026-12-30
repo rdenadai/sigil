@@ -111,7 +111,9 @@
                             caller.pure_methods.append(inherited)
                             changed := true
                     else if not self.check_specialized_method(use, kind, call):
-                        return
+                        if self.unsupported is not None:
+                            return
+                        break
                 call.methods := methods
 
     fn check_specialized_method(self, use: PureMethodUse, kind: string, call: CopyCall) -> bool:
@@ -172,6 +174,10 @@
                                note=failure.note, help='Remove the statement, or drop `pure`')
                     if use.name == 'default' and self.classes.get(self.records.base(kind)) is not ClassLayout:
                         return false
+                if call.overrides_only and not call.target.pure:
+                    return false
+                if self.reported_promise(call.token):
+                    return false
                 self.error(call.token, 'E0393', `'{use.subject}' is declared pure but '{method}' is not`,
                            help=`Remove the effects of '{method}', or use another type`)
             return false
@@ -215,7 +221,24 @@
             return false
         let target = `{owner.node.value}.{use.name}`
         if use.promised:
+            # Inherited class arguments were checked at the declaration
+            # of the base list. Their witness belongs there, not at a call.
+            if call.overrides_only or call.target.class_bindings.contains(use.receiver):
+                let template = self.records.substitute(use.receiver, call.target.class_bindings)
+                let concrete = self.records.substitute(template, call.bindings)
+                for placement in self.pure_protocol_placements:
+                    if placement.concrete != concrete or placement.requirement != use.bound:
+                        continue
+                    if self.reported_promise(placement.token):
+                        return false
             let bound = self.records.shown(use.bound, source_types=true)
+            if use.receiver.starts_with('$'):
+                let requirements = call.target.generics.bounds.get(use.receiver.slice(1, use.receiver.len()), [])
+                if requirements.len() > 1:
+                    let labels: list[string] = []
+                    for requirement in requirements:
+                        labels.append(self.records.shown(requirement, source_types=true))
+                    bound := ' & '.join(labels)
             let note = self.witness_note(owner, home, use.name, failure)
             self.error(call.token, 'E0393', `'{layout.node.value}' does not fit '{bound}': '{target}' is not pure: it {failure.description}`, note=note)
         else:
@@ -224,3 +247,35 @@
             self.error(call.token, 'E0393', `'{use.subject}' is declared pure but '{target}' is not`,
                        note=note, help=`Remove the effects of '{target}', or use another type`)
         return false
+
+    fn inherited_purity_obligations(self, layout: ClassLayout, parent: ClassLayout, parent_type: string, site: Token) -> None:
+        let arguments = self.records.class_bindings(parent_type)
+        for name, bounds in parent.generics.bounds:
+            let concrete = arguments.get(`${name}`, '')
+            if self.classes.get(concrete) is not ClassLayout:
+                continue
+            let names: list[string] = []
+            for requirement in bounds:
+                names.append(self.records.shown(self.records.substitute(requirement, arguments), source_types=true))
+            for requirement in bounds:
+                let bound = self.records.substitute(requirement, arguments)
+                let required = self.records.protocol_layout(bound)
+                if required is RecordLayout:
+                    for method in required.methods.values():
+                        if method.signature.pure:
+                            let placement = ProtocolPlacement(concrete, bound, layout.generics, site)
+                            placement.display := ' & '.join(names)
+                            self.pure_protocol_placements.append(placement)
+                            break
+
+    fn reported_promise(self, site: Token) -> bool:
+        for issue in self.errors:
+            if issue.code == 'E0393' and issue.token.line == site.line and issue.token.column == site.column:
+                return true
+        return false
+
+    fn only_purity_issues(self) -> bool:
+        for issue in self.errors:
+            if issue.code not in ['E0390', 'E0391', 'E0392', 'E0393']:
+                return false
+        return true

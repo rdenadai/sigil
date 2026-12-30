@@ -265,10 +265,15 @@
             self.check_blocking_assignments()
         # Range checks for independent literals survive errors elsewhere in the body.
         self.report_large_floats()
-        if self.errors.len() == 0:
+        # Each specialization contributes a separate purity proof. A
+        # witness failure still leaves the complete call graph intact.
+        if self.only_purity_issues():
+            let prior = self.errors.len()
             self.check_type_flows()
-        if self.errors.len() == 0:
-            self.check_specialized_copies()
+            if prior == self.errors.len():
+                self.check_specialized_copies()
+                if self.only_purity_issues():
+                    self.order_purity_issues(0)
         self.report_stale_callable_defaults()
         if self.errors.len() == 0:
             for issue in self.open_results:

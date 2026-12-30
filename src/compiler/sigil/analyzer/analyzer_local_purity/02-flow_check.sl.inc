@@ -134,6 +134,13 @@
                 let name = subject.starts_with('$') ? subject.slice(1, subject.len()) : subject
                 let target = fact.method
                 let action = `calls '{name}.{target}'`
+                # A pure base promises the operation for every specialization.
+                # Retain it for callers that know the argument at dispatch.
+                if signature.generics.names.contains(name):
+                    let use = PureMethodUse { receiver: subject, bound: '@operation', name: target,
+                                              subject: self.names.get(frame.index, signature.name), promised: false }
+                    if not signature.pure_methods.contains(use):
+                        signature.pure_methods.append(use)
                 return PurityFailure { token: at, code: 'E0393', description: action, action: action, reason: name }
             return None
         for fact in frame.facts.found:
