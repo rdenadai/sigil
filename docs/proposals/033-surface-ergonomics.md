@@ -197,11 +197,12 @@ List and record spread, fixed-tuple call spread, list rest patterns, `?.`, and
 - Use `or` instead of `??`. Rejected because option coalescing has type-specific
   semantics and must not accept arbitrary truthy values.
 
-## Open questions
+## Deferred
 
-- Whether call spread later accepts statically bounded lists in addition to
-  fixed-size tuples.
-- Whether anonymous record spread needs a distinct inferred record type.
+The implemented forms spread fixed-size tuples in calls and named records. Not part of this SEP:
+
+- call spread of statically bounded lists;
+- anonymous record spread, and whether it needs a distinct inferred record type.
 
 ## Status
 
@@ -274,3 +275,7 @@ tuple or option members, and `name := match ...` in an effectful function.
 ### Update — 2026-12-28
 
 - Recorded operator and collection prerequisites and linked related pattern syntax.
+
+### Update — 2026-12-30
+
+- Separated the deferred spread forms from the implemented ones.

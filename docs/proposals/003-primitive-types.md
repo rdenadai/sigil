@@ -133,6 +133,11 @@ or `float64`; missing components default to `0.0`, and components are stored
 as `float64`. A complex value cannot be cast to a real, string, or boolean
 type.
 
+> **Accepted change, not implemented:** [SEP-095](095-complex-numbers-as-elements.md) adds
+> `complex.parse`, text input for `complex(...)`, the methods `real`, `imag` and `conjugate`, and
+> `complex` as an element of collections and matrices. The text above is what the compiler does
+> today.
+
 Conversions to `byte` trap when the value is negative, at least `256`, NaN,
 or otherwise outside the byte range. They never wrap modulo `256`. Binary
 integer arithmetic with a `byte` zero-extends it to `int32` or to `int64`
@@ -170,3 +175,7 @@ let bytes: byte = byte(255)
 
 - Indexed primitive types under both language fundamentals and the type system. Linked
   operators and custom literals.
+
+### Update — 2026-12-30
+
+- Linked the accepted complex number changes of SEP-095.

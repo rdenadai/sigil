@@ -218,9 +218,9 @@ row tail to keep the caller's type.
 - Canonical NaN and signed-zero equality for rows: rejected. Rows compare like
   the records they hold.
 
-## Open questions
+## Resolved questions
 
-All resolved on 2026-12-18:
+Resolved on 2026-12-18:
 
 - Representation: an anonymous field-only protocol, not an erased handle.
 - C ABI: none in v1.
@@ -255,3 +255,7 @@ guide page is [Row types](../lang/03-advanced/07-row-types.md).
 
 - Recorded records as the foundation for row polymorphism and linked protocols and the
   FFI.
+
+### Update — 2026-12-30
+
+- Renamed the section of settled questions.

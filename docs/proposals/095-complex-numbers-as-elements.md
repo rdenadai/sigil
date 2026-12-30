@@ -178,7 +178,9 @@ denotes matrix multiplication. The reduced shapes, column layout and
 descending order of values follow SEP-098. `cholesky` and `eigh` require
 Hermitian input. Check against the conjugate transpose using SEP-098's
 symmetry tolerance, then average `a` and `H(a)` when the difference is within
-tolerance. A failure of that check stops the program with the shape or input
+tolerance. As for real input, the shape is checked first and a NaN or an infinity
+before the Hermitian check ([SEP-098](098-decompositions.md#when-there-is-no-answer)).
+A failure of the Hermitian check stops the program with the shape or input
 diagnostic, as for real symmetric input. `cholesky` uses the existing
 `LinalgError` for a matrix that fails the positive-definite or conditioning
 check. QR chooses real nonnegative diagonal entries in `r`. For `svd` and
@@ -425,3 +427,7 @@ fn main() -> Result[None, Error]:
 - Recorded the accepted complex element design and its dependencies on primitives,
   collections and matrices. Linked decompositions directly.
 - Set the approval milestone to 2026-12-26. The implementation remains pending.
+
+### Update — 2026-12-30
+
+- The Hermitian check comes after the shape and nonfinite checks, as for real input.

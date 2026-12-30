@@ -253,9 +253,7 @@ coverage program.
 - Make `test` a hard keyword. Rejected because existing code uses `test` as a
   name.
 
-## Open questions
-
-None. Resolved:
+## Resolved questions
 
 - JSON test results use a new schema, `sigilc.tests/1`, next to
   `sigilc.diagnostics/1`.
@@ -288,3 +286,7 @@ tests, and coverage.
 
 - Linked the test runner to function declarations, package tooling and property-based
   testing.
+
+### Update — 2026-12-30
+
+- Renamed the section of settled questions.
