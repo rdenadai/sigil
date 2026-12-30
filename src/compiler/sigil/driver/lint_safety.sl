@@ -233,6 +233,8 @@ class ReferenceRules:
         let before: set[string] = {}
         for reference in self.known:
             before.add(reference_key(reference))
+        # ForBindings is the first child of a for loop. Visiting its patterns
+        # forgets shadowed owners and targets before the iterable and body.
         self.visit_all(node.children)
         let kept: list[Reference] = []
         for reference in self.known:
