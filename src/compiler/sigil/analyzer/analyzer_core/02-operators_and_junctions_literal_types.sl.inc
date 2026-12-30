@@ -359,8 +359,9 @@
                           self.expression_type(value, hint))
             if actual == '':
                 return ''
-            let kind = hint.contains('.refined.') or actual.contains('.refined.') ? self.collection_placement(hint, actual, value) :
-                       self.fit_generic_argument(hint, actual, value)
+            let contextual = (hint.contains('.refined.') or actual.contains('.refined.') or
+                              self.records.base(hint) == 'Option' and not hint.contains('$'))
+            let kind = contextual ? self.collection_placement(hint, actual, value) : self.fit_generic_argument(hint, actual, value)
             if kind == '':
                 return ''
             if (assignment is Node and (hint == 'int8' and kind in ['int32', 'int64'] or hint == 'int32' and kind == 'int64')
