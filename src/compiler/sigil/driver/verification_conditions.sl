@@ -132,10 +132,63 @@ class VerificationConditions:
         let length = self.named_term(ProofTerm { kind: 'int64', value: `(ite {condition} {yes.length} {no.length})` })
         return self.named_term(ProofTerm { kind: 'string', value: `(ite {condition} {yes.value} {no.value})`, length: length.value })
 
+    fn text_pattern(self, pattern: Node, subject: ProofTerm) -> string:
+        if pattern.kind == 'WildcardPattern':
+            return 'true'
+        if pattern.kind == 'OrPattern':
+            let any_match = 'false'
+            for choice in pattern.children:
+                any_match := either(any_match, self.text_pattern(choice, subject))
+            return any_match
+        if pattern.kind == 'StringLiteral':
+            let known = self.text_literal(pattern)
+            return both(`(= {subject.length} {known.length})`, `(= {subject.value} {known.value})`)
+        let _ = self.unsupported_at(pattern, 'it uses an unmodeled string pattern')
+        return 'false'
+
+    fn text_match(self, node: Node, depth: int64) -> ProofTerm:
+        let subject = self.term(node.children.get(0), depth)
+        if subject.kind != 'string':
+            return self.unsupported_at(node, 'it matches an unmodeled subject')
+        let outer = self.path_condition
+        let pending = 'true'
+        let kind = self.kind_of(node)
+        let result = ProofTerm { kind: '', value: '' }
+        for index in 1..node.children.len():
+            let arm = node.children.get(index)
+            let pattern = self.text_pattern(arm.children.get(0), subject)
+            let taken = both(pending, pattern)
+            self.path_condition := both(outer, taken)
+            if arm.children.len() == 3:
+                let guard = self.term(arm.children.get(1), depth)
+                if guard.kind != 'bool':
+                    self.path_condition := outer
+                    return self.unsupported_at(arm, 'it uses an unmodeled match guard')
+                taken := both(taken, guard.value)
+                self.path_condition := both(outer, taken)
+            let value = self.term(arm.children.get(arm.children.len() - 1), depth)
+            self.path_condition := outer
+            if not ((kind == value.kind and kind in ['string', 'bool']) or
+                    (integer_type(kind) and integer_type(value.kind))):
+                return self.unsupported_at(arm, 'it returns an unmodeled match value')
+            if result.kind == '':
+                result := ProofTerm { ...value, kind: kind }
+            else if kind == 'string':
+                result := self.text_choice(taken, value, result)
+            else:
+                result := self.named_term(ProofTerm { kind: kind, value: `(ite {taken} {value.value} {result.value})` })
+            # A failed guard leaves the subject available to later arms.
+            if pattern == 'true' and arm.children.len() == 2:
+                return result
+            pending := self.named_term(ProofTerm { kind: 'bool', value: both(pending, negated(taken)) }).value
+        return self.unsupported_at(node, 'it lacks an unconditional fallback for text')
+
     fn term(self, node: Node, depth: int64 = 0) -> ProofTerm:
         self.steps += 1
         if depth >= 128 or self.steps >= 20000:
             return self.unsupported_at(node, 'it exceeds the verification expression limit')
+        if node.kind == 'MatchExpression':
+            return self.text_match(node, depth + 1)
         if node.kind == 'StringLiteral' and self.kind_of(node) != 'char':
             return self.text_literal(node)
         if node.kind == 'StringTemplate' and node.children.len() == 1 and node.children.get(0).kind == 'TemplateText':
@@ -294,7 +347,23 @@ class VerificationConditions:
         self.facts.append(`(define-fun {name} () {sort} {term.value})`)
         return ProofTerm { ...term, value: name }
 
-    fn parameter(self, parameter: Node, kind: string) -> bool:
+    fn parameter(self, parameter: Node, kind: string, property_test: bool) -> bool:
+        if kind == 'string' and not property_test:
+            # An identity is meaningful only at a given length. Report the
+            # length in counterexamples, never the solver's private identity.
+            let length = `v{self.names.len() + 1}`
+            let identity = `text_{length}`
+            self.facts.append(`(declare-const {length} Int)`)
+            self.facts.append(`(declare-const {identity} Int)`)
+            self.facts.append(`(assert (and (<= 0 {length}) (<= {length} 281474976710656)))`)
+            self.facts.append(`(assert (=> (= {length} 0) (= {identity} 0)))`)
+            let text = ProofTerm { kind: kind, value: identity, length: length }
+            self.values.set(parameter.value, text)
+            self.original.set(parameter.value, text)
+            self.parameter_names.append(parameter.value)
+            self.parameter_kinds.append(kind)
+            self.names.append(length)
+            return true
         if kind != 'bool' and not integer_type(kind):
             let _ = self.unsupported_at(parameter, `it takes a parameter of type {kind}`)
             return false
@@ -494,7 +563,7 @@ class VerificationConditions:
             let parameter = signature.parameters.get(index)
             let kind = signature.parameter_types.get(index)
             let storage = property_test ? refinement_storage(kind) : kind
-            if not self.parameter(parameter, storage):
+            if not self.parameter(parameter, storage, property_test):
                 return self.result()
             if storage != kind and not self.property_domain(unit, parameter, kind):
                 return self.result()

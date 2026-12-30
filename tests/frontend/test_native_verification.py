@@ -191,3 +191,44 @@ fn main() -> None:
     assert done.returncode < 0
     assert done.stdout == "4\nfalse\n"
     assert "integer overflow" in done.stderr
+
+
+def test_native_string_match_preserves_guard_order_and_identity(native_check_binary: Path, tmp_path: Path) -> None:
+    import shutil
+
+    if not shutil.which("z3"):
+        pytest.skip("requires z3")
+    source = tmp_path / "strings.sl"
+    source.write_text(
+        """pure fn classify(text: string, active: bool) -> int32:
+    ensures (result == 1) == (active and (text == 'a' or text == 'b'))
+    ensures (result == 2) == (not active and text == 'a')
+    ensures result != 3 or text.len() == 0
+    return match text:
+        'a' or 'b' if active => 1
+        'a' => 2
+        '' => 3
+        _ => 0
+
+pure fn empty(text: string) -> bool:
+    ensures result == (text == '')
+    return text.len() == 0
+
+pure fn same_size(text: string) -> bool:
+    ensures result == (text == 'a')
+    return text.len() == 1
+""",
+        encoding="utf-8",
+    )
+    result = subprocess.run(
+        [native_check_binary, "check", "--verify", "--format=json", source.name],
+        cwd=tmp_path,
+        capture_output=True,
+        text=True,
+        timeout=60,
+        check=False,
+    )
+    assert (result.returncode, result.stderr) == (0, "")
+    (diagnostic,) = json.loads(result.stdout)["diagnostics"]
+    assert (diagnostic["code"], diagnostic["line"]) == ("E0425", 16)
+    assert diagnostic["note"] == "counterexample: len(text) = 1"
