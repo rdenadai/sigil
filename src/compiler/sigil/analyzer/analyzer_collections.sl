@@ -137,7 +137,7 @@ export fn collection_method(family: string, name: string, element: string, value
         returns := 'bool'
     else if family == 'array':
         if name == 'get':
-            types := supplied == 2 ? ['int64', element] : ['int64']
+            types := supplied >= 2 ? ['int64', element] : ['int64']
             returns := element
         else if name == 'set':
             types := ['int64', element]
@@ -148,7 +148,7 @@ export fn collection_method(family: string, name: string, element: string, value
             returns := 'bool'
     else:
         if name == 'get':
-            types := supplied == 2 ? ['int64', element] : ['int64']
+            types := supplied >= 2 ? ['int64', element] : ['int64']
             returns := element
         else if name == 'append':
             types := [element]

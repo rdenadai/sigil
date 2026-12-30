@@ -199,3 +199,46 @@
             return ''
         self.annotate(node, 'bool', '@tuple-membership', ','.join(positions))
         return 'bool'
+
+    # MapPart is a required compile-time selector when supplied. Validate
+    # it before checking the argument types, as it determines the signature.
+    fn map_selector_mode(self, member: Node, arguments: list[Node]) -> string:
+        let selector: Option[Node] = None
+        let positional: int64 = 0
+        for argument in arguments:
+            if argument.kind == 'NamedArgument':
+                if argument.value != 'by':
+                    continue
+                if selector is Node:
+                    self.error(argument.token, 'E0363', `Argument 'by' was provided more than once`)
+                    return ''
+                selector := argument.children.get(0)
+            else:
+                positional += 1
+                if positional == 2:
+                    selector := argument
+        if selector is not Node:
+            return 'key'
+        let written = selector
+        loop written.kind == 'Parenthesized' and written.children.len() == 1:
+            written := written.children.get(0)
+        let direct = written.kind == 'ClassMemberAccess' and written.value == 'MapPart' and written.children.len() == 1
+        let enumeration = self.records.enum_type('MapPart')
+        let hidden = self.lookup('MapPart') >= 0 or self.imported_name('MapPart') or (
+            enumeration is EnumLayout and enumeration.name != 'sigil_module_3_std_8_language_4_core___MapPart')
+        if not direct or hidden:
+            let help = hidden ? 'This module has its own MapPart; give it another name' : ''
+            self.error(written.token, 'E0344', `map.contains argument 'by' must be written as MapPart.Key or MapPart.Value`, help=help)
+            return ''
+        let part = written.children.get(0)
+        if part.value not in ['Key', 'Value'] or part.children.len() != 0:
+            self.error(written.token, 'E0344', `map.contains argument 'by' must be written as MapPart.Key or MapPart.Value`)
+            return ''
+        let mode = part.value.lower()
+        if arguments.len() == 1:
+            self.error(member.token, 'E0306', `Missing required argument '{mode}'`, help=`Provide argument '{mode}'`)
+            return ''
+        if arguments.len() > 2:
+            self.error(member.token, 'E0306', `'contains' expects 2 arguments, got {arguments.len()}`, help='Provide 2 arguments')
+            return ''
+        return mode

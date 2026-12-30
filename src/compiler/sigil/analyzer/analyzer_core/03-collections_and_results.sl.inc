@@ -386,29 +386,15 @@
                     if not self.callable_operands(member, arguments):
                         return ''
                     break
-        if map_contains and arguments.len() == 2:
-            let index = map_needle_index(arguments)
-            let mode_argument = arguments.get(1 - index)
-            if mode_argument.kind == 'NamedArgument' and mode_argument.value != 'by':
-                self.skip(mode_argument.token)
+        if map_contains:
+            mode := self.map_selector_mode(member, arguments)
+            if mode == '':
                 return ''
-            let written = mode_argument.kind == 'NamedArgument' ? mode_argument.children.get(0) : mode_argument
-            loop written.kind == 'Parenthesized' and written.children.len() == 1:
-                written := written.children.get(0)
-            let selector = written.kind == 'ClassMemberAccess' and written.value == 'MapPart' and written.children.len() == 1
-            let enumeration = self.records.enum_type('MapPart')
-            let hidden = self.lookup('MapPart') >= 0 or self.imported_name('MapPart') or (
-                enumeration is EnumLayout and enumeration.name != 'sigil_module_3_std_8_language_4_core___MapPart')
-            if not selector or hidden:
-                let help = hidden ? 'This module has its own MapPart; give it another name' : ''
-                self.error(written.token, 'E0344', `map.contains argument 'by' must be written as MapPart.Key or MapPart.Value`, help=help)
-                return ''
-            let part = written.children.get(0)
-            if part.value not in ['Key', 'Value'] or part.children.len() != 0:
-                self.error(written.token, 'E0344', `map.contains argument 'by' must be written as MapPart.Key or MapPart.Value`)
-                return ''
-            mode := part.value.lower()
-            arguments := [arguments.get(index)]
+            if arguments.len() == 2:
+                let index = map_needle_index(arguments)
+                let part = arguments.get(1 - index)
+                if part.kind != 'NamedArgument' or part.value == 'by':
+                    arguments := [arguments.get(index)]
         for argument in arguments:
             if argument.kind in ['SpreadExpression', 'TypeArguments']:
                 self.skip(argument.token)
@@ -416,16 +402,16 @@
         let needle = map_contains and mode == 'value' ? value : element
         if member.value == 'contains' and not self.require_equality(needle, member.token):
             return ''
-        let shape = collection_method(family, member.value, needle, value, arguments.len(), member.token, by_value=map_contains and mode == 'value')
+        let only_fallback = (family == 'map' and member.value == 'get' and arguments.len() == 1 and
+                             arguments.get(0).kind == 'NamedArgument' and arguments.get(0).value != 'key')
+        let supplied = only_fallback ? 2 : arguments.len()
+        let shape = collection_method(family, member.value, needle, value, supplied, member.token, by_value=map_contains and mode == 'value')
         if shape is not Signature:
             let noun = family == 'map' ? 'map' : 'collection'
             if member.value == 'get_or':
                 self.skip(member.token)
                 return ''
             self.error(member.token, 'E0362', `Unknown {noun} member '{member.value}'`)
-            return ''
-        if map_contains and arguments.len() != 1:
-            self.skip(member.token)
             return ''
         let returns = shape.return_type
         if returns == 'option:element':
@@ -459,7 +445,7 @@
     fn require_equality(self, kind: string, token: Token) -> bool:
         if text_scalar(kind) or kind == 'none' or kind.starts_with('$'):
             return true
-        let message = `Cannot compare values of type {self.records.shown(kind)}`
+        let message = `Cannot compare values of type {self.records.shown(kind, source_types=true)}`
         return self.check_equality_parts(kind, token, message, {})
 
     fn check_equality_parts(self, kind: string, token: Token, message: string, seen: set[string]) -> bool:
@@ -468,7 +454,7 @@
         let owner = self.records.root_method(kind, 'equals')
         if owner is ClassLayout:
             if not self.records.has_core_method(kind, 'equals'):
-                let display = self.records.shown(kind)
+                let display = self.records.shown(kind, source_types=true)
                 self.error(token, 'E0300', message,
                     note=`'{display}.equals' does not have the signature that the built-in operation calls`,
                     help='Declare it as `fn equals(self, other: Self) -> bool`, or give the method another name')
