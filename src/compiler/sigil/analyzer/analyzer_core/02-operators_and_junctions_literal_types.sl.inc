@@ -204,6 +204,11 @@
                         continue
                     if self.reject_protocol_literal(node, family, element, placed):
                         return ''
+                    if element != 'none' and placed != 'none':
+                        let inferred = self.records.union_type([element, placed])
+                        let issue = self.records.union_issue(inferred, node.token)
+                        if issue is AnalysisIssue:
+                            return self.annotation_issue(issue)
                 self.skip(item.token)
                 return ''
             element := placed

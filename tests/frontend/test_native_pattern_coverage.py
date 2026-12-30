@@ -119,3 +119,29 @@ def test_variadic_tuple_rest_needs_its_own_refinement_check(
     (error,) = json.loads(result.stdout)["diagnostics"]
     assert (error["code"], error["message"]) == ("E0300", message)
     assert (error["line"], error["column"]) == position
+
+
+@pytest.mark.parametrize(
+    ("prefix", "value"),
+    [
+        ("", "lambda x: int32 -> int32 => x"),
+        ("", "any(1, 2)"),
+        ("", "1..3"),
+        ("fn run() -> Iterator[int32]:\n    yield 1\n", "run()"),
+        ("fn run() -> Result[int32, string]:\n    return Ok(1)\n", "run()"),
+    ],
+)
+def test_inferred_union_checks_storage_at_list_literal(
+    native_check_binary: Path, tmp_path: Path, prefix: str, value: str
+) -> None:
+    from tests.analyzer.purity.programs import errors
+
+    source = prefix + f"fn main() -> None:\n    let mixed = ['a', {value}]\n"
+    reference = errors(tmp_path, source)
+    assert [code for code, _, _ in reference] == ["E0300"]
+    (tmp_path / "main.sl").write_text(source)
+    result = run_check(native_check_binary, tmp_path, "--format=json", "main.sl")
+    assert result.returncode == 0, result.stderr
+    diagnostics = json.loads(result.stdout)["diagnostics"]
+    assert [(d["code"], d["line"], d["message"]) for d in diagnostics] == reference
+    assert diagnostics[0]["column"] == 17
