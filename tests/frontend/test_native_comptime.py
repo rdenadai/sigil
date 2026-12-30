@@ -577,3 +577,24 @@ fn main() -> None:
     )
     result = build_and_run(native_codegen, tmp_path)
     assert (result.returncode, result.stdout, result.stderr) == (0, "5\n80\n", "")
+
+
+@pytest.mark.e2e
+def test_native_comptime_concrete_variant_result(native_codegen: Path, tmp_path: Path) -> None:
+    (tmp_path / "main.sl").write_text(
+        """enum Val[T]:
+    P { a: int64 } -> Val[int64]
+    L { a: list[T] } -> Val[list[T]]
+fn f() -> int64:
+    let v = Val.P { a: 4 }
+    return match v:
+        P { a: n } => n
+const T = comptime f()
+
+fn main() -> None:
+    print(T)
+""",
+        encoding="utf-8",
+    )
+    result = build_and_run(native_codegen, tmp_path)
+    assert (result.returncode, result.stdout, result.stderr) == (0, "4\n", "")

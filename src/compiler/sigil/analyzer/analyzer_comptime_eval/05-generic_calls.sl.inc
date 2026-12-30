@@ -144,10 +144,11 @@
             return Err(unsupported(written))
         for index in 0..written.children.len():
             let argument = written.children.get(index)
-            if argument.kind == 'TypeNamedArgument':
+            let named = argument.kind == 'TypeNamedArgument'
+            let name = named ? argument.value : names.get(index)
+            if not names.contains(name) or types.contains(name):
                 return Err(unsupported(argument))
-            let name = names.get(index)
-            let kind = self.bound_annotation(argument, caller)
+            let kind = self.bound_annotation(named ? argument.children.get(0) : argument, caller)
             if kind == '' or kind.contains('$'):
                 return Err(unsupported(argument))
             self.import_constant_type(kind, target)

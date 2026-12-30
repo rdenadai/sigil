@@ -194,19 +194,35 @@
         let names = layout.source_name.split('.')
         let variant = enumeration is EnumLayout ? names.get(names.len() - 1) : ''
         # A variant returning E[list[T]] stores T, not the entire list.
+        let count = node.children.len()
         let arguments = self.records.arguments(contextual)
-        if enumeration is EnumLayout:
+        if count > 0 and node.children.get(count - 1).kind == 'TypeArguments':
+            count -= 1
+            arguments := []
+            for annotation in node.children.get(count).children:
+                let kind = self.bound_annotation(annotation, locals)
+                if kind == '':
+                    return Err(unsupported(annotation))
+                arguments.append(kind)
+            contextual := self.records.apply_type(result, arguments)
+        if enumeration is EnumLayout and arguments.len() > 0:
             let matched = self.records.variant_arguments(enumeration, variant, contextual)
             if matched is None:
                 return Err(unsupported(node))
             arguments := matched ?? []
-        if layout.generics.names.len() != arguments.len():
-            return Err(unsupported(node))
-        let bindings = self.records.bindings(layout, self.records.apply_type(layout.name, arguments))
+        let generic = layout.generics.names.len() > 0
+        let bindings: map[string, string] = {}
+        if generic and arguments.len() == layout.generics.names.len():
+            bindings := self.records.bindings(layout, self.records.apply_type(layout.name, arguments), true)
         let values: map[string, ConstantValue] = {}
-        for argument in node.children:
+        for position in 0..count:
+            let argument = node.children.get(position)
             if argument.kind == 'SpreadExpression':
                 let value = try self.evaluate(argument.children.get(0), locals, depth, contextual)
+                if generic and self.records.base(value.kind) == layout.name:
+                    for name, part in self.records.bindings(layout, value.kind):
+                        if not bindings.contains(name):
+                            bindings.set(name, part)
                 for index in 0..value.fields.len():
                     values.set(value.fields.get(index), value.items.get(index))
                 continue
@@ -216,8 +232,23 @@
             if field is not RecordField:
                 return Err(unsupported(argument))
             let kind = self.records.substitute(field.kind, bindings)
-            let source = try self.evaluate(argument.children.get(0), locals, depth, kind)
+            let source = try self.evaluate(argument.children.get(0), locals, depth, kind.contains('$') ? '' : kind)
+            if generic and kind.contains('$'):
+                let inferred: map[string, string] = {}
+                if self.records.infer(field.kind, source.kind, bindings, inferred) != '':
+                    return Err(unsupported(argument))
+                for name, part in inferred:
+                    bindings.set(name, part)
+                kind := self.records.substitute(field.kind, bindings)
             values.set(field.name, try self.snapshot(try self.coerce_constant(kind, source, depth), depth))
+        if generic:
+            let concrete: list[string] = []
+            for name in layout.generics.names:
+                concrete.append(bindings.get(name, 'Unknown'))
+            contextual := enumeration is EnumLayout ? self.records.variant_result(enumeration, variant, concrete) :
+                          self.records.apply_type(layout.name, concrete)
+            if contextual.contains('Unknown'):
+                return Err(unsupported(node))
         let fields: list[string] = []
         let items: list[ConstantValue] = []
         for field in layout.fields:
