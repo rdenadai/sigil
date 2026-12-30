@@ -76,7 +76,8 @@
                         a := a.items.get(0)
                     if self.records.base(b.kind) == 'Option':
                         b := b.items.get(0)
-                return constant_binary(operator, a, b, hint)
+                let equal = try self.constant_equal(a, b, depth)
+                return Ok(boolean_value(operator == '==' ? equal : not equal))
             return constant_binary(operator, left, right, hint)
         return constant_unary(operator, left)
 

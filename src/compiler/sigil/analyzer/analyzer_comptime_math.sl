@@ -210,8 +210,7 @@ fn real_binary(operator: string, left: ConstantValue, right: ConstantValue, hint
     let wider = hint == 'float64' or left.kind in ['int64', 'float64'] or right.kind in ['int64', 'float64']
     let kind = wider ? 'float64' : 'float32'
     if operator == '/':
-        if b == 0.0:
-            return Err(constant_failure('division by zero'))
+        # Floating division has the same IEEE 754 semantics as emitted fdiv.
         return floating_value(kind, a / b)
     return match operator:
         '+' => floating_value(kind, a + b)

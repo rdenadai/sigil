@@ -122,19 +122,25 @@
         let kind = self.records.apply_type(family, mapping ? [key_kind, item_kind] : [key_kind])
         return Ok(ConstantValue(kind, items=items))
 
+    fn constant_equal(self, a: ConstantValue, b: ConstantValue, depth: int64) -> Result[bool, ConstantProblem]:
+        self.steps += 1
+        if self.steps > MAX_STEPS or depth > MAX_DEPTH:
+            return Err(step_limit())
+        let family = self.records.base(a.kind)
+        if (self.records.enum_type(a.kind) is EnumLayout or self.records.get(a.kind) is RecordLayout or
+            family in ['tuple', 'Option', 'Result', 'Union']):
+            if a.kind != b.kind or a.variant != b.variant or a.items.len() != b.items.len():
+                return Ok(false)
+            for index in 0..a.items.len():
+                if not (try self.constant_equal(a.items.get(index), b.items.get(index), depth + 1)):
+                    return Ok(false)
+            return Ok(true)
+        return Ok((try constant_binary('==', a, b)).number != 0)
+
     fn hashed_index(self, items: list[ConstantValue], needle: ConstantValue, mapping: bool) -> Result[int64, ConstantProblem]:
         let stride: int64 = mapping ? 2 : 1
-        let kind = needle.kind
-        if not integer_type(kind) and not floating_type(kind) and kind not in ['bool', 'string', 'char']:
-            return Err(ConstantProblem { message: `comptime cannot compare hashed keys of type '{kind}' yet` })
         for position in range(0, items.len(), stride):
-            self.steps += 1
-            if self.steps > MAX_STEPS:
-                return Err(step_limit())
-            let key = items.get(position)
-            let same = (kind == 'string' ? key.text == needle.text :
-                floating_type(kind) ? key.real == needle.real : key.number == needle.number)
-            if same:
+            if try self.constant_equal(items.get(position), needle, 0):
                 return Ok(position)
         return Ok(-1)
 
@@ -307,6 +313,12 @@
                 'TAU' => floating_value('float64', math.TAU)
                 'E' => floating_value('float64', math.E)
                 _ => Err(unsupported(member))
+        if member.value == 'pow' and member.children.len() == 2:
+            let base = try self.evaluate(member.children.get(0), locals, depth, 'float64')
+            let exponent = try self.evaluate(member.children.get(1), locals, depth, 'float64')
+            let x = (try constant_cast('float64', base)).real
+            let y = (try constant_cast('float64', exponent)).real
+            return floating_value('float64', math.pow(x, y))
         if member.children.len() != 1:
             return Err(unsupported(member))
         let input = try self.evaluate(member.children.get(0), locals, depth, 'float64')
