@@ -1,3 +1,4 @@
+import std.chrono.time as comptime_clock
 import std.numbers.math as math
 import std.formats.encoding as encoding
 import std.formats.regex as regex
@@ -76,6 +77,7 @@ class ConstantScope:
         return value
 
 class ConstantControl:
+    pub restart: Option[ConstantScope] = None
     pub kind: string
     pub value: Option[ConstantValue]
 
@@ -103,6 +105,9 @@ class ConstantClosure:
         self.address = address
 
 export class ConstantEvaluator:
+    tail_function: Option[Signature] = None
+    tail_entries: int64 = 0
+    tail_started: comptime_clock.Instant = comptime_clock.monotonic()
     functions: map[string, Signature]
     globals: map[string, ConstantValue]
     records: RecordLayouts

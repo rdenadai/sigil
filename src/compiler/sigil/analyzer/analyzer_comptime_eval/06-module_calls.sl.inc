@@ -80,7 +80,10 @@
         if named:
             self.call_trace.append(signature.name)
         self.enter_comptime_module(defining_module)
-        let outcome = self.run_constant_body(signature.body, locals, depth, result_kind)
+        let outer_tail = self.tail_function
+        self.tail_function := self.constant_tail_candidate(signature)
+        let outcome = self.execute_constant_entries(signature, locals, depth, result_kind)
+        self.tail_function := outer_tail
         let reported: Result[ConstantControl, ConstantProblem] = match outcome:
             Err(problem) => Err(self.note_call_trace(problem))
             _ => outcome

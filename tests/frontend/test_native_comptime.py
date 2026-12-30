@@ -665,4 +665,13 @@ fn main() -> None:
         encoding="utf-8",
     )
     result = build_and_run(native_codegen, tmp_path)
-    assert (result.returncode, result.stdout, result.stderr) == (0, "9\\n", "")
+    assert (result.returncode, result.stdout, result.stderr) == (0, "9\n", "")
+
+
+@pytest.mark.e2e
+def test_native_comptime_reuses_scalar_tail_frame(native_codegen: Path, tmp_path: Path) -> None:
+    from tests.codegen.test_tail_recursion import DEEP_RECURSION
+
+    (tmp_path / "main.sl").write_text(DEEP_RECURSION, encoding="utf-8")
+    result = build_and_run(native_codegen, tmp_path)
+    assert (result.returncode, result.stdout, result.stderr) == (0, "500000\n", "")

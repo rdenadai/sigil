@@ -366,6 +366,9 @@
                     return Err(unsupported(statement))
                 continue
             if statement.kind == 'ReturnStatement' and statement.children.len() == 1:
+                let routine = self.tail_function
+                if routine is Signature:
+                    return self.constant_return(statement.children.get(0), locals, depth + 1, hint, routine)
                 let value = try self.evaluate(statement.children.get(0), locals, depth + 1, hint)
                 return Ok(ConstantControl('return', value))
             if statement.kind == 'ReturnStatement' and statement.children.len() == 0:
