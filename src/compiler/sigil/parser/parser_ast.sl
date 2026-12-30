@@ -45,11 +45,15 @@ export fn depth_issue(nodes: list[Node]) -> Option[ParseIssue]:
         let depth = depths.get(depths.len() - 1)
         let _ = pending.pop()
         let _ = depths.pop()
-        # Block wrappers are removed when the wire tree is adapted.
-        if node.kind != 'Block' and depth > MAX_TREE_DEPTH:
+        # Blocks and length wrappers disappear in the semantic tree.
+        # An effect list becomes metadata, not another nested type.
+        if node.kind == 'EffectList':
+            continue
+        let transparent = node.kind == 'Block' or node.kind == 'ArrayLength'
+        if not transparent and depth > MAX_TREE_DEPTH:
             return ParseIssue { message: 'Source nests too deeply', token: node.token, code: 'E0415',
                 help: 'Give a part of the expression a name, or move a part of the code to a function' }
-        let child_depth = node.kind == 'Block' ? depth : depth + 1
+        let child_depth = transparent ? depth : depth + 1
         for child in node.children:
             pending.append(child)
             # The wire stores a type as a child. In the semantic shape it

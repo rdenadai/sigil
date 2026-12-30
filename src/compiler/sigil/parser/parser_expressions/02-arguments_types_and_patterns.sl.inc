@@ -279,60 +279,52 @@
             return Ok(Node('GroupedReturnType', '', open, [part]))
         return self.annotation(0, false)
 
-    fn nested_constructor(self, token: Token) -> bool:
-        return (token.kind == 'IDENTIFIER' and token.value != 'Task') or token.kind in ['LIST', 'SET', 'TUPLE']
-
-    fn generic_depth(self) -> int64:
-        let start = self.position
-        let cursor = start
-        loop self.nested_constructor(self.tokens.get(cursor)) and self.tokens.get(cursor + 1).kind == '[':
-            cursor += 2
-        let count = (cursor - start) // 2
-        if count < 16:
-            return 0
-        # Retain the innermost generic, which may have several arguments.
-        let depth = count
-        loop self.tokens.get(cursor).kind != 'EOF' and depth >= count:
-            let kind = self.tokens.get(cursor).kind
-            if kind == '[':
-                depth += 1
-            if kind == ']':
-                depth -= 1
-            cursor += 1
-        if depth != count - 1:
-            return 0
-        for index in cursor..(cursor + count - 1):
-            if self.tokens.get(index).kind != ']':
-                return 0
-        return count - 1
-
-    fn nested_generics(self, count: int64, depth: int64) -> Result[Node, ParseIssue]:
-        let names: list[Token] = []
-        for _ in 0..count:
-            let name = self.advance()
-            if names.len() <= MAX_TREE_DEPTH:
-                names.append(name)
-            let _ = self.advance()
-        let nested = try self.annotation(depth + 1)
-        for _ in names.len()..count:
-            let _ = try self.take(']')
-        let index = names.len()
-        loop index > 0:
-            let _ = try self.take(']')
-            index -= 1
-            let name = names.get(index)
-            nested := Node('TypeAnnotation', name.kind == 'IDENTIFIER' ? name.value : name.kind, name, [nested])
-        return Ok(nested)
-
+    # A type can have several nested arguments at each level. Keep unfinished
+    # constructors on the heap and attach children in source order. Named
+    # arguments are one-child frames, and array extents stay expressions.
     pub fn annotation(self, depth: int64 = 0, effectful: bool = true) -> Result[Node, ParseIssue]:
+        let parents: list[Node] = []
+        loop:
+            if parents.len() > 0 and self.peek().kind == 'IDENTIFIER' and self.tokens.get(self.position + 1).kind == '=':
+                let parent = parents.get(parents.len() - 1).token.kind
+                if parent != 'ANY' and parent != 'ALL' and parent != 'ARRAY':
+                    let name = self.advance()
+                    let _ = self.advance()
+                    parents.append(Node('TypeNamedArgument', name.value, name, []))
+            let part = try self.annotation_head(depth + parents.len())
+            if part.kind == 'OpenType':
+                parents.append(part)
+                continue
+            loop parents.len() > 0:
+                let frame = parents.get(parents.len() - 1)
+                # Keep the first excessive level for depth_issue, but avoid
+                # retaining an arbitrarily deep tree during error recovery.
+                if parents.len() <= MAX_TREE_DEPTH + 1:
+                    frame.children.append(part)
+                if frame.kind == 'TypeNamedArgument':
+                    let _ = parents.pop()
+                    part := frame
+                    continue
+                if frame.token.kind == 'ARRAY':
+                    let _ = try self.take(',')
+                    frame.children.append(Node('ArrayLength', '', frame.token, [try self.expression(1, 0)]))
+                else if self.peek().kind == ',':
+                    let _ = self.advance()
+                    break
+                let _ = try self.take(']')
+                let _ = parents.pop()
+                if (effectful or parents.len() > 0) and (frame.value == 'CALLABLE' or frame.value == 'Task'):
+                    frame.children.append(try self.effects(frame.token))
+                part := Node('TypeAnnotation', frame.value, frame.token, frame.children)
+            if parents.len() == 0:
+                return Ok(part)
+
+    fn annotation_head(self, depth: int64) -> Result[Node, ParseIssue]:
         let token = self.peek()
-        if depth >= 128:
-            return Err(ParseIssue { message: 'type nesting limit exceeded', token: token })
-        if self.nested_constructor(token) and self.tokens.get(self.position + 1).kind == '[' and self.nested_constructor(self.tokens.get(self.position + 2)):
-            let count = self.generic_depth()
-            if count > 0:
-                return self.nested_generics(count, depth)
         if token.kind == '{':
+            # Row fields still descend through the row grammar.
+            if depth >= 128:
+                return Err(ParseIssue { message: 'type nesting limit exceeded', token: token })
             let _ = self.advance()
             return Ok(Node('TypeAnnotation', '<row>', token, try self.row_fields(token, depth + 1)))
         let junction = token.kind == 'ANY' or token.kind == 'ALL'
@@ -368,19 +360,7 @@
             return Ok(Node('TypeAnnotation', name, token, [Node('EmptyTypeArguments', '', token, [])]))
         if self.peek().kind == ']':
             return Err(ParseIssue { message: 'Expected a type but got \']\'', token: self.peek() })
-        if token.kind == 'ARRAY':
-            arguments.append(try self.annotation(depth + 1))
-            let _ = try self.take(',')
-            arguments.append(Node('ArrayLength', '', token, [try self.expression(1, 0)]))
-        else:
-            arguments.append(junction ? try self.annotation(depth + 1) : try self.type_argument(depth + 1))
-            loop self.peek().kind == ',':
-                let _ = self.advance()
-                arguments.append(junction ? try self.annotation(depth + 1) : try self.type_argument(depth + 1))
-        let _ = try self.take(']')
-        if effectful and (name == 'CALLABLE' or name == 'Task'):
-            arguments.append(try self.effects(token))
-        return Ok(Node('TypeAnnotation', name, token, arguments))
+        return Ok(Node('OpenType', name, token, arguments))
 
     fn pattern_head(self, depth: int64, destructuring: bool) -> Result[Node, ParseIssue]:
         let token = self.peek()

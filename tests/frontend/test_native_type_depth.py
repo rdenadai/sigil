@@ -103,3 +103,35 @@ def test_deep_type_constructor_keeps_the_error_site(
     else:
         [error] = diagnostics
         assert (error["code"], error["line"], error["column"]) == (code, 1, column)
+
+
+@pytest.mark.e2e
+@pytest.mark.parametrize(
+    ("opening", "closing", "error_column"),
+    [
+        ("map[int32, ", "]", 21965),
+        ("Result[", ", int32]", 15548),
+        ("tuple[", ", int32]", 13448),
+        ("Callable[int32, ", "]", 31945),
+        ("array[", ", 1]", 13032),
+        ("Task[", "]", 9989),
+    ],
+)
+def test_nested_arguments_in_each_slot(
+    native_check_binary: Path,
+    tmp_path: Path,
+    opening: str,
+    closing: str,
+    error_column: int,
+) -> None:
+    for depth in (1100, 2100):
+        annotation = opening * depth + "int32" + closing * depth
+        (tmp_path / "main.sl").write_text(f"fn f(x: {annotation}) -> None:\n    return\n")
+        result = run_check(native_check_binary, tmp_path, "--format=json", "main.sl")
+        assert result.returncode == 0, result.stderr
+        diagnostics = json.loads(result.stdout)["diagnostics"]
+        if depth == 1100:
+            assert diagnostics == []
+        else:
+            [error] = diagnostics
+            assert (error["code"], error["line"], error["column"]) == ("E0415", 1, error_column)
