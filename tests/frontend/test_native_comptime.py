@@ -192,6 +192,23 @@ def test_native_comptime_rejects_unavailable_effectful_and_unbounded_values(
     diagnostics = json.loads(checked.stdout)["diagnostics"]
     assert [(entry["code"], entry["stage"]) for entry in diagnostics] == [(code, "analyzer")]
     assert message in diagnostics[0]["message"]
+    assert list(tmp_path.iterdir()) == [target]
+
+    # A build must report evaluation failures even if an editor check
+    # has no cached values. Neither the linker nor Python is available.
+    built = subprocess.run(
+        [native_codegen, "build", "--build-dir", tmp_path / "out", target],
+        cwd=tmp_path,
+        env={**os.environ, "PATH": ""},
+        capture_output=True,
+        text=True,
+        check=False,
+        timeout=30,
+    )
+    assert built.returncode == 1, built.stderr
+    assert f"error[{code}]" in built.stderr
+    assert message in built.stderr
+    assert not (tmp_path / "out" / "main").exists()
 
 
 @pytest.mark.e2e
