@@ -315,6 +315,8 @@
             return
         let required = self.declared_effects(effect_list, protocol_requirement=true)
         if required is not list[string]:
+            # The other declarations and the bodies are still checked.
+            self.invalid_overrides += 1
             return
         let blocking = false
         for item in effect_list.children:

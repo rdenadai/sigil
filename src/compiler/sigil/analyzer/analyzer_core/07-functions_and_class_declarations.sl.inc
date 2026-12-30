@@ -344,6 +344,8 @@
             return
         let required = self.declared_effects(effects)
         if required is not list[string]:
+            # The other declarations and the bodies are still checked.
+            self.invalid_overrides += 1
             return
         let method_types = self.generic_names(header.get(3), member.token)
         if constructor and method_types.names.len() != 0:
