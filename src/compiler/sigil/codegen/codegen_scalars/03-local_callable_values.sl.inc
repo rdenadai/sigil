@@ -97,6 +97,13 @@
     fn local_captures(self, node: Node, parameters: list[Node], body: list[Node], binding: int64) -> Result[LocalCaptures, CodegenError]:
         let excluded: set[string] = {node.value}
         let captures: set[string] = {}
+        # A named local belongs to the caller's recursion, but a lambda
+        # can run independently after that call has returned.
+        if node.kind == 'FunctionDeclaration' and self.current_measure != '':
+            let key = '.contract.measure'
+            if not self.values.contains(key):
+                self.bind(key, Operand { kind: 'int64', value: self.current_measure })
+            captures.add(key)
         for parameter in parameters:
             if parameter.children.len() > 1:
                 self.collect_lambda_captures(parameter.children.get(1), excluded, captures, binding)
@@ -146,6 +153,10 @@
                                      self.element_types, self.native_declarations, self.global_slots)
         emitter.substitutions := self.substitutions
         self.install_captures(emitter, captures.names, captures.slots, captures.shape)
+        let measure = emitter.values.get('.contract.measure')
+        if measure is StorageSlot:
+            emitter.current_measure := emitter.load_slot(measure, 'int64').value
+            emitter.measure_group := self.measure_group
         if siblings.len() == 0:
             emitter.bind_recursive_callable(declared.signature.name, kind, declared)
         else:

@@ -61,6 +61,14 @@
         let parameters: list[string] = []
         let kinds: list[string] = []
         let names: list[string] = []
+        # The factory checks the caller's measure before scheduling.
+        # Each invocation carries its own checked value in its task frame.
+        self.measure_group := signature.measure_group
+        if self.measure_group != '':
+            self.current_measure := '%previous.measure'
+            parameters.append('i64 %previous.measure')
+            kinds.append('int64')
+            names.append('')
         if receiver != '':
             parameters.append('ptr %self')
             kinds.append(receiver)
@@ -92,6 +100,8 @@
                                      self.element_types, self.native_declarations, self.global_slots)
         emitter.substitutions := self.substitutions
         try emitter.factory_preconditions(signature, receiver)
+        if self.measure_group != '':
+            names.set(0, emitter.current_measure)
         emitter.emit_task_factory(sections, factory, joined, fields, kinds, names, frame_type, entry, drop_frame, drop_value)
         self.emit_task_callbacks(sections, body, entry, drop_frame, drop_value, kind, frame_type, kinds)
         if root:

@@ -91,21 +91,24 @@
     # Task and generator factories must fail immediately, even if nobody
     # ever awaits the task or asks for the first item.
     fn factory_preconditions(self, signature: Signature, receiver: string) -> Result[None, CodegenError]:
-        if not self.has_precondition(signature):
+        if not self.has_precondition(signature) and signature.measure_group == '':
             return Ok(None)
         self.contract_caller := self.take_contract_caller()
         if receiver != '':
             self.bind('self', Operand { kind: receiver, value: '%self' })
         let _ = self.bind_parameters(signature)
-        for clause in signature.body:
-            if clause.kind != 'ContractClause':
-                break
-            try self.precondition(clause)
+        if signature.measure_group != '':
+            try self.prepare_recursive_measure(signature)
+        else:
+            for clause in signature.body:
+                if clause.kind != 'ContractClause':
+                    break
+                try self.precondition(clause)
         self.release_temporaries(0)
         return Ok(None)
 
     fn deferred_body(self, signature: Signature) -> list[Node]:
-        if not self.has_precondition(signature):
+        if not self.has_precondition(signature) and signature.measure_group == '':
             return signature.body
         let body: list[Node] = []
         for statement in signature.body:

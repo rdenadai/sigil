@@ -4,6 +4,11 @@
         let parameters: list[string] = []
         let fields: list[string] = []
         let arguments: list[Operand] = []
+        self.measure_group := signature.measure_group
+        if self.measure_group != '':
+            self.current_measure := '%previous.measure'
+            parameters.append('i64 %previous.measure')
+            fields.append('i64')
         if receiver != '':
             parameters.append('ptr %self')
             fields.append('ptr')
@@ -32,6 +37,8 @@
                                      self.element_types, self.native_declarations, self.global_slots)
         factory.substitutions := self.substitutions
         try factory.factory_preconditions(signature, receiver)
+        if self.measure_group != '':
+            arguments.insert(0, Operand { kind: 'int64', value: factory.current_measure })
         for line in factory.generator_factory(label, shape, parameters, arguments, self.generator_kind):
             body.append(line)
         return Ok(body)

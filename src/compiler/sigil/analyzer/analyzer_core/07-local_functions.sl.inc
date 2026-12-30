@@ -100,6 +100,9 @@
     fn local_function_body(self, signature: Signature, available: GenericParameters, binding: int64) -> None:
         let scope = self.scope
         let current = self.current_signature
+        let enclosing = self.recursive_enclosing
+        if enclosing is None:
+            self.recursive_enclosing := current
         let returns = self.expected_return
         let loop_depth = self.loop_depth
         let finally_depth = self.finally_depth
@@ -150,6 +153,7 @@
         self.leave_scope()
         self.scope := scope
         self.current_signature := current
+        self.recursive_enclosing := enclosing
         self.expected_return := returns
         self.loop_depth := loop_depth
         self.finally_depth := finally_depth

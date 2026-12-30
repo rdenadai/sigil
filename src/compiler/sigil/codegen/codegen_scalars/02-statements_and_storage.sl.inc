@@ -428,10 +428,11 @@
 
     fn lower_body(self, signature: Signature) -> Result[None, CodegenError]:
         self.source_body := signature.body
-        if (not signature.asynchronous and self.has_precondition(signature)) or signature.name.starts_with('.record.invariant.') or signature.measure_group != '':
+        if (not signature.asynchronous and (self.has_precondition(signature) or signature.measure_group != '') or
+            signature.name.starts_with('.record.invariant.')):
             self.contract_caller := self.take_contract_caller()
         self.prepare_postconditions(signature)
-        if self.measure_group != '':
+        if self.measure_group != '' and not signature.asynchronous:
             try self.prepare_recursive_measure(signature)
         let body = signature.asynchronous ? self.deferred_body(signature) : signature.body
         if user_effects(signature) and not signature.asynchronous:

@@ -1,3 +1,7 @@
+    # A local function can recurse into its enclosing top-level function.
+    # A lambda can outlive that call, so it starts a separate recursion.
+    recursive_enclosing: Option[Signature] = None
+
     fn enable_recursion_checks(self) -> None:
         for signature in self.signatures:
             for clause in leading_contracts(signature.body):
@@ -11,6 +15,8 @@
 
     fn track_recursive_call(self, node: Node, callee: Signature) -> None:
         let caller = self.current_signature
+        if self.recursive_enclosing is not None:
+            caller := self.recursive_enclosing
         if caller is not Signature or self.lambda_depth != 0 or self.checking_default or self.contract_depth != 0:
             return
         if not self.own_routine(caller) or not self.own_routine(callee):
@@ -32,9 +38,6 @@
         if signature.class_callable:
             self.error(clause.token, 'E0400', `A method takes no {tick}decreases{tick}`)
             return
-        if signature.asynchronous or signature.generator_element != '' or signature.effects.len() != 0:
-            self.skip(clause.token)
-            return
         if signature.recursive_measure is Node:
             self.error(clause.token, 'E0400', `A function takes one {tick}decreases{tick}`)
             return
@@ -45,7 +48,7 @@
         let kind = self.expression_type(expression)
         if kind == '':
             return
-        if not integer_type(kind):
+        if not integer_type(refinement_storage(kind)):
             self.error(expression.token, 'E0300', `{tick}decreases{tick} needs an integer, got {kind}`)
             return
         signature.recursive_measure := clause
