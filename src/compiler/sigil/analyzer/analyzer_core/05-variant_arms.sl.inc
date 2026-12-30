@@ -205,6 +205,7 @@
         self.active_generics := self.combined_generics(outer, scoped)
         self.gadt_equalities := equalities
         let target = self.gadt_kind(expected)
+        names.refines_subject := not class_constraint and equalities.len() > previous.len()
         # The selected variant fixes the payload even when its equation
         # cannot refine an enclosing class parameter in the arm body.
         let selected_subject = class_constraint ? self.records.effective_arm_kind(subject, inferred) : self.gadt_kind(subject)

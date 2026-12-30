@@ -363,12 +363,7 @@
         let prior_bindings: list[PatternBinding] = []
         let invalid_arm = false
         let indexed_match = false
-        if subject.contains('$') and enumeration is EnumLayout and expected != '' and node.kind == 'MatchExpression':
-            for at in 1..node.children.len():
-                let candidate = node.children.get(at).children.get(0)
-                if enumeration.variant_results.contains(variant_name(candidate)):
-                    indexed_match := true
-                    break
+        let ordinary: list[tuple[int64, string]] = []
         for index in 1..node.children.len():
             let arm = node.children.get(index)
             let pattern = arm.children.get(0)
@@ -389,6 +384,10 @@
             let missed: list[map[int64, int64]] = []
             let arm_names = PatternBindings()
             let kind = self.match_variant_arm(arm, subject, operand, empty and place != '' ? place : expected, blocked, missed, arm_names)
+            if arm_names.refines_subject:
+                indexed_match := true
+            else if expected.contains('$') and node.kind == 'MatchExpression' and kind != '':
+                ordinary.append((index, kind))
             finished.append(self.known_integers)
             if missed.len() != 0:
                 # A failed guard has already evaluated its assignments.
@@ -408,12 +407,6 @@
                     invalid_arm := true
                     continue
                 return ''
-            if indexed_match and not self.can_store(expected, kind, value):
-                let actual = self.records.shown(kind, source_types=true)
-                let wanted = self.records.shown(expected, source_types=true)
-                self.error(value.token, 'E0300', `This arm gives {actual}, and the match has the type {wanted} here`)
-                invalid_arm := true
-                continue
             if family == 'Option' and pattern.kind == 'WildcardPattern':
                 let absent_arm = false
                 let present_arm = false
@@ -456,6 +449,17 @@
                     return ''
                 values.append(value)
                 results.append(kind)
+        # The presence of an indexed variant does not by itself establish
+        # an equality. If no arm refined a parameter, join normally.
+        if indexed_match:
+            for (at, kind) in ordinary:
+                let arm = node.children.get(at)
+                let value = arm.children.get(arm.children.len() - 1)
+                if not self.can_store(expected, kind, value):
+                    let actual = self.records.shown(kind, source_types=true)
+                    let wanted = self.records.shown(expected, source_types=true)
+                    self.error(value.token, 'E0300', `This arm gives {actual}, and the match has the type {wanted} here`)
+                    invalid_arm := true
         if invalid_arm:
             return ''
         let last = node.children.get(node.children.len() - 1)

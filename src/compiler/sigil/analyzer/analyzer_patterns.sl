@@ -18,6 +18,7 @@ export record PatternBinding:
     token: Token
 
 export class PatternBindings:
+    pub refines_subject: bool = false
     pub ordered: list[PatternBinding] = []
     kinds: map[string, string] = {}
 
