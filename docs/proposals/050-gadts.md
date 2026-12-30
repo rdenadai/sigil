@@ -315,11 +315,11 @@ Existential variants are out of scope; see open questions.
 - The arms are checked, not joined.
 - Existential variants stay out.
 
-## Open questions
+## Deferred
 
-- Should existentials come later through protocol values
+- v1 has no existential variants. A later proposal can consider protocol values
   ([SEP-017](017-protocols.md)), which already erase a concrete type behind
-  a witness?
+  a witness.
 
 ## Status
 
@@ -340,3 +340,7 @@ Implemented in the parser, the formatter, the analyzer, and code generation;
 ### Update — 2026-12-28
 
 - Connected GADTs to generics and sum types and linked the related refinement rules.
+
+### Update — 2026-12-30
+
+- Recorded existential variants as deferred.

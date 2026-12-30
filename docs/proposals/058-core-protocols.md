@@ -1085,6 +1085,10 @@ compare values.
   protocol in that module, so that later phases do not break programs.
 - **`std.language.core` cannot be imported**, because every module has its protocols.
 
+> **Accepted change, not implemented:** [SEP-095](095-complex-numbers-as-elements.md) adds
+> `complex.parse`, and `complex` stops being `Hashable`: `hash(z)` becomes an error. The tables and
+> rules here are what the compiler does today.
+
 ## Status
 
 Implemented. See [Current state](#current-state).
@@ -1103,3 +1107,7 @@ Implemented. See [Current state](#current-state).
 ### Update — 2026-12-28
 
 - Recorded protocols and generics as the foundations for the core protocol catalog.
+
+### Update — 2026-12-30
+
+- Linked the accepted parsing and hashing changes of SEP-095.
