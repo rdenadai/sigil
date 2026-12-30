@@ -650,7 +650,7 @@ export fn emit_scalar_ir(units: list[CompileUnit], library: bool = false, test_c
                 return Err(CodegenError { message: `a library for C cannot call process.{method}: the signals and the end belong to the C program.` })
         internalize_library(sections)
     if exports.len() != 0:
-        try emit_export_initializer(sections, initializers, external)
+        try emit_export_initializer(sections, initializers, external, layouts.worker_program)
         for signature in exports:
             emit_c_export(sections, signature, layouts)
     # Text and element helpers can inspect payloads of variants that
