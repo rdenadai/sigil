@@ -8,11 +8,14 @@
         if place.word != 'linear':
             return
         let names = self.finishing_methods(place.kind)
-        for signature in self.finishers.values():
-            if not self.local_names.contains(signature.name) and signature.finish_parameter != '' and signature.generics.names.len() == 0:
+        for accessible in self.finishers.keys():
+            let signature = self.finishers.get(accessible)
+            if signature is not Signature or self.local_names.contains(accessible.split('.').get(0)):
+                continue
+            if signature.finish_parameter != '':
                 for index in 0..signature.parameters.len():
-                    if signature.parameters.get(index).value == signature.finish_parameter and signature.parameter_types.get(index) == place.kind and not names.contains(signature.name):
-                        names.append(signature.name)
+                    if signature.parameters.get(index).value == signature.finish_parameter and signature.parameter_types.get(index) == place.kind and not names.contains(accessible):
+                        names.append(accessible)
         let shown = self.records.shown(place.kind, source_types=true)
         let help = ''.join(['Nothing with @finishes ends a value of ', shown, ', so a plain `let` fits; or return it or store it'])
         if names.len() != 0:

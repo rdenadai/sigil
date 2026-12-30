@@ -4,7 +4,7 @@ from lexer_core import Token
 from parser_ast import Node
 from analyzer_classes import ClassLayout, ClassMethod
 from analyzer_purity import purity_site
-from analyzer_records import RecordLayout, RecordLayouts
+from analyzer_records import ModuleExports, RecordLayout, RecordLayouts
 from analyzer_symbols import AnalysisIssue, Binding, GenericParameters, Signature
 
 export record OwnershipResult:

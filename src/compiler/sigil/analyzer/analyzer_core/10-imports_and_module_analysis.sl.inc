@@ -625,6 +625,8 @@
     fn register_intrinsic(self, signature: Signature, implementation: string, exported: bool = true) -> None:
         signature.module_name := self.module_name
         signature.native_intrinsic := implementation
+        if implementation in ['sigil_stream_close', 'sigil_listener_stop']:
+            signature.finish_parameter := signature.parameters.get(0).value
         self.functions.set(signature.name, self.signatures.len())
         self.signatures.append(signature)
         if exported:

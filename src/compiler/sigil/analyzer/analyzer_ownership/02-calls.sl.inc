@@ -51,8 +51,10 @@
         self.problem(place, call.token, 'E0395', message, help=advice)
         return true
 
-    fn call(self, node: Node, position: string) -> None:
+    fn call(self, node: Node, position: string, qualified: string = '') -> None:
         let target = self.local_names.contains(node.value) ? None : self.finishers.get(node.value)
+        if qualified != '':
+            target := self.finishers.get(qualified)
         if node.value == 'clone' and self.builtin_clone and target is None and not self.local_names.contains('clone') and node.children.len() == 1:
             let value = node.children.get(0)
             loop value.kind == 'Parenthesized' and value.children.len() == 1:
@@ -73,7 +75,7 @@
                 self.together(node.children, wrapped ? role : position)
                 self.running := previous
                 return
-        if self.places.get(node.value) is not None:
+        if qualified == '' and self.places.get(node.value) is not None:
             self.use(node, 'read')
         let arguments: list[Node] = []
         for child in node.children:
@@ -195,16 +197,24 @@
             self.unknown(node.token)
             return
         let member = node.children.get(0)
+        let namespace = node.value
         let direct = true
         loop member.kind != 'CallExpression':
             if member.children.len() == 0:
                 return
+            namespace := `{namespace}.{member.value}`
             direct := false
             member := member.children.get(0)
         let place = self.places.get(node.value)
         if place is not OwnedPlace:
-            if self.places.len() > 0:
-                # Imported finisher metadata is needed before we can follow the call.
+            let key = `{namespace}.{member.value}`
+            if not self.local_names.contains(node.value) and self.finishers.contains(key):
+                let previous = self.running
+                if previous is Node and previous.token == node.token:
+                    self.running := member
+                self.call(member, 'read', qualified=key)
+                self.running := previous
+            else if self.places.len() > 0:
                 self.unknown(member.token)
             return
         let selected = optional_kind == '' ? place : OwnedPlace(place.name, optional_kind, place.word, place.declared)
