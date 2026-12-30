@@ -385,7 +385,7 @@
         if not scoped and (self.records.contains(node.value) or self.records.enum_type(node.value) is not None or self.records.class_types.get(node.value) is not None):
             self.skip(node.token)
             return
-        if names.get(node.value, -1) >= 0 or (not scoped and (self.functions.get(node.value, -1) >= 0 or self.imported_name(node.value))):
+        if names.get(node.value, -1) != -1 or (not scoped and (self.functions.get(node.value, -1) >= 0 or self.imported_name(node.value))):
             self.error(node.token, 'E0360', `Variable '{node.value}' already declared in this scope`)
             return
         let first = node.children.get(0)

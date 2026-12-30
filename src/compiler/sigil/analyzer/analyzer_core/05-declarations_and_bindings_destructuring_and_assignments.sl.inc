@@ -464,6 +464,8 @@
             self.skip(node.token)
             return ''
         let index = self.lookup(left.value)
+        if index == FAILED_BINDING:
+            return ''
         if index < 0:
             let imported = self.imported_values.get(left.value)
             if imported is Binding:

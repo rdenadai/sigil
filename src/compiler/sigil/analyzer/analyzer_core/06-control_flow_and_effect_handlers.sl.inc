@@ -176,6 +176,17 @@
         let source = node.children.get(1)
         let kind = self.expression_type(source)
         if kind == '':
+            if self.errors.len() > 0:
+                let previous = self.copy_narrowing(self.narrowed)
+                self.enter_scope()
+                for target in targets:
+                    if target.kind == 'IdentifierPattern':
+                        self.local_names.set(target.value, FAILED_BINDING)
+                self.loop_depth += 1
+                let _ = self.statements(node.children.get(2).children)
+                self.loop_depth -= 1
+                self.leave_scope()
+                self.narrowed := previous
             return
         let bound_element = self.records.iteration_bound_element(kind, CORE_ITERABLE, self.active_generics)
         if bound_element != '':
@@ -496,7 +507,7 @@
                         'TernaryExpression', 'TestDeclaration', 'TypeAliasDeclaration', 'UnaryExpression',
                         'VariableDeclaration']
 
-    failed_declarations: set[string] = {}
+    failed_initializers: set[int64] = {}
 
     fn analyze_statement(self, node: Node) -> bool:
         if self.scope == '' and self.parent_scopes.len() == 0 and not self.module_initializer_kind(node.kind):
@@ -546,8 +557,13 @@
         else if node.kind == 'VariableDeclaration' or node.kind == 'ConstantDeclaration':
             let before = self.errors.len()
             self.declaration(node)
-            if self.errors.len() > before and self.lookup(node.value) < 0:
-                self.failed_declarations.add(`{self.scope}:{node.value}`)
+            if self.errors.len() > before:
+                let names = self.scope != '' or self.parent_scopes.len() > 0 ? self.local_names : self.module_names
+                let index = names.get(node.value, -1)
+                if index == -1:
+                    names.set(node.value, FAILED_BINDING)
+                else if index >= 0 and node.kind == 'ConstantDeclaration':
+                    self.failed_initializers.add(index)
         else if node.kind in ['DestructuringDeclaration', 'DestructuringAssignment']:
             self.destructure(node)
         else if node.kind == 'AssignmentExpression':

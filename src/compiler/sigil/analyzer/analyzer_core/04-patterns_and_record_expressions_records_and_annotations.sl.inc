@@ -235,8 +235,12 @@
             let shape = node.children.get(1)
             if shape.kind == 'ArrayLength' and shape.children.len() == 1:
                 let expression = shape.children.get(0)
+                if expression.kind == 'Identifier' and not self.signature_phase:
+                    let index = self.lookup(expression.value)
+                    if index == FAILED_BINDING or self.failed_initializers.contains(index):
+                        return ''
                 if expression.kind == 'CallExpression' or (expression.kind == 'Identifier' and not self.pending_integer(expression) and self.integer_constant(expression) is None and
-                    (self.signature_phase ? self.module_number_names.contains(expression.value) : self.lookup(expression.value) >= 0)):
+                    (not self.signature_phase or self.module_number_names.contains(expression.value))):
                     self.error(node.token, 'E0380', 'Array length must be a non-negative compile-time integer',
                                help=self.comptime_length_help(expression))
                     return ''

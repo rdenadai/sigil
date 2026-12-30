@@ -28,6 +28,9 @@ from analyzer_scalars import multiple_numeric_members, numeric_list_member, pref
 
 from analyzer_standard_math import math_intrinsics
 
+# Reserve a name after an invalid initializer without manufacturing a type.
+# Unlike a missing name (-1), it shadows outer declarations until scope exit.
+const FAILED_BINDING: int64 = -2
 const SETTINGS_TYPE = 'sigil_module_3_std_6_system_8_settings___Settings'
 const SETTINGS_MODULE = 'std.system.settings'
 from analyzer_symbols import ScalarConstant, AnalysisIssue, Annotation, Binding, CallPlacement, CallableDefaultCheck, CollectionCheck, CopyCall, PureMethodUse, LargeFloat, SpecializedCall, GenericParameters, LexicalScope, OpenVariant, ProtocolWitness, Signature
@@ -306,13 +309,13 @@ export class ScalarAnalysis:
     fn lookup(self, name: string) -> int64:
         if self.scope != '' or self.parent_scopes.len() > 0:
             let local_index = self.local_names.get(name, -1)
-            if local_index >= 0:
+            if local_index != -1:
                 return local_index
         let depth = self.parent_scopes.len()
         loop depth > 0:
             depth -= 1
             let outer = self.parent_scopes.get(depth).names.get(name, -1)
-            if outer >= 0:
+            if outer != -1:
                 return outer
         return self.module_names.get(name, -1)
 
@@ -633,6 +636,8 @@ export class ScalarAnalysis:
                            help=self.checking_static_initializer ? '' : 'The object does not exist yet: use a static method or the other parameters, or `self` in the body of `new`')
                 return ''
             let binding = self.lookup(node.value)
+            if binding == FAILED_BINDING:
+                return ''
             if binding >= 0:
                 let routine = self.local_functions.get(binding)
                 if routine is Signature:
