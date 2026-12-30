@@ -283,7 +283,7 @@
             return self.refinement_assignment_error(target, node.token)
         if self.records.base(target) == 'Option':
             let inner = self.records.arguments(target).get(0)
-            if numeric_type(inner):
+            if numeric_type(inner) or self.records.base(inner) == 'Matrix':
                 return self.compound_assignment(node, index, inner, actual) == '' ? '' : target
         let spelling = node.token.kind
         let matrix = self.records.base(target) == 'Matrix' or self.records.base(actual) == 'Matrix'

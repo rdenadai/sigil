@@ -278,11 +278,14 @@
             let result = try self.lower_core_arithmetic(receiver, method, [argument], node)
             self.release_temporaries(start)
             return Ok(result)
-        if matrix_element_kind(kind) != '' and spelling not in ['=', ':=']:
+        let inner = option_part(kind)
+        if (matrix_element_kind(kind) != '' or matrix_element_kind(inner) != '') and spelling not in ['=', ':=']:
+            # Keep the original payload alive while the RHS can rebind the
+            # variable. Test presence only after both operands have run.
             let start = self.managed_slots.len()
             let left = self.hold_argument(Operand { kind: kind, value: before })
             let right = self.hold_argument(try self.expression(child))
-            let result = try self.matrix_operation(node, kind, operator, left, right)
+            let result = try self.compound_update(node, operator, kind, left.value, right)
             self.release_temporaries(start)
             return Ok(result)
         let operand = try self.expression(child)
@@ -304,6 +307,8 @@
 
     fn scalar_update(self, node: Node, operator: string, kind: string, before: string,
                      operand: Operand) -> Result[Operand, CodegenError]:
+        if matrix_element_kind(kind) != '':
+            return self.matrix_operation(node, kind, operator, Operand { kind: kind, value: before }, operand)
         let child = node.children.get(1)
         if kind == 'byte' and (signed(operand.kind) or operand.kind == 'byte'):
             return self.byte_update(node, operator, before, operand)
