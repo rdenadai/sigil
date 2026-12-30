@@ -17,6 +17,13 @@ from tests.frontend.test_native_lint_names import ROOT, UTIL
     [
         ("from util import triple as ignored, double, Point", "from util import double", ""),
         (
+            "from util import triple, double\r\npure fn square(n: int64) -> int64:\r\n"
+            "    return n * n\r\nconst VALUE = square(2) ** 2",
+            "from util import double\r\npure fn square(n: int64) -> int64:\r\n"
+            "    return n * n\r\nconst VALUE = (comptime square(2)) ** 2",
+            "    print(VALUE)\n",
+        ),
+        (
             "from util import double, triple,  Point",
             "from util import double, Point",
             "    print(Point { x: 1, y: 2 }.x)\n",

@@ -120,12 +120,13 @@ record FixedSource:
 
 fn fix_source(filename: string, text: string, mode: int32, nodes: list[Node],
               findings: list[Diagnostic]) -> Result[FixedSource, Error]:
-    let imports = fix_imports(filename, text, nodes, findings)
-    let calls = fix_calls(imports.text, findings)
+    # Calls use positions in the original source. Import edits may shift them.
+    let calls = fix_calls(text, findings)
+    let imports = fix_imports(filename, calls.text, nodes, findings)
     let unchanged = FixedSource { lines: source_lines(text), findings: findings }
     if imports.positions.len() == 0 and calls.positions.len() == 0:
         return Ok(unchanged)
-    let compiles = match load_project(filename, capture_types=false, replacement=calls.text):
+    let compiles = match load_project(filename, capture_types=false, replacement=imports.text):
         Ok(_) => true
         Err(_) => false
     if not compiles:
@@ -133,7 +134,7 @@ fn fix_source(filename: string, text: string, mode: int32, nodes: list[Node],
     let actual = try read_metadata(filename, filename, false, document='source')
     if actual != text:
         return Err(CodegenError { message: `'{filename}' changed during lint --fix` })
-    try replace_source(filename, calls.text, mode)
+    try replace_source(filename, imports.text, mode)
     let remaining: list[Diagnostic] = []
     for item in findings:
         let position = finding_position(item)
@@ -141,7 +142,7 @@ fn fix_source(filename: string, text: string, mode: int32, nodes: list[Node],
                      item.rule == 'comptime-candidate' and calls.positions.contains(position))
         if not fixed:
             remaining.append(item)
-    return Ok(FixedSource { lines: source_lines(calls.text), findings: remaining })
+    return Ok(FixedSource { lines: source_lines(imports.text), findings: remaining })
 
 fn failed_fix(run: LintRun, filename: string, lines: list[string], findings: list[Diagnostic], issue: Error) -> None:
     lint_failure(run, issue)
