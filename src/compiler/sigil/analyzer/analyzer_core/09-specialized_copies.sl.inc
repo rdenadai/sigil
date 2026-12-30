@@ -74,7 +74,8 @@
                     let template = self.records.substitute(use.receiver, target.class_bindings)
                     let kind = self.records.substitute(template, call.bindings)
                     if kind.contains('$') and caller is Signature:
-                        let inherited = PureMethodUse { ...use, receiver: kind }
+                        let subject = use.bound == '@operation' ? caller.name : use.subject
+                        let inherited = PureMethodUse { ...use, receiver: kind, subject: subject }
                         if kind.starts_with('$__variant_') and caller.pure_variants.contains(kind):
                             # When a recursive call receives a component of
                             # the arm, carry its condition to the outer type.
@@ -125,15 +126,16 @@
             else:
                 let actual = self.records.shown(kind, source_types=true)
                 let method = `{actual}.{use.name}`
-                # An effect in a generic default affects its pure caller. A
-                # concrete method also violates the generic method promise.
+                # The concrete operation affects both the caller's body
+                # and the generic target's promise at this specialization.
                 let caller = call.caller
-                if use.name == 'default' and caller is Signature and caller.pure:
+                if caller is Signature and caller.pure:
                     let reason = failure.reason == '' ? failure.description : failure.reason
-                    let action = `calls '{call.target.name}' with {actual}, which {reason}`
-                    self.error(call.token, failure.code, `'{caller.name}' is declared pure but {action}`,
+                    let invocation = call.overrides_only ? 'can call the override' : 'calls'
+                    let action = `{invocation} '{use.subject}' with {actual}, which {reason}`
+                    self.error(call.token, 'E0390', `'{caller.name}' is declared pure but {action}`,
                                note=failure.note, help='Remove the statement, or drop `pure`')
-                    if self.classes.get(self.records.base(kind)) is not ClassLayout:
+                    if use.name == 'default' and self.classes.get(self.records.base(kind)) is not ClassLayout:
                         return false
                 self.error(call.token, 'E0393', `'{use.subject}' is declared pure but '{method}' is not`,
                            help=`Remove the effects of '{method}', or use another type`)

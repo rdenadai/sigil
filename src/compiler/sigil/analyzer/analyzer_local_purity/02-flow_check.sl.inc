@@ -44,8 +44,11 @@
                 description := 'changes a value that comes from a handler or a `perform`'
             if note == '':
                 note := `The function {first.text}`
+        let help = last.help
+        if help == '' and fact.kind in ['capture', 'handler']:
+            help := 'Remove the statement'
         return PurityFailure { token: token, description: description, code: code, action: first.text,
-                               reason: last.text, note: note, help: last.help }
+                               reason: last.text, note: note, help: help }
 
     fn scan_purity(self, signature: Signature, module_name: string, owner: string,
                    types: map[string, string] = {}) -> Option[PurityFailure]:
@@ -93,7 +96,8 @@
                     self.flow_failed := true
                     return None
                 let use = PureMethodUse { receiver: receiver, bound: '@operation', name: fact.method,
-                                          subject: signature.name, promised: false, variant_pattern: variant_pattern,
+                                          subject: self.names.get(frame.index, signature.name), promised: false,
+                                          variant_pattern: variant_pattern,
                                           variant_part: variant_pattern == '' ? '' : fact.subject }
                 if not signature.pure_methods.contains(use):
                     signature.pure_methods.append(use)
