@@ -85,3 +85,22 @@ def test_match_keeps_class_parameters(
     if returns == "T":
         assert diagnostics[0]["message"] == "The arms of this match have different types: int64, T"
         assert "IntLit needs T to be int64" in diagnostics[0]["note"]
+
+
+@pytest.mark.e2e
+@pytest.mark.parametrize(
+    ("source", "message", "column"),
+    [
+        ("effect E:\n    fn w(x: Nope) -> None:\n        ...", "Unknown type 'Nope'", 13),
+        ("effect E:\n    fn w(x: list[Nope]) -> None:\n        ...", "Unknown type 'list[Nope]'", 5),
+        ("fn main() -> None:\n    print((1.5).lower())", "Unknown float32 member 'lower'", 17),
+    ],
+)
+def test_native_unknown_type_and_member_anchors(
+    native_codegen: Path, tmp_path: Path, source: str, message: str, column: int
+) -> None:
+    (tmp_path / "main.sl").write_text(source + "\n", encoding="utf-8")
+    result = run_check(native_codegen, tmp_path, "--format=json", "main.sl")
+    assert result.returncode == 0, result.stderr
+    (diagnostic,) = json.loads(result.stdout)["diagnostics"]
+    assert (diagnostic["message"], diagnostic["line"], diagnostic["column"]) == (message, 2, column)

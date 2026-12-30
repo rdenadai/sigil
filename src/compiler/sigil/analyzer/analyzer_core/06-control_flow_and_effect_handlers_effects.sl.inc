@@ -38,7 +38,10 @@
             let parameters = header.get(0).children
             let kinds: list[string] = []
             for parameter in parameters:
-                let kind = self.operation_type(parameter.children.get(0), operation.token)
+                let written = parameter.children.get(0)
+                # A plain parameter names the missing type directly. A
+                # composite annotation is diagnosed on the operation.
+                let kind = written.children.len() == 0 ? self.annotation(written) : self.operation_type(written, operation.token)
                 if kind == '':
                     return
                 kinds.append(kind)

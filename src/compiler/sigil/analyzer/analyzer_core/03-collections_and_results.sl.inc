@@ -340,7 +340,7 @@
                 return self.provided_text_member(node, receiver, member, binding)
             if (text_method('string', member.value, member.children.len(), member.token) is Signature or
                 text_method('char', member.value, member.children.len(), member.token) is Signature):
-                if raw in ['string', 'char']:
+                if raw in ['string', 'char', 'float32', 'float64']:
                     self.error(member.token, 'E0362', `Unknown {raw} member '{member.value}'`)
                 else:
                     self.error(node.token, 'E0362', `Type '{raw}' has no members`)
