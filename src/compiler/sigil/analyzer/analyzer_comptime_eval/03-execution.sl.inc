@@ -422,6 +422,8 @@
                 let condition = try self.evaluate(statement.children.get(0), locals, depth + 1)
                 if condition.number == 0:
                     return Err(constant_failure('assertion failed'))
+            else if statement.kind == 'UnaryExpression' and statement.token.kind in ['++', '--']:
+                let _ = try self.evaluate(statement, locals, depth + 1)
             else if statement.kind in ['PipeExpression', 'CallExpression', 'IndexedCall', 'ClassMemberAccess', 'ReceiverMember', 'SafeMemberExpression',
                                           'MatchStatement', 'TryExpression']:
                 let _ = try self.evaluate(statement, locals, depth + 1)

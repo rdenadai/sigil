@@ -20,7 +20,9 @@
             let shown = value
             if display_layout is ClassLayout and display_layout.methods.get('to_string') is ClassMethod:
                 let member = Node('CallExpression', 'to_string', child.token, [])
-                shown := try self.member_call(value, member, locals, depth + 1, false)
+                let owner = child.kind == 'Identifier' ? locals.owner(child.value) : None
+                let writable = owner is ConstantScope ? owner.writable : not value.frozen
+                shown := try self.member_call(value, member, locals, depth + 1, writable)
             let text = try constant_text(shown)
             count += text.len()
             if count > 1048576:

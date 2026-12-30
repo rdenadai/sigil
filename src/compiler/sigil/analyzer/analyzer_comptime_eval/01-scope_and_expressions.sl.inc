@@ -292,6 +292,13 @@ export class ConstantEvaluator:
             return self.evaluate(node.children.get(0), locals, depth + 1, hint)
         if node.kind == 'UnaryExpression':
             let child = node.children.get(0)
+            if node.token.kind in ['++', '--']:
+                let before = try self.evaluate(child, locals, depth + 1)
+                let operator = node.token.kind == '++' ? '+=' : '-='
+                let token = Token { ...node.token, kind: operator, value: operator }
+                let one = Node('IntegerLiteral', '1', node.token, [])
+                try self.assign_local(Node('AssignmentExpression', operator, token, [child, one]), locals, depth + 1)
+                return Ok(before)
             if node.token.kind == '-' and child.kind == 'IntegerLiteral' and minimum_integer_magnitude(child.value):
                 return Ok(ConstantValue('int64', int64.lowest()))
             let value = try self.evaluate(child, locals, depth + 1, hint)

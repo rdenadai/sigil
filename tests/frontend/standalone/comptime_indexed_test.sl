@@ -11,3 +11,15 @@ test 'comptime indexed writes and fallback reads agree with runtime':
     const result = comptime changed()
     assert result == 14
     assert result == changed()
+
+fn next_multiple(start: int32) -> int32:
+    let n = start
+    loop:
+        let previous = n++
+        if previous % 7 == 0:
+            return n
+
+test 'comptime postfix updates return the previous value':
+    const result = comptime next_multiple(3)
+    assert result == 8
+    assert result == next_multiple(3)
