@@ -482,10 +482,14 @@
                 self.skip(initializer.token)
             self.bind_declaration(node, '', None)
             return
-        if self.records.base(written) == 'Option' and self.records.arguments(written).get(0) == 'int8' and signed_integer_literal(initializer) is not None:
-            if not self.fits_narrow_literal('int8', initializer):
-                return
-            actual := 'int8'
+        if self.records.base(written) == 'Option' and signed_integer_literal(initializer) is not None:
+            let payload = written
+            loop self.records.base(payload) == 'Option':
+                payload := self.records.arguments(payload).get(0)
+            if payload == 'int8':
+                if not self.fits_narrow_literal(payload, initializer):
+                    return
+                actual := payload
         if floating_type(written) and integer_type(actual) and signed_integer_literal(initializer) is not None:
             actual := written
         if not annotated and (actual == 'Unknown' or (self.records.base(actual) == 'Result' and self.records.arguments(actual).contains('Unknown'))):
