@@ -3,7 +3,7 @@ from analyzer_symbols import Signature
 from compiler_diagnostics import Diagnostic, SourceFailure, diagnostic_json, diagnostic_text, write_report
 from lexer_core import Token
 from source_unit import CompileUnit, arithmetic_proof_site
-from verification_sequences import guarded_sequence_reads
+from verification_sequences import SequenceProofs, guarded_sequence_reads
 from verification_ranges import local_proofs
 from verification_conditions import FunctionProof, ProofObligation, verification_conditions
 from verification_solver import BUILD_RESOURCES, CHECK_RESOURCES, SolverAnswer, SolverProblem, VerificationSolver
@@ -71,10 +71,11 @@ async fn verify_unit(unit: CompileUnit, solver: VerificationSolver, entries: lis
     if removes:
         for annotation in unit.analysis.annotations:
             kinds.set(arithmetic_proof_site(annotation.token, annotation.kind, annotation.value), annotation.inferred)
+    let sequences = SequenceProofs(unit, kinds, removes)
     let lemmas: map[string, Signature] = {}
     for routine in unit.analysis.signatures:
         if removes:
-            guarded_sequence_reads(unit, routine, kinds)
+            guarded_sequence_reads(unit, routine, kinds, sequences)
         let attribute = unit.strict_functions.contains(routine.name)
         let requires_proof = strict or attribute
         if (only_strict and not requires_proof) or not verification_subject(routine, attribute):

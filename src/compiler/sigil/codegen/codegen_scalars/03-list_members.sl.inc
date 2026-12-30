@@ -204,7 +204,7 @@
         let index = try self.coerce(position, 'int64', first)
         let arguments = `ptr {sequence}, i64 {index}, ptr {slot}`
         if (family == 'list' and name == 'get' and count == 1 and
-            element in ['int8', 'int32', 'int64', 'byte'] and
+            element in ['int8', 'int32', 'int64', 'byte', 'list[int8]', 'list[int32]', 'list[int64]', 'list[byte]'] and
             self.unit.verified_arithmetic.contains(arithmetic_proof_site(member.token, receiver.kind, 'get'))):
             # Proven nonempty and in bounds. The receiver remains held
             # throughout the index evaluation, as in the checked accessor.
@@ -212,7 +212,9 @@
             let data = self.output(`load ptr, ptr {data_slot}`)
             let ty = self.layouts.element_storage_type(element)
             let address = self.output(`getelementptr inbounds {ty}, ptr {data}, i64 {index}`)
-            return Ok(Operand { kind: element, value: self.load_element(address, element) })
+            let item = Operand { kind: element, value: self.load_element(address, element) }
+            # Match sigil_list_get's copy before releasing a temporary owner.
+            return Ok(Operand { ...item, value: self.retain(item), owned: self.needs_storage(element) })
         if family == 'array' and name == 'get' and count == 1 and not self.needs_storage(element):
             self.check_index(receiver, index, name, token)
             return Ok(self.read_array_element(receiver, index, element))
