@@ -97,6 +97,8 @@
                 values.set(name, ConstantValue(imported.type_name, value))
         return values
 
+    evaluation_time: EvaluationTime = EvaluationTime()
+
     fn comptime_expression(self, node: Node) -> string:
         let operand = node.children.get(0)
         let errors = self.errors.len()
@@ -129,6 +131,8 @@
         # the storage payload first, leaving unprovable destination predicates
         # for codegen. Explicit checks inside the operand still run here.
         let storage = self.embedded_type(inferred)
+        if not self.check_budget.checking:
+            evaluator.cpu_budget := self.evaluation_time
         let result = evaluator.expression(operand, self.comptime_environment(false), storage)
         return match result:
             Ok(value) => self.record_comptime(node, inferred, value)

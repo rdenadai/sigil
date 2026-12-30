@@ -27,7 +27,7 @@
     fn matches_pattern(self, pattern: Node, value: ConstantValue, scope: ConstantScope,
                        depth: int64) -> Result[bool, ConstantProblem]:
         self.steps += 1
-        if self.steps > MAX_STEPS or depth > MAX_DEPTH:
+        if self.exhausted() or depth > MAX_DEPTH:
             return Err(step_limit())
         let kind = pattern.kind
         if kind == 'WildcardPattern':
@@ -111,7 +111,7 @@
                 let types: list[string] = []
                 for index in prefix..value.items.len():
                     self.steps += 1
-                    if self.steps > MAX_STEPS:
+                    if self.exhausted():
                         return Err(step_limit())
                     let item = value.items.get(index)
                     items.append(item)

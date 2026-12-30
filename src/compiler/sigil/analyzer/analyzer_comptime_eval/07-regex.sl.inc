@@ -6,7 +6,7 @@
 
     fn constant_regex_pattern(self, pattern: ConstantValue) -> Result[Result[Regex, RegexError], ConstantProblem]:
         self.steps += pattern.text.len()
-        if self.steps > MAX_STEPS:
+        if self.exhausted():
             return Err(step_limit())
         return Ok(regex.parse(pattern.text))
 
@@ -33,7 +33,7 @@
         if program is not Regex:
             return Err(unsupported(node))
         self.steps += text.text.len()
-        if self.steps > MAX_STEPS:
+        if self.exhausted():
             return Err(step_limit())
         return Ok(boolean_value(program.match(text.text)))
 
@@ -46,7 +46,7 @@
         if program is not Regex:
             return Err(unsupported(node))
         self.steps += text.text.len()
-        if self.steps > MAX_STEPS:
+        if self.exhausted():
             return Err(step_limit())
         let found = program.find(text.text)
         if found is not Match:
@@ -64,6 +64,6 @@
         if member == 'end':
             return Ok(ConstantValue('int64', found.end()))
         self.steps += found.end() - found.start()
-        if self.steps > MAX_STEPS:
+        if self.exhausted():
             return Err(step_limit())
         return Ok(string_value(found.text()))

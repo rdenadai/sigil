@@ -35,7 +35,7 @@
         if first < 0 or last < first or last > bytes.items.len():
             return Err(constant_failure('invalid UTF-8 slice bounds'))
         self.steps += last - first
-        if self.steps > MAX_STEPS:
+        if self.exhausted():
             return Err(step_limit())
         let data: list[byte] = []
         for index in first..last:

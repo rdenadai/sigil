@@ -29,7 +29,7 @@
             if next is not ConstantScope:
                 return Ok(outcome)
             self.tail_entries += 1
-            if self.tail_entries > 10000000:
+            if self.cpu_budget is None and self.tail_entries > 10000000:
                 return Err(step_limit())
             if self.tail_entries % 1024 == 0 and self.expired_tail_budget():
                 return Err(step_limit())

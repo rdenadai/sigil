@@ -124,7 +124,7 @@
 
     fn constant_equal(self, a: ConstantValue, b: ConstantValue, depth: int64) -> Result[bool, ConstantProblem]:
         self.steps += 1
-        if self.steps > MAX_STEPS or depth > MAX_DEPTH:
+        if self.exhausted() or depth > MAX_DEPTH:
             return Err(step_limit())
         let family = self.records.base(a.kind)
         if (self.records.enum_type(a.kind) is EnumLayout or self.records.get(a.kind) is RecordLayout or
@@ -297,7 +297,7 @@
         if value.frozen or family not in ['list', 'array', 'map', 'set', 'tuple', 'Option', 'Result', 'Union']:
             return Ok(value)
         self.steps += 1 + value.items.len()
-        if self.steps > MAX_STEPS or depth > MAX_DEPTH:
+        if self.exhausted() or depth > MAX_DEPTH:
             return Err(step_limit())
         let items: list[ConstantValue] = []
         for part in value.items:
@@ -403,7 +403,7 @@
         if count == 0:
             return Err(constant_failure('median of an empty matrix'))
         self.steps += count
-        if self.steps > MAX_STEPS:
+        if self.exhausted():
             return Err(step_limit())
         let ordered: list[float64] = []
         for item in vector.items:

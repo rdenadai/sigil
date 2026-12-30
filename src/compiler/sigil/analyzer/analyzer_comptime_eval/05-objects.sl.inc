@@ -70,7 +70,7 @@
     fn constant_initialize_object(self, node: Node, receiver: ConstantValue, owner: ClassLayout, caller: ConstantScope,
                                   depth: int64) -> Result[None, ConstantProblem]:
         self.steps += 1
-        if self.steps > MAX_STEPS or depth > MAX_DEPTH:
+        if self.exhausted() or depth > MAX_DEPTH:
             return Err(step_limit())
         let method = owner.methods.get('new')
         let parent = owner.bases.len() == 1 ? self.constant_class(owner.bases.get(0)) : None
@@ -149,7 +149,7 @@
     fn constant_invoke_method(self, node: Node, receiver: ConstantValue, owner: ClassLayout, method: ClassMethod,
                               caller: ConstantScope, depth: int64, constructor: bool = false) -> Result[ConstantValue, ConstantProblem]:
         self.steps += 1
-        if self.steps > MAX_STEPS or depth > MAX_DEPTH:
+        if self.exhausted() or depth > MAX_DEPTH:
             return Err(step_limit())
         let signature = method.signature
         if signature.asynchronous or signature.blocking or signature.effects.len() != 0:

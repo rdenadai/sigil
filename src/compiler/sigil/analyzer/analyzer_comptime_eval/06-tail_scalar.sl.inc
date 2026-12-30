@@ -78,7 +78,7 @@
             return Ok(None)
         let comparison = test.token.kind
         let limit = program.len()
-        loop self.tail_entries < 10000000:
+        loop self.cpu_budget is EvaluationTime or self.tail_entries < 10000000:
             if self.tail_entries % 1024 == 0 and self.expired_tail_budget():
                 return Err(step_limit())
             let a = registers.get(left)

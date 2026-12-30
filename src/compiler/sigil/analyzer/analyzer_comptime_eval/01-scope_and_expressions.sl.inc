@@ -17,7 +17,19 @@ from lexer_core import Token
 from parser_ast import Node
 
 const MAX_DEPTH: int64 = 128
-const MAX_STEPS: int64 = 50000
+const SPECULATIVE_STEPS: int64 = 50000
+
+# POSIX clock() counts processor time in millionths of a second. Keep
+# parsing, scheduling delays and code generation outside the module budget.
+extern 'C' fn clock() -> int64
+
+fn processor_ticks() -> int64:
+    unsafe:
+        return clock()
+
+export class EvaluationTime:
+    pub remaining: int64 = 10000000
+
 
 export fn constant_site(node: Node) -> string:
     return `{node.token.line}:{node.token.column}`
@@ -138,6 +150,9 @@ export class ConstantEvaluator:
     tail_entries: int64 = 0
     tail_started: comptime_clock.Instant = comptime_clock.monotonic()
     pub check_budget: Option[CheckBudget] = None
+    pub cpu_budget: Option[EvaluationTime] = None
+    cpu_start: int64 = 0
+    next_sample: int64 = 1024
     functions: map[string, Signature]
     globals: map[string, ConstantValue]
     records: RecordLayouts
@@ -169,12 +184,38 @@ export class ConstantEvaluator:
         self.encoding_aliases = encoding_aliases
 
     pub fn expression(self, node: Node, locals: map[string, ConstantValue], hint: string = '') -> Result[ConstantValue, ConstantProblem]:
+        let cpu = self.cpu_budget
+        if cpu is EvaluationTime:
+            self.cpu_start := processor_ticks()
         let result = self.evaluate(node, ConstantScope(locals, writable=false), 0, hint)
+        if cpu is EvaluationTime:
+            let elapsed = processor_ticks() - self.cpu_start
+            if self.cpu_start < 0 or elapsed < 0 or elapsed >= cpu.remaining:
+                cpu.remaining := 0
+                let note = match result:
+                    Err(problem) => problem.note
+                    Ok(_) => ''
+                return Err(ConstantProblem { code: 'E0409', note: note,
+                    message: 'the evaluation takes longer than 10 seconds of processor time' })
+            cpu.remaining -= elapsed
         return match result:
             Err(problem) if problem.code == '@return-result' => Err(ConstantProblem { message: problem.message })
             _ => result
 
+    fn exhausted(self) -> bool:
+        let cpu = self.cpu_budget
+        if cpu is not EvaluationTime:
+            return self.steps > SPECULATIVE_STEPS
+        if self.steps < self.next_sample:
+            return false
+        self.next_sample := self.steps + 1024
+        return self.expired_tail_budget()
+
     fn expired_tail_budget(self) -> bool:
+        let cpu = self.cpu_budget
+        if cpu is EvaluationTime:
+            let elapsed = processor_ticks() - self.cpu_start
+            return self.cpu_start < 0 or elapsed < 0 or elapsed >= cpu.remaining
         let budget = self.check_budget
         if budget is CheckBudget:
             return budget.expired()
@@ -185,7 +226,7 @@ export class ConstantEvaluator:
         let budget = self.check_budget
         if budget is CheckBudget and self.steps % 128 == 1 and budget.expired():
             return Err(step_limit())
-        if self.steps > MAX_STEPS or depth > MAX_DEPTH:
+        if self.exhausted() or depth > MAX_DEPTH:
             return Err(step_limit())
         if (node.kind == 'CustomNumericLiteral' or node.kind == 'UnaryExpression' and node.token.kind == '-' and
             node.children.get(0).kind == 'CustomNumericLiteral'):
