@@ -75,7 +75,7 @@ export async fn run_property_case(program: string, filename: string, name: strin
         if property.report.value_failed:
             return TestOutcome { ...outcome, property: property.report, message: 'could not generate valid values' }
         let message = (outcome.message == '' and not property.report.complete ?
-                       'property ended before completing its cases' : outcome.message)
+                       'the program ended with exit status 0 in the middle of a case' : outcome.message)
         return TestOutcome { ...outcome, property: property.report, message: message }
     return TestOutcome { filename: filename, name: name, message: property.error, property: property.report }
 
@@ -97,11 +97,29 @@ fn report_test_stream(label: string, value: string) -> None:
         if not value.ends_with('\n'):
             write_report(1, '\n')
 
+# Match shell quoting in the reference runner. The test name is user text.
+fn shell_word(text: string) -> string:
+    let safe = 'abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_@%+=:,./-'
+    for ch in text:
+        if not safe.contains(string(ch)):
+            return ''.join(['\'', text.replace('\'', '\'' + '"' + '\'' + '"' + '\''), '\''])
+    return text == '' ? '\'\'' : text
+
+fn reproduction(result: TestOutcome, property: PropertyReport) -> string:
+    let command = `sigil test {shell_word(result.filename)} --filter={shell_word(result.name)}`
+    if property.saved or property.solved:
+        return command
+    let cases = property.cases > 100 ? ` --cases {property.cases}` : ''
+    return `{command} --seed {property.seed}{cases}`
+
 export fn report_case_failure(result: TestOutcome) -> None:
     write_report(1, `\n---- {result.name} ({result.source}) ----\n`)
     let property = result.property
     if property is PropertyReport:
-        if property.value_failed:
+        if property.flaky:
+            write_report(1, `flaky: case {property.cases} failed, and passed when it ran again alone\n`)
+            write_report(1, 'it may depend on the cases before it, or on something outside the test\n')
+        else if property.value_failed:
             write_report(1, `could not generate valid values for case {property.cases}\n`)
             write_report(1, 'give the parameter a generator, as in `port: Port from ports()`\n')
         else if property.saved:
@@ -109,9 +127,15 @@ export fn report_case_failure(result: TestOutcome) -> None:
         else if property.solved:
             write_report(1, 'property failed on a counterexample of the solver\n')
         else:
-            write_report(1, `property failed after {property.cases} cases with seed {property.seed}\n`)
+            let noun = property.cases == 1 ? 'case' : 'cases'
+            let times = property.shrinks == 1 ? 'time' : 'times'
+            let suffix = property.counterexample.len() == 0 ? '' : `, shrunk {property.shrinks} {times}`
+            write_report(1, `property failed after {property.cases} {noun}{suffix}\n`)
+        let prefix = 'counterexample:'
         for argument in property.counterexample:
-            write_report(1, `counterexample: {argument.name} = {argument.text}\n`)
+            write_report(1, `{prefix} {argument.name} = {argument.text}\n`)
+            prefix := '               '
+        write_report(1, `reproduce: {reproduction(result, property)}\n`)
     report_test_stream('stdout', result.stdout)
     report_test_stream('stderr', result.stderr)
     write_report(1, `{result.message}\n`)
