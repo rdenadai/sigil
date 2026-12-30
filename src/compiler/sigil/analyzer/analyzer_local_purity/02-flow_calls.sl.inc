@@ -12,8 +12,9 @@
     # Resolve the supplied arguments before evaluating defaults. A default
     # runs in its declaration module, with only earlier parameters visible.
     fn bind_arguments(self, frame: Frame, node: Node, module_name: string, signature: Signature,
-                      values: list[int64], types: map[string, string], around: int64 = -1) -> map[string, int64]:
-        let given: map[string, int64] = {}
+                      values: list[int64], types: map[string, string], around: int64 = -1,
+                      supplied: map[string, int64] = {}) -> map[string, int64]:
+        let given = supplied.clone()
         for index in 0..values.len():
             let child = node.children.get(index)
             if index >= signature.parameters.len():
@@ -60,6 +61,21 @@
     fn scan_call(self, frame: Frame, node: Node, module_name: string, site: Option[Node] = None) -> int64:
         let values = self.arguments(frame, node, module_name)
         let info = self.info(site ?? node, module_name)
+        if info is Annotation and info.reference_module == '@new':
+            let layout = self.classes.get(info.reference_name)
+            if layout is ClassLayout:
+                let kind = self.resolved_type(info.variant == '' ? info.inferred : info.variant, module_name)
+                return self.construct(frame, node, module_name, layout, kind, values)
+            self.flow_failed := true
+            return -1
+        if node.value == 'super' and self.constructor_owners.contains(frame.index):
+            let owner = self.classes.get(self.constructor_owners.get(frame.index, ''))
+            if owner is ClassLayout:
+                let kind = self.resolved_type(owner.self_kind, module_name)
+                self.call_parents(frame, node, module_name, owner, kind, frame.scope.get('self', -1), values, {})
+            else:
+                self.flow_failed := true
+            return -1
         if info is Annotation and info.reference_module == '@local-function':
             return self.call_value(frame, node, info, values, module_name)
         for child in node.children:
@@ -107,20 +123,6 @@
                             return self.core_call(frame, site ?? node, module_name, owner, method, values, receiver_kind=kind)
             self.flow_failed := true
             return -1
-        if info is Annotation and info.reference_module == '@new':
-            let layout = self.classes.get(info.reference_name)
-            if layout is ClassLayout and layout.bases.len() == 0:
-                let kind = self.resolved_type(info.inferred, module_name)
-                let made = self.flow.arena.make(fresh=self.flow.step)
-                for name, field in layout.fields:
-                    if field.initialized:
-                        let index = field.node.children.get(0).kind == 'TypeAnnotation' ? 1 : 0
-                        let value = self.scan_value(frame, field.node.children.get(index), layout.module_name)
-                        let _ = self.flow.arena.join(self.flow.arena.field(made, name), value)
-                let constructor = layout.methods.get('new')
-                if constructor is ClassMethod:
-                    let _ = self.core_call(frame, node, module_name, layout, constructor, [made, ...values], receiver_kind=kind)
-                return made
         if info is Annotation and info.reference_module == '' and info.binding_index >= 0:
             return self.call_value(frame, node, info, values, module_name)
         if (info is not Annotation or unit is not ModuleExports or info.reference_module.starts_with('@') or
