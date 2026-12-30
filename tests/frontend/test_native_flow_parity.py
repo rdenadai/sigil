@@ -430,6 +430,9 @@ def test_binding_and_member_diagnostics(
 ) -> None:
     (tmp_path / "main.sl").write_text(source, encoding="utf-8")
     result = run_check(native_codegen, tmp_path, "--format=json", "main.sl")
-    assert result.returncode == 1, result.stderr
+    assert result.returncode == 0, result.stderr
     diagnostics = json.loads(result.stdout)["diagnostics"]
     assert [(item["code"], item["message"]) for item in diagnostics] == [expected]
+    text = run_check(native_codegen, tmp_path, "main.sl")
+    assert text.returncode == 1
+    assert f"error[{expected[0]}]" in text.stderr

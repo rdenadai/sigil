@@ -137,8 +137,10 @@ fn main() -> None:
     let (size, _, (empty, last)) = (source, source := 4, (nothing(), source))
     let left: array[int32, size] = ![1, 2, 3]
     let right: array[int32, last] = ![1, 2, 3, 4]
-    print(left.len(), right.len(), consume(empty))
+    print(left.len())
+    print(right.len())
+    print(consume(empty))
 """
     )
     result = build_and_run(native_codegen, tmp_path)
-    assert (result.returncode, result.stdout, result.stderr) == (0, "3 4 1\n", "")
+    assert (result.returncode, result.stdout, result.stderr) == (0, "3\n4\n1\n", "")

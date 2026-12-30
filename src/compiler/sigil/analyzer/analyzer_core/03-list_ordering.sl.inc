@@ -77,7 +77,7 @@
 
     fn check_list_order(self, kind: string, token: Token, prefix: string) -> bool:
         let problem = self.records.order_problem(kind, self.active_generics)
-        let message = `{prefix} {self.records.shown(kind)}`
+        let message = `{prefix} {self.records.shown(kind, source_types=true)}`
         if problem is OrderProblem:
             let signature = self.current_signature
             if signature is Signature and kind.contains('$'):
