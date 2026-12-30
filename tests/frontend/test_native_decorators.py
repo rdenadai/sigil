@@ -73,3 +73,41 @@ fn main() -> None:
     diagnostics = json.loads(checked.stdout)["diagnostics"]
     assert diagnostics[0]["code"] == "E0384"
     assert "effect 'Read'" in diagnostics[0]["message"]
+
+
+@pytest.mark.e2e
+def test_generic_decorators_initialize_once_per_concrete_type(native_codegen: Path, tmp_path: Path) -> None:
+    (tmp_path / "main.sl").write_text(
+        """fn register[T](c: ClassValue[T]) -> ClassValue[T]:
+    print('class')
+    return c
+
+@register
+class Box[T]:
+    value: T
+    fn new(value: T):
+        self.value = value
+
+fn same[T](op: Callable[T, T]) -> Callable[T, T]:
+    return op
+
+fn make[T](label: string) -> Callable[Callable[T, T], Callable[T, T]]:
+    print(label)
+    return same[T]
+
+@make('function')
+fn repeat_item[U](item: U) -> U:
+    return item
+
+fn main() -> None:
+    let first = Box[int32](repeat_item[int32](3))
+    let second = Box[int32](repeat_item[int32](4))
+    let third = Box[string](repeat_item[string]('ok'))
+    print(first.value)
+    print(second.value)
+    print(third.value)
+""",
+        encoding="utf-8",
+    )
+    run = build_and_run(native_codegen, tmp_path)
+    assert (run.returncode, run.stdout, run.stderr) == (0, "class\nclass\nfunction\nfunction\n3\n4\nok\n", "")

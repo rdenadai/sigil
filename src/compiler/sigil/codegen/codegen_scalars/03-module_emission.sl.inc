@@ -46,6 +46,10 @@ fn module_initialization(unit: CompileUnit) -> list[Node]:
     let ordered: list[Node] = []
     for parsed in unit.nodes:
         let node = source_declaration(parsed)
+        if (node.kind == 'FunctionDeclaration' and
+            (node.value.starts_with('.decorator.class.') or node.value.starts_with('.decorator.factory.'))):
+            ordered.append(Node('SpecializationRegistrations', node.value, node.token, []))
+            continue
         if node.kind in ['ConstantDeclaration', 'VariableDeclaration', 'DestructuringDeclaration'] or executable_module_statement(node):
             ordered.append(node)
         if node.kind == 'ClassDeclaration':
@@ -447,9 +451,13 @@ export fn emit_scalar_ir(units: list[CompileUnit], library: bool = false, test_c
     let globals: map[string, StorageSlot] = {}
     let initializers: list[string] = []
     let module_steps: map[string, list[Node]] = {}
+    let registrations: map[string, list[string]] = {}
     for unit in units:
         let nodes = module_initialization(unit)
         module_steps.set(unit.analysis.module_name, nodes)
+        for node in nodes:
+            if node.kind == 'SpecializationRegistrations':
+                registrations.set(symbol(unit.analysis.module_name, node.value), [])
         if nodes.len() != 0:
             try register_globals(unit, nodes, layouts, globals, sections)
             initializers.append(module_initializer(unit.analysis.module_name))
@@ -515,6 +523,15 @@ export fn emit_scalar_ir(units: list[CompileUnit], library: bool = false, test_c
             let unit = layouts.modules.get(layout.source.module_name)
             if unit is not CompileUnit:
                 return Err(unsupported(layout.source.node))
+            if registrations.len() != 0 and layout.bindings.len() != 0:
+                let name = `.decorator.class.{layout.source.node.value}`
+                let calls = registrations.get(symbol(unit.analysis.module_name, name))
+                if calls is list[string]:
+                    let target = functions.get(qualified(unit.analysis.module_name, name))
+                    if target is not Signature:
+                        return Err(unsupported(layout.source.node))
+                    let emitter = ScalarFunction(unit, functions, constants, layouts, element_types, external, globals)
+                    calls.append(try emitter.class_registration_call(layout, target))
             let failure = match emit_class(unit, layout, functions, constants, layouts, element_types, external, globals, sections, type_declarations):
                 Ok(_) => ''
                 Err(issue) => issue.message
@@ -528,6 +545,14 @@ export fn emit_scalar_ir(units: list[CompileUnit], library: bool = false, test_c
             if unit is not CompileUnit:
                 return Err(CodegenError { message: `No source module for specialization of {specialized.signature.name}` })
             let emitter = ScalarFunction(unit, functions, constants, layouts, element_types, external, globals)
+            if registrations.len() != 0 and specialized.method is None:
+                let name = `.decorator.factory.{specialized.signature.name}`
+                let calls = registrations.get(symbol(unit.analysis.module_name, name))
+                if calls is list[string]:
+                    let target = functions.get(qualified(unit.analysis.module_name, name))
+                    if target is not Signature:
+                        return Err(unsupported(unit.nodes.get(0)))
+                    calls.append(emitter.factory_registration_call(specialized, target))
             for line in try emitter.lower_specialization(specialized):
                 sections.append(line)
             continue
@@ -545,6 +570,15 @@ export fn emit_scalar_ir(units: list[CompileUnit], library: bool = false, test_c
         let emitter = ScalarFunction(unit, functions, constants, layouts, element_types, external, globals)
         for line in try emitter.lower_default(default):
             sections.append(line)
+    # The worklist has now discovered every concrete class, including
+    # classes first referenced by a method or a generic specialization.
+    for target, calls in registrations:
+        sections.append(`define internal void {target}.registrations() \{`)
+        sections.append('entry:')
+        for call in calls:
+            sections.append(call)
+        sections.append('    ret void')
+        sections.append('}')
     for dispatch in layouts.method_dispatches:
         let emitter = ScalarFunction(entry, functions, constants, layouts, element_types, external, globals)
         for line in emitter.emit_method_dispatch(dispatch):

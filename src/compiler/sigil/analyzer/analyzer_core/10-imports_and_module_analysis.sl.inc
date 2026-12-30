@@ -14,7 +14,7 @@
             return true
         if base in ['array', 'ptr'] and self.records.arguments(kind).len() > 0:
             return self.portable_type(self.records.arguments(kind).get(0))
-        if (base in ['Option', 'Result', 'list', 'set', 'map', 'tuple', 'tuple...', 'Entry', 'Iterator', 'Matrix', 'range', 'Task', 'any', 'all', 'Union'] or
+        if (base in ['Option', 'Result', 'list', 'set', 'map', 'tuple', 'tuple...', 'Entry', 'Iterator', 'Matrix', 'range', 'Task', 'any', 'all', 'Union', 'ClassValue'] or
             self.records.contains(kind) or self.records.enum_type(kind) is not None or self.records.protocol_layout(kind) is RecordLayout or
             self.records.is_callable_kind(kind)):
             for argument in self.records.arguments(kind):

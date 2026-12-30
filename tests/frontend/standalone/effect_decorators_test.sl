@@ -51,3 +51,14 @@ test 'generic identity decorators preserve their effect and specialization':
     let value = handle echo[string]('abc'):
         effect Select.number() => resume 2
     assert_eq(value, 'abc')
+
+fn direct[T](op: Callable[T, T]) -> Callable[T, T]:
+    return op
+
+@direct
+fn plain_echo[U](item: U) -> U:
+    return item
+
+test 'empty effect lists keep a generic identity at both concrete types':
+    assert_eq(plain_echo[string]('hello'), 'hello')
+    assert_eq(plain_echo[int32](37), 37)

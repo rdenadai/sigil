@@ -100,9 +100,19 @@ fn lower_decorated(node: Node, routines: map[string, Node]) -> list[Node]:
     loop subject.kind == 'Decorator':
         decorators.append(subject.children.get(0))
         subject := subject.children.get(1)
+    if subject.kind == 'ClassDeclaration' and subject.children.get(0).children.len() != 0:
+        let registration = generic_class_registration(subject, decorators)
+        if registration is not Node:
+            return [node]
+        let declaration = exported ? Node('ExportDeclaration', 'declaration', node.token, [subject]) : subject
+        return [declaration, registration]
     if subject.kind == 'FunctionDeclaration' and subject.children.get(3).children.len() != 0:
+        let declaration = exported ? Node('ExportDeclaration', 'declaration', node.token, [subject]) : subject
         if generic_identity_chain(subject, decorators, routines):
-            return [exported ? Node('ExportDeclaration', 'declaration', node.token, [subject]) : subject]
+            return [declaration]
+        let factory = generic_factory_registration(subject, decorators, routines)
+        if factory is Node:
+            return [declaration, factory]
         return [node]
     let result = decorator_result(subject)
     if result is not Node:
@@ -170,29 +180,51 @@ fn lower_decorated(node: Node, routines: map[string, Node]) -> list[Node]:
         functions.append(exported ? Node('ExportDeclaration', 'declaration', node.token, [dispatch]) : dispatch)
     return functions
 
-fn lower_nested_decorators(node: Node) -> Node:
+fn lower_nested_decorators(node: Node, inherited: map[string, Node]) -> Node:
     if node.kind in ['Block', 'ElseStatement', 'FinallyClause']:
-        return Node(node.kind, node.value, node.token, lower_source_decorators(node.children))
+        return Node(node.kind, node.value, node.token, lower_source_decorators(node.children, inherited))
     if node.kind in ['FunctionDeclaration', 'MainDeclaration', 'ConditionalStatement', 'IfStatement', 'ElseIfStatement',
                      'LoopStatement', 'ForStatement', 'TryStatement', 'CatchClause', 'ClassDeclaration',
                      'ClassMethod', 'ExportDeclaration', 'Decorator', 'VerifyAttribute', 'FinishesAttribute']:
         let children: list[Node] = []
         let changed = false
+        let visible = inherited
+        if inherited.len() > 0 and node.kind in ['FunctionDeclaration', 'MainDeclaration']:
+            visible := copy_identity_templates(inherited)
+            for parameter in node.children.get(0).children:
+                let _ = visible.remove(parameter.value)
         for child in node.children:
-            let lowered = lower_nested_decorators(child)
+            let lowered = lower_nested_decorators(child, visible)
             children.append(lowered)
             changed := changed or lowered is not child
         if changed:
             return Node(node.kind, node.value, node.token, children)
     return node
 
-export fn lower_source_decorators(nodes: list[Node]) -> list[Node]:
+# The exported syntax is needed only for the structural identity check.
+# Do not export arbitrary private declarations or copy function bodies.
+export fn generic_identity_candidate(node: Node) -> bool:
+    if (node.kind != 'FunctionDeclaration' or node.children.get(0).children.len() != 1 or
+        node.children.get(3).children.len() != 1 or node.children.get(2).children.len() != 1):
+        return false
+    let result = node.children.get(2).children.get(0)
+    return (result.kind == 'ReturnStatement' and result.children.len() == 1 and result.children.get(0).kind == 'Identifier' and
+            result.children.get(0).value == node.children.get(0).children.get(0).value)
+
+export fn lower_source_decorators(nodes: list[Node], inherited: map[string, Node]) -> list[Node]:
     let lowered: list[Node] = []
-    let routines: map[string, Node] = {}
+    let routines = copy_identity_templates(inherited)
+    let visible = copy_identity_templates(inherited)
+    for node in nodes:
+        if node.kind in ['VariableDeclaration', 'ConstantDeclaration', 'FunctionDeclaration', 'ClassDeclaration']:
+            let _ = routines.remove(node.value)
+            let _ = visible.remove(node.value)
     for node in nodes:
         let subject = node.kind == 'ExportDeclaration' and node.value == 'declaration' ? node.children.get(0) : node
         if subject.kind == 'FunctionDeclaration':
             routines.set(subject.value, subject)
+            if generic_identity_candidate(subject):
+                visible.set(subject.value, subject)
     for node in nodes:
         if node.kind == 'ConstantDeclaration' and node.children.len() > 0:
             let alias = node.children.get(node.children.len() - 1)
@@ -204,7 +236,7 @@ export fn lower_source_decorators(nodes: list[Node]) -> list[Node]:
                 routines.set(node.value, named)
     for node in nodes:
         for prepared in lower_decorated(node, routines):
-            lowered.append(lower_nested_decorators(prepared))
+            lowered.append(lower_nested_decorators(prepared, visible))
     return lowered
 
 # A generic identity neither executes initialization code nor replaces a
@@ -221,8 +253,7 @@ fn generic_identity_chain(subject: Node, decorators: list[Node], routines: map[s
     for parameter in parameters.children:
         parts.append(parameter.children.get(0))
     parts.append(returns.children.get(0))
-    parts.append(subject.children.get(4))
-    let expected = Node('TypeAnnotation', 'CALLABLE', subject.token, parts)
+    let expected = callback_type(Node('TypeAnnotation', 'CALLABLE', subject.token, parts), subject.children.get(4))
     for expression in decorators:
         let routine = routines.get(expression.value)
         if (expression.kind != 'Identifier' or routine is not Node or routine.value != expression.value or
@@ -249,7 +280,9 @@ fn generic_identity_chain(subject: Node, decorators: list[Node], routines: map[s
 fn same_callback_shape(expected: Node, actual: Node, original: string, parameter: string, matched: set[string]) -> bool:
     if actual.kind == 'GroupedReturnType' and actual.children.len() == 1:
         return same_callback_shape(expected, actual.children.get(0), original, parameter, matched)
-    if expected.kind != actual.kind or expected.children.len() != actual.children.len():
+    # A parameter annotation retains an implicit effect list whereas a
+    # return annotation may omit it. Explicit purity remains significant.
+    if expected.kind != actual.kind or callback_arity(expected) != callback_arity(actual):
         return false
     if expected.kind == 'TypeAnnotation' and expected.value == original:
         if actual.value != parameter:
@@ -257,7 +290,88 @@ fn same_callback_shape(expected: Node, actual: Node, original: string, parameter
         matched.add(original)
     else if expected.value != actual.value or actual.kind == 'TypeAnnotation' and actual.value == parameter:
         return false
-    for index in 0..expected.children.len():
+    for index in 0..callback_arity(expected):
         if not same_callback_shape(expected.children.get(index), actual.children.get(index), original, parameter, matched):
             return false
     return true
+
+# A class template has no runtime identity until its type arguments are
+# known. Analyze the registration as an ordinary generic function, with
+# the same parameters as the class, then instantiate it for each layout.
+fn generic_class_registration(subject: Node, decorators: list[Node]) -> Option[Node]:
+    let at = subject.token
+    let parameters = subject.children.get(0)
+    let arguments: list[Node] = []
+    for parameter in parameters.children:
+        arguments.append(Node('TypeAnnotation', parameter.value, parameter.token, []))
+    let owner = Node('TypeAnnotation', subject.value, at, arguments)
+    let annotation = Node('TypeAnnotation', 'ClassValue', at, [owner])
+    let value = Node('Identifier', '.class.value', at, [])
+    let index = decorators.len()
+    loop index > 0:
+        index -= 1
+        let decorator = decorators.get(index)
+        if decorator.kind != 'Identifier':
+            return None
+        let applied = Node('CallExpression', decorator.value, decorator.token, [value])
+        value := Node('ClassDecoratorGuard', subject.value, decorator.token, [applied])
+    let result = Node('ReturnStatement', 'RETURN', at, [value])
+    let registration = generated_routine(`.decorator.class.{subject.value}`, at, annotation, [result])
+    let argument = Node('Parameter', '.class.value', at, [annotation])
+    registration.children.set(0, Node('Parameters', '++', at, [argument]))
+    registration.children.set(3, parameters)
+    return registration
+
+fn copy_identity_templates(source: map[string, Node]) -> map[string, Node]:
+    let copied: map[string, Node] = {}
+    for name, template in source:
+        copied.set(name, template)
+    return copied
+
+fn callback_arity(node: Node) -> int64:
+    let size = node.children.len()
+    if node.kind == 'TypeAnnotation' and node.value == 'CALLABLE' and size != 0:
+        let last = node.children.get(size - 1)
+        if last.kind == 'EffectList' and last.children.len() == 0 and last.value == '':
+            return size - 1
+    return size
+
+# Applying a proven identity leaves the callable unchanged, but obtaining
+# it from a factory can still perform observable work. Keep that evaluation
+# in declaration order, once per concrete specialization, even when a
+# specialized function is used more than once.
+fn generic_factory_registration(subject: Node, decorators: list[Node], routines: map[string, Node]) -> Option[Node]:
+    if decorators.len() != 1 or decorators.get(0).kind != 'CallExpression':
+        return None
+    let call = decorators.get(0)
+    let factory = routines.get(call.value)
+    if (factory is not Node or factory.value != call.value or factory.children.get(0).value != '++' or
+        factory.children.get(3).children.len() != 1 or factory.children.get(4).children.len() != 0):
+        return None
+    let parameter = factory.children.get(3).children.get(0)
+    let body = factory.children.get(2).children
+    if parameter.children.len() != 0 or body.len() == 0:
+        return None
+    for index in 0..(body.len() - 1):
+        if body.get(index).kind != 'CallExpression':
+            return None
+    let returned = body.get(body.len() - 1)
+    if returned.kind != 'ReturnStatement' or returned.children.len() != 1:
+        return None
+    let value = returned.children.get(0)
+    if (value.kind != 'IndexExpression' or value.children.len() != 2 or value.children.get(0).kind != 'Identifier' or
+        value.children.get(1).kind != 'Identifier' or value.children.get(1).value != parameter.value or
+        not generic_identity_chain(subject, [value.children.get(0)], routines)):
+        return None
+    for item in factory.children.get(0).children:
+        if item.value == value.children.get(0).value:
+            return None
+    let types = subject.children.get(3)
+    let applied = Node('Identifier', types.children.get(0).value, parameter.token, [])
+    let target = Node('IndexExpression', '', call.token, [Node('Identifier', call.value, call.token, []), applied])
+    let invocation = Node('IndexedCall', '__junction_index_call', call.token, [...call.children, target])
+    let evaluate = Node('VariableDeclaration', '_', call.token, [invocation])
+    let empty = Node('TypeAnnotation', 'NONE', call.token, [])
+    let registration = generated_routine(`.decorator.factory.{subject.value}`, call.token, empty, [evaluate])
+    registration.children.set(3, types)
+    return registration

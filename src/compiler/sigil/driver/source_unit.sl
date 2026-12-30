@@ -4,7 +4,7 @@ from analyzer_records import ModuleExports
 from compiler_diagnostics import Diagnostic, SourceFailure, location_message
 from lexer_core import Token, scan
 from parser_ast import Node
-from source_decorators import lower_source_decorators
+from source_decorators import generic_identity_candidate, lower_source_decorators
 from parser_core import Parser
 
 export class CompileUnit:
@@ -66,7 +66,18 @@ export fn analyze_source(nodes: list[Node], filename: string, name: string, line
     let strict: set[string] = {}
     for node in nodes:
         lowered.append(verification_declaration(node, strict))
-    lowered := lower_source_decorators(lowered)
+    let identities: map[string, Node] = {}
+    for declaration in lowered:
+        if declaration.kind != 'ImportStatement':
+            continue
+        let provider = imports.get(declaration.value)
+        if provider is ModuleExports:
+            for item in declaration.children:
+                if item.kind == 'ImportedName' and item.children.len() == 0:
+                    let candidate = provider.identity_templates.get(item.value)
+                    if candidate is Node:
+                        identities.set(item.value, candidate)
+    lowered := lower_source_decorators(lowered, identities)
     analyzed.analyze(lowered)
     analyzed.validate_open_options()
     if analyzed.errors.len() != 0:
@@ -86,6 +97,10 @@ export fn analyze_source(nodes: list[Node], filename: string, name: string, line
             line: anchor.line, column: anchor.column, end_column: anchor.end_column,
         }
         return Err(SourceFailure { message: location_message(issue, filename), filename: filename, lines: lines, entries: [issue] })
+    for declaration in lowered:
+        let subject = declaration.kind == 'ExportDeclaration' and declaration.value == 'declaration' ? declaration.children.get(0) : declaration
+        if generic_identity_candidate(subject) and analyzed.exports.functions.contains(subject.value):
+            analyzed.exports.identity_templates.set(subject.value, subject)
     let unit = CompileUnit(filename, lowered, analyzed, lines)
     unit.strict_functions := strict
     return Ok(unit)

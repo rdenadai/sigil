@@ -25,6 +25,10 @@
 
     fn lower_globals(self, nodes: list[Node], initializer: string) -> Result[list[string], CodegenError]:
         for node in nodes:
+            if node.kind == 'SpecializationRegistrations':
+                let target = symbol(self.scope, node.value)
+                self.lines.append(`    call void {target}.registrations()`)
+                continue
             if node.kind in ['DestructuringDeclaration', 'DestructuringAssignment']:
                 try self.destructure(node, module_scope=true)
                 continue
