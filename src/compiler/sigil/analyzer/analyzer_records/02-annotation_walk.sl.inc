@@ -11,13 +11,19 @@
             let parts = arguments.get(level)
             if parts.len() < parent.children.len():
                 let child = parent.children.get(parts.len())
-                if child.kind == 'TypeAnnotation' and child.children.len() > 0:
+                if child.kind in ['TypeAnnotation', 'TypeNamedArgument'] and child.children.len() > 0:
                     parents.append(child)
                     arguments.append([])
                 else:
                     parts.append(child)
                 continue
             let folded = Node(parent.kind, parent.value, parent.token, parts)
+            if parent.kind == 'TypeNamedArgument':
+                # Retain the name for protocol lookup with the folded argument.
+                let _ = parents.pop()
+                let _ = arguments.pop()
+                arguments.get(level - 1).append(folded)
+                continue
             let kind = try self.annotation(folded, parameters, aliases, self_type)
             if level == 0:
                 return Ok(kind)

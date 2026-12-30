@@ -135,3 +135,20 @@ def test_nested_arguments_in_each_slot(
         else:
             [error] = diagnostics
             assert (error["code"], error["line"], error["column"]) == ("E0415", 1, error_column)
+
+
+@pytest.mark.e2e
+def test_nested_protocol_arguments_preserve_the_binding(native_check_binary: Path, tmp_path: Path) -> None:
+    protocol = "protocol Producer:\n    type Item\n    fn get(self) -> Item:\n        ...\n\n"
+    # Each associated binding adds both a named argument and a type node.
+    for depth in (900, 1100):
+        annotation = "Producer[Item=" * depth + "int32" + "]" * depth
+        (tmp_path / "main.sl").write_text(f"{protocol}fn f(x: {annotation}) -> None:\n    return\n")
+        result = run_check(native_check_binary, tmp_path, "--format=json", "main.sl")
+        assert result.returncode == 0, result.stderr
+        diagnostics = json.loads(result.stdout)["diagnostics"]
+        if depth == 900:
+            assert diagnostics == []
+        else:
+            [error] = diagnostics
+            assert (error["code"], error["line"], error["column"]) == ("E0415", 6, 13981)
