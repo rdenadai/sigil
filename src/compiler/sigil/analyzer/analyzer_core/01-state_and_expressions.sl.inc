@@ -479,8 +479,11 @@ export class ScalarAnalysis:
                 return result
             if receiver < 0 and node.children.len() == 1:
                 let imported = self.imported_values.get(node.value)
-                if imported is Binding and self.records.junction(imported.type_name):
+                if imported is Binding:
                     self.annotate(Node('ImportedReceiver', node.value, node.token, []), imported.type_name, imported.module_name, imported.name)
+                    let layout = self.classes.get(self.records.base(imported.type_name))
+                    if layout is ClassLayout:
+                        return self.class_member(node, layout, node.children.get(0), -1, receiver_kind=imported.type_name, expected=expected)
                     return self.value_member(node, imported.type_name, node.children.get(0), -1, expected)
             if receiver < 0 and node.children.len() == 1 and self.active_generics.names.contains(node.value):
                 return self.generic_static_member(node, expected)
