@@ -73,7 +73,16 @@
         if effectful and self.effect_signal == 'null':
             return Err(unsupported(node))
         let arguments = [`ptr {environment}`, `ptr {self.effect_handlers}`, `ptr {self.effect_signal}`]
-        if declared is LocalCallable:
+        let info = self.kinds.get(key(node.kind, node.token, node.value))
+        if info is Annotation and info.reference_module == '@callable-signature':
+            let signature = self.signatures.get(qualified(info.variant, info.reference_name))
+            if signature is not Signature:
+                return Err(unsupported(node))
+            let label = symbol(signature.module_name, signature.name)
+            let supplied = try self.call_arguments(node, signature, signature.module_name, label)
+            for value in supplied:
+                arguments.append(`{self.layouts.payload_type(value.kind)} {value.value}`)
+        else if declared is LocalCallable:
             let produced = self.node_kind(node)
             let distributed: set[int64] = junction_kind(produced) ? self.junction_parameters(node, declared.signature) : {}
             if distributed.len() != 0 and effectful:

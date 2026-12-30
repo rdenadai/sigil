@@ -310,3 +310,21 @@ def test_lambda_default_errors_preserve_body_and_scope_diagnostics(
     assert result.returncode == 0, result.stderr
     diagnostics = json.loads(result.stdout)["diagnostics"]
     assert sorted((d["code"], d["line"], d["message"]) for d in diagnostics) == sorted(reference)
+
+
+@pytest.mark.e2e
+def test_native_keeps_parameter_names_on_function_values(native_codegen: Path, tmp_path: Path) -> None:
+    (tmp_path / "main.sl").write_text(
+        """fn mark(n: int32) -> int32:
+    print(n)
+    return n
+fn combine(left: int32, right: int32 = left + 1) -> int32:
+    return left * 10 + right
+fn main():
+    let operation = combine
+    print(operation(right=mark(2), left=mark(1)))
+    print(operation(left=3))
+"""
+    )
+    result = build_and_run(native_codegen, tmp_path)
+    assert (result.returncode, result.stdout, result.stderr) == (0, "2\n1\n12\n34\n", "")

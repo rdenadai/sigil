@@ -205,6 +205,19 @@
         let arguments: list[Node] = []
         if not self.callable_operands(node, arguments):
             return ''
+        let target = self.callable_initializers.get(index)
+        if target is Signature and not self.written_locals.contains(index):
+            let named = false
+            for argument in arguments:
+                if argument.kind == 'NamedArgument':
+                    named := true
+            if named or arguments.len() < target.parameters.len():
+                let result = self.call_signature(node, target, '')
+                self.track_blocking_call(node, target)
+                if self.bindings.get(index).mutable and arguments.len() < target.parameters.len():
+                    self.note_callable_default(node.token, index, '', '')
+                self.annotate(node, result, '@callable-signature', target.name, binding_index=index, variant=target.module_name)
+                return result
         let expanded = Node(node.kind, node.value, node.token, arguments)
         let indices: list[string] = []
         let result = self.check_callable_arguments(expanded, effective, self.bindings.get(index).callable_required, indices)
@@ -214,12 +227,6 @@
             let calls = self.indirect_calls.get(index, [])
             calls.append(FunctionReference(caller, node.token))
             self.indirect_calls.set(index, calls)
-        let target = self.callable_initializers.get(index)
-        if result != '' and target is Signature and not self.written_locals.contains(index):
-            for position in arguments.len()..target.parameters.len():
-                let parameter = target.parameters.get(position)
-                if parameter.children.len() > 1:
-                    self.note_omission(node.token, self.parameter_effects(target, parameter.value))
         if indices.len() > 0:
             self.annotate(node, result, '@junction-callable', effective, binding_index=index, variant=','.join(indices))
             return result
