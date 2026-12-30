@@ -442,3 +442,66 @@ fn build(n: int32) -> int32 & {Choice}:
     finished = subprocess.run(command, cwd=ROOT, capture_output=True, text=True, check=False, timeout=120)
     assert finished.returncode != 0
     assert "Native codegen has no lowering" in finished.stdout + finished.stderr
+
+
+SPLIT_CASES = {
+    # Each environment of two suspending operations has its own header slot.
+    "two different operations": """
+fn build(n: int32) -> int32 & {Choice, Flag}:
+    let p: int32 = perform Choice.pick('a')
+    let q: int32 = perform Flag.ask('b')
+    return p * 10 + q + n
+""",
+    # A shape lowering would call `other` without the handler of `pick`.
+    "request then call after a loop": """
+fn build(n: int32) -> int32 & {Choice, Flag}:
+    for i in 0..n:
+        print(i)
+    return perform Choice.pick('a') * 10 + other()
+""",
+    # The first argument of `inc` is held while `other` suspends.
+    "nested calls as arguments": """
+fn build(n: int32) -> int32 & {Choice, Flag}:
+    return two(inc(other()), perform Flag.ask('b')) + n
+""",
+}
+
+SPLIT_PROGRAM = """
+effect Flag:
+    fn ask(label: string) -> int32:
+        ...
+
+fn other() -> int32 & {{Choice}}:
+    return perform Choice.pick('other')
+
+fn inc(x: int32) -> int32:
+    return x + 1
+
+fn two(x: int32, y: int32) -> int32:
+    return x * 10 + y
+{build}
+fn main() -> None:
+    let found: int32 = handle build(3):
+        effect Choice.pick(label):
+            let a: int32 = resume 1
+            let b: int32 = resume 2
+            print(label)
+            return a * 100 + b
+        effect Flag.ask(label):
+            let a: int32 = resume 3
+            let b: int32 = resume 4
+            print(label)
+            return a * 100 + b
+    print(found)
+"""
+
+
+@pytest.mark.e2e
+@pytest.mark.parametrize("name", SPLIT_CASES)
+def test_native_frames_answer_every_request_of_a_computation(
+    native_codegen: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, name: str
+) -> None:
+    source = PICK + SPLIT_PROGRAM.format(build=SPLIT_CASES[name])
+    expected = reference_output(tmp_path, source)
+    monkeypatch.setenv("SIGIL_STANDALONE_E2E", str(native_codegen))
+    run_with_asan(tmp_path, source, expected)

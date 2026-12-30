@@ -428,7 +428,7 @@
                 return Err(unsupported(clause))
             if wrapped is Node:
                 suspension.remainder := self.suspension_remainder(wrapped, suspension.remainder, 0)
-        return self.emit_suspension(node, clause, kind, suspension, fallback_slot=fallback_slot, optional_call=optional_call, condition=condition)
+        return self.emit_checked_suspension(node, clause, kind, suspension, fallback_slot, optional_call, condition)
 
     fn emit_suspension(self, node: Node, clause: Node, kind: string, suspension: EffectSuspension,
                           fallback_slot: int64 = -1, optional_call: bool = false,
