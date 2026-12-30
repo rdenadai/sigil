@@ -41,7 +41,7 @@
                 else if item.kind == 'DestructuringDeclaration' and item.value == 'const':
                     self.pending_pattern(item.children.get(1), item.children.get(0), self.pending_module_values)
         self.register_layouts(nodes)
-        if self.errors.len() != 0 or self.unsupported is not None:
+        if self.errors.len() != self.invalid_overrides or self.unsupported is not None:
             return
         for node in nodes:
             if node.kind in ['TypeAliasDeclaration', 'RefinementDeclaration']:

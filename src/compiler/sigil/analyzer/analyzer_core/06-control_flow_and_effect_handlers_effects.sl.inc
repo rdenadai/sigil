@@ -314,6 +314,9 @@
             let definition = self.effect_catalog.get(name.value)
             if definition is not EffectOperations:
                 self.error(effects.token, 'E0361', `Unknown effect '{name.value}'`)
+                if self.signature_phase or protocol_requirement or self.scope == '':
+                    # The other declarations and the bodies are still checked.
+                    self.invalid_overrides += 1
                 return None
             required.append(definition.canonical)
         return required
