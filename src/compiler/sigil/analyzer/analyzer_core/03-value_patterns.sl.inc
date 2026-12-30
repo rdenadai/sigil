@@ -287,6 +287,9 @@
             return self.check_pattern(pattern.children.get(0), concrete, names)
         if layout is RecordLayout:
             return self.record_pattern_fields(pattern, concrete, layout, names)
+        let object_layout = self.classes.get(self.records.base(concrete))
+        if object_layout is ClassLayout:
+            return self.destructured_class(pattern, concrete, object_layout, [], {}, matching=names)
         self.skip(pattern.token)
         return false
 

@@ -281,6 +281,8 @@
                 return Ok(Operand { kind: kind, value: self.checked('ssub', kind, '0', receiver.value, node.token) })
             return Err(unsupported(node))
         let operator = name == 'add' ? '+' : name == 'subtract' ? '-' : name == 'multiply' ? '*' : '/'
+        if matrix_element_kind(kind) != '':
+            return self.matrix_operation(node, kind, operator, receiver, args.get(0))
         if kind == 'complex':
             return self.complex_binary(node, operator, receiver.value, args.get(0).value)
         if kind == 'byte' and operator != '/':

@@ -616,6 +616,9 @@
             return ''
         if node.token.kind == '-' and (numeric_type(kind) or self.records.covers(kind, 'Negatable', self.active_generics)):
             return kind
+        if depth > 0 and node.token.kind == '-' and (self.records.record_arithmetic(kind, 'negate') is Signature or
+                                                      self.records.has_core_method(kind, 'negate')):
+            return kind
         if node.token.kind == '-' and kind.slice(0, 1) == '$':
             self.error(node.token, 'E0300', `Unary operator requires numeric operand, got {kind}`)
             return ''

@@ -235,7 +235,9 @@
                 'multiply' => 'Multipliable'
                 'divide' => 'Divisible'
                 _ => 'Negatable'
-            if (numeric_type(receiver) or self.records.record_arithmetic(receiver, member.value) is Signature or
+            let matrix = (self.records.base(receiver) == 'Matrix' and member.value != 'negate' and
+                          self.records.value_conformance(receiver, bound, self.active_generics) == '')
+            if (matrix or numeric_type(receiver) or self.records.record_arithmetic(receiver, member.value) is Signature or
                 self.records.covers(receiver, bound, self.active_generics)):
                 return self.provided_arithmetic_member(node, member, receiver, binding, expected)
         let raw = refinement_storage(receiver)
