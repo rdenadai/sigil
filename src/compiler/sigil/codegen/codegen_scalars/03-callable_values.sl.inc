@@ -19,7 +19,12 @@
         let declared = self.signatures.get(qualified(info.reference_module, info.reference_name))
         if declared is not Signature or declared.c_import_name != '':
             return Err(unsupported(node))
-        if declared.native_intrinsic != '' and declared.module_name != 'std.numbers.math':
+        let intrinsic = declared.native_intrinsic
+        # Shared buffer scalar accessors have the same direct C ABI as
+        # math operations. Creation and mapping return indirect sums.
+        let scalar_access = (intrinsic.starts_with('sigil_shared_atomic_') or intrinsic.starts_with('sigil_shared_compare_exchange_') or
+                             intrinsic.starts_with('sigil_shared_get_') or intrinsic.starts_with('sigil_shared_set_') or intrinsic == 'sigil_shared_size')
+        if intrinsic != '' and declared.module_name != 'std.numbers.math' and not scalar_access:
             return Err(unsupported(node))
         let callee = declared
         let target = symbol(declared.module_name, declared.name)
@@ -48,7 +53,7 @@
                 arguments.append(argument)
             let result = self.layouts.llvm_type(callee.return_type)
             if callee.native_intrinsic != '':
-                # Math intrinsics use the scalar ABI without the closure prefix.
+                # Direct intrinsics use the scalar ABI without the closure prefix.
                 # Keep the wrapper name tied to the original Sigil symbol.
                 let implementation = callee.native_intrinsic
                 let label = implementation.starts_with('llvm.') ? `{implementation}.f64` : implementation
