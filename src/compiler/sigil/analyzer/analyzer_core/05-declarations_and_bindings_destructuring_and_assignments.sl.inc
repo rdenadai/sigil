@@ -525,8 +525,12 @@
             if actual == 'none':
                 return target.type_name
             if actual.contains('$__variant_'):
-                self.error(value.token, 'E0373', 'The value contains a type known only inside this match arm',
-                           help='Declare the variable with a type that is available outside the match')
+                let closed = self.records.base(actual) == 'Option' ? actual : self.records.apply_type('Option', [actual])
+                let parts: set[string] = {}
+                self.collect_arm_parts(actual, parts)
+                for part in parts:
+                    self.escaping_arm_part(node.token, `'{left.value}'`, closed, part)
+                    break
                 return ''
             if self.parent_scopes.len() > 0:
                 self.skip(node.token)

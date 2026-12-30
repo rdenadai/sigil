@@ -71,7 +71,8 @@
                                  expected: string, token: Token) -> bool:
         if (expected != '' and not expected.contains('$') and enumeration.variant_results.contains(variant) and
             not self.records.accepts(expected, result)):
-            let actual = self.records.shown(result, source_types=true)
+            let built = result.contains('Unknown') ? enumeration.variant_results.get(variant, result) : result
+            let actual = self.records.shown(built, source_types=true)
             let wanted = self.records.shown(expected, source_types=true)
             self.error(token, 'E0300', `{enumeration.source_name}.{variant} builds {actual}, expected {wanted}`)
             return false

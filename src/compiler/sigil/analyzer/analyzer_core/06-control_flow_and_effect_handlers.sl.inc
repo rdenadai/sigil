@@ -324,7 +324,9 @@
             let variant = variant_name(pattern)
             if (enumeration.variant_results.contains(variant) and self.records.variant_viable(enumeration, variant, kind) and
                 self.records.variant_arguments(enumeration, variant, kind) is None):
-                self.error(pattern.token, 'E0435', 'Only the arm of a match can refine the type arguments of this enum',
+                let result = self.records.shown(enumeration.variant_results.get(variant, ''), source_types=true)
+                let given = self.show_arm_parts(kind)
+                self.error(pattern.token, 'E0435', `{variant} builds {result}, and only the arm of a match can select it in {given}`,
                            help='Bind the whole value here, and match on it')
                 return false
         return self.check_pattern(pattern, kind, names)

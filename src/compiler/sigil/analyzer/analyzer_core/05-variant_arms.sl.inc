@@ -8,6 +8,34 @@
         for part in self.records.arguments(kind):
             self.collect_arm_parts(part, names)
 
+    arm_paths: map[string, string] = {}
+
+    fn show_arm_parts(self, kind: string) -> string:
+        let shown = self.records.shown(kind, source_types=true)
+        for fresh, path in self.arm_paths:
+            if kind.contains(fresh):
+                shown := shown.replace(fresh, path).replace(describe_record_type(fresh), path)
+        return shown
+
+    fn escaping_arm_part(self, token: Token, name: string, kind: string, fresh: string) -> None:
+        let shown = self.show_arm_parts(kind)
+        let part = self.arm_paths.get(fresh, 'a component of the subject')
+        self.error(token, 'E0373', `The type of {name} would be {shown}, and only the arm knows {part}`,
+                   help='Give it a type without this part, or use it only in the arm')
+
+    fn incompatible_variant(self, location: Token, variant: string, subject: string, equalities: map[string, string]) -> None:
+        let owner = self.records.enum_type(subject)
+        if owner is EnumLayout and owner.variant_results.contains(variant):
+            for key, kind in equalities:
+                if not key.starts_with('$__variant_'):
+                    self.arm_component_names(kind, describe_record_type(key), self.arm_paths)
+            let result = self.records.shown(owner.variant_results.get(variant, ''), source_types=true)
+            let given = self.show_arm_parts(subject)
+            self.error(location, 'E0321', `{variant} builds {result}, so it never matches a value of {given}`,
+                       help='Remove the pattern: the match needs no arm for this variant')
+        else:
+            self.error(location, 'E0321', 'The variants selected by this pattern cannot match together')
+
     fn check_arm_parts_do_not_escape(self, kind: string, token: Token) -> bool:
         if not kind.contains('$__variant_'):
             return true
@@ -18,20 +46,20 @@
             self.collect_arm_parts(refined, known)
         for name in carried:
             if not known.contains(name):
-                self.error(token, 'E0373', 'The type of the match would contain a type known only inside one of its arms',
-                           help='Give the match a result type that is available outside its arms')
+                self.escaping_arm_part(token, 'the match', kind, name)
                 return false
         return true
 
     # Equalities introduced by one alternative are local to it. A guard
     # or body can rely only on equalities shared by every alternative.
     fn alternative_equations(self, pattern: Node, subject: string) -> map[string, string]:
-        let equations: list[tuple[string, string]] = []
+        let equations: list[tuple[string, string, Token, string]] = []
         self.pattern_variant_equations(pattern, subject, equations)
         let result: map[string, string] = {}
-        for (actual, template) in equations:
+        for (actual, template, location, variant) in equations:
+            let before = self.records.effective_arm_kind(actual, result)
             if not self.records.solve_variant_equations(actual, template, result):
-                self.error(pattern.token, 'E0321', 'The variants selected by this pattern cannot match together')
+                self.incompatible_variant(location, variant, before, result)
                 return {}
         return result
 
@@ -42,7 +70,7 @@
         let selected = self.records.effective_arm_kind(subject, equations)
         return self.check_pattern(pattern, selected, names)
 
-    fn pattern_variant_equations(self, pattern: Node, subject: string, equations: list[tuple[string, string]],
+    fn pattern_variant_equations(self, pattern: Node, subject: string, equations: list[tuple[string, string, Token, string]],
                                  scoped: Option[GenericParameters] = None) -> None:
         if pattern.kind == 'OrPattern':
             let common = self.alternative_equations(pattern.children.get(0), subject)
@@ -54,7 +82,7 @@
                         shared.set(key, kind)
                 common := shared
             for key, kind in common:
-                equations.append((key, kind))
+                equations.append((key, kind, pattern.token, ''))
             return
         if pattern.kind == 'BindingPattern':
             self.pattern_variant_equations(pattern.children.get(0), subject, equations, scoped)
@@ -99,7 +127,7 @@
             let written = owner.variant_results.get(variant, '')
             if written != '':
                 let site = `{pattern.token.line}_{pattern.token.column}`
-                equations.append((subject, self.records.rename_variant_parameters(owner, written, site)))
+                equations.append((subject, self.records.rename_variant_parameters(owner, written, site), pattern.token, variant))
                 for parameter in owner.generics.names:
                     arguments.set(`${parameter}`, `$__variant_{site}_{parameter}`)
                 # The arm's existential variables carry the constraints
@@ -148,16 +176,17 @@
         if not subject.contains('$'):
             return self.match_arm(arm, subject, subject_node, expected, guard_paths, names)
         let pattern = arm.children.get(0)
-        let equations: list[tuple[string, string]] = []
+        let equations: list[tuple[string, string, Token, string]] = []
         let scoped = GenericParameters()
         self.pattern_variant_equations(pattern, subject, equations, scoped)
         if equations.len() == 0:
             return self.match_arm(arm, subject, subject_node, expected, guard_paths, names)
         let previous = self.gadt_equalities
         let inferred = previous.clone()
-        for (selected, template) in equations:
+        for (selected, template, location, variant) in equations:
+            let before = self.records.effective_arm_kind(selected, inferred)
             if not self.records.solve_variant_equations(selected, template, inferred):
-                self.error(pattern.token, 'E0321', 'The variants selected by this pattern cannot match together')
+                self.incompatible_variant(location, variant, before, inferred)
                 return ''
         let equalities = previous.clone()
         let owner = self.classes.get(self.current_class)
@@ -171,6 +200,7 @@
                     class_constraint := true
                 else:
                     equalities.set(variable, effective)
+                    self.arm_component_names(effective, describe_record_type(variable), self.arm_paths)
         let outer = self.active_generics
         self.active_generics := self.combined_generics(outer, scoped)
         self.gadt_equalities := equalities
