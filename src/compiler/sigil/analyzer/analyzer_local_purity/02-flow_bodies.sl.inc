@@ -170,6 +170,11 @@
                     let read = self.reason(node, module_name, `reads the module variable '{name}'`)
                     frame.facts.add(Fact { kind: 'read', subject: key }, read)
                 return self.flow.outside(AliasRoot { kind: 'module', owner: key })
+            # A standalone lambda proof has no frame for its enclosing
+            # function. Captured scalars never alias its mutable storage.
+            if (frame.name.starts_with('<lambda:') and global_value is Binding and
+                text_scalar(refinement_storage(global_value.type_name))):
+                return -1
         let binding = self.variable(node, module_name)
         let value = self.lookup_cell(frame, binding)
         if value is int64:

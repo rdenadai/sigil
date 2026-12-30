@@ -4,7 +4,7 @@
         let returns = parts.get(1).children
         let body = parts.get(2).children
         let effects = parts.get(4)
-        if (parts.get(3).children.len() != 0 or params.value != '' or effects.value != '' and effects.children.len() == 0 or
+        if (parts.get(3).children.len() != 0 or params.value != '' or
                 body.len() != 1 or self.constructor and effects.children.len() != 0):
             self.skip(node.token)
             return ''
@@ -19,7 +19,8 @@
         let contextual = self.records.is_callable_kind(target) ? self.records.arguments(target) : []
         if effects.value == '' and callable_effects(target).contains('Blocking'):
             required.append('Blocking')
-        let pure_callback = self.records.base(target) == 'PureCallable' and required.len() == 0
+        let explicit_promise = effects.value != '' and effects.children.len() == 0
+        let pure_callback = explicit_promise or self.records.base(target) == 'PureCallable' and required.len() == 0
         if pure_callback and not self.capture_types:
             self.capture_purity := true
         let types: list[string] = []
@@ -93,7 +94,8 @@
                 let binding = info.binding_index
                 if binding >= 0 and binding < first_binding and self.bindings.get(binding).scope != 'module':
                     let capture = self.bindings.get(binding)
-                    if capture.parameter and self.records.base(capture.type_name) == 'PureCallable':
+                    if text_scalar(refinement_storage(capture.type_name)) or (
+                        capture.parameter and self.records.base(capture.type_name) == 'PureCallable'):
                         continue
                     self.skip(info.token)
                     return ''
@@ -101,6 +103,7 @@
             let body = [Node('ReturnStatement', '', value.token, [value])]
             let signature = Signature(name, node.token, params.children, types.clone(), returned, body, self.empty_generics)
             signature.module_name := self.module_name
+            signature.pure := explicit_promise
             self.pure_callbacks.append(FunctionReference(signature, node.token))
         types.append(returned)
         let family = pure_callback ? 'PureCallable' : required.len() == 0 ? 'Lambda' : callable_effect_family('Callable', required)

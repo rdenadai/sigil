@@ -422,7 +422,7 @@
         if not target.mutable:
             self.error(left.token, 'E0366', `Cannot assign to constant variable '{left.value}'`)
             return ''
-        self.note_local_write(index)
+        self.note_local_write(index, value)
         if self.callable_written(target.type_name) and actual != '':
             let required: int64 = -1
             let target_signature = self.written_callable_target(value)

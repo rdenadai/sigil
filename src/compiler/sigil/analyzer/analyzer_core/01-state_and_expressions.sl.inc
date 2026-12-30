@@ -103,6 +103,9 @@ export class ScalarAnalysis:
     pure_bound_callbacks: list[Annotation] = []
     callable_initializers: map[int64, Signature] = {}
     pure_aliases: map[int64, Token] = {}
+    callable_writes: map[int64, list[Signature]] = {}
+    unresolved_writes: set[int64] = {}
+    callback_labels: map[string, string] = {}
     c_callback_references: list[FunctionReference] = []
     callback_lambda: bool = false
     method_value_reads: map[string, string] = {}
@@ -218,8 +221,18 @@ export class ScalarAnalysis:
                 return exported.functions.get(value.children.get(0).value)
         return None
 
-    fn note_local_write(self, index: int64) -> None:
+    fn note_local_write(self, index: int64, value: Option[Node] = None) -> None:
         self.written_locals.add(index)
+        if not self.callable_initializers.contains(index):
+            return
+        if value is Node:
+            let target = self.top_level_routine(value)
+            if target is Signature and target.generics.names.len() == 0:
+                let writes = self.callable_writes.get(index, [])
+                writes.append(target)
+                self.callable_writes.set(index, writes)
+                return
+        self.unresolved_writes.add(index)
 
     fn note_callable_default(self, token: Token, binding: int64, address: string, name: string) -> None:
         self.pending_callable_defaults.append(CallableDefaultCheck { token: token, binding: binding, address: address, name: name })

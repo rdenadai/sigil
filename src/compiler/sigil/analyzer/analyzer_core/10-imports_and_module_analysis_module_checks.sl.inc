@@ -79,6 +79,8 @@
     fn report_purity(self, signature: Signature, failure: Option[PurityFailure], at: Token) -> None:
         if failure is PurityFailure:
             let subject = signature.proof_only ? `The lemma '{signature.name}' is only a proof, but it` : `'{signature.name}' is declared pure but`
+            if signature.name.starts_with('<lambda:'):
+                subject := 'The lambda is declared pure but'
             if failure.description == '':
                 self.skip(at)
             else if signature.proof_only:
@@ -159,19 +161,29 @@
     fn check_pure_callbacks(self) -> None:
         for callback in self.pure_bound_callbacks:
             self.check_bound_callback(callback)
-        # A local name is evidence for the initial function only if the
-        # whole body leaves that binding unchanged, including in loops.
+        # Include all named functions reachable through a write. A later
+        # assignment can reach this call on the next pass through a loop.
         for index, token in self.pure_aliases:
-            if self.written_locals.contains(index):
+            if self.unresolved_writes.contains(index):
                 self.skip(token)
+            let name = self.bindings.get(index).name
+            self.callback_labels.set(`{token.line}:{token.column}`, name)
+            for written in self.callable_writes.get(index, []):
+                self.pure_callbacks.append(FunctionReference(written, token))
         for reference in self.pure_callbacks:
             let routine = reference.target
+            if routine.pure and routine.name.starts_with('<lambda:'):
+                self.check_purity(routine, routine.name, {})
+                continue
             let name = routine.name.starts_with('<lambda:') ? 'This function' : `'{routine.name}'`
             if routine.name.starts_with('.decorator.') and routine.name.ends_with('.original'):
                 let parts = routine.name.split('.')
                 if parts.len() == 6:
                     let original = parts.get(4)
                     name := `'{original}'`
+            let label = self.callback_labels.get(`{reference.token.line}:{reference.token.column}`)
+            if label is string:
+                name := `'{label}'`
             let note = 'A pure function is needed because the type that receives it ends with `& {}`'
             if routine.blocking:
                 self.error(reference.token, 'E0393', `{name} is not pure: it can block`, note=note)
