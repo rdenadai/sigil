@@ -366,6 +366,10 @@
         return kind != 'none' and self.layouts.available(kind)
 
     fn suspension_prefix_expression(self, node: Node) -> bool:
+        if node.kind == 'EffectWriteInput':
+            return true
+        if node.kind == 'MatchExpression' and node.value == '@match.gate':
+            return true
         if node.kind == 'RecordLiteral' and self.suspension_input_call(node):
             return self.suspension_type(self.node_kind(node))
         if node.kind in ['TemplateText', 'NoneLiteral']:
@@ -535,6 +539,8 @@
         return true
 
     fn suspension_input_call(self, node: Node) -> bool:
+        if node.kind == 'EffectWriteInput':
+            return true
         if node.kind == 'ClassMemberAccess' and node.children.len() == 1:
             let info = self.kinds.get(key(node.kind, node.token, node.value))
             if info is Annotation and info.reference_module == '' and info.variant != '' and self.layouts.enum_layout(self.node_kind(node)) is EnumLayout:
@@ -615,6 +621,8 @@
     # invocation. Leave the original conditional in the continuation so
     # its conversions, patterns and suffixes remain in their own scopes.
     fn branch_request(self, node: Node, constants: map[string, Node], saved: set[string]) -> Option[Node]:
+        if node.kind == 'AssignmentExpression' and node.token.kind == ':=' and self.direct_effect_target(node.children.get(0)):
+            return self.branch_request(node.children.get(1), constants, saved)
         if node.kind == 'PerformExpression':
             return node
         if node.kind == 'TernaryExpression':
@@ -625,6 +633,8 @@
             return self.branch_request(condition, constants, saved)
         if node.kind in ['MatchExpression', 'MatchStatement']:
             let subject = node.children.get(0)
+            if subject.kind == 'PerformExpression':
+                return subject
             let known = subject.kind == 'Identifier' ? constants.get(subject.value) : subject
             if known is not Node or known.kind not in ['BooleanLiteral', 'IntegerLiteral']:
                 return None

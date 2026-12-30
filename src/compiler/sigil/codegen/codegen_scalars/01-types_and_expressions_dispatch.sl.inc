@@ -1,4 +1,6 @@
     fn expression(self, node: Node) -> Result[Operand, CodegenError]:
+        if node.kind == 'EffectWriteInput':
+            return self.expression(node.children.get(0))
         # Peel left-associated integer expressions without reordering operands
         # or losing individual overflow checks and proof locations.
         if node.kind == 'BinaryExpression' and node.token.kind in ['+', '-', '*']:

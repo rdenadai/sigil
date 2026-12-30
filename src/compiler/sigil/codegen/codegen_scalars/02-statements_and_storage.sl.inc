@@ -234,8 +234,12 @@
         self.lines.append(`    store {self.layouts.payload_type(slot.kind)} {value}, ptr {slot.address}`)
         return Ok(Operand { kind: slot.kind, value: postfix ? before : value })
 
-    fn assignment_value(self, node: Node, kind: string, before: string) -> Result[Operand, CodegenError]:
+    fn assignment_value(self, node: Node, kind: string, previous: string) -> Result[Operand, CodegenError]:
+        let before = previous
         let spelling = node.token.kind
+        if node.kind == 'AssignmentExpression' and node.children.len() == 3:
+            let saved = try self.expression(node.children.get(2))
+            before := saved.value
         if spelling in ['++', '--']:
             let add = spelling == '++'
             let operated = add ? '+' : '-'

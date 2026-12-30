@@ -1,0 +1,127 @@
+    # Assignment targets in CPS have two times of evaluation. Save a
+    # compound operation's old operand before the request; perform the
+    # store only in the resumed suffix. This is also the rule for writes
+    # used as subexpressions, including the arguments of another call.
+    fn normalize_effect_writes(self, routine: Signature, statements: list[Node], operation: string,
+                               placeholders: list[string]) -> list[Node]:
+        let commands: list[Node] = []
+        for statement in statements:
+            if not self.contains_suspended_write(statement, operation):
+                commands.append(statement)
+                continue
+            let staged: list[Node] = []
+            let replacement = self.stage_write_operand(routine, statement, operation, staged, placeholders)
+            if replacement is not Node:
+                commands.append(statement)
+                continue
+            for binding in staged:
+                commands.append(binding)
+            if statement.kind != 'AssignmentExpression':
+                commands.append(replacement)
+        return commands
+
+    fn contains_suspended_write(self, node: Node, operation: string) -> bool:
+        if node.kind == 'AssignmentExpression':
+            return self.count_effect_requests([node], operation) != 0
+        if node.kind in ['HandleExpression', 'LambdaExpression', 'FunctionDeclaration']:
+            return false
+        for child in node.children:
+            if self.contains_suspended_write(child, operation):
+                return true
+        return false
+
+    fn stage_write_operand(self, routine: Signature, node: Node, operation: string, staged: list[Node],
+                           placeholders: list[string]) -> Option[Node]:
+        if node.kind == 'PerformExpression':
+            let kind = self.node_kind(node)
+            if not self.suspension_type(kind) or self.effect_key(node.children.get(node.children.len() - 1)) != operation:
+                return None
+            return self.stage_binding(node, kind, staged, placeholders)
+        if node.kind == 'AssignmentExpression':
+            let target = self.stage_write_target(routine, node.children.get(0), staged, placeholders)
+            if target is not Node:
+                return None
+            let kind = self.node_kind(node)
+            if not self.suspension_type(kind):
+                return None
+            let saved: list[Node] = []
+            if node.token.kind not in [':=', '=']:
+                if not self.suspension_value(kind):
+                    return None
+                let read = Node('EffectWriteInput', '', target.token, [target])
+                saved.append(self.stage_binding(read, kind, staged, placeholders))
+            let answer = self.stage_write_operand(routine, node.children.get(1), operation, staged, placeholders)
+            if answer is not Node:
+                return None
+            let write = Node(node.kind, node.value, node.token, [target, answer, ...saved])
+            let assigned = Node('EffectWriteInput', '', write.token, [write])
+            return self.stage_binding(assigned, kind, staged, placeholders)
+        if node.kind not in ['ReturnStatement', 'VariableDeclaration', 'ConstantDeclaration', 'DestructuringDeclaration',
+                             'BinaryExpression', 'Parenthesized', 'StringTemplate', 'TupleLiteral', 'CallExpression']:
+            return None
+        let parts: list[Node] = [...node.children]
+        let pending = self.count_effect_requests([node], operation)
+        for index in 0..parts.len():
+            if pending == 0:
+                break
+            let child = parts.get(index)
+            let count = self.count_effect_requests([child], operation)
+            if count == 0:
+                if child.kind not in ['TemplateText', 'TypeAnnotation', 'IntegerLiteral', 'BooleanLiteral', 'StringLiteral']:
+                    return None
+                continue
+            let part = self.stage_write_operand(routine, child, operation, staged, placeholders)
+            if part is not Node:
+                return None
+            parts.set(index, part)
+            pending -= count
+        return Node(node.kind, node.value, node.token, parts)
+
+    fn direct_effect_target(self, node: Node) -> bool:
+        if node.kind == 'Identifier':
+            return true
+        if node.kind != 'ClassMemberAccess' or node.children.len() != 1:
+            return false
+        let member = node.children.get(0)
+        return member.kind == 'ClassMemberAccess' and member.children.len() == 0
+
+    # In a chained write the receiver may itself be an assignment. Its
+    # identity must survive even when the operation aborts or an outer
+    # handler replaces the corresponding field before the next resume.
+    fn stage_write_target(self, routine: Signature, target: Node, staged: list[Node],
+                          placeholders: list[string]) -> Option[Node]:
+        if self.direct_effect_target(target):
+            return target
+        let owner: Option[Node] = None
+        let member: Option[Node] = None
+        let kind = ''
+        if target.kind == 'ReceiverMember' and target.children.len() == 2:
+            let receiver = target.children.get(0)
+            let expression = receiver
+            loop expression.kind == 'Parenthesized':
+                expression := expression.children.get(0)
+            if (expression.kind != 'AssignmentExpression' or expression.token.kind != ':=' or
+                not self.direct_effect_target(expression.children.get(0)) or not self.suspension_input_call(expression.children.get(1))):
+                return None
+            owner := receiver
+            kind := self.node_kind(receiver)
+            member := target.children.get(1)
+        else if target.kind == 'ClassMemberAccess' and target.children.len() == 1:
+            let part = target.children.get(0)
+            let index = routine.parameter_index(target.value)
+            if index < 0 or part.kind != 'ClassMemberAccess' or part.children.len() != 1:
+                return None
+            let layout = self.layouts.object_layout(routine.parameter_types.get(index))
+            if layout is not LoweredClass:
+                return None
+            let field = layout.field_index(part.value)
+            if field < 0:
+                return None
+            kind := layout.fields.get(field).kind
+            owner := Node(target.kind, target.value, target.token, [Node(part.kind, part.value, part.token, [])])
+            member := part.children.get(0)
+        if (owner is not Node or member is not Node or member.kind != 'ClassMemberAccess' or
+            member.children.len() != 0 or self.layouts.object_layout(kind) is not LoweredClass):
+            return None
+        let held = self.stage_binding(Node('EffectWriteInput', '', owner.token, [owner]), kind, staged, placeholders)
+        return Node('ReceiverMember', '', target.token, [held, member])

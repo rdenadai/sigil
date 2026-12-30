@@ -176,7 +176,7 @@
                 if step.kind in ['VariableDeclaration', 'ConstantDeclaration'] and step.children.len() > 0:
                     let initializer = step.children.get(step.children.len() - 1)
                     if (not self.suspension_input_call(initializer) and
-                        not self.intervening_operation(initializer, operation)):
+                        (suspension.cleanup.len() != 0 or not self.intervening_operation(initializer, operation))):
                         break
                     let stored = self.node_kind(step)
                     if used.contains(step.value) or step.value == '_' or not self.suspension_type(stored):
@@ -184,7 +184,7 @@
                     kinds.append(stored)
                     used.add(step.value)
                 else if (not self.suspension_prefix_perform(step, direct) and
-                         not self.intervening_operation(step, operation) and
+                         (suspension.cleanup.len() != 0 or not self.intervening_operation(step, operation)) and
                          (step.kind != 'CallExpression' or not self.suspension_input_call(step))):
                     break
                 body.append(step)
@@ -257,7 +257,8 @@
                 saved.append(input)
         let final = EffectResumption { ...first, callback: `{first.callback}.{last}` }
         let tail = EffectSuspension(suspension.computation, suspension.operation, suspension.stages.get(last).request,
-                                   [], [], saved, 0, suspension.remainder, suspension.frame_kinds, None)
+                                   suspension.cleanup, [], saved, suspension.outer_prefix_count,
+                                   suspension.remainder, suspension.frame_kinds, None)
         return self.emit_suspended_effect(final, discard, tail, provider=provider, staged=true)
 
     fn emit_binding_stage(self, label: string, entry: string, callback: string, first: EffectResumption,
@@ -320,6 +321,10 @@
             let index = suspension.computation.parameter_index(source.children.get(0).value)
             continuation.emit_option_guard(suspension, index, resumption, selected, id, false, environment='%environment')
         let result = continuation.invoke_split(returned, `@{label}.clause`, ', '.join(arguments))
+        if suspension.cleanup.len() != 0:
+            # A non-consuming resume leaves this stage's original pending,
+            # even when all resumed copies reached the final return.
+            continuation.emit_split_discard(continuation.next_label(), consumed, `@{label}.discard`, frame)
         if guard:
             continuation.lines.append(`    store {stored_type} {result}, ptr {selected}`)
             continuation.lines.append(`    br label %effect_coalesced{id}`)
@@ -433,12 +438,14 @@
         continuation.effect_handlers := '%handlers'
         continuation.effect_signal := '%signal'
         let fold = stage.children.len() != 0
+        let arity = suspension.computation.parameters.len()
         let answer = Operand { kind: first.argument, value: '%answer' }
         if fold:
             continuation.replaced_perform := suspension.request.token
             continuation.performed_value := first.argument
-            continuation.bind_suspension_values('%frame', layout, kinds, suspension.bindings)
-            if try continuation.block_with_frame_inputs(stage.children, suspension.bindings, kinds, 0):
+            continuation.bind_suspension_values('%frame', layout, kinds, suspension.computation.parameters)
+            continuation.bind_suspension_values('%frame', layout, kinds, suspension.bindings, offset=arity)
+            if try continuation.block_with_frame_inputs(stage.children, suspension.bindings, kinds, arity):
                 return Err(unsupported(stage))
             let slot = continuation.values.get(suspension.bindings.get(0).value)
             if slot is not StorageSlot:
@@ -449,15 +456,20 @@
         let final_answer = continuation.output(`icmp eq i64 {remaining}, 1`)
         continuation.lines.append(`    br i1 {final_answer}, label %done, label %again`)
         continuation.lines.append('done:')
+        if try continuation.block(suspension.cleanup, scoped=true):
+            return Err(unsupported(stage))
         try continuation.emit_return_value(answer)
         continuation.lines.append('again:')
         let next = continuation.entry_slot(layout)
+        if fold and arity != 0:
+            let previous = continuation.output(`load {layout}, ptr %frame`)
+            continuation.lines.append(`    store {layout} {previous}, ptr {next}`)
         let fewer = continuation.output(`sub i64 {remaining}, 1`)
         continuation.save_suspension_value(next, layout, counter, Operand { kind: 'int64', value: fewer })
         if fold:
-            continuation.save_suspension_value(next, layout, 0, answer)
-            for index in 1..counter:
-                let source = suspension.bindings.get(index).children.get(0)
+            continuation.save_suspension_value(next, layout, arity, answer)
+            for index in (arity + 1)..counter:
+                let source = suspension.bindings.get(index - arity).children.get(0)
                 let value = try continuation.convert(try continuation.expression(source), kinds.get(index), source)
                 continuation.save_suspension_value(next, layout, index, value)
         let consumed = continuation.entry_slot('i1')
@@ -470,6 +482,8 @@
         let arguments = continuation.split_clause_arguments(resumption, '%environment', payload, true)
         let ty = self.layouts.llvm_type(first.returned)
         let result = continuation.output(`call {ty} @{label}.clause({', '.join(arguments)})`)
+        if suspension.cleanup.len() != 0:
+            continuation.emit_split_discard(continuation.next_label(), consumed, discard, next)
         try continuation.check_effect_abort()
         try continuation.emit_return_value(Operand { kind: first.returned, value: result, owned: self.needs_storage(first.returned) })
         let arg = self.layouts.payload_type(first.argument)
@@ -477,6 +491,8 @@
         self.native_declarations.set(first.callback, '\n'.join(continuation.defined_function(header, continuation.lines)))
         let discarded = self.suspension_emitter(None)
         discarded.returns := 'none'
+        if try discarded.block(suspension.cleanup, scoped=true):
+            return Err(unsupported(stage))
         try discarded.emit_return_value(Operand { kind: 'none', value: '0' })
         self.native_declarations.set(discard, '\n'.join(discarded.defined_function(`internal void {discard}(ptr %frame)`, discarded.lines)))
         return Ok(first)
@@ -492,10 +508,15 @@
     # A loop-carried scalar and the operands preceding its request belong
     # to a single iteration. Later iterations must not replay this prefix.
     fn handle_fold_stage(self, node: Node, clause: Node, kind: string, computation: Signature,
-                         operation: Signature, operation_key: string) -> Result[Operand, CodegenError]:
-        let initial = computation.body.get(0)
-        let repeat_loop = computation.body.get(1)
-        let returned = computation.body.get(2)
+                         operation: Signature, operation_key: string, statements: list[Node],
+                         cleanup: list[Node]) -> Result[Operand, CodegenError]:
+        let initial = statements.get(0)
+        let repeat_loop = statements.get(1)
+        let returned = statements.get(2)
+        for statement in cleanup:
+            if (statement.kind != 'CallExpression' or statement.value != 'print' or statement.children.len() != 1 or
+                statement.children.get(0).kind != 'StringLiteral'):
+                return Err(unsupported(statement))
         if (initial.kind != 'VariableDeclaration' or repeat_loop.kind != 'ForStatement' or
             returned.kind != 'ReturnStatement' or returned.children.len() != 1 or
             returned.children.get(0).kind != 'Identifier' or returned.children.get(0).value != initial.value or
@@ -507,11 +528,26 @@
         let body = repeat_loop.children.get(2).children
         if (bindings.len() != 1 or bindings.get(0).kind != 'IdentifierPattern' or bindings.get(0).value == initial.value or
             source.kind != 'RangeExpression' or source.value != '..' or source.children.len() != 2 or
-            source.children.get(0).kind != 'IntegerLiteral' or source.children.get(0).value != '0' or
-            source.children.get(1).kind != 'IntegerLiteral' or not self.positive_loop_count(source.children.get(1).value) or
+            source.children.get(0).kind != 'IntegerLiteral' or source.children.get(1).kind != 'IntegerLiteral' or
             body.len() not in [1, 2] or self.count_effect_requests(body, operation_key) != 1 or
             self.references_loop_index(body, bindings.get(0).value)):
             return Err(unsupported(clause))
+        let start = source.children.get(0).value
+        let end = source.children.get(1).value
+        if ((start != '0' and not self.positive_loop_count(start)) or (end != '0' and not self.positive_loop_count(end))):
+            return Err(unsupported(source))
+        let distance = int64(end) - int64(start)
+        if distance == 0:
+            # The body cannot request the operation. Keep argument evaluation,
+            # entry contracts, normal return and cleanup in the original call.
+            let previous = self.effect_signal
+            if previous == 'null':
+                self.effect_signal := self.entry_slot('ptr')
+                self.lines.append(`    store ptr null, ptr {self.effect_signal}`)
+            let result = try self.expression(node.children.get(0))
+            self.effect_signal := previous
+            return Ok(result)
+        let limit = distance > 0 ? `{distance}` : `{-distance}`
         if body.len() == 1:
             # The accumulator is already a per-iteration snapshot. A direct
             # assignment can therefore use the same continuation as a fold
@@ -525,16 +561,16 @@
             let request = self.first_effect_suspension(step.children.get(1), names)
             if request is not Node or request.children.len() != 1:
                 return Err(unsupported(step))
-            let frame = EffectSuspension(computation, operation, request, [], [initial], [initial], 0,
-                                         [returned], [kind, 'int64'], None)
-            let stage = Node('FeedbackStage', source.children.get(1).value, source.token, [step])
+            let frame = EffectSuspension(computation, operation, request, cleanup, [initial], [initial], 0,
+                                         [returned], [...computation.parameter_types, kind, 'int64'], None)
+            let stage = Node('FeedbackStage', limit, source.token, [step])
             frame.stages := [EffectAppendStage(stage, request)]
             return self.emit_suspension(node, clause, kind, frame)
         let item = body.get(0)
         let update = body.get(1)
         if (item.kind != 'VariableDeclaration' or item.value == initial.value or not self.suspension_value(self.node_kind(item)) or
             update.kind != 'AssignmentExpression' or update.token.value != ':=' or update.children.get(0).kind != 'Identifier' or
-            update.children.get(0).value != initial.value or not self.tail_capture_quiet(update.children.get(1))):
+            update.children.get(0).value != initial.value or not self.suspension_input_call(update.children.get(1))):
             return Err(unsupported(clause))
         let saved = [initial]
         let kinds = [kind]
@@ -546,8 +582,9 @@
             if not self.suspension_value(stored):
                 return Err(unsupported(clause))
         kinds.append('int64')
-        let suspension = EffectSuspension(computation, operation, split.request, [], [initial], saved, 0, [returned], kinds, None)
-        let stage = Node('FeedbackStage', source.children.get(1).value, source.token, [split.statement, update])
+        let suspension = EffectSuspension(computation, operation, split.request, cleanup, [initial], saved, 0, [returned],
+                                          [...computation.parameter_types, ...kinds], None)
+        let stage = Node('FeedbackStage', limit, source.token, [split.statement, update])
         suspension.stages := [EffectAppendStage(stage, split.request)]
         return self.emit_suspension(node, clause, kind, suspension)
 
@@ -571,7 +608,9 @@
             let value = parts.get(parts.len() - 1)
             let pending: list[Node] = []
             let replacement = self.suspended_constructor(value, operation, pending, placeholders)
-            if value.kind == 'ListLiteral':
+            if value.kind == 'MatchExpression':
+                replacement := self.stage_match_subject(value, operation, pending, placeholders)
+            else if value.kind == 'ListLiteral':
                 replacement := self.suspended_collection(value, operation, pending, placeholders)
             else if value.kind in ['CallExpression', 'BinaryExpression', 'TupleLiteral', 'StringTemplate']:
                 replacement := self.suspended_operand_bindings(value, operation, pending, placeholders)

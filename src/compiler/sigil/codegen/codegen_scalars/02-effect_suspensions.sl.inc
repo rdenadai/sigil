@@ -89,6 +89,9 @@
             commands := self.expose_default_calls(commands)
             commands := self.local_suspension_calls(computation, commands, placeholders)
             commands := self.expose_record_requests(commands, self.effect_key(target), placeholders)
+            commands := self.expose_match_gates(commands, self.effect_key(target), placeholders)
+        if forwarding is None:
+            commands := self.normalize_effect_writes(computation, commands, self.effect_key(target), placeholders)
         # A literal argument can select a single branch before capturing
         # its operands. Only fold branches that have no entry-side effects.
         if branches.len() == 3 and branches.get(0).kind == 'Identifier' and forwarding is None and not instance:
@@ -127,10 +130,11 @@
             self.fold_element(self.node_kind(statements.get(statements.len() - 2).children.get(1))) != ''):
             let operation = try self.effect_operation(reference)
             return self.handle_collection_fold(node, clause, computation, operation, operation_key, statements, cleanup)
+        if (node.children.len() == 2 and forwarding is None and not instance and statements.len() == 3 and
+            statements.get(1).kind == 'ForStatement' and statements.get(1).children.get(1).kind == 'RangeExpression'):
+            let operation = try self.effect_operation(reference)
+            return self.handle_fold_stage(node, clause, kind, computation, operation, operation_key, statements, cleanup)
         if node.children.len() == 2 and wrapped is None and forwarding is None and not instance:
-            if statements.len() == 3 and statements.get(1).kind == 'ForStatement' and computation.parameters.len() == 0:
-                let operation = try self.effect_operation(reference)
-                return self.handle_fold_stage(node, clause, kind, computation, operation, operation_key)
             let feedback = self.feedback_stage(computation, statements, operation_key)
             if feedback is EffectAppendStage:
                 let operation = try self.effect_operation(reference)
@@ -219,7 +223,12 @@
                 prefix_performs := true
                 continue
             if statement.kind in ['ConditionalStatement', 'MatchStatement'] and wrapped is None and forwarding is None:
-                request_node := self.branch_request(statement, constants, used)
+                if statement.value == '@match.gated':
+                    request_node := statement.children.get(1).children.get(1)
+                    fallback_slot := frame_kinds.len() - 1
+                    optional_call := true
+                else:
+                    request_node := self.branch_request(statement, constants, used)
                 break
             if statement.kind == 'CallExpression' and wrapped is None and forwarding is None:
                 let split = self.suspension_call_arguments(statement, used, saved, frame_kinds)
@@ -305,10 +314,14 @@
             self.wrap_suspended_choices(suspension, node, clause, operation_key))):
             count_requests := 1
         if count_requests != 1:
-            if (count_requests == 0 or wrapped is Node or forwarding is EffectForward or optional_call or
+            if wrapped is Node:
+                suspension.remainder := self.suspension_remainder(None, statements, prefix.len(), replacement=resumed_call)
+            if (count_requests == 0 or forwarding is EffectForward or optional_call or
                 prefix_operations.len() != node.children.len() - 2 or
                 not self.plan_binding_stages(suspension, operation_key, count_requests, used, direct=prefix_operations)):
                 return Err(unsupported(clause))
+            if wrapped is Node:
+                suspension.remainder := self.suspension_remainder(wrapped, suspension.remainder, 0)
         return self.emit_suspension(node, clause, kind, suspension, fallback_slot=fallback_slot, optional_call=optional_call, condition=condition)
 
     fn handle_direct_suspension(self, node: Node, clause: Node, kind: string) -> Result[Operand, CodegenError]:

@@ -781,3 +781,19 @@ test 'singleton clause loops defer their suffix without consuming the native sta
             return best
     assert_eq(result, 20000)
     assert_eq(calls, 10000)
+
+fn staged_cleanup(events: list[int32]) -> int32 & {RepeatedChoice}:
+    try:
+        let a = perform RepeatedChoice.pick()
+        let b = perform RepeatedChoice.pick()
+        return a + b
+    finally:
+        events.append(1)
+
+test 'completed and abandoned stages each release the original cleanup':
+    let events: list[int32] = []
+    let total = handle staged_cleanup(events):
+        effect RepeatedChoice.pick():
+            return (resume 1) + (resume 2)
+    assert_eq(total, 12)
+    assert_eq(events.len(), 7)
