@@ -3,35 +3,49 @@
     # frame: a perform records its state and returns, and resume retains the
     # live values of a copy of the frame and re-enters it after that perform.
     fn handle_effect_or_frames(self, node: Node, kind: string) -> Result[Operand, CodegenError]:
-        let lines = self.lines.len()
-        let allocations = self.allocations.len()
-        let slots = self.managed_slots.len()
-        let exits = self.effect_exits.len()
+        let marks = [self.lines.len(), self.allocations.len(), self.managed_slots.len(), self.effect_exits.len()]
         let declared = self.native_declarations.keys()
         let values = self.values
         let handlers = self.effect_handlers
         let signal = self.effect_signal
+        # Some shape-specific lowerings drop the operands that a statement
+        # computes before a request, so frames take those computations first.
+        # Frames do not keep every loop cursor, so loops stay with the shapes.
+        self.resumable_needs_hold := false
+        if self.resumable_handle(node, kind) and self.resumable_needs_hold:
+            let routine = self.resumable_routine(node.children.get(0), kind)
+            if routine is Signature and not contains_loop(routine.body):
+                let framed = self.framed_handle(node, kind)
+                if framed is Operand:
+                    return Ok(framed)
+                self.rewind_handle(marks, declared, values, handlers, signal)
         return match self.handle_effect_value(node, kind):
             Ok(value) => Ok(value)
-            Err(problem) => self.resumable_fallback(node, kind, problem, [lines, allocations, slots, exits],
-                                                    declared, values, handlers, signal)
+            Err(problem) => self.resumable_fallback(node, kind, problem, marks, declared, values, handlers, signal)
+
+    fn framed_handle(self, node: Node, kind: string) -> Option[Operand]:
+        return match self.emit_resumable_handle(node, kind):
+            Ok(value) => value
+            Err(_) => None
 
     fn resumable_fallback(self, node: Node, kind: string, problem: CodegenError, marks: list[int64],
                           declared: list[string], values: map[string, StorageSlot], handlers: string,
                           signal: string) -> Result[Operand, CodegenError]:
         if not self.resumable_handle(node, kind):
             return Err(problem)
-        let lines = marks.get(0)
-        let allocations = marks.get(1)
-        let slots = marks.get(2)
-        let exits = marks.get(3)
-        loop self.lines.len() > lines:
+        self.rewind_handle(marks, declared, values, handlers, signal)
+        return self.emit_resumable_handle(node, kind)
+
+    # Drop what an attempted lowering of a handle wrote.
+    fn rewind_handle(self, marks: list[int64], declared: list[string], values: map[string, StorageSlot],
+                     handlers: string, signal: string) -> None:
+        loop self.lines.len() > marks.get(0):
             let _ = self.lines.pop()
-        loop self.allocations.len() > allocations:
+        loop self.allocations.len() > marks.get(1):
             let _ = self.allocations.pop()
-        loop self.managed_slots.len() > slots:
+        loop self.managed_slots.len() > marks.get(2):
             let _ = self.managed_slots.pop()
-        loop self.effect_exits.len() > exits:
+        loop self.effect_exits.len() > marks.get(3):
             let _ = self.effect_exits.pop()
         let known: set[string] = {}
         for name in declared:
@@ -42,7 +56,6 @@
         self.values := values
         self.effect_handlers := handlers
         self.effect_signal := signal
-        return self.emit_resumable_handle(node, kind)
 
     fn resumable_routine(self, subject: Node, kind: string) -> Option[Signature]:
         if subject.kind == 'ClassMemberAccess':
@@ -55,50 +68,82 @@
         let routine = self.resumable_routine(node.children.get(0), kind)
         if routine is not Signature or routine.module_name != self.scope or self.has_precondition(routine):
             return false
-        let operations: set[string] = {}
+        let frames = ResumableFrames()
         for index in 1..node.children.len():
             let clause = node.children.get(index)
             if single_shot_clause(clause, result_clause=kind.starts_with('Result[')) is None:
                 if clause.children.get(clause.children.len() - 1).value == 'short':
                     return false
-                operations.add(self.effect_key(clause.children.get(clause.children.len() - 2)))
-        if operations.len() == 0:
+                let reference = clause.children.get(clause.children.len() - 2)
+                let names = reference.value.split('.')
+                frames.keys.append(self.effect_key(reference))
+                frames.effects.add(names.get(names.len() - 1))
+        if frames.keys.len() == 0:
             return false
         for statement in routine.body:
-            if statement.kind == 'ContractClause' or not self.resumable_node(statement, operations, true):
+            if statement.kind == 'ContractClause' or not self.resumable_statement(statement, frames):
                 return false
         return true
 
     # A value computed before a suspension does not survive it, so a request
-    # must be the first thing that its statement evaluates. A later integer
+    # must be the first thing that its expression evaluates. A later integer
     # operand is allowed: resumable_binary keeps the earlier one in the frame.
-    fn resumable_node(self, node: Node, operations: set[string], leading: bool) -> bool:
-        if node.kind in ['HandleExpression', 'AwaitExpression', 'LambdaExpression']:
-            return false
+    # resumable_statement holds the earlier operands of other statements.
+    fn resumable_node(self, node: Node, frames: ResumableFrames, leading: bool) -> bool:
+        if self.held_operand(node) is HeldOperand:
+            return true
+        if node.kind == 'LambdaExpression':
+            # Without user effects, its body cannot reach a suspension.
+            return not has_callable_user_effects(self.node_kind(node))
+        if node.kind in ['HandleExpression', 'AwaitExpression']:
+            return self.resumable_untouched(node, frames)
         if node.kind == 'PerformExpression':
             let reference = node.children.get(node.children.len() - 1)
-            if self.effect_key(reference) in operations and not leading:
+            if self.effect_key(reference) in frames.keys and not leading:
                 return false
             for index in 0..(node.children.len() - 1):
-                if not self.resumable_node(node.children.get(index), operations, false):
+                if not self.resumable_node(node.children.get(index), frames, false):
                     return false
             return true
-        let statements = node.kind in ['Block', 'ElseStatement', 'FinallyClause', 'ConditionalStatement',
-                                       'IfStatement', 'ElseIfStatement', 'LoopStatement', 'ForStatement',
-                                       'TryStatement', 'TernaryExpression']
+        if node.kind in ['Block', 'ElseStatement', 'FinallyClause']:
+            for child in node.children:
+                if not self.resumable_statement(child, frames):
+                    return false
+            return true
+        if node.kind in ['CallExpression', 'ClassMemberAccess'] and not leading:
+            if self.resumable_performs(node, frames, {}):
+                return false
+        # A method loads its receiver before its arguments.
+        if node.kind == 'ClassMemberAccess' and node.children.len() != 0:
+            for argument in node.children.get(0).children:
+                if node.children.get(0).kind == 'CallExpression' and self.resumable_performs(argument, frames, {}):
+                    return false
+        let statements = node.kind in ['ConditionalStatement', 'IfStatement', 'ElseIfStatement', 'LoopStatement',
+                                       'ForStatement', 'TryStatement']
         for index in 0..node.children.len():
             let first = (statements or
+                ((node.kind in ['TernaryExpression', 'CoalesceExpression'] or short_circuit(node)) and leading) or
+                (node.kind == 'LogicalExpression' and index == 0 and leading) or
                 (node.kind == 'VariableDeclaration' and index == node.children.len() - 1) or
                 (node.kind == 'ReturnStatement' and index == 0) or
                 (node.kind == 'AssignmentExpression' and node.token.kind == ':=' and index == 1) or
-                (node.kind in ['CallExpression', 'ClassMemberAccess'] and index == 0 and leading) or
-                (node.kind == 'BinaryExpression' and (index == 0 or node.token.kind in ['+', '-', '*']) and leading))
-            if not self.resumable_node(node.children.get(index), operations, first):
+                (node.kind == 'ClassMemberAccess' and index == 0 and leading) or
+                (node.kind == 'CallExpression' and index == 0 and leading and
+                 self.signatures.contains(qualified(self.scope, node.value))) or
+                (node.kind == 'BinaryExpression' and leading and
+                 (index == 0 or node.token.kind in ['+', '-', '*'] and signed(self.node_kind(node)))))
+            if not self.resumable_node(node.children.get(index), frames, first):
                 return false
         return true
 
     # Whether a routine, or one that it calls, performs a suspending operation.
     fn resumable_performs(self, node: Node, frames: ResumableFrames, visited: set[string]) -> bool:
+        if self.held_operand(node) is HeldOperand:
+            return false
+        if node.kind == 'ClassMemberAccess' and node.children.len() != 0:
+            let call = node.children.get(0)
+            if call.kind == 'CallExpression' and self.resumable_method_reaches(call.value, frames):
+                return true
         if node.kind == 'PerformExpression':
             if self.effect_key(node.children.get(node.children.len() - 1)) in frames.keys:
                 return true
@@ -156,11 +201,11 @@
         if routine is not Signature or routine.module_name != self.scope or self.has_precondition(routine):
             return Err(unsupported(node))
         for statement in routine.body:
-            if statement.kind == 'ContractClause' or not self.resumable_node(statement, frames.key_set(), true):
+            if statement.kind == 'ContractClause' or not self.resumable_statement(statement, frames):
                 return Err(unsupported(node))
         return Ok(routine)
 
-    # A field write or a method call loads its target first. Evaluate the value
+    # A field write loads its target first. Evaluate the value
     # that suspends before the statement, which then reads it from here.
     fn resumable_hoisted(self, node: Node) -> Option[Node]:
         let frames = self.resumable
@@ -170,12 +215,6 @@
             let value = node.children.get(1)
             if self.resumable_performs(value, frames, {}):
                 return value
-        if node.kind == 'ClassMemberAccess' and node.children.len() == 1:
-            let call = node.children.get(0)
-            if call.kind == 'CallExpression' and call.children.len() == 1:
-                let value = call.children.get(0)
-                if self.resumable_performs(value, frames, {}):
-                    return value
         return None
 
     fn hoisted_statement(self, node: Node, value: Node) -> Result[bool, CodegenError]:

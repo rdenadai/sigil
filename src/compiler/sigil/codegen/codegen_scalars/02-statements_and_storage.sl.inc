@@ -104,7 +104,11 @@
         return Ok(false)
 
     fn statement(self, node: Node) -> Result[bool, CodegenError]:
-        if self.resumable is ResumableFrames:
+        let frames = self.resumable
+        if frames is ResumableFrames:
+            let root = self.resumable_root(node)
+            if root is Node and not self.resumable_node(root, frames, true):
+                return self.held_statement(node, root)
             let hoisted = self.resumable_hoisted(node)
             if hoisted is Node:
                 return self.hoisted_statement(node, hoisted)
