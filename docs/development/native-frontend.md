@@ -200,6 +200,37 @@ compile-time conditions. Keep those results separate from the check comparison.
 Report a rerun of earlier failures as a subset until the complete selection
 has run again on the same compiler revision.
 
+### Check compile-time evaluation in the standalone executable
+
+On Linux x86-64 the native analyzer forks a child for each explicit
+`comptime` expression, including probes used to resolve declaration types.
+A signature probe has its own budget and can defer an answer. A build must
+evaluate the expression or report a diagnostic. The evaluator still walks the
+typed source. Reproducing the Python compiler's LLVM evaluation semantics is a
+separate parity check.
+
+The child inherits the environment by copy-on-write. It limits additional
+address space to 256 MiB, the stack to 8 MiB and wall time to 600 seconds.
+The parent keeps the remaining processor time for the module. The evaluator
+checks it before accepting a value. A second timer stops calls that fail to
+return control to the evaluator. The child checks the size and nesting of the
+result before sending it back. The parent reads the value only after a normal
+exit and reports a failed evaluation at the source expression.
+
+Exercise both rejection and successful code generation with the same binary.
+
+```sh
+export SIGIL_NATIVE_FRONTEND="$compiler" SIGIL_NATIVE_CODEGEN="$compiler"
+uv run pytest tests/frontend/test_native_comptime_limits.py tests/frontend/test_native_comptime_stack.py
+SIGIL_STANDALONE_E2E="$compiler" SIGIL_SANITIZED_RUNTIME_ARCHIVE="$compiler.runtime.asan.a" \
+    uv run pytest tests/e2e/test_comptime_aggregates.py
+```
+
+The boundary test links and runs a program that returns a list of 1,048,576
+`int8` values from compile-time evaluation. It checks the length and both
+endpoints. A separate test requires E0409 for one more element. Checking
+only the invalid program misses regressions in object emission.
+
 ### Completion criteria
 
 - Match the reference compiler for tokens, ASTs, diagnostic messages and source
