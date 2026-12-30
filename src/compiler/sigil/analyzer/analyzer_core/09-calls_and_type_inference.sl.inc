@@ -1,6 +1,7 @@
     # Expand and check in source order. An empty spread can still assign to
     # a name used by the preceding step or count.
-    fn iterator_operands(self, node: Node, arguments: list[Node], kinds: list[string], invalid: list[Token]) -> bool:
+    fn iterator_operands(self, node: Node, arguments: list[Node], kinds: list[string], invalid: list[Token],
+                         anchors: Option[list[Token]] = None) -> bool:
         let limit: int64 = node.value == 'range' ? 3 : 2
         for child in node.children:
             if child.kind == 'SpreadExpression':
@@ -17,6 +18,8 @@
                 if kind == '':
                     return false
                 kinds.append(kind)
+                if anchors is list[Token]:
+                    anchors.append(child.token)
                 if kinds.len() == limit and node.value in ['range', 'take', 'skip']:
                     let number = self.integer_constant(item)
                     if node.value == 'range' ? (number ?? 1) == 0 : (number ?? 0) < 0:
@@ -27,20 +30,21 @@
         let arguments: list[Node] = []
         let kinds: list[string] = []
         let invalid: list[Token] = []
-        if not self.iterator_operands(node, arguments, kinds, invalid):
+        let anchors: list[Token] = []
+        if not self.iterator_operands(node, arguments, kinds, invalid, anchors):
             return ''
         let count = arguments.len()
         if count < 1 or count > 3:
-            self.error(node.token, 'E0306', `range expects 1, 2, or 3 arguments, got {count}`)
+            self.error(node.token, 'E0306', `range expects 1, 2, or 3 arguments, got {count}`,
+                       help='Provide one, two, or three arguments')
             return ''
         let result = 'int32'
         for index in 0..count:
-            let argument = arguments.get(index)
             let kind = refinement_storage(kinds.get(index))
             if kind == '':
                 return ''
             if kind not in ['int32', 'int64']:
-                self.error(argument.token, 'E0307', `range expects int32 or int64 arguments, got {self.records.shown(kind)}`)
+                self.error(anchors.get(index), 'E0307', `range expects int32 or int64 arguments, got {self.records.shown(kind)}`)
             if index == 2 and invalid.len() > 0:
                 self.error(invalid.get(0), 'E0380', 'range step cannot be zero')
                 return ''

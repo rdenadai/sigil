@@ -303,7 +303,7 @@
                 arguments.append(child)
         if arguments.len() != 1:
             self.error(node.token, 'E0306', `len expects 1 argument(s), got {arguments.len()}`,
-                       help='Provide 1 argument')
+                       help='Provide 1 arguments')
             return ''
         let argument = arguments.get(0)
         let receiver = self.expression_type(argument)

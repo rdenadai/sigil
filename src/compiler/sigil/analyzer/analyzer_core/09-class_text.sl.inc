@@ -53,7 +53,8 @@
         if self.records.is_callable_kind(kind):
             self.error(token, code, message, note=`{field_path}A function has no text`)
             return false
-        if self.records.base(kind) in ['Iterator', 'range', 'Task']:
+        if (self.records.base(kind) in ['Iterator', 'range', 'Task'] or
+            self.records.junction(kind) and not self.records.junction_printable(kind)):
             let shown = self.records.shown(kind, source_types=true)
             self.error(token, code, message, note=`{field_path}{shown} values have no text`)
             return false
