@@ -483,6 +483,18 @@
             self.remember_module_tuple(node.children.get(1), node.children.get(0))
         return checked
 
+    # module_compiler._validate_open_options runs after all assignments.
+    pub fn validate_open_options(self) -> None:
+        if self.errors.len() > 0 or self.unsupported is not None:
+            return
+        for index in self.inferred_options:
+            let binding = self.bindings.get(index)
+            if binding.type_name == 'Option[Unknown]':
+                let name = binding.name
+                let site = Token { ...binding.token, end_column: 0 }
+                let advice = ''.join(['Declare it, as in `', name, ': Option[int32] = None`, or assign it a value later'])
+                self.error(site, 'E0300', `Cannot infer the type of '{name}' from None`, help=advice)
+
     pub fn analyze(self, source: list[Node]) -> None:
         self.capture_purity := not self.capture_types and self.purity_annotations_needed(source)
         self.install_standard_intrinsics(source)

@@ -395,7 +395,10 @@
         let first_variant = self.open_variants.len()
         let open_result_start = self.open_results.len()
         let diagnostics = self.errors.len()
+        let previous_name = self.open_name
+        self.open_name := node.value
         let actual = self.expression_type(initializer, written)
+        self.open_name := previous_name
         if actual != '' and self.callable_written(written):
             callable_kind := actual
         if (not self.records.c_memory_kind(actual) and self.records.stores_c_pointer(actual) or
@@ -452,6 +455,8 @@
         else if declared != actual and self.records.base(declared) == 'Iterator' and self.records.base(actual) == 'Iterator':
             self.annotate(initializer, declared, '@iterator-conversion', actual)
         self.bind_declaration(node, declared, number, callable_required=callable_required, callable_kind=callable_kind)
+        if declared == 'Option[Unknown]':
+            self.inferred_options.append(self.bindings.len() - 1)
         self.track_receiver_alias(self.bindings.len() - 1, declared, initializer)
         if self.scope != '' and self.records.base(actual).starts_with('fn:'):
             let target = self.top_level_routine(initializer)

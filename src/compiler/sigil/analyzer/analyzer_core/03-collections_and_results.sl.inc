@@ -431,9 +431,16 @@
             place := self.records.arguments(place).get(0)
         let kind = (place.starts_with('.refined.') and self.records.accepts(place, payload) ? place : refinement_storage(payload))
         let fallback = node.children.get(1)
-        let actual = self.expression_type(fallback, kind)
+        let actual = self.expression_type(fallback, self.is_open(kind) ? place : kind)
         if actual == '':
             return ''
+        if self.is_open(kind):
+            let target = place != '' ? place : actual
+            kind := self.close_type(kind, target)
+            self.close_literal(node.children.get(0), self.records.apply_type('Option', [kind]))
+        if self.is_open(actual):
+            actual := self.close_type(actual, kind)
+            self.close_literal(fallback, actual)
         # The right side may run conditionally. Drop its compile-time facts.
         self.known_integers := {}
         if payload == 'Unknown':

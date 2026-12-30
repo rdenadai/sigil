@@ -1,0 +1,298 @@
+    fn specialize_call(self, node: Node, signature: Signature, arguments: list[Node], positions: list[int64], type_arguments: list[Node], expected: string, exact_arity: bool, origin: Node, inherited_precondition: Option[Signature]) -> string:
+        let prior_errors = self.errors.len()
+        for kind in signature.parameter_types:
+            if self.records.contains_junction(kind) and not self.records.junction_parameter(kind):
+                self.skip(node.token)
+                return ''
+        let bindings: map[string, string] = {}
+        let fixed: map[string, string] = {}
+        for index in 0..type_arguments.len():
+            let kind = self.annotation(type_arguments.get(index))
+            if kind == '':
+                return ''
+            let key = `${signature.generics.names.get(index)}`
+            fixed.set(key, kind)
+            bindings.set(key, kind)
+        # Class parameters were bound when choosing the receiver. Inferring
+        # a method's own parameters must not replace them with a junction.
+        for key in signature.class_bindings.keys():
+            if signature.class_bindings.get(key, '') == key:
+                fixed.set(key, key)
+        let matrix = self.matrix_public(signature)
+        if matrix:
+            self.matrix_call_context(signature, arguments, positions, expected, bindings, fixed)
+        let infer_remaining = bindings.len() < signature.generics.names.len()
+        let actual_types: list[string] = []
+        let dependent: list[int64] = []
+        let numeric_hints: map[string, string] = {}
+        let numeric_ranks: map[string, int32] = {}
+        let contextual: map[string, string] = {}
+        if infer_remaining and expected != '':
+            let _ = self.records.infer(signature.return_type, expected, fixed, contextual)
+        for index in 0..positions.len():
+            let position = positions.get(index)
+            let actual = ''
+            if position >= 0:
+                let written = signature.parameter_types.get(index)
+                let argument = arguments.get(position)
+                let value = argument.kind == 'NamedArgument' ? argument.children.get(0) : argument
+                let resolved = self.records.substitute(written, bindings)
+                # Contextualize a collection of JSON literals before generic inference visits its mixed elements.
+                let json = (written == resolved and written.starts_with('$') and
+                            (value.kind in ['ListLiteral', 'MapLiteral', 'TernaryExpression'] or self.is_number_operand(value, 'float64')) and
+                            self.records.covers(written, TO_JSON, signature.generics) and
+                            self.json_literal_tree(value))
+                if infer_remaining and self.unplaced_variant(value) and written.contains('$'):
+                    actual := self.expression_type(value)
+                    if actual == '':
+                        return ''
+                    if actual.contains('Unknown'):
+                        dependent.append(index)
+                        actual_types.append(actual)
+                        continue
+                    actual_types.append(actual)
+                    continue
+                if infer_remaining and (value.kind == 'LambdaExpression' or
+                    value.kind == 'JunctionLiteral' and value.children.len() == 0 and self.records.junction(written) or
+                    not json and written.contains('$') and (self.needs_collection_context(value) or self.contextual_match(value) or self.needs_variant_context(value))):
+                    dependent.append(index)
+                    actual_types.append('')
+                    continue
+                let hint = json ? JSON_TYPE :
+                    (value.kind == 'MatrixLiteral' and matrix_context(resolved, self.records).starts_with('$') ? '' : resolved)
+                let collect = infer_remaining and written.contains('$') and value.kind in ['TupleLiteral', 'RecordLiteral', 'ListLiteral', 'MapLiteral', 'SetLiteral', 'ArrayLiteral']
+                if collect:
+                    self.open_depth += 1
+                actual := self.expression_type(value, hint)
+                if collect:
+                    self.open_depth -= 1
+                    if self.is_open(actual):
+                        dependent.append(index)
+                        actual_types.append(actual)
+                        continue
+                if actual == '':
+                    return ''
+                if json:
+                    bindings.set(written, JSON_TYPE)
+                    fixed.set(written, JSON_TYPE)
+                else if infer_remaining:
+                    self.collect_numeric_hints(written, actual, value, numeric_hints, numeric_ranks)
+            actual_types.append(actual)
+        if infer_remaining:
+            for index in 0..positions.len():
+                let actual = actual_types.get(index)
+                if actual == '' or dependent.contains(index):
+                    continue
+                let written = signature.parameter_types.get(index)
+                let argument = arguments.get(positions.get(index))
+                let value = argument.kind == 'NamedArgument' ? argument.children.get(0) : argument
+                let inferred_hint = self.records.substitute(written, numeric_hints)
+                let dominant = inferred_hint.contains('$') ? '' : inferred_hint
+                let suggested = contextual.get(written, '')
+                let numeric_hint = compatible(suggested, dominant) ? suggested : dominant
+                let placed = self.fit_generic_argument(numeric_hint, actual, value)
+                if placed == '':
+                    return ''
+                actual_types.set(index, placed)
+                let conflict = self.infer_call_argument(written, placed, fixed, bindings)
+                if conflict != '':
+                    self.error(node.token, 'E0373', conflict)
+                    return ''
+            for index in dependent:
+                let argument = arguments.get(positions.get(index))
+                let value = argument.kind == 'NamedArgument' ? argument.children.get(0) : argument
+                let template = signature.parameter_types.get(index)
+                let inferred = self.records.substitute(template, bindings)
+                let wanted = self.records.substitute(inferred, contextual)
+                let actual = actual_types.get(index)
+                if self.is_open(actual):
+                    let closed = self.close_type(actual, wanted)
+                    if self.is_open(closed) or closed.contains('$') and wanted.contains('$') and self.active_generics.names.len() == 0:
+                        if not self.reject_open_literal(value, '', []):
+                            self.skip(value.token)
+                        return ''
+                    self.close_literal(value, closed)
+                    actual := closed
+                else if actual != '':
+                    let resolved = self.join_enum_choices(actual, wanted)
+                    if resolved != '' and not resolved.contains('Unknown') and not resolved.contains('$'):
+                        actual := resolved
+                        self.place_enum_choice(value, actual)
+                    else:
+                        self.error(value.token, 'E0373', `Cannot infer the type of '{value.value}.{value.children.get(0).value}'`)
+                        return ''
+                else:
+                    actual := self.expression_type(value, wanted)
+                if actual == '':
+                    return ''
+                actual_types.set(index, actual)
+                let conflict = self.infer_call_argument(template, actual, fixed, bindings)
+                if conflict != '':
+                    self.error(node.token, 'E0373', conflict)
+                    return ''
+            self.records.infer_protocol_arguments(signature.generics, bindings, self.active_generics)
+            if matrix and signature.name == 'divide' and bindings.get('$T', '') != '':
+                bindings.set('$Q', matrix_reduction_element('mean', bindings.get('$T', '')))
+            let missing: set[string] = {}
+            for name in signature.generics.names:
+                let key = `${name}`
+                if bindings.get(key, '') == '':
+                    let hint = contextual.get(key, '')
+                    if hint != '' and (signature.class_callable or not hint.contains('$')):
+                        bindings.set(key, hint)
+                    else:
+                        missing.add(key)
+            for index in 0..positions.len():
+                let actual = actual_types.get(index)
+                if actual == '' or actual == 'none' or self.records.base(actual) == 'Option':
+                    continue
+                let written = signature.parameter_types.get(index)
+                if self.records.base(written) != 'Option':
+                    continue
+                let payload = self.records.arguments(written).get(0)
+                if missing.contains(payload):
+                    let conflict = self.records.infer(payload, actual, fixed, bindings)
+                    if conflict != '':
+                        self.error(node.token, 'E0373', conflict)
+                        return ''
+        for name in signature.generics.names:
+            if bindings.get(`${name}`, '') == '':
+                let note = ''
+                for owner in signature.generics.names:
+                    let actual = bindings.get(`${owner}`, '')
+                    if actual != '':
+                        for bound in signature.generics.bounds.get(owner, []):
+                            let layout = self.records.protocol_layout(bound)
+                            if layout is RecordLayout and self.records.arguments(bound) == [`${name}`]:
+                                let tick = '`'
+                                let given = self.records.shown(actual, source_types=true)
+                                note := `'{name}' comes from the bound {tick}{layout.source_name}[{name}]{tick} of '{owner}', and {given} does not satisfy it`
+                self.error(node.token, 'E0373', `Could not infer type parameter '{name}'`, note=note)
+                return ''
+        if matrix and self.matrix_source_call(signature.name) and positions.get(0) >= 0:
+            let source = collection_argument(arguments.get(positions.get(0)))
+            if not self.matrix_source_valid(signature.name, bindings.get('$T', ''), bindings.get('$V', ''), source):
+                return ''
+        if matrix and not self.matrix_elements_valid(signature.name, bindings.get('$T', ''), self.matrix_operation_requirement(signature.name), node.token):
+            return ''
+        if signature.native_intrinsic == 'sigil_worker_channel' and not self.worker_sendable(bindings.get('$T', ''), node.token):
+            return ''
+        if signature.native_intrinsic != '' and not signature.class_callable and signature.native_intrinsic not in [
+            'sigil_list_held_once', 'sigil_item_held_once', 'sigil_object_held_once',
+            'sigil_value_hash', 'sigil_value_secret_hash', 'sigil_values_equal', 'sigil_value_clone'
+        ]:
+            for key in bindings.keys():
+                let kind = bindings.get(key, '')
+                if self.records.contains_class(kind):
+                    let supported = signature.hash_uses.contains(key)
+                    for bound in signature.generics.bounds.get(key.slice(1, key.len()), []):
+                        let interface_layout = self.records.protocol_layout(bound)
+                        if bound in ['Cloneable', 'Comparable', 'Equatable', 'Hashable'] or interface_layout is RecordLayout and interface_layout.methods.len() > 0:
+                            supported := true
+                    if not supported:
+                        self.skip(node.token)
+                        return ''
+        for name in signature.generics.names:
+            let argument = bindings.get(`${name}`, '')
+            if self.records.stores_c_pointer(argument):
+                self.error(node.token, 'E0338', `Type argument {name} of '{signature.name}' is {argument}; a C pointer cannot be a type argument`,
+                           help='Pass the C pointer to a function that is not generic')
+                return ''
+        let failure = self.records.validate_bounds(signature.generics, bindings, self.active_generics, node.token)
+        if failure is AnalysisIssue:
+            return self.annotation_issue(failure)
+        if signature.generics.bounds.len() > 0:
+            self.bound_checks.append(BoundUse(signature.generics, bindings, self.active_generics, node.token))
+        let current = self.current_signature
+        self.track_type_arguments(node.token, signature, bindings)
+        let same_declaration = (current is Signature and
+                               current.token == signature.token and current.module_name == signature.module_name)
+        let recursive = (same_declaration or signature.module_name == self.module_name and signature.name == self.scope or
+                        (signature.class_constructor and self.records.base(signature.return_type) == self.current_class))
+        if recursive and self.records.grows_recursively(signature.generics.names, bindings):
+            self.error(node.token, 'E0379', `Generic specialization of '{signature.name}' recursively expands type arguments`)
+            return ''
+        for kind in signature.type_uses:
+            if self.checked_collection(self.records.substitute(kind, bindings), node.token) == '':
+                return ''
+        for kind in signature.hash_uses:
+            if not self.check_hashed_value(self.records.substitute(kind, bindings), node.token):
+                return ''
+        self.copy_calls.append(CopyCall(self.current_signature, signature, bindings, node.token))
+        self.collection_checks.append(CollectionCheck(signature, bindings, signature.type_uses.len(),
+                                                       signature.hash_uses.len(), node.token))
+        for kind in signature.comparison_uses:
+            let compared = self.records.substitute(kind, bindings)
+            if not self.supports_comparing_tasks(compared, node.token):
+                return ''
+        for kind in signature.iteration_uses:
+            if not self.check_iteration_element(self.records.substitute(kind, bindings), node.token):
+                return ''
+        if not self.validate_print_uses(signature, bindings, node.token):
+            return ''
+        let specialized = self.records.substitute(signature.return_type, bindings)
+        if self.records.base(specialized) == 'Union':
+            for member in self.records.arguments(specialized):
+                if self.records.protocol_layout(member) is not None:
+                    self.error(node.token, 'E0300', `{self.records.shown(specialized)} has protocol member {self.records.shown(member)}`)
+                    return ''
+        let result = self.checked_collection(specialized, node.token)
+        if result == '':
+            return ''
+        if exact_arity and arguments.len() != positions.len():
+            self.arity_error(node, signature, arguments.len())
+            return result
+        let routed: list[string] = []
+        for index in 0..positions.len():
+            let position = positions.get(index)
+            if position < 0:
+                let parameter = signature.parameters.get(index)
+                if parameter.children.len() == 1:
+                    self.error(node.token, 'E0306', `Missing required argument '{parameter.value}'`)
+                    return ''
+                continue
+            let wanted = self.records.substitute(signature.parameter_types.get(index), bindings)
+            let argument = arguments.get(position)
+            let value = argument.kind == 'NamedArgument' ? argument.children.get(0) : argument
+            let actual = actual_types.get(index)
+            if (matrix and self.matrix_operation(signature.name) and signature.name != 'matmul' and
+                (signature.name != 'where' or index != 0) and self.records.base(wanted) == 'Matrix' and matrix_element(actual)):
+                if not self.matrix_argument_scalar(value, actual, wanted):
+                    return ''
+                continue
+            if (signature.native_intrinsic == '' and
+                self.records.junction(actual) and not self.records.junction_parameter(wanted) and wanted != 'bool' and
+                self.junction_argument_fits(wanted, actual, value, 0)):
+                if self.records.holds_task(result):
+                    return self.junction_task_error(node.token)
+                routed.append(actual)
+                continue
+            if wanted == 'int8' and not self.fits_narrow_literal(wanted, value):
+                return ''
+            let adapted = self.record_numeric_literal(wanted, actual, value)
+            let placed = self.refinement_literal(value, wanted, adapted)
+            if placed == '':
+                return ''
+            if not self.can_store(wanted, placed, value):
+                let note = signature.native_intrinsic == '' ? '' : `Parameter '{signature.parameters.get(index).value}' is declared as {wanted}`
+                let help = signature.native_intrinsic == '' ? '' : `Pass a value of type {wanted}`
+                self.error(value.token, 'E0307', `Argument {index + 1} expects {wanted}, got {actual}`, note=note, help=help)
+                return ''
+        if self.capture_types or self.capture_purity or origin.kind in ['WorkerEntryCall', 'DecoratorValue']:
+            let resolved: list[string] = []
+            let types: list[string] = []
+            for name in signature.generics.names:
+                resolved.append(bindings.get(`${name}`, ''))
+            for kind in signature.parameter_types:
+                types.append(self.records.substitute(kind, bindings))
+            for key in signature.class_bindings.keys():
+                if bindings.get(key) is None:
+                    bindings.set(key, signature.class_bindings.get(key, ''))
+            self.capture_specialized_call(origin, positions, resolved, types, bindings)
+        if routed.len() != 0:
+            if not self.junction_method_defaults(node, signature, positions, false):
+                return ''
+            return self.junction_call_result(routed, result, 0)
+        if self.errors.len() == prior_errors:
+            self.check_known_preconditions(origin, signature, arguments, positions, bindings, inherited=inherited_precondition)
+        return result

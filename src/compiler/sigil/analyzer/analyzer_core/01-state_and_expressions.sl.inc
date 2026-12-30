@@ -133,6 +133,8 @@ export class ScalarAnalysis:
     pub exports: ModuleExports = ModuleExports()
     open_literals: map[string, string] = {}
     open_depth: int64 = 0
+    inferred_options: list[int64] = []
+    open_name: string = ''
     pub annotations: list[Annotation] = []
     pub comptime_values: map[string, ConstantValue] = {}
     pub numeric_expansions: map[string, Node] = {}
@@ -290,7 +292,8 @@ export class ScalarAnalysis:
         let conditional = self.constructor and node.kind in ['CoalesceExpression', 'LogicalExpression', 'TernaryExpression', 'MatchExpression']
         if conditional:
             self.conditional_value_depth += 1
-        let joined = node.kind in ['TernaryExpression', 'MatchExpression', 'CoalesceExpression']
+        let joined = node.kind in ['TernaryExpression', 'MatchExpression', 'CoalesceExpression', 'ListLiteral', 'ArrayLiteral',
+                                    'TupleLiteral', 'SetLiteral', 'MapLiteral', 'Parenthesized']
         if joined:
             self.open_depth += 1
         let inferred = self.infer_expression(node, expected)
@@ -299,7 +302,7 @@ export class ScalarAnalysis:
         if self.is_open(inferred):
             self.open_literals.set(self.open_literal_site(node), inferred)
             if self.open_depth == 0:
-                if not self.reject_open_literal(node, '', []):
+                if not self.reject_open_literal(node, self.open_name, []):
                     self.skip(node.token)
                 return ''
         if expected != '' and self.records.refinements.len() != 0:

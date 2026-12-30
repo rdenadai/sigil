@@ -153,13 +153,11 @@
             if node.children.len() == 0 or not element.contains('$'):
                 hint := element
         let element = node.children.len() == 0 ? hint : ''
-        let deferred: list[Node] = []
+        let values: list[Node] = []
+        let kinds: list[string] = []
         let spreads = false
         let open_items: list[Node] = []
         for item in node.children:
-            if hint == '' and self.needs_collection_context(item, direct=true):
-                deferred.append(item)
-                continue
             let spread = item.kind == 'SpreadExpression' and family == 'list'
             spreads := spreads or spread
             let item_hint = hint == '' and self.contextual_match(item) ? contextual_element : hint
@@ -178,8 +176,14 @@
             if family == 'array' and hint != '' and not self.can_store(hint, placed, item):
                 self.error(item.token, 'E0300', `Cannot assign {placed} to {hint}`)
                 return ''
+            values.append(item)
+            kinds.append(placed)
             if not spread and self.records.enum_type(placed) is not None and self.records.arguments(placed).contains('Unknown'):
                 open_items.append(item)
+        self.close_open_arms(values, kinds)
+        for index in 0..kinds.len():
+            let item = values.get(index)
+            let placed = kinds.get(index)
             if element != '' and element != placed:
                 let resolved = self.join_enum_choices(element, placed)
                 if resolved != '':
@@ -193,26 +197,13 @@
                 self.skip(item.token)
                 return ''
             element := placed
-        if element == '' and self.open_depth > 0 and (node.children.len() == 0 or deferred.len() == node.children.len()):
+        if element == '' and node.children.len() == 0:
             element := '@open'
-            for item in deferred:
-                let part = self.expression_type(item)
-                if part == '':
-                    return ''
-                element := part
-            deferred := []
         if element == '' or (element == 'none' and hint != 'none'):
             self.skip(node.token)
             return ''
         for item in open_items:
             self.place_enum_choice(item, element)
-        for item in deferred:
-            let actual = self.expression_type(item, element)
-            if actual == '':
-                return ''
-            if actual != element:
-                self.error(item.token, 'E0300', `Cannot assign {actual} to {element}`)
-                return ''
         let shape = family == 'array' ? [element, string(node.children.len())] : [element]
         return self.checked_collection(self.records.apply_type(family, shape), node.token)
 

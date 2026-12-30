@@ -295,6 +295,7 @@ export async fn analyze_graph(plan: string, in_memory: bool = false) -> Result[i
         for node in nodes:
             lowered.append(verification_declaration(node, strict))
         analysis.analyze(lowered)
+        analysis.validate_open_options()
         analysis.exports.incomplete := analysis.unsupported is not None or analysis.errors.len() != 0
         if pending.len() > 0 or analysis.has_imported_defaults():
             pending.append(analysis)

@@ -68,6 +68,7 @@ export fn analyze_source(nodes: list[Node], filename: string, name: string, line
         lowered.append(verification_declaration(node, strict))
     lowered := lower_source_decorators(lowered)
     analyzed.analyze(lowered)
+    analyzed.validate_open_options()
     if analyzed.errors.len() != 0:
         let entries: list[Diagnostic] = []
         for issue in analyzed.errors:

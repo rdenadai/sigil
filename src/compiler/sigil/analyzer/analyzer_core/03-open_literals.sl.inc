@@ -11,7 +11,15 @@
         self.open_literals.remove(site)
         self.place_enum_choice(node, closed)
         let parts = self.records.arguments(closed)
-        if node.kind == 'MatchExpression':
+        if node.kind == 'RecordLiteral':
+            let layout = self.records.get(closed)
+            if layout is RecordLayout:
+                let bindings = self.records.bindings(layout, closed)
+                for argument in node.children:
+                    let field = layout.field(argument.value)
+                    if field is RecordField and argument.kind == 'NamedArgument':
+                        self.close_literal(argument.children.get(0), self.records.substitute(field.kind, bindings))
+        else if node.kind == 'MatchExpression':
             for index in 1..node.children.len():
                 let arm = node.children.get(index)
                 self.close_literal(arm.children.get(arm.children.len() - 1), closed)

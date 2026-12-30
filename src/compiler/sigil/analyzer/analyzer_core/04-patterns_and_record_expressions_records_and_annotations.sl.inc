@@ -253,6 +253,9 @@
         let deferred: list[int64] = []
         for index in order:
             let value = node.children.get(index).children.get(0)
+            if self.needs_collection_context(value):
+                deferred.append(index)
+                continue
             if value.kind == 'ClassMemberAccess' and value.children.len() == 1:
                 let owner = self.records.enum_type(value.value)
                 let member = value.children.get(0)
@@ -314,17 +317,18 @@
                 return ''
             if entry is RecordField:
                 let hint = generic ? self.records.substitute(entry.kind, found) : entry.kind
-                let actual = self.expression_type(value, hint)
+                let unbound = generic and self.open_depth > 0 and hint.contains('$') and self.needs_collection_context(value)
+                let actual = self.expression_type(value, unbound ? '' : hint)
                 if actual == '':
                     return ''
-                let placed = generic ? self.fit_generic_argument(hint, actual, value) : actual
+                let placed = generic and not self.is_open(actual) ? self.fit_generic_argument(hint, actual, value) : actual
                 if placed == '':
                     return ''
                 let template = entry.kind
                 if generic and self.records.base(template) == 'Option' and placed != 'none' and self.records.base(placed) != 'Option':
                     template := self.records.arguments(template).get(0)
                 let empty = generic and value.children.len() == 0 and value.kind in ['ListLiteral', 'MapLiteral', 'SetLiteral'] and hint.contains('$')
-                let conflict = generic and not empty ? self.records.infer(template, placed, fixed, found) : ''
+                let conflict = generic and not empty and not self.is_open(placed) ? self.records.infer(template, placed, fixed, found) : ''
                 if conflict != '':
                     self.error(argument.token, 'E0373', conflict)
                     return ''
@@ -341,6 +345,18 @@
                         self.record_initializer_use(initializer)
                         for required in initializer.inherited_defaults:
                             self.note_omission(node.token, required, initializer)
+        if generic and self.open_depth > 0:
+            for index in 0..count:
+                let actual = field_types.get(index, '')
+                if not self.is_open(actual):
+                    continue
+                let entry = layout.field(node.children.get(index).value)
+                if entry is RecordField:
+                    let slots: map[string, string] = {}
+                    let _ = self.records.infer(entry.kind, actual, fixed, slots)
+                    for key in slots.keys():
+                        if found.get(key) is None:
+                            found.set(key, slots.get(key, ''))
         let result = generic ? self.finish_specialization(layout, node, found) : layout.name
         if result == '':
             return ''
@@ -369,6 +385,9 @@
                     else if not self.check_record_storage(target, argument.token):
                         return ''
                 let value = argument.children.get(0)
+                if self.is_open(actual):
+                    self.close_literal(value, target)
+                    actual := self.close_type(actual, target)
                 if target == 'int8' and not self.fits_narrow_literal(target, value):
                     return ''
                 let placed = generic ? self.record_numeric_literal(target, actual, value) : actual
