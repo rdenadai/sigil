@@ -2,12 +2,14 @@ from analyzer_scalars import integer_literal, integer_type, refinement_storage
 from analyzer_records import RefinementLayout
 from analyzer_symbols import Signature
 from lexer_core import Token
+from source_text import decode_source_text
 from parser_ast import Node
 from source_unit import CompileUnit, arithmetic_proof_site
 
 record ProofTerm:
     kind: string
     value: string
+    length: string = ''
 
 record ProofBranch:
     condition: string
@@ -65,6 +67,8 @@ fn negated(value: string) -> string:
 class VerificationConditions:
     kinds: map[string, string] = {}
     comparison_checks: set[string] = {}
+    length_calls: set[string] = {}
+    text_ids: map[string, int64] = {'': 0}
     values: map[string, ProofTerm] = {}
     original: map[string, ProofTerm] = {}
     facts: list[string] = []
@@ -85,6 +89,8 @@ class VerificationConditions:
         for annotation in unit.analysis.annotations:
             let site = proof_site(annotation.kind, annotation.token, annotation.value)
             self.kinds.set(site, annotation.inferred)
+            if annotation.kind == 'CallExpression' and annotation.value == 'len' and annotation.reference_module == '':
+                self.length_calls.add(site)
             if annotation.reference_module == '@assert-comparison':
                 self.comparison_checks.add(site)
 
@@ -105,10 +111,45 @@ class VerificationConditions:
     fn kind_of(self, node: Node) -> string:
         return self.kinds.get(proof_site(node.kind, node.token, node.value), '')
 
+    # Text identity distinguishes equal-length literals. Neither source
+    # spelling nor UTF-8 byte length represents Sigil string equality.
+    fn text_literal(self, node: Node) -> ProofTerm:
+        return match decode_source_text(node.value):
+            Ok(text) => self.known_text(text)
+            Err(_) => self.unsupported_at(node, 'it contains invalid source text')
+
+    fn known_text(self, text: string) -> ProofTerm:
+        if not self.text_ids.contains(text):
+            self.text_ids.set(text, self.text_ids.len())
+        return ProofTerm { kind: 'string', value: string(self.text_ids.get(text, 0)), length: string(text.len()) }
+
+    fn text_length(self, node: Node, receiver: ProofTerm) -> ProofTerm:
+        if receiver.kind == 'string' and receiver.length != '':
+            return ProofTerm { kind: 'int64', value: receiver.length }
+        return self.unsupported_at(node, 'it takes the length of an unmodeled value')
+
+    fn text_choice(self, condition: string, yes: ProofTerm, no: ProofTerm) -> ProofTerm:
+        let length = self.named_term(ProofTerm { kind: 'int64', value: `(ite {condition} {yes.length} {no.length})` })
+        return self.named_term(ProofTerm { kind: 'string', value: `(ite {condition} {yes.value} {no.value})`, length: length.value })
+
     fn term(self, node: Node, depth: int64 = 0) -> ProofTerm:
         self.steps += 1
         if depth >= 128 or self.steps >= 20000:
             return self.unsupported_at(node, 'it exceeds the verification expression limit')
+        if node.kind == 'StringLiteral' and self.kind_of(node) != 'char':
+            return self.text_literal(node)
+        if node.kind == 'StringTemplate' and node.children.len() == 1 and node.children.get(0).kind == 'TemplateText':
+            return self.text_literal(node.children.get(0))
+        if node.children.len() == 1 and self.length_calls.contains(proof_site(node.kind, node.token, node.value)):
+            return self.text_length(node, self.term(node.children.get(0), depth + 1))
+        if node.kind in ['ClassMemberAccess', 'ReceiverMember'] and node.children.len() > 0:
+            let member = node.children.get(node.children.len() - 1)
+            if member.kind == 'CallExpression' and member.value == 'len' and member.children.len() == 0:
+                if node.kind == 'ReceiverMember':
+                    return self.text_length(node, self.term(node.children.get(0), depth + 1))
+                let receiver = self.values.get(node.value)
+                if receiver is ProofTerm:
+                    return self.text_length(node, receiver)
         if node.kind == 'Parenthesized':
             return self.term(node.children.get(0), depth + 1)
         if node.kind == 'Identifier':
@@ -187,6 +228,11 @@ class VerificationConditions:
         self.path_condition := previous
         if right.kind == '':
             return right
+        if left.kind == 'string' or right.kind == 'string':
+            if left.kind != right.kind or operator not in ['==', '!=']:
+                return self.unsupported_at(node, 'it uses an unmodeled text operation')
+            let same = both(`(= {left.length} {right.length})`, `(= {left.value} {right.value})`)
+            return ProofTerm { kind: 'bool', value: operator == '==' ? same : negated(same) }
         if operator in ['AND', 'OR', '==', '!=', '<', '>', '<=', '>=']:
             let op = match operator:
                 'AND' => 'and'
@@ -230,6 +276,8 @@ class VerificationConditions:
         let no = self.term(node.children.get(2), depth)
         self.path_condition := previous
         let kind = self.kind_of(node)
+        if kind == 'string' and yes.kind == 'string' and no.kind == 'string':
+            return self.text_choice(condition.value, yes, no)
         if ((kind == 'bool' and yes.kind == 'bool' and no.kind == 'bool') or
             (integer_type(kind) and integer_type(yes.kind) and integer_type(no.kind))):
             return self.named_term(ProofTerm { kind: kind, value: `(ite {condition.value} {yes.value} {no.value})` })
@@ -390,7 +438,9 @@ class VerificationConditions:
             let merged = inherited
             for branch in continued:
                 let value = branch.values.get(name, inherited)
-                if merged.value != value.value:
+                if inherited.kind == 'string':
+                    merged := self.text_choice(branch.condition, value, merged)
+                else if merged.value != value.value:
                     merged := self.named_term(ProofTerm {
                         kind: inherited.kind,
                         value: `(ite {branch.condition} {value.value} {merged.value})`,
