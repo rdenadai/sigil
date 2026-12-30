@@ -232,3 +232,61 @@ pure fn same_size(text: string) -> bool:
     (diagnostic,) = json.loads(result.stdout)["diagnostics"]
     assert (diagnostic["code"], diagnostic["line"]) == ("E0425", 16)
     assert diagnostic["note"] == "counterexample: len(text) = 1"
+
+
+def test_native_verified_list_reads_keep_unproven_bounds(
+    standalone_linker: tuple[Path, dict[str, str]], tmp_path: Path
+) -> None:
+    from shutil import which
+
+    solver = which("z3")
+    if solver is None:
+        pytest.skip("requires z3")
+    compiler, environment = standalone_linker
+    (Path(environment["PATH"]) / "z3").symlink_to(solver)
+    source = tmp_path / "reads.sl"
+    source.write_text(
+        """pure fn safe(xs: list[int32], i: int64) -> int32:
+    if 0 <= i < xs.len():
+        return xs.get(i)
+    return 0
+
+pure fn pair(n: int32) -> int32:
+    ensures result == n
+    let xs = [n, 1]
+    let alias = xs
+    return alias.get(0)
+
+pure fn unsafe_read(xs: list[int32], i: int64) -> int32:
+    return xs.get(i)
+
+fn main() -> None:
+    print(safe([5, 8], 1))
+    print(safe([], 0))
+    print(safe([9], -1))
+    print(pair(42))
+    print(unsafe_read([9], 1))
+""",
+        encoding="utf-8",
+    )
+    modules = []
+    for mode in ("normal", "verified"):
+        directory = tmp_path / mode
+        flags = ["--verify=remove"] if mode == "verified" else []
+        build = subprocess.run(
+            [compiler, "build", "--keep-intermediates", f"--build-dir={directory}", *flags, source.name],
+            cwd=tmp_path,
+            env=environment,
+            capture_output=True,
+            text=True,
+            timeout=60,
+            check=False,
+        )
+        assert build.returncode == 0, build.stdout + build.stderr
+        modules.append((directory / "reads.ll").read_text(encoding="utf-8"))
+        run = subprocess.run([directory / "reads"], capture_output=True, text=True, timeout=10, check=False)
+        assert run.returncode != 0
+        assert run.stdout == "8\n0\n0\n42\n"
+        assert "list.get" in run.stderr
+    access = "call i8 @.sigil.list.get.i32("
+    assert [module.count(access) for module in modules] == [3, 1]

@@ -47,6 +47,8 @@ fn solver_launch_problem(name: string, issue: process.ProcessError) -> SolverPro
 
 export fn verification_question(lines: list[string], names: list[string], whole: bool = false) -> string:
     let logic = whole ? 'QF_NIA' : 'QF_BV'
+    if whole and lines.contains('(declare-fun item (Int Int) Int)'):
+        logic := 'QF_UFNIA'
     let query = [`(set-logic {logic})`, ...lines, '(check-sat)']
     if names.len() != 0:
         query.append(`(get-value ({' '.join(names)}))`)

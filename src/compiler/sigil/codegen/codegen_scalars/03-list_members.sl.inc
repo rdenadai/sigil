@@ -203,6 +203,16 @@
             return self.distribute_binary(member, self.node_kind(member), receiver, position)
         let index = try self.coerce(position, 'int64', first)
         let arguments = `ptr {sequence}, i64 {index}, ptr {slot}`
+        if (family == 'list' and name == 'get' and count == 1 and
+            element in ['int8', 'int32', 'int64', 'byte'] and
+            self.unit.verified_arithmetic.contains(arithmetic_proof_site(member.token, receiver.kind, 'get'))):
+            # Proven nonempty and in bounds. The receiver remains held
+            # throughout the index evaluation, as in the checked accessor.
+            let data_slot = self.output(`getelementptr inbounds %sigil.list, ptr {sequence}, i32 0, i32 7`)
+            let data = self.output(`load ptr, ptr {data_slot}`)
+            let ty = self.layouts.element_storage_type(element)
+            let address = self.output(`getelementptr inbounds {ty}, ptr {data}, i64 {index}`)
+            return Ok(Operand { kind: element, value: self.load_element(address, element) })
         if family == 'array' and name == 'get' and count == 1 and not self.needs_storage(element):
             self.check_index(receiver, index, name, token)
             return Ok(self.read_array_element(receiver, index, element))

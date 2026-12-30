@@ -34,7 +34,8 @@ fn counterexample(proof: FunctionProof, answer: SolverAnswer) -> string:
         if value is int64:
             let written = proof.kinds.get(index) == 'bool' ? (value == 0 ? 'false' : 'true') : string(value)
             let name = proof.parameters.get(index)
-            let label = proof.kinds.get(index) == 'string' ? `len({name})` : name
+            let kind = proof.kinds.get(index)
+            let label = kind == 'string' or kind.starts_with('list[') ? `len({name})` : name
             values.append(`{label} = {written}`)
     return values.len() == 0 ? '' : `counterexample: {', '.join(values)}`
 

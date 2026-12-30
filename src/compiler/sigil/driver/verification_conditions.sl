@@ -68,6 +68,7 @@ class VerificationConditions:
     kinds: map[string, string] = {}
     comparison_checks: set[string] = {}
     length_calls: set[string] = {}
+    sequences: int64 = 0
     text_ids: map[string, int64] = {'': 0}
     values: map[string, ProofTerm] = {}
     original: map[string, ProofTerm] = {}
@@ -123,14 +124,14 @@ class VerificationConditions:
             self.text_ids.set(text, self.text_ids.len())
         return ProofTerm { kind: 'string', value: string(self.text_ids.get(text, 0)), length: string(text.len()) }
 
-    fn text_length(self, node: Node, receiver: ProofTerm) -> ProofTerm:
-        if receiver.kind == 'string' and receiver.length != '':
+    fn sequence_length(self, node: Node, receiver: ProofTerm) -> ProofTerm:
+        if receiver.length != '' and (receiver.kind == 'string' or receiver.kind.starts_with('list[')):
             return ProofTerm { kind: 'int64', value: receiver.length }
         return self.unsupported_at(node, 'it takes the length of an unmodeled value')
 
-    fn text_choice(self, condition: string, yes: ProofTerm, no: ProofTerm) -> ProofTerm:
+    fn sized_choice(self, condition: string, yes: ProofTerm, no: ProofTerm) -> ProofTerm:
         let length = self.named_term(ProofTerm { kind: 'int64', value: `(ite {condition} {yes.length} {no.length})` })
-        return self.named_term(ProofTerm { kind: 'string', value: `(ite {condition} {yes.value} {no.value})`, length: length.value })
+        return self.named_term(ProofTerm { kind: yes.kind, value: `(ite {condition} {yes.value} {no.value})`, length: length.value })
 
     fn text_pattern(self, pattern: Node, subject: ProofTerm) -> string:
         if pattern.kind == 'WildcardPattern':
@@ -174,7 +175,7 @@ class VerificationConditions:
             if result.kind == '':
                 result := ProofTerm { ...value, kind: kind }
             else if kind == 'string':
-                result := self.text_choice(taken, value, result)
+                result := self.sized_choice(taken, value, result)
             else:
                 result := self.named_term(ProofTerm { kind: kind, value: `(ite {taken} {value.value} {result.value})` })
             # A failed guard leaves the subject available to later arms.
@@ -183,10 +184,45 @@ class VerificationConditions:
             pending := self.named_term(ProofTerm { kind: 'bool', value: both(pending, negated(taken)) }).value
         return self.unsupported_at(node, 'it lacks an unconditional fallback for text')
 
+    # There are no writes or calls with unknown effects in this model.
+    # A copied reference keeps its identity. Distinct parameters can be
+    # modeled independently even when the caller aliases them.
+    fn sequence(self, kind: string, length: string) -> ProofTerm:
+        if self.sequences == 0:
+            self.facts.append('(declare-fun item (Int Int) Int)')
+        self.sequences += 1
+        return ProofTerm { kind: kind, value: string(self.sequences), length: length }
+
+    fn sequence_literal(self, node: Node, depth: int64) -> ProofTerm:
+        let kind = self.kind_of(node)
+        if kind not in ['list[int8]', 'list[int32]', 'list[int64]', 'list[byte]']:
+            return self.unsupported_at(node, 'it creates an unmodeled sequence')
+        let result = self.sequence(kind, string(node.children.len()))
+        for index in 0..node.children.len():
+            let value = self.term(node.children.get(index), depth)
+            if not integer_type(value.kind):
+                return self.unsupported_at(node, 'it constructs a list from unmodeled values')
+            self.facts.append(`(assert (= (item {result.value} {index}) {value.value}))`)
+        return result
+
+    fn sequence_read(self, member: Node, receiver: ProofTerm, depth: int64) -> ProofTerm:
+        let index = self.term(member.children.get(0), depth)
+        if not integer_type(index.kind):
+            return self.unsupported_at(member, 'it indexes a list with an unmodeled position')
+        let element = receiver.kind.slice(5, receiver.kind.len() - 1)
+        let valid = `(and (<= 0 {index.value}) (< {index.value} {receiver.length}))`
+        self.check(member.token, 'cannot prove that this index is within the list', valid,
+                   arithmetic_proof_site(member.token, receiver.kind, 'get'))
+        let value = self.named_term(ProofTerm { kind: element, value: `(item {receiver.value} {index.value})` })
+        self.facts.append(`(assert (=> {self.path_condition} {bounds(element, value.value)}))`)
+        return value
+
     fn term(self, node: Node, depth: int64 = 0) -> ProofTerm:
         self.steps += 1
         if depth >= 128 or self.steps >= 20000:
             return self.unsupported_at(node, 'it exceeds the verification expression limit')
+        if node.kind == 'ListLiteral':
+            return self.sequence_literal(node, depth + 1)
         if node.kind == 'MatchExpression':
             return self.text_match(node, depth + 1)
         if node.kind == 'StringLiteral' and self.kind_of(node) != 'char':
@@ -194,15 +230,20 @@ class VerificationConditions:
         if node.kind == 'StringTemplate' and node.children.len() == 1 and node.children.get(0).kind == 'TemplateText':
             return self.text_literal(node.children.get(0))
         if node.children.len() == 1 and self.length_calls.contains(proof_site(node.kind, node.token, node.value)):
-            return self.text_length(node, self.term(node.children.get(0), depth + 1))
+            return self.sequence_length(node, self.term(node.children.get(0), depth + 1))
         if node.kind in ['ClassMemberAccess', 'ReceiverMember'] and node.children.len() > 0:
             let member = node.children.get(node.children.len() - 1)
+            if member.kind == 'CallExpression' and member.value == 'get' and member.children.len() == 1:
+                if node.kind == 'ClassMemberAccess' and node.children.len() == 1:
+                    let receiver = self.values.get(node.value)
+                    if receiver is ProofTerm and receiver.kind.starts_with('list['):
+                        return self.sequence_read(member, receiver, depth + 1)
             if member.kind == 'CallExpression' and member.value == 'len' and member.children.len() == 0:
                 if node.kind == 'ReceiverMember':
-                    return self.text_length(node, self.term(node.children.get(0), depth + 1))
+                    return self.sequence_length(node, self.term(node.children.get(0), depth + 1))
                 let receiver = self.values.get(node.value)
                 if receiver is ProofTerm:
-                    return self.text_length(node, receiver)
+                    return self.sequence_length(node, receiver)
         if node.kind == 'Parenthesized':
             return self.term(node.children.get(0), depth + 1)
         if node.kind == 'Identifier':
@@ -281,6 +322,8 @@ class VerificationConditions:
         self.path_condition := previous
         if right.kind == '':
             return right
+        if left.kind.starts_with('list[') or right.kind.starts_with('list['):
+            return self.unsupported_at(node, 'it compares sequence contents')
         if left.kind == 'string' or right.kind == 'string':
             if left.kind != right.kind or operator not in ['==', '!=']:
                 return self.unsupported_at(node, 'it uses an unmodeled text operation')
@@ -330,7 +373,7 @@ class VerificationConditions:
         self.path_condition := previous
         let kind = self.kind_of(node)
         if kind == 'string' and yes.kind == 'string' and no.kind == 'string':
-            return self.text_choice(condition.value, yes, no)
+            return self.sized_choice(condition.value, yes, no)
         if ((kind == 'bool' and yes.kind == 'bool' and no.kind == 'bool') or
             (integer_type(kind) and integer_type(yes.kind) and integer_type(no.kind))):
             return self.named_term(ProofTerm { kind: kind, value: `(ite {condition.value} {yes.value} {no.value})` })
@@ -348,6 +391,17 @@ class VerificationConditions:
         return ProofTerm { ...term, value: name }
 
     fn parameter(self, parameter: Node, kind: string, property_test: bool) -> bool:
+        if kind in ['list[int8]', 'list[int32]', 'list[int64]', 'list[byte]'] and not property_test:
+            let length = `v{self.names.len() + 1}`
+            self.facts.append(`(declare-const {length} Int)`)
+            self.facts.append(`(assert (and (<= 0 {length}) (<= {length} 281474976710656)))`)
+            let items = self.sequence(kind, length)
+            self.values.set(parameter.value, items)
+            self.original.set(parameter.value, items)
+            self.parameter_names.append(parameter.value)
+            self.parameter_kinds.append(kind)
+            self.names.append(length)
+            return true
         if kind == 'string' and not property_test:
             # An identity is meaningful only at a given length. Report the
             # length in counterexamples, never the solver's private identity.
@@ -507,8 +561,8 @@ class VerificationConditions:
             let merged = inherited
             for branch in continued:
                 let value = branch.values.get(name, inherited)
-                if inherited.kind == 'string':
-                    merged := self.text_choice(branch.condition, value, merged)
+                if inherited.kind == 'string' or inherited.kind.starts_with('list['):
+                    merged := self.sized_choice(branch.condition, value, merged)
                 else if merged.value != value.value:
                     merged := self.named_term(ProofTerm {
                         kind: inherited.kind,
