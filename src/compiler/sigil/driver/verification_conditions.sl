@@ -19,6 +19,7 @@ export record ProofObligation:
     goal: string = ''
     consistency: bool = false
     removal: string = ''
+    recursive_entry: bool = false
 
 export record FunctionProof:
     facts: list[string] = []
@@ -70,6 +71,10 @@ class VerificationConditions:
     names: list[string] = []
     parameter_names: list[string] = []
     parameter_kinds: list[string] = []
+    recursive_name: string = ''
+    entry_measure: string = ''
+    measure_clause: Option[Node] = None
+    requirements: list[Node] = []
     path_condition: string = 'true'
     unsupported: Option[Token] = None
     reason: string = ''
@@ -88,10 +93,11 @@ class VerificationConditions:
             self.reason := reason
         return ProofTerm { kind: '', value: '' }
 
-    fn check(self, token: Token, message: string, condition: string, removal: string = '') -> None:
+    fn check(self, token: Token, message: string, condition: string, removal: string = '', recursive_entry: bool = false) -> None:
         let claim = self.path_condition == 'true' ? condition : `(=> {self.path_condition} {condition})`
         self.obligations.append(ProofObligation {
             token: token, message: message, facts: self.facts.len(), goal: claim, removal: removal,
+            recursive_entry: recursive_entry,
         })
         self.facts.append(`(assert {claim})`)
 
@@ -256,6 +262,35 @@ class VerificationConditions:
         self.names.append(variable)
         return true
 
+    fn tail_transfer(self, call: Node) -> bool:
+        let clause = self.measure_clause
+        if clause is not Node or call.children.len() != self.parameter_names.len():
+            let _ = self.unsupported_at(call, 'the recursive call has implicit arguments')
+            return false
+        let arguments: map[string, ProofTerm] = {}
+        for index in 0..call.children.len():
+            let value = self.term(call.children.get(index))
+            if value.kind != self.parameter_kinds.get(index):
+                let _ = self.unsupported_at(call, 'the recursive call converts an argument')
+                return false
+            arguments.set(self.parameter_names.get(index), value)
+        let previous = self.values
+        self.values := arguments
+        let next = self.term(clause.children.get(0))
+        let guard = `(and (>= {next.value} 0) (< {next.value} {self.entry_measure}))`
+        let before = self.obligations.len()
+        for requirement in self.requirements:
+            let condition = self.term(requirement)
+            if condition.kind != 'bool' or self.obligations.len() != before:
+                let _ = self.unsupported_at(call, 'the recursive entry check has additional obligations')
+                return false
+            guard := both(guard, condition.value)
+        self.values := previous
+        self.check(call.token, 'cannot prove the recursive entry contracts', guard,
+                   arithmetic_proof_site(call.token, 'tail', self.recursive_name), recursive_entry=true)
+        self.path_condition := 'false'
+        return true
+
     fn statement(self, node: Node, postconditions: list[Node]) -> bool:
         if node.kind == 'PassStatement':
             return true
@@ -290,6 +325,10 @@ class VerificationConditions:
                 return true
             return false
         if node.kind == 'ReturnStatement':
+            if node.children.len() == 1 and postconditions.len() == 0 and self.recursive_name != '':
+                let call = node.children.get(0)
+                if call.kind == 'CallExpression' and call.value == self.recursive_name:
+                    return self.tail_transfer(call)
             let value = node.children.len() == 0 ? ProofTerm { kind: 'none', value: '' } : self.term(node.children.get(0))
             if value.kind == '':
                 return false
@@ -384,9 +423,21 @@ class VerificationConditions:
                         return self.result()
                     self.facts.append(`(assert {value.value})`)
                     precondition := node.token
+                    self.requirements.append(node.children.get(0))
+                else if node.value == 'decreases' and signature.measure_group != '' and signature.pure and node.children.get(0).kind == 'Identifier':
+                    let measure = self.term(node.children.get(0))
+                    if not integer_type(measure.kind):
+                        let _ = self.unsupported_at(node, 'its measure is not an integer')
+                        return self.result()
+                    self.recursive_name := signature.name
+                    self.measure_clause := node
+                    self.entry_measure := measure.value
                 else:
                     let _ = self.unsupported_at(node, `it uses a {node.value} clause`)
                     return self.result()
+        if self.entry_measure != '':
+            # Entry guards are retained, including the first nonnegative check.
+            self.facts.append(`(assert (>= {self.entry_measure} 0))`)
         if precondition is Token:
             self.obligations.append(ProofObligation {
                 token: precondition, message: 'the preconditions contradict one another', facts: self.facts.len(), consistency: true,

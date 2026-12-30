@@ -537,6 +537,8 @@
         if self.tail_label == callee and self.tail_site(node):
             let position = self.lines.len() - 1
             self.tail_arguments.set(position, arguments)
+            if self.unit.verified_tail_calls.contains(arithmetic_proof_site(node.token, 'tail', target.name)):
+                self.tail_proved.add(position)
             self.tail_returns.set(position, result == '' ? '    ret void' : `    ret {result_type} {result}`)
         for temporary in c_text:
             self.lines.append(`    call void @free(ptr {temporary})`)

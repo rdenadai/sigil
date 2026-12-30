@@ -39,6 +39,12 @@
                     pending.append(child)
         if self.tail_sites.len() > 0:
             self.tail_label := label
+            for site in self.tail_sites:
+                if self.unit.verified_tail_calls.contains(arithmetic_proof_site(site.token, 'tail', signature.name)):
+                    self.tail_checks := true
+                    self.allocations.append('    %tail.proved = alloca i1')
+                    self.allocations.append('    store i1 false, ptr %tail.proved')
+                    break
 
     fn tail_site(self, node: Node) -> bool:
         for site in self.tail_sites:
@@ -117,6 +123,9 @@
                 let arguments = self.tail_arguments.get(position, [])
                 for index in 0..arguments.len():
                     rewritten.append(`    store {arguments.get(index)}, ptr %tail.arg.{index}`)
+                if self.tail_checks:
+                    let proved = self.tail_proved.contains(position) ? 'true' : 'false'
+                    rewritten.append(`    store i1 {proved}, ptr %tail.proved`)
                 rewritten.append('    br label %tail.entry')
                 position += 2
             else:

@@ -93,7 +93,12 @@ async fn verify_unit(unit: CompileUnit, solver: VerificationSolver, entries: lis
                     Ok(answer) => answer.state == 'unsat'
                     Err(_) => false
                 if accepted:
-                    removable.append(obligation.removal)
+                    if obligation.recursive_entry:
+                        # Only this edge is proved. A failing sibling retains
+                        # its entry checks and its arithmetic overflow guards.
+                        unit.verified_tail_calls.add(obligation.removal)
+                    else:
+                        removable.append(obligation.removal)
         if proved and not routine.proof_only and routine.generics.names.len() == 0:
             for site in removable:
                 unit.verified_arithmetic.add(site)

@@ -17,6 +17,7 @@ export class CompileUnit:
     pub verification_solver: string = ''
     pub verification_strict: bool = false
     pub strict_functions: set[string] = {}
+    pub verified_tail_calls: set[string] = {}
     pub verified_arithmetic: set[string] = {}
 
     fn new(filename: string, nodes: list[Node], analysis: ScalarAnalysis, source: list[string]):

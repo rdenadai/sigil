@@ -291,6 +291,8 @@ class ScalarFunction:
     measure_group: string = ''
     current_measure: string = ''
     tail_label: string = ''
+    tail_proved: set[int64] = {}
+    tail_checks: bool = false
     tail_sites: list[Node] = []
     tail_arguments: map[int64, list[string]] = {}
     tail_returns: map[int64, string] = {}
