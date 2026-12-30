@@ -427,7 +427,11 @@
     # incrementing; a positive one advances to the next condition unless
     # the bound has already been reached.
     fn conditional_counter(self, commands: list[Node], routine: Signature, operation: string) -> Option[EffectSuspension]:
-        if commands.len() != 3 or routine.parameters.len() != 0:
+        if commands.len() != 3:
+            return None
+        if commands.get(1).kind == 'PolledCounter':
+            return self.polled_counter_frame(commands, routine, operation)
+        if routine.parameters.len() != 0:
             return None
         let counter = commands.get(0)
         let iteration = commands.get(1)
@@ -695,3 +699,63 @@
             let answer = self.stage_binding(input, self.node_kind(input), output, placeholders)
             output.append(Node('CallExpression', 'print', echo.token, [answer]))
         return true
+
+    # A callback consisting of a single request returns the supplied
+    # counter unchanged. Discarded resumes of that callback have no suffix.
+    # The following print and increment belong to each true poll, though.
+    fn polled_clause_counter(self, clause: Node, routine: Signature) -> list[Node]:
+        let counter = clause.children.get(0)
+        let iteration = clause.children.get(1)
+        let finish = clause.children.get(2)
+        if (counter.kind != 'VariableDeclaration' or counter.children.len() == 0 or self.node_kind(counter) != 'int32' or
+            routine.parameter_index(counter.value) >= 0 or iteration.kind != 'LoopStatement' or iteration.children.len() != 2 or
+            iteration.children.get(0).children.len() != 1 or iteration.children.get(1).children.len() != 3 or
+            finish.kind != 'ReturnStatement' or finish.children.len() != 1 or finish.children.get(0).kind != 'Identifier' or
+            finish.children.get(0).value != counter.value):
+            return []
+        let test = iteration.children.get(0).children.get(0)
+        let body = iteration.children.get(1).children
+        let branch = body.get(0)
+        let echo = body.get(1)
+        if (test.kind != 'PerformExpression' or test.children.len() != 1 or self.node_kind(test) != 'bool' or
+            branch.kind != 'ConditionalStatement' or branch.children.len() != 1 or branch.children.get(0).kind != 'IfStatement' or
+            echo.kind != 'CallExpression' or echo.value != 'print' or echo.children.len() != 1 or
+            self.signatures.get(qualified(self.scope, 'print')) is Signature or echo.children.get(0).kind != 'Identifier' or
+            routine.parameter_index(echo.children.get(0).value) < 0):
+            return []
+        let arm = branch.children.get(0)
+        if not self.literal_index_test(arm.children.get(0), counter.value) or arm.children.get(1).children.len() != 1:
+            return []
+        let action = arm.children.get(1).children.get(0)
+        if (action.kind != 'ResumeExpression' or action.children.len() != 1 or action.children.get(0).kind != 'Identifier' or
+            action.children.get(0).value != counter.value):
+            return []
+        let start = counter.children.get(counter.children.len() - 1)
+        let step = body.get(2)
+        if (start.kind != 'IntegerLiteral' or start.value != '0' or step.kind != 'AssignmentExpression' or step.token.value != ':=' or
+            step.children.get(0).kind != 'Identifier' or step.children.get(0).value != counter.value):
+            return []
+        let change = step.children.get(1)
+        if (change.kind != 'BinaryExpression' or change.token.value != '+' or change.children.get(0).kind != 'Identifier' or
+            change.children.get(0).value != counter.value or change.children.get(1).kind != 'IntegerLiteral' or
+            change.children.get(1).value != '1'):
+            return []
+        return [counter, Node('PolledCounter', '', test.token, [test, echo, step]), finish]
+
+    fn polled_counter_frame(self, commands: list[Node], routine: Signature, operation: string) -> Option[EffectSuspension]:
+        let counter = commands.get(0)
+        let actions = commands.get(1).children
+        let request = actions.get(0)
+        if self.effect_key(request.children.get(0)) != operation:
+            return None
+        let contract = match self.effect_operation(request.children.get(0)):
+            Ok(signature) => signature
+            Err(_) => None
+        if contract is not Signature:
+            return None
+        # Checked int32 increment traps before this bound could be reached.
+        let stage = Node('GuardFeedback', '2147483648', request.token, [actions.get(1), actions.get(2)])
+        let kinds = [...routine.parameter_types, 'int32', 'int64']
+        let result = EffectSuspension(routine, contract, request, [], [counter], [counter], 0, [commands.get(2)], kinds, None)
+        result.stages := [EffectAppendStage(stage, request)]
+        return result

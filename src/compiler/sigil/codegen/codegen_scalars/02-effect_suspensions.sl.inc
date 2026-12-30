@@ -67,6 +67,10 @@
             return self.handle_provider_suspension(node, clause, kind)
         if not instance and self.resumable_iterator_body(entry):
             return self.handle_iterator_request(node, clause, kind, owner=entry)
+        if not instance and entry.parameters.len() == 2 and entry.body.len() == 1:
+            let cursor = self.forwarded_iterator_body(entry, subject)
+            if cursor.len() > 0:
+                return self.handle_iterator_request(node, clause, kind, owner=entry, forwarded=cursor)
         let target = clause.children.get(clause.children.len() - 2)
         let early: list[Node] = []
         if not instance and node.children.len() == 2 and self.closed_nested_request(entry, target, early):

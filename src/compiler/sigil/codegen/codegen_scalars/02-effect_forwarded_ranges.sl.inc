@@ -731,3 +731,47 @@
         self.release_temporaries(start)
         self.effect_signal := previous
         return Ok(Operand { kind: 'string', value: result, owned: true })
+
+    # A prefix counter can also be read after the handle. Reuse the
+    # private-counter lowering only for a statically known final value.
+    # Recreate both bindings after the last request, on each resumed path.
+    fn shared_range_suffix(self, commands: list[Node], routine: Signature, subject: Node, placeholders: list[string]) -> list[Node]:
+        let counter = commands.get(0)
+        let binding = commands.get(1)
+        if (counter.kind != 'VariableDeclaration' or counter.children.len() == 0 or self.node_kind(counter) != 'int32' or
+            binding.kind != 'VariableDeclaration' or binding.children.len() == 0 or self.node_kind(binding) != 'int32' or
+            routine.return_type != 'int32' or routine.parameter_index(counter.value) >= 0):
+            return commands
+        let inner = binding.children.get(binding.children.len() - 1)
+        if inner.kind != 'HandleExpression' or inner.children.len() != 2:
+            return commands
+        let clause = inner.children.get(1)
+        if clause.children.len() != 4 or clause.children.get(3).children.len() != 0:
+            return commands
+        let iteration = clause.children.get(0)
+        let complete = clause.children.get(1)
+        if (iteration.kind != 'LoopStatement' or iteration.children.len() != 2 or
+            iteration.children.get(0).children.len() != 1 or complete.kind != 'ReturnStatement' or
+            complete.children.len() != 1 or complete.children.get(0).kind != 'Identifier' or
+            complete.children.get(0).value != counter.value):
+            return commands
+        let counted = self.counter_range(counter, iteration)
+        if counted is not Node or self.literal_resume_indices(counted).len() == 0:
+            return commands
+        let limit = counted.children.get(1).children.get(1)
+        let finish = Node(complete.kind, complete.value, complete.token, [limit])
+        let actions = [counter, iteration, finish, clause.children.get(2), clause.children.get(3)]
+        let selected = Node(clause.kind, clause.value, clause.token, actions)
+        let nested = Node(inner.kind, inner.value, inner.token, [inner.children.get(0), selected])
+        let returned = Node(complete.kind, complete.value, complete.token, [nested])
+        let executed = self.terminal_handler_body([returned], routine, subject, placeholders=placeholders)
+        if executed.len() < 2 or executed.get(executed.len() - 1).kind != 'ReturnStatement':
+            return commands
+        let _ = executed.pop()
+        for saved in [counter, binding]:
+            let parts: list[Node] = [...saved.children]
+            parts.set(parts.len() - 1, limit)
+            executed.append(Node(saved.kind, saved.value, saved.token, parts))
+        for index in 2..commands.len():
+            executed.append(commands.get(index))
+        return executed

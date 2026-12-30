@@ -410,6 +410,8 @@
     # intervening outer request still uses the ordinary suspension frame.
     fn terminal_handler_body(self, statements: list[Node], routine: Signature, subject: Node,
                              placeholders: Option[list[string]] = None) -> list[Node]:
+        if statements.len() > 1 and placeholders is list[string] and routine.measure_group == '' and not routine.asynchronous:
+            return self.shared_range_suffix(statements, routine, subject, placeholders)
         if statements.len() != 1 or routine.measure_group != '' or routine.asynchronous:
             return statements
         let returned = statements.get(0)
@@ -509,6 +511,10 @@
             self.effect_key(request.children.get(0)) != self.effect_key(clause.children.get(count))):
             return statements
         if source.body.len() == 1 and suffix is None and source.return_type == routine.return_type:
+            if count == 3 and source.return_type == 'int32' and self.node_kind(request) == 'int32':
+                let polled = self.polled_clause_counter(clause, routine)
+                if polled.len() != 0:
+                    return polled
             let grouped = self.grouped_clause_loop(clause, request)
             if grouped.len() != 0:
                 return grouped

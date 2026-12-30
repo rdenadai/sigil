@@ -241,6 +241,11 @@
             let test = branch.children.get(0)
             if test.kind == 'BooleanLiteral' and test.value == 'false':
                 continue
+            let request_call = self.direct_request_call(test, operation)
+            if request_call is Node and self.node_kind(request_call) == 'bool':
+                let answer = self.stage_binding(request_call, 'bool', pending, placeholders)
+                parts.set(index, Node(branch.kind, branch.value, branch.token, [answer, branch.children.get(1)]))
+                return Node(statement.kind, statement.value, statement.token, parts)
             # Negation runs after the short circuit. Only its eager operand
             # belongs to the entry frame and the right side stays lazy.
             if test.kind == 'UnaryExpression' and test.token.value == 'not':

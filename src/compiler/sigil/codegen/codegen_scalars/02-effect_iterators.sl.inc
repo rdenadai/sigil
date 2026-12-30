@@ -14,7 +14,7 @@
     # item already pulled, but must pull the next item from the same cursor.
     # A list/array fold has different semantics and uses a per-frame index.
     fn handle_iterator_request(self, node: Node, clause: Node, kind: string,
-                               owner: Option[Signature] = None) -> Result[Operand, CodegenError]:
+                               owner: Option[Signature] = None, forwarded: Option[list[Node]] = None) -> Result[Operand, CodegenError]:
         let subject = node.children.get(0)
         let members = sum_parts(kind)
         let reducing = owner is Signature or subject.value == 'reduce'
@@ -32,7 +32,15 @@
         let commands: list[Node] = []
         let seed = subject
         let element = 'int32'
-        if owner is Signature:
+        if subject.children.len() == 0:
+            return Err(unsupported(subject))
+        let domain = subject.children.get(0)
+        if forwarded is list[Node]:
+            domain := forwarded.get(0)
+            seed := forwarded.get(1)
+            names := ['@result', forwarded.get(2).value]
+            commands := [forwarded.get(3)]
+        else if owner is Signature:
             if (owner.body.len() != 3 or owner.parameters.len() != 1 or owner.measure_group != '' or
                 owner.generics.names.len() != 0 or owner.asynchronous or subject.children.len() != 1):
                 return Err(unsupported(subject))
@@ -120,7 +128,7 @@
             self.effect_key(request.children.get(request.children.len() - 1)) != action):
             return Err(unsupported(first))
         let start = self.managed_slots.len()
-        let cursor = self.hold_argument(try self.source_iterator(subject.children.get(0), element))
+        let cursor = self.hold_argument(try self.source_iterator(domain, element))
         let total = '0'
         if reducing:
             let initial = try self.convert(try self.expression(seed), 'int32', seed)
@@ -328,3 +336,63 @@
         placeholders.append(id)
         self.kinds.set(id, Annotation { kind: result.kind, token: result.token, value: result.value, inferred: result_kind })
         return result
+
+    # A handler that resumes once per iterator item shares its cursor
+    # with every copy. Forward the callback's second operation into the
+    # existing cursor frame. Only a discarded Ok(answer) may disappear.
+    fn forwarded_iterator_body(self, entry: Signature, subject: Node) -> list[Node]:
+        let returned = entry.body.get(0)
+        if (returned.kind != 'ReturnStatement' or returned.children.len() != 1 or subject.children.len() != 2 or
+            entry.measure_group != '' or entry.asynchronous or entry.generics.names.len() != 0 or self.has_precondition(entry)):
+            return []
+        let inner = returned.children.get(0)
+        if inner.kind != 'HandleExpression' or inner.children.len() != 2:
+            return []
+        let call = inner.children.get(0)
+        let clause = inner.children.get(1)
+        if (call.kind != 'CallExpression' or call.children.len() != 0 or call.value != entry.parameters.get(0).value or
+            clause.children.len() != 4 or clause.children.get(3).children.len() != 0):
+            return []
+        let iteration = clause.children.get(0)
+        let finish = clause.children.get(1)
+        if (iteration.kind != 'ForStatement' or iteration.children.len() != 3 or
+            iteration.children.get(0).children.len() != 1 or iteration.children.get(2).children.len() != 1 or
+            finish.kind != 'ReturnStatement' or finish.children.len() != 1):
+            return []
+        let source = iteration.children.get(1)
+        let binding = iteration.children.get(0).children.get(0)
+        let action = iteration.children.get(2).children.get(0)
+        let result = finish.children.get(0)
+        if (source.kind != 'Identifier' or source.value != entry.parameters.get(1).value or
+            iterator_element(self.node_kind(source)) != 'int32' or binding.kind != 'IdentifierPattern' or
+            action.kind != 'ResumeExpression' or action.children.len() != 1 or action.children.get(0).kind != 'Identifier' or
+            action.children.get(0).value != binding.value or result.kind != 'CallExpression' or result.value != 'Ok' or
+            result.children.len() != 1 or result.children.get(0).kind != 'IntegerLiteral'):
+            return []
+        let supplied = subject.children.get(0)
+        if supplied.kind != 'Identifier' or self.local_or_global(supplied.value) is StorageSlot or subject.children.get(1).kind == 'NamedArgument':
+            return []
+        let callback = self.signatures.get(qualified(self.scope, supplied.value))
+        if (callback is not Signature or callback.module_name != self.scope or callback.asynchronous or
+            callback.parameters.len() != 0 or callback.body.len() != 3 or callback.generics.names.len() != 0 or
+            callback.measure_group != '' or callback.return_type != entry.return_type or self.has_precondition(callback)):
+            return []
+        let first = callback.body.get(0)
+        let second = callback.body.get(1)
+        let complete = callback.body.get(2)
+        if (first.kind != 'VariableDeclaration' or first.children.len() == 0 or self.node_kind(first) != 'int32' or
+            second.kind != 'VariableDeclaration' or second.children.len() == 0 or self.node_kind(second) != 'int32' or
+            complete.kind != 'ReturnStatement' or complete.children.len() != 1):
+            return []
+        let initial = first.children.get(first.children.len() - 1)
+        let request = second.children.get(second.children.len() - 1)
+        let answer = complete.children.get(0)
+        if (initial.kind != 'PerformExpression' or initial.children.len() != 1 or
+            self.effect_key(initial.children.get(0)) != self.effect_key(clause.children.get(2)) or
+            request.kind != 'PerformExpression' or request.children.len() != 2 or request.children.get(0).kind != 'Identifier' or
+            request.children.get(0).value != first.value or self.effect_key(request.children.get(1)) == self.effect_key(clause.children.get(2)) or
+            answer.kind != 'CallExpression' or answer.value != 'Ok' or answer.children.len() != 1 or
+            answer.children.get(0).kind != 'Identifier' or answer.children.get(0).value != second.value):
+            return []
+        let forwarded = Node(request.kind, request.value, request.token, [action.children.get(0), request.children.get(1)])
+        return [subject.children.get(1), result.children.get(0), binding, forwarded]
