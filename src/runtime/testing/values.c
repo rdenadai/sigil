@@ -593,12 +593,21 @@ static void show_any(const shape *shape, const void *value, text_buffer *text) {
             break;
         }
         case SHAPE_UNION:
-            /* On a little-endian machine a small member starts at its widened copy. */
-            show_union_member(shape->parts[*bytes], bytes + shape->offsets[*bytes], text);
-            break;
         case SHAPE_NATIVE_UNION: {
             uint32_t member;
-            memcpy(&member, bytes, sizeof(member));
+            if (shape->kind == SHAPE_NATIVE_UNION) {
+                memcpy(&member, bytes, sizeof(member));
+            } else {
+                member = *bytes;
+            }
+            /* Keep the original property failure visible even if the value is malformed. */
+            if (member >= shape->count) {
+                add(text, "<invalid union tag ");
+                show_number(member, text);
+                add(text, ">");
+                break;
+            }
+            /* On a little-endian machine a small member starts at its widened copy. */
             show_union_member(shape->parts[member], bytes + shape->offsets[member], text);
             break;
         }
