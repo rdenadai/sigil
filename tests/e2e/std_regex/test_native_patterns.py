@@ -187,7 +187,7 @@ def test_a_mistake_in_the_program_ends_it(tmp_path: Path, line: str, message: st
     assert (result.returncode, result.stdout, result.stderr) == (1, "", f"Runtime error: {message}\n")
 
 
-def test_groups_and_scalar_offsets_across_match_blocks(tmp_path: Path) -> None:
+def test_groups_and_scalar_offsets_in_many_matches(tmp_path: Path) -> None:
     source = r"""
 import std.formats.regex as regex
 

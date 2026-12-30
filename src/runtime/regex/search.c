@@ -319,26 +319,6 @@ sigil_list *sigil_regex_places(const sigil_list *program, const sigil_string *te
     return sigil_list_adopt(ops, out, length, length);
 }
 
-/* Bound the offsets a single Match can keep alive. The input belongs to the caller. */
-sigil_list *sigil_regex_blocks(sigil_list *found, int64_t stride, const sigil_type_ops *ops) {
-    uint64_t block_size = 64 * (uint64_t)stride;
-    uint64_t count = found->length / block_size + (found->length % block_size != 0);
-    sigil_list **blocks = count == 0 ? NULL : sigil_alloc_payload(count, sizeof(*blocks), _Alignof(sigil_list *));
-    if (count != 0 && blocks == NULL) sigil_abort_oom();
-    for (uint64_t index = 0, at = 0; index < count; ++index, at += block_size) {
-        uint64_t remaining = found->length - at;
-        uint64_t length = remaining < block_size ? remaining : block_size;
-        if (count == 1) {
-            sigil_list_retain(found);
-            blocks[index] = found;
-        } else {
-            blocks[index] = sigil_list_new(&found->ops, sigil_list_at(found, at), length);
-            if (blocks[index] == NULL) sigil_abort_oom();
-        }
-    }
-    return sigil_list_adopt(ops, blocks, count, count);
-}
-
 /* The text between two bytes that are the first ones of a character. An end of -1 is that of the text. */
 sigil_string *sigil_regex_part(const sigil_string *text, int64_t start, int64_t end) {
     if (end < 0) end = (int64_t)text->byte_length;
