@@ -33,6 +33,27 @@
             Ok(value) => value
             Err(_) => None
 
+    module_collections: map[int64, ConstantValue] = {}
+
+    # A read-only snapshot prevents an evaluator from changing an embedded
+    # value through another name. The module write analysis still checks
+    # every use of a constant after scanning the whole program.
+    fn remember_constant_collection(self, initializer: Node, kind: string) -> None:
+        if self.records.base(kind) not in ['list', 'array', 'map', 'set']:
+            return
+        let evaluator = ConstantEvaluator({}, {}, self.records, {})
+        let value = self.comptime_values.get(constant_site(initializer))
+        if value is None and self.literal_collection(initializer):
+            value := match evaluator.expression(initializer, {}, kind):
+                Ok(known) => known
+                Err(_) => None
+        if value is ConstantValue and value.kind == kind:
+            let snapshot = match evaluator.snapshot(value, 0):
+                Ok(frozen) => frozen
+                Err(_) => None
+            if snapshot is ConstantValue:
+                self.module_collections.set(self.bindings.len() - 1, snapshot)
+
     fn comptime_environment(self, only_module: bool) -> map[string, ConstantValue]:
         let values: map[string, ConstantValue] = {}
         let seen: set[string] = {}
@@ -43,6 +64,10 @@
             if index < 0:
                 continue
             let known = self.bindings.get(index)
+            let collection = self.module_collections.get(index)
+            if not known.mutable and collection is ConstantValue:
+                values.set(known.name, collection)
+                continue
             let scalar = known.scalar_constant
             if not known.mutable and scalar is ScalarConstant:
                 values.set(known.name, ConstantValue(known.type_name, scalar.number, scalar.real, scalar.text))

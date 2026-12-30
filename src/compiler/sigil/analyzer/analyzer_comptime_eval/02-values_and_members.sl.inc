@@ -286,7 +286,7 @@
         # Json boxes its lists and maps by reference, which TOML uses to build nested tables.
         return value.kind == JSON_TYPE ? Ok(value) : self.snapshot(value, depth)
 
-    fn snapshot(self, value: ConstantValue, depth: int64) -> Result[ConstantValue, ConstantProblem]:
+    pub fn snapshot(self, value: ConstantValue, depth: int64) -> Result[ConstantValue, ConstantProblem]:
         let family = self.records.base(value.kind)
         if value.frozen or family not in ['list', 'array', 'map', 'set', 'tuple', 'Option', 'Result', 'Union']:
             return Ok(value)

@@ -278,3 +278,29 @@ fn main():
     (error,) = build_errors(native_check_binary, tmp_path)
     assert (error["code"], error["line"], error["column"]) == ("E0401", 7, 23)
     assert error["message"] == f"'x' is not a valid Letter: requires value in {choices}"
+
+
+@pytest.mark.e2e
+@pytest.mark.parametrize("value", ["![1, 2]", "[1, 2]", "comptime ![1, 2]", "comptime [1, 2]"])
+def test_native_build_reads_only_unchanged_constant_collections(
+    native_codegen: Path, tmp_path: Path, value: str
+) -> None:
+    from tests.frontend.test_native_objects import build_and_run
+
+    entry = tmp_path / "main.sl"
+    source = f"""const SHARED = {value}
+fn change() -> None:
+    let other = SHARED
+    other.set(0, 5)
+fn read() -> int32:
+    return comptime (SHARED.get(0) + 1)
+fn main():
+    print(read())
+"""
+    entry.write_text(source)
+    (error,) = build_errors(native_codegen, tmp_path)
+    assert (error["code"], error["line"], error["column"]) == ("E0405", 6, 12)
+    assert error["message"] == "`comptime` cannot read 'SHARED', because the program changes a part of it"
+    entry.write_text(source.replace("other.set(0, 5)", "print(other)"))
+    result = build_and_run(native_codegen, tmp_path)
+    assert (result.returncode, result.stdout, result.stderr) == (0, "2\n", "")
