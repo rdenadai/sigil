@@ -13,9 +13,11 @@
         self.annotate(node, returned, '@bound-static', layout.name, variant=layout.name)
         return returned
 
-    fn add_record_derives(self, nodes: list[Node]) -> list[Node]:
+    fn add_record_derives(self, nodes: list[Node], delayed: bool = false) -> list[Node]:
         let generated: list[Node] = []
         for node in nodes:
+            if delayed != self.record_needs_lengths(node):
+                continue
             if node.kind == 'EnumDeclaration':
                 let enumeration = self.records.enum_type(node.value)
                 let requested = self.derived_names.get(node.value, [])

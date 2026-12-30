@@ -617,6 +617,9 @@
                 self.inherit_constructor(layout)
         for generated in self.refinement_functions(nodes):
             self.generated_functions.append(generated)
+        # Comparable conformance participates in checking user signatures.
+        for generated in self.add_record_derives(nodes):
+            self.generated_functions.append(generated)
         let invoked: set[string] = {}
         let scanned = false
         # An invalidated length is a known module name, not an unknown type.
@@ -645,7 +648,7 @@
                 scanned := self.track_module_numbers(node, nodes, invoked, scanned)
         # A field whose length depends on comptime can add an initializer
         # during registration. Derive and register helpers after all fields exist.
-        for generated in self.add_record_derives(nodes):
+        for generated in self.add_record_derives(nodes, delayed=true):
             self.generated_functions.append(generated)
         for generated in self.generated_functions:
             nodes.append(generated)
