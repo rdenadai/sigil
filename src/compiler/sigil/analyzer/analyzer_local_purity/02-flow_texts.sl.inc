@@ -121,7 +121,11 @@
             if name == 'equals' and args.len() == 2:
                 self.compare(frame, site, module_name, field_kind, args.get(0), args.get(1))
             else:
-                let computed = self.operate(frame, site, module_name, field_kind, name, args)
+                let description = ''
+                if name in ['add', 'subtract', 'negate'] and field.kind.contains('$'):
+                    let actual = unit.layouts.shown(field_kind, source_types=true)
+                    description := `calls '{owner.node.value}.{name}' with {actual}`
+                let computed = self.operate(frame, site, module_name, field_kind, name, args, description=description)
                 if name in ['clone', 'add', 'subtract', 'negate']:
                     let _ = arena.join(arena.field(result, part), computed)
         self.derived_calls.remove(kind)
@@ -142,7 +146,7 @@
         return ''
 
     fn operate(self, frame: Frame, site: Node, module_name: string, kind: string, operation: string,
-               cells: list[int64], argument: string = '') -> int64:
+               cells: list[int64], argument: string = '', description: string = '') -> int64:
         let unit = self.units.get(module_name)
         let arena = self.flow.arena
         let result = arena.make()
@@ -210,7 +214,8 @@
                 let method = owner.methods.get(operation)
                 if method is ClassMethod:
                     if seen.add(owner.name):
-                        let value = self.core_call(frame, site, module_name, owner, method, cells, receiver_kind=kind, bound_type=bound_type)
+                        let value = self.core_call(frame, site, module_name, owner, method, cells, receiver_kind=kind,
+                                                   bound_type=bound_type, description=description)
                         if operation in ['clone', 'add', 'subtract', 'negate', 'multiply', 'divide']:
                             let _ = arena.join(result, value)
                     break

@@ -242,7 +242,7 @@
         if not range_value and not collection and not iterator and not junction and not text:
             let name = self.records.shown(kind, source_types=true)
             let help = self.records.base(kind) == 'Matrix' ? 'Use `to_flat_list()` for its elements, or `to_rows()` for its rows' :
-                       kind.starts_with('$') ? `Give '{name}' a bound such as [{name}: Iterable[int32]]` : ''
+                       kind.starts_with('$') and self.records.core_bound_visible('Iterable') ? `Give '{name}' a bound such as [{name}: Iterable[int32]]` : ''
             self.error(source.token, 'E0300', 'Value is not iterable', help=help)
             return
         if junction and targets.len() != 1:
@@ -675,6 +675,7 @@
 
     fn check_combined_methods(self, bounds: list[string], token: Token) -> None:
         let required: map[string, string] = {}
+        let descriptions: map[string, string] = {}
         let fields: map[string, string] = {}
         let origins: map[string, string] = {}
         for bound in bounds:
@@ -709,9 +710,16 @@
                 let description = ' '.join(parts)
                 let previous = required.get(name)
                 if previous is not None and previous != description:
-                    self.error(token, 'E0386', `Protocol '{' & '.join(bounds)}' gets two different requirements named '{name}'`)
+                    let names: list[string] = []
+                    for constraint in bounds:
+                        names.append(self.records.shown(constraint, source_types=true))
+                    let prior = descriptions.get(name, '')
+                    let note = `{prior}, and '{layout.source_name}' has {self.requirement_description(method)}`
+                    self.error(token, 'E0386', `Protocol '{' & '.join(names)}' gets two different requirements named '{name}'`,
+                               note=note, help='A type could never have both. Rename one of them')
                     return
                 required.set(name, description)
+                descriptions.set(name, `'{layout.source_name}' has {self.requirement_description(method)}`)
 
     fn set_generic_bounds(self, header: Node, owner: Token, generics: GenericParameters, routine: bool = false) -> None:
         for parameter in header.children:

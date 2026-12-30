@@ -211,7 +211,7 @@
                 for (source, target) in check.signature.boxed_records:
                     let concrete = self.records.substitute(source, check.bindings)
                     let interface_kind = self.records.substitute(target, check.bindings)
-                    if not self.check_record_boxing(concrete, interface_kind, check.token):
+                    if not self.check_record_boxing(concrete, interface_kind, check.token, specialized=true):
                         break
                 for index in check.checked..check.signature.type_uses.len():
                     let kind = self.records.substitute(check.signature.type_uses.get(index), check.bindings)

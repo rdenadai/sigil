@@ -619,8 +619,16 @@
                     let root = node
                     loop root.kind == 'ReceiverMember':
                         root := root.children.get(0)
+                    if on_class and root.kind == 'IndexExpression':
+                        root := root.children.get(0)
                     let precondition = self.method_precondition_signature(receiver, owner, name)
                     let signature = self.member_signature(receiver, owner, method)
+                    if owner.generics.names.len() > 0 and signature.generics.names.len() == 0:
+                        let projected = self.records.class_as(receiver, owner.name)
+                        let bindings = self.records.class_bindings(projected)
+                        let source = method.signature
+                        self.collection_checks.append(CollectionCheck(source, bindings, source.type_uses.len(),
+                                                                       source.hash_uses.len(), root.token))
                     let first_call = self.copy_calls.len()
                     let result = self.call_signature(invocation, signature, expected, obligation_anchor=root.token,
                                                      inherited_precondition=precondition, routed_receiver=routed_receiver)

@@ -10,7 +10,8 @@
         for kind in signature.text_casts:
             let cast = self.records.substitute(kind, bindings)
             if not cast.contains('$') and (self.records.holds_task(cast) or self.holds_cursor(cast) or self.records.contains_callable(cast)):
-                self.error(token, 'E0300', `Cannot cast {self.records.shown(cast)} to string`)
+                let note = self.records.contains_callable(cast) ? 'A function has no text' : ''
+                self.error(token, 'E0300', `Cannot cast {self.records.shown(cast)} to string`, note=note)
                 return false
             let caller = self.current_signature
             if caller is Signature and cast.contains('$') and not caller.text_casts.contains(cast):

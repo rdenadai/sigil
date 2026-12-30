@@ -127,7 +127,12 @@
                         if field.kind.contains('$'):
                             continue
                         if self.records.value_conformance(field.kind, request.value, record_layout.generics) != '':
-                            self.error(request.token, 'E0410', `'{node.value}' cannot derive {request.value}: the field '{field.name}' does not have it`,
+                            let anchor = request.token
+                            for declaration in node.children:
+                                if declaration.kind == 'RecordField' and declaration.value == field.name:
+                                    anchor := declaration.token
+                                    break
+                            self.error(anchor, 'E0410', `'{node.value}' cannot derive {request.value}: the field '{field.name}' does not have it`,
                                        note=`Values of type {self.records.shown(field.kind)} have no '{method}'`)
                             return
             let kind = (record_layout is RecordLayout and record_layout.ordered_by_fields and record_layout.generics.names.len() == 0 ? record_layout.name :

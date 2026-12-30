@@ -380,7 +380,7 @@
             return None
         if kind.starts_with('$'):
             let name = self.shown(kind)
-            return OrderProblem { note: `'{name}' can be a type without an order`, help: `Declare it as [{name}: Comparable]` }
+            return OrderProblem { note: `'{name}' can be a type without an order`, help: self.core_bound_visible('Comparable') ? `Declare it as [{name}: Comparable]` : '' }
         if not self.has_core_method(kind, 'compare'):
             let layout = self.class_layouts.get(self.base(kind))
             if layout is ClassLayout:
@@ -392,7 +392,11 @@
                 if owner is ClassLayout:
                     let method = owner.methods.get('compare')
                     if method is ClassMethod and method.signature.effects.len() != 0:
-                        let effects = ', '.join(method.signature.effects)
+                        let names: list[string] = []
+                        for identity in method.signature.effects:
+                            let parts = identity.split('.')
+                            names.append(parts.get(parts.len() - 1))
+                        let effects = ', '.join(names)
                         note := `'{name}.compare' performs {effects}, and the runtime calls it where no handler can run`
                 let suffix = missing ? ` in '{name}'` : ', or compare with a method of another name'
                 return OrderProblem { note: note, help: ''.join(['Declare `fn compare(self, other: Self) -> int32`', suffix]) }

@@ -159,7 +159,14 @@
         if not self.require_equality(actual, node.token) or not self.require_equality(element, node.token):
             return ''
         let integer_range = family == 'range' and integer_type(refinement_storage(actual))
-        if not integer_range and not self.can_store(element, actual, needle):
+        let requirement = self.records.protocol_layout(element)
+        if (requirement is RecordLayout and self.records.value_conformance(actual, element, self.active_generics) != '' and
+            (actual.starts_with('$') or self.classes.get(self.records.base(actual)) is None and self.records.get(actual) is None)):
+            let first = self.records.shown(actual, source_types=true)
+            let second = self.records.shown(held, source_types=true)
+            self.error(node.token, 'E0300', `Cannot check membership of {first} in {second}`)
+            return ''
+        if not integer_range and not self.can_store(element, actual, needle, node.token):
             if family == 'map':
                 let placed = self.place_searched_map(container, held, actual)
                 if placed != held:

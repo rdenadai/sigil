@@ -111,7 +111,8 @@
                 else if not mutable:
                     self.error(left.token, 'E0366', `Cannot assign through constant variable '.sigil.field.receiver.{self.field_receiver_count}'`)
                 else:
-                    self.error(left.token, 'E0366', `Cannot assign to constant protocol field '{member.value}'`)
+                    let category = receiver.starts_with('.row.') ? 'read-only row' : 'constant protocol'
+                    self.error(left.token, 'E0366', `Cannot assign to {category} field '{member.value}'`)
                 return ''
             let kind = self.records.substitute(field.kind, self.records.bindings(interface_layout, receiver))
             let result = self.field_update_type(node, kind)

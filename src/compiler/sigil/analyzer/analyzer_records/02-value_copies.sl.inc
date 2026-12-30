@@ -20,7 +20,7 @@
                 return None
             let name = kind.slice(1, kind.len())
             return CloneProblem { note: `'{name}' can be a type without a copy`,
-                                  help: `Declare it as [{name}: Cloneable]` }
+                                  help: self.core_bound_visible('Cloneable') ? `Declare it as [{name}: Cloneable]` : '' }
         if self.persistent_collection(kind):
             for part in self.arguments(kind):
                 let failure = self.clone_problem(part, active, frozen, seen)

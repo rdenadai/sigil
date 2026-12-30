@@ -1,4 +1,22 @@
-    fn check_record_boxing(self, concrete: string, target: string, anchor: Token) -> bool:
+    fn check_record_boxing(self, concrete: string, target: string, anchor: Token, specialized: bool = false) -> bool:
+        if (specialized and target == CORE_STRINGABLE and not concrete.contains('$') and
+            self.records.get(concrete) is None and self.classes.get(self.records.base(concrete)) is None and
+            concrete != target and self.records.value_conformance(concrete, target, self.active_generics) == '' and
+            not self.records.extends_protocol(concrete, target)):
+            let issue = self.unboxed_protocol_issue(self.records.shown(concrete, source_types=true), 'Stringable', anchor)
+            let _ = self.annotation_issue(issue)
+            return false
+        if self.records.get(concrete) is RecordLayout and not concrete.contains('$'):
+            let requirement = self.records.protocol_layout(target)
+            if requirement is RecordLayout:
+                let name = requirement.source_name
+                if name in ['Addable', 'Subtractable', 'Negatable'] and self.records.core_bound_visible(name):
+                    if self.records.value_conformance(concrete, name, self.active_generics) == '':
+                        let value = self.records.shown(concrete, source_types=true)
+                        self.error(anchor, 'E0305', `A value of type {value} cannot become a value of protocol '{name}'`,
+                                   note='Two protocol values can have different types, so their protocol gives no arithmetic',
+                                   help=`Take the value with a type parameter: [T: {name}]`)
+                        return false
         if self.records.get(concrete) is RecordLayout and self.records.holds_task(concrete):
             let shape = target.starts_with('.row.') ? 'row type' : 'protocol'
             let actual = self.records.shown(concrete, source_types=true)
@@ -21,7 +39,8 @@
                     return issue
             return None
         if target == CORE_STRINGABLE and (numeric_type(concrete) or concrete in ['bool', 'char', 'string', 'none'] or
-                                          self.records.enum_type(concrete) is EnumLayout):
+                                          self.records.enum_type(concrete) is EnumLayout or
+                                          self.records.protocol_layout(concrete) is not None and not self.records.extends_protocol(concrete, target)):
             return self.unboxed_protocol_issue(self.records.shown(concrete, source_types=true), 'Stringable', token)
         if (target == CORE_COMPARABLE and self.classes.get(self.records.base(concrete)) is None and
             self.records.get(self.records.base(concrete)) is None and self.records.orderable(concrete, generics)):
@@ -54,6 +73,13 @@
         let notes: list[string] = []
         let failure = self.records.value_conformance(concrete, target, generics, notes)
         if failure != '':
+            if failure.starts_with('Type ') and failure.contains(' does not conform to protocol ') and self.records.protocol_layout(concrete) is RecordLayout:
+                let name = self.records.shown(target, source_types=true)
+                return AnalysisIssue { token: token, code: 'E0305', message: failure, help: `Provide a type that satisfies protocol '{name}'` }
+            if failure == `Protocol 'Comparable' requires method 'compare'`:
+                let actual = self.records.shown(concrete, source_types=true)
+                let declaration = '`fn compare(self, other: Self) -> int32`'
+                return AnalysisIssue { token: token, code: 'E0305', message: failure, help: `Declare {declaration} in '{actual}'` }
             if target in ['Cloneable', 'sigil_module_3_std_8_language_4_core___Cloneable']:
                 let problem = self.records.clone_problem(concrete, generics)
                 if problem is CloneProblem and problem.derived_field:

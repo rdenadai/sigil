@@ -53,6 +53,9 @@
                 let layout = self.records.get(node.value)
                 if layout is RecordLayout:
                     self.set_generic_bounds(node.children.get(0), node.token, layout.generics)
+            if self.errors.len() != 0 and self.errors.get(self.errors.len() - 1).code == 'E0361':
+                # The remaining declarations may depend on the same unresolved type.
+                return
         for node in nodes:
             if node.kind == 'RecordDeclaration':
                 let layout = self.records.get(node.value)
@@ -443,6 +446,10 @@
         self.open_name := node.value
         let actual = self.expression_type(initializer, written, explicit_place=annotated)
         self.open_name := previous_name
+        if annotated and initializer.kind in ['ListLiteral', 'ArrayLiteral', 'SetLiteral', 'MapLiteral'] and self.errors.len() > diagnostics:
+            let issue = self.errors.get(diagnostics)
+            if issue.code == 'E0305' and issue.message.contains('cannot become a value of protocol'):
+                self.errors.set(diagnostics, AnalysisIssue { ...issue, token: node.token })
         if initializer.kind == 'LambdaExpression' and self.callable_written(actual):
             let parameters = initializer.children.get(0).children
             let required = self.required_arguments(parameters)

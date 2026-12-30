@@ -17,7 +17,9 @@
             if bound != '':
                 let existing = generics.bounds.get(parameter)
                 if existing is list[string] and existing != [bound]:
-                    self.error(tail.token, 'E0314', `Row tail '...{tail.value}' lists different fields in this signature`)
+                    let first = self.records.shown(existing.get(0), source_types=true)
+                    let second = self.records.shown(bound, source_types=true)
+                    self.error(node.token, 'E0314', `Every '...{tail.value}' tail must list the same fields, got {first} and {second}`)
                 else:
                     generics.bounds.set(parameter, [bound])
             return
@@ -31,15 +33,15 @@
                 names.add(parameter.value)
         if names.len() == 0:
             return
+        for result in returns.children:
+            self.register_signature_rows(result, names, generics)
         for param in params.children:
             if param.children.len() != 0:
                 self.register_signature_rows(param.children.get(0), names, generics)
-        for result in returns.children:
-            self.register_signature_rows(result, names, generics)
         for parameter in header.children:
             let name = parameter.value
             if names.contains(name) and not generics.bounds.contains(generics.aliases.get(name, name)):
-                self.error(parameter.token, 'E0314', `Row parameter '{name}: row' needs a '...{name}' tail in the signature`)
+                self.error(header.token, 'E0314', `Row type parameter '{name}' must appear as a row tail '...{name}' in the signature`)
 
     fn rewrite_signature_row(self, node: Node, generics: GenericParameters) -> Node:
         let tail = self.signature_row_tail(node)
@@ -70,7 +72,7 @@
 
     fn reject_row_fields(self, node: Node, owner: string) -> bool:
         if node.kind == 'TypeAnnotation' and node.value == '<row>':
-            self.error(node.token, 'E0312', `Row types are not allowed in {owner} fields`,
+            self.error(Token { ...node.token, end_column: 0 }, 'E0312', `Row types are not allowed in {owner} fields`,
                        help='Use a named protocol for the field, or a record type')
             return true
         let found = false

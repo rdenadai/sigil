@@ -273,15 +273,19 @@
         if class_layout is ClassLayout:
             return class_layout.node.value
         let enumeration = self.records.enum_type(kind)
-        return enumeration is EnumLayout ? enumeration.source_name : self.records.shown(kind)
+        return enumeration is EnumLayout ? enumeration.source_name : self.protocol_display(kind)
 
     fn protocol_pattern(self, pattern: Node, subject: string, names: PatternBindings) -> bool:
         let named = pattern.kind == 'TypePattern'
         let written = named ? pattern.children.get(1) : Node('TypeAnnotation', pattern.value, pattern.token, [])
         if not named and not self.protocol_test_arguments(written):
             return false
+        let before = self.errors.len()
         let concrete = self.annotation(written)
         if concrete == '':
+            if not named and self.errors.len() > before and self.errors.get(before).code == 'E0361':
+                let issue = self.errors.get(before)
+                self.errors.set(before, AnalysisIssue { ...issue, message: `Unknown record or class '{pattern.value}'` })
             return false
         let layout = self.records.get(concrete)
         let known_class = self.classes.get(self.records.base(concrete)) is ClassLayout

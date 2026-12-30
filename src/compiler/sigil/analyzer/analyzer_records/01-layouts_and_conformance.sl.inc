@@ -341,6 +341,10 @@ export class RecordLayouts:
         let _ = self.protocol_aliases.remove(name)
         return true
 
+    pub fn core_bound_visible(self, name: string) -> bool:
+        let target = self.protocol_layout(name)
+        return target is None or target is RecordLayout and target.name.starts_with('sigil_module_3_std_8_language_4_core___')
+
     pub fn value_protocol_name(self, name: string) -> string:
         let canonical = self.protocol_aliases.get(name)
         if canonical is string:
@@ -418,7 +422,7 @@ export class RecordLayouts:
                 return false
         return true
 
-    fn extends_protocol(self, provided: string, expected: string) -> bool:
+    pub fn extends_protocol(self, provided: string, expected: string) -> bool:
         return self.protocol_ancestor(provided, expected) != ''
 
     fn protocol_ancestor(self, provided: string, expected: string, match_family: bool = false) -> string:
@@ -570,6 +574,17 @@ export class RecordLayouts:
                     let notes: list[string] = []
                     let reason = self.conformance(actual, required, active, notes=notes)
                     if reason != '':
+                        if required in ['Addable', 'Subtractable', 'Negatable'] and reason.starts_with('Field '):
+                            let shape = self.get(actual)
+                            if shape is RecordLayout:
+                                let message = `Record '{shape.source_name}' cannot conform to protocol '{required}' with methods`
+                                return AnalysisIssue { token: token, code: 'E0304', message: message }
+                        if self.protocol_layout(actual) is RecordLayout and self.extends_protocol(actual, self.value_protocol_name(required)):
+                            let shown = self.shown(actual, source_types=true)
+                            let name = self.shown(required, source_types=true)
+                            let help = `Provide a type that satisfies protocol '{name}'`
+                            return AnalysisIssue { token: token, code: 'E0304', message: reason, help: help,
+                                note: `A method takes another 'Self', and two values of '{shown}' can have different types` }
                         if required in ['Cloneable', 'sigil_module_3_std_8_language_4_core___Cloneable']:
                             let copy = self.clone_problem(actual, active)
                             if copy is CloneProblem and copy.derived_field and self.class_layouts.get(self.base(actual)) is ClassLayout:
@@ -584,14 +599,23 @@ export class RecordLayouts:
                                     message: `Protocol 'Hashable' requires method 'hash'`,
                                     help: `Declare {declaration} in '{owner.node.value}'` }
                         let owner = self.class_layouts.get(self.base(actual))
+                        if owner is ClassLayout and reason.contains('requires a static method'):
+                            return AnalysisIssue { token: token, code: 'E0304', message: reason,
+                                note: `'{owner.node.value}' has an instance method with this name` }
                         if owner is ClassLayout and reason.starts_with('Protocol ') and reason.contains(' requires method '):
-                            let operation = required == 'Comparable' ? 'fn compare(self, other: Self) -> int32' :
+                            let protocol_name = self.shown(required, source_types=true)
+                            let operation = protocol_name == 'Comparable' ? 'fn compare(self, other: Self) -> int32' :
                                             required == 'Cloneable' ? 'fn clone(self) -> Self' : ''
                             if operation != '':
                                 let advice = ''.join(['Declare `', operation, '` in ', `'{owner.node.value}'`])
                                 return AnalysisIssue { token: token, code: 'E0304', message: reason, help: advice }
                         if reason.starts_with('Type ') and reason.contains(' does not conform to protocol '):
                             let name = self.shown(self.base(required), source_types=true)
+                            let shape = self.protocol_layout(required)
+                            if self.enum_type(actual) is EnumLayout and (name == 'Error' or shape is RecordLayout and shape.fields.len() > 0):
+                                let value = self.shown(actual, source_types=true)
+                                return AnalysisIssue { token: token, code: 'E0304', message: reason,
+                                    help: `Keep the {value} in a field of a record that has the fields of the protocol` }
                             let verb = actual.starts_with('$') ? 'Use' : 'Provide'
                             return AnalysisIssue { token: token, code: 'E0304', message: reason,
                                 help: `{verb} a type that satisfies protocol '{name}'` }

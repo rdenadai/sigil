@@ -5,7 +5,7 @@
             let name = field.value
             if field.kind == 'RowTail':
                 if name != '':
-                    return Err(AnalysisIssue { token: field.token, code: 'E0314',
+                    return Err(AnalysisIssue { token: node.token, code: 'E0314',
                                                message: `Row tail '...{name}' is only valid in the signature of a function that declares '{name}: row'`,
                                                help: `Declare '[{name}: row]' on the function, or use '{name}' directly inside its body` })
                 open := true

@@ -170,7 +170,8 @@
             let method = interface_layout.methods.get(member.value)
             if method is ClassMethod:
                 return self.protocol_method_value(node, receiver, member, binding, interface_layout, method)
-            self.error(member.token, 'E0362', `Unknown member '{member.value}' on '{interface_layout.source_name}'`)
+            let code = receiver.starts_with('.row.') ? 'E0308' : 'semantic'
+            self.error(member.token, code, `Unknown member '{member.value}' on '{interface_layout.source_name}'`)
             return ''
         let kind = self.records.substitute(field.kind, self.records.bindings(interface_layout, receiver))
         self.annotate(member, kind)
@@ -481,13 +482,22 @@
             return true
         let owner = self.records.root_method(kind, 'equals')
         if owner is ClassLayout:
+            let display = self.records.shown(kind, source_types=true)
+            let help = 'Declare it as `fn equals(self, other: Self) -> bool`, or give the method another name'
+            let method = owner.methods.get('equals')
             if not self.records.has_core_method(kind, 'equals'):
-                let display = self.records.shown(kind, source_types=true)
-                self.error(token, 'E0300', message,
-                    note=`'{display}.equals' does not have the signature that the built-in operation calls`,
-                    help='Declare it as `fn equals(self, other: Self) -> bool`, or give the method another name')
+                let note = `'{display}.equals' does not have the signature that the built-in operation calls`
+                if method is ClassMethod and method.signature.effects.len() != 0:
+                    let names: list[string] = []
+                    for identity in method.signature.effects:
+                        let parts = identity.split('.')
+                        names.append(parts.get(parts.len() - 1))
+                    note := `'{display}.equals' performs {', '.join(names)}, and the runtime calls it where no handler can run`
+                self.error(token, 'E0300', message, note=note, help=help)
                 return false
-            self.require_nonblocking_method(kind, 'equals', token, 'E0300', message)
+            if method is ClassMethod:
+                let note = `'{display}.equals' performs Blocking, and the runtime calls it where no handler can run`
+                self.checked_methods.append(CheckedMethodUse(method.signature, token, 'E0300', message, note, help))
             return true
         let layout = self.records.get(kind)
         if layout is RecordLayout:

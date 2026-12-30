@@ -367,7 +367,7 @@
                                                    (target == 'int8' and source == 'byte'))
         if not truncates and not byte_update and not self.records.accepts(target, result):
             let receiver = destination == '' ? target : destination
-            self.error(node.token, 'E0300', `Cannot assign {result} to {receiver}`)
+            self.error(node.token, 'E0300', `Cannot assign {self.records.shown(result, source_types=true)} to {self.records.shown(receiver, source_types=true)}`)
             return ''
         let _ = self.known_integers.remove(index)
         return target
@@ -385,7 +385,8 @@
             self.error(left.token, 'E0362', `Unknown protocol field '{member.value}'`)
             return ''
         if not field.mutable:
-            self.error(left.token, 'E0366', `Cannot assign to constant protocol field '{member.value}'`)
+            let category = receiver.starts_with('.row.') ? 'read-only row' : 'constant protocol'
+            self.error(left.token, 'E0366', `Cannot assign to {category} field '{member.value}'`)
             return ''
         let target = self.records.substitute(field.kind, self.records.bindings(layout, receiver))
         let value = node.children.get(1)

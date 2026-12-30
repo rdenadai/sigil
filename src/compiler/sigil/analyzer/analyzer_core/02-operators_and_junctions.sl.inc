@@ -404,13 +404,13 @@
         if method != '' and self.records.record_arithmetic(left, method) is Signature:
             if left != right:
                 self.error(node.token, 'E0300',
-                           `Cannot perform operation '{operator}' between {self.records.shown(left)} and {self.records.shown(right)}`)
+                           `Cannot perform operation '{operator}' between {self.records.shown(left, source_types=true)} and {self.records.shown(right, source_types=true)}`)
                 return ''
             let protocol_name = method == 'add' ? 'Addable' : 'Subtractable'
             let problem = self.records.value_conformance(left, protocol_name, self.active_generics)
             if problem != '':
                 self.error(node.token, 'E0300',
-                           `Cannot perform operation '{operator}' between {self.records.shown(left)} and {self.records.shown(right)}`,
+                           `Cannot perform operation '{operator}' between {self.records.shown(left, source_types=true)} and {self.records.shown(right, source_types=true)}`,
                            note=problem)
                 return ''
             if not distributed:
@@ -445,7 +445,7 @@
             return ''
         if self.records.base(left) == 'Union' or self.records.base(right) == 'Union':
             if operator in ['+', '-', '*', '/', '//', '%', '**']:
-                self.error(node.token, 'E0300', `Cannot perform operation '{operator}' between {self.records.shown(left)} and {self.records.shown(right)}`)
+                self.error(node.token, 'E0300', `Cannot perform operation '{operator}' between {self.records.shown(left, source_types=true)} and {self.records.shown(right, source_types=true)}`)
             else:
                 self.skip(node.token)
             return ''
@@ -472,13 +472,24 @@
             if bound != '' and self.records.covers(left, bound, self.active_generics):
                 self.annotate(node, left, '@generic-arithmetic', arithmetic_method(operator))
                 return left
+            if bound != '':
+                let parameter = self.records.shown(left, source_types=true)
+                self.error(node.token, 'E0300', `Cannot perform operation '{operator}' between {parameter} and {parameter}`,
+                           note=`'{parameter}' can be a type without '{method}'`, help=self.records.core_bound_visible(bound) ? `Declare it as [{parameter}: {bound}]` : '')
+                return ''
         if left != right or not numeric_type(left):
             if self.method_value_reads.get(purity_site(lhs)) is string:
                 left := self.method_value_label(lhs, self.records.shown(left))
             if self.method_value_reads.get(purity_site(rhs)) is string:
                 right := self.method_value_label(rhs, self.records.shown(right))
-            self.error(node.token, 'E0300', `Cannot perform operation '{operator}' between {left} and {right}`,
-                       help=self.operand_call_help(lhs, rhs))
+            let first = self.records.shown(left, source_types=true)
+            let second = self.records.shown(right, source_types=true)
+            let help = self.operand_call_help(lhs, rhs)
+            let record_layout = self.records.get(left)
+            if left == right and record_layout is RecordLayout and operator in ['+', '-']:
+                let protocol_name = operator == '+' ? 'Addable' : 'Subtractable'
+                help := ''.join(['Write `@derive(', protocol_name, ')` before ', `'{record_layout.source_name}'`])
+            self.error(node.token, 'E0300', `Cannot perform operation '{operator}' between {first} and {second}`, help=help)
             return ''
         if bitwise and not integer_type(left):
             self.error(node.token, 'E0300', `Operator '{operator}' requires integer operands`)
@@ -571,14 +582,8 @@
             return ''
         if equality:
             for layout in (receiver.name == other.name ? [receiver] : [receiver, other]):
-                if self.records.root_method(layout.self_kind, 'equals') is not None and not self.records.has_core_method(layout.self_kind, 'equals'):
-                    let display = self.records.shown(layout.self_kind)
-                    self.error(node.token, 'E0300', `Cannot compare values of type {display}`,
-                        note=`'{layout.node.value}.equals' does not have the signature that the built-in operation calls`,
-                        help='Declare it as `fn equals(self, other: Self) -> bool`, or give the method another name')
+                if not self.require_equality(layout.self_kind, node.token):
                     return ''
-                let display = self.records.shown(layout.self_kind)
-                self.require_nonblocking_method(layout.self_kind, 'equals', node.token, 'E0300', `Cannot compare values of type {display}`)
             if left == right:
                 return 'bool'
         else if left == right:

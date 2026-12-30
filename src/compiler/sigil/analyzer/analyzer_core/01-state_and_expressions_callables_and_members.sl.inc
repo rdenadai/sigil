@@ -520,12 +520,12 @@
                 routine.boxed_records.append(conversion)
         # Type parameters have no concrete witness until specialization.
         # Check their declared bounds here and box the specialized argument later.
-        if concrete.starts_with('$') or self.records.protocol_layout(concrete) is not None:
+        if concrete.starts_with('$'):
             let failure = self.records.value_conformance(concrete, target, self.active_generics)
             if failure != '':
                 self.error(anchor, 'E0305', failure)
             return
-        if concrete.contains('$'):
+        if concrete.contains('$') or self.records.protocol_layout(concrete) is not None:
             let issue = self.protocol_value_issue(concrete, target, self.active_generics, anchor)
             if issue is AnalysisIssue:
                 let _ = self.annotation_issue(issue)

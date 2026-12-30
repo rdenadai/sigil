@@ -176,7 +176,8 @@
             if member.children.len() == 1:
                 return self.junction_field_type(target, kind, member.children.get(0), depth + 1)
             if not field.mutable:
-                self.error(target.token, 'E0366', `Cannot assign to constant protocol field '{member.value}'`)
+                let category = receiver.starts_with('.row.') ? 'read-only row' : 'constant protocol'
+                self.error(target.token, 'E0366', `Cannot assign to {category} field '{member.value}'`)
                 return ''
             return kind
         let layout = self.classes.get(self.records.base(receiver))
