@@ -6,9 +6,7 @@ from src.analyzer.symbols import (
     CFunction,
     ClassSymbol,
     EffectSymbol,
-    EnumSymbol,
     FunctionSymbol,
-    RecordSymbol,
     SymbolTable,
     VariableSymbol,
     linkable_codegen_name,
@@ -35,7 +33,6 @@ from src.analyzer.types import (
     MapType,
     OptionType,
     RangeType,
-    RecordType,
     SemanticType,
     TaskType,
     TupleType,
@@ -51,8 +48,9 @@ from src.frontend.analysis.classes import (
     native_class_symbols,
 )
 from src.frontend.analysis.protocols import native_protocol_types, register_protocols, register_witnesses
-from src.frontend.analysis.packet import MATRIX_MODULE, NativeUnsupported, unit_declarations, uses_only_matrix_error
+from src.frontend.analysis.packet import MATRIX_MODULE, NativeUnsupported, uses_only_matrix_error
 from src.frontend.analysis.prelude import native_prelude_protocols
+from src.frontend.analysis.records import native_record_symbols
 from src.frontend.analysis.types import PRIMITIVES, wire_type
 from src.lexer import TokenAnnotationTypes, TokenOperator
 from src.parser.constants import TYPE_DEFAULT_FACTORIES
@@ -60,7 +58,6 @@ from src.parser.schema import (
     ASTDeclaration,
     ASTFunctionDeclaration,
     ASTNode,
-    ASTRecordField,
     ASTType,
 )
 from src.specialization.base_fields import displaced_fields
@@ -92,83 +89,10 @@ def native_codegen_analyses(graph, tables, wire_nodes):
     result = {}
     types = dict(PRIMITIVES)
     protocol_types = native_protocol_types(tables, types, namespace)
-    record_symbols = {}
-    wire_records = {}
-    records_by_module = {}
-    enums_by_module = {}
-    bodies = {}
     matrix_error_only = uses_only_matrix_error(graph)
-    for name, table in tables.items():
-        body = []
-        for node in unit_declarations(graph.modules[name].ast):
-            if (
-                matrix_error_only
-                and name == MATRIX_MODULE
-                and node.type not in {ASTType.RECORD_DECLARATION, ASTType.ENUM_DECLARATION}
-            ):
-                continue
-            if node.type == "TypeAliasDeclaration":
-                continue
-            if node.type == ASTType.ENUM_DECLARATION:
-                node.metadata["variants"] = [child.value for child in node.children]
-                body.extend(node.children)
-                node.children = []
-            body.append(node)
-        bodies[name] = body
-        declarations = {node.value: node for node in body if node.type == ASTType.RECORD_DECLARATION}
-        records_by_module[name] = {}
-        for wire_name, (local, parameters, _) in table["records"].items():
-            if wire_name in table["prelude_records"]:
-                if wire_name not in wire_records:
-                    declaration = ASTNode(ASTType.RECORD_DECLARATION, local, metadata={"codegen_name": wire_name})
-                    record = RecordSymbol(local, RecordType(wire_name), declaration=declaration, codegen_name=wire_name)
-                    types[wire_name] = record.type
-                    wire_records[wire_name] = record
-                    record_symbols[wire_name] = record
-                continue
-            codegen_name = qualified_codegen_name(name if namespace else None, local.replace(".", "::"))
-            declaration = declarations[local]
-            declaration.metadata["codegen_name"] = codegen_name
-            record = RecordSymbol(
-                local,
-                RecordType(codegen_name),
-                type_parameters=parameters,
-                declaration=declaration,
-                codegen_name=codegen_name,
-            )
-            types[wire_name] = record.type
-            wire_records[wire_name] = record
-            record_symbols[codegen_name] = record
-            records_by_module[name][local] = record
-    for name, table in tables.items():
-        enums_by_module[name] = {}
-        declarations = {node.value: node for node in bodies[name] if node.type == ASTType.ENUM_DECLARATION}
-        for wire_name, (local, variants) in table["enums"].items():
-            codegen = qualified_codegen_name(name if namespace else None, local)
-            symbol = EnumSymbol(
-                local,
-                SemanticType(local),
-                declaration=declarations[local],
-                codegen_name=codegen,
-                type_parameters=table["enum_parameters"].get(wire_name, ()),
-            )
-            for variant, wire_record in variants:
-                record = wire_records[wire_record]
-                symbol.variants[variant] = record
-                record.enum = symbol
-            symbol.type = symbol.applied(())
-            types[wire_name] = symbol.type
-            enums_by_module[name][local] = symbol
-    for table in tables.values():
-        for wire_name, (_, _, fields) in table["records"].items():
-            record = wire_records[wire_name]
-            record.fields.update(
-                {field: VariableSymbol(field, wire_type(kind, types)) for field, kind in fields.items()}
-            )
-            if wire_name in table["prelude_records"] and not record.declaration.children:
-                record.declaration.children = [
-                    ASTNode(ASTType.RECORD_FIELD, ASTRecordField(field, None)) for field in fields
-                ]
+    record_symbols, wire_records, records_by_module, enums_by_module, bodies = native_record_symbols(
+        graph, tables, namespace, types, matrix_error_only
+    )
     classes, classes_by_module, synthetic_types = native_class_symbols(tables, bodies, namespace, types)
     class_symbols = {symbol.codegen_name: symbol for symbol in classes.values()}
     prelude_protocols = native_prelude_protocols(tables, types, wire_records | classes)
@@ -355,7 +279,10 @@ def native_codegen_analyses(graph, tables, wire_nodes):
         for key, _, owner, reference, *_ in table["nodes"]:
             if owner not in {"@pipe-call", "@pipe-member"}:
                 continue
-            (pipe,) = nodes[key]
+            matches = nodes.get(key, ())
+            if len(matches) != 1:
+                raise NativeUnsupported(f"expected one pipeline expression for {key!r}, found {len(matches)}")
+            pipe = matches[0]
             if pipe.type != ASTType.PIPE_EXPRESSION or "pipe_member_call" in pipe.metadata:
                 continue
             lhs, stage = pipe.children

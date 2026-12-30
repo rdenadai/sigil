@@ -109,7 +109,12 @@ class NativeFrontend:
     def parse(self, filename: str, source: bytes, *, tokens: bool = False, path: Path | None = None) -> ParsedSource:
         reply = self.run("parse-wire", ["tokens" if tokens else "ast"], source, filename)
 
-        response = reply.stdout.decode("utf-8", errors="strict")
+        try:
+            response = reply.stdout.decode("utf-8", errors="strict")
+        except UnicodeDecodeError as error:
+            raise NativeFrontendError(
+                f"Invalid UTF-8 in parser response for '{filename}' at byte {error.start}"
+            ) from error
         schema, _, packet = response.partition("\n")
         if schema not in PARSE_SCHEMAS or reply.returncode not in (0, 1):
             reason = reply.stderr.decode("utf-8", errors="replace").strip() or schema

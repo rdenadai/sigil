@@ -16,7 +16,9 @@ def native_prelude_protocols(tables, types, concrete_symbols):
         types.setdefault(name, ProtocolType(name, descriptor["parameters"]))
     protocols = {}
     for name, descriptor in descriptors.items():
-        local = name.rsplit("___", 1)[1]
+        module, _, local = name.rpartition("___")
+        if not module or not local:
+            raise ValueError(f"expected a qualified prelude protocol name, got {name!r}")
         attributes = {
             field: VariableSymbol(field, wire_type(raw, types), is_mutable=True)
             for field, raw in descriptor["fields"].items()

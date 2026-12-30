@@ -281,12 +281,12 @@ def native_tables(graph, packet):
                 raise ValueError(f"unknown native analysis record {operation!r}")
         else:
             raise ValueError(f"incomplete native analysis for {unit.filename}")
-        if unsupported:
-            raise NativeUnsupported(f"{unit.filename}:{unsupported}: semantic feature outside the native analyzer")
         if errors:
             group = ExceptionGroup("Native semantic analysis failed", errors)
             attach_filename(group, unit.filename)
             raise group
+        if unsupported:
+            raise NativeUnsupported(f"{unit.filename}:{unsupported}: semantic feature outside the native analyzer")
         tables[name] = table
     if next(lines, None) is not None:
         raise ValueError("trailing records in native module analysis")

@@ -68,6 +68,8 @@ def wire_type(name, types):
             return ArrayType(wire_type(written[0], types), int(written[1]))
         arguments = tuple(wire_type(item, types) for item in written)
         if family in {"Callable", "Lambda"} or family.startswith("fn:"):
+            if not arguments:
+                raise ValueError(f"missing return type in {name!r}")
             display = {"Callable": "callable", "Lambda": "<lambda>"}.get(family, family[3:])
             return FunctionType(display, arguments[:-1], arguments[-1])
         if family == "Union" and arguments:
