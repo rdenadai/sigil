@@ -187,6 +187,9 @@
             if required is ClassMethod and required.signature.pure:
                 return result
         if layout is not ClassLayout and interface_layout is not RecordLayout:
+            # A record or an enum cannot hold an object, so no method of one runs.
+            if unit.layouts.get(kind) is RecordLayout or unit.layouts.enum_type(kind) is EnumLayout:
+                return result
             self.flow_failed := true
             return result
         let seen: set[string] = {}
