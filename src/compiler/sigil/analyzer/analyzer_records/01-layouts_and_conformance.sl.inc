@@ -354,6 +354,9 @@ export class RecordLayouts:
         let name = alias == '' ? node.value : alias
         let declared = self.protocol_layout(name)
         if declared is RecordLayout:
+            # An applied alias already supplies the protocol arguments.
+            if alias != '' and node.children.len() == 0 and self.arguments(alias).len() != 0:
+                return Ok(alias)
             if declared.associated_types.len() != 0:
                 return self.associated_application(node, declared, scope.names, scope.aliases, '')
             let expected = declared.generics.names.len()
@@ -393,6 +396,19 @@ export class RecordLayouts:
                         return true
         return false
 
+    fn matches_associated_bound(self, provided: string, expected: string) -> bool:
+        if not expected.contains('.associated') or self.base(provided) != self.base(expected):
+            return false
+        let given = self.arguments(provided)
+        let wanted = self.arguments(expected)
+        if given.len() != wanted.len():
+            return false
+        for index in 0..wanted.len():
+            let required = wanted.get(index)
+            if required != '.associated' and required != given.get(index):
+                return false
+        return true
+
     fn extends_protocol(self, provided: string, expected: string) -> bool:
         return self.protocol_ancestor(provided, expected) != ''
 
@@ -406,6 +422,7 @@ export class RecordLayouts:
             let actual_core = self.core_equality_name(current)
             let expected_core = self.core_equality_name(expected)
             if (current == expected or match_family and self.base(current) == expected or
+                self.matches_associated_bound(current, expected) or
                 actual_core != '' and (actual_core == expected_core or actual_core == 'Hashable' and expected_core == 'Equatable')):
                 return current
             if seen.contains(current):

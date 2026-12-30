@@ -318,6 +318,7 @@
         let scope = GenericParameters()
         for name in layout.generics.names:
             scope.names.append(name)
+            scope.bounds.set(name, layout.generics.bounds.get(name, []))
         scope.names.append('Self')
         let parameters: list[Node] = []
         let kinds: list[string] = []
