@@ -106,6 +106,7 @@
             commands := self.terminal_handler_body(commands, computation, subject, placeholders=placeholders)
             commands := self.expose_default_calls(commands)
             commands := self.split_range_bounds(commands, self.effect_key(target), placeholders)
+            commands := self.expose_recursive_operand(computation, commands, subject, placeholders)
             commands := self.local_suspension_calls(computation, commands, placeholders)
             commands := self.expose_record_requests(commands, self.effect_key(target), placeholders)
             if node.children.len() > 2:
@@ -743,7 +744,9 @@
         let emitted = continuation.block_with_frame_inputs(suspension.remainder, suspension.bindings, suspension.frame_kinds,
                                                            offset + routine.parameters.len())
         if not (try emitted):
-            return Err(unsupported(request))
+            if continuation.returns != 'none':
+                return Err(unsupported(request))
+            try continuation.emit_return_value(Operand { kind: 'none', value: '0' })
         let callback = forwarding is EffectForward ? `{resumption.callback}.leaf` : resumption.callback
         let argument = self.layouts.payload_type(resumption.argument)
         let context = staged ? ', ptr %environment' : ''

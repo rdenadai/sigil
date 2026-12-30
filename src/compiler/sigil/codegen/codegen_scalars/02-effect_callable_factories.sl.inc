@@ -255,6 +255,11 @@
         let candidate = update.children.get(1)
         if destination.kind != 'Identifier' or destination.value != initial.value or candidate.kind != 'Identifier':
             return None
+        return self.exact_effect_target(candidate, parts)
+
+    # A direct function alias can use the same frame as the original call
+    # only when no callable adapter or generic substitution intervenes.
+    fn exact_effect_target(self, candidate: Node, parts: list[string]) -> Option[Signature]:
         let info = self.kinds.get(key(candidate.kind, candidate.token, candidate.value))
         if info is not Annotation or info.reference_module != self.scope or info.reference_name != candidate.value:
             return None
@@ -424,6 +429,12 @@
         if not has_callable_user_effects(kind) or self.substitutions.len() != 0:
             return None
         if node.kind == 'Identifier':
+            let source = self.source_body
+            if (source is list[Node] and self.local_or_global(node.value) is None and
+                not self.effect_factory_binding_written(source, binding.value)):
+                let fixed = self.exact_effect_target(node, callable_parts(kind))
+                if fixed is Signature:
+                    return fixed
             return self.immutable_effect_alias(binding, node, kind)
         if node.kind != 'LambdaExpression':
             return None

@@ -192,3 +192,105 @@
             try continuation.emit_return_value(Operand { kind: 'none', value: '0' })
         self.native_declarations.set(label, '\n'.join(continuation.defined_function(header, continuation.lines)))
         return Ok(None)
+
+    # Two common recurrences have no changing state except a signed
+    # countdown. Keep reference parameters in the ordinary suspension
+    # frame: reads through them after a request must see handler writes.
+    fn expose_recursive_operand(self, routine: Signature, commands: list[Node], subject: Node,
+                                placeholders: list[string]) -> list[Node]:
+        if (commands.len() not in [1, 3] or commands.get(0).kind != 'ConditionalStatement' or
+            routine.parameter_types.len() == 0 or routine.parameter_types.len() != subject.children.len() or
+            routine.return_type not in ['int32', 'int64'] or routine.measure_group != '' or routine.asynchronous or
+            self.has_precondition(routine)):
+            return commands
+        let choice = commands.get(0)
+        let branch = choice.children.get(0)
+        if (branch.kind != 'IfStatement' or branch.children.len() != 2 or branch.children.get(1).children.len() != 1):
+            return commands
+        let check = branch.children.get(0)
+        let first = branch.children.get(1).children.get(0)
+        if (first.kind != 'ReturnStatement' or first.children.len() != 1 or check.kind != 'LogicalExpression' or
+            check.children.get(0).kind != 'Identifier' or check.children.get(1).kind != 'IntegerLiteral' or
+            check.children.get(1).value != '0'):
+            return commands
+        let name = check.children.get(0)
+        let position = routine.parameter_index(name.value)
+        if position < 0 or routine.parameter_types.get(position) != routine.return_type:
+            return commands
+        if commands.len() == 3 and choice.children.len() == 1 and check.value == '==':
+            return self.expand_counted_calls(routine, commands, subject, first, placeholders)
+        if (commands.len() != 1 or choice.children.len() != 2 or check.value != '>' or
+            choice.children.get(1).kind != 'ElseStatement' or choice.children.get(1).children.len() != 1):
+            return commands
+        let addition = first.children.get(0)
+        let last = choice.children.get(1).children.get(0)
+        if (addition.kind != 'BinaryExpression' or addition.token.value != '+' or
+            addition.children.get(1).kind != 'IntegerLiteral' or addition.children.get(1).value != '1' or
+            not self.countdown_call(routine, addition.children.get(0), position) or
+            last.kind != 'ReturnStatement' or last.children.len() != 1):
+            return commands
+        let base = last.children.get(0)
+        if (base.kind != 'BinaryExpression' or base.children.get(0).kind != 'PerformExpression' or
+            base.children.get(0).children.len() != 1 or self.references_loop_index([base], name.value) or
+            not self.suspension_input_call(base.children.get(1)) or self.node_kind(base) != routine.return_type):
+            return commands
+        # Adding a positive unit on every unwind is monotone. One checked
+        # addition traps exactly when one of those unit additions would.
+        let output: list[Node] = []
+        let value = self.stage_binding(base, routine.return_type, output, placeholders)
+        let sum = Node(addition.kind, addition.value, addition.token, [value, name])
+        let result = Node(first.kind, first.value, first.token, [sum])
+        let block = Node('Block', '', branch.token, [result])
+        let arm = Node(branch.kind, branch.value, branch.token, [check, block])
+        output.append(Node(choice.kind, choice.value, choice.token, [arm]))
+        output.append(Node(last.kind, last.value, last.token, [value]))
+        return output
+
+    fn countdown_call(self, routine: Signature, call: Node, position: int64) -> bool:
+        if call.kind != 'CallExpression' or call.value != routine.name or call.children.len() != routine.parameters.len():
+            return false
+        let info = self.kinds.get(key(call.kind, call.token, call.value))
+        if info is not Annotation or info.reference_module != self.scope or info.reference_name != routine.name:
+            return false
+        for index in 0..call.children.len():
+            let input = call.children.get(index)
+            if index == position:
+                if (input.kind != 'BinaryExpression' or input.token.value != '-' or input.children.get(1).kind != 'IntegerLiteral' or
+                    input.children.get(1).value != '1'):
+                    return false
+                input := input.children.get(0)
+            if input.kind != 'Identifier' or input.value != routine.parameters.get(index).value:
+                return false
+        return true
+
+    # When the request precedes recursion, each resume must enter a
+    # distinct remaining call. Keep checked operations right-associated
+    # and bound compile-time expansion just as for small literal ranges.
+    fn expand_counted_calls(self, routine: Signature, commands: list[Node], subject: Node, base: Node,
+                            placeholders: list[string]) -> list[Node]:
+        if routine.parameters.len() != 1 or base.children.get(0).kind != 'IntegerLiteral':
+            return commands
+        let bound = subject.children.get(0)
+        let stored = commands.get(1)
+        let finish = commands.get(2)
+        if (bound.kind != 'IntegerLiteral' or not self.positive_loop_count(bound.value) or int64(bound.value) > 8 or
+            stored.kind != 'VariableDeclaration' or stored.children.len() == 0 or self.node_kind(stored) != routine.return_type or
+            finish.kind != 'ReturnStatement' or finish.children.len() != 1):
+            return commands
+        let request = stored.children.get(stored.children.len() - 1)
+        let expression = finish.children.get(0)
+        if (request.kind != 'PerformExpression' or request.children.len() != 1 or
+            self.node_kind(request) != routine.return_type or expression.kind != 'BinaryExpression' or
+            expression.children.get(0).kind != 'Identifier' or expression.children.get(0).value != stored.value or
+            not self.countdown_call(routine, expression.children.get(1), 0)):
+            return commands
+        let output: list[Node] = []
+        let answers: list[Node] = []
+        for index in 0..int64(bound.value):
+            answers.append(self.stage_binding(request, routine.return_type, output, placeholders))
+        let value = base.children.get(0)
+        for index in 0..answers.len():
+            let left = answers.get(answers.len() - index - 1)
+            value := Node(expression.kind, expression.value, expression.token, [left, value])
+        output.append(Node(finish.kind, finish.value, finish.token, [value]))
+        return output
