@@ -198,6 +198,8 @@
                       self_type: string = '') -> Result[string, AnalysisIssue]:
         if node.kind == 'TypeAnnotation':
             let name = node.value
+            if name in ['option', 'result', 'iterator']:
+                name := name == 'option' ? 'Option' : name == 'iterator' ? 'Iterator' : 'Result'
             if name.lower() == 'classvalue':
                 if node.children.len() != 1:
                     return Err(AnalysisIssue { token: node.token, code: 'E0372', message: 'ClassValue expects one class type argument' })

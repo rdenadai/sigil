@@ -215,10 +215,18 @@
         return known ? Node('TypeAnnotation', name, target.token, arguments) : None
 
     fn testable_protocol(self, kind: string) -> bool:
+        if kind.starts_with('.row.'):
+            return false
         return kind == 'sigil_module_3_std_8_language_4_core___Error' or self.records.protocol_layout(kind) is not None
 
     fn protocol_display(self, kind: string) -> string:
-        return kind == 'sigil_module_3_std_8_language_4_core___Error' ? 'Error' : self.records.shown(kind)
+        return kind == 'sigil_module_3_std_8_language_4_core___Error' ? 'Error' : self.records.shown(kind, source_types=true)
+
+    fn protocol_test_advice(self, kind: string, selected: string, subject: string) -> string:
+        if self.records.enum_type(kind) is EnumLayout:
+            return `Keep the {selected} in a field of a record, and test for the record`
+        let expected = self.testable_protocol(kind) ? self.protocol_display(kind) : subject
+        return `Test for a class or a record that conforms to {expected}`
 
     fn protocol_test_arguments(self, written: Node) -> bool:
         if written.kind != 'TypeAnnotation' or written.children.len() != 0 or self.records.named_type(written.value):
@@ -267,7 +275,7 @@
         if layout is not RecordLayout and not known_class:
             self.error(written.token, 'E0322', `A value of protocol {subject_name} cannot be tested for {concrete_name}`,
                 note='A protocol value holds an object of a class, or a record',
-                help=`Test for a class or a record that conforms to {subject_name}`)
+                help=self.protocol_test_advice(concrete, concrete_name, subject_name))
             return false
         let failure = self.records.value_conformance(concrete, subject, self.active_generics)
         if failure != '':
@@ -302,11 +310,12 @@
             if self.records.get(requested) is None and self.classes.get(self.records.base(requested)) is None:
                 self.error(type_node.token, 'E0322', `A value of protocol {actual_name} cannot be tested for {requested_name}`,
                            note='A protocol value holds an object of a class, or a record',
-                           help=`Test for a class or a record that conforms to {actual_name}`)
+                           help=self.protocol_test_advice(requested, requested_name, actual_name))
                 return ''
             let failure = self.records.value_conformance(requested, held, self.active_generics)
             if failure != '':
-                self.error(type_node.token, 'E0322', `A value of protocol {actual_name} never holds {requested_name}`, note=failure)
+                self.error(type_node.token, 'E0322', `A value of protocol {actual_name} never holds {requested_name}`,
+                           note=failure, help=`Test for a type that conforms to {actual_name}`)
                 return ''
             self.annotate(node, 'bool', '@type-test', requested)
             return 'bool'

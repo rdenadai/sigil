@@ -240,6 +240,8 @@
             'Divisible' => 'divide'
             'Negatable' => 'negate'
             _ => ''
+        if arithmetic != '' and actual.starts_with('.refined.'):
+            return self.conformance(refinement_storage(actual), required, active, visited)
         if arithmetic != '' and object_layout is ClassLayout:
             let owner = self.root_method(actual, arithmetic)
             if owner is ClassLayout and owner.name == object_layout.name and self.has_core_method(actual, arithmetic):
@@ -272,7 +274,7 @@
         if accepts:
             return ''
         if layout is RecordLayout:
-            return `Record '{layout.name}' cannot conform to protocol '{protocol_name}' with methods`
+            return `Record '{layout.source_name}' cannot conform to protocol '{protocol_name}' with methods`
         return bound_failure(actual, protocol_name)
 
     pub fn protocol_bindings(self, layout: RecordLayout, kind: string, receiver: string) -> map[string, string]:

@@ -148,10 +148,7 @@
                 return
             self.inherit_protocol(required_layout, layout, kind, node.token)
             required_layout.parents.append(kind)
-        for parameter in node.children.get(0).children:
-            if parameter.children.len() != 0:
-                self.skip(parameter.token)
-                return
+        self.set_generic_bounds(node.children.get(0), node.token, required_layout.generics)
         let own: set[string] = {}
         for member in node.children:
             if member.kind in ['TypeParameters', 'Parents', 'EmptyMember', 'ProtocolAssociatedType']:

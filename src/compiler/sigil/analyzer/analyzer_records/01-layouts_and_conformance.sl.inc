@@ -569,6 +569,9 @@ export class RecordLayouts:
             let parameters = self.class_generics.get(shape.base)
             if parameters is GenericParameters and parameters.bounds.len() > 0:
                 return self.validate_bounds(parameters, self.class_bindings(kind), active, token)
+            let protocol_type = self.protocol_layout(shape.base)
+            if protocol_type is RecordLayout and protocol_type.generics.bounds.len() > 0:
+                return self.validate_bounds(protocol_type.generics, self.bindings(protocol_type, kind), active, token)
             let owner = self.get(shape.base)
             if owner is RecordLayout and owner.generics.bounds.len() > 0:
                 return self.validate_bounds(owner.generics, self.bindings(owner, kind), active, token)
