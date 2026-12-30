@@ -284,3 +284,16 @@ fn main() -> None:
     result = build_and_run(native_codegen, tmp_path)
     assert result.returncode == 0, result.stderr
     assert result.stdout == "42\n"
+
+
+@pytest.mark.e2e
+def test_complex_default_is_zero(native_codegen: Path, tmp_path: Path) -> None:
+    (tmp_path / "main.sl").write_text(
+        """fn main() -> None:
+    let value: complex = complex.default()
+    print(value == complex(0, 0))
+""",
+        encoding="utf-8",
+    )
+    result = build_and_run(native_codegen, tmp_path)
+    assert (result.returncode, result.stdout, result.stderr) == (0, "true\n", "")

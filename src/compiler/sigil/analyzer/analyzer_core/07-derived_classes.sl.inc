@@ -245,6 +245,8 @@
         let refined = self.records.refinements.get(kind)
         if refined is RefinementLayout:
             return refined.has_default ? '' : refined.default_reason
+        if self.records.base(kind) == 'Result':
+            return `{self.records.shown(kind, source_types=true)} has no value that is a natural default`
         if self.records.base(kind) == 'Matrix':
             return 'A matrix needs its number of rows and columns'
         if self.records.base(kind) == 'tuple...':
@@ -258,7 +260,7 @@
         if self.records.base(kind) == 'array':
             let parts = self.records.arguments(kind)
             return parts.get(1) == '0' ? '' : self.derived_default_problem(parts.get(0), pending)
-        if (text_scalar(kind) and kind != 'complex' or kind == 'none' or kind.contains('$') or
+        if (text_scalar(kind) or kind == 'none' or kind.contains('$') or
             self.records.base(kind) in ['Option', 'list', 'map', 'set']):
             return ''
         let storage_layout = self.records.get(kind)

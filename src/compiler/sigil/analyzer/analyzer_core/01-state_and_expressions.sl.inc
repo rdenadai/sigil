@@ -464,7 +464,8 @@ export class ScalarAnalysis:
         if node.kind == 'ClassMemberAccess' and node.children.len() >= 1:
             if node.children.len() == 2 and node.children.get(1).kind == 'TypeArguments' and (
                 node.token.kind in ['ARRAY', 'LIST', 'TUPLE', 'SET', 'MAP'] or
-                node.value == 'Option' or node.children.get(0).value == 'default' and self.records.get(node.value) is RecordLayout):
+                node.value == 'Option' or node.children.get(0).value == 'default' and
+                (node.value in ['Matrix', 'Result'] or self.records.get(node.value) is RecordLayout)):
                 return self.aggregate_static_member(node, expected)
             if self.before_instance and node.value in ['self', 'super']:
                 self.error(node.token, 'E0361', `Undefined variable '{node.value}'`)
@@ -501,13 +502,15 @@ export class ScalarAnalysis:
                 let record_layout = self.records.get(node.value)
                 if record_layout is RecordLayout and record_layout.static_methods.get(node.children.get(0).value) is Signature:
                     return self.record_static_call(node, node.children.get(0), record_layout, expected)
+                if record_layout is RecordLayout and node.children.get(0).value == 'default':
+                    return self.missing_record_default(node.children.get(0), record_layout)
             let enumeration = self.enum_access(node, expected)
             if enumeration is not None:
                 return enumeration ?? ''
             if node.children.len() == 1 and (self.module_paths.get(node.value) is not None or self.namespace_paths.contains(node.value)):
                 return self.module_member(node, expected)
             let primitive = type_name(node.token.kind)
-            if primitive != '' and primitive != 'complex' and node.children.len() == 1:
+            if primitive != '' and node.children.len() == 1:
                 return self.primitive_static_member(node, primitive, expected)
         if node.kind == 'ReceiverMember':
             let target = node.children.get(0)

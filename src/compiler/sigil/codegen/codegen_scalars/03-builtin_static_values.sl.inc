@@ -7,6 +7,8 @@
                 return self.distribute_unary(Node('PrimitiveParse', kind, member.token, []), input, result)
             return self.parse_primitive(input, kind, result, member)
         if member.value == 'default':
+            if kind == 'complex':
+                return Ok(Operand { kind: kind, value: 'zeroinitializer' })
             if kind == 'string':
                 return Ok(self.literal_text(''))
             return Ok(Operand { kind: kind, value: floating(kind) ? '0.0' : '0' })

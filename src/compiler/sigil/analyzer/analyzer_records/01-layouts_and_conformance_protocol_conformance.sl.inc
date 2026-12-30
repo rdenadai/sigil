@@ -140,7 +140,7 @@
         if protocol_name == CORE_DEFAULT and (self.base(actual) in ['array', 'tuple'] or
             layout is RecordLayout and layout.static_methods.get('default') is Signature):
             return self.aggregate_default(actual, active, {})
-        if protocol_name == CORE_DEFAULT and (self.has_primitive_static(actual) or refined is RefinementLayout and refined.has_default or
+        if protocol_name == CORE_DEFAULT and (actual == 'complex' or self.has_primitive_static(actual) or refined is RefinementLayout and refined.has_default or
                 actual == 'none' or self.base(actual) in ['Option', 'list', 'map', 'set']):
             return ''
         if protocol_name == CORE_PARSABLE and (self.has_primitive_static(actual) or self.refinements.get(actual) is not None):

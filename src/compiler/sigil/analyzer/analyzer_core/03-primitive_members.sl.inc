@@ -11,14 +11,24 @@
         if member.kind != 'CallExpression':
             self.skip(member.token)
             return ''
+        let layout = self.records.get(kind)
+        if layout is RecordLayout and layout.static_methods.get('default') is None:
+            return self.missing_record_default(member, layout)
         let problem = self.derived_default_problem(kind, {})
         if problem != '':
-            self.error(member.token, 'E0362', `The type '{self.records.shown(kind, source_types=true)}' has no 'default'`, note=problem)
+            let help = self.records.base(kind) == 'Matrix' ? 'Use `matrix.zeros([rows, columns])`' : ''
+            self.error(member.token, 'E0362', `The type '{self.records.shown(kind, source_types=true)}' has no 'default'`, note=problem, help=help)
             return ''
         let signature = Signature('default', member.token, [], [], kind, [], self.empty_generics)
         let actual = self.call_signature(member, signature, expected)
         self.annotate(origin ?? node, actual, '@aggregate-default')
         return actual
+
+    fn missing_record_default(self, member: Node, layout: RecordLayout) -> string:
+        let name = layout.source_name
+        self.error(member.token, 'E0362', `The type '{name}' has no 'default'`,
+                   note=`The record '{name}' does not derive it`, help=''.join(['Add `@derive(Default)` to ', `'{name}'`]))
+        return ''
 
     fn provided_arithmetic_member(self, node: Node, member: Node, kind: string, binding: int64, expected: string) -> string:
         let unary = member.value == 'negate'
@@ -52,7 +62,7 @@
         if name not in ['default', 'parse', 'lowest', 'highest']:
             self.error(member.token, 'E0362', `The type '{kind}' has no static method '{name}'`)
             return ''
-        if name in ['lowest', 'highest'] and kind in ['bool', 'string']:
+        if kind == 'complex' and name != 'default' or name in ['lowest', 'highest'] and kind in ['bool', 'string']:
             self.error(member.token, 'E0362', `The type '{kind}' has no '{name}'`)
             return ''
         let parsing = name == 'parse'
