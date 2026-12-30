@@ -1,3 +1,4 @@
+import std.files.digest as digest
 import std.chrono.time as comptime_clock
 import std.numbers.math as math
 import std.formats.encoding as encoding

@@ -13,6 +13,8 @@
             return Ok(ConstantValue('none'))
         if signature.c_import_name != '':
             return Err(ConstantProblem { message: `comptime cannot call '{signature.name}', because the compiler does not have the C function` })
+        if signature.native_intrinsic in ['sigil_entropy_seed', 'sigil_clock_monotonic', 'sigil_clock_system']:
+            return Err(effectful())
         if signature.asynchronous or signature.blocking or not self.effects_handled(signature.effects) or signature.generator_element != '':
             return Err(effectful())
         let target = self.call_layouts(defining_module)
@@ -73,6 +75,9 @@
             let value = returned.value
             return value is ConstantValue ? Ok(value) : Err(failure)
         let values = try arguments
+        if signature.pure and signature.native_intrinsic in ['sigil_digest_of', 'sigil_digest_hmac_sha256',
+                                                           'sigil_digest_same', 'sigil_digest_crc32']:
+            return self.constant_digest(signature.native_intrinsic, values)
         if signature.native_intrinsic == 'sigil_matrix_nest':
             let source = values.get(1)
             let vector = target.arguments(result_kind).get(0)
