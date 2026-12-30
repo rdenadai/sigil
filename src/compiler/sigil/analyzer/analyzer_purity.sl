@@ -36,6 +36,9 @@ class PurityProof:
     records: RecordLayouts
     module_name: string
     text_evaluations: map[string, string]
+    # Callees without a failure. A failure ends the whole proof, so a chain of
+    # calls needs one visit of each function.
+    proven: set[string] = {}
 
     fn new(functions: list[Signature], indices: map[string, int64], bindings: list[Binding],
            records: RecordLayouts, module_name: string, text_evaluations: map[string, string]):
@@ -271,9 +274,12 @@ class PurityProof:
             return PurityFailure { token: node.token }
         if callee.native_intrinsic != '':
             return callee.pure ? None : PurityFailure { token: node.token }
+        if self.proven.contains(callee.name):
+            return None
         let failure = self.check(callee, callee.name, {}, visiting)
         if failure is PurityFailure:
             return self.call_failure(node, callee.name, callee, failure)
+        self.proven.add(callee.name)
         return None
 
 export fn prove_pure(signature: Signature, scope: string, fields: map[string, string], functions: list[Signature],
