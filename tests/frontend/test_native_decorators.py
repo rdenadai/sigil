@@ -140,3 +140,22 @@ class Settings:
         ]
     else:
         assert diagnostics == []
+
+
+@pytest.mark.e2e
+def test_local_class_decorator_retains_scope_error(native_codegen: Path, tmp_path: Path) -> None:
+    (tmp_path / "main.sl").write_text(
+        """fn main() -> None:
+    @register
+    class NestedService:
+        value: int32 = 1
+""",
+        encoding="utf-8",
+    )
+    checked = run_check(native_codegen, tmp_path, "--format=json", "main.sl")
+    [issue] = json.loads(checked.stdout)["diagnostics"]
+    assert (issue["code"], issue["line"], issue["message"]) == (
+        "E0371",
+        3,
+        "Class decorators are only supported at module scope",
+    )

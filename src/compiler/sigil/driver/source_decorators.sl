@@ -96,7 +96,7 @@ fn decorator_signature(expression: Node, routines: map[string, Node]) -> list[No
             return [output.children.get(0), output.children.get(1)]
     return []
 
-fn lower_decorated(node: Node, routines: map[string, Node]) -> list[Node]:
+fn lower_decorated(node: Node, routines: map[string, Node], nested: bool) -> list[Node]:
     let exported = node.kind == 'ExportDeclaration' and node.value == 'declaration'
     let subject = exported ? node.children.get(0) : node
     if subject.kind != 'Decorator':
@@ -106,6 +106,9 @@ fn lower_decorated(node: Node, routines: map[string, Node]) -> list[Node]:
     loop subject.kind == 'Decorator':
         decorators.append(subject.children.get(0))
         subject := subject.children.get(1)
+    # Keep nested class decorators intact for the scope diagnostic.
+    if nested and subject.kind == 'ClassDeclaration':
+        return [node]
     if subject.kind == 'ClassDeclaration' and subject.children.get(0).children.len() != 0:
         let registration = generic_class_registration(subject, decorators)
         if registration is not Node:
@@ -190,7 +193,7 @@ fn lower_decorated(node: Node, routines: map[string, Node]) -> list[Node]:
 
 fn lower_nested_decorators(node: Node, inherited: map[string, Node]) -> Node:
     if node.kind in ['Block', 'ElseStatement', 'FinallyClause']:
-        return Node(node.kind, node.value, node.token, lower_source_decorators(node.children, inherited))
+        return Node(node.kind, node.value, node.token, lower_source_decorators(node.children, inherited, nested=true))
     if node.kind in ['FunctionDeclaration', 'MainDeclaration', 'ConditionalStatement', 'IfStatement', 'ElseIfStatement',
                      'LoopStatement', 'ForStatement', 'TryStatement', 'CatchClause', 'ClassDeclaration',
                      'ClassMethod', 'ExportDeclaration', 'Decorator', 'VerifyAttribute', 'FinishesAttribute']:
@@ -219,7 +222,7 @@ export fn generic_identity_candidate(node: Node) -> bool:
     return (result.kind == 'ReturnStatement' and result.children.len() == 1 and result.children.get(0).kind == 'Identifier' and
             result.children.get(0).value == node.children.get(0).children.get(0).value)
 
-export fn lower_source_decorators(nodes: list[Node], inherited: map[string, Node]) -> list[Node]:
+export fn lower_source_decorators(nodes: list[Node], inherited: map[string, Node], nested: bool = false) -> list[Node]:
     let lowered: list[Node] = []
     let routines = copy_identity_templates(inherited)
     let visible = copy_identity_templates(inherited)
@@ -243,7 +246,7 @@ export fn lower_source_decorators(nodes: list[Node], inherited: map[string, Node
             if alias.kind == 'Identifier' and named is Node:
                 routines.set(node.value, named)
     for node in nodes:
-        for prepared in lower_decorated(node, routines):
+        for prepared in lower_decorated(node, routines, nested):
             lowered.append(lower_nested_decorators(prepared, visible))
     return lowered
 
