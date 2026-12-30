@@ -200,6 +200,11 @@ in both build modes, including stack displacement under a reduced stack limit.
 [Compare list, map and dynamic dispatch costs](collections/README.md)
 in both build modes, including allocator calls during map insertion.
 
+### Stdlib
+
+[Check, count allocations and time](stdlib/README.md) JSON, CSV, TOML, regular expressions, URLs, dates, composed
+string work and the steps of an HTTP JSON answer.
+
 ### IP addresses
 
 [Time parsing, lookups and the hosts of large networks](ip_addresses/README.md) of `std.network.ip` in both build
