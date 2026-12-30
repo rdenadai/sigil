@@ -166,8 +166,8 @@
                     return
                 let number = integers.get(target.value)
                 if number is int64 and integer_type(leaf.kind) and not fits_integer(leaf.kind, number):
-                    self.error(target.token, 'E0380', `Value {number} out of range for {leaf.kind}`)
-                    return
+                    self.error(pattern.token, 'E0380', `Value {number} out of range for {leaf.kind}`)
+                    number := None
                 self.bind_declaration(target, leaf.kind, number, immutable_pattern=node.value == 'const')
                 if waiting.contains(target.value):
                     self.pending_integer_bindings.add(self.bindings.len() - 1)
