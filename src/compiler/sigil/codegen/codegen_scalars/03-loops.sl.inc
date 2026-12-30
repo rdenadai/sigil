@@ -249,6 +249,27 @@
         let at_end = self.output(`and i1 {bounds.inclusive}, {at_stop}`)
         return self.output(`or i1 {before}, {at_end}`)
 
+    # Keep a separate entered flag and the number of trips *after* the
+    # first. Even the full inclusive int64 domain fits in that representation.
+    # The loop back edge then depends only on the remaining count, letting
+    # LLVM vectorize without a stride-direction test inside the loop.
+    fn range_trip(self, source: Node, bounds: RangeBounds) -> tuple[string, string]:
+        let low = self.output(`select i1 {bounds.forward}, i64 {bounds.start}, i64 {bounds.stop}`)
+        let high = self.output(`select i1 {bounds.forward}, i64 {bounds.stop}, i64 {bounds.start}`)
+        let exclusive = self.output(`xor i1 {bounds.inclusive}, true`)
+        let before = self.output(`icmp slt i64 {low}, {high}`)
+        let within = self.output(`icmp sle i64 {low}, {high}`)
+        let entered = self.output(`select i1 {exclusive}, i1 {before}, i1 {within}`)
+        let span = self.output(`sub i64 {high}, {low}`)
+        let adjust = self.output(`zext i1 {exclusive} to i64`)
+        let distance = self.output(`sub i64 {span}, {adjust}`)
+        if source.kind == 'RangeExpression':
+            return (entered, distance)
+        # Unsigned division handles both a span across zero and INT64_MIN.
+        let negative = self.output(`sub i64 0, {bounds.stride}`)
+        let step = self.output(`select i1 {bounds.forward}, i64 {bounds.stride}, i64 {negative}`)
+        return (entered, self.output(`udiv i64 {distance}, {step}`))
+
     fn range_for(self, node: Node, source: Node, element: string) -> Result[bool, CodegenError]:
         let bounds = try self.range_source(source)
         let checks = self.prepare_loop_contracts(leading_contracts(node.children.get(2).children))
@@ -256,6 +277,8 @@
         let variable = binding.kind == 'IdentifierPattern' ? binding.value : ''
         let outer = self.values
         let position = self.entry_slot('i64')
+        let active = self.entry_slot('i1')
+        let remaining = self.entry_slot('i64')
         let label = self.next_label()
         let condition = `range_test{label}`
         let body = `range_body{label}`
@@ -263,14 +286,19 @@
         let next_block = `range_next{label}`
         let done = `range_done{label}`
         self.lines.append(`    store i64 {bounds.start}, ptr {position}`)
-        let empty = self.output(`icmp eq i64 {bounds.stride}, 0`)
-        self.lines.append(`    br i1 {empty}, label %{done}, label %{condition}`)
+        if not self.inline_range(source):
+            let zero = self.output(`icmp eq i64 {bounds.stride}, 0`)
+            self.guard(zero, '.zero_step', source.token)
+        let (entered, more) = self.range_trip(source, bounds)
+        self.lines.append(`    store i1 {entered}, ptr {active}`)
+        self.lines.append(`    store i64 {more}, ptr {remaining}`)
+        self.lines.append(`    br label %{condition}`)
         self.lines.append(`{condition}:`)
         let current = self.output(`load i64, ptr {position}`)
         if checks.len() != 0:
             let fits = self.bind_range_contract_value(variable, element, current)
             try self.check_loop_header(checks, variable, fits)
-        let enters = self.range_before_stop(bounds, current)
+        let enters = self.output(`load i1, ptr {active}`)
         self.lines.append(`    br i1 {enters}, label %{body}, label %{done}`)
         self.lines.append(`{body}:`)
         try self.check_loop_entry(checks)
@@ -281,16 +309,27 @@
                           [Operand { kind: element, value: value }])
         self.lines.append(`{step}:`)
         let old = self.output(`load i64, ptr {position}`)
-        let stepped = self.output(`call \{ i64, i1 \} @llvm.sadd.with.overflow.i64(i64 {old}, i64 {bounds.stride})`)
-        let overflowed = self.output(`extractvalue \{ i64, i1 \} {stepped}, 1`)
-        let overflow = checks.len() == 0 ? done : `range_overflow{label}`
-        self.lines.append(`    br i1 {overflowed}, label %{overflow}, label %{next_block}`)
+        let next = ''
         if checks.len() != 0:
+            # A final contract can observe the first value outside the
+            # range, but only when that value fits in the counter.
+            let stepped = self.output(`call \{ i64, i1 \} @llvm.sadd.with.overflow.i64(i64 {old}, i64 {bounds.stride})`)
+            let overflowed = self.output(`extractvalue \{ i64, i1 \} {stepped}, 1`)
+            let overflow = `range_overflow{label}`
+            self.lines.append(`    br i1 {overflowed}, label %{overflow}, label %{next_block}`)
             self.lines.append(`{overflow}:`)
             try self.check_loop_header(checks, variable, 'false')
             self.lines.append(`    br label %{done}`)
-        self.lines.append(`{next_block}:`)
-        let next = self.output(`extractvalue \{ i64, i1 \} {stepped}, 0`)
+            self.lines.append(`{next_block}:`)
+            next := self.output(`extractvalue \{ i64, i1 \} {stepped}, 0`)
+        else:
+            # The only value allowed to wrap is the unused last update.
+            next := self.output(`add i64 {old}, {bounds.stride}`)
+        let count = self.output(`load i64, ptr {remaining}`)
+        let after = self.output(`sub i64 {count}, 1`)
+        let again = self.output(`icmp ne i64 {count}, 0`)
+        self.lines.append(`    store i64 {after}, ptr {remaining}`)
+        self.lines.append(`    store i1 {again}, ptr {active}`)
         self.lines.append(`    store i64 {next}, ptr {position}`)
         self.lines.append(`    br label %{condition}`)
         self.lines.append(`{done}:`)

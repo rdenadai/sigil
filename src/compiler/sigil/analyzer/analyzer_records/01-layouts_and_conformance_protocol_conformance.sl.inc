@@ -432,6 +432,8 @@
                 return false
             let owner = self.root_method(kind, 'hash')
             return owner is not ClassLayout or self.derived_hash_problem(kind, owner, active, depth, open_field) == ''
+        if shape == 'range':
+            return true
         if shape == 'array':
             return self.hashable(self.arguments(kind).get(0), active, depth + 1, open_field, visited)
         if shape in ['Option', 'Result', 'tuple', 'tuple...', 'Union']:
