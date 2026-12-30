@@ -240,3 +240,259 @@
         let tail = Node('Block', '', protected.token, suffix)
         steps.append(Node('EffectBoundTry', '', protected.token, [block, pending, tail, completed]))
         return steps
+
+    # Eager operands dispatch inside-out. Choose the first request owned
+    # by this handler, leaving ambient requests in their original scope.
+    # A later operand is evaluated separately after every resume.
+    fn eager_operand_request(self, handler: Node) -> Option[Node]:
+        let subject = handler.children.get(0)
+        let requests: list[Node] = []
+        if not self.collect_eager_requests(subject, requests) or requests.len() == 0:
+            return None
+        if requests.len() == 1 and requests.get(0) is subject:
+            return None
+        for request in requests:
+            let operation = self.effect_key(request.children.get(request.children.len() - 1))
+            for index in 1..handler.children.len():
+                let clause = handler.children.get(index)
+                if self.effect_key(clause.children.get(clause.children.len() - 2)) == operation:
+                    return request
+        return None
+
+    fn collect_eager_requests(self, node: Node, requests: list[Node]) -> bool:
+        if node.kind == 'EffectOperandScope':
+            let binding = node.children.get(0)
+            return self.collect_eager_requests(binding.children.get(0), requests) and self.collect_eager_requests(node.children.get(1), requests)
+        if node.kind == 'CallExpression':
+            let reference = self.kinds.get(key(node.kind, node.token, node.value))
+            if reference is Annotation and reference.reference_module == '@new':
+                if not self.suspension_constructor_input(node):
+                    return false
+            else:
+                let target = self.signatures.get(qualified(self.scope, node.value))
+                if (target is not Signature or target.asynchronous or target.parameters.len() != node.children.len() or
+                    target.generics.names.len() != 0 or user_effects(target)):
+                    return self.suspension_input_call(node)
+            for part in node.children:
+                if part.kind in ['SpreadExpression', 'NamedArgument'] or not self.collect_eager_requests(part, requests):
+                    return false
+            return true
+        if node.kind == 'PerformExpression':
+            if not self.suspension_type(self.node_kind(node)):
+                return false
+            for index in 0..(node.children.len() - 1):
+                if not self.collect_eager_requests(node.children.get(index), requests):
+                    return false
+            requests.append(node)
+            return true
+        if node.kind == 'StringTemplate':
+            for part in node.children:
+                if part.kind != 'TemplateText' and (self.node_kind(part) != 'string' and not self.suspension_value(self.node_kind(part))):
+                    return false
+                if not self.collect_eager_requests(part, requests):
+                    return false
+            return true
+        if node.kind == 'Parenthesized' and node.children.len() == 1:
+            return self.collect_eager_requests(node.children.get(0), requests)
+        return self.suspension_input_call(node)
+
+    fn contains_operand(self, subject: Node, request: Node) -> bool:
+        if subject is request:
+            return true
+        for part in subject.children:
+            if self.contains_operand(part, request):
+                return true
+        return false
+
+    fn snapshot_eager_operands(self, expression: Node, request: Node, reply: Node,
+                               prefix: list[Node], placeholders: list[string]) -> Option[Node]:
+        if expression is request:
+            return reply
+        if expression.kind == 'EffectOperandScope':
+            let binding = expression.children.get(0)
+            let body = expression.children.get(1)
+            if self.contains_operand(binding, request):
+                let value = self.snapshot_eager_operands(binding.children.get(0), request, reply, prefix, placeholders)
+                if value is not Node:
+                    return None
+                let step = Node(binding.kind, binding.value, binding.token, [value])
+                return Node(expression.kind, expression.value, expression.token, [step, body])
+            prefix.append(binding)
+            return self.snapshot_eager_operands(body, request, reply, prefix, placeholders)
+        let parts: list[Node] = [...expression.children]
+        for index in 0..parts.len():
+            let part = parts.get(index)
+            if self.contains_operand(part, request):
+                let nested = self.snapshot_eager_operands(part, request, reply, prefix, placeholders)
+                if nested is not Node:
+                    return None
+                parts.set(index, nested)
+                return Node(expression.kind, expression.value, expression.token, parts)
+            if self.stage_literal(part, {}):
+                continue
+            let kind = self.node_kind(part)
+            if not self.suspension_type(kind):
+                return None
+            parts.set(index, self.stage_binding(part, kind, prefix, placeholders))
+        return None
+
+    fn handle_operand_request(self, handler: Node, request: Node, kind: string) -> Result[Operand, CodegenError]:
+        let previous = self.values
+        self.values := previous.clone()
+        let start = self.managed_slots.len()
+        let placeholders: list[string] = []
+        let result = self.emit_operand_request(handler, request, kind, placeholders)
+        self.release_temporaries(start)
+        self.values := previous
+        for site in placeholders:
+            let _ = self.kinds.remove(site)
+        return result
+
+    fn emit_operand_request(self, handler: Node, request: Node, kind: string,
+                            placeholders: list[string]) -> Result[Operand, CodegenError]:
+        let reference = request.children.get(request.children.len() - 1)
+        let identity = self.effect_key(reference)
+        let operation = try self.effect_operation(reference)
+        let prefix: list[Node] = []
+        let body: list[Node] = []
+        let reply = self.stage_binding(request, operation.return_type, body, placeholders)
+        let remaining = self.snapshot_eager_operands(handler.children.get(0), request, reply, prefix, placeholders)
+        if remaining is not Node or try self.block(prefix, scoped=false):
+            return Err(unsupported(request))
+        let active: Option[Node] = None
+        let parts = [remaining]
+        let names: set[string] = {}
+        self.collect_lambda_captures(remaining, {reply.value}, names)
+        for index in 1..handler.children.len():
+            let clause = handler.children.get(index)
+            let id = self.effect_key(clause.children.get(clause.children.len() - 2))
+            if id == identity:
+                active := clause
+            if self.count_effect_requests([remaining], id) > 0:
+                parts.append(clause)
+                for name in self.clause_capture_names(clause):
+                    names.add(name)
+        if active is not Node:
+            return Err(unsupported(request))
+        let clause = active
+        let bindings = clause.children.get(clause.children.len() - 1)
+        if bindings.value == 'short' and clause.children.get(0).kind == 'ResumeExpression':
+            let action = clause.children.get(0)
+            let tail = Node('ReturnStatement', 'RETURN', action.token, [action])
+            let ordinary = Node(bindings.kind, '', bindings.token, bindings.children)
+            clause := Node(clause.kind, clause.value, clause.token, [tail, reference, ordinary])
+        let value = parts.len() > 1 ? Node(handler.kind, handler.value, handler.token, parts) : remaining
+        body.append(Node('ReturnStatement', 'RETURN', request.token, [value]))
+        let computation = Signature('', request.token, [], [], kind, body, GenericParameters())
+        let frame = EffectSuspension(computation, operation, request, [], [], [], 0, body, [], None)
+        for name in names:
+            frame.live_captures.append(name)
+        frame.live_captures.sort()
+        let depth = self.count_effect_requests([remaining], identity)
+        let site = Node(request.kind, `@operand.{request.token.line}.{request.token.column}.{depth}`, request.token, request.children)
+        let current = Node(handler.kind, handler.value, handler.token, [site, clause])
+        return self.emit_suspension(current, clause, kind, frame)
+
+    fn eager_operand_handler(self, original: Node, kind: string) -> Result[Option[Operand], CodegenError]:
+        let placeholders: list[string] = []
+        let parts: list[Node] = [...original.children]
+        parts.set(0, self.expand_operand_methods(parts.get(0), placeholders))
+        let handler = Node(original.kind, original.value, original.token, parts)
+        let selected = self.eager_operand_request(handler)
+        let answer: Option[Operand] = None
+        if selected is Node:
+            answer := try self.handle_operand_request(handler, selected, kind)
+        for site in placeholders:
+            let _ = self.kinds.remove(site)
+        return Ok(answer)
+
+    # A monomorphic string-producing method can expose its requests.
+    # Bind the receiver and the explicit or default argument in separate
+    # scopes. Each may suspend, and each must run once before its uses.
+    fn expand_operand_methods(self, node: Node, placeholders: list[string]) -> Node:
+        if node.kind in ['PerformExpression', 'StringTemplate', 'Parenthesized', 'CallExpression']:
+            let parts: list[Node] = []
+            for part in node.children:
+                parts.append(self.expand_operand_methods(part, placeholders))
+            return Node(node.kind, node.value, node.token, parts)
+        if node.kind not in ['ClassMemberAccess', 'ReceiverMember'] or node.children.len() == 0 or self.node_kind(node) != 'string':
+            return node
+        let call = node.children.get(node.children.len() - 1)
+        if call.kind != 'CallExpression' or call.children.len() > 1:
+            return node
+        let receiver = node.children.get(0)
+        if node.kind == 'ClassMemberAccess':
+            let slot = self.values.get(node.value)
+            if slot is not StorageSlot:
+                return node
+            receiver := self.staged_member(Node('Identifier', node.value, node.token, []), slot.kind, placeholders)
+        let concrete = self.node_kind(receiver)
+        let layout = self.layouts.object_layout(concrete)
+        if layout is not LoweredClass or layout.bindings.len() != 0:
+            return node
+        let method = layout.method(call.value)
+        let owner = layout.methods.get(call.value)
+        if (method is not ClassMethod or owner is not ClassLayout or owner.module_name != self.scope or
+            method.is_static or method.signature.asynchronous):
+            return node
+        let routine = method.signature
+        if (routine.parameter_types != ['string'] or routine.return_type != 'string' or routine.body.len() != 1 or
+            routine.generics.names.len() != 0 or routine.measure_group != '' or self.has_precondition(routine)):
+            return node
+        for unit in self.layouts.modules.values():
+            let records = unit.analysis.records
+            for name, parents in records.class_ancestors:
+                if parents.contains(owner.name):
+                    let child = records.class_layouts.get(name)
+                    if child is ClassLayout and child.methods.contains(call.value):
+                        return node
+        let returned = routine.body.get(0)
+        if returned.kind != 'ReturnStatement' or returned.children.len() != 1 or returned.children.get(0).kind != 'StringTemplate':
+            return node
+        let parameter = routine.parameters.get(0)
+        if call.children.len() == 0 and parameter.children.len() != 2:
+            return node
+        let argument = call.children.len() == 1 ? call.children.get(0) : parameter.children.get(1)
+        if (self.node_kind(argument) != 'string' or argument.kind == 'NamedArgument' or
+            call.children.len() == 0 and self.references_loop_index([argument], 'self')):
+            return node
+        let slots: list[Node] = []
+        let first = self.stage_binding(receiver, concrete, slots, placeholders)
+        let second = self.stage_binding(argument, 'string', slots, placeholders)
+        let mapped = self.project_operand(returned.children.get(0), first, second, parameter.value, placeholders)
+        if mapped is not Node:
+            return node
+        let body = self.staged_member(Node('EffectOperandScope', second.value, node.token, [slots.get(1), mapped]), 'string', placeholders)
+        return self.staged_member(Node('EffectOperandScope', first.value, node.token, [slots.get(0), body]), 'string', placeholders)
+
+    fn project_operand(self, node: Node, receiver: Node, argument: Node, parameter: string,
+                       placeholders: list[string]) -> Option[Node]:
+        if node.kind == 'Identifier' and node.value == parameter:
+            return argument
+        if node.kind == 'ClassMemberAccess' and node.value == 'self' and node.children.len() == 1:
+            let field = node.children.get(0)
+            if field.kind == 'ClassMemberAccess' and field.children.len() == 0 and self.node_kind(node) == 'string':
+                return self.staged_member(Node(node.kind, receiver.value, node.token, [field]), 'string', placeholders)
+        if node.kind in ['TemplateText', 'StringLiteral', 'OperationReference']:
+            return node
+        if node.kind not in ['StringTemplate', 'PerformExpression']:
+            return None
+        let parts: list[Node] = []
+        for part in node.children:
+            let mapped = self.project_operand(part, receiver, argument, parameter, placeholders)
+            if mapped is not Node:
+                return None
+            parts.append(mapped)
+        return Node(node.kind, node.value, node.token, parts)
+
+    fn operand_scope(self, node: Node) -> Result[Operand, CodegenError]:
+        let previous = self.values
+        self.values := previous.clone()
+        let start = self.managed_slots.len()
+        if try self.statement(node.children.get(0)):
+            return Err(unsupported(node))
+        let value = try self.expression(node.children.get(1))
+        let held = self.retain(value)
+        self.release_temporaries(start)
+        self.values := previous
+        return Ok(Operand { ...value, value: held, owned: self.needs_storage(value.kind) })

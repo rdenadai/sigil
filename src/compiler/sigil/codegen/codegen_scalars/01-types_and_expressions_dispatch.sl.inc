@@ -1,4 +1,6 @@
     fn expression(self, node: Node) -> Result[Operand, CodegenError]:
+        if node.kind == 'EffectOperandScope':
+            return self.operand_scope(node)
         if node.kind == 'EffectReceiver':
             let receiver = self.values.get('self')
             if receiver is not StorageSlot:
