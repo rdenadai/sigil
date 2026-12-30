@@ -5,7 +5,7 @@ import std.files.path as path
 import std.formats.encoding as encoding
 import std.formats.regex as regex
 from analyzer_classes import ClassField, ClassLayout, ClassMethod, has_method_postcondition
-from analyzer_collections import SortArguments, collection_argument, collection_get_fallback, junction_field_index, priority_queue_ranked, sort_arguments
+from analyzer_collections import SortArguments, collection_argument, map_needle_index, collection_get_fallback, junction_field_index, priority_queue_ranked, sort_arguments
 from analyzer_effects import EffectOperations, callable_effects, last_resumes, single_shot_clause
 from analyzer_patterns import catch_payload_pattern
 from analyzer_ffi import is_c_pointer

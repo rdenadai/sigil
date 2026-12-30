@@ -98,6 +98,13 @@ export fn sort_arguments(member: Node) -> Result[SortArguments, AnalysisIssue]:
             descending := node
     return Ok(SortArguments(callback, descending))
 
+# The MapPart selector is compile-time metadata, so only the needle is
+# evaluated. Both arguments may be named and appear in either order.
+export fn map_needle_index(arguments: list[Node]) -> int64:
+    if arguments.len() == 2 and arguments.get(0).kind == 'NamedArgument' and arguments.get(0).value == 'by':
+        return 1
+    return 0
+
 export fn collection_argument(node: Node) -> Node:
     return node.kind == 'NamedArgument' ? node.children.get(0) : node
 

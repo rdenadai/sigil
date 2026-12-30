@@ -47,10 +47,16 @@
                 member.kind == 'CallExpression' and member.value in ['contains', 'get'] and self.junction_hashed_receiver(receiver.kind)):
                 let start = self.managed_slots.len()
                 let inputs = [self.hold_argument(receiver)]
-                for argument in member.children:
-                    if argument.kind != 'NamedArgument':
-                        inputs.append(self.hold_argument(try self.expression(argument)))
                 let indexes: set[int64] = {0}
+                if member.value == 'contains':
+                    let needle = collection_argument(member.children.get(map_needle_index(member.children)))
+                    let item = self.hold_argument(try self.expression(needle))
+                    inputs.append(item)
+                    if junction_kind(item.kind):
+                        indexes.add(1)
+                else:
+                    for value in (try self.named_collection_operands(member, 'key')):
+                        inputs.append(value)
                 let result = try self.distribute_call(member, self.resolve_kind(method_value.inferred), None, '@hashed', inputs, indexes)
                 self.release_temporaries(start)
                 return Ok(result)

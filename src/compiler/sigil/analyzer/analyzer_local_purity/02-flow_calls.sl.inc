@@ -265,7 +265,8 @@
                 return -1
             let types = source.layouts.arguments(self.resolved_type(info.reference_name, module_name))
             let element = arena.field(receiver, '*')
-            let needle = self.scan_value(frame, node.children.get(0), module_name)
+            let argument = node.children.get(map_needle_index(node.children))
+            let needle = self.scan_value(frame, collection_argument(argument), module_name)
             if info.variant == 'contains-value':
                 self.compare(frame, node, module_name, types.get(1), element, needle)
             else:

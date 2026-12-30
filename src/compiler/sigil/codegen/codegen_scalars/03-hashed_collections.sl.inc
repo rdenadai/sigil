@@ -112,7 +112,7 @@
         let owner = Operand { ...receiver, value: self.retain(receiver), owned: true }
         self.hold_temporary(owner)
         if member.value == 'contains' and junction_kind(self.node_kind(member)):
-            let item = self.hold_argument(try self.expression(collection_argument(member.children.get(0))))
+            let item = self.hold_argument(try self.expression(collection_argument(member.children.get(map_needle_index(member.children)))))
             let indexes: set[int64] = {1}
             let result = try self.distribute_call(member, self.node_kind(member), None, '@hashed', [owner, item], indexes)
             self.release_temporaries(start)
@@ -171,7 +171,7 @@
         let by_value = variant is Annotation and variant.variant == 'contains-value'
         let key_kind = mapped ? mapping.get(by_value ? 1 : 0) : set_element(receiver.kind)
         let needle = (supplied.len() > 1 ? try self.convert(supplied.get(1), key_kind, member) :
-                      try self.element_argument(collection_argument(member.children.get(0)), key_kind))
+                      try self.element_argument(collection_argument(member.children.get(map_needle_index(member.children))), key_kind))
         let key_slot = self.entry_slot(self.layouts.element_storage_type(key_kind))
         self.store_element(key_slot, key_kind, needle.value)
         let arguments = `ptr {pointer}, ptr {key_slot}`

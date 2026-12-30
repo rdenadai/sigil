@@ -183,6 +183,22 @@ def test_in_tests_keys_and_contains_chooses_keys_or_values(tmp_path) -> None:
     )
 
 
+def test_junction_map_selectors_are_not_runtime_arguments(tmp_path) -> None:
+    run_with_asan(
+        tmp_path,
+        """fn main() -> None:
+    let either = any({'a': 1}, {'b': 2})
+    print(either.contains(1, MapPart.Value))
+    print(either.contains(value=2, by=MapPart.Value))
+    print(either.contains(key='b', by=MapPart.Key))
+    print(either.contains(by=MapPart.Value, value=2))
+    print(either.contains('a'))
+    print(either.get(key='b', fallback=10))
+""",
+        "any(true, false)\nany(false, true)\nany(false, true)\nany(false, true)\nany(true, false)\nany(10, 2)\n",
+    )
+
+
 @pytest.mark.parametrize("call", ["remove(1)", "remove(2)", "clear()"])
 def test_frozen_maps_trap(tmp_path, call: str) -> None:
     result = run_program(

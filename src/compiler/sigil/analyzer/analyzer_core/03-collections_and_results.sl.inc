@@ -224,8 +224,19 @@
                             let kind = self.class_member(node, layout, member, binding, receiver_kind=common, routed_receiver=receiver)
                             self.annotate(member, kind, '@junction-method', common)
                             return kind
+            let before = self.annotations.len()
             let kind = self.junction_member_type(node, receiver, member, 0)
-            self.annotate(member, kind, '@junction-member')
+            # The projected call replaces its scalar annotation. Carry the
+            # validated selector into each map callback without turning the
+            # compile-time MapPart argument into a runtime value.
+            let selector = ''
+            if member.value == 'contains' and member.children.len() == 2:
+                for index in before..self.annotations.len():
+                    let scalar = self.annotations.get(index)
+                    if scalar.token == member.token and scalar.reference_module == '@collection':
+                        selector := scalar.variant
+                        break
+            self.annotate(member, kind, '@junction-member', variant=selector)
             self.annotate(node, kind, binding_index=binding)
             return kind
         if member.kind == 'ClassMemberAccess':
@@ -376,7 +387,8 @@
                         return ''
                     break
         if map_contains and arguments.len() == 2:
-            let mode_argument = arguments.get(1)
+            let index = map_needle_index(arguments)
+            let mode_argument = arguments.get(1 - index)
             if mode_argument.kind == 'NamedArgument' and mode_argument.value != 'by':
                 self.skip(mode_argument.token)
                 return ''
@@ -388,14 +400,15 @@
             let hidden = self.lookup('MapPart') >= 0 or self.imported_name('MapPart') or (
                 enumeration is EnumLayout and enumeration.name != 'sigil_module_3_std_8_language_4_core___MapPart')
             if not selector or hidden:
-                self.error(written.token, 'E0344', `map.contains argument 'by' must be written as MapPart.Key or MapPart.Value`)
+                let help = hidden ? 'This module has its own MapPart; give it another name' : ''
+                self.error(written.token, 'E0344', `map.contains argument 'by' must be written as MapPart.Key or MapPart.Value`, help=help)
                 return ''
             let part = written.children.get(0)
             if part.value not in ['Key', 'Value'] or part.children.len() != 0:
                 self.error(written.token, 'E0344', `map.contains argument 'by' must be written as MapPart.Key or MapPart.Value`)
                 return ''
             mode := part.value.lower()
-            arguments := [arguments.get(0)]
+            arguments := [arguments.get(index)]
         for argument in arguments:
             if argument.kind in ['SpreadExpression', 'TypeArguments']:
                 self.skip(argument.token)
