@@ -321,17 +321,22 @@ write while deferring the initializer. Both checkers now track the read
 and report E0405 even without a build cache. Replacing the write with a
 read lets the program print `2`.
 
-Two differences affect both check and build. The native compiler
-keeps the type information needed to distinguish these cases.
+Two purity checks need the concrete receiver even when the call goes
+through a wrapper or a base class.
 
-- **Associated types.** Two sources declare an associated `Item`. Python
-  reports E0393 for `?.to_string` on either source. The native compiler
-  accepts the integer source and reports E0393 for `Loud.to_string` on the
-  source whose implementation changes module state.
-- **Generic overrides.** At the conversion of `Box[T]` to `Base`, the native
-  compiler checks the concrete override. It accepts `Good.show` and reports
-  E0393 for `Bad.show`. Python also checks `?.show` after losing `T`, which
-  rejects the valid program and duplicates the error for the invalid one.
+- **Associated types.** When two sources declare an associated `Item`,
+  both checkers accept the integer source and report E0393 for
+  `Loud.to_string` on the source whose implementation changes module state.
+  Earlier Python checks reported `?.to_string` for both sources. Check
+  agreement does not imply build agreement. The native integer examples
+  print `1` with and without forwarding. The reference backend still
+  reports `Unsupported LLVM type: Item` during specialization.
+- **Generic overrides.** Both compilers check the concrete override at
+  the conversion of `Box[T]` to `Base`. The `Good.show` example prints
+  `1`. The `Bad.show` example produces one E0393 at construction.
+  Earlier Python checks repeated the obligation after losing `T`, which
+  rejected the valid program and duplicated the error for the invalid one.
+  Method type arguments still need their own checks at the call site.
 
 For `Source[E] & Sink[E]`, both compilers infer the shared type in either
 order, report E0304 on conflicting implementations and report E0373 when

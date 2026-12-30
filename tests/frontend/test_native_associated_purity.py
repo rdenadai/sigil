@@ -15,8 +15,8 @@ from tests.frontend.test_native_objects import build_and_run
 def test_associated_text_does_not_mix_parameters(
     native_codegen: Path, tmp_path: Path, receiver: str, forward: bool
 ) -> None:
-    # Both parameters have an Item. The bootstrap analyzer conflates the
-    # two slots and rejects even the pure integer specialization as '?'.
+    # Both parameters have an Item. Only the selected receiver determines
+    # whether interpolation calls an impure to_string.
     # Forwarding keeps the obligation open until the concrete argument
     # arrives. Report it at that call, not in the generic wrapper.
     wrapper = "pure fn via[U: Source](u: U) -> string:\n    return show(Num(), u)\n" if forward else ""
