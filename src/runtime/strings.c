@@ -1,6 +1,6 @@
 #if defined(__GNUC__) && !defined(__clang__)
 /* A program without --optimize has a runtime without optimizations, and text operations are most of its cost. */
-#pragma GCC optimize("O2")
+#pragma GCC optimize("O2", "no-strict-aliasing", "wrapv")
 #endif
 #include "containers_internal.h"
 #include "hash.h"

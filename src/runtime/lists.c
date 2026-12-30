@@ -1,6 +1,7 @@
 #if defined(__GNUC__) && !defined(__clang__)
-/* A program without --optimize has a runtime without optimizations, and list access is most of a container program. */
-#pragma GCC optimize("O2")
+/* A program without --optimize has a runtime without optimizations, and list access is most of a container program.
+ * The other two flags are the ones that --optimize passes to the runtime (see OPTIMIZED_RUNTIME). */
+#pragma GCC optimize("O2", "no-strict-aliasing", "wrapv")
 #endif
 #include "hash_index.h"
 #include "lists_internal.h"
@@ -678,7 +679,7 @@ SIGIL_MERGE_PLAIN(sigil_merge_int32, int32_t)
 SIGIL_MERGE_PLAIN(sigil_merge_int64, int64_t)
 SIGIL_MERGE_PLAIN(sigil_merge_char, uint32_t)
 
-/* A stable radix sort of plain numbers, one byte of the key for each pass. Equal values keep their order in both
+/* A stable radix sort of plain numbers, eleven bits of the key for each pass. Equal values keep their order in both
  * directions: a signed value flips its sign bit before the digits, and descending flips every bit of the key, which
  * keeps equal keys equal. The ordered check comes first: a list already in order allocates nothing. */
 #define SIGIL_RADIX_SORT(name, type, unsigned_type, sign_mask)                                                     \
