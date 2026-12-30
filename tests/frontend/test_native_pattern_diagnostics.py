@@ -82,3 +82,15 @@ def test_range_requires_one_integer_member_for_both_endpoints(
 ) -> None:
     source = f"fn f(x: Union[{members}]):\n    match x:\n        {pattern} => print(1)\n        _ => print(2)\n"
     check_patterns(native_check_binary, tmp_path, capsys, source, codes)
+
+
+@pytest.mark.parametrize("length", [12, 68, 250, 1000])
+def test_long_variant_spelling(
+    native_check_binary: Path, tmp_path: Path, capsys: pytest.CaptureFixture[str], length: int
+) -> None:
+    name = "A" * length
+    typo = name[:-1] + "B"
+    source = (
+        f"enum Kind:\n    {name}\nfn f(x: Kind):\n    match x:\n        {typo} => print(0)\n        _ => print(1)\n"
+    )
+    check_patterns(native_check_binary, tmp_path, capsys, source, ["E0321"])

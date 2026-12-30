@@ -30,35 +30,64 @@
             fields.append(field.name)
         return ''.join([name, ' { ', ', '.join(fields), ' }'])
 
-    # Match the longest contiguous block first, then its two disjoint
-    # sides, as in the reference analyzer's get_close_matches.
+    # SequenceMatcher compares each candidate against the misspelling.
+    # Index the latter once and extend contiguous matches from the previous
+    # row. Frequent characters in long names extend a match but do not seed it.
     fn variant_matches(self, left: string, right: string) -> int64:
-        if left == '' or right == '':
-            return 0
-        let start: int64 = 0
-        let other: int64 = 0
-        let width: int64 = 0
-        for i in 0..left.len():
-            for j in 0..right.len():
-                let size: int64 = 0
-                loop i + size < left.len() and j + size < right.len():
-                    if left.slice(i + size, i + size + 1) != right.slice(j + size, j + size + 1):
-                        break
-                    size++
-                if size > width:
-                    start := i
-                    other := j
-                    width := size
-        if width == 0:
-            return 0
-        let before = self.variant_matches(left.slice(0, start), right.slice(0, other))
-        return width + before + self.variant_matches(left.slice(start + width, left.len()), right.slice(other + width, right.len()))
+        let a: list[int64] = []
+        let b: list[int64] = []
+        let positions: map[int64, list[int64]] = {}
+        for letter in left:
+            a.append(int64(letter))
+        for letter in right:
+            let code = int64(letter)
+            let indexes = positions.get(code, [])
+            indexes.append(b.len())
+            positions.set(code, indexes)
+            b.append(code)
+        let pending: list[tuple[int64, int64, int64, int64]] = [(0, a.len(), 0, b.len())]
+        let hits: int64 = 0
+        loop pending.len() > 0:
+            let (lo, hi, first, last) = pending.get(pending.len() - 1)
+            let _ = pending.pop()
+            let start = lo
+            let other = first
+            let width: int64 = 0
+            let prior: map[int64, int64] = {}
+            for i in lo..hi:
+                let row: map[int64, int64] = {}
+                let indexes = positions.get(a.get(i), [])
+                if b.len() < 200 or indexes.len() <= b.len() // 100 + 1:
+                    for j in indexes:
+                        if j < first:
+                            continue
+                        if j >= last:
+                            break
+                        let size = prior.get(j - 1, 0) + 1
+                        row.set(j, size)
+                        if size > width:
+                            start := i - size + 1
+                            other := j - size + 1
+                            width := size
+                prior := row
+            loop start > lo and other > first and a.get(start - 1) == b.get(other - 1):
+                start -= 1
+                other -= 1
+                width += 1
+            loop start + width < hi and other + width < last and a.get(start + width) == b.get(other + width):
+                width += 1
+            if width == 0:
+                continue
+            hits += width
+            if lo < start and first < other:
+                pending.append((lo, start, first, other))
+            if start + width < hi and other + width < last:
+                pending.append((start + width, hi, other + width, last))
+        return hits
 
     fn variant_spelling(self, bindings: list[PatternBinding], fallback: string) -> string:
         for binding in bindings:
             let name = binding.name.lower()
-            if name.len() > 64:
-                continue
             let members = self.records.base(binding.kind) in ['Union', 'Option'] ? self.union_members(binding.kind) : [binding.kind]
             let best = ''
             let hits: int64 = 0
@@ -70,7 +99,7 @@
                 for variant in owner.variants:
                     let candidate = variant.lower()
                     let total = candidate.len() + name.len()
-                    if candidate.len() > 64 or total == 0:
+                    if total == 0 or candidate.len() * 10 < total * 3 or name.len() * 10 < total * 3:
                         continue
                     let score = self.variant_matches(candidate, name)
                     if score * 10 < total * 3:
