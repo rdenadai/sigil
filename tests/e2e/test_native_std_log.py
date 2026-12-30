@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import os
 import re
+import select
 import subprocess
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
@@ -155,6 +156,29 @@ def test_a_log_that_nobody_reads_stops_nothing(tmp_path: Path, target: str) -> N
         result = subprocess.run(command, stdout=subprocess.PIPE, stderr=writer, text=True, check=False, timeout=60)
         os.close(writer)
         assert (result.returncode, result.stdout) == (0, "end\n")
+
+
+def test_a_line_of_a_server_arrives_while_it_runs(tmp_path: Path) -> None:
+    source = """import std.system.log as log
+import std.system.process as process
+
+async fn main() -> Result[None, Error]:
+    log.info('ready')
+    let _ = await process.wait_for_stop()
+    return Ok(None)
+"""
+    for program in binaries(tmp_path, source):
+        environment = {**os.environ, "ASAN_OPTIONS": ASAN_OPTIONS}
+        server = subprocess.Popen([program], stderr=subprocess.PIPE, text=True, env=environment)
+        try:
+            assert server.stderr is not None
+            arrived, _, _ = select.select([server.stderr], [], [], 60)
+            assert arrived, "no line while the server runs"
+            assert without_time(server.stderr.readline()) == "T INFO  ready\n"
+            assert server.poll() is None
+        finally:
+            server.kill()
+            server.wait()
 
 
 def test_lines_of_workers_do_not_mix(tmp_path: Path) -> None:
