@@ -496,8 +496,11 @@
         if self.lookup(node.value) >= 0 or self.functions.contains(node.value) or self.imported_functions.contains(node.value):
             self.error(node.token, 'E0360', 'assert_matches is a builtin that takes a pattern; rename the program\'s function')
             return ''
+        let before = self.errors.len()
         let kind = self.expression_type(node.children.get(0))
         if kind == '':
+            if self.errors.len() > before:
+                self.unknown_subject_pattern(node.children.get(1))
             return ''
         let old = self.asserting_pattern
         self.asserting_pattern := node.token
