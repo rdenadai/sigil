@@ -24,6 +24,7 @@ export class LocalCall:
     pub bindings: map[string, string] = {}
     pub recursive: bool = false
     pub created: bool = false
+    pub covered_effects: set[string] = {}
     pub late: bool = false
     pub applied: list[Fact] = []
     pub captured: set[string] = {}
@@ -39,6 +40,7 @@ export class Frame:
     pub index: int64
     pub name: string
     pub declared_pure: bool = false
+    pub required_effects: list[string] = []
     pub asynchronous: bool = false
     pub facts: Facts = Facts()
     pub parameters: map[string, int64] = {}
@@ -490,6 +492,8 @@ export class Frames:
         self.late := call.late
         let result = call.recursive ? callee.again : call.result
         for fact in facts.found.clone():
+            if fact.kind == 'effect' and call.covered_effects.contains(fact.subject):
+                continue
             if call.applied.contains(fact):
                 continue
             call.applied.append(fact)

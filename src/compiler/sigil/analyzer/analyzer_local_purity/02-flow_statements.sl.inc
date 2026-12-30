@@ -213,7 +213,9 @@
                 for handler in self.handled:
                     covered := covered or handler.contains(operation)
                 if not covered:
-                    frame.facts.add(Fact { kind: 'effect', subject: child.value },
+                    let unit = self.units.get(module_name)
+                    let identity = unit is ModuleExports ? unit.layouts.effect_names.get(child.value, child.value) : child.value
+                    frame.facts.add(Fact { kind: 'effect', subject: identity },
                                     self.reason(node, module_name, `performs '{operation}'`))
                 let action = `gives it to the handler of '{operation}', which can change it`
                 self.flow.leak(frame, values, self.reason(node, module_name, action))

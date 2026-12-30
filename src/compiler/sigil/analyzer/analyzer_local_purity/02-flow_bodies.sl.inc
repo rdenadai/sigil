@@ -14,8 +14,9 @@
         self.names.set(frame.index, layout is ClassLayout ? `{layout.node.value}.{signature.name}` : signature.name)
         frame.declared_pure := signature.pure
         frame.asynchronous := signature.asynchronous
+        frame.required_effects := signature.effects
         if (signature.c_import_name != '' or
-            signature.effects.len() > 0 or signature.native_intrinsic != '' or
+            signature.effects.contains('Blocking') or signature.native_intrinsic != '' or
             signature.generics.names.len() > 0 and not signature.pure and types.len() == 0 and
             not (self.checking_override and frame.index == 0)):
             self.flow_failed := true

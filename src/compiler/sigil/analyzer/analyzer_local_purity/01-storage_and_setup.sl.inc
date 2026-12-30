@@ -4,6 +4,7 @@ from purity_frames import Frame, Frames, LocalCall
 from analyzer_scalars import minimum_integer_magnitude, refinement_storage
 from analyzer_classes import ClassField, ClassLayout, ClassMethod
 from analyzer_collections import collection_argument, mutates_collection
+from analyzer_effects import EffectOperations
 from analyzer_purity import PurityFailure
 from analyzer_records import EnumLayout, FROM_JSON, JSON_MODULE, ModuleExports, RecordField, RecordLayout, RefinementLayout
 from analyzer_symbols import Annotation, Binding, GenericParameters, PureMethodUse, Signature

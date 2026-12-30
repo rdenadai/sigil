@@ -46,7 +46,32 @@
         self.link_call(frame, callee, call)
         return call.result
 
+    fn fully_handled(self, identity: string) -> bool:
+        for unit in self.units.values():
+            let definition = unit.effect_catalog.get(identity)
+            if definition is EffectOperations:
+                for name in definition.operations.keys():
+                    let operation = `{identity}.{name}`
+                    let found = false
+                    for handler in self.handled:
+                        if handler.contains(operation):
+                            found := true
+                            break
+                    if not found:
+                        return false
+                return definition.operations.len() > 0
+        return false
+
     fn link_call(self, frame: Frame, callee: Frame, call: LocalCall) -> None:
+        # Handler coverage belongs to this call site. Another call to
+        # the same body can be outside the handler. Writes, returns and
+        # aliases are still propagated even for fully handled effects.
+        for identity in callee.required_effects:
+            if self.fully_handled(identity):
+                call.covered_effects.add(identity)
+            else:
+                let text = `{call.site.text}, which has the effect '{identity}'`
+                frame.facts.add(Fact { kind: 'effect', subject: identity }, Cause { ...call.site, text: text, callee: '' })
         # A named recursive function gets a distinct argument set on each
         # turn. Resolve the unfinished result in join_calls, without merging
         # fresh arguments into the outer parameter as for a shared closure.
