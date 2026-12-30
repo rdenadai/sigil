@@ -462,7 +462,8 @@
             self.merged_key_error(value.token, target.type_name, actual)
             return ''
         if not self.can_store(target.type_name, actual, value, node.token):
-            self.error(node.token, 'E0300', `Cannot assign {actual} to {target.type_name}`)
+            self.error(node.token, 'E0300', `Cannot assign {self.records.shown(actual)} to {self.records.shown(target.type_name)}`,
+                       help=self.place_help(value, actual, target.type_name, ''))
             return ''
         if self.deferred_comptime and integer_type(target.type_name):
             if self.pending_integer(value):

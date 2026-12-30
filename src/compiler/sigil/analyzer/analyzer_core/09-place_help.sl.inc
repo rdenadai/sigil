@@ -31,16 +31,14 @@
             let expected = self.records.arguments(inner)
             let element = refinement_storage(expected.get(0))
             if self.records.accepts(element, parts.get(0)) or numeric_type(element) and numeric_type(parts.get(0)):
-                if wanted == 'array' and string(value.children.len()) != expected.get(1):
+                if wanted == 'array' and expected.get(1) != '?' and string(value.children.len()) != expected.get(1):
                     return `Write an array literal with {expected.get(1)} elements: {tick}![...]{tick}`
                 let elements = self.short_elements(value)
                 if wanted == 'array':
                     return `Write {tick}![{elements}]{tick}: an array literal starts with {tick}!{tick}`
                 return `Write {tick}[{elements}]{tick}: a list literal has no {tick}!{tick}`
         if family in ['Result', 'Option'] and parts.len() > 0 and self.records.accepts(target, parts.get(0)):
-            if family == 'Result':
-                return 'Take the value out with `try`, `catch` or `match`'
-            return 'Give the value for None with `??`, or take the value out with `match`'
+            return self.unwrap_help(source)
         if family == 'Union':
             let required = self.records.base(target) == 'Union' ? self.records.arguments(target) : [target]
             for member in required:
@@ -58,3 +56,9 @@
                 return '...'
             values.append(child.value)
         return ', '.join(values)
+
+    fn unwrap_help(self, source: string) -> string:
+        return match self.records.base(source):
+            'Result' => 'Take the value out with `try`, `catch` or `match`'
+            'Option' => 'Give the value for None with `??`, or take the value out with `match`'
+            _ => ''

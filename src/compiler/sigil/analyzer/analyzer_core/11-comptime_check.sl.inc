@@ -128,7 +128,8 @@
                 for generic in self.active_generics.names:
                     let variable = `${generic}`
                     if self.bindings.get(index).type_name.contains(variable):
-                        self.error(site.token, 'E0405', `the value of '{generic}' is not known at compile time`)
+                        self.error(site.token, 'E0405', `the value of '{generic}' is not known at compile time`,
+                                   help='`comptime` can read literals, functions and constants of a module, and a local `const` made of them')
                         return false
             if index >= 0 and self.module_names.get(node.value, -1) == index:
                 let kind = self.bindings.get(index).type_name
@@ -152,7 +153,8 @@
         if not bound_here and node.kind in ['CallExpression', 'IndexedCall']:
             let name = node.value
             if at_site and address == '' and self.lookup(name) >= 0:
-                self.error(site.token, 'E0405', `the value of '{name}' is not known at compile time`)
+                self.error(site.token, 'E0405', `the value of '{name}' is not known at compile time`,
+                           help='`comptime` can read literals, functions and constants of a module, and a local `const` made of them')
                 return false
             let index = self.functions.get(name, -1)
             let signature: Option[Signature] = index >= 0 ? self.signatures.get(index) : self.imported_functions.get(name)

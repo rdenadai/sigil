@@ -421,7 +421,7 @@
                     let noun = self.records.owner_of_variant(layout.name) is not None ? 'Variant' : 'Record'
                     self.error(argument.token, 'E0303', `Cannot assign {placed} to {target}`,
                                note=`{noun} field '{argument.value}' is declared as {target}`,
-                               help=`Pass a value of type {target}`)
+                               help=self.place_help(value, placed, target, `Pass a value of type {target}`))
                     return ''
         if not spread and layout.invariants.len() > 0 and self.records.ordered.contains(layout):
             self.known_invariants(node, layout)
@@ -540,7 +540,7 @@
                         let noun = self.records.owner_of_variant(layout.name) is not None ? 'Variant' : 'Record'
                         self.error(member.token, 'E0303', `Cannot assign {self.records.shown(actual)} to {self.records.shown(kind)}`,
                                    note=`{noun} field '{member.value}' is declared as {self.records.shown(kind)}`,
-                                   help=`Provide a value of type {self.records.shown(kind)}`)
+                                   help=self.place_help(initializer, actual, kind, `Provide a value of type {self.records.shown(kind)}`))
                         return
                     kind := written ? kind : actual
                 else:

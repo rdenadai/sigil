@@ -580,13 +580,8 @@
             if actual != '' and not accepts:
                 let diagnostic_type = self.scope == 'main' and expected in ['none', 'int32'] ? 'int32' : expected
                 let shown = self.records.shown(diagnostic_type)
-                let family = self.records.base(actual)
-                let help = `Return a value of type {shown}`
-                if actual == 'none':
-                    help := `Only an Option can be None: declare the place as Option[{shown}]`
-                else if family in ['Result', 'Option'] and self.records.accepts(expected, self.records.arguments(actual).get(0)):
-                    help := family == 'Result' ? 'Take the value out with `try`, `catch` or `match`' :
-                        'Give the value for None with `??`, or take the value out with `match`'
+                let source = node.children.len() == 0 ? node : node.children.get(0)
+                let help = self.place_help(source, actual, diagnostic_type, `Return a value of type {shown}`)
                 self.error(node.token, 'E0300', `Cannot return {self.records.shown(actual)} from function returning {shown}`,
                            note=`The function is declared to return {shown}`, help=help)
             return true

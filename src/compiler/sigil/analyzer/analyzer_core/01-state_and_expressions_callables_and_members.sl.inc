@@ -297,7 +297,7 @@
                     if source != 'complex' and source != 'none' and self.records.base(source) != source:
                         self.skip(node.token)
                         return ''
-                self.error(node.token, 'E0300', `Cannot cast {source} to {target}`)
+                self.error(node.token, 'E0300', `Cannot cast {source} to {target}`, help=self.unwrap_help(source))
                 return ''
         return target
 

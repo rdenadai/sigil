@@ -155,7 +155,8 @@
             return ''
         let initialized = not own or self.assigned_fields.contains(member.value)
         if node.token.kind == '=' and initialized:
-            self.error(node.token, 'E0367', `Cannot initialize an initialized member with '='`)
+            self.error(node.token, 'E0367', `Cannot initialize an initialized member with '='`,
+                       help=`Use ':=' to replace the value that the field has from its declaration`)
             return ''
         if node.token.kind == ':=' and not initialized:
             self.error(node.token, 'E0367', `Cannot reassign an uninitialized member with ':='`)
@@ -187,7 +188,7 @@
         if node.token.kind in ['++', '--']:
             if numeric_type(kind) or kind == 'byte':
                 return kind
-            self.error(node.token, 'E0300', 'Postfix increment/decrement requires numeric operand')
+            self.error(node.token, 'E0300', 'Postfix increment requires numeric target')
             return ''
         let value = node.children.get(1)
         let compound = node.token.kind not in ['=', ':=']

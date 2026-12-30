@@ -50,7 +50,7 @@
             field.kind := actual
             self.annotate(member, actual)
         else if actual != '' and not self.can_store(field.kind, actual, value) and not (floating_type(field.kind) and signed_integer_literal(value) is not None):
-            self.error(member.token, 'E0300', `Cannot assign {self.records.shown(actual)} to {self.records.shown(field.kind)}`)
+            self.error(member.token, 'E0300', `Cannot assign {self.records.shown(actual)} to {self.records.shown(field.kind)}`, help=self.place_help(value, actual, field.kind, ''))
         if not field.eager:
             self.report_static_binding(field)
 
@@ -169,7 +169,7 @@
                     self.scope := previous_scope
                     self.collecting_effects := enclosing
                     if actual != '' and not self.can_store(field.kind, actual, value) and not (floating_type(field.kind) and signed_integer_literal(value) is not None):
-                        self.error(member.token, 'E0300', `Cannot assign {self.records.shown(actual)} to {self.records.shown(field.kind)}`)
+                        self.error(member.token, 'E0300', `Cannot assign {self.records.shown(actual)} to {self.records.shown(field.kind)}`, help=self.place_help(value, actual, field.kind, ''))
             else if member.kind == 'ClassMethod':
                 let method = layout.methods.get(member.value)
                 if method is ClassMethod and method.is_abstract:
