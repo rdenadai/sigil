@@ -1,0 +1,200 @@
+    # The subset of contents which supplies the value itself, rather than
+    # a value held inside a literal or an Ok/Err wrapper.
+    fn passed(self, value: Node) -> list[Node]:
+        let found: list[Node] = []
+        let pending = [value]
+        loop pending.len() > 0:
+            let part = pending.pop()
+            if part is not Node:
+                break
+            if part.kind == 'Identifier':
+                if self.places.get(part.value) is not None:
+                    found.append(part)
+            else if part.kind == 'TernaryExpression':
+                pending.append(part.children.get(1))
+                pending.append(part.children.get(2))
+            else if part.kind in ['MatchExpression', 'MatchStatement']:
+                for index in 1..part.children.len():
+                    let arm = part.children.get(index)
+                    pending.append(arm.children.get(arm.children.len() - 1))
+            else if part.kind == 'HandleExpression':
+                pending.append(part.children.get(0))
+            else if (part.kind in ['CoalesceExpression', 'CastExpression', 'TryExpression', 'NamedArgument', 'Parenthesized'] or
+                     part.kind == 'CallExpression' and part.value in ['min', 'max', 'abs', 'spawn']):
+                for child in part.children:
+                    pending.append(child)
+        return found
+
+    # The call or operator uses earlier operands after the last one is ready.
+    fn together(self, values: list[Node], position: string = 'read') -> None:
+        let ready: list[Node] = []
+        for value in values:
+            self.expression(value, position)
+            for variable in self.passed(value):
+                let place = self.places.get(variable.value)
+                if place is OwnedPlace and place.ended is None:
+                    ready.append(variable)
+        for variable in ready:
+            let place = self.places.get(variable.value)
+            if place is OwnedPlace and place.ended is not None:
+                self.use(variable, 'read')
+
+    fn call(self, node: Node, position: string) -> None:
+        let target = self.local_names.contains(node.value) ? None : self.finishers.get(node.value)
+        if node.value == 'clone' and self.builtin_clone and target is None and not self.local_names.contains('clone') and node.children.len() == 1:
+            let value = node.children.get(0)
+            loop value.kind == 'Parenthesized' and value.children.len() == 1:
+                value := value.children.get(0)
+            if value.kind == 'Identifier':
+                let place = self.places.get(value.value)
+                if place is OwnedPlace:
+                    self.use(value, 'read')
+                    self.problem(place, node.token, 'E0395', `is {place.word} and cannot have a copy`)
+                    return
+        if target is None and not self.local_names.contains(node.value):
+            if node.value in ['min', 'max', 'abs', 'spawn', 'Ok', 'Err']:
+                let previous = self.running
+                if node.value == 'spawn' and node.children.len() > 0:
+                    self.running := node.children.get(0)
+                let wrapped = node.value in ['Ok', 'Err']
+                self.together(node.children, wrapped ? 'store' : position)
+                self.running := previous
+                return
+        if self.places.get(node.value) is not None:
+            self.use(node, 'read')
+        let arguments: list[Node] = []
+        for child in node.children:
+            if child.kind != 'TypeArguments':
+                arguments.append(child)
+        self.together(arguments)
+        if target is Signature and target.finish_parameter != '':
+            let index: int64 = 0
+            for child in arguments:
+                let named = child.kind == 'NamedArgument'
+                let parameter = named ? child.value : index < target.parameters.len() ? target.parameters.get(index).value : ''
+                if not named:
+                    index += 1
+                if parameter != target.finish_parameter:
+                    continue
+                let value = named ? child.children.get(0) : child
+                loop value.kind == 'Parenthesized':
+                    value := value.children.get(0)
+                if value.kind != 'Identifier':
+                    for variable in self.passed(value):
+                        let place = self.places.get(variable.value)
+                        if place is OwnedPlace:
+                            let text = ''.join(['may be finished by `', node.value, '` here: call `', node.value, '` on the variable itself'])
+                            self.problem(place, value.token, 'E0395', text)
+                    continue
+                let place = self.places.get(value.value)
+                if place is OwnedPlace and place.ended is None:
+                    let running = self.running
+                    if target.asynchronous and (running is not Node or running.token != node.token):
+                        let text = ''.join(['is finished by `', node.value, '` only when the call runs: write `await` or `spawn` before the call'])
+                        self.problem(place, node.token, 'E0395', text)
+                        return
+                    place.ended := node.token
+                    place.reason := ''.join(['finished by `', node.value, '`'])
+
+        if target is Signature and target.effects.len() > 0:
+            if target.effects.len() > 1:
+                self.unknown(node.token)
+                return
+            let performed = target.effects.get(0)
+            if performed != 'Blocking':
+                self.hold(node.token, ''.join(['a call that performs `', performed, '`']))
+
+    fn hold(self, token: Token, reason: string) -> None:
+        if self.result.issue is not None or self.result.unsupported is not None:
+            return
+        for place in self.places.values():
+            if place.ended is not None:
+                continue
+            if place.word == 'linear':
+                self.report_unfinished(place, token, `before {reason}`, suspended=true, same_exit=true)
+            else:
+                place.held := true
+                place.ended := token
+                place.reason := reason
+
+    fn mentions_owned(self, node: Node) -> bool:
+        if node.kind in ['Identifier', 'ClassMemberAccess'] and self.places.get(node.value) is not None:
+            return true
+        for child in node.children:
+            if self.mentions_owned(child):
+                return true
+        return false
+
+    fn owned_method(self, place: OwnedPlace, method: string) -> Option[Signature]:
+        let layout = self.records.class_layouts.get(self.records.base(place.kind))
+        if layout is ClassLayout:
+            for ancestor in layout.order:
+                let owner = self.records.class_layouts.get(ancestor)
+                if owner is ClassLayout:
+                    let candidate = owner.methods.get(method)
+                    if candidate is ClassMethod:
+                        return candidate.signature
+        return None
+
+    fn read_member(self, node: Node) -> None:
+        self.use(node, 'read')
+        if node.children.len() != 1:
+            self.unknown(node.token)
+            return
+        let member = node.children.get(0)
+        let direct = true
+        loop member.kind != 'CallExpression':
+            if member.children.len() == 0:
+                return
+            direct := false
+            member := member.children.get(0)
+        let place = self.places.get(node.value)
+        if place is not OwnedPlace:
+            if self.places.len() > 0:
+                # Imported finisher metadata is needed before we can follow the call.
+                self.unknown(member.token)
+            return
+        let family = self.records.base(place.kind)
+        let builtin = family in ['list', 'set', 'array', 'map']
+        let storing = family == 'list' and member.value in ['append', 'insert', 'set'] or family == 'set' and member.value == 'add' or family in ['array', 'map'] and member.value == 'set'
+        self.together(member.children, storing ? 'store' : 'read')
+        let receiver = self.places.get(node.value)
+        if receiver is not OwnedPlace:
+            return
+        if receiver.ended is not None:
+            self.use(node, 'read')
+            return
+        if member.value == 'clone' and (builtin or self.records.has_core_method(place.kind, 'clone')):
+            self.problem(place, node.token, 'E0395', `is {place.word} and cannot have a copy`)
+            return
+        if builtin:
+            return
+        let method = self.owned_method(place, member.value)
+        if not direct or method is not Signature:
+            self.unknown(member.token)
+            return
+        if method.finish_parameter == 'self':
+            let running = self.running
+            if method.asynchronous and (running is not Node or running.token != node.token):
+                let text = ''.join(['is finished by `', member.value, '` only when the call runs: write `await` or `spawn` before the call'])
+                self.problem(receiver, member.token, 'E0395', text)
+                return
+            receiver.ended := member.token
+            receiver.reason := ''.join(['finished by `', member.value, '`'])
+        for effect in method.effects:
+            if effect != 'Blocking':
+                self.hold(member.token, ''.join(['a call that performs `', effect, '`']))
+
+    fn pipe_expression(self, node: Node, position: string) -> None:
+        let left = node.children.get(0)
+        let right = node.children.get(1)
+        if right.kind in ['Identifier', 'CallExpression'] and (self.finishers.contains(right.value) or right.value in ['min', 'max', 'abs', 'spawn', 'print', 'clone', 'Ok', 'Err']):
+            let arguments = [left]
+            for argument in right.children:
+                arguments.append(argument)
+            self.call(Node('CallExpression', right.value, node.token, arguments), position)
+            return
+        if right.kind == 'ClassMemberAccess' and right.value == '_' and left.kind == 'Identifier':
+            self.read_member(Node(right.kind, left.value, node.token, right.children))
+            return
+        self.unknown(node.token)

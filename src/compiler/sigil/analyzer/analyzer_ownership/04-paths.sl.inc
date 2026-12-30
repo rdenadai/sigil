@@ -1,0 +1,206 @@
+    fn binding_kind(self, declaration: Node) -> string:
+        for binding in self.bindings:
+            if binding.name == declaration.value and binding.scope == self.scope and binding.token.line == declaration.token.line and binding.token.column == declaration.token.column:
+                return binding.type_name
+        return ''
+
+    fn report_unfinished(self, place: OwnedPlace, token: Token, ending: string, suspended: bool = false, same_exit: bool = false) -> None:
+        if place.word != 'linear':
+            return
+        let names: list[string] = []
+        let layout = self.records.class_layouts.get(self.records.base(place.kind))
+        if layout is ClassLayout:
+            for ancestor in layout.order:
+                let owner = self.records.class_layouts.get(ancestor)
+                if owner is ClassLayout:
+                    for name in owner.methods.keys():
+                        let method = owner.methods.get(name)
+                        if method is ClassMethod and method.signature.finish_parameter == 'self' and not names.contains(name):
+                            names.append(name)
+        for signature in self.finishers.values():
+            if not self.local_names.contains(signature.name) and signature.finish_parameter != '' and signature.generics.names.len() == 0:
+                for index in 0..signature.parameters.len():
+                    if signature.parameters.get(index).value == signature.finish_parameter and signature.parameter_types.get(index) == place.kind:
+                        names.append(signature.name)
+        if place.kind.contains('[') and layout is not ClassLayout:
+            self.unknown(place.declared)
+            return
+        let help = ''.join(['Nothing with @finishes ends a value of ', place.kind, ', so a plain `let` fits; or return it or store it'])
+        if names.len() != 0:
+            let wrapped: list[string] = []
+            for name in names:
+                wrapped.append(''.join(['`', name, '`']))
+            let last = wrapped.pop() ?? ''
+            let listed = wrapped.len() == 0 ? last : `{', '.join(wrapped)} or {last}`
+            help := `Call {listed}, return it, or store it in another value`
+        self.problem(place, token, 'E0394', `is not finished {ending}`, help=help, suspended=suspended, same_exit=same_exit)
+
+    fn check_exit(self, token: Token, function_name: string, returned: bool) -> None:
+        let ending = returned ? 'when this `return` leaves the function' : ''.join(['at the end of `', function_name, '`'])
+        for place in self.places.values():
+            if place.ended is None:
+                self.report_unfinished(place, returned ? token : place.declared, ending)
+
+    fn snapshot(self, source: map[string, OwnedPlace]) -> map[string, OwnedPlace]:
+        let next: map[string, OwnedPlace] = {}
+        for name in source.keys():
+            let current = source.get(name)
+            if current is OwnedPlace:
+                let copied = OwnedPlace(name, current.kind, current.word, current.declared)
+                copied.ended := current.ended
+                copied.reason := current.reason
+                copied.held := current.held
+                next.set(name, copied)
+        return next
+
+    fn body(self, statements: list[Node], signature: Signature) -> bool:
+        for node in statements:
+            if self.result.issue is not None or self.result.unsupported is not None:
+                return false
+            if not self.statement(node, signature):
+                return false
+        return self.result.issue is None and self.result.unsupported is None
+
+    fn condition_name(self, condition: Node) -> string:
+        return condition.kind == 'Identifier' ? ''.join(['`', condition.value, '`']) : 'this condition'
+
+    fn branch(self, statements: list[Node], signature: Signature, before: map[string, OwnedPlace],
+              token: Token, reason: string) -> Option[OwnershipPath]:
+        self.places := self.snapshot(before)
+        let names = self.local_names
+        let scoped: set[string] = {}
+        for name in names:
+            scoped.add(name)
+        self.local_names := scoped
+        let reaches_end = self.body(statements, signature)
+        self.local_names := names
+        if not reaches_end:
+            return None
+        let after: map[string, OwnedPlace] = {}
+        for place in self.places.values():
+            if before.get(place.name) is None:
+                if place.ended is None:
+                    self.report_unfinished(place, place.declared, 'at the end of its block')
+            else:
+                after.set(place.name, place)
+        return OwnershipPath(after, token, reason)
+
+    fn conditional(self, node: Node, signature: Signature) -> bool:
+        let paths: list[OwnershipPath] = []
+        let next = self.snapshot(self.places)
+        let has_else = false
+        let otherwise = 'when no condition of this `if` is true'
+        for arm in node.children:
+            self.places := self.snapshot(next)
+            let suffix = 'when this `else` runs'
+            let body = arm.children
+            if arm.kind == 'ElseStatement':
+                has_else := true
+            else:
+                let condition = arm.children.get(0)
+                self.expression(condition, 'read')
+                next := self.snapshot(self.places)
+                let name = self.condition_name(condition)
+                suffix := `when {name} is true`
+                if node.children.len() == 1:
+                    otherwise := `when {name} is false`
+                body := arm.children.get(1).children
+            let path = self.branch(body, signature, next, arm.token, suffix)
+            if path is OwnershipPath:
+                paths.append(path)
+            if self.result.issue is not None or self.result.unsupported is not None:
+                return false
+        if not has_else:
+            paths.append(OwnershipPath(next, node.children.get(node.children.len() - 1).token, otherwise))
+        return self.merge_paths(paths)
+
+    fn literal_result_pattern(self, node: Node) -> string:
+        if node.kind == 'WildcardPattern':
+            return '_'
+        if node.kind == 'NoneLiteral':
+            return 'None'
+        if node.kind in ['IntegerLiteral', 'BooleanLiteral', 'IdentifierPattern']:
+            return node.value
+        if node.kind == 'ResultPattern' and node.children.len() == 1:
+            let payload = self.literal_result_pattern(node.children.get(0))
+            return payload == '' ? '' : `{node.value}({payload})`
+        return ''
+
+    fn merge_paths(self, paths: list[OwnershipPath]) -> bool:
+        if paths.len() == 0:
+            return false
+        self.places := self.snapshot(paths.get(0).places)
+        for name in self.places.keys():
+            let joined = self.places.get(name)
+            if joined is not OwnedPlace:
+                continue
+            let open: Option[OwnershipPath] = None
+            for path in paths:
+                let place = path.places.get(name)
+                if place is OwnedPlace:
+                    if place.ended is None and open is None:
+                        open := path
+                    else if place.ended is not None and joined.ended is None:
+                        joined.ended := place.ended
+                        joined.reason := place.reason
+                        joined.held := place.held
+            if joined.ended is not None and open is OwnershipPath:
+                self.report_unfinished(joined, open.token, open.reason)
+        return self.result.issue is None and self.result.unsupported is None
+
+    fn exit_inner_loop(self, node: Node) -> bool:
+        if self.loops.len() == 0:
+            self.unknown(node.token)
+            return false
+        let repeats = node.kind == 'ContinueStatement'
+        let reason = repeats ? 'when this `continue` runs' : 'when this `break` runs'
+        self.travel(OwnershipPath(self.snapshot(self.places), node.token, reason), self.loops.len(), false, repeats)
+        return false
+
+    fn repeat_loop(self, node: Node, signature: Signature) -> bool:
+        let bounded = node.kind == 'ForStatement'
+        let body = node.children.get(bounded ? 2 : 1).children
+        let condition = bounded ? [] : node.children.get(0).children
+        let first = self.snapshot(self.places)
+        let cycle = OwnershipLoop(first)
+        if bounded:
+            let source = node.children.get(1)
+            let range_syntax = source.kind == 'RangeExpression' or source.kind == 'CallExpression' and source.value == 'range'
+            if not self.builtin_loops.contains(purity_site(node)) or not range_syntax and self.mentions_owned(source):
+                self.unknown(source.token)
+                return false
+            for binding in node.children.get(0).children:
+                if self.places.get(binding.value) is not None or self.finishers.get(binding.value) is not None:
+                    self.unknown(binding.token)
+                    return false
+            self.expression(source, 'read')
+        self.loops.append(cycle)
+        if condition.len() != 0:
+            self.expression(condition.get(0), 'read')
+        let entry = self.snapshot(self.places)
+        let path = self.branch(body, signature, entry, node.token, 'when a turn of the loop ends')
+        let _ = self.loops.pop()
+        if path is OwnershipPath:
+            cycle.turns.append(path)
+        if self.result.issue is not None or self.result.unsupported is not None:
+            return false
+        let optional = bounded or condition.len() > 0
+        if optional:
+            cycle.breaks.insert(0, OwnershipPath(entry, node.token, 'when the loop ends'))
+        for turn in cycle.turns:
+            for place in turn.places.values():
+                let original = first.get(place.name)
+                let ended = place.ended
+                if original is not OwnedPlace or original.ended is not None or ended is not Token:
+                    continue
+                if not place.held:
+                    let witness = OwnedPlace(place.name, place.kind, place.word, place.declared)
+                    self.problem(witness, ended, 'E0395', `is {place.reason} in a loop that can run again`)
+                    return false
+                let read = cycle.reads.get(place.name)
+                if read is Token:
+                    self.problem(place, read, 'E0395', `cannot be used in the next turn of the loop after {place.reason}`)
+                    return false
+                if optional:
+                    cycle.breaks.get(0).places.set(place.name, place)
+        return self.merge_paths(cycle.breaks)

@@ -1,0 +1,135 @@
+from analyzer_patterns import irrefutable
+from lexer_core import Token
+from parser_ast import Node
+from analyzer_classes import ClassLayout, ClassMethod
+from analyzer_purity import purity_site
+from analyzer_records import RecordLayouts
+from analyzer_symbols import AnalysisIssue, Binding, Signature
+
+export record OwnershipResult:
+    issue: Option[AnalysisIssue] = None
+    unsupported: Option[Token] = None
+    additional: list[AnalysisIssue] = []
+
+class OwnedPlace:
+    pub name: string
+    pub kind: string
+    pub word: string
+    pub declared: Token
+    pub ended: Option[Token] = None
+    pub reason: string = ''
+    pub held: bool = false
+
+    fn new(name: string, kind: string, word: string, declared: Token):
+        self.name = name
+        self.kind = kind
+        self.word = word
+        self.declared = declared
+
+class OwnershipPath:
+    pub places: map[string, OwnedPlace]
+    pub token: Token
+    pub reason: string
+
+    fn new(places: map[string, OwnedPlace], token: Token, reason: string):
+        self.places = places
+        self.token = token
+        self.reason = reason
+
+class OwnershipLoop:
+    pub outer: map[string, OwnedPlace]
+    pub breaks: list[OwnershipPath] = []
+    pub turns: list[OwnershipPath] = []
+    pub reads: map[string, Token] = {}
+
+    fn new(outer: map[string, OwnedPlace]):
+        self.outer = outer
+
+class OwnedExit:
+    pub path: OwnershipPath
+    pub destination: int64
+    pub failure: bool
+    pub again: bool
+
+    fn new(path: OwnershipPath, destination: int64, failure: bool, again: bool):
+        self.path = path
+        self.destination = destination
+        self.failure = failure
+        self.again = again
+
+class OwnedTry:
+    pub before: map[string, OwnedPlace]
+    pub loop_depth: int64
+    pub catches: bool = false
+    pub cleans: bool = false
+    pub failures: list[OwnershipPath] = []
+    pub leaving: list[OwnedExit] = []
+
+    fn new(before: map[string, OwnedPlace], loop_depth: int64):
+        self.before = before
+        self.loop_depth = loop_depth
+
+class OwnershipWalker:
+    tries: list[OwnedTry] = []
+    running: Option[Node] = None
+    places: map[string, OwnedPlace] = {}
+    finishers: map[string, Signature]
+    local_names: set[string] = {}
+    loops: list[OwnershipLoop] = []
+    bindings: list[Binding]
+    scope: string
+    records: RecordLayouts
+    builtin_clone: bool
+    class_memberships: set[string]
+    builtin_loops: set[string]
+    result: OwnershipResult = OwnershipResult {}
+    additional: list[AnalysisIssue] = []
+
+    fn new(finishers: map[string, Signature], bindings: list[Binding], scope: string, records: RecordLayouts,
+           builtin_clone: bool, class_memberships: set[string], builtin_loops: set[string]):
+        self.finishers = finishers
+        self.bindings = bindings
+        self.scope = scope
+        self.records = records
+        self.builtin_clone = builtin_clone
+        self.class_memberships = class_memberships
+        self.builtin_loops = builtin_loops
+
+    fn unknown(self, token: Token) -> None:
+        if self.result.issue is None and self.result.unsupported is None:
+            self.result := OwnershipResult { unsupported: token }
+
+    fn problem(self, place: OwnedPlace, token: Token, code: string, message: string, help: string = '', suspended: bool = false, same_exit: bool = false) -> None:
+        if (self.result.issue is not None and not same_exit) or self.result.unsupported is not None:
+            return
+        let note = ''.join(['`', place.name, '` is declared on line ', string(place.declared.line)])
+        let ended = place.ended
+        if suspended:
+            note := `{note}. A handler can run the code after this call twice, or never`
+        else if ended is Token and place.held:
+            note := `{note}. A handler can run the code after the call on line {ended.line} twice, or never`
+        else if ended is Token:
+            note := `{note} and {place.reason} on line {ended.line}`
+        let issue = AnalysisIssue { token: token, code: code, message: ''.join(['`', place.name, '` ', message]), note: note, help: help }
+        if self.result.issue is None:
+            self.result := OwnershipResult { issue: issue }
+        else:
+            self.additional.append(issue)
+
+    fn use(self, node: Node, position: string) -> None:
+        let place = self.places.get(node.value)
+        if place is not OwnedPlace:
+            return
+        for cycle in self.loops:
+            if cycle.outer.get(place.name) is not None and cycle.reads.get(place.name) is None:
+                cycle.reads.set(place.name, node.token)
+        if place.held:
+            self.problem(place, node.token, 'E0395', `cannot be used after {place.reason}`)
+        else if place.ended is not None:
+            self.problem(place, node.token, 'E0395', `was {place.reason} above`)
+        else if position == 'alias':
+            self.problem(place, node.token, 'E0395', `is {place.word} and cannot have a second name`,
+                         help=''.join(['Use `', place.name, '` itself: this value has one name']))
+        else if position in ['return', 'store']:
+            place.ended := node.token
+            place.reason := position == 'return' ? 'returned' : 'stored in another value'
