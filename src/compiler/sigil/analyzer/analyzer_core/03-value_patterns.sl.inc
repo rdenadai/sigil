@@ -149,7 +149,7 @@
             if written is RecordLayout:
                 let owner = self.records.owner_of_variant(written.name)
                 if owner is EnumLayout and owner.name != enumeration.name:
-                    self.error(pattern.token, 'E0300', `'{pattern.value}' is a variant of {owner.source_name}, and the subject is {enumeration.name}`)
+                    self.error(pattern.token, 'E0300', `'{pattern.value}' is a variant of {owner.source_name}, and the subject is {enumeration.source_name}`)
                     return false
                 if owner is None:
                     self.error(pattern.token, 'E0376', `'{pattern.value}' is a type, not a variant`)

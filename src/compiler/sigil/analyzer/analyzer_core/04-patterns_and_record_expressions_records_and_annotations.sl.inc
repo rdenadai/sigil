@@ -58,7 +58,7 @@
                 if not self.check_variant_destination(enumeration, variant, result, placed, node.token):
                     return ''
                 if self.records.arguments(result).contains('Unknown'):
-                    self.open_variants.append(OpenVariant { label: layout.source_name, token: node.token })
+                    self.open_variants.append(self.open_variant(layout, enumeration, result, node.token))
                 self.annotate(node, result, variant=variant)
                 return result
             if node.value.contains('.'):
@@ -103,6 +103,18 @@
                     candidate := member
             return candidate
         return self.records.base(placed) == name ? placed : ''
+
+    fn open_variant(self, layout: RecordLayout, enumeration: EnumLayout, result: string, token: Token) -> OpenVariant:
+        let arguments: list[string] = []
+        for kind in self.records.arguments(result):
+            arguments.append(kind == 'Unknown' ? 'int32' : self.records.shown(kind, source_types=true))
+        let example = `{enumeration.source_name}[{', '.join(arguments)}]`
+        let label = layout.source_name
+        let variant = label.split('.').pop() ?? label
+        let advice = ''.join(['Give it a type, as in `let empty: ', example, ' = ', label, '`'])
+        if layout.fields.len() > 0:
+            advice := ''.join(['Give its type arguments: write `', example, '.', variant, '` in place of `', label, '`'])
+        return OpenVariant { label: label, token: token, advice: advice }
 
     fn enum_access(self, node: Node, expected: string, origin: Option[Node] = None) -> Option[string]:
         let owner = node.value
@@ -166,7 +178,7 @@
                         arguments.append('Unknown')
                 result := self.records.variant_result(enumeration, member.value, arguments)
                 if self.records.arguments(result).contains('Unknown'):
-                    self.open_variants.append(OpenVariant { label: layout.source_name, token: node.token })
+                    self.open_variants.append(self.open_variant(layout, enumeration, result, node.token))
             if not self.check_variant_destination(enumeration, member.value, result, placed, node.token):
                 return ''
             if selector is Node:
@@ -613,7 +625,7 @@
             let unsupported = self.records.unsupported_record_class(kind)
             if unsupported != '':
                 let noun = self.records.owner_of_variant(layout.name) is None ? 'Record' : 'Variant'
-                self.error(member.token, 'E0381', `{noun} field cannot store '{self.records.shown(unsupported)}'`)
+                self.error(member.token, 'E0381', `{noun} field cannot store '{self.records.shown(unsupported, source_types=true)}'`)
                 return
             if not layout.c_layout and self.records.stores_c_pointer(kind):
                 self.stored_pointer_error(`Field '{member.value}' of '{layout.source_name}'`, kind, node.token)

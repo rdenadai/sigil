@@ -563,7 +563,7 @@
             let shown = self.records.shown(left, source_types=true)
             self.check_order_effects(left, node.token, 'E0300', `Cannot compare {shown} with {shown}`)
             return 'bool'
-        self.error(node.token, 'E0300', `Cannot compare {left} with {right}`)
+        self.error(node.token, 'E0300', `Cannot compare {self.records.shown(left, source_types=true)} with {self.records.shown(right, source_types=true)}`)
         return ''
 
     fn homogeneous_number(self, kind: string, depth: int64) -> string:

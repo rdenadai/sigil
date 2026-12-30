@@ -467,7 +467,7 @@
         if self.records.has_open_enum(actual):
             if not annotated and first_variant < self.open_variants.len():
                 let opened = self.open_variants.get(first_variant)
-                self.error(opened.token, 'E0373', `Cannot infer the type of '{node.value}' from a variant`)
+                self.error(opened.token, 'E0373', `Cannot infer the type of '{node.value}' from a variant`, help=opened.advice)
             else:
                 self.skip(initializer.token)
             self.bind_declaration(node, '', None)

@@ -158,7 +158,7 @@
         if self.records.has_open_enum(kind):
             if first_variant < self.open_variants.len():
                 let opened = self.open_variants.get(first_variant)
-                self.error(opened.token, 'E0373', `Cannot infer the type of '{opened.label}'`)
+                self.error(opened.token, 'E0373', `Cannot infer the type of '{opened.label}'`, help=opened.advice)
             else:
                 self.skip(value.token)
             return ''
@@ -171,7 +171,7 @@
         if (not self.printable_junctions(kind) or
                 is_c_pointer(kind) and not self.records.contains(kind) or
                 self.records.contains_callable(kind) or self.records.holds_task(kind) or self.holds_cursor(kind)):
-            let message = `print does not support argument type '{self.records.shown(kind)}'`
+            let message = `print does not support argument type '{self.records.shown(kind, source_types=true)}'`
             if self.check_composite_text(kind, anchors.get(0), 'E0307', message, {}):
                 self.error(anchors.get(0), 'E0307', message)
             return ''

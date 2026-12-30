@@ -50,6 +50,7 @@ export record Annotation:
     selects_member: bool = false
 
 export record OpenVariant:
+    advice: string
     label: string
     token: Token
 

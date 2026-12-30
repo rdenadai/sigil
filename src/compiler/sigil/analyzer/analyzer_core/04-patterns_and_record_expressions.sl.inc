@@ -410,7 +410,8 @@
                            help='Remove the arm, or move it before the arms that cover its members')
                 return ''
             if enumeration is EnumLayout and unreachable_variant(pattern, subject, enumeration, patterns, self.records):
-                self.error(pattern.token, 'E0321', 'Match arm can never match: earlier arms cover every variant it selects')
+                self.error(pattern.token, 'E0321', 'Match arm can never match: earlier arms cover every variant it selects',
+                           help='Remove the arm, or move it before the arms that cover its variants')
                 return ''
             if arm.children.len() == 2:
                 patterns.append(pattern)
@@ -447,7 +448,8 @@
                 let shown = self.records.shown(subject, source_types=true)
                 let plural = missing.len() == 1 ? category : `{category}s`
                 let detail = `missing {plural}: {', '.join(missing)}`
-                let hint = ''.join(['Add an arm such as `', missing.get(0), ' => ...`, or a final `_` arm'])
+                let example = enumeration is EnumLayout ? self.missing_variant_example(enumeration, missing.get(0)) : missing.get(0)
+                let hint = ''.join(['Add an arm such as `', example, ' => ...`, or a final `_` arm'])
                 self.error(node.token, 'E0320', `match does not cover every {category} of {shown}`, note=detail, help=hint)
                 return ''
         if union_subject and not covered:

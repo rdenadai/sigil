@@ -20,3 +20,12 @@
         self.error(token, 'E0308', message,
                    note=`Variant '{layout.source_name}' does not declare a field named '{name}'`,
                    help=`Use one of the variant's declared fields`)
+
+    fn missing_variant_example(self, enumeration: EnumLayout, name: string) -> string:
+        let layout = self.records.get(enumeration.records.get(name, ''))
+        if layout is not RecordLayout or layout.fields.len() == 0:
+            return name
+        let fields: list[string] = []
+        for field in layout.fields:
+            fields.append(field.name)
+        return ''.join([name, ' { ', ', '.join(fields), ' }'])

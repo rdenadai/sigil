@@ -263,7 +263,8 @@
         if class_layout is ClassLayout and self.classes.get(self.records.base(kind)) is ClassLayout:
             return self.destructured_class(pattern, kind, class_layout, leaves, names)
         if symbol is not RecordLayout or written is not RecordLayout or symbol.name != written.name:
-            self.error(pattern.token, 'E0376', 'Record pattern does not match subject')
+            let advice = self.records.enum_type(kind) is EnumLayout ? 'Use `match`: the value may hold another variant' : ''
+            self.error(pattern.token, 'E0376', 'Record pattern does not match subject', help=advice)
             return false
         let seen: set[string] = {}
         let arguments = self.records.bindings(symbol, kind)
