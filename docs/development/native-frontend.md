@@ -200,6 +200,69 @@ compile-time conditions. Keep those results separate from the check comparison.
 Report a rerun of earlier failures as a subset until the complete selection
 has run again on the same compiler revision.
 
+#### Reproduce known differences from the reference
+
+The following checks use the same stage 2 binary as the comparison above.
+Keep the Python oracle unchanged so that differences remain visible.
+
+```sh
+uv run pytest tests/comptime/test_names.py::test_the_names_of_the_function_around_an_expression \
+    tests/comptime/test_evaluation.py::test_a_collection_that_the_program_changes_is_not_known
+SIGIL_NATIVE_CODEGEN="$compiler" SIGIL_NATIVE_FRONTEND="$compiler" \
+    SIGIL_STANDALONE_E2E="$compiler" SIGIL_SANITIZED_RUNTIME_ARCHIVE="$compiler.runtime.asan.a" \
+    uv run pytest -m e2e tests/frontend/test_native_associated_purity.py \
+    tests/frontend/test_native_generic_purity.py tests/frontend/test_native_bound_inference.py \
+    tests/frontend/test_native_comptime_check.py::test_native_build_reads_only_unchanged_constant_collections \
+    tests/e2e/test_native_pure_comptime.py
+```
+
+To reproduce a diagnostic directly, save the generated source from the test
+as `main.sl`. With the adapter variables unset, compare
+`uv run sigilc --check --format=json main.sl` with
+`"$compiler" check --format=json main.sl`. Then compare
+`uv run sigilc --build-dir build/reference main.sl` with
+`"$compiler" build --build-dir build/native main.sl`.
+
+Three differences concern the Python checker's view of `comptime`. Full
+Python evaluation and the native compiler agree in all three cases.
+
+- A pure lambda in `ap(lambda n: int64 => n + 1, n)` shadows the enclosing
+  constant `n`. Python check reports E0393. Both builds produce `4`. Replacing
+  the body with a call that prints gives E0405 in both compilers.
+- For each of `[1, 2]` and `![1, 2]`, a write through an alias changes the
+  contents of `SHARED`. Python check misses the write. Full evaluation and
+  native check report E0405 at the compile-time read. Replacing the write
+  with a read lets the native program print `2`.
+
+Three other differences affect both check and build. The native compiler
+keeps the type information needed to distinguish these cases.
+
+- **Associated types.** Two sources declare an associated `Item`. Python
+  reports E0393 for `?.to_string` on either source. The native compiler
+  accepts the integer source and reports E0393 for `Loud.to_string` on the
+  source whose implementation changes module state.
+- **Generic overrides.** At the conversion of `Box[T]` to `Base`, the native
+  compiler checks the concrete override. It accepts `Good.show` and reports
+  E0393 for `Bad.show`. Python also checks `?.show` after losing `T`, which
+  rejects the valid program and duplicates the error for the invalid one.
+- **Multiple bounds.** With `Source[E] & Sink[E]`, Python can report E0373
+  even when both bounds determine `string`. The native compiler infers the
+  shared type in either order, reports E0304 on conflicting implementations
+  and reports E0373 when neither supplies evidence. In the negative example
+  in `tests/analyzer/test_bound_inference.py`, this lets the compiler reach
+  the incompatible assignment of `Option[string]` to `Option[bool]` (E0300).
+
+One capture rule still needs a language decision.
+[SEP-007](../proposals/007-functions.md) prohibits assigning to a captured
+variable and permits changing a field on a captured object. Python permits
+a postfix update of a captured scalar in
+`tests/e2e/test_native_unary_ternary.py::test_postfix_updates_captured_variable`.
+Native check and build reject it with E0366, consistent with
+`test_native_rejects_postfix_in_a_return_on_a_captured_name` in
+`tests/frontend/test_native_local_function_analysis.py`. Both implementations
+currently allow the corresponding captured junction update in
+`tests/e2e/junctions/test_operators.py`. Track this as an unresolved difference.
+
 ### Check compile-time evaluation in the standalone executable
 
 On Linux x86-64 the native analyzer forks a child for each explicit
