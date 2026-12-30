@@ -617,10 +617,6 @@
                 self.inherit_constructor(layout)
         for generated in self.refinement_functions(nodes):
             self.generated_functions.append(generated)
-        for generated in self.add_record_derives(nodes):
-            self.generated_functions.append(generated)
-        for generated in self.generated_functions:
-            nodes.append(generated)
         let invoked: set[string] = {}
         let scanned = false
         # An invalidated length is a known module name, not an unknown type.
@@ -647,6 +643,13 @@
                     self.error(routine.token, 'E0332', `{category} '{routine.value}' cannot be decorated`)
             else:
                 scanned := self.track_module_numbers(node, nodes, invoked, scanned)
+        # A field whose length depends on comptime can add an initializer
+        # during registration. Derive and register helpers after all fields exist.
+        for generated in self.add_record_derives(nodes):
+            self.generated_functions.append(generated)
+        for generated in self.generated_functions:
+            nodes.append(generated)
+            self.register_with_lengths(generated, final_numbers)
         self.signature_phase := false
         # Numeric suffix templates can call the generated refinement cast.
         self.bind_refinement_functions(nodes)
