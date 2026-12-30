@@ -340,7 +340,7 @@
                 return
             required_effects := declared
             if node.kind == 'MainDeclaration' and required_effects.len() != 0 and required_effects != ['Blocking']:
-                self.skip(node.token)
+                self.error(node.token, 'E0375', 'User effects cannot escape the program entry point')
                 return
             let header = body.get(3)
             if header.children.len() > 0:

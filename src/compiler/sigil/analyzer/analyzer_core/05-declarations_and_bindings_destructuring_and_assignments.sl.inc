@@ -463,6 +463,8 @@
             let target_signature = self.written_callable_target(value)
             if target_signature is Signature:
                 required := self.required_arguments(target_signature.parameters)
+                if self.records.base(target.type_name) == 'Callable' and not callable_effects(target.type_name).contains('Blocking'):
+                    self.callback_reassignments.append(FunctionReference(target_signature, node.token))
             let stored = self.bindings.get(index)
             self.bindings.set(index, Binding { ...stored, callable_kind: actual, callable_required: required })
         if left.value == 'self':

@@ -52,6 +52,8 @@
         let enclosing_default = self.collecting_effects
         self.collecting_effects := None
         let enclosing_effects = self.lambda_effects
+        let enclosing_inference = self.infer_lambda_blocking
+        self.infer_lambda_blocking := effects.value == '' and target == ''
         let enclosing_handlers = self.effect_coverage
         let enclosing_finally = self.finally_depth
         let outer_numbers = self.known_integers
@@ -93,6 +95,7 @@
         self.scope := scope
         self.lambda_depth -= 1
         self.lambda_effects := enclosing_effects
+        self.infer_lambda_blocking := enclosing_inference
         self.collecting_effects := enclosing_default
         self.effect_coverage := enclosing_handlers
         self.finally_depth := enclosing_finally

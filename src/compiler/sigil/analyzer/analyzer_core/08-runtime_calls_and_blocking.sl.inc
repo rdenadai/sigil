@@ -23,7 +23,9 @@
             collecting.add('Blocking')
             self.annotate(node, 'string', '@blocking-input')
             return 'string'
-        if self.lambda_depth > 0 and self.lambda_effects.contains('Blocking'):
+        if self.lambda_depth > 0 and (self.infer_lambda_blocking or self.lambda_effects.contains('Blocking')):
+            if not self.lambda_effects.contains('Blocking'):
+                self.lambda_effects.append('Blocking')
             self.annotate(node, 'string', '@blocking-input')
             return 'string'
         if self.lambda_depth > 0 or self.current_signature is None and self.current_class != '':
@@ -83,6 +85,10 @@
             self.error(signature.token, 'E0328', 'A generator cannot call a function with effects {Blocking}',
                        note='Pulling a value from an Iterator cannot block or perform an effect')
 
+    infer_lambda_blocking: bool = false
+    tracked_references: set[string] = {}
+    callback_reassignments: list[FunctionReference] = []
+
     fn remember_callable(self, index: int64, value: Node) -> None:
         if value.kind == 'Parenthesized':
             self.remember_callable(index, value.children.get(0))
@@ -94,7 +100,7 @@
         let target = self.top_level_routine(value)
         let sources = self.blocking_sources.get(index, [])
         if target is Signature:
-            sources.append(target)
+            sources.append(FunctionReference(target, value.token))
         else if value.kind == 'Identifier':
             let original = self.lookup(value.value)
             if original != index:
@@ -107,7 +113,9 @@
         # earlier call on the next iteration, including through nested loops.
         for index in self.indirect_calls.keys():
             let linked: set[string] = {}
-            for target in self.blocking_sources.get(index, []):
+            for source in self.blocking_sources.get(index, []):
+                self.tracked_references.add(`{source.token.line}.{source.token.column}`)
+                let target = source.target
                 if not linked.add(`{target.module_name}:{target.name}`):
                     continue
                 for call in self.indirect_calls.get(index, []):
@@ -145,9 +153,13 @@
                 let described = ''.join([reference.target.name, ' & {Blocking}'])
                 self.error(reference.token, 'E0300', `Cannot assign {described} to callable`,
                            note='The declaration requires callable', help='Provide a value of type callable')
+        for write in self.callback_reassignments:
+            if write.target.blocking:
+                self.error(write.token, 'E0300', `Cannot assign {write.target.name} & \{Blocking\} to callable`)
         if self.errors.len() == 0:
             for reference in self.function_references:
-                if reference.target.blocking:
+                let site = `{reference.token.line}.{reference.token.column}`
+                if reference.target.blocking and not self.tracked_references.contains(site):
                     self.skip(reference.token)
 
     fn pipe_type(self, node: Node, expected: string) -> string:

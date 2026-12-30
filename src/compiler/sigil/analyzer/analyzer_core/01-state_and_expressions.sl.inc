@@ -102,7 +102,7 @@ export class ScalarAnalysis:
     pure_callbacks: list[FunctionReference] = []
     pure_bound_callbacks: list[Annotation] = []
     callable_initializers: map[int64, Signature] = {}
-    blocking_sources: map[int64, list[Signature]] = {}
+    blocking_sources: map[int64, list[FunctionReference]] = {}
     indirect_calls: map[int64, list[FunctionReference]] = {}
     pure_aliases: map[int64, Token] = {}
     callable_writes: map[int64, list[Signature]] = {}

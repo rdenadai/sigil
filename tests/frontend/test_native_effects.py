@@ -526,3 +526,33 @@ fn blocked() -> string:
     assert result.returncode == 0, result.stderr
     diagnostics = json.loads(result.stdout)["diagnostics"]
     assert [(d["code"], d["line"], d["message"]) for d in diagnostics] == reference
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        "let action = true ? blocked : blocked\n    return action()",
+        "for action in [blocked]:\n        return action()\n    return ''",
+        "let action = lambda -> string => input()\n    return action()",
+        "let action = lambda -> string => input()\n    return 'ready'",
+    ],
+)
+def test_native_sync_indirect_blocking_effects(native_check_binary: Path, tmp_path: Path, body: str) -> None:
+    from tests.analyzer.purity.programs import errors
+
+    source = f"""fn main() -> None:
+    let pure: Callable[string] = caller
+
+fn caller() -> string:
+    {body}
+
+fn blocked() -> string:
+    return input()
+"""
+    reference = errors(tmp_path, source)
+    assert len(reference) == (0 if "ready" in body else 1)
+    (tmp_path / "main.sl").write_text(source)
+    result = run_check(native_check_binary, tmp_path, "--format=json", "main.sl")
+    assert result.returncode == 0, result.stderr
+    diagnostics = json.loads(result.stdout)["diagnostics"]
+    assert [(d["code"], d["line"], d["message"]) for d in diagnostics] == reference
