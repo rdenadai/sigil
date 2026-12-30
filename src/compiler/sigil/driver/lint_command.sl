@@ -16,7 +16,7 @@ from lint_structure import structure_findings
 from parser_ast import Node
 from project_manifest import read_metadata
 from source_project import load_project
-from source_targets import directory_sources
+from source_targets import directory_sources, read_target
 from source_unit import parse_source
 
 const USAGE = 'usage: sigil lint [--fix] [--format=text|json] [path ...]'
@@ -78,10 +78,28 @@ fn lint_diagnostics(run: LintRun, filename: string, lines: list[string], finding
         let report = SourceFailure { message: '', filename: filename, lines: lines, entries: findings }
         let _ = io.stdout().write(diagnostic_text(filename, report))
 
-fn lint_failure(run: LintRun, issue: Error) -> None:
+# The entry belongs to the CLI. A dependency is named relative to the
+# module root even if the entry was supplied as an absolute path.
+fn lint_display(source: string, issue: SourceFailure) -> string:
+    let file = issue.filename
+    if source == '' or file.starts_with('<'):
+        return file
+    let entry = path.normalize(source)
+    if issue.project_root != '':
+        entry := match path.absolute(entry):
+            Ok(value) => path.normalize(value)
+            Err(_) => entry
+    if entry == path.normalize(file):
+        return source
+    let root = issue.project_root == '' ? path.parent(entry) : issue.project_root
+    return path.relative(file, root) ?? file
+
+fn lint_failure(run: LintRun, issue: Error, source: string = '') -> None:
     run.status := 1
     if issue is SourceFailure:
-        lint_diagnostics(run, issue.filename, issue.lines, issue.entries)
+        if not run.json and source != '':
+            print(`{source}: not linted; it does not compile`)
+        lint_diagnostics(run, lint_display(source, issue), issue.lines, issue.entries)
     else:
         let _ = io.stderr().write_line(`Error: {issue.message}`)
 
@@ -130,12 +148,9 @@ fn failed_fix(run: LintRun, filename: string, lines: list[string], findings: lis
     lint_diagnostics(run, filename, lines, findings)
 
 fn lint_file(run: LintRun, filename: string) -> Result[None, Error]:
-    let info = try fs.info(filename, follow=false)
-    if info.kind != 'file' or path.extension(filename).lower() != '.sl':
-        return Err(CodegenError { message: `Expected a regular .sl file: '{filename}'` })
+    let source = try read_target(filename)
     let config = try config_for(run, filename)
-    let original = run.fix ? try read_metadata(filename, filename, false, document='source') : None
-    let units = try load_project(filename, replacement=original)
+    let units = try load_project(filename, replacement=source.text)
     let entry = units.get(units.len() - 1)
     let nodes = try parse_source(entry.source, filename)
     let findings = name_findings(nodes, entry.source, entry.analysis.annotations)
@@ -152,8 +167,8 @@ fn lint_file(run: LintRun, filename: string) -> Result[None, Error]:
         for item in comptime_findings(nodes, entry.analysis):
             findings.append(item)
     let filtered = apply_config(filename, entry.source, findings, config)
-    if original is string:
-        let fixed = fix_source(filename, original, info.mode, nodes, filtered)
+    if run.fix:
+        let fixed = fix_source(filename, source.text, source.mode, nodes, filtered)
         match fixed:
             Ok(value) => lint_diagnostics(run, filename, value.lines, value.findings)
             Err(issue) => failed_fix(run, filename, entry.source, filtered, issue)
@@ -162,14 +177,16 @@ fn lint_file(run: LintRun, filename: string) -> Result[None, Error]:
     return Ok(None)
 
 fn lint_target(run: LintRun, filename: string) -> Result[None, Error]:
-    let info = try fs.info(filename, follow=false)
-    if info.kind != 'directory':
+    let directory = match fs.info(filename, follow=false):
+        Ok(info) => info.kind == 'directory'
+        Err(_) => false
+    if not directory:
         return lint_file(run, filename)
     for source in try directory_sources(filename):
         let result = lint_file(run, source)
         match result:
             Ok(_) => None
-            Err(issue) => lint_failure(run, issue)
+            Err(issue) => lint_failure(run, issue, source)
     return Ok(None)
 
 fn run_lint(options: LintOptions) -> int32:
@@ -181,7 +198,7 @@ fn run_lint(options: LintOptions) -> int32:
         let result = lint_target(run, filename)
         match result:
             Ok(_) => None
-            Err(issue) => lint_failure(run, issue)
+            Err(issue) => lint_failure(run, issue, filename)
     if run.json:
         let filename = options.paths.len() == 1 ? options.paths.get(0) : ''
         print(diagnostic_json(filename, filename, run.findings))
