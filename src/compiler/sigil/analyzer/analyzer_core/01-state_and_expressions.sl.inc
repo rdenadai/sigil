@@ -1,3 +1,4 @@
+import std.formats.encoding as encoding
 import std.formats.regex as regex
 from std.formats.regex import RegexError
 from source_text import decode_source_text

@@ -249,28 +249,8 @@
             Err(problem) => self.comptime_failure(node, problem)
 
     fn keep_comptime(self, node: Node, value: ConstantValue) -> string:
-        let pending = [value]
-        let size: int64 = 0
-        loop pending.len() > 0:
-            let part = pending.remove(pending.len() - 1)
-            if part.regex_program is not None:
-                self.error(node.token, 'E0407', 'native comptime cannot embed a compiled regex program')
-                return ''
-            if part.regex_match is not None:
-                self.error(node.token, 'E0407', 'native comptime cannot embed a regex match')
-                return ''
-            if self.records.base(part.kind) == 'Result':
-                self.error(node.token, 'E0407', 'native comptime cannot embed a Result inside this value yet')
-                return ''
-            if self.records.class_layouts.get(self.records.base(part.kind)) is ClassLayout:
-                self.error(node.token, 'E0407', 'native comptime cannot embed a class inside this value yet')
-                return ''
-            size += 8 + part.text.len()
-            if size > 1048576 or pending.len() + part.items.len() > 131072:
-                self.error(node.token, 'E0409', 'the value is larger than 1 MiB')
-                return ''
-            for item in part.items:
-                pending.append(item)
+        if self.check_constant_size(node.token, value, 0, 1048576) < 0:
+            return ''
         self.comptime_values.set(constant_site(node), value)
         return value.kind
 
