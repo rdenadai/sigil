@@ -104,6 +104,10 @@
         return Ok(false)
 
     fn statement(self, node: Node) -> Result[bool, CodegenError]:
+        if self.resumable is ResumableFrames:
+            let hoisted = self.resumable_hoisted(node)
+            if hoisted is Node:
+                return self.hoisted_statement(node, hoisted)
         if node.kind == 'EllipsisLiteral':
             return Ok(false)
         if node.kind == 'EffectCleanup':

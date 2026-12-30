@@ -277,6 +277,59 @@ class EffectSuspension:
         self.capture_tail_call = capture_tail_call
         self.accumulator = accumulator
 
+# A point where a resumable function leaves: a perform, or a call that runs in
+# the child frame that `child` holds.
+class ResumableState:
+    pub slots: list[StorageSlot]
+    pub callee: string = ''
+    pub child: string = ''
+
+    fn new(slots: list[StorageSlot], callee: string = '', child: string = ''):
+        self.slots = slots
+        self.callee := callee
+        self.child := child
+
+class ResumableFrames:
+    pub keys: list[string] = []
+    pub operations: list[Signature] = []
+    pub states: list[ResumableState] = []
+    pub emitted: set[string] = {}
+    pub root: string = ''
+
+    fn new():
+        self.keys := []
+
+    fn key_set(self) -> set[string]:
+        let found: set[string] = {}
+        for item in self.keys:
+            found.add(item)
+        return found
+
+    # The same operations, for the states of one more function.
+    fn nested(self) -> ResumableFrames:
+        let other = ResumableFrames()
+        other.keys := self.keys
+        other.operations := self.operations
+        other.emitted := self.emitted
+        other.root := self.root
+        return other
+
+class ResumableShape:
+    pub type_name: string
+    pub size: string
+    pub fields: map[string, int64]
+
+    fn new(type_name: string, size: string, fields: map[string, int64]):
+        self.type_name = type_name
+        self.size = size
+        self.fields = fields
+
+    fn addresses(self, frame: string) -> list[string]:
+        let lines: list[string] = []
+        for name, index in self.fields:
+            lines.append(`    {name} = getelementptr inbounds {self.type_name}, ptr {frame}, i32 0, i32 {index}`)
+        return lines
+
 class ScalarFunction:
     lines: list[string] = []
     allocations: list[string] = []
@@ -303,6 +356,7 @@ class ScalarFunction:
     effect_returns: bool = false
     effect_clause_output: Option[EffectClauseOutput] = None
     effect_resumption: Option[EffectResumption] = None
+    resumable: Option[ResumableFrames] = None
     staged_abort: string = ''
     feedback_tail: Option[Node] = None
     consuming_resumes: set[string] = {}

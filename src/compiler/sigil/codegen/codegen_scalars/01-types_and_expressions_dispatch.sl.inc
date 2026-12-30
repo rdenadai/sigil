@@ -74,6 +74,14 @@
             return Ok(copy)
         if node.kind == 'EffectWriteInput':
             return self.expression(node.children.get(0))
+        if self.resumable is ResumableFrames:
+            if node.kind in ['CallExpression', 'ClassMemberAccess']:
+                let callee = try self.resumable_callee(node)
+                if callee is Signature:
+                    return self.emit_resumable_call(node, callee)
+            let held = try self.resumable_binary(node)
+            if held is Operand:
+                return Ok(held)
         # Peel left-associated integer expressions without reordering operands
         # or losing individual overflow checks and proof locations.
         if node.kind == 'BinaryExpression' and node.token.kind in ['+', '-', '*']:

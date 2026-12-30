@@ -31,7 +31,7 @@
     fn collection_for(self, node: Node, source: Node, family: string, element: string, associated: string = '') -> Result[bool, CodegenError]:
         let initial = try self.expression(source)
         let owned = Operand { kind: initial.kind, value: self.retain(initial), owned: true }
-        self.hold_temporary(owned)
+        let holder = self.hold_temporary(owned)
         let checks = self.prepare_loop_contracts(leading_contracts(node.children.get(2).children))
         let bindings = node.children.get(0).children
         let read_associated = family == 'map' and bindings.len() == 2 and bindings.get(1).kind != 'WildcardPattern'
@@ -49,6 +49,9 @@
         try self.check_loop_header(checks)
         let index = self.output(`load i64, ptr {index_slot}`)
         let length = ''
+        # A resumed frame enters the loop without the values above it.
+        if self.resumable is ResumableFrames:
+            owned := Operand { ...owned, value: self.output(`load {self.layouts.llvm_type(owned.kind)}, ptr {holder}`) }
         if family == 'junction':
             self.native_declarations.set('sigil_junction_length', 'declare i64 @sigil_junction_length(ptr)')
             length := self.output(`call i64 @sigil_junction_length(ptr {owned.value})`)
@@ -88,6 +91,8 @@
         self.lines.append(`    store i64 {next}, ptr {index_slot}`)
         self.lines.append(`    br label %{condition}`)
         self.lines.append(`{done}:`)
+        if self.resumable is ResumableFrames:
+            owned := Operand { ...owned, value: self.output(`load {self.layouts.llvm_type(owned.kind)}, ptr {holder}`) }
         let _ = self.managed_slots.pop()
         self.release(owned)
         return Ok(false)
@@ -309,6 +314,9 @@
         let position = self.entry_slot('i64')
         let active = self.entry_slot('i1')
         let remaining = self.entry_slot('i64')
+        let stride = self.resumable is ResumableFrames ? self.entry_slot('i64') : ''
+        if stride != '':
+            self.lines.append(`    store i64 {bounds.stride}, ptr {stride}`)
         let label = self.next_label()
         let condition = `range_test{label}`
         let body = `range_body{label}`
@@ -339,11 +347,12 @@
                           [Operand { kind: element, value: value }])
         self.lines.append(`{step}:`)
         let old = self.output(`load i64, ptr {position}`)
+        let by = stride == '' ? bounds.stride : self.output(`load i64, ptr {stride}`)
         let next = ''
         if checks.len() != 0:
             # A final contract can observe the first value outside the
             # range, but only when that value fits in the counter.
-            let stepped = self.output(`call \{ i64, i1 \} @llvm.sadd.with.overflow.i64(i64 {old}, i64 {bounds.stride})`)
+            let stepped = self.output(`call \{ i64, i1 \} @llvm.sadd.with.overflow.i64(i64 {old}, i64 {by})`)
             let overflowed = self.output(`extractvalue \{ i64, i1 \} {stepped}, 1`)
             let overflow = `range_overflow{label}`
             self.lines.append(`    br i1 {overflowed}, label %{overflow}, label %{next_block}`)
@@ -354,7 +363,7 @@
             next := self.output(`extractvalue \{ i64, i1 \} {stepped}, 0`)
         else:
             # The only value allowed to wrap is the unused last update.
-            next := self.output(`add i64 {old}, {bounds.stride}`)
+            next := self.output(`add i64 {old}, {by}`)
         let count = self.output(`load i64, ptr {remaining}`)
         let after = self.output(`sub i64 {count}, 1`)
         let again = self.output(`icmp ne i64 {count}, 0`)
