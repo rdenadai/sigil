@@ -104,6 +104,8 @@ record NativeTestCase:
 class NativeTestFile:
     pub filename: string
     pub source: string
+    # The path as the command line gave it, which the report headers repeat.
+    pub written: string = ''
     pub cases: list[NativeTestCase]
     pub build: BuildPlan
     pub verification_units: list[CompileUnit] = []
@@ -554,7 +556,18 @@ fn discover_tests(target: string, supplied: string) -> Result[list[string], Erro
         return Err(CodegenError { message: `Expected a regular .sl file or directory: '{target}'` })
     return Ok([target])
 
-fn collect_file(options: BuildOptions, suite: TestPlan, target: string) -> Result[None, Error]:
+# Keep the path of the argument, without the empty and '.' components.
+fn written_path(argument: string, relative: string = '') -> string:
+    let parts: list[string] = []
+    for part in `{argument}/{relative}`.split('/'):
+        if part != '' and part != '.':
+            parts.append(part)
+    let joined = '/'.join(parts)
+    if argument.starts_with('/'):
+        return `/{joined}`
+    return joined == '' ? '.' : joined
+
+fn collect_file(options: BuildOptions, suite: TestPlan, target: string, argument: string) -> Result[None, Error]:
     let source = try path.absolute(options.source)
     try prepare_packages_for_build(source)
     let units = try load_project(source)
@@ -591,6 +604,8 @@ fn collect_file(options: BuildOptions, suite: TestPlan, target: string) -> Resul
             options.directory := folder
         let plan = try make_plan(options, tests=TestCompilation(units, names))
         let file = NativeTestFile(test_display(source), source, cases, plan)
+        let below = source == target ? '' : path.relative(source, target)
+        file.written := below is string ? written_path(argument, below) : file.filename
         if options.verify:
             file.verification_units := units
         suite.tests.append(file)
@@ -599,10 +614,11 @@ fn collect_file(options: BuildOptions, suite: TestPlan, target: string) -> Resul
 fn collect_tests(options: BuildOptions, suite: TestPlan) -> Result[None, Error]:
     let target = try path.absolute(options.source)
     let directory = options.directory
-    for source in try discover_tests(target, options.source):
+    let argument = options.source
+    for source in try discover_tests(target, argument):
         options.source := source
         options.directory := directory
-        try collect_file(options, suite, target)
+        try collect_file(options, suite, target, argument)
     return Ok(None)
 
 fn test_option_error(suite: TestPlan, message: string) -> TestPlan:
@@ -745,7 +761,7 @@ export async fn finish_tests(suite: TestPlan) -> int32:
             let count = file.cases.len()
             let noun = count == 1 ? 'test' : 'tests'
             let seed = seeds ? ` with seed {suite.properties.seed}` : ''
-            write_report(1, `running {count} {noun} from {file.filename}{seed}\n`)
+            write_report(1, `running {count} {noun} from {file.written}{seed}\n`)
         for index in 0..file.cases.len():
             if suite.fail_fast and failures != 0:
                 break
@@ -768,7 +784,7 @@ export async fn finish_tests(suite: TestPlan) -> int32:
             else:
                 failures += 1
             if suite.json or not succeeded:
-                results.append(TestOutcome { ...result, source: file.filename })
+                results.append(TestOutcome { ...result, source: file.written })
             if not suite.json:
                 report_case(result)
         cleanup(file.build)
