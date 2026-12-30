@@ -57,6 +57,9 @@
             if self.peek().kind != 'NEWLINE' and self.peek().kind != 'EOF' and self.peek().kind != 'DEDENT':
                 values.append(try self.expression(1, 0))
             try self.line_end(values.len() == 0 ? None : values.get(0))
+            # `abort` is already terminal, so `return` adds nothing.
+            if values.len() != 0 and values.get(0).kind == 'AbortExpression':
+                return Ok(values.get(0))
             return Ok(Node('ReturnStatement', token.kind, token, values))
         if token.kind == 'YIELD':
             let _ = self.advance()
