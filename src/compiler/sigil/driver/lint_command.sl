@@ -10,6 +10,7 @@ from lexer_core import source_lines
 from lint_fix import finding_position, fix_calls, fix_imports
 from lint_names import name_findings
 from lint_purity import pure_findings
+from lint_recursion import recursion_findings
 from lint_safety import safety_findings
 from lint_structure import structure_findings
 from parser_ast import Node
@@ -139,6 +140,8 @@ fn lint_file(run: LintRun, filename: string) -> Result[None, Error]:
     let nodes = try parse_source(entry.source, filename)
     let findings = name_findings(nodes, entry.source, entry.analysis.annotations)
     for item in structure_findings(nodes, entry.source):
+        findings.append(item)
+    for item in recursion_findings(nodes, entry.analysis):
         findings.append(item)
     for item in safety_findings(nodes, entry.analysis):
         findings.append(item)
