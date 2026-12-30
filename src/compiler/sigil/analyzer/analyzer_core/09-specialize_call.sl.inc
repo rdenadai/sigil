@@ -106,6 +106,16 @@
                         continue
                 if actual == '':
                     return ''
+                # A Sender establishes the channel element type. The
+                # following messages are checked against it, including
+                # literals placed inside a union or option.
+                if (index == 0 and self.records.base(written) == 'sigil_module_3_std_10_concurrent_6_worker___Sender' and
+                    self.records.base(actual) == self.records.base(written)):
+                    let parameter = self.records.arguments(written).get(0)
+                    if signature.generics.names.contains(parameter.replace('$', '')) and not fixed.contains(parameter):
+                        let payload = self.records.arguments(actual).get(0)
+                        bindings.set(parameter, payload)
+                        fixed.set(parameter, payload)
                 if json:
                     bindings.set(written, JSON_TYPE)
                     fixed.set(written, JSON_TYPE)
