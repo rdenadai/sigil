@@ -163,6 +163,10 @@
                     cursor += 1
                     loop cursor < statements.len():
                         let step = statements.get(cursor)
+                        if step.kind == 'CallExpression' and step.value == 'print' and self.suspension_input_call(step):
+                            body.append(step)
+                            cursor += 1
+                            continue
                         if step.kind != 'VariableDeclaration' or step.children.len() == 0:
                             break
                         let value = step.children.get(step.children.len() - 1)

@@ -561,3 +561,137 @@
         if counted is not Node or self.literal_resume_indices(counted).len() != 1:
             return []
         return [next, finish]
+
+    # An iteration's destructuring suffix is private to its block.
+    # Preserve all component evaluations, even discarded ones, and use
+    # distinct slots for the same source names in successive iterations.
+    fn supports_tuple_tail(self, body: list[Node], name: string) -> bool:
+        if (body.len() not in [3, 4] or body.get(0).children.get(0).value != name or
+            body.get(1).children.len() != 2):
+            return false
+        let tuple_value = body.get(1).children.get(0)
+        let pattern = body.get(1).children.get(1)
+        if (tuple_value.kind != 'TupleLiteral' or pattern.kind != 'TuplePattern' or
+            tuple_value.children.len() != pattern.children.len()):
+            return false
+        for index in 0..pattern.children.len():
+            let binding = pattern.children.get(index)
+            let component = tuple_value.children.get(index)
+            if (binding.kind not in ['IdentifierPattern', 'WildcardPattern'] or binding.value == name or
+                not self.suspension_prefix_expression(component) or not self.suspension_type(self.node_kind(component))):
+                return false
+        if body.len() == 4:
+            let middle = body.get(2)
+            if (not self.stage_literal(middle, {}) and
+                (middle.kind != 'PerformExpression' or middle.children.len() != 1 or not self.suspension_type(self.node_kind(middle)))):
+                return false
+        let echo = body.get(body.len() - 1)
+        return (echo.kind == 'CallExpression' and echo.value == 'print' and self.suspension_input_call(echo) and
+                not self.references_loop_index([echo], name))
+
+    fn stage_tuple_tail(self, body: list[Node], name: string, value: Node, output: list[Node], placeholders: list[string]) -> None:
+        let tuple_value = body.get(1).children.get(0)
+        let pattern = body.get(1).children.get(1)
+        let echo = body.get(body.len() - 1)
+        for index in 0..pattern.children.len():
+            let binding = pattern.children.get(index)
+            let component = self.replace_lambda_parameter(tuple_value.children.get(index), name, value)
+            let kept = self.stage_binding(component, self.node_kind(component), output, placeholders)
+            if binding.kind == 'IdentifierPattern':
+                echo := self.replace_lambda_parameter(echo, binding.value, kept)
+        if body.len() == 4 and body.get(2).kind == 'PerformExpression':
+            let request = body.get(2)
+            let _ = self.stage_binding(request, self.node_kind(request), output, placeholders)
+        output.append(echo)
+
+    # A literal branch or one-element range enters its body exactly once.
+    # Keep a shadowing declaration private by copying its answer into a
+    # fresh frame slot. The body must only print that local, and the
+    # following statement can still read the outer variable.
+    fn eager_echo_scope(self, statement: Node, operation: string, output: list[Node], placeholders: list[string]) -> bool:
+        let body: list[Node] = []
+        let value = statement
+        if statement.kind == 'ConditionalStatement':
+            if statement.children.len() != 1:
+                return false
+            let arm = statement.children.get(0)
+            if arm.children.get(0).kind != 'BooleanLiteral' or arm.children.get(0).value != 'true':
+                return false
+            body := arm.children.get(1).children
+            if body.len() != 2 or body.get(0).kind != 'VariableDeclaration' or body.get(0).children.len() == 0:
+                return false
+            let binding = body.get(0)
+            if not self.echo_identifier(body.get(1), binding.value):
+                return false
+            value := binding.children.get(binding.children.len() - 1)
+            if self.node_kind(value) != self.node_kind(binding) or value.kind not in ['PerformExpression', 'CoalesceExpression']:
+                return false
+        else:
+            let source = statement.children.get(1)
+            let bindings = statement.children.get(0).children
+            body := statement.children.get(2).children
+            if (source.kind != 'RangeExpression' or source.value != '..' or source.children.len() != 2 or
+                bindings.len() != 1 or bindings.get(0).kind != 'IdentifierPattern' or body.len() != 2 or
+                body.get(0).kind != 'DestructuringDeclaration' or body.get(0).children.len() != 2):
+                return false
+            let lower = source.children.get(0)
+            let upper = source.children.get(1)
+            if (lower.kind != 'IntegerLiteral' or upper.kind != 'IntegerLiteral' or
+                lower.value != '0' and not self.positive_loop_count(lower.value) or not self.positive_loop_count(upper.value) or
+                int64(upper.value) - int64(lower.value) != 1):
+                return false
+            let items = body.get(0).children.get(0)
+            let pattern = body.get(0).children.get(1)
+            if (items.kind != 'TupleLiteral' or items.children.len() != 2 or pattern.kind != 'TuplePattern' or pattern.children.len() != 2 or
+                pattern.children.get(0).kind != 'IdentifierPattern' or pattern.children.get(1).kind != 'WildcardPattern' or
+                not self.echo_identifier(body.get(1), pattern.children.get(0).value) or
+                items.children.get(1).kind != 'Identifier' or items.children.get(1).value != bindings.get(0).value):
+                return false
+            value := items.children.get(0)
+            if value.kind != 'PerformExpression' or self.references_loop_index([value], bindings.get(0).value):
+                return false
+        if self.count_effect_requests([value], operation) != 1 or not self.suspension_type(self.node_kind(value)):
+            return false
+        let held = self.stage_binding(value, self.node_kind(value), output, placeholders)
+        let print_call = body.get(1)
+        output.append(Node(print_call.kind, print_call.value, print_call.token, [held]))
+        return true
+
+    # A private bounded counter can disappear when the request never sees it.
+    # Each suspension still needs its own answer slot on repeated resumption.
+    fn stage_counter_echo(self, commands: list[Node], position: int64, operation: string, output: list[Node], placeholders: list[string]) -> bool:
+        let counter = commands.get(position - 1)
+        let iteration = commands.get(position)
+        if (counter.kind != 'VariableDeclaration' or self.node_kind(counter) != 'int32' or counter.children.len() == 0 or
+            iteration.children.len() != 2 or iteration.children.get(0).kind != 'Condition' or
+            iteration.children.get(0).children.len() != 1 or iteration.children.get(1).children.len() != 3):
+            return false
+        let start = counter.children.get(counter.children.len() - 1)
+        let test = iteration.children.get(0).children.get(0)
+        let body = iteration.children.get(1).children
+        let change = body.get(0)
+        if (start.kind != 'IntegerLiteral' or start.value != '0' or test.kind != 'LogicalExpression' or
+            test.token.value != '<' or test.children.get(0).kind != 'Identifier' or test.children.get(0).value != counter.value or
+            change.kind != 'AssignmentExpression' or change.token.value != '+=' or
+            change.children.get(0).kind != 'Identifier' or change.children.get(0).value != counter.value or
+            change.children.get(1).kind != 'IntegerLiteral' or change.children.get(1).value != '1'):
+            return false
+        let limit = test.children.get(1)
+        let binding = body.get(1)
+        let echo = body.get(2)
+        if (limit.kind != 'IntegerLiteral' or not self.positive_loop_count(limit.value) or int64(limit.value) > 8 or
+            binding.kind != 'VariableDeclaration' or binding.children.len() == 0 or
+            echo.kind != 'CallExpression' or echo.value != 'print' or echo.children.len() != 1 or
+            echo.children.get(0).kind != 'Identifier' or echo.children.get(0).value != binding.value or
+            self.references_loop_index([binding, echo], counter.value) or self.count_effect_requests(body, operation) != 1):
+            return false
+        let input = binding.children.get(binding.children.len() - 1)
+        if input.kind != 'PerformExpression' or self.node_kind(input) != self.node_kind(binding) or not self.suspension_type(self.node_kind(input)):
+            return false
+        for index in (position + 1)..commands.len():
+            if self.references_loop_index([commands.get(index)], counter.value):
+                return false
+        for index in 0..int64(limit.value):
+            let answer = self.stage_binding(input, self.node_kind(input), output, placeholders)
+            output.append(Node('CallExpression', 'print', echo.token, [answer]))
+        return true

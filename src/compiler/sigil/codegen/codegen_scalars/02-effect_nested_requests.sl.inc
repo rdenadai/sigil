@@ -491,9 +491,10 @@
                 routine.parameter_index(clause.children.get(0).value) < 0 and clause.children.get(1).kind in ['ForStatement', 'LoopStatement']):
                 return self.forwarded_range_requests(source, clause, returned, placeholders)
             if placeholders is list[string] and clause.children.get(0).kind == 'ForStatement':
-                if source.body.len() == 3:
+                if source.body.len() == 3 and source.body.get(1).kind == 'CallExpression':
                     return self.forwarded_collection_loop(source, clause, returned)
-                return self.forwarded_range_requests(source, clause, returned, placeholders)
+                if source.body.len() == 2:
+                    return self.forwarded_range_requests(source, clause, returned, placeholders)
             if source.body.len() == 2 and source.return_type == 'string':
                 return self.template_bound_request(source, clause, routine, subject, returned)
             return self.delegate_request_prefix(routine, source, returned, nested, clause)
@@ -514,7 +515,7 @@
         let body: list[Node] = []
         for index in 0..count:
             let statement = clause.children.get(index)
-            if self.terminal_clause_value(statement):
+            if self.terminal_clause_value(statement) or statement.kind == 'TryStatement' and self.suspension_input_call(statement):
                 body.append(statement)
                 continue
             # Only replace a direct return or local initializer. A bare

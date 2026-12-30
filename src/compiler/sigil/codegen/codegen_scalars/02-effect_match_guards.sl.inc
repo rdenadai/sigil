@@ -13,6 +13,8 @@
             let statement = raw
             if statement.kind == 'ReturnStatement' and self.returned_match_gate(statement, operation, result, placeholders):
                 continue
+            if statement.kind in ['ForStatement', 'ConditionalStatement'] and self.eager_echo_scope(statement, operation, result, placeholders):
+                continue
             if statement.kind == 'DestructuringDeclaration' and self.save_tuple_fields(statement, result, placeholders):
                 continue
             if statement.kind in ['VariableDeclaration', 'ConstantDeclaration'] and statement.children.len() != 0:
@@ -360,6 +362,8 @@
     fn independent_match_tail(self, body: list[Node], name: string) -> bool:
         if body.len() == 1:
             return true
+        if body.get(1).kind == 'DestructuringDeclaration':
+            return self.supports_tuple_tail(body, name)
         if not self.quiet_print_match(body.get(0)):
             return false
         let suffix = body.get(1)
@@ -380,7 +384,10 @@
     # shadows a local outside the loop. Never duplicate a label or a jump.
     fn expand_guard_iterations(self, commands: list[Node], operation: string, placeholders: list[string]) -> list[Node]:
         let output: list[Node] = []
-        for step in commands:
+        for position in 0..commands.len():
+            let step = commands.get(position)
+            if step.kind == 'LoopStatement' and position > 0 and self.stage_counter_echo(commands, position, operation, output, placeholders):
+                continue
             if step.kind != 'ForStatement' or step.children.len() != 3:
                 output.append(step)
                 continue
@@ -407,7 +414,7 @@
             for index in 1..statement.children.len():
                 let arm = statement.children.get(index)
                 let action = arm.children.get(arm.children.len() - 1)
-                if (action.kind != 'CallExpression' or action.value != 'print' or
+                if (action.kind != 'CallExpression' or not self.suspension_input_call(action) or
                     self.references_loop_index(arm.children, names.get(0).value)):
                     direct := false
             if not direct:
@@ -424,7 +431,10 @@
                     let parts: list[Node] = [...statement.children]
                     parts.set(0, value)
                     output.append(Node(statement.kind, statement.value, statement.token, parts))
-                if body.len() == 2:
+                if body.len() > 1 and body.get(1).kind == 'DestructuringDeclaration':
+                    let iteration_value = output.get(output.len() - 1).children.get(0)
+                    self.stage_tuple_tail(body, names.get(0).value, iteration_value, output, placeholders)
+                else if body.len() == 2:
                     let request = body.get(1)
                     let _ = self.stage_binding(request, self.node_kind(request), output, placeholders)
                 else if body.len() == 3:
@@ -521,7 +531,7 @@
         for index in 1..statement.children.len():
             let arm = statement.children.get(index)
             let action = arm.children.get(arm.children.len() - 1)
-            if (action.kind != 'CallExpression' or action.value != 'print' or not self.suspension_input_call(action) or
+            if (action.kind != 'CallExpression' or not self.suspension_input_call(action) or
                 arm.children.len() == 3 and not self.pure_guard_operand(arm.children.get(1))):
                 return false
         return true
