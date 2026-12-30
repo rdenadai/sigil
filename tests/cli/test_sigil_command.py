@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import os
 import re
+import shutil
 import subprocess
 import sys
 from pathlib import Path
@@ -205,7 +206,10 @@ def test_sigilc_run_keeps_its_time_limit(tmp_path: Path, monkeypatch: pytest.Mon
 
 
 @pytest.mark.parametrize(("script", "module"), [("sigil", "src.cli"), ("sigilc", "src.main")])
-def test_bin_wrapper_keeps_the_working_directory(tmp_path: Path, script: str, module: str) -> None:
+def test_uninstalled_checkout_uses_the_reference(tmp_path: Path, script: str, module: str) -> None:
+    checkout = tmp_path / "checkout"
+    (checkout / "bin").mkdir(parents=True)
+    shutil.copy2(ROOT / "bin" / script, checkout / "bin" / script)
     fake_bin = tmp_path / "fake-bin"
     fake_bin.mkdir()
     fake_uv = fake_bin / "uv"
@@ -215,7 +219,7 @@ def test_bin_wrapper_keeps_the_working_directory(tmp_path: Path, script: str, mo
 
     environment.pop("SIGIL_TOOLCHAIN", None)
     result = subprocess.run(
-        [str(ROOT / "bin" / script), "x.sl", "--run"],
+        [str(checkout / "bin" / script), "x.sl", "--run"],
         cwd=tmp_path,
         env=environment,
         capture_output=True,
@@ -228,7 +232,7 @@ def test_bin_wrapper_keeps_the_working_directory(tmp_path: Path, script: str, mo
         str(tmp_path),
         "run",
         "--project",
-        str(ROOT),
+        str(checkout),
         "python",
         "-P",
         "-m",
@@ -266,6 +270,52 @@ def test_bin_wrapper_ignores_a_src_package_in_the_working_directory(tmp_path: Pa
 
     assert result.returncode == 0, result.stderr
     assert result.stdout.startswith(usage)
+
+
+@pytest.mark.parametrize("script", ["sigil", "sigilc"])
+def test_bin_wrapper_keeps_the_working_directory(tmp_path: Path, script: str) -> None:
+    checkout = tmp_path / "sigil checkout"
+    installed = checkout / "build/installed"
+    installed.mkdir(parents=True)
+    launcher = checkout / "bin" / script
+    launcher.parent.mkdir()
+    shutil.copy2(ROOT / "bin" / script, launcher)
+    caller = tmp_path / "caller"
+    (caller / "src").mkdir(parents=True)
+    (caller / "src/__init__.py").write_text("raise AssertionError()")
+    alias = tmp_path / script
+    alias.symlink_to(launcher)
+    env = os.environ.copy()
+    env.pop("SIGIL_TOOLCHAIN", None)
+    tools = tmp_path / "tools"
+    tools.mkdir()
+    for name in ("bash", "dirname", "realpath"):
+        path = shutil.which(name)
+        assert path is not None
+        (tools / name).symlink_to(path)
+    env["PATH"] = str(tools)
+
+    missing = subprocess.run([alias, "--help"], cwd=caller, env=env, capture_output=True, text=True, timeout=10)
+    assert missing.returncode == 2
+    assert "build/installed" in missing.stderr
+    assert missing.stdout == ""
+
+    installed.rmdir()
+    installed.symlink_to(tmp_path / "missing")
+    broken = subprocess.run([alias], cwd=caller, env=env, capture_output=True, text=True, timeout=10)
+    assert broken.returncode == 2
+    assert "build/installed" in broken.stderr
+    installed.unlink()
+    installed.mkdir()
+    executable = installed / script
+    executable.write_text('#!/bin/sh\npwd\nprintf "%s\\n" "$@"\nexit 17\n')
+    executable.chmod(0o755)
+    result = subprocess.run(
+        [alias, "a b.sl", "--", "x y"], cwd=caller, env=env, capture_output=True, text=True, timeout=10
+    )
+    assert result.returncode == 17
+    assert result.stdout.splitlines() == [str(caller), "a b.sl", "--", "x y"]
+    assert result.stderr == ""
 
 
 def test_new_creates_a_project_that_checks_and_is_formatted(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:

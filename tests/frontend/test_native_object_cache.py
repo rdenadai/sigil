@@ -27,6 +27,9 @@ def cached_compiler(native_codegen: Path, tmp_path: Path) -> tuple[Path, dict[st
         "SIGIL_RUNTIME_ARCHIVE": str(archive),
         "XDG_CACHE_HOME": str(tmp_path / "cache"),
     }
+    # Portable bundles rely on the host loader for LLVM, including private installations.
+    if "LD_LIBRARY_PATH" in os.environ:
+        environment["LD_LIBRARY_PATH"] = os.environ["LD_LIBRARY_PATH"]
     cache = tmp_path / "cache" / "sigil" / "native-build" / "objects-v1"
     return native_codegen, environment, cache
 

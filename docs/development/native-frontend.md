@@ -1,7 +1,10 @@
 # Native frontend bootstrap
 
 The native executable combines the lexer, parser, analyzer, LLVM code
-generator and CLI. The Python compiler is still the default during migration.
+generator and CLI. The checkout launchers select the directory specified by
+`SIGIL_TOOLCHAIN`, then the local `build/installed` bundle when the variable is
+unset. Only a checkout with neither uses the Python reference during migration.
+The `uv run` commands below explicitly invoke the reference entry points.
 To build a development seed with the reference compiler, run
 
 ```sh

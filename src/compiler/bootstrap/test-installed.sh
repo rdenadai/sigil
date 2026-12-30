@@ -48,3 +48,17 @@ diagnostics=$("$output/installed/sigilc" --check --format=json "$repo/tests/fron
     diagnostics=$("$repo/bin/sigilc" --check --format=json 'some file.sl')
     [[ "$diagnostics" == *'"diagnostics":[]}'* ]]
 )
+# Rehearse the default checkout layout without relying on the caller's environment.
+(
+    unset SIGIL_TOOLCHAIN
+    checkout="$output/default checkout"
+    mkdir -p "$checkout/build" "$checkout/bin" "$checkout/caller/src"
+    cp "$repo/bin/sigil" "$repo/bin/sigilc" "$checkout/bin/"
+    ln -s "$output/installed" "$checkout/build/installed"
+    cd "$checkout/caller"
+    cp "$repo/tests/frontend/standalone/cases/scalar_arithmetic.sl" 'some file.sl'
+    "$checkout/bin/sigil" run 'some file.sl' > actual
+    printf '42\n' | cmp - actual
+    diagnostics=$("$checkout/bin/sigilc" --check --format=json 'some file.sl')
+    [[ "$diagnostics" == *'"diagnostics":[]}'* ]]
+)
