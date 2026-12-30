@@ -13,13 +13,13 @@
             if self.module_name != '' and node.kind == 'ImportStatement':
                 self.import_module(node)
             else if self.module_name == '' or node.kind != 'ModuleDeclaration':
-                let declaration = self.unwrap_derived(node)
+                let declaration = self.strip_finishes(self.unwrap_derived(node))
                 if self.module_name != '' and declaration.kind == 'ExportDeclaration' and declaration.value == 'declaration':
                     let subject = self.strip_finishes(declaration.children.get(0))
                     nodes.append(subject)
                     exported.append(subject)
                 else:
-                    nodes.append(self.strip_finishes(declaration))
+                    nodes.append(declaration)
         self.records.collect_value_names(nodes)
         self.install_refinement_error(nodes)
         for node in nodes:
