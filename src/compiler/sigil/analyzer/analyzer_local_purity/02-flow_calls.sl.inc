@@ -146,10 +146,7 @@
                 # still alias any argument passed to it.
                 if not self.mutable_part(info.inferred, unit, {}):
                     return -1
-                let held = self.flow.arena.make(opaque=true)
-                for value in values:
-                    let _ = self.flow.arena.join(held, value)
-                return held
+                return self.requirement_result(frame, node, module_name, values, is_static=true)
             let layout = self.classes.get(unit.layouts.base(kind))
             if layout is ClassLayout:
                 for owner_name in layout.order:
@@ -157,7 +154,8 @@
                     if owner is ClassLayout:
                         let method = owner.methods.get(node.value)
                         if method is ClassMethod and method.is_static:
-                            return self.core_call(frame, site ?? node, module_name, owner, method, values, receiver_kind=kind)
+                            let bound = info.reference_module == '@bound-static' ? kind : ''
+                            return self.core_call(frame, node, module_name, owner, method, values, receiver_kind=kind, bound_type=bound)
             self.flow_failed := true
             return -1
         if info is Annotation and info.reference_module == '' and info.binding_index >= 0:
@@ -207,7 +205,7 @@
             # analyzer. A source diagnostic belongs to the literal.
             let expanded = node.value.starts_with('.literal.')
             let origin = expanded ? self.literal_site ?? node : node
-            let label = expanded ? signature.name : node.value
+            let label = expanded or node.kind == 'IndexedCall' ? signature.name : node.value
             let cause = self.reason(origin, module_name, `calls '{label}'`, `{callee.index}`)
             let call = LocalCall(callee.index, arguments, cause)
             call.result := self.flow.arena.make(opaque=true, fresh=callee.done ? self.flow.step : -1)

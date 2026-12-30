@@ -190,10 +190,10 @@
             let previous = required_layout.field(member.value)
             if previous is RecordField:
                 if previous.kind != kind:
-                    self.protocol_conflict(required_layout, member.value, member.token, `a field {member.value}: {type_source(written)}`)
+                    self.protocol_conflict(required_layout, member.value, member.token, `a field {member.value}: {self.records.shown(kind, source_types=true)}`)
                     return
             else if required_layout.methods.get(member.value) is not None:
-                self.protocol_conflict(required_layout, member.value, member.token, `a field {member.value}: {type_source(written)}`)
+                self.protocol_conflict(required_layout, member.value, member.token, `a field {member.value}: {self.records.shown(kind, source_types=true)}`)
                 return
             else:
                 # A named protocol field is a mutable requirement in the current language.

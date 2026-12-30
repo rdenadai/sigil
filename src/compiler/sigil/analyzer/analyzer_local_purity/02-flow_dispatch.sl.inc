@@ -46,12 +46,13 @@
 
     # A protocol's purity guarantee does not imply a fresh return value.
     # A witness can return any argument or an object stored outside the call.
-    fn requirement_result(self, frame: Frame, site: Node, module_name: string, arguments: list[int64]) -> int64:
+    fn requirement_result(self, frame: Frame, site: Node, module_name: string, arguments: list[int64],
+                          is_static: bool = false) -> int64:
         let cause = self.reason(site, module_name, `calls '{site.value}'`)
         let result = self.unfollowed(frame, arguments, cause, true)
         for layout in self.classes.values():
             let method = layout.methods.get(site.value)
-            if method is not ClassMethod or method.is_abstract or method.is_static:
+            if method is not ClassMethod or method.is_abstract or method.is_static != is_static:
                 continue
             let callee = self.scan_body(method.signature, layout.module_name, layout.name)
             if not callee.done or self.flow_failed:
