@@ -23,7 +23,7 @@ check_version() {
     if [[ -x "$install/sigilc" ]]; then
         local diagnostics
         diagnostics=$(SIGIL_TOOLCHAIN="$install" XDG_CACHE_HOME="$scratch/$trial/cache" \
-            "$repo/bin/sigilc" --check --format=json 'entry file.sl')
+            "$repo/bin/sigilc" --check --format=json 'entry file.sl' | sed -E 's/^ +//; s/": /":/' | tr -d '\n')
         [[ "$diagnostics" == *'"diagnostics":[]}'* ]]
     fi
 }

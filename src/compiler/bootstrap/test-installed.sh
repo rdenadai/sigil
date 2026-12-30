@@ -5,6 +5,9 @@ set -euo pipefail
 repo=$1
 output=$2
 
+# The diagnostics JSON is indented as the reference prints it; the patterns below are on one line.
+compact() { sed -E 's/^ +//; s/": /":/' | tr -d '\n'; }
+
 cd -- "$repo"
 compiler="$output/installed/sigil"
 bash tests/frontend/standalone/verification.sh "$compiler" "$output/verification"
@@ -34,7 +37,7 @@ bash tests/frontend/standalone/packages.sh "$compiler" "$output/package-cli"
 bash tests/frontend/standalone/exports.sh "$output/installed/sigilc" "$output/exports"
 "$compiler" build --build-dir "$output/tools" tests/e2e/run_examples.sl
 "$output/tools/run_examples" "$compiler" "$output/examples"
-diagnostics=$("$output/installed/sigilc" --check --format=json "$repo/tests/frontend/standalone/cases/greeting.sl")
+diagnostics=$("$output/installed/sigilc" --check --format=json "$repo/tests/frontend/standalone/cases/greeting.sl" | compact)
 [[ "$diagnostics" == *'"diagnostics":[]}' ]]
 
 # The checkout launchers must work from outside the source tree with only the native tools on PATH.
@@ -45,7 +48,7 @@ diagnostics=$("$output/installed/sigilc" --check --format=json "$repo/tests/fron
     cp -- "$repo/tests/frontend/standalone/cases/scalar_arithmetic.sl" 'some file.sl'
     "$repo/bin/sigil" run 'some file.sl' > actual
     printf '42\n' | cmp - actual
-    diagnostics=$("$repo/bin/sigilc" --check --format=json 'some file.sl')
+    diagnostics=$("$repo/bin/sigilc" --check --format=json 'some file.sl' | compact)
     [[ "$diagnostics" == *'"diagnostics":[]}'* ]]
 )
 # Rehearse the default checkout layout without relying on the caller's environment.
@@ -59,6 +62,6 @@ diagnostics=$("$output/installed/sigilc" --check --format=json "$repo/tests/fron
     cp "$repo/tests/frontend/standalone/cases/scalar_arithmetic.sl" 'some file.sl'
     "$checkout/bin/sigil" run 'some file.sl' > actual
     printf '42\n' | cmp - actual
-    diagnostics=$("$checkout/bin/sigilc" --check --format=json 'some file.sl')
+    diagnostics=$("$checkout/bin/sigilc" --check --format=json 'some file.sl' | compact)
     [[ "$diagnostics" == *'"diagnostics":[]}'* ]]
 )
