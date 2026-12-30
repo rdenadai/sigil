@@ -205,13 +205,14 @@
         return [seed, Node(iteration.kind, iteration.value, iteration.token, parts), finish]
 
     fn emit_collection_fold(self, label: string, stage: EffectResumption, collection: string, bindings: list[Node], initial: Node,
-                      request: Node, body: list[Node], cleanup: list[Node], guarded: bool) -> Result[None, CodegenError]:
+                      request: Node, body: list[Node], cleanup: list[Node], guarded: bool,
+                      text_state: Option[Node] = None) -> Result[None, CodegenError]:
         let element = self.fold_element(collection)
         let ty = self.layouts.llvm_type(stage.returned)
         let kinds = [collection, 'int64', element, stage.returned]
         let delegated = initial.kind == 'EffectLoopResult' and initial.value == '@forward'
         let captured = initial.kind == 'EffectLoopResult' and initial.value == '@capture'
-        let tagged = captured or stage.returned == 'string' and request.children.len() == 2
+        let tagged = text_state is Node or captured or stage.returned == 'string' and request.children.len() == 2
         # A tagged string fold saves both the operation input and the
         # next UTF-8 boundary. Use the same indices for save and resume.
         let input_slot = kinds.len()
@@ -226,6 +227,10 @@
         let shape = self.effect_storage_type(kinds)
         let walker = self.suspension_emitter(None)
         walker.returns := stage.returned
+        if text_state is Node:
+            walker.bind(text_state.children.get(1).value, Operand { kind: 'string', value: '%items' })
+            walker.bind(text_state.value, Operand { kind: 'string', value: '%input' })
+            walker.bind(initial.value, Operand { kind: stage.returned, value: '%total' })
         let position = walker.entry_slot('i64')
         walker.lines.append(`    store i64 %cursor, ptr {position}`)
         walker.lines.append('    br label %test')
@@ -247,6 +252,10 @@
             more := walker.output(`icmp ult i64 {index}, {length}`)
         walker.lines.append(`    br i1 {more}, label %load_item, label %done`)
         walker.lines.append('done:')
+        if text_state is Node:
+            if try walker.block(text_state.children.get(3).children):
+                return Err(unsupported(text_state))
+            walker.unwind(0)
         if initial.kind == 'EffectLoopResult' and initial.value == '@finish':
             if try walker.block(initial.children.get(0).children, scoped=true):
                 return Err(unsupported(initial))
@@ -309,7 +318,10 @@
         walker.lines.append(`    store i1 false, ptr {used}`)
         let actual = EffectResumption { ...stage, frame: frame, original_used: used }
         let payload = 'null'
-        if tagged:
+        if text_state is Node:
+            let current = try walker.text_fold_input(text_state, bindings, item, index)
+            walker.save_suspension_value(frame, shape, input_slot, current)
+        else if tagged:
             walker.save_suspension_value(frame, shape, input_slot, Operand { kind: 'string', value: '%input' })
             if not captured:
                 payload := walker.entry_slot('ptr')
@@ -319,7 +331,7 @@
             if request.children.len() == 2:
                 payload := walker.entry_slot('i32')
                 walker.lines.append(`    store i32 {supplied}, ptr {payload}`)
-        if initial.kind == 'EffectLoopResult' and initial.value == '@scalar':
+        if (initial.kind == 'EffectLoopResult' and initial.value == '@scalar' or text_state is Node and request.children.len() == 2):
             payload := walker.entry_slot('i32')
             walker.lines.append(`    store i32 {item.value}, ptr {payload}`)
         let held = walker.managed_slots.len()
@@ -333,6 +345,8 @@
         let args = walker.split_clause_arguments(actual, '%environment', payload, true)
         let result = walker.output(`call {ty} @{label}.clause({', '.join(args)})`)
         walker.release_temporaries(held)
+        if text_state is Node:
+            walker.unwind(0)
         if cleanup.len() != 0:
             let consumed = walker.output(`load i1, ptr {used}`)
             walker.lines.append(`    br i1 {consumed}, label %finish, label %discard`)
@@ -378,7 +392,10 @@
         let cursor = continuation.output(`load i64, ptr {cursor_address}`)
         continuation.bind_suspension_values('%frame', shape, kinds, bindings, offset=3 - bindings.len())
         continuation.bind_suspension_values('%frame', shape, kinds, [initial], offset=3)
-        if tagged:
+        if text_state is Node:
+            continuation.bind_suspension_values('%frame', shape, kinds, [text_state.children.get(1)])
+            continuation.bind_suspension_values('%frame', shape, kinds, [text_state], offset=input_slot)
+        else if tagged:
             let binding = captured ? initial.children.get(0) : request.children.get(0)
             continuation.bind_suspension_values('%frame', shape, kinds, [binding], offset=input_slot)
         if delegated:
@@ -426,30 +443,6 @@
         let argument = self.layouts.payload_type(stage.argument)
         let callback = `internal {ty} {active.callback}({argument} %answer, ptr %handlers, ptr %signal, ptr %frame, ptr %environment)`
         self.native_declarations.set(active.callback, '\n'.join(continuation.defined_function(callback, continuation.lines)))
-        return Ok(None)
-
-    fn emit_guard_transition(self, label: string, stage: EffectResumption, following: EffectResumption,
-                             commands: list[Node], request: Node) -> Result[None, CodegenError]:
-        let emitter = self.suspension_emitter(None)
-        emitter.returns := stage.returned
-        emitter.effect_returns := true
-        emitter.effect_handlers := '%handlers'
-        emitter.effect_signal := '%signal'
-        emitter.replaced_perform := request.token
-        emitter.performed_value := stage.argument
-        if try emitter.block(commands, scoped=true):
-            return Err(unsupported(request))
-        let used = emitter.entry_slot('i1')
-        emitter.lines.append(`    store i1 false, ptr {used}`)
-        let next = EffectResumption { ...following, original_used: used }
-        let args = emitter.split_clause_arguments(next, '%environment', 'null', true)
-        let ty = self.layouts.llvm_type(stage.returned)
-        let value = emitter.output(`call {ty} @{label}.clause({', '.join(args)})`)
-        try emitter.check_effect_abort()
-        try emitter.emit_return_value(Operand { kind: stage.returned, value: value })
-        let argument = self.layouts.payload_type(stage.argument)
-        let header = `internal {ty} {stage.callback}({argument} %answer, ptr %handlers, ptr %signal, ptr %frame, ptr %environment)`
-        self.native_declarations.set(stage.callback, '\n'.join(emitter.defined_function(header, emitter.lines)))
         return Ok(None)
 
     # Within a bool iteration the guard reads the captured item, not a

@@ -89,6 +89,10 @@
             if cursor.len() > 0:
                 return self.handle_iterator_request(node, clause, kind, owner=entry, forwarded=cursor)
         let target = clause.children.get(clause.children.len() - 2)
+        if not instance and node.children.len() == 2:
+            let text_fold = try self.text_accumulator(node, clause, entry, target)
+            if text_fold is Operand:
+                return Ok(text_fold)
         let early: list[Node] = []
         if not instance and node.children.len() == 2 and self.closed_nested_request(entry, target, early):
             let operation = try self.effect_operation(target)
@@ -139,8 +143,6 @@
             if instance:
                 commands := self.guarded_receiver_write(commands, self.effect_key(target), placeholders, computation)
             commands := self.normalize_effect_writes(computation, commands, self.effect_key(target), placeholders)
-        # A literal argument can select a single branch before capturing
-        # its operands. Only fold branches that have no entry-side effects.
         if branches.len() == 3 and branches.get(0).kind == 'Identifier' and forwarding is None and not instance:
             let position = computation.parameter_index(branches.get(0).value)
             if position >= 0 and subject.children.get(position).kind == 'BooleanLiteral':
