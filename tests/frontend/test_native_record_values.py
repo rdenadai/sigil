@@ -264,3 +264,23 @@ fn main() -> None:
     result = build_and_run(native_codegen, tmp_path)
     assert result.returncode == 0, result.stderr
     assert result.stdout == "0\n0\n0\n0\n"
+
+
+@pytest.mark.e2e
+def test_class_list_pattern_keeps_the_selected_object_alive(native_codegen: Path, tmp_path: Path) -> None:
+    (tmp_path / "main.sl").write_text(
+        """class Item:
+    pub n: int32 = 42
+
+fn selected(item: Item) -> int32:
+    return match [item]:
+        [value] => value.n
+        _ => 0
+
+fn main() -> None:
+    print(selected(Item()))
+"""
+    )
+    result = build_and_run(native_codegen, tmp_path)
+    assert result.returncode == 0, result.stderr
+    assert result.stdout == "42\n"

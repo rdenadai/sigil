@@ -265,7 +265,7 @@
         let optional_class = family == 'Option' and (self.records.junction_parameter(subject) or
             self.classes.get(self.records.base(self.records.arguments(subject).get(0))) is ClassLayout)
         let class_subject = self.classes.get(family) is ClassLayout
-        if (family not in ['Result', 'tuple'] and not optional_class and not union_subject and not class_subject and
+        if (family not in ['Result', 'tuple', 'list'] and not optional_class and not union_subject and not class_subject and
                 self.records.contains_class(subject)):
             self.skip(node.token)
             return ''
