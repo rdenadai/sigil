@@ -77,7 +77,8 @@ def test_standalone_runs_scalar_property_tests(standalone_linker: tuple[Path, di
 
     invalid = invoke(standalone_linker, source, "test", "--seed=18446744073709551616", str(source))
     assert invalid.returncode == 2
-    assert "--seed expects" in invalid.stderr
+    expected = "argument --seed: expected a whole number from 0 to 18446744073709551615, got '18446744073709551616'"
+    assert expected in invalid.stderr
 
 
 @pytest.mark.e2e
@@ -367,8 +368,9 @@ def test_standalone_reports_captured_tests_as_json(
     assert "assertion failed" in failed["stderr"]
     assert failed["message"] == "killed by signal SIGABRT"
     rejected = invoke(standalone_linker, source, "test", "--format=json", "--no-capture", str(source))
-    assert rejected.returncode == 2
+    assert rejected.returncode == 1
     assert rejected.stdout == ""
+    assert rejected.stderr == "Error: --no-capture cannot be combined with --format=json\n"
 
 
 @pytest.mark.e2e
