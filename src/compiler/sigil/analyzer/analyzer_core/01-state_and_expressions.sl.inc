@@ -19,7 +19,7 @@ from analyzer_flow import after_contracts, assignment_names, block_falls_through
 from analyzer_purity import PurityFailure, prove_pure, purity_site
 from analyzer_local_purity import prove_contract_conditions, prove_local_purity
 from analyzer_ownership import analyze_owned_body
-from analyzer_pipes import replace_pipe_placeholder
+from analyzer_pipes import lower_pipe_stage, replace_pipe_placeholder
 from analyzer_matrix import MATRIX_ERROR_KIND, broadcast_shapes, literal_matrix_shape, matrix_context, matrix_conversion, matrix_element, matrix_integer_exact, matrix_is_elementwise, matrix_is_reduction, matrix_method_requirement, matrix_reduction_element
 from analyzer_patterns import DestructuredLeaf, PatternBinding, PatternBindings, bare_wildcard, missing_patterns, covers_fixed_tuple, covers_match, irrefutable, names_missing_cases, rest_only, unreachable_variant, var_pattern, variant_name
 from analyzer_records import CORE_CONTAINER, CORE_DEFAULT, CORE_EQUATABLE, CORE_HASHABLE, CORE_REVERSIBLE, CORE_ITERABLE, CORE_SIZED, CORE_STRINGABLE, FROM_JSON, JSON_MODULE, JSON_TYPE, TO_JSON, CloneProblem, EnumLayout, ModuleExports, OrderProblem, RecordField, RecordLayout, RecordLayouts, argument_rank, describe_record_type, record_argument_order, signed_integer_literal, type_source

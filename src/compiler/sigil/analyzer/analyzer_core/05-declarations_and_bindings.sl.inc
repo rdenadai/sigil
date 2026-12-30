@@ -257,6 +257,7 @@
             let returns = self.records.substitute(signature.return_type, bindings)
             let substituted = Signature(name, signature.token, signature.parameters, parameters, returns, [], signature.generics)
             substituted.module_name := signature.module_name
+            substituted.finish_parameter := signature.finish_parameter
             substituted.default_effects := signature.default_effects
             if signature.class_bindings.len() == 0:
                 substituted.class_bindings := bindings

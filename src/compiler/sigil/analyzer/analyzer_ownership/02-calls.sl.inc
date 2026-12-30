@@ -278,13 +278,13 @@
     fn pipe_expression(self, node: Node, position: string) -> None:
         let left = node.children.get(0)
         let right = node.children.get(1)
-        if right.kind in ['Identifier', 'CallExpression'] and (self.finishers.contains(right.value) or right.value in ['min', 'max', 'abs', 'spawn', 'print', 'clone', 'Ok', 'Err']):
-            let arguments = [left]
-            for argument in right.children:
-                arguments.append(argument)
-            self.call(Node('CallExpression', right.value, node.token, arguments), position)
-            return
-        if right.kind == 'ClassMemberAccess' and right.value == '_' and left.kind == 'Identifier':
-            self.read_member(Node(right.kind, left.value, node.token, right.children))
-            return
-        self.unknown(node.token)
+        let member = right.kind == 'ClassMemberAccess' or right.kind == 'IndexedCall' and right.children.len() == 1 or (
+            right.kind == 'ReceiverMember' and right.children.get(0).kind == 'IndexExpression' and
+            right.children.get(1).kind == 'ClassMemberAccess' and right.children.get(1).children.len() == 0)
+        let lowered = member or right.kind in ['Identifier', 'CallExpression'] ?
+            lower_pipe_stage(right, left, member ? right.token : node.token) : replace_pipe_placeholder(right, left)
+        let previous = self.running
+        if previous is Node and previous.token == node.token:
+            self.running := lowered
+        self.expression(lowered, position)
+        self.running := previous

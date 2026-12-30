@@ -1,3 +1,4 @@
+from analyzer_pipes import lower_pipe_stage, replace_pipe_placeholder
 from analyzer_patterns import irrefutable
 from analyzer_effects import EffectOperations, HandlerCoverage
 from lexer_core import Token

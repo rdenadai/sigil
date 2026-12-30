@@ -150,22 +150,9 @@
                 return ''
         return self.pipe_call(node, left, kind, stage, expected)
 
-    fn lower_pipe_stage(self, stage: Node, left: Node, token: Token) -> Node:
-        if stage.kind == 'ReceiverMember' and stage.children.len() == 2:
-            let selector = stage.children.get(1)
-            let call = self.lower_pipe_stage(selector, left, selector.token)
-            return Node(stage.kind, stage.value, stage.token, [stage.children.get(0), call])
-        if stage.kind == 'ClassMemberAccess' and stage.children.len() == 1:
-            let next = stage.children.get(0)
-            return Node(stage.kind, stage.value, stage.token, [self.lower_pipe_stage(next, left, next.token)])
-        let arguments: list[Node] = [left]
-        for part in stage.children:
-            arguments.append(part)
-        return Node(stage.kind == 'IndexedCall' ? stage.kind : 'CallExpression', stage.value, token, arguments)
-
     fn pipe_call(self, node: Node, left: Node, kind: string, stage: Node, expected: string, route: string = '@pipe-call') -> string:
         let call = route == '@pipe-expression' ? replace_pipe_placeholder(stage, left) :
-            self.lower_pipe_stage(stage, left, route == '@pipe-member' ? stage.token : node.token)
+            lower_pipe_stage(stage, left, route == '@pipe-member' ? stage.token : node.token)
         let previous = self.pipe_input
         let previous_kind = self.pipe_input_kind
         self.pipe_input := left
