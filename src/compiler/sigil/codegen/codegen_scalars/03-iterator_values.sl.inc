@@ -140,7 +140,7 @@
             element := option_part(sum_parts(kind).get(0))
         else if node.value == 'to_list':
             element := list_element(sum_parts(kind).get(0))
-        if element == '' or not self.layouts.available(element):
+        if element == '' or element != 'none' and not self.layouts.available(element):
             return Err(unsupported(node))
         if node.value in ['take', 'skip']:
             for child in node.children:

@@ -595,10 +595,10 @@ export class LoweredTypes:
             return element == 'none' or self.available(element)
         let tuple_element = variadic_tuple_element(kind)
         if tuple_element != '':
-            return self.available(tuple_element)
+            return tuple_element == 'none' or self.available(tuple_element)
         if kind.starts_with('array['):
             let parts = array_parts(kind)
-            return parts.len() == 2 and self.available(parts.get(0))
+            return parts.len() == 2 and (parts.get(0) == 'none' or self.available(parts.get(0)))
         let key = set_element(kind)
         if key != '':
             return (key == 'none' or self.available(key)) and self.hashable(key)
@@ -611,7 +611,7 @@ export class LoweredTypes:
             return eventual == 'none' or self.available(eventual)
         let item = iterator_element(kind)
         if item != '':
-            return self.available(item)
+            return item == 'none' or self.available(item)
         if callable_kind(kind):
             for part in callable_parts(kind):
                 if part != 'none' and not self.available(part):
