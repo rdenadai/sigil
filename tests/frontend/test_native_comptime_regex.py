@@ -125,7 +125,7 @@ fn main():
     assert (checked.returncode, checked.stderr) == (0, "")
     [diagnostic] = json.loads(checked.stdout)["diagnostics"]
     assert (diagnostic["code"], diagnostic["line"], diagnostic["column"]) == ("E0407", 10, 20)
-    assert diagnostic["message"] == "native comptime cannot embed a class inside this value yet"
+    assert diagnostic["message"] == "a `comptime` value cannot have the type list[Regex]"
 
 
 @pytest.mark.e2e
@@ -175,7 +175,7 @@ fn main():
     assert (checked.returncode, checked.stderr) == (0, "")
     [diagnostic] = json.loads(checked.stdout)["diagnostics"]
     assert (diagnostic["code"], diagnostic["line"], diagnostic["column"]) == ("E0407", 11, 19)
-    assert diagnostic["message"] == "native comptime cannot embed a regex match"
+    assert diagnostic["message"] == "a `comptime` value cannot have the type list[Match]"
 
 
 def test_native_comptime_regex_find_does_not_call_a_host_group_lookup(

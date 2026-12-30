@@ -24,16 +24,54 @@
         let inferred = refinement_storage(self.expression_type(operand, expected))
         if inferred == '' or self.errors.len() != errors:
             return ''
-        if (not integer_type(inferred) and not floating_type(inferred) and inferred not in ['bool', 'char', 'string', 'none'] and
-            self.records.base(inferred) not in ['list', 'array', 'tuple', 'map', 'set', 'Option'] and
-            self.records.get(inferred) is None and self.records.enum_type(inferred) is None):
-            self.error(node.token, 'E0407', 'native comptime cannot embed this result type yet')
+        if not self.embeddable_constant(inferred, {}, 0):
+            let shown = self.records.shown(inferred, source_types=true)
+            self.error(node.token, 'E0407', 'a `comptime` value cannot have the type ' + shown,
+                       help='Return a number, bool, byte, char or string, or a collection, tuple, record, enum or Option of them')
             return ''
         let evaluator = self.comptime_evaluator()
         let result = evaluator.expression(operand, self.comptime_environment(false), inferred)
         return match result:
             Ok(value) => self.record_comptime(node, inferred, value)
             Err(problem) => self.comptime_failure(node, problem)
+
+    # Check the declared shape even for empty containers and unselected variants.
+    fn embeddable_constant(self, kind: string, seen: set[string], depth: int64) -> bool:
+        if depth > 128:
+            return false
+        let storage = refinement_storage(kind)
+        if integer_type(storage) or floating_type(storage) or storage in ['bool', 'char', 'string', 'none']:
+            return true
+        if not seen.add(kind):
+            return true
+        let family = self.records.base(kind)
+        if family in ['list', 'set', 'map', 'array', 'tuple', 'tuple...', 'Option']:
+            let parts = self.records.arguments(kind)
+            for part in parts:
+                if not self.embeddable_constant(part, seen, depth + 1):
+                    return false
+                if family == 'array':
+                    break
+            return true
+        let enumeration = self.records.enum_type(kind)
+        if enumeration is EnumLayout:
+            for variant in enumeration.variants:
+                let layout = self.records.get(enumeration.records.get(variant, ''))
+                if layout is RecordLayout:
+                    let applied = self.records.variant_storage(enumeration, variant, kind)
+                    if applied != '' and not self.embeddable_fields(layout, applied, seen, depth):
+                        return false
+            return true
+        let layout = self.records.get(kind)
+        return layout is RecordLayout and self.embeddable_fields(layout, kind, seen, depth)
+
+    fn embeddable_fields(self, layout: RecordLayout, kind: string, seen: set[string], depth: int64) -> bool:
+        let bindings = self.records.bindings(layout, kind)
+        for field in layout.fields:
+            let part = self.records.substitute(field.kind, bindings)
+            if not self.embeddable_constant(part, seen, depth + 1):
+                return false
+        return true
 
     pub fn comptime_evaluator(self) -> ConstantEvaluator:
         let functions: map[string, Signature] = {}

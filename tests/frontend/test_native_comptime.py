@@ -151,7 +151,7 @@ fn main() -> None:
 const WRAPPED = comptime [value()]
 """,
             "E0407",
-            "cannot embed a Result",
+            "a `comptime` value cannot have the type list[Result[int32, string]]",
         ),
         (
             """fn noisy() -> int32:
