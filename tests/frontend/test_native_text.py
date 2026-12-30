@@ -163,3 +163,20 @@ fn main():
     )
     execution = build_and_run(native_codegen, tmp_path)
     assert (execution.returncode, execution.stdout, execution.stderr) == (0, "Err(failed)\nOk([first, 🙂]: last)\n", "")
+
+
+@pytest.mark.e2e
+def test_native_text_named_arguments_evaluate_left_to_right(native_codegen: Path, tmp_path: Path) -> None:
+    # SEP-012 requires source order. The Python backend currently calls these
+    # slice arguments in formal order, so its output is not an oracle here.
+    (tmp_path / "main.sl").write_text(
+        """fn mark(value: int64) -> int64:
+    print(value)
+    return value
+fn main() -> None:
+    print('abcd'.slice(end=mark(3), start=mark(1)))
+    print('a'.pad_start(fill='.', width=3))
+"""
+    )
+    execution = build_and_run(native_codegen, tmp_path)
+    assert (execution.returncode, execution.stdout, execution.stderr) == (0, "3\n1\nbc\n..a\n", "")
