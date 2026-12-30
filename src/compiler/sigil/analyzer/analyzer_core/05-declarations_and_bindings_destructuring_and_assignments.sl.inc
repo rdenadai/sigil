@@ -434,7 +434,8 @@
             if imported is Binding:
                 return self.imported_assignment(node, left, imported, imported.module_name, imported.name)
             if (self.functions.get(left.value, -1) >= 0 or self.records.named_type(left.value) or
-                self.classes.get(left.value) is ClassLayout or self.imported_name(left.value)):
+                self.records.class_types.get(left.value) is not None or self.records.contains(left.value) or
+                self.records.enum_type(left.value) is not None or self.imported_name(left.value)):
                 self.error(left.token, 'E0365', `Cannot assign to non-variable '{left.value}'`)
             else:
                 self.error(left.token, 'E0361', `Undefined variable '{left.value}'`)
