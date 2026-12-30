@@ -40,13 +40,13 @@
         let arguments: list[string] = []
         for index in 0..params.len():
             let parameter = params.get(index)
-            if parameter.children.len() > 1:
-                self.flow_failed := true
-                return -1
             arguments.append(parameter.value)
             self.parameter(frame, parameter, types.get(index), module_name)
         self.parameters.set(key, arguments)
         if not lambda_body:
+            let result = types.get(params.len())
+            let signature = Signature(name, node.token, params, types, result, [], GenericParameters())
+            self.local_headers.set(key, signature)
             self.bind_name(outer, node, self.flow.arena.of_function(key), module_name, true, true)
         let previous = self.repeat()
         let body = node.children.get(2)
@@ -154,12 +154,31 @@
         if value is not int64 or value < 0 or binding is not Binding or unit is not ModuleExports:
             self.flow_failed := true
             return -1
+        let supplied = arguments
+        if info.reference_module == '@local-function':
+            # The default is a call in the defining scope. Its effects reach
+            # the caller only when this particular call omits the argument.
+            let functions = self.flow.arena.get(value).functions
+            if functions.len() != 1:
+                self.flow_failed := true
+                return -1
+            for target in functions:
+                let header = self.local_headers.get(target)
+                let index = self.flow.functions.get(target)
+                if header is not Signature or index is not int64:
+                    self.flow_failed := true
+                    return -1
+                let outer = self.flow.frames.get(index).around
+                let given = self.bind_arguments(frame, node, module_name, header, arguments, self.type_arguments, outer)
+                supplied := []
+                for parameter in header.parameters:
+                    supplied.append(given.get(parameter.value, -1))
         let declared = unit.layouts.arguments(binding.type_name)
-        if declared.len() != arguments.len() + 1:
+        if declared.len() != supplied.len() + 1:
             self.flow_failed := true
             return -1
         let site = self.reason(node, module_name, `calls '{node.value}'`)
-        let call = ValueCall(frame.index, value, arguments, site, node.value)
+        let call = ValueCall(frame.index, value, supplied, site, node.value)
         call.promised := unit.layouts.base(binding.type_name) == 'PureCallable'
         if self.mutable_part(info.inferred, unit, {}):
             call.result := self.flow.arena.make(opaque=true)

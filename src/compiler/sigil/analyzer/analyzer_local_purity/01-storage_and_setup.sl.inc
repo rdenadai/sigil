@@ -80,6 +80,7 @@ class LocalPurity:
     flow: Frames = Frames()
     value_calls: list[ValueCall] = []
     parameters: map[string, list[string]] = {}
+    local_headers: map[string, Signature] = {}
     flow_failed: bool = false
     sequence_id: int64 = 0
     sites: map[string, Token] = {}

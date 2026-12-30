@@ -12,7 +12,7 @@
     # Resolve the supplied arguments before evaluating defaults. A default
     # runs in its declaration module, with only earlier parameters visible.
     fn bind_arguments(self, frame: Frame, node: Node, module_name: string, signature: Signature,
-                      values: list[int64], types: map[string, string]) -> map[string, int64]:
+                      values: list[int64], types: map[string, string], around: int64 = -1) -> map[string, int64]:
         let given: map[string, int64] = {}
         for index in 0..values.len():
             let child = node.children.get(index)
@@ -35,6 +35,7 @@
                 self.flow_failed := true
                 return given
             let callee = self.flow.create(name)
+            callee.around := around
             self.names.set(callee.index, display)
             let outer = self.type_arguments
             self.type_arguments := types
@@ -59,6 +60,8 @@
     fn scan_call(self, frame: Frame, node: Node, module_name: string, site: Option[Node] = None) -> int64:
         let values = self.arguments(frame, node, module_name)
         let info = self.info(site ?? node, module_name)
+        if info is Annotation and info.reference_module == '@local-function':
+            return self.call_value(frame, node, info, values, module_name)
         for child in node.children:
             if child.kind == 'NamedArgument' and (info is not Annotation or info.reference_module == '' or info.reference_module.starts_with('@')):
                 self.flow_failed := true
@@ -118,7 +121,7 @@
                 if constructor is ClassMethod:
                     let _ = self.core_call(frame, node, module_name, layout, constructor, [made, ...values], receiver_kind=kind)
                 return made
-        if info is Annotation and info.reference_module in ['', '@local-function'] and info.binding_index >= 0:
+        if info is Annotation and info.reference_module == '' and info.binding_index >= 0:
             return self.call_value(frame, node, info, values, module_name)
         if (info is not Annotation or unit is not ModuleExports or info.reference_module.starts_with('@') or
             info.binding_index >= 0 and target == module_name):

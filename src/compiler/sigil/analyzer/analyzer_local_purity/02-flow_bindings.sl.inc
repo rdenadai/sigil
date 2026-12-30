@@ -8,7 +8,7 @@
             let binding = self.binding(info.binding_index, module_name)
             if binding is Binding and binding.scope != 'module':
                 return `{info.binding_index}`
-        if node.kind in ['IdentifierPattern', 'BindingPattern', 'RestPattern', 'HandlerBinding']:
+        if node.kind in ['IdentifierPattern', 'ShorthandPattern', 'BindingPattern', 'RestPattern', 'HandlerBinding']:
             let unit = self.units.get(module_name)
             if unit is ModuleExports:
                 for index in 0..unit.proof_bindings.len():
@@ -38,7 +38,7 @@
 
     fn bind_pattern(self, frame: Frame, pattern: Node, value: int64, module_name: string,
                     declaration: bool, always: bool = false) -> None:
-        if pattern.kind in ['IdentifierPattern', 'Identifier', 'BindingPattern']:
+        if pattern.kind in ['IdentifierPattern', 'ShorthandPattern', 'Identifier', 'BindingPattern']:
             self.bind_name(frame, pattern, value, module_name, declaration, always)
             return
         if pattern.kind == 'RestPattern':
