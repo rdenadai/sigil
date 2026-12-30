@@ -32,6 +32,31 @@ def _first_calls(body: ASTNode, entries: set[int]) -> list[ASTNode]:
     def sequence(nodes: list[ASTNode]) -> bool:
         return all(falls_through(child) for child in nodes if isinstance(child, ASTNode))
 
+    def outcomes(node: ASTNode) -> tuple[bool, bool]:
+        """Which true and false paths can continue without the first self call?"""
+        if node.type == ASTType.LOGICAL_EXPRESSION and node.value in (TokenKeyword.AND, TokenKeyword.OR):
+            left, right = node.children
+            yes, no = outcomes(left)
+            if node.value == TokenKeyword.AND and yes:
+                right_yes, right_no = outcomes(right)
+                return right_yes, no or right_no
+            if node.value == TokenKeyword.OR and no:
+                right_yes, right_no = outcomes(right)
+                return yes or right_yes, right_no
+            return yes, no
+        if node.type == ASTType.UNARY_EXPRESSION and node.value == TokenKeyword.NOT:
+            yes, no = outcomes(node.children[0])
+            return no, yes
+        if node.type == ASTType.TERNARY_EXPRESSION:
+            condition, left, right = node.children
+            yes, no = outcomes(condition)
+            left_yes, left_no = outcomes(left) if yes else (False, False)
+            right_yes, right_no = outcomes(right) if no else (False, False)
+            return left_yes or right_yes, left_no or right_no
+        # Treat ordinary conditions as unknown even if they can be folded.
+        possible = falls_through(node)
+        return possible, possible
+
     def falls_through(node: ASTNode) -> bool:
         """True means some path can reach the next expression without recurring."""
         kind = node.type
@@ -44,13 +69,16 @@ def _first_calls(body: ASTNode, entries: set[int]) -> list[ASTNode]:
             for arm in node.children:
                 if arm.type == ASTType.ELSE_STATEMENT:
                     return sequence(arm.children) or continues
-                if not falls_through(arm.value):
+                yes, no = outcomes(arm.value)
+                if yes:
+                    continues |= sequence(arm.children)
+                if not no:
                     return continues
-                continues |= sequence(arm.children)
             return True
-        if kind == ASTType.TERNARY_EXPRESSION:
-            condition, left, right = node.children
-            return falls_through(condition) and (falls_through(left) | falls_through(right))
+        if kind == ASTType.TERNARY_EXPRESSION or (
+            kind == ASTType.LOGICAL_EXPRESSION and node.value in (TokenKeyword.AND, TokenKeyword.OR)
+        ):
+            return any(outcomes(node))
         if kind in (ASTType.MATCH_STATEMENT, ASTType.MATCH_EXPRESSION):
             if not falls_through(node.value):
                 return False
@@ -58,17 +86,17 @@ def _first_calls(body: ASTNode, entries: set[int]) -> list[ASTNode]:
             for arm in node.children:
                 if len(arm.children) != 2:
                     raise _PossibleExit
-                pattern, result = arm.children
-                continues |= falls_through(result)
-                if pattern.type == ASTType.WILDCARD_PATTERN:
-                    return continues
+                continues |= falls_through(arm.children[-1])
+            # Analysis already checked exhaustiveness, even without a bare wildcard.
+            return continues
+        if kind in (ASTType.SAFE_MEMBER_EXPRESSION, ASTType.COALESCE_EXPRESSION, ASTType.CHAINED_COMPARISON_EXPRESSION):
+            required = 2 if kind == ASTType.CHAINED_COMPARISON_EXPRESSION else 1
+            if not sequence(node.children[:required]):
+                return False
+            # The optional path can exit via try or contain the first self
+            # call. The path that skips it can always continue.
+            sequence(node.children[required:])
             return True
-        if kind in (ASTType.SAFE_MEMBER_EXPRESSION, ASTType.COALESCE_EXPRESSION) or (
-            kind == ASTType.LOGICAL_EXPRESSION and node.value in (TokenKeyword.AND, TokenKeyword.OR)
-        ):
-            return falls_through(node.children[0])
-        if kind == ASTType.CHAINED_COMPARISON_EXPRESSION:
-            return sequence(node.children[:2])
         if not sequence(node.children):
             return False
         if kind == ASTType.RETURN_STATEMENT:

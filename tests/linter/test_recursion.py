@@ -53,3 +53,42 @@ def test_json_and_no_fix(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> 
     assert "L0503" in json.dumps(json.loads(capsys.readouterr().out))
     assert sigil(["lint", "--fix", str(path)]) == 0
     assert path.read_text() == source
+
+
+@pytest.mark.parametrize("condition", ["n and (try stop())", "n or (try stop())"])
+def test_optional_propagation_is_an_exit(tmp_path: Path, condition: str) -> None:
+    source = f"""fn stop() -> Result[bool, int32]:
+    return Err(1)
+
+fn f(n: bool) -> Result[bool, int32]:
+    let b = {condition}
+    return f(b)
+"""
+    assert not findings(tmp_path, source, "deny")
+
+
+def test_short_circuit_keeps_first_call_location(tmp_path: Path) -> None:
+    source = """fn f(n: bool) -> bool:
+    let b = n and f(false)
+    return f(b)
+"""
+    [item] = findings(tmp_path, source)
+    assert (item.line, item.column) == (2, 19)
+    assert not findings(tmp_path, source.replace("f(false)", "f(false)  # sigil-lint: allow(unconditional-recursion)"))
+
+
+@pytest.mark.parametrize("test", ["(n and f(false)) or f(true)", "(n or f(true)) and f(false)"])
+def test_both_short_circuit_paths_recur(tmp_path: Path, test: str) -> None:
+    [item] = findings(tmp_path, f"fn f(n: bool) -> bool:\n    return {test}\n")
+    assert item.line == 2
+
+
+@pytest.mark.parametrize("pattern", ["true => f(false)\n        false => f(true)", "_ as x => f(x)"])
+def test_exhaustive_match_without_bare_wildcard(tmp_path: Path, pattern: str) -> None:
+    source = f"""fn f(n: bool) -> int32:
+    return match n:
+        {pattern}
+"""
+    [item] = findings(tmp_path, source)
+    assert item.line == 3
+    assert not findings(tmp_path, source.replace("f(false)", "0").replace("f(x)", "0"))
