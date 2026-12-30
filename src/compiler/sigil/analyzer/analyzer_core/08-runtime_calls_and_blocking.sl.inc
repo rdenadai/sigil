@@ -395,6 +395,9 @@
             if self.records.junction(kind):
                 return self.junction_callable(node, kind, binding)
         let index = self.functions.get(node.value, -1)
+        if node.value == 'super' and self.current_class == '' and self.lookup('super') < 0:
+            self.error(node.token, 'E0371', 'super is only valid in a derived constructor')
+            return ''
         if node.value == 'super' and self.current_class != '':
             return self.super_constructor(node)
         if node.value == 'ptr' and self.builtin_pointer_name():
