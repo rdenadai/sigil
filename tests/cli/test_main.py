@@ -2,7 +2,6 @@ from __future__ import annotations
 
 import json
 import re
-import sys
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -10,11 +9,7 @@ import pytest
 
 import src.main as main_module
 from src import runtime_sources
-
-
-def run_main(monkeypatch: pytest.MonkeyPatch, *args: str) -> int:
-    monkeypatch.setattr(sys, "argv", ["sigilc", *args])
-    return main_module.main()
+from tests.cli.legacy_checks import run_main
 
 
 def write_program(path: Path) -> Path:
