@@ -6,11 +6,13 @@
 
     fn c_callback_type(self, annotation: Node, parameter: Node, declaration: Token) -> string:
         let types: list[string] = []
+        let failed = false
         for child in annotation.children:
             let kind = self.annotation(child)
-            if kind == '':
-                return ''
+            failed := failed or kind == ''
             types.append(kind)
+        if failed:
+            return ''
         if types.len() == 0:
             self.error(annotation.token, 'E0350', 'cfn requires the return type, as in cfn[int32] for a callback with no parameters')
             return ''
