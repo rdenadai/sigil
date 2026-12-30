@@ -28,7 +28,7 @@
                     return Err(unsupported(member))
                 return self.object_member(receiver, member, token, layout)
             if (method_value is Annotation and method_value.reference_module == '@junction-member' and
-                member.kind == 'CallExpression' and junction_parts(receiver.kind).len() == 1):
+                member.kind == 'CallExpression' and self.homogeneous_receiver(receiver.kind)):
                 let layout = self.layouts.object_layout(junction_parts(receiver.kind).get(0))
                 if layout is LoweredClass:
                     let method = layout.method(member.value)

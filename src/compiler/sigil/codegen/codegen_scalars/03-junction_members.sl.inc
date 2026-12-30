@@ -1,3 +1,12 @@
+    fn homogeneous_receiver(self, kind: string) -> bool:
+        let parts = junction_parts(kind)
+        if parts.len() == 0:
+            return false
+        for part in parts:
+            if part != parts.get(0):
+                return false
+        return true
+
     fn simple_junction_selector(self, member: Node) -> bool:
         if member.kind == 'ClassMemberAccess':
             return member.children.len() == 0 or self.simple_junction_selector(member.children.get(0))
