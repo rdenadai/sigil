@@ -1,16 +1,17 @@
 import std.files.path as path
 from analyzer_symbols import Signature
-from analyzer_comptime_eval import constant_site
 from parser_ast import Node
 from parser_decorators import attribute_wrapper
 from compiler_diagnostics import Diagnostic, SourceFailure, diagnostic_json, diagnostic_text, write_report
-from lexer_core import Token
 from source_unit import CompileUnit, arithmetic_proof_site
 from verification_sequences import SequenceProofs, guarded_sequence_reads
 from verification_ranges import local_proofs
-from verification_conditions import FunctionProof, ProofObligation, verification_conditions
-from verification_solver import BUILD_RESOURCES, CHECK_RESOURCES, SolverAnswer, SolverProblem, VerificationSolver
-from verification_solver import ask_verification_solver, find_verification_solver, verification_question
+from verification_conditions import Subject
+from verification_program import Program, nodes_of, node_site
+from verification_proofs import MAY_NOT_END, Proofs, subject_key
+from verification_report import Checked, Questions, refuting_arguments, verification_finding
+from verification_solver import BUILD_RESOURCES, CHECK_RESOURCES, SolverProblem, VerificationSolver
+from verification_solver import find_verification_solver
 
 record VerificationReport:
     partial: int64 = 0
@@ -18,103 +19,6 @@ record VerificationReport:
     unproven: int64 = 0
     skipped: int64 = 0
     error: Option[SolverProblem] = None
-
-fn verification_finding(token: Token, code: string, message: string, note: string = '', help: string = '') -> Diagnostic:
-    return Diagnostic {
-        stage: 'verify', code: code, message: message, note: note, help: help, severity: 'warning',
-        line: token.line, column: token.column,
-    }
-
-fn query_for(proof: FunctionProof, obligation: ProofObligation) -> string:
-    let lines: list[string] = []
-    for index in 0..obligation.facts:
-        lines.append(proof.facts.get(index))
-    if obligation.goal != '':
-        lines.append(`(assert (not {obligation.goal}))`)
-    let names = proof.names.clone()
-    for variable in obligation.loop_values:
-        names.append(variable.symbol)
-    return verification_question(lines, obligation.consistency ? [] : names, whole=true)
-
-# The same bit pattern denotes -1 for int8 and 255 for byte. Full-width
-# bit vectors already have their signed representation in the int64 model.
-fn model_number(value: int64, kind: string) -> int64:
-    if kind == 'int8' and value >= 128:
-        return value - 256
-    if kind == 'int32' and value >= 2147483648:
-        return value - 4294967296
-    return value
-
-fn quoted_clause(text: string) -> string:
-    let delimiter = text.contains('\'') and not text.contains('"') ? '"' : '\''
-    let escaped = text.replace('\\', '\\\\').replace('\n', '\\n').replace('\r', '\\r').replace('\t', '\\t')
-    return ''.join([delimiter, escaped.replace(delimiter, ''.join(['\\', delimiter])), delimiter])
-
-fn counterexample(proof: FunctionProof, obligation: ProofObligation, answer: SolverAnswer) -> string:
-    let values: list[string] = []
-    for index in 0..proof.names.len():
-        let value = answer.values.get(proof.names.get(index))
-        if value is int64:
-            let name = proof.parameters.get(index)
-            let kind = proof.kinds.get(index)
-            let written = kind == 'bool' ? (value == 0 ? 'false' : 'true') : string(model_number(value, kind))
-            let label = kind == 'string' or kind.starts_with('list[') ? `len({name})` : name
-            values.append(`{label} = {written}`)
-    let parts: list[string] = []
-    if values.len() != 0:
-        parts.append(', '.join(values))
-    let state: list[string] = []
-    for variable in obligation.loop_values:
-        let value = answer.values.get(variable.symbol)
-        if value is int64:
-            let written = variable.kind == 'bool' ? (value == 0 ? 'false' : 'true') : string(model_number(value, variable.kind))
-            state.append(`{variable.name} = {written}`)
-    if state.len() != 0:
-        parts.append(`in the loop {', '.join(state)}`)
-        parts.append('it is from a state in the middle of the loop, which may never occur')
-        parts.append('a stronger invariant can exclude it')
-    let notes: list[string] = []
-    if parts.len() != 0:
-        notes.append(`counterexample: {'; '.join(parts)}`)
-    if obligation.clause_message != '':
-        notes.append(`the message of the clause is {quoted_clause(obligation.clause_message)}`)
-    return '; '.join(notes)
-
-fn proof_finding(proof: FunctionProof, obligation: ProofObligation, answer: SolverAnswer) -> Option[Diagnostic]:
-    if answer.state == 'unknown':
-        let limit = answer.timed_out ? 'time' : 'resource'
-        let prefix = 'cannot prove '
-        let reason = 'decide the obligation'
-        if obligation.consistency:
-            reason := `decide whether {obligation.message} can hold`
-        else if obligation.message.starts_with(prefix):
-            let statement = obligation.message.slice(prefix.len(), obligation.message.len())
-            reason := `prove or refute {statement}`
-        return verification_finding(obligation.token, 'E0426', `the solver could not {reason}`,
-                                    note=`it reached its {limit} limit`)
-    if obligation.consistency and answer.state == 'unsat' and obligation.reachable_before >= 0:
-        return verification_finding(obligation.token, 'E0428',
-                                    `{obligation.message} promises what no value can keep, so everything would follow from it`,
-                                    help='Change the clauses that contradict each other')
-    if obligation.consistency and answer.state == 'unsat':
-        return verification_finding(obligation.token, 'E0428',
-                                    `{obligation.message} can never hold together, so everything would follow from them`,
-                                    help='Change the clauses that contradict each other')
-    if not obligation.consistency and answer.state == 'sat':
-        let help = obligation.after_calls ? 'Only the contract of a called function is known here; a stronger `ensures` can help' : ''
-        return verification_finding(obligation.token, 'E0425', obligation.message, note=counterexample(proof, obligation, answer), help=help)
-    return None
-
-fn verification_subject(routine: Signature, strict: bool) -> bool:
-    # Names with these starts are code that the compiler made from the source.
-    if routine.native_intrinsic != '' or routine.c_import_name != '' or routine.name.starts_with('$') or routine.name.starts_with('.'):
-        return false
-    if routine.pure or routine.proof_only or strict:
-        return true
-    for node in routine.body:
-        if node.kind == 'ContractClause':
-            return true
-    return false
 
 fn first_contract(node: Node) -> Option[Node]:
     if node.kind == 'ContractClause':
@@ -136,7 +40,8 @@ fn is_pure_method(method: Node) -> bool:
 
 # Methods are not followed. One that is pure, has a contract, or is strict
 # says so, because nothing shows that it keeps its promise.
-fn method_findings(unit: CompileUnit, strict: bool, only_strict: bool) -> list[Diagnostic]:
+fn method_findings(program: Program, index: int64, strict: bool, only_strict: bool) -> list[Diagnostic]:
+    let unit = program.units.get(index).unit
     let found: list[Diagnostic] = []
     for node in unit.nodes:
         let declaration = node
@@ -152,7 +57,8 @@ fn method_findings(unit: CompileUnit, strict: bool, only_strict: bool) -> list[D
         let clauses: list[Diagnostic] = []
         for member in declaration.children:
             let clause = first_contract(member)
-            if member.kind != 'ClassMethod' or not (requires_proof or is_pure_method(member) or clause is Node):
+            let obliged = requires_proof or is_pure_method(member) or clause is Node or has_obligation(program, index, member)
+            if member.kind != 'ClassMethod' or not obliged:
                 continue
             found.append(apply_verification_severity(
                 verification_finding(member.token, 'E0427', `'{declaration.value}.{member.value}' is not verified: it is a method`),
@@ -165,136 +71,6 @@ fn method_findings(unit: CompileUnit, strict: bool, only_strict: bool) -> list[D
             found.append(finding)
     return found
 
-record ProofVisit:
-    index: int64
-    finish: bool = false
-
-# Schedule dependencies before their callers without trusting a lemma in advance.
-# A back edge leaves the pending lemma absent from the proven map in verify_unit.
-fn verification_order(unit: CompileUnit) -> list[Signature]:
-    let routines = unit.analysis.signatures
-    let calls = unit.analysis.erased_lemma_statements
-    if calls.len() == 0:
-        return routines
-    let targets: map[string, int64] = {}
-    for index in 0..routines.len():
-        let routine = routines.get(index)
-        if routine.proof_only and not routine.class_callable:
-            targets.set(routine.name, index)
-    let ordered: list[Signature] = []
-    let visited: set[int64] = {}
-    let pending: list[ProofVisit] = []
-    let nodes: list[Node] = []
-    for index in 0..routines.len():
-        pending.append(ProofVisit { index: index })
-        loop pending.len() != 0:
-            let visit = pending.get(pending.len() - 1)
-            let _ = pending.pop()
-            let routine = routines.get(visit.index)
-            if visit.finish:
-                ordered.append(routine)
-                continue
-            if visited.contains(visit.index):
-                continue
-            visited.add(visit.index)
-            pending.append(ProofVisit { index: visit.index, finish: true })
-            for statement in routine.body:
-                nodes.append(statement)
-            loop nodes.len() != 0:
-                let node = nodes.get(nodes.len() - 1)
-                let _ = nodes.pop()
-                if node.kind == 'CallExpression' and calls.contains(constant_site(node)):
-                    let target = targets.get(node.value)
-                    if target is int64 and not visited.contains(target):
-                        pending.append(ProofVisit { index: target })
-                for child in node.children:
-                    nodes.append(child)
-    return ordered
-
-async fn verify_unit(unit: CompileUnit, solver: VerificationSolver, entries: list[Diagnostic],
-                     strict: bool, only_strict: bool, resources: int64, removes: bool) -> VerificationReport:
-    let report = VerificationReport {}
-    let kinds: map[string, string] = {}
-    if removes:
-        for annotation in unit.analysis.annotations:
-            kinds.set(arithmetic_proof_site(annotation.token, annotation.kind, annotation.value), annotation.inferred)
-    let sequences = SequenceProofs(unit, kinds, removes)
-    let lemmas: map[string, Signature] = {}
-    for routine in verification_order(unit):
-        if removes:
-            guarded_sequence_reads(unit, routine, kinds, sequences)
-        let attribute = unit.strict_functions.contains(routine.name)
-        let requires_proof = strict or attribute
-        if (only_strict and not requires_proof) or not verification_subject(routine, attribute):
-            continue
-        let proof = verification_conditions(unit, routine, lemmas=lemmas)
-        let unsupported = proof.unsupported
-        if unsupported is Token:
-            if removes:
-                local_proofs(unit, routine)
-            entries.append(apply_verification_severity(verification_finding(unsupported, 'E0427', `'{routine.name}' is not verified: {proof.reason}`), requires_proof))
-            report := VerificationReport { ...report, skipped: report.skipped + 1 }
-            continue
-        let proved = true
-        let consistent = true
-        let removable: list[string] = []
-        for obligation in proof.obligations:
-            let result = await ask_verification_solver(solver, query_for(proof, obligation), resources)
-            let problem: Option[SolverProblem] = match result:
-                Err(value) => value
-                Ok(_) => None
-            if problem is SolverProblem:
-                return VerificationReport { ...report, error: problem }
-            let issue: Option[Diagnostic] = match result:
-                Ok(answer) => proof_finding(proof, obligation, answer)
-                Err(_) => None
-            if issue is Diagnostic and obligation.consistency and obligation.reachable_before > 0:
-                # Nothing is wrong with a promise that the program never gets to.
-                let start = ProofObligation { ...obligation, facts: obligation.reachable_before }
-                let reached = await ask_verification_solver(solver, query_for(proof, start), resources)
-                let unreachable = match reached:
-                    Ok(answer) => answer.state == 'unsat'
-                    Err(_) => false
-                if unreachable:
-                    continue
-            if issue is Diagnostic:
-                proved := false
-                if obligation.consistency:
-                    consistent := false
-                entries.append(apply_verification_severity(issue, requires_proof))
-            else if removes and obligation.removal != '':
-                let accepted = match result:
-                    Ok(answer) => answer.state == 'unsat'
-                    Err(_) => false
-                if accepted:
-                    if obligation.recursive_entry:
-                        # Only this edge is proved. A failing sibling retains
-                        # its entry checks and its arithmetic overflow guards.
-                        if consistent and not proof.has_loop and not routine.proof_only:
-                            unit.verified_tail_calls.add(obligation.removal)
-                    else:
-                        removable.append(obligation.removal)
-        if proved and not proof.partial and routine.proof_only and not routine.class_callable and routine.measure_group == '':
-            lemmas.set(routine.name, routine)
-        if removes and (not proved or proof.has_loop):
-            local_proofs(unit, routine)
-        if proved and not proof.has_loop and not routine.proof_only and routine.generics.names.len() == 0:
-            for site in removable:
-                unit.verified_arithmetic.add(site)
-        if proved and proof.partial:
-            report := VerificationReport { ...report, partial: report.partial + 1 }
-        report := (proved ? VerificationReport { ...report, proven: report.proven + 1 } :
-                   VerificationReport { ...report, unproven: report.unproven + 1 })
-    # Keep the findings in the order of the source.
-    let at_start: int64 = 0
-    for finding in method_findings(unit, strict, only_strict):
-        loop at_start < entries.len() and entries.get(at_start).line < finding.line:
-            at_start += 1
-        entries.insert(at_start, finding)
-        at_start += 1
-        report := VerificationReport { ...report, skipped: report.skipped + 1 }
-    return report
-
 fn apply_verification_severity(issue: Diagnostic, strict: bool) -> Diagnostic:
     if not strict:
         return issue
@@ -306,21 +82,197 @@ fn emit_verification_text(unit: CompileUnit, filename: string, entries: list[Dia
         let failure = SourceFailure { message: '', filename: filename, lines: unit.source, entries: entries }
         write_report(2, diagnostic_text(filename, failure))
 
+# A function, and whether it needs a proof.
+class Planned:
+    pub subject: Subject
+    pub strict: bool
+
+    fn new(subject: Subject, strict: bool):
+        self.subject = subject
+        self.strict = strict
+
+# Whether a function has something to prove: it is pure or strict, has a
+# contract, or has to keep one of another function.
+fn has_obligation(program: Program, unit: int64, node: Node) -> bool:
+    for part in nodes_of([node]):
+        if part.kind == 'ContractClause':
+            return true
+        if part.kind == 'CallExpression':
+            let target = program.find(unit, part.value)
+            if target is not None:
+                for clause in target.routine.body:
+                    if clause.kind == 'ContractClause' and clause.value in ['requires', 'decreases']:
+                        return true
+            else if program.units.get(unit).kinds.get(node_site(part), '').starts_with('.refined.'):
+                return true
+        else if part.kind == 'RecordLiteral':
+            let layout = program.record(unit, program.units.get(unit).kinds.get(node_site(part), ''))
+            if layout is not None and layout.invariants.len() != 0:
+                return true
+    return false
+
+const DECLARATIONS: list[string] = [
+    'ClassDeclaration', 'TestDeclaration', 'RecordDeclaration', 'EnumDeclaration', 'RefinementDeclaration',
+    'ProtocolDeclaration', 'ImportStatement', 'ExternDeclaration',
+]
+
+# The functions of one file to verify, in the order of the source.
+fn planned_subjects(program: Program, index: int64, strict: bool) -> list[Planned]:
+    let unit = program.units.get(index).unit
+    let found: list[Planned] = []
+    for item in unit.nodes:
+        let node = item
+        let decorated = false
+        loop node.kind == 'ExportDeclaration' or attribute_wrapper(node.kind):
+            decorated := decorated or node.kind == 'Decorator'
+            node := node.children.get(node.children.len() - 1)
+        if node.kind != 'FunctionDeclaration' and node.kind != 'MainDeclaration':
+            if node.kind not in DECLARATIONS and has_obligation(program, index, node):
+                found.append(Planned(Subject('', index, node), strict))
+            continue
+        if node.value.starts_with('$') or node.value.starts_with('.'):
+            continue
+        let is_main = node.kind == 'MainDeclaration'
+        let name = is_main ? 'main' : node.value
+        let routine = program.units.get(index).routines.get(name)
+        if routine is Signature and (routine.native_intrinsic != '' or routine.c_import_name != ''):
+            continue
+        let attribute = unit.strict_functions.contains(name)
+        let wanted = attribute or has_obligation(program, index, node)
+        if routine is Signature:
+            wanted := wanted or routine.pure or routine.proof_only
+        if not wanted:
+            continue
+        let subject = Subject(name, index, node)
+        subject.is_main := is_main
+        if not is_main:
+            let generic = false
+            for part in node.children:
+                if part.kind == 'TypeParameters' and part.children.len() != 0:
+                    generic := true
+            if decorated:
+                subject.reason := 'a decorator replaces it'
+            else if generic:
+                subject.reason := 'it is generic'
+            else if routine is not Signature:
+                subject.reason := 'it is not a function that can be called by its name'
+            else if routine.asynchronous:
+                subject.reason := 'it is async'
+            else:
+                subject.routine := routine
+        found.append(Planned(subject, strict or attribute))
+    return found
+
+# Leave out what is proven of one function, and what a local proof shows.
+fn remove_proven(unit: CompileUnit, checked: Checked) -> None:
+    let routine = checked.subject.routine
+    if routine is not Signature or routine.proof_only:
+        return
+    let conditions = checked.found
+    if conditions is None:
+        local_proofs(unit, routine)
+        return
+    let proved = checked.findings.len() == 0
+    if not proved or conditions.has_loop:
+        local_proofs(unit, routine)
+    if conditions.has_loop or routine.generics.names.len() != 0:
+        return
+    if proved:
+        for site in checked.removable:
+            unit.verified_arithmetic.add(site)
+    # A proven recursive call skips the checks at entry, so every one of them has a proof.
+    if checked.consistent and checked.guarded:
+        for site in checked.tails:
+            if not checked.kept_tails.contains(site):
+                unit.verified_tail_calls.add(site)
+
+fn report_unit(program: Program, index: int64, planned: list[Planned], proofs: Proofs, entries: list[Diagnostic],
+               strict: bool, only_strict: bool, removes: bool) -> VerificationReport:
+    let report = VerificationReport {}
+    let unit = program.units.get(index).unit
+    for item in planned:
+        let subject = item.subject
+        let checked = proofs.checked.get(subject_key(subject))
+        if checked is not Checked:
+            continue
+        let routine = subject.routine
+        let is_lemma = false
+        if routine is Signature:
+            is_lemma := routine.proof_only
+        # A lemma without a proof is the reason that strict code has none.
+        if not item.strict and only_strict and not is_lemma:
+            continue
+        let doubt = proofs.doubt(checked)
+        if doubt != '':
+            let help = doubt == MAY_NOT_END ? 'A proof by induction needs a `decreases`' : ''
+            checked.findings.append(verification_finding(subject.node.token, 'E0425',
+                                    `the calls of the lemma '{subject.name}' give no fact: {doubt}`, help=help))
+        let conditions = checked.found
+        if conditions is None:
+            report := VerificationReport { ...report, skipped: report.skipped + 1 }
+        else if checked.findings.len() != 0:
+            report := VerificationReport { ...report, unproven: report.unproven + 1 }
+        else:
+            let ending: int64 = conditions.partial ? 1 : 0
+            report := VerificationReport { ...report, proven: report.proven + 1, partial: report.partial + ending }
+        if removes:
+            remove_proven(unit, checked)
+        for finding in checked.findings:
+            entries.append(apply_verification_severity(finding, item.strict))
+    # Keep the findings in the order of the source.
+    let at_start: int64 = 0
+    for finding in method_findings(program, index, strict, only_strict):
+        loop at_start < entries.len() and entries.get(at_start).line < finding.line:
+            at_start += 1
+        entries.insert(at_start, finding)
+        at_start += 1
+        report := VerificationReport { ...report, skipped: report.skipped + 1 }
+    return report
+
 async fn verify_program(units: list[CompileUnit], solver: VerificationSolver, strict: bool,
                         findings: map[string, list[Diagnostic]], only_strict: bool, resources: int64, removes: bool) -> VerificationReport:
+    if removes:
+        for unit in units:
+            if unit.is_dependency:
+                continue
+            let kinds: map[string, string] = {}
+            for annotation in unit.analysis.annotations:
+                kinds.set(arithmetic_proof_site(annotation.token, annotation.kind, annotation.value), annotation.inferred)
+            let sequences = SequenceProofs(unit, kinds, removes)
+            for routine in unit.analysis.signatures:
+                guarded_sequence_reads(unit, routine, kinds, sequences)
+    let program = Program(units)
+    let planned: list[list[Planned]] = []
+    let chosen: list[Subject] = []
+    let others: list[Subject] = []
+    for index in 0..units.len():
+        let unit = units.get(index)
+        let found: list[Planned] = []
+        if not unit.is_dependency:
+            found := planned_subjects(program, index, strict)
+        planned.append(found)
+        for item in found:
+            others.append(item.subject)
+            if item.strict or not only_strict:
+                chosen.append(item.subject)
+    let proofs = Proofs(program, Questions { solver: solver, resources: resources })
     let total = VerificationReport {}
-    for unit in units:
+    let failure: Option[SolverProblem] = match await proofs.settle(chosen, others):
+        Ok(_) => None
+        Err(problem) => problem
+    if failure is SolverProblem:
+        return VerificationReport { error: failure }
+    for index in 0..units.len():
+        let unit = units.get(index)
         if unit.is_dependency:
             continue
         let entries: list[Diagnostic] = []
-        let report = await verify_unit(unit, solver, entries, strict, only_strict, resources, removes)
+        let report = report_unit(program, index, planned.get(index), proofs, entries, strict, only_strict, removes)
         findings.set(unit.filename, entries)
         total := VerificationReport {
-            partial: total.partial + report.partial, proven: total.proven + report.proven, unproven: total.unproven + report.unproven,
-            skipped: total.skipped + report.skipped, error: report.error,
+            partial: total.partial + report.partial, proven: total.proven + report.proven,
+            unproven: total.unproven + report.unproven, skipped: total.skipped + report.skipped,
         }
-        if total.error is SolverProblem:
-            return total
     return total
 
 async fn configured_solver(unit: CompileUnit, strict: bool) -> Result[VerificationSolver, SolverProblem]:
@@ -391,39 +343,27 @@ fn solver_diagnostic(problem: SolverProblem) -> Diagnostic:
     return Diagnostic { stage: 'verify', code: 'E0429', message: problem.message, help: problem.help }
 
 export async fn property_refutations(units: list[CompileUnit], names: list[string]) -> Result[map[string, list[list[int64]]], Diagnostic]:
-    let unit = units.get(units.len() - 1)
+    let index = units.len() - 1
+    let unit = units.get(index)
     let selection: Result[VerificationSolver, Diagnostic] = match await configured_solver(unit, false):
         Ok(value) => Ok(value)
         Err(problem) => Err(solver_diagnostic(problem))
     let solver = try selection
-    let selected: map[string, string] = {}
-    for node in unit.nodes:
-        if node.kind == 'TestDeclaration' and names.contains(node.value):
-            selected.set(node.children.get(0).value, node.value)
+    let program = Program(units)
+    let questions = Questions { solver: solver, resources: CHECK_RESOURCES }
     let findings: map[string, list[list[int64]]] = {}
-    for routine in unit.analysis.signatures:
-        let name = selected.get(routine.name)
-        if name is not string or routine.parameters.len() == 0 or routine.test_generators.len() != 0:
+    for node in unit.nodes:
+        if node.kind != 'TestDeclaration' or not names.contains(node.value):
             continue
-        let proof = verification_conditions(unit, routine, property_test=true)
-        if proof.unsupported is not None:
+        let routine_node = node.children.get(0)
+        let routine = program.units.get(index).routines.get(routine_node.value)
+        if routine is not Signature or routine.parameters.len() == 0 or routine.test_generators.len() != 0:
             continue
-        let candidates: list[list[int64]] = []
-        for obligation in proof.obligations:
-            if obligation.consistency:
-                continue
-            let result: Result[SolverAnswer, Diagnostic] = match await ask_verification_solver(solver, query_for(proof, obligation), CHECK_RESOURCES):
-                Ok(value) => Ok(value)
-                Err(problem) => Err(solver_diagnostic(problem))
-            let answer = try result
-            if answer.state != 'sat':
-                continue
-            let values: list[int64] = []
-            for index in 0..proof.names.len():
-                let value = answer.values.get(proof.names.get(index))
-                if value is int64:
-                    values.append(model_number(value, proof.kinds.get(index)))
-            if values.len() == proof.names.len() and not candidates.contains(values):
-                candidates.append(values)
-        findings.set(name, candidates)
+        let subject = Subject(routine_node.value, index, routine_node)
+        subject.routine := routine
+        let answer: Result[list[list[int64]], Diagnostic] = match await refuting_arguments(questions, program, subject):
+            Ok(value) => Ok(value)
+            Err(problem) => Err(solver_diagnostic(problem))
+        let found = try answer
+        findings.set(node.value, found)
     return Ok(findings)

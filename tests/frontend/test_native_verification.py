@@ -86,7 +86,10 @@ fi
     assert (checked.returncode, checked.stderr) == (0, "")
     assert json.loads(checked.stdout)["diagnostics"] == []
     query = (tmp_path / "query.smt2").read_text(encoding="utf-8")
-    assert "(=> (not (= v1 2147483647))" in query
+    # The overflow is asked about on the way past the guard only.
+    assert "(define-fun t2 () Bool (= v1 (_ bv2147483647 32)))" in query
+    assert "(define-fun t3 () Bool (not t2))" in query
+    assert "(assert t3)" in query
 
 
 @pytest.mark.e2e
@@ -116,7 +119,7 @@ fn main() -> None:
         """#!/bin/sh
 if [ "$1" = '--version' ]; then
     printf 'Z3 version 4.13.3\n'
-elif /bin/grep -Fq '(=> (< v1 2147483647)'; then
+elif /bin/grep -Fq '(bvslt v1 (_ bv2147483647 32))'; then
     printf 'unsat\n'
 else
     printf 'sat\n((v1 2147483647))\n'
@@ -186,7 +189,7 @@ fn main() -> None:
         check=False,
     )
     assert built.returncode == 0, built.stderr
-    assert "verified 2 function(s), 1 not proven, 0 not verified; removed 3 check(s)" in built.stdout + built.stderr
+    assert "verified 2 function(s), 2 not proven, 0 not verified; removed 3 check(s)" in built.stdout + built.stderr
     done = subprocess.run([tmp_path / "checked"], capture_output=True, text=True, timeout=15, check=False)
     assert done.returncode < 0
     assert done.stdout == "4\nfalse\n"
@@ -231,7 +234,7 @@ pure fn same_size(text: string) -> bool:
     assert (result.returncode, result.stderr) == (0, "")
     (diagnostic,) = json.loads(result.stdout)["diagnostics"]
     assert (diagnostic["code"], diagnostic["line"]) == ("E0425", 16)
-    assert diagnostic["note"] == "counterexample: len(text) = 1"
+    assert diagnostic["note"] == "counterexample: text = '...' with 1 character"
 
 
 def test_native_verified_list_reads_keep_unproven_bounds(
@@ -340,8 +343,8 @@ def test_only_proved_lemmas_supply_facts_in_either_declaration_order(
     if valid:
         assert issues == []
     else:
-        assert {issue["code"] for issue in issues} == {"E0425", "E0427"}
-        assert any("without a complete proof" in issue["message"] for issue in issues)
+        assert {issue["code"] for issue in issues} == {"E0425"}
+        assert any("give no fact" in issue["message"] for issue in issues)
 
 
 @pytest.mark.e2e
