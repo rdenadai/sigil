@@ -44,6 +44,7 @@ FUNCTIONS: Natives = {
         "compile_program": ({"pattern": STRING}, _PROGRAM, "sigil_regex_compile"),
         "matches": ({"program": _PROGRAM, "text": STRING}, BOOL, "sigil_regex_match"),
         "places": ({"program": _PROGRAM, "text": STRING, "most": INT64}, INDICES, "sigil_regex_places"),
+        "blocks": ({"found": INDICES, "stride": INT64}, CollectionType("list", INDICES), "sigil_regex_blocks"),
         "part": ({"text": STRING, "start": INT64, "end": INT64}, STRING, "sigil_regex_part"),
         "replaced": ({"program": _PROGRAM, "text": STRING, "with": STRING}, STRING, "sigil_regex_replace"),
         "group_named": ({"program": _PROGRAM, "name": STRING}, INT64, "sigil_regex_group_named"),

@@ -31,12 +31,11 @@ export class Regex:
         return found.len() == 0 ? None : Match(self.program, text, found, 0)
 
     pub pure fn find_all(self, text: string) -> list[Match]:
-        let found = places(self.program, text, int64.highest())
+        let stride = width(self.program)
         let made: list[Match] = []
-        let at: int64 = 0
-        loop at < found.len():
-            made.append(Match(self.program, text, found, at))
-            at += width(self.program)
+        for block in match_blocks(self.program, text, stride):
+            for index in 0..block.len() // stride:
+                made.append(Match(self.program, text, block, index * stride))
         return made
 
     # In the replacement, `$1` and `${year}` are groups, and `$$` is a `$`.
@@ -55,6 +54,10 @@ export class Regex:
         parts.append(part(text, start, -1))
         return parts
 
+# The original table belongs to this call. Match values keep only their own blocks.
+pure fn match_blocks(program: list[int32], text: string, stride: int64) -> list[list[int64]]:
+    return blocks(places(program, text, int64.highest()), stride)
+
 # How many numbers `places` gives for each match: its start and its end in characters, and then in bytes the start and
 # the end of the match and of each group.
 pure fn width(program: list[int32]) -> int64:
@@ -64,7 +67,7 @@ pure fn width(program: list[int32]) -> int64:
 export class Match:
     program: list[int32]
     source: string
-    # Those of all matches of the search. The ones of this match start at `first`.
+    # The offsets for this block of matches. The ones for this match start at `first`.
     places: list[int64]
     first: int64
 

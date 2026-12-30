@@ -279,3 +279,26 @@ def test_an_enum_is_the_name_of_its_variant(tmp_path: Path) -> None:
         f"the column 'level' has a TEXT, {names}\nthe column 'next' has an INTEGER, {names}\n"
         f"the column 'level' has NULL, {names}\n",
     )
+
+
+def test_cached_rows_follow_the_schema_after_reprepare(tmp_path: Path) -> None:
+    source = """
+    import std.data.sqlite as sqlite
+
+    fn show(db: sqlite.Database) -> Result[None, Error]:
+        for row in try db.rows('SELECT * FROM items ORDER BY x'):
+            print(row)
+        return Ok(None)
+
+    fn main() -> Result[None, Error]:
+        let db = try sqlite.open(':memory:')
+        try db.execute('CREATE TABLE items (x INTEGER)')
+        try db.execute('INSERT INTO items VALUES (1), (2)')
+        try show(db)
+        try db.execute('ALTER TABLE items ADD COLUMN y INTEGER DEFAULT 22')
+        try show(db)
+        try db.execute('ALTER TABLE items RENAME COLUMN y TO z')
+        try show(db)
+        return Ok(None)
+    """
+    run_with_asan(tmp_path, source, "{x: 1}\n{x: 2}\n{x: 1, y: 22}\n{x: 2, y: 22}\n{x: 1, z: 22}\n{x: 2, z: 22}\n")

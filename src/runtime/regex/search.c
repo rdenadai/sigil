@@ -288,11 +288,22 @@ sigil_list *sigil_regex_places(const sigil_list *program, const sigil_string *te
     const int32_t *cells = (const int32_t *)program->data;
     size_t width = (size_t)cells[REGEX_SLOTS];
     matches found = run(cells, text, (uint64_t)most, width);
-    int64_t *out = room((size_t)found.count * (width + 2) + 1, sizeof(int64_t));
+    if (found.count > SIZE_MAX / sizeof(int64_t) / (width + 2)) sigil_abort_oom();
+    size_t length = (size_t)found.count * (width + 2);
+    int64_t *out = found.places;
+    if (length != 0 && found.room != length) {
+        int64_t *resized = realloc(out, length * sizeof(*out));
+        if (resized != NULL) out = resized;
+        else if (length > found.room) sigil_abort_oom();
+    }
+    /* Make room for two scalar offsets per record, starting with the last record so the source is intact. */
+    for (uint64_t index = found.count; index-- > 0;) {
+        memmove(out + index * (width + 2) + 2, out + index * width, width * sizeof(*out));
+    }
     int64_t byte = 0, character = 0;
     for (uint64_t index = 0; index < found.count; ++index) {
-        const int64_t *slots = found.places + index * width;
         int64_t *place = out + index * (width + 2);
+        const int64_t *slots = place + 2;
         place[0] = character + characters(text, byte, slots[0]);
         place[1] = character = place[0] + characters(text, slots[0], slots[1]);
         byte = slots[1];
@@ -302,11 +313,30 @@ sigil_list *sigil_regex_places(const sigil_list *program, const sigil_string *te
             place[slot + 3] = whole ? slots[slot + 1] : -1;
         }
     }
-    sigil_list *places = sigil_list_new(ops, out, found.count * (width + 2));
-    if (places == NULL) sigil_abort_oom();
-    free(out);
-    free(found.places);
-    return places;
+    /* The compiler uses list[int64]. Its offsets already have their final representation. */
+    if (ops->size != sizeof(int64_t) || ops->alignment > _Alignof(int64_t) ||
+        ops->retain != NULL || ops->release != NULL || ops->copy != NULL) abort();
+    return sigil_list_adopt(ops, out, length, length);
+}
+
+/* Bound the offsets a single Match can keep alive. The input belongs to the caller. */
+sigil_list *sigil_regex_blocks(sigil_list *found, int64_t stride, const sigil_type_ops *ops) {
+    uint64_t block_size = 64 * (uint64_t)stride;
+    uint64_t count = found->length / block_size + (found->length % block_size != 0);
+    sigil_list **blocks = count == 0 ? NULL : sigil_alloc_payload(count, sizeof(*blocks), _Alignof(sigil_list *));
+    if (count != 0 && blocks == NULL) sigil_abort_oom();
+    for (uint64_t index = 0, at = 0; index < count; ++index, at += block_size) {
+        uint64_t remaining = found->length - at;
+        uint64_t length = remaining < block_size ? remaining : block_size;
+        if (count == 1) {
+            sigil_list_retain(found);
+            blocks[index] = found;
+        } else {
+            blocks[index] = sigil_list_new(&found->ops, sigil_list_at(found, at), length);
+            if (blocks[index] == NULL) sigil_abort_oom();
+        }
+    }
+    return sigil_list_adopt(ops, blocks, count, count);
 }
 
 /* The text between two bytes that are the first ones of a character. An end of -1 is that of the text. */
@@ -432,10 +462,20 @@ static uint64_t put_together(const sigil_string *text, const matches *found, siz
 }
 
 sigil_string *sigil_regex_replace(const sigil_list *program, const sigil_string *text, const sigil_string *with) {
-    piece *pieces = room((size_t)with->byte_length + 1, sizeof(piece));
+    size_t dollars = 0;
+    for (uint64_t i = 0; i < with->byte_length; ++i) dollars += with->bytes[i] == '$';
+    if (dollars > (SIZE_MAX - 1) / 2) sigil_abort_oom();
+    size_t max_pieces = 2 * dollars < with->byte_length ? 2 * dollars : (size_t)with->byte_length;
+    piece *pieces = room(max_pieces + 1, sizeof(piece));
     uint64_t count = read_template(program, with, pieces);
     int32_t slots = ((const int32_t *)program->data)[REGEX_SLOTS];
     matches found = run((const int32_t *)program->data, text, UINT64_MAX, (size_t)slots);
+    if (found.count == 0) {
+        free(found.places);
+        free(pieces);
+        sigil_string_retain((sigil_string *)text);
+        return (sigil_string *)text;
+    }
     uint64_t length = put_together(text, &found, (size_t)slots, pieces, count, NULL);
     uint8_t *bytes = room((size_t)length + 1, 1);
     put_together(text, &found, (size_t)slots, pieces, count, bytes);

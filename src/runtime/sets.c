@@ -202,7 +202,7 @@ sigil_set *sigil_set_clone(const sigil_set *source, void (*clone)(void *target, 
 void sigil_set_retain(sigil_set *set) { if (set != NULL) ++set->refcount; }
 void sigil_set_release(sigil_set *set) {
     if (set != NULL && --set->refcount == 0) {
-        sigil_set_close(set);
+        if (set->list->ops.release != NULL) sigil_set_close(set);
         sigil_list_release(set->list);
         free(set->index);
         free(set->holes.marks);
@@ -311,19 +311,32 @@ uint8_t sigil_set_discard(sigil_set *set, const void *value) {
     if (set == NULL) return SIGIL_MEMBER_FAILED;
     /* The removed value can own the set, so nothing reads the set after its release. */
     const sigil_type_ops ops = set->list->ops;
-    void *removed = sigil_alloc_payload(1, (size_t)ops.size, ops.alignment);
+    _Alignas(max_align_t) uint8_t scratch[64];
+    void *removed = ops.size <= sizeof scratch && ops.alignment <= _Alignof(max_align_t)
+        ? scratch
+        : sigil_alloc_payload(1, (size_t)ops.size, ops.alignment);
     if (removed == NULL) return SIGIL_MEMBER_FAILED;
     uint8_t done = sigil_set_take(set, value, removed);
     if (done == SIGIL_MEMBER_CHANGED && ops.release != NULL) ops.release(removed);
-    free(removed);
+    if (removed != scratch) free(removed);
     return done;
 }
 
 uint8_t sigil_set_clear(sigil_set *set) {
     if (set == NULL || sigil_refuse_change(set->list->frozen, set->list->held, "set")) return 0;
-    sigil_set_close(set);
-    if (!sigil_list_clear(set->list)) return 0;
-    set->holes.position = set->holes.rank = 0;
-    if (set->index_capacity != 0) memset(set->index, 0, (size_t)set->index_capacity * sizeof(*set->index));
+    sigil_list *list = set->list;
+    if (list->ops.release != NULL) sigil_set_close(set);
+    if (!sigil_list_clear(list)) return 0;
+    free(set->holes.marks);
+    set->holes = (sigil_holes){0};
+    if (set->index_capacity > 1024) {
+        free(list->data);
+        free(set->index);
+        list->data = NULL;
+        set->index = NULL;
+        list->capacity = set->index_capacity = 0;
+    } else if (set->index_capacity != 0) {
+        memset(set->index, 0, (size_t)set->index_capacity * sizeof(*set->index));
+    }
     return 1;
 }

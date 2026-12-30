@@ -152,7 +152,14 @@ static int take_chunk(void) {
     uv_mutex_unlock(&input.lock);
     if (!arrived) return 0;
     if (input.count < 0) return input.error;
-    if (input.count == 0) lines.at_eof = 1;
+    if (input.count == 0) {
+        lines.at_eof = 1;
+        if (lines.start == lines.end) {
+            free(lines.bytes);
+            lines.bytes = NULL;
+            lines.start = lines.end = lines.scanned = lines.capacity = 0;
+        }
+    }
     if (input.count > 0) append_bytes(input.chunk, (size_t)input.count);
     return 0;
 }
@@ -173,13 +180,18 @@ static uint8_t next_line(line_result *result) {
         length = consumed = lines.end - lines.start;
     }
     result->ok = 1;
-    if (consumed == 0) return 1; /* None: the input ended */
+    if (consumed == 0) return 1; /* None: the input ended and the buffer is empty */
     const uint8_t *bytes = lines.bytes + lines.start;
     if (length > 0 && bytes[length - 1] == '\r') --length;
     result->line.present = 1;
     result->line.text = sigil_string_from_input(bytes, length);
     lines.start += consumed;
     lines.scanned = lines.start;
+    if (lines.at_eof && lines.start == lines.end) {
+        free(lines.bytes);
+        lines.bytes = NULL;
+        lines.start = lines.end = lines.scanned = lines.capacity = 0;
+    }
     return 1;
 }
 

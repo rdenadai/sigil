@@ -24,6 +24,7 @@ typedef void (*sigil_fiber_entry)(void *argument);
 
 /* Allocate a fiber that calls entry(argument) on its first resume. */
 sigil_fiber *sigil_fiber_new(sigil_fiber_entry entry, void *argument);
+sigil_fiber *sigil_fiber_new_generator(sigil_fiber_entry entry, void *argument);
 /* The same with a stack of `stack_size` bytes, a multiple of the page size, or NULL with `errno` when the
  * system has no memory for it. Another thread may run the fiber, after sigil_fiber_thread_start. */
 sigil_fiber *sigil_fiber_new_sized(sigil_fiber_entry entry, void *argument, size_t stack_size);

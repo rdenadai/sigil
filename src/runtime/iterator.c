@@ -420,7 +420,7 @@ static uint8_t adapter_next(struct SigilIterator *iterator, void *output) {
             }
         }
     }
-    if (adapter->skip) {
+    if (adapter->skip && adapter->remaining != 0) {
         uint8_t *discarded = malloc((size_t)adapter->value_size);
         if (discarded == NULL) sigil_abort_oom();
         while (adapter->remaining != 0) {
