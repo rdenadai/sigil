@@ -26,10 +26,23 @@
             return
         let parts = tagged_parts(operand.kind)
         if parts.len() > 0:
+            # Only the selected payload participates in ownership. A move
+            # may clear the tag while leaving the old storage untouched.
+            # Select zero for inactive fields without changing the CFG.
+            let tag = ''
             for index in 0..parts.len():
                 let kind = parts.get(index)
                 if self.needs_storage(kind):
-                    let value = self.output(`extractvalue {self.layouts.llvm_type(operand.kind)} {operand.value}, {index + 1}`)
+                    if tag == '':
+                        tag := self.union_tag(operand)
+                    let active = tag
+                    if operand.kind.starts_with('Union['):
+                        active := self.output(`icmp eq i32 {tag}, {index}`)
+                    else if operand.kind.starts_with('Result['):
+                        active := self.output(index == 0 ? `icmp ne i8 {tag}, 0` : `icmp eq i8 {tag}, 0`)
+                    let field = self.tagged_member(operand, kind, index)
+                    let ty = self.layouts.payload_type(kind)
+                    let value = self.output(`select i1 {active}, {ty} {field.value}, {ty} zeroinitializer`)
                     self.track_value(Operand { kind: kind, value: value }, retaining)
             return
         if fixed_tuple_kind(operand.kind):
