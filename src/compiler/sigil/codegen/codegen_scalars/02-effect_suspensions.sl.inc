@@ -173,7 +173,7 @@
                 statements := self.scalar_cursor_loop(statements)
         if ((node.children.len() == 2 or kind == 'string' or statements.len() == 3 and statements.get(0).kind == 'EffectLoopResult') and
             forwarding is None and not instance and statements.len() in [3, 4] and
-            statements.get(statements.len() - 2).kind == 'ForStatement' and
+            statements.get(statements.len() - 2).kind == 'ForStatement' and self.count_effect_requests([statements.get(0)], operation_key) == 0 and
             self.fold_element(self.node_kind(statements.get(statements.len() - 2).children.get(1))) != ''):
             let operation = try self.effect_operation(reference)
             return self.handle_collection_fold(node, clause, computation, operation, operation_key, statements, cleanup)
