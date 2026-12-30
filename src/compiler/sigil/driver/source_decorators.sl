@@ -20,16 +20,17 @@ fn decorator_result(subject: Node) -> Option[Node]:
     if subject.kind != 'FunctionDeclaration':
         return None
     let parameters = subject.children.get(0)
-    if parameters.value not in ['++', '+pure+'] or subject.children.get(3).children.len() != 0:
+    if parameters.value not in ['++', '+pure+', 'async++', 'async+pure+'] or subject.children.get(3).children.len() != 0:
         return None
     let parts: list[Node] = []
     for parameter in parameters.children:
         parts.append(parameter.children.get(0))
     let returns = subject.children.get(1)
-    parts.append(returns.children.get(0, Node('TypeAnnotation', 'NONE', at, [])))
+    let output = returns.children.get(0, Node('TypeAnnotation', 'NONE', at, []))
+    parts.append(parameters.value.starts_with('async+') ? Node('TypeAnnotation', 'Task', at, [output]) : output)
     return Node('TypeAnnotation', 'CALLABLE', at, parts)
 
-fn wrapper(subject: Node, slot: string, at: Token, effects: Node) -> Node:
+fn wrapper(subject: Node, slot: string, at: Token, effects: Node, origin: string) -> Node:
     let children: list[Node] = []
     for child in subject.children:
         children.append(child)
@@ -41,9 +42,18 @@ fn wrapper(subject: Node, slot: string, at: Token, effects: Node) -> Node:
     for parameter in header.children:
         parameters.append(Node(parameter.kind, parameter.value, at, parameter.children))
         arguments.append(Node('Identifier', parameter.value, parameter.token, []))
-    children.set(0, Node(header.kind, header.value, header.token, parameters))
+    # Calling a decorated async function returns the decorator's Task
+    # directly. Only the original routine allocates the underlying task.
+    let mode = header.value
+    if mode.starts_with('async+'):
+        mode := mode.slice(5, mode.len())
+        let returns = children.get(1)
+        let result_type = returns.children.get(0, Node('TypeAnnotation', 'NONE', at, []))
+        let task = Node('TypeAnnotation', 'Task', at, [result_type])
+        children.set(1, Node('ReturnType', '', returns.token, [task]))
+    children.set(0, Node(header.kind, mode, header.token, parameters))
     let call = Node('CallExpression', slot, at, arguments)
-    let result = Node('ReturnStatement', '', at, [call])
+    let result = Node('ReturnStatement', origin, at, [call])
     children.set(2, Node('Block', '', at, [result]))
     children.set(4, effects)
     return Node(subject.kind, subject.value, subject.token, children)
@@ -131,10 +141,11 @@ fn lower_decorated(node: Node, routines: map[string, Node], nested: bool) -> lis
     let outer = result
     let class_decorator = subject.kind == 'ClassDeclaration'
     let current = class_decorator ? Node('EffectList', '', at, []) : subject.children.get(4)
-    let promised = not class_decorator and (subject.children.get(0).value == '+pure+' or
+    let promised = not class_decorator and (subject.children.get(0).value in ['+pure+', 'async+pure+'] or
                    current.value == 'explicit' and current.children.len() == 0)
     # Evaluate decorator expressions in source order, but check the callable
     # flowing between layers in application order, from the innermost out.
+    let propagate_blocking = true
     let reversed_setup: list[Node] = []
     let layer = decorators.len()
     loop layer > 0:
@@ -147,6 +158,8 @@ fn lower_decorated(node: Node, routines: map[string, Node], nested: bool) -> lis
         if types.len() == 2:
             input := callback_effects(types.get(0))
             output := callback_effects(types.get(1))
+        if has_effect(input, 'Blocking') and not has_effect(output, 'Blocking'):
+            propagate_blocking := false
         let expected = Node('TypeAnnotation', 'CALLABLE', at, [callback_type(result, input), callback_type(result, output)])
         let operands = [expected, expression]
         let hidden: list[Node] = []
@@ -187,7 +200,7 @@ fn lower_decorated(node: Node, routines: map[string, Node], nested: bool) -> lis
     # Keep the @ location on the call, but anchor initialization at the subject.
     functions.append(Node('ConstantDeclaration', slot, subject.token, [outer, Node('CallExpression', initialize, at, [])]))
     if not class_decorator:
-        let dispatch = wrapper(subject, slot, at, current)
+        let dispatch = wrapper(subject, slot, at, current, propagate_blocking ? initial : '')
         functions.append(exported ? Node('ExportDeclaration', 'declaration', node.token, [dispatch]) : dispatch)
     return functions
 

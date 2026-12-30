@@ -159,3 +159,45 @@ def test_local_class_decorator_retains_scope_error(native_codegen: Path, tmp_pat
         3,
         "Class decorators are only supported at module scope",
     )
+
+
+@pytest.mark.e2e
+def test_async_decorator_returns_the_task_directly(native_codegen: Path, tmp_path: Path) -> None:
+    (tmp_path / "main.sl").write_text(
+        """fn trace(f: Callable[int32, Task[int32]]) -> Callable[int32, Task[int32]]:
+    return f
+
+@trace
+async fn fetch(id: int32) -> int32:
+    return id
+
+async fn main() -> None:
+    print(await fetch(1))
+""",
+        encoding="utf-8",
+    )
+    result = build_and_run(native_codegen, tmp_path)
+    assert (result.returncode, result.stdout, result.stderr) == (0, "1\n", "")
+
+
+@pytest.mark.e2e
+def test_decorator_preserves_inferred_blocking_for_async_callers(native_codegen: Path, tmp_path: Path) -> None:
+    (tmp_path / "main.sl").write_text(
+        """fn trace(action: Callable[string]) -> Callable[string]:
+    return action
+
+@trace
+fn read() -> string:
+    return input()
+
+async fn go() -> string:
+    return read()
+
+fn main() -> None:
+    print('ok')
+""",
+        encoding="utf-8",
+    )
+    checked = run_check(native_codegen, tmp_path, "--format=json", "main.sl")
+    [issue] = json.loads(checked.stdout)["diagnostics"]
+    assert (issue["code"], issue["line"], issue["column"]) == ("E0374", 9, 12)

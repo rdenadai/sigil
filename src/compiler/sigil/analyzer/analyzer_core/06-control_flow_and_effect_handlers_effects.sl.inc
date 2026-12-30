@@ -386,6 +386,14 @@
         signature.blocking := required_effects.contains('Blocking')
         signature.finish_parameter := self.finish_parameters.get(name, '')
         signature.module_name := self.module_name
+        # The decorator initializer stores a callable and does not execute
+        # its body. Only the dispatch wrapper inherits inferred blocking.
+        if body.len() == 1 and body.get(0).kind == 'ReturnStatement' and body.get(0).value.starts_with('.decorator.'):
+            let dispatch = body.get(0)
+            let original = self.functions.get(dispatch.value, -1)
+            if original >= 0 and original < self.signatures.len():
+                self.blocking_calls.append(BlockingEdge(signature, self.signatures.get(original), dispatch.token, true))
+                self.tracked_references.add(`{dispatch.token.line}.{dispatch.token.column}`)
         self.signatures.append(signature)
         self.annotate(node, output)
 
