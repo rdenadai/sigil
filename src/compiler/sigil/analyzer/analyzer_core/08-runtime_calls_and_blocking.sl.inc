@@ -248,7 +248,7 @@
                 let inferred = self.call_signature(node, imported, expected_result)
                 self.annotate(node, inferred, imported.module_name, imported.name)
                 return inferred
-        if index < 0 and binding < 0 and node.value != 'input' and self.builtin_function(node.value):
+        if index < 0 and binding < 0 and node.value != 'input' and self.records.builtin_function(node.value):
             for argument in node.children:
                 if argument.kind == 'NamedArgument':
                     self.error(argument.token, 'E0306', `'{node.value}' takes no named arguments`, help='Pass the values by position')

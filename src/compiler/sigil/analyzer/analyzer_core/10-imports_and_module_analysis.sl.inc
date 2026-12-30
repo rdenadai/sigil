@@ -2,13 +2,8 @@
         return (self.imported_functions.get(name) is not None or self.imported_values.get(name) is not None or
                 self.module_paths.get(name) is not None or self.namespace_paths.contains(name) or self.imported_types.contains(name))
 
-    fn builtin_function(self, name: string) -> bool:
-        return name in ['print', 'input', 'range', 'iter', 'next', 'take', 'skip', 'transform',
-                        'filter', 'to_list', 'reduce', 'each', 'Ok', 'Err', 'len', 'abs',
-                        'hash', 'clone', 'reversed', 'min', 'max', 'spawn', 'cancel']
-
     fn import_conflict(self, name: string) -> bool:
-        return self.imported_name(name) or name == 'Stringable' or self.builtin_function(name)
+        return self.imported_name(name) or name == 'Stringable' or self.records.builtin_function(name)
 
     fn portable_type(self, kind: string) -> bool:
         let base = self.records.base(kind)

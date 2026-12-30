@@ -252,10 +252,26 @@
             arguments.append(associated.get(name, '.associated'))
         return Ok(self.apply_type(layout.name, arguments))
 
+    fn named_argument_issue(self, argument: Node) -> AnalysisIssue:
+        let written = type_source(argument)
+        return AnalysisIssue { token: argument.token, code: 'E0372',
+            message: `Type argument '{written}' has a name, but only the associated types of a protocol have names`,
+            help: `Write '{type_source(argument.children.get(0))}'` }
+
     pub fn annotation(self, node: Node, parameters: list[string] = [], aliases: map[string, string] = {},
                       self_type: string = '') -> Result[string, AnalysisIssue]:
+        if node.kind == 'TypeNamedArgument':
+            return Err(self.named_argument_issue(node))
         if node.kind == 'TypeAnnotation':
             let name = node.value
+            # Only protocols bind associated types by name. Diagnose the
+            # first named argument before counting positional arguments.
+            for argument in node.children:
+                if argument.kind == 'TypeNamedArgument':
+                    let owner = self.protocol_layout(self.value_protocol_name(name))
+                    if owner is not RecordLayout:
+                        return Err(self.named_argument_issue(argument))
+                    break
             if name in ['option', 'result', 'iterator']:
                 name := name == 'option' ? 'Option' : name == 'iterator' ? 'Iterator' : 'Result'
             if name.lower() == 'classvalue':
@@ -464,10 +480,6 @@
             if layout is RecordLayout:
                 if self.owner_of_variant(layout.name) is not None:
                     return Err(AnalysisIssue { token: node.token, code: 'E0300', message: `'{layout.source_name}' is a variant, not a type` })
-                for argument in node.children:
-                    if argument.kind == 'TypeNamedArgument':
-                        let written = type_source(argument)
-                        return Err(AnalysisIssue { token: argument.token, code: 'E0372', message: `Type argument '{written}' has a name, but only the associated types of a protocol have names` })
                 let required = layout.generics.names.len()
                 let supplied = node.children.len()
                 if required != supplied:
