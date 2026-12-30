@@ -48,6 +48,11 @@
         return self.hash_value(kind, field)
 
     fn hash_value(self, kind: string, value: string) -> string:
+        if kind == 'complex':
+            let real = self.hash_field(COMPLEX_VALUE, value, 'float64', 0)
+            let imag = self.hash_field(COMPLEX_VALUE, value, 'float64', 1)
+            let first = self.output(`call i64 @sigil_hash_field(i64 0, i64 {real})`)
+            return self.output(`call i64 @sigil_hash_field(i64 {first}, i64 {imag})`)
         if kind.starts_with('.refined.'):
             return self.hash_value(refinement_storage(kind), value)
         if self.layouts.protocol_layout(kind) is LoweredProtocol:

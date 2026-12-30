@@ -25,6 +25,27 @@
         let b = self.output(`fsub double 0.0, {imag}`)
         return Ok(Operand { kind: 'complex', value: self.pack_complex(a, b) })
 
+    # Scale both components by the same exact power of two before
+    # forming products. Split the scale in half so its ratio stays finite.
+    fn complex_scale(self, real: string, imag: string) -> string:
+        self.native_declarations.set('llvm.fabs.f64', 'declare double @llvm.fabs.f64(double)')
+        let x = self.output(`call double @llvm.fabs.f64(double {real})`)
+        let y = self.output(`call double @llvm.fabs.f64(double {imag})`)
+        # Either above 2^500 or both below 2^-450.
+        let large_x = self.output(`fcmp ogt double {x}, 0x5F30000000000000`)
+        let large_y = self.output(`fcmp ogt double {y}, 0x5F30000000000000`)
+        let large = self.output(`or i1 {large_x}, {large_y}`)
+        let small_x = self.output(`fcmp olt double {x}, 0x23D0000000000000`)
+        let small_y = self.output(`fcmp olt double {y}, 0x23D0000000000000`)
+        let small = self.output(`and i1 {small_x}, {small_y}`)
+        # Apply 2^300 or 2^-300 twice, as in the reference compiler.
+        let up = self.output(`select i1 {small}, double 0x52B0000000000000, double 1.0`)
+        return self.output(`select i1 {large}, double 0x2D30000000000000, double {up}`)
+
+    fn double_scale(self, value: string, scale: string) -> string:
+        let first = self.output(`fmul double {value}, {scale}`)
+        return self.output(`fmul double {first}, {scale}`)
+
     fn complex_binary(self, node: Node, operator: string, left: string, right: string) -> Result[Operand, CodegenError]:
         let (a, b) = self.complex_parts(left)
         let (c, d) = self.complex_parts(right)
@@ -35,6 +56,15 @@
             real := self.output(`{instruction} double {a}, {c}`)
             imag := self.output(`{instruction} double {b}, {d}`)
         else if operator in ['*', '/']:
+            let undo = ''
+            if operator == '/':
+                let left_scale = self.complex_scale(a, b)
+                let right_scale = self.complex_scale(c, d)
+                a := self.double_scale(a, left_scale)
+                b := self.double_scale(b, left_scale)
+                c := self.double_scale(c, right_scale)
+                d := self.double_scale(d, right_scale)
+                undo := self.output(`fdiv double {right_scale}, {left_scale}`)
             let ac = self.output(`fmul double {a}, {c}`)
             let bd = self.output(`fmul double {b}, {d}`)
             let ad = self.output(`fmul double {a}, {d}`)
@@ -53,6 +83,8 @@
                 let imag_numerator = self.output(`fsub double {bc}, {ad}`)
                 real := self.output(`fdiv double {real_numerator}, {denominator}`)
                 imag := self.output(`fdiv double {imag_numerator}, {denominator}`)
+                real := self.double_scale(real, undo)
+                imag := self.double_scale(imag, undo)
         else:
             return Err(unsupported(node))
         return Ok(Operand { kind: 'complex', value: self.pack_complex(real, imag) })

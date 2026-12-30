@@ -634,7 +634,7 @@ export class LoweredTypes:
     pub fn hashable(self, kind: string, payload: bool = false) -> bool:
         if self.reference_family(kind) in ['range', 'matrix', 'junction']:
             return true
-        if scalar(kind) or kind == 'none' or self.enum_layout(kind) is EnumLayout or self.protocol_layout(kind) is LoweredProtocol:
+        if scalar(kind) or kind in ['none', 'complex'] or self.enum_layout(kind) is EnumLayout or self.protocol_layout(kind) is LoweredProtocol:
             return true
         if kind.starts_with('array['):
             return self.hashable(array_parts(kind).get(0), payload)
