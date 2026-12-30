@@ -135,16 +135,42 @@
                 return true
         return false
 
-    fn resolve_alias_lengths(self, nodes: list[Node]) -> None:
-        # Layouts may expand aliases before signature registration. Snapshot
-        # lengths in source order without leaking later names into signatures.
+    fn signature_needs_lengths(self, item: Node) -> bool:
+        if item.kind not in ['MainDeclaration', 'FunctionDeclaration', 'ExternWrapper']:
+            return false
+        let node = item.kind == 'ExternWrapper' ? item.children.get(item.children.len() - 1) : item
+        return (node.children.len() >= 2 and node.children.get(0).kind == 'Parameters' and
+                (self.has_array_length(node.children.get(0)) or self.has_array_length(node.children.get(1))))
+
+    fn register_with_lengths(self, node: Node, final_numbers: map[string, int64]) -> None:
+        # A signature's source-order snapshot wins over the completed module.
+        # The fallback must not affect later initializers or type aliases.
+        let previous = self.module_numbers
+        if final_numbers.len() != 0 and self.signature_needs_lengths(node):
+            self.module_numbers := {}
+            for name, number in final_numbers:
+                self.module_numbers.set(name, number)
+            for name, number in previous:
+                self.module_numbers.set(name, number)
+        if node.kind == 'ExternWrapper':
+            self.register_extern(node)
+        else:
+            self.register(node)
+        self.module_numbers := previous
+
+    fn resolve_declaration_lengths(self, nodes: list[Node]) -> map[string, int64]:
+        # Layouts expand aliases in order. Function signatures additionally
+        # see final module constants, as in the predeclaration pass.
         let last: int64 = -1
         for index in 0..nodes.len():
             let item = nodes.get(index)
+            if self.signature_needs_lengths(item):
+                last := nodes.len() - 1
+                break
             if item.kind == 'TypeAliasDeclaration' and self.has_array_length(item):
                 last := index
         if last < 0:
-            return
+            return {}
         let imported = self.module_numbers
         let names = self.module_number_names
         let pending = self.pending_module_values
@@ -170,9 +196,11 @@
                     self.records.declare_alias(Node(item.kind, item.value, item.token, [target]))
             else if item.kind not in ['FunctionDeclaration', 'MainDeclaration', 'ExternWrapper']:
                 scanned := self.track_module_numbers(item, nodes, invoked, scanned)
+        let final_numbers = self.module_numbers
         self.signature_phase := false
         self.module_numbers := imported
         self.module_number_names := names
         self.pending_module_values := pending
         self.signature_constants := constants
         self.contract_constants := contracts
+        return final_numbers

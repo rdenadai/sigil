@@ -569,7 +569,7 @@
                 self.records.declare_alias(node)
                 if node.kind == 'RefinementDeclaration':
                     self.records.declare_refinement(node, self.record_identity(node.value))
-        self.resolve_alias_lengths(nodes)
+        let final_numbers = self.resolve_declaration_lengths(nodes)
         self.register_effect_names(nodes)
         self.declare_classes(nodes)
         if self.deferred_comptime:
@@ -623,16 +623,16 @@
             nodes.append(generated)
         let invoked: set[string] = {}
         let scanned = false
-        # A later destructuring binding cannot supply a length to an earlier signature.
+        # An invalidated length is a known module name, not an unknown type.
         for node in nodes:
+            if node.kind in ['VariableDeclaration', 'ConstantDeclaration']:
+                self.module_number_names.add(node.value)
             if node.kind == 'DestructuringDeclaration':
                 let _ = self.collect_initializer_writes(node.children.get(1), self.module_number_names, {}, target_pattern=true)
         self.signature_phase := true
         for node in nodes:
-            if node.kind == 'MainDeclaration' or node.kind == 'FunctionDeclaration':
-                self.register(node)
-            else if node.kind == 'ExternWrapper':
-                self.register_extern(node)
+            if node.kind in ['MainDeclaration', 'FunctionDeclaration', 'ExternWrapper']:
+                self.register_with_lengths(node, final_numbers)
             else if node.kind == 'Decorator':
                 let subject = node
                 loop subject.kind == 'Decorator':

@@ -167,3 +167,30 @@ fn main():
     )
     result = build_and_run(native_codegen, tmp_path)
     assert (result.returncode, result.stdout, result.stderr) == (0, "2\n", "")
+
+
+@pytest.mark.parametrize(
+    ("later", "codes"),
+    [
+        ("let size = 3", []),
+        ("let (size, _) = (3, 0)", []),
+        ("let size = 3\nsize := 4", ["E0380"]),
+    ],
+)
+def test_array_signature_falls_back_to_stable_module_lengths(
+    native_check_binary: Path, tmp_path: Path, later: str, codes: list[str]
+) -> None:
+    from tests.frontend.native_check import run_check
+
+    (tmp_path / "main.sl").write_text(
+        f"""fn inspect(values: array[int32, size]) -> int32:
+    return int32(values.len())
+{later}
+fn main() -> int32:
+    return inspect(![1, 2, 3])
+""",
+        encoding="utf-8",
+    )
+    result = run_check(native_check_binary, tmp_path, "--format=json", "main.sl")
+    assert (result.returncode, result.stderr) == (0, "")
+    assert [issue["code"] for issue in json.loads(result.stdout)["diagnostics"]] == codes
