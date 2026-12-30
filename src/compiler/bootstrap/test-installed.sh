@@ -35,3 +35,15 @@ bash tests/frontend/standalone/packages.sh "$compiler" "$output/package-cli"
 "$output/tools/run_examples" "$compiler" "$output/examples"
 diagnostics=$("$output/installed/sigilc" --check --format=json "$repo/tests/frontend/standalone/cases/greeting.sl")
 [[ "$diagnostics" == *'"diagnostics":[]}' ]]
+
+# The checkout launchers must work from outside the source tree with only the native tools on PATH.
+(
+    export SIGIL_TOOLCHAIN="$output/installed"
+    mkdir -- "$output/checkout"
+    cd -- "$output/checkout"
+    cp -- "$repo/tests/frontend/standalone/cases/scalar_arithmetic.sl" 'some file.sl'
+    "$repo/bin/sigil" run 'some file.sl' > actual
+    printf '42\n' | cmp - actual
+    diagnostics=$("$repo/bin/sigilc" --check --format=json 'some file.sl')
+    [[ "$diagnostics" == *'"diagnostics":[]}'* ]]
+)

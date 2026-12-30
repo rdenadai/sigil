@@ -106,6 +106,23 @@ export PATH="$PWD/sigil/bin:$PATH"
 sigil run sigil/docs/examples/01-basics/02-variables.sl
 ```
 
+### Try the native compiler
+
+During the [self-hosting migration](docs/development/native-frontend.md),
+the checkout uses the Python compiler by default. On Linux x86-64, you can
+point both checkout commands at a [verified native installation](src/compiler/bootstrap/README.md).
+The directory must contain `sigil`, `sigilc` and the runtime archive.
+
+```sh
+export SIGIL_TOOLCHAIN=/absolute/path/to/installed
+bin/sigil run docs/examples/01-basics/02-variables.sl
+bin/sigilc --check --format=json docs/examples/01-basics/02-variables.sl
+unset SIGIL_TOOLCHAIN
+```
+
+If the selected command is missing, the launcher exits with an error.
+Unset the variable to return to the reference compiler.
+
 ## Commands
 
 ```sh

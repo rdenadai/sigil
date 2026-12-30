@@ -212,6 +212,7 @@ def test_bin_wrapper_keeps_the_working_directory(tmp_path: Path, script: str, mo
     fake_uv.chmod(0o755)
     environment = {**os.environ, "PATH": f"{fake_bin}{os.pathsep}{os.environ['PATH']}"}
 
+    environment.pop("SIGIL_TOOLCHAIN", None)
     result = subprocess.run(
         [str(ROOT / "bin" / script), "x.sl", "--run"],
         cwd=tmp_path,
@@ -251,6 +252,7 @@ def test_bin_wrapper_ignores_a_src_package_in_the_working_directory(tmp_path: Pa
         "PATH": f"{fake_bin}{os.pathsep}{Path(sys.executable).parent}{os.pathsep}{os.environ['PATH']}",
     }
 
+    environment.pop("SIGIL_TOOLCHAIN", None)
     result = subprocess.run(
         [str(ROOT / "bin" / script), "--help"],
         cwd=tmp_path,
@@ -278,3 +280,40 @@ def test_new_creates_a_project_that_checks_and_is_formatted(tmp_path: Path, caps
     assert sigil(["new", str(tmp_path / "my-app")]) == 1
     assert "is not a package name" in capsys.readouterr().err
     assert not (tmp_path / "my-app").exists()
+
+
+@pytest.mark.parametrize("script", ["sigil", "sigilc"])
+def test_checkout_uses_selected_native_installation(tmp_path: Path, script: str) -> None:
+    install = tmp_path / "native install"
+    install.mkdir()
+    executable = install / script
+    executable.write_text('#!/bin/sh\npwd\nprintf "%s\\n" "$@"\nexit 17\n')
+    executable.chmod(0o755)
+    env = {**os.environ, "SIGIL_TOOLCHAIN": str(install)}
+    result = subprocess.run(
+        [ROOT / "bin" / script, "a b.sl", "--", "x y"],
+        cwd=tmp_path,
+        env=env,
+        capture_output=True,
+        text=True,
+        timeout=10,
+    )
+    assert result.returncode == 17
+    assert result.stdout.splitlines() == [str(tmp_path), "a b.sl", "--", "x y"]
+    assert result.stderr == ""
+
+
+@pytest.mark.parametrize("script", ["sigil", "sigilc"])
+@pytest.mark.parametrize("selection", ["missing", "relative", "recursive", "empty"])
+def test_invalid_native_installation_never_falls_back_to_python(tmp_path: Path, script: str, selection: str) -> None:
+    toolchain = {"missing": str(tmp_path), "relative": "bin", "recursive": str(ROOT / "bin"), "empty": ""}[selection]
+    result = subprocess.run(
+        [ROOT / "bin" / script, "--help"],
+        cwd=tmp_path,
+        env={**os.environ, "SIGIL_TOOLCHAIN": toolchain},
+        capture_output=True,
+        text=True,
+        timeout=10,
+    )
+    assert result.returncode == 2
+    assert "SIGIL_TOOLCHAIN" in result.stderr

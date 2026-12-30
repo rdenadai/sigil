@@ -2,5 +2,13 @@
 # Run the compiler from this checkout without changing the caller's directory.
 # -P keeps a `src` package in the working directory from shadowing the compiler.
 set -euo pipefail
+if [[ -v SIGIL_TOOLCHAIN ]]; then
+    command="$SIGIL_TOOLCHAIN/sigilc"
+    if [[ "$SIGIL_TOOLCHAIN" != /* || ! -f "$command" || ! -x "$command" || "$command" -ef "${BASH_SOURCE[0]}" ]]; then
+        printf '%s\n' 'sigilc: SIGIL_TOOLCHAIN must be the absolute path of a native installation containing sigilc.' >&2
+        exit 2
+    fi
+    exec "$command" "$@"
+fi
 root="$(cd "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")/.." && pwd)"
 exec uv run --project "$root" python -P -m src.main "$@"
