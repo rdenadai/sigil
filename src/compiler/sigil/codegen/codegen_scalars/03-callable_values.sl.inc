@@ -208,6 +208,11 @@
             else:
                 emitter.release(try emitter.expression(body))
             try emitter.emit_return_value(Operand { kind: 'none', value: '0' })
+        else if body.kind == 'TryExpression' and emitter.returns.starts_with('Result['):
+            # Propagation has already returned Err from this lambda. Transfer
+            # ownership of the success payload using the ordinary Ok path.
+            let wrapped = Node('CallExpression', 'Ok', body.token, [body])
+            try emitter.emit_return_value(try emitter.result_expression(wrapped, emitter.returns))
         else:
             let value = try emitter.convert(try emitter.expression(body), emitter.returns, body)
             try emitter.emit_return_value(value)

@@ -73,7 +73,15 @@
                                            scope: self.scope, token: param.token })
         let value = body.get(0)
         let first_annotation = self.annotations.len()
+        # A lambda returns to its own caller even when it is created in
+        # a handler clause, a protected statement or another function.
+        let outer_return = self.expected_return
+        let outer_try = self.try_scope_depth
+        self.expected_return := result
+        self.try_scope_depth := 0
         let inferred = self.expression_type(value, result)
+        self.try_scope_depth := outer_try
+        self.expected_return := outer_return
         self.scope := scope
         self.lambda_depth -= 1
         self.lambda_effects := enclosing_effects
@@ -84,8 +92,10 @@
         self.known_integers := outer_numbers
         if inferred == '':
             return ''
-        if result != '' and result != 'none' and not self.can_store(result, inferred, value):
-            self.error(value.token, 'E0300', `Cannot return {self.records.shown(inferred)} from lambda returning {self.records.shown(result)}`)
+        let wraps = value.kind == 'TryExpression' and self.records.base(result) == 'Result'
+        let output = wraps ? self.records.arguments(result).get(0) : result
+        if result != '' and result != 'none' and not self.can_store(output, inferred, value):
+            self.error(value.token, 'E0300', `Cannot return {self.records.shown(inferred)} from lambda returning {self.records.shown(output)}`)
             return ''
         let returned = result == '' ? inferred : result
         if pure_callback:
