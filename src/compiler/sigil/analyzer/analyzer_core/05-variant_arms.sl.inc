@@ -42,7 +42,8 @@
         let selected = self.records.effective_arm_kind(subject, equations)
         return self.check_pattern(pattern, selected, names)
 
-    fn pattern_variant_equations(self, pattern: Node, subject: string, equations: list[tuple[string, string]]) -> None:
+    fn pattern_variant_equations(self, pattern: Node, subject: string, equations: list[tuple[string, string]],
+                                 scoped: Option[GenericParameters] = None) -> None:
         if pattern.kind == 'OrPattern':
             let common = self.alternative_equations(pattern.children.get(0), subject)
             for index in 1..pattern.children.len():
@@ -56,36 +57,36 @@
                 equations.append((key, kind))
             return
         if pattern.kind == 'BindingPattern':
-            self.pattern_variant_equations(pattern.children.get(0), subject, equations)
+            self.pattern_variant_equations(pattern.children.get(0), subject, equations, scoped)
             return
         let family = self.records.base(subject)
         if pattern.kind == 'TypePattern':
             let selected = self.annotation(pattern.children.get(1))
             if selected != '':
-                self.pattern_variant_equations(pattern.children.get(0), selected, equations)
+                self.pattern_variant_equations(pattern.children.get(0), selected, equations, scoped)
             return
         if family == 'Union' and pattern.kind in ['IdentifierPattern', 'BareStructPattern', 'StructPattern']:
             let member = self.union_enum_choice(pattern, subject)
             if member != '':
-                self.pattern_variant_equations(pattern, member, equations)
+                self.pattern_variant_equations(pattern, member, equations, scoped)
             return
         if family == 'Option' and pattern.kind in ['IdentifierPattern', 'BareStructPattern', 'StructPattern', 'ResultPattern', 'ListPattern', 'TuplePattern']:
-            self.pattern_variant_equations(pattern, self.records.arguments(subject).get(0), equations)
+            self.pattern_variant_equations(pattern, self.records.arguments(subject).get(0), equations, scoped)
             return
         if pattern.kind == 'ResultPattern' and family == 'Result' and pattern.children.len() == 1:
             let payload = self.records.arguments(subject).get(pattern.value == 'Ok' ? 0 : 1)
-            self.pattern_variant_equations(pattern.children.get(0), payload, equations)
+            self.pattern_variant_equations(pattern.children.get(0), payload, equations, scoped)
             return
         if pattern.kind == 'ListPattern' and family == 'list':
             for item in pattern.children:
                 if item.kind != 'RestPattern':
-                    self.pattern_variant_equations(item, self.records.arguments(subject).get(0), equations)
+                    self.pattern_variant_equations(item, self.records.arguments(subject).get(0), equations, scoped)
             return
         if pattern.kind == 'TuplePattern' and self.records.base(subject) == 'tuple':
             let parts = self.records.arguments(subject)
             for index in 0..pattern.children.len():
                 if index < parts.len():
-                    self.pattern_variant_equations(pattern.children.get(index), parts.get(index), equations)
+                    self.pattern_variant_equations(pattern.children.get(index), parts.get(index), equations, scoped)
             return
         if pattern.kind not in ['IdentifierPattern', 'BareStructPattern', 'StructPattern']:
             return
@@ -101,6 +102,19 @@
                 equations.append((subject, self.records.rename_variant_parameters(owner, written, site)))
                 for parameter in owner.generics.names:
                     arguments.set(`${parameter}`, `$__variant_{site}_{parameter}`)
+                # The arm's existential variables carry the constraints
+                # declared on the variant, with sibling names renamed too.
+                if scoped is GenericParameters:
+                    for parameter in owner.generics.names:
+                        let bounds = owner.generics.bounds.get(parameter, [])
+                        if bounds.len() == 0:
+                            continue
+                        let fresh = `__variant_{site}_{parameter}`
+                        let required: list[string] = []
+                        for bound in bounds:
+                            required.append(self.records.substitute(bound, arguments))
+                        scoped.names.append(fresh)
+                        scoped.bounds.set(fresh, required)
         if layout is RecordLayout and pattern.kind == 'StructPattern':
             if arguments.len() == 0:
                 arguments := self.records.bindings(layout, subject)
@@ -108,7 +122,7 @@
                 let declaration = layout.field(field.value)
                 if declaration is RecordField and field.children.len() == 1:
                     let kind = self.records.substitute(declaration.kind, arguments)
-                    self.pattern_variant_equations(field.children.get(0), kind, equations)
+                    self.pattern_variant_equations(field.children.get(0), kind, equations, scoped)
 
     fn reject_class_equations(self, node: Node, results: list[string], blocked: list[tuple[string, string, string]]) -> bool:
         if blocked.len() == 0:
@@ -136,7 +150,8 @@
             return self.match_arm(arm, subject, subject_node, expected)
         let pattern = arm.children.get(0)
         let equations: list[tuple[string, string]] = []
-        self.pattern_variant_equations(pattern, subject, equations)
+        let scoped = GenericParameters()
+        self.pattern_variant_equations(pattern, subject, equations, scoped)
         if equations.len() == 0:
             return self.match_arm(arm, subject, subject_node, expected)
         let previous = self.gadt_equalities
@@ -157,6 +172,8 @@
                     class_constraint := true
                 else:
                     equalities.set(variable, effective)
+        let outer = self.active_generics
+        self.active_generics := self.combined_generics(outer, scoped)
         self.gadt_equalities := equalities
         let target = self.gadt_kind(expected)
         # The selected variant fixes the payload even when its equation
@@ -171,4 +188,5 @@
             let wanted = self.records.shown(target, source_types=true)
             self.error(value.token, 'E0300', `This arm gives {actual}, and the match has the type {wanted} here`)
         self.gadt_equalities := previous
+        self.active_generics := outer
         return not compatible ? '' : place ? expected : result
