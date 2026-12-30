@@ -2,6 +2,7 @@ import std.files.fs as fs
 import std.files.io as io
 import std.files.path as path
 import std.formats.encoding as encoding
+from cli_help import help_text
 from check_command import check_failure
 from codegen_errors import CodegenError
 from compiler_diagnostics import Diagnostic, SourceFailure, diagnostic_json, diagnostic_text
@@ -184,7 +185,7 @@ fn format_input(input: string) -> Result[None, Error]:
 
 fn apply_options(options: FormatOptions, input: Result[string, Error]) -> int32:
     if options.help:
-        print(USAGE)
+        print(help_text('fmt'))
         return 0
     if options.stdin:
         return match input:

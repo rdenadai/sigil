@@ -2,6 +2,7 @@ import std.files.fs as fs
 import std.files.io as io
 import std.files.path as path
 import std.formats.encoding as encoding
+from cli_help import help_text
 from std.files.io import IoError
 from codegen_errors import CodegenError
 from compiler_diagnostics import report_failure, SourceFailure
@@ -351,7 +352,7 @@ export fn fetch_command(args: list[string]) -> int32:
     for index in 1..args.len():
         let arg = args.get(index)
         if not positional and arg in ['--help', '-h']:
-            print(USAGE)
+            print(help_text('fetch'))
             return 0
         if not positional and arg == '--':
             positional := true

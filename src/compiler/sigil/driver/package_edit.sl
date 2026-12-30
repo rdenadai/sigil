@@ -1,5 +1,6 @@
 import std.files.io as io
 import std.files.path as path
+from cli_help import help_text
 from compiler_diagnostics import report_failure, SourceFailure
 from package_fetch import ManifestEdit, sync_packages
 from project_lock import quote_toml
@@ -193,7 +194,7 @@ fn edit(settings: EditOptions, add: bool) -> Result[None, Error]:
 
 fn apply_edit(settings: EditOptions, add: bool) -> int32:
     if settings.help:
-        print(add ? ADD_USAGE : REMOVE_USAGE)
+        print(help_text(add ? 'add' : 'remove'))
         return 0
     return match edit(settings, add):
         Ok(_) => 0

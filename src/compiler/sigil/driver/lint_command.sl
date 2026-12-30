@@ -1,6 +1,7 @@
 import std.files.fs as fs
 import std.files.io as io
 import std.files.path as path
+from cli_help import help_text
 from codegen_errors import CodegenError
 from compiler_diagnostics import Diagnostic, SourceFailure, diagnostic_json, diagnostic_text
 from lint_comptime import comptime_findings
@@ -192,7 +193,7 @@ fn lint_target(run: LintRun, filename: string) -> Result[None, Error]:
 
 fn run_lint(options: LintOptions) -> int32:
     if options.help:
-        print(USAGE)
+        print(help_text('lint'))
         return 0
     let run = LintRun(options.format == 'json', options.fix)
     for filename in options.paths:

@@ -1,6 +1,7 @@
 import std.files.fs as fs
 import std.files.io as io
 import std.files.path as path
+from cli_help import help_text
 from source_project import load_project
 from compiler_diagnostics import SourceFailure, diagnostic_json, diagnostic_text
 from verification_command import verify_source_units
@@ -82,7 +83,7 @@ fn check_request(args: list[string], verifying: bool = false) -> CheckRequest:
         let arg = args.get(index)
         index += 1
         if not positional and (arg == '--help' or arg == '-h'):
-            print(USAGE)
+            print(help_text('check'))
             return CheckRequest {}
         if not positional and arg == '--':
             positional := true

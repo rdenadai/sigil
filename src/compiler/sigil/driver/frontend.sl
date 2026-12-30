@@ -3,6 +3,7 @@ import std.files.io as io
 import std.formats.encoding as encoding
 import std.system.env as env
 import std.system.process as process
+from cli_help import help_text
 from analyzer_graph import analyze_graph
 from check_command import check_command, finish_verification, prepare_verification, wants_verification
 from codegen_driver import compile_object, emit_object
@@ -153,7 +154,7 @@ fn compile_before_executor() -> int32:
         let _ = io.stderr().write_line('usage: sigil <command> [options]')
         return 2
     if args.len() == 1 and args.get(0) in ['-h', '--help']:
-        print(command_help())
+        print(help_text('sigil'))
         return 0
     let command = args.get(0)
     if not known_command(command):

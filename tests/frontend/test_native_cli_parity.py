@@ -1,6 +1,7 @@
 """The native `sigil` command reports problems with a file as the reference does."""
 
 from pathlib import Path
+import os
 import subprocess
 import sys
 
@@ -12,7 +13,9 @@ TESTS = "test 'a':\n    assert 1 == 1\n"
 
 
 def outcome(command: list[str | Path], folder: Path) -> tuple[int, str, str]:
-    done = subprocess.run(command, cwd=folder, capture_output=True, text=True, timeout=120, check=False)
+    # argparse wraps its help to this width.
+    environment = os.environ | {"COLUMNS": "80"}
+    done = subprocess.run(command, cwd=folder, env=environment, capture_output=True, text=True, timeout=120, check=False)
     return done.returncode, done.stdout, done.stderr
 
 
@@ -25,6 +28,9 @@ def outcome(command: list[str | Path], folder: Path) -> tuple[int, str, str]:
         ["build", "broken.sl"],
         ["test", "good_test.sl"],
         ["tree"],
+        ["--help"],
+        *([command, "--help"] for command in ("run", "build", "check", "test", "fmt", "lint")),
+        *([command, "--help"] for command in ("new", "fetch", "add", "remove", "update", "tree", "publish")),
     ],
     ids=" ".join,
 )
