@@ -86,7 +86,7 @@
         let data = self.protocol_part(operand, 0)
         let table = self.protocol_part(operand, 1)
         let callee = self.protocol_slot(table, layout.slot(name))
-        let value = self.output(`call {self.layouts.llvm_type(kind)} {callee}(ptr {data})`)
+        let value = self.output(`call {self.layouts.payload_type(kind)} {callee}(ptr {data})`)
         return Operand { kind: kind, value: value }
 
     fn protocol_member(self, receiver: Operand, layout: LoweredProtocol, member: Node, token: Token) -> Result[Operand, CodegenError]:
@@ -157,4 +157,5 @@
         let table = self.protocol_part(held, 1)
         let callee = self.protocol_slot(table, layout.slot(member.value) + 1)
         # A synthesized witness has no source location of its own.
-        self.lines.append(`    call void {callee}(ptr {data}, {self.layouts.llvm_type(returned.kind)} {returned.value}, ptr null, i64 0)`)
+        let payload = returned.kind == 'none' ? '0' : returned.value
+        self.lines.append(`    call void {callee}(ptr {data}, {self.layouts.payload_type(returned.kind)} {payload}, ptr null, i64 0)`)

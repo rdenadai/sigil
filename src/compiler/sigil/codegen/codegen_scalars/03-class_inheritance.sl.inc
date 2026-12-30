@@ -133,6 +133,9 @@
         let child = field.node.children.get(field.node.children.get(0).kind == 'TypeAnnotation' ? 1 : 0)
         let value = try self.convert(try self.expression(child), field.kind, child)
         let ty = self.layouts.llvm_type(field.kind)
-        self.lines.append(`    ret {ty} {self.retain(value)}`)
+        if field.kind == 'none':
+            self.lines.append('    ret void')
+        else:
+            self.lines.append(`    ret {ty} {self.retain(value)}`)
         let name = class_symbol(layout.source.name, `default.{field.node.value}`)
         return Ok(self.defined_function(`internal {ty} {name}({', '.join(parameters)})`, self.lines))

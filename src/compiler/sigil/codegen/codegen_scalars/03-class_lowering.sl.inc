@@ -286,10 +286,12 @@
         self.lines.append(`writable{label}:`)
 
     fn store_object_field(self, slot: StorageSlot, operand: Operand) -> None:
-        let value = self.retain(operand)
+        # A None expression can be a void call. Store its unit payload only
+        # after evaluating that expression and checking the receiver.
+        let value = slot.kind == 'none' ? '0' : self.retain(operand)
         if self.needs_storage(slot.kind):
             self.release_slot(slot)
-        self.lines.append(`    store {self.layouts.llvm_type(slot.kind)} {value}, ptr {slot.address}`)
+        self.lines.append(`    store {self.layouts.payload_type(slot.kind)} {value}, ptr {slot.address}`)
 
     fn lower_method(self, layout: LoweredClass, method: ClassMethod,
                     specialization: Option[FunctionSpecialization] = None) -> Result[list[string], CodegenError]:

@@ -233,9 +233,9 @@ fn emit_class(unit: CompileUnit, layout: LoweredClass, functions: map[string, Si
               globals: map[string, StorageSlot], sections: list[string], type_declarations: list[string]) -> Result[None, CodegenError]:
     let types = ['i64', 'ptr', 'i64']
     for field in layout.fields:
-        if not layouts.available(field.kind):
+        if field.kind != 'none' and not layouts.available(field.kind):
             return Err(unsupported(field.node))
-        types.append(layouts.llvm_type(field.kind))
+        types.append(layouts.payload_type(field.kind))
     type_declarations.append(`{class_type(layout.source.name)} = type \{ {', '.join(types)} \}`)
     if layout.equality_root == layout.source.name:
         sections.append(`{class_symbol(layout.source.name, 'equality_root')} = private constant i8 0`)

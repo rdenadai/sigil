@@ -220,7 +220,7 @@
     fn emit_protocol_field(self, sections: list[string], concrete: string, field: RecordField,
                            read: string, write: string) -> Result[None, CodegenError]:
         self.lines := []
-        let ty = self.layouts.llvm_type(field.kind)
+        let ty = self.layouts.payload_type(field.kind)
         let object_layout = self.layouts.object_layout(concrete)
         let record_layout = self.layouts.record_layout(concrete)
         let access = ''

@@ -254,7 +254,7 @@
                 let field = candidate.fields.get(index)
                 let a = emitter.output(`getelementptr inbounds {class_type(name)}, ptr %left, i32 0, i32 {index + 3}`)
                 let b = emitter.output(`getelementptr inbounds {class_type(name)}, ptr %right, i32 0, i32 {index + 3}`)
-                let ty = self.layouts.llvm_type(field.kind)
+                let ty = self.layouts.payload_type(field.kind)
                 let x = emitter.output(`load {ty}, ptr {a}`)
                 let y = emitter.output(`load {ty}, ptr {b}`)
                 let equal = emitter.equal_values(field.kind, x, y, true)
