@@ -47,7 +47,7 @@
         let result = returns.len() != 0 ? self.annotation(returns.get(0)) : contextual.len() != 0 ? contextual.get(contextual.len() - 1) : ''
         if returns.len() != 0 and result == '':
             return ''
-        if result.starts_with('$') and not self.active_generics.names.contains(result.slice(1, result.len())):
+        if self.lambda_open_result(result):
             result := ''
         let enclosing_default = self.collecting_effects
         self.collecting_effects := None

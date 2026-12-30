@@ -1,13 +1,15 @@
     # A protocol value has no concrete tag to retain inside a new union.
     # When a destination is known, box each branch independently instead.
     fn protocol_choice(self, expected: string, values: list[Node], kinds: list[string]) -> bool:
-        if expected == '' or self.records.protocol_layout(expected) is None or values.len() != kinds.len():
+        let optional = self.records.base(expected) == 'Option'
+        let payload = optional ? self.records.arguments(expected).get(0) : expected
+        if expected == '' or self.records.protocol_layout(payload) is None or values.len() != kinds.len():
             return false
         let erased = false
         for kind in kinds:
             if kind == '' or kind == 'none':
                 return false
-            if self.records.protocol_layout(kind) is RecordLayout:
+            if optional and kind == expected or self.records.protocol_layout(kind) is RecordLayout:
                 erased := true
         if not erased:
             return false

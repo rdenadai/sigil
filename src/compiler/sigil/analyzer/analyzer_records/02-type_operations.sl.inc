@@ -8,7 +8,8 @@
         let shape = self.base(kind)
         if shape in ['list', 'array', 'Option', 'Result', 'Union', 'tuple', 'tuple...', 'Entry']:
             for argument in self.arguments(kind):
-                if self.contains_complex(argument, seen):
+                # A direct complex union member is stored inline, unlike a nested complex payload.
+                if not (shape == 'Union' and argument == 'complex') and self.contains_complex(argument, seen):
                     return true
         let layout = self.get(kind)
         if layout is RecordLayout:

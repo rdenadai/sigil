@@ -317,3 +317,16 @@
             self.error(expression.token, 'E0384', `{kind} decorator must accept and return the same {kind.lower()} value type`)
             return ''
         return actual
+
+    # A result like list[U] can still contain a parameter belonging to
+    # the callee. Infer it from the body, while preserving parameters
+    # that already belong to the enclosing generic function.
+    fn lambda_open_result(self, kind: string) -> bool:
+        if not kind.contains('$'):
+            return false
+        if kind.starts_with('$') and not kind.contains('['):
+            return not self.active_generics.names.contains(kind.slice(1, kind.len()))
+        for part in self.records.arguments(kind):
+            if self.lambda_open_result(part):
+                return true
+        return false

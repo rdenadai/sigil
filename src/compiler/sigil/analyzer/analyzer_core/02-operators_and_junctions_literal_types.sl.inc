@@ -405,6 +405,7 @@
             if actual == '':
                 return ''
             let contextual = (hint.contains('.refined.') or actual.contains('.refined.') or
+                              self.records.base(actual) == 'Union' and self.records.protocol_layout(hint) is RecordLayout or
                               self.records.base(hint) == 'Option' and not hint.contains('$'))
             let kind = contextual ? self.collection_placement(hint, actual, value) : self.fit_generic_argument(hint, actual, value)
             if kind == '':
