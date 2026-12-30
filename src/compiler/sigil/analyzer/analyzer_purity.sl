@@ -53,6 +53,11 @@ class PurityProof:
             return None
         visiting.add(scope)
         let locals = bindings_for(scope, self.bindings)
+        if signature.name.starts_with('<lambda:'):
+            # Lambda parameters were bound in the enclosing lexical scope.
+            # Resolve shadowing from the lambda's own signature.
+            for index in 0..signature.parameters.len():
+                locals.set(signature.parameters.get(index).value, signature.parameter_types.get(index))
         let globals: map[string, string] = {}
         for binding in self.bindings:
             if binding.scope == 'module':
