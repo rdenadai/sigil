@@ -518,3 +518,18 @@ fn main() -> None:
     )
     result = build_and_run(native_codegen, tmp_path)
     assert (result.returncode, result.stdout, result.stderr) == (0, "43\n25\n-1\n", "")
+
+
+@pytest.mark.e2e
+def test_native_comptime_text_methods(native_codegen: Path, tmp_path: Path) -> None:
+    (tmp_path / "main.sl").write_text(
+        """const NAME: string = comptime(' Content-Type '.trim().lower().pad_end(14, '.'))
+const PRICE: string = comptime((2.5).to_string(decimals=2).pad_start(6, '0'))
+const LABEL: string = comptime('éx'.repeat(3).slice(1, 4).upper())
+fn main() -> None:
+    print(`{NAME}{PRICE} {LABEL}`)
+""",
+        encoding="utf-8",
+    )
+    result = build_and_run(native_codegen, tmp_path)
+    assert (result.returncode, result.stdout, result.stderr) == (0, "content-type..002.50 XÉX\n", "")

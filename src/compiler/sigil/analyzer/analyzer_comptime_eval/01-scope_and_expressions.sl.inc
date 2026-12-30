@@ -8,6 +8,7 @@ from analyzer_comptime_math import ConstantProblem, ConstantValue, boolean_value
 from analyzer_scalars import arithmetic_method, fits_int32, fitting_decimal, floating_type, integer_literal, integer_type, minimum_integer_magnitude, refinement_storage, type_name
 from analyzer_symbols import Binding, GenericParameters, Signature
 from analyzer_records import EnumLayout, JSON_MODULE, JSON_TYPE, ModuleExports, RecordField, RecordLayout, RecordLayouts, RefinementLayout
+from analyzer_text import text_method, text_scalar
 from analyzer_text_literals import byte_literal_value
 from source_text import decode_source_text
 from lexer_core import Token

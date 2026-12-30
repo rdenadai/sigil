@@ -399,22 +399,12 @@
                 return self.vector_median(receiver)
         if member.value == 'len' and count == 0:
             return Ok(ConstantValue('int64', self.length(receiver)))
-        if receiver.kind == 'string' and count == 1:
-            let argument = try self.evaluate(member.children.get(0), locals, depth)
-            return self.string_method(receiver.text, member, argument)
-        if receiver.kind == 'string' and member.value == 'replace' and count == 2:
-            let before = try self.evaluate(member.children.get(0), locals, depth)
-            let after = try self.evaluate(member.children.get(1), locals, depth)
-            if before.kind != 'string' or after.kind != 'string':
-                return Err(unsupported(member))
-            if before.text == '':
-                return Err(unsupported(member))
-            if after.text.len() > before.text.len():
-                let extra = after.text.len() - before.text.len()
-                let occurrences = receiver.text.split(before.text).len() - 1
-                if occurrences > (1048576 - receiver.text.len()) // extra:
-                    return Err(ConstantProblem { code: 'E0409', message: 'the value is larger than 1 MiB' })
-            return Ok(string_value(receiver.text.replace(before.text, after.text)))
+        if text_scalar(receiver.kind):
+            if member.value == 'to_string' and count == 0:
+                return Ok(string_value(try constant_text(receiver)))
+            let signature = text_method(receiver.kind, member.value, count, member.token)
+            if signature is Signature:
+                return self.evaluate_text_method(receiver, member, signature, locals, depth)
         if family in ['list', 'array', 'tuple'] and member.value == 'get' and count == 1:
             let index = try self.evaluate(member.children.get(0), locals, depth)
             if index.number < 0 or index.number >= receiver.items.len():
