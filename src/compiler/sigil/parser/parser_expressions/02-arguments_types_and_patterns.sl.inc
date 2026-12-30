@@ -667,20 +667,12 @@
     fn lambda_expression(self, depth: int64) -> Result[Node, ParseIssue]:
         let token = self.advance()
         let params: list[Node] = []
-        if self.peek().kind == '(':
-            let _ = self.advance()
-            if self.peek().kind != ')':
+        # The parameters take no parentheses: `parameter` reports a '(' as the reference does.
+        if self.peek().kind == 'IDENTIFIER' or self.peek().kind == '(':
+            params.append(try self.parameter(false))
+            loop self.peek().kind == ',':
+                let _ = self.advance()
                 params.append(try self.parameter(false))
-                loop self.peek().kind == ',':
-                    let _ = self.advance()
-                    params.append(try self.parameter(false))
-            let _ = try self.take(')')
-        else:
-            if self.peek().kind == 'IDENTIFIER':
-                params.append(try self.parameter(false))
-                loop self.peek().kind == ',':
-                    let _ = self.advance()
-                    params.append(try self.parameter(false))
         let result: list[Node] = []
         if self.peek().kind == '->':
             let _ = self.advance()
