@@ -87,13 +87,13 @@ fn register_globals(unit: CompileUnit, nodes: list[Node], layouts: LoweredTypes,
             bindings.append(node)
     for node in bindings:
         let kind = node.kind == 'StaticFieldDeclaration' ? node.children.get(0).value : types.get(node.value, '')
-        if not layouts.available(kind):
+        if kind != 'none' and not layouts.available(kind):
             return Err(unsupported(node))
         let name = qualified(unit.analysis.module_name, node.value)
         let address = `@.sigil_global_{encoding.hex(encoding.utf8(name))}`
         globals.set(name, StorageSlot { kind: kind, address: address })
         let storage = layouts.worker_program ? 'thread_local global' : 'global'
-        sections.append(`{address} = internal {storage} {layouts.llvm_type(kind)} zeroinitializer`)
+        sections.append(`{address} = internal {storage} {layouts.payload_type(kind)} zeroinitializer`)
     return Ok(None)
 
 fn list_runtime() -> list[string]:
