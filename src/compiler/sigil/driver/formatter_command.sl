@@ -4,11 +4,10 @@ import std.files.path as path
 import std.formats.encoding as encoding
 from check_command import check_failure
 from codegen_errors import CodegenError
-from compiler_diagnostics import Diagnostic, SourceFailure, diagnostic_json
+from compiler_diagnostics import Diagnostic, SourceFailure, diagnostic_json, diagnostic_text
 from formatter_diff import unified_diff
 from formatter_layout import format_source
-from project_manifest import read_metadata
-from source_targets import directory_sources
+from source_targets import directory_sources, read_target
 
 extern 'C' fn access(filename: string, mode: int32) -> int32
 extern 'C' fn calloc(count: int64, size: int64) -> ptr[byte]
@@ -77,7 +76,9 @@ fn read_stdin() -> Result[string, Error]:
             return Err(CodegenError { message: 'standard input exceeds the 10485760-byte size limit' })
         for value in chunk:
             bytes.append(value)
-    return Ok(try encoding.from_utf8(bytes))
+    return match encoding.from_utf8(bytes):
+        Ok(text) => Ok(text)
+        Err(issue) => Err(CodegenError { message: `standard input is not valid UTF-8: {issue.message}` })
 
 export fn format_input_packet(args: list[string]) -> Result[string, Error]:
     let reading = match options_from_args(args):
@@ -115,21 +116,15 @@ fn replace_staged(filename: string, staged: string, formatted: string, mode: int
 
 export fn replace_source(filename: string, formatted: string, mode: int32) -> Result[None, Error]:
     if not writable(filename):
-        return Err(CodegenError { message: `Cannot write '{filename}': Permission denied` })
+        return Err(CodegenError { message: `cannot write '{filename}': Permission denied` })
     let folder = try stage_folder(filename)
     let result = replace_staged(filename, path.join(folder, 'source'), formatted, mode & 511)
     let _ = fs.remove_dir(folder, recursive=true)
     return result
 
 fn format_file(filename: string, options: FormatOptions) -> Result[int32, Error]:
-    if path.extension(filename).lower() != '.sl':
-        return Err(CodegenError { message: `'{filename}' is not a .sl file` })
-    let details = try fs.info(filename, follow=false)
-    if details.kind == 'link':
-        return Err(CodegenError { message: `Refusing to follow symlink '{filename}'` })
-    let source = try read_metadata(filename, filename, false, document='source')
-    if source is not string:
-        return Err(CodegenError { message: `File '{filename}' not found` })
+    let details = try read_target(filename)
+    let source = details.text
     let formatted = try format_source(source, filename)
     if formatted == source:
         return Ok(0)
@@ -142,10 +137,17 @@ fn format_file(filename: string, options: FormatOptions) -> Result[int32, Error]
     try replace_source(filename, formatted, details.mode)
     return Ok(0)
 
+fn file_failure(filename: string, problem: Error) -> int32:
+    if problem is SourceFailure:
+        let _ = io.stderr().write_line(`{filename}: not formatted`)
+        let _ = io.stderr().write(diagnostic_text(filename, problem))
+        return 1
+    return check_failure(filename, 'text', problem)
+
 fn format_target(filename: string, options: FormatOptions) -> int32:
     return match format_file(filename, options):
         Ok(status) => status
-        Err(problem) => check_failure(filename, 'text', problem)
+        Err(problem) => file_failure(filename, problem)
 
 fn format_path(filename: string, options: FormatOptions) -> int32:
     let directory = match fs.info(filename, follow=false):
@@ -166,17 +168,17 @@ fn format_paths(filenames: list[string], options: FormatOptions) -> int32:
             status := current
     return status
 
-fn input_failure(issue: Error, output: string) -> int32:
+fn input_failure(issue: Error, output: string, stage: string) -> int32:
     if output == 'json':
-        let entries = [Diagnostic { stage: 'parser', message: issue.message }]
+        let entries = [Diagnostic { stage: stage, message: issue.message }]
         if issue is SourceFailure:
             entries := issue.entries
         print(diagnostic_json('<stdin>', '<stdin>', entries))
         return 1
     return check_failure('<stdin>', 'text', issue)
 
-fn format_input(input: Result[string, Error]) -> Result[None, Error]:
-    let formatted = try format_source(try input, '<stdin>')
+fn format_input(input: string) -> Result[None, Error]:
+    let formatted = try format_source(input, '<stdin>')
     let _ = try io.stdout().write(formatted)
     return Ok(None)
 
@@ -185,13 +187,17 @@ fn apply_options(options: FormatOptions, input: Result[string, Error]) -> int32:
         print(USAGE)
         return 0
     if options.stdin:
-        return match format_input(input):
-            Ok(_) => 0
-            Err(problem) => input_failure(problem, options.output)
+        return match input:
+            Err(problem) => input_failure(problem, options.output, 'lexer')
+            Ok(text) => match format_input(text):
+                Ok(_) => 0
+                Err(problem) => input_failure(problem, options.output, 'parser')
     return format_paths(options.sources.len() == 0 ? ['.'] : options.sources, options)
 
 fn format_usage(problem: CodegenError) -> int32:
-    let _ = io.stderr().write_line(problem.message)
+    let _ = io.stderr().write_line(`Error: {problem.message}.`)
+    if problem.message in ['--stdin takes no paths', '--format=json needs --stdin']:
+        return 2
     let _ = io.stderr().write_line(USAGE)
     return 2
 

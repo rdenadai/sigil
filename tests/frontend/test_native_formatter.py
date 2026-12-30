@@ -128,3 +128,46 @@ def test_standalone_format_diff_keeps_source_locations_after_context_gaps(native
         "-let last=10",
         "+let last = 10",
     ]
+
+
+@pytest.mark.parametrize(
+    ("args", "message"),
+    [
+        (("--stdin", "main.sl"), "--stdin takes no paths"),
+        (("--format=json", "main.sl"), "--format=json needs --stdin"),
+    ],
+)
+def test_format_option_errors_do_not_consume_input(
+    native_codegen: Path, tmp_path: Path, args: tuple[str, str], message: str
+) -> None:
+    result = invoke(native_codegen, tmp_path, *args, data=b"\xff")
+    assert (result.returncode, result.stdout, result.stderr) == (2, b"", f"Error: {message}.\n".encode())
+
+
+def test_format_stdin_invalid_encoding(native_codegen: Path, tmp_path: Path) -> None:
+    invalid = b"let s = '\xff'\n"
+    text = invoke(native_codegen, tmp_path, "--stdin", data=invalid)
+    assert (text.returncode, text.stdout) == (1, b"")
+    assert text.stderr.startswith(b"Error: standard input is not valid UTF-8")
+    result = invoke(native_codegen, tmp_path, "--stdin", "--format=json", data=invalid)
+    assert (result.returncode, result.stderr) == (1, b"")
+    [error] = json.loads(result.stdout)["diagnostics"]
+    assert (error["stage"], error["file"], error["severity"]) == ("lexer", "<stdin>", "error")
+    assert error["message"] in text.stderr.decode()
+
+
+def test_format_file_errors_keep_paths_and_continue(native_codegen: Path, tmp_path: Path) -> None:
+    (tmp_path / "sub").mkdir()
+    (tmp_path / "link").symlink_to(tmp_path / "sub")
+    broken = tmp_path / "sub/broken.sl"
+    broken.write_text("fn main(:\n")
+    good = tmp_path / "good.sl"
+    good.write_text("let n=3\n")
+    result = invoke(native_codegen, tmp_path, "link", "missing.sl", "sub/broken.sl", "good.sl")
+    assert (result.returncode, result.stdout) == (1, b"")
+    assert result.stderr.startswith(
+        b"Error: refusing to follow symlink 'link'.\nError: File 'missing.sl' not found.\nsub/broken.sl: not formatted\n"
+    )
+    assert b"--> sub/broken.sl:1:9" in result.stderr
+    assert broken.read_text() == "fn main(:\n"
+    assert good.read_text() == "let n = 3\n"
