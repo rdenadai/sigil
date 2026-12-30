@@ -214,7 +214,7 @@
             finish.children.get(0).value != initial.value):
             return Ok(None)
         let seed = initial.children.get(initial.children.len() - 1)
-        if seed.kind != 'IntegerLiteral':
+        if seed.kind not in ['IntegerLiteral', 'FloatLiteral', 'BooleanLiteral', 'CharLiteral']:
             return Ok(None)
         let position: int64 = 1
         let name = parameter.value
@@ -239,49 +239,78 @@
         if steps.len() == 0:
             return Ok(None)
         let prefix: list[Node] = []
-        let body: list[Node] = []
         let suffix: list[Node] = []
         let operation = self.effect_key(reference)
-        for step in steps:
-            if body.len() == 0 and step.kind == 'AssignmentExpression' and step.children.get(0).kind == 'Identifier' and step.children.get(0).value == name and self.suspension_input_call(step.children.get(1)):
-                prefix.append(step)
-            else:
-                body.append(step)
         for index in (position + 1)..(commands.len() - 1):
             let statement = commands.get(index)
             if statement.kind != 'CallExpression' or statement.value != 'print' or not self.suspension_input_call(statement):
                 return Ok(None)
             suffix.append(statement)
-        if body.len() not in [1, 2]:
-            return Ok(None)
-        let update = body.get(body.len() - 1)
-        if update.kind != 'AssignmentExpression' or update.children.get(0).kind != 'Identifier' or update.children.get(0).value != initial.value:
-            return Ok(None)
-        let first = body.get(0)
-        if body.len() == 2 and (first.kind != 'VariableDeclaration' or first.children.len() == 0 or
-                               not self.suspension_input_call(update.children.get(1))):
-            return Ok(None)
-        let request = first.children.get(first.children.len() - 1)
-        if body.len() == 1 and request.kind == 'BinaryExpression':
-            # The left operand is a local scalar. Re-reading it in a cloned
-            # frame cannot duplicate any work observable before suspension.
-            let left = request.children.get(0)
-            if left.kind != 'Identifier' or left.value != initial.value:
-                return Ok(None)
-            request := request.children.get(1)
-        if (request.kind != 'PerformExpression' or request.children.len() not in [1, 2] or
-            self.effect_key(request.children.get(request.children.len() - 1)) != operation):
-            return Ok(None)
-        if request.children.len() == 2:
-            let argument = request.children.get(0)
-            if argument.kind != 'Identifier' or argument.value != bindings.get(bindings.len() - 1).value:
-                return Ok(None)
         let contract = try self.effect_operation(reference)
-        if (contract.parameter_types.len() > 0 and contract.parameter_types != ['char'] or not self.suspension_value(contract.return_type)):
+        if not self.suspension_value(contract.return_type):
             return Ok(None)
+        let groups: list[Node] = []
+        let segment: list[Node] = []
+        let saved: list[Node] = []
+        let names = [initial.value, name]
+        for step in steps:
+            if step.kind == 'AssignmentExpression':
+                let target = step.children.get(0)
+                if target.kind != 'Identifier' or target.value not in names:
+                    return Ok(None)
+            else if step.kind == 'VariableDeclaration':
+                if (step.children.len() == 0 or step.value in names or step.value == parameter.value or
+                    not self.suspension_type(self.node_kind(step))):
+                    return Ok(None)
+                for binding in bindings:
+                    if binding.value == step.value:
+                        return Ok(None)
+                names.append(step.value)
+            else if step.kind in ['ConditionalStatement', 'BreakStatement', 'ContinueStatement']:
+                if self.suspension_contains_return(step):
+                    return Ok(None)
+            else if step.kind != 'CallExpression':
+                return Ok(None)
+            if self.suspension_input_call(step):
+                if groups.len() == 0:
+                    prefix.append(step)
+                else:
+                    segment.append(step)
+                if step.kind == 'VariableDeclaration':
+                    saved.append(step)
+                continue
+            if step.kind not in ['AssignmentExpression', 'VariableDeclaration']:
+                return Ok(None)
+            let request = step.children.get(step.children.len() - 1)
+            if request.kind == 'BinaryExpression':
+                # Only a local read can be delayed until after the resume.
+                let left = request.children.get(0)
+                if left.kind != 'Identifier' or left.value != initial.value or request.value in ['and', 'or', '??']:
+                    return Ok(None)
+                request := request.children.get(1)
+            if (request.kind != 'PerformExpression' or request.children.len() != contract.parameter_types.len() + 1 or
+                self.effect_key(request.children.get(request.children.len() - 1)) != operation):
+                return Ok(None)
+            for argument_index in 0..contract.parameter_types.len():
+                let argument = request.children.get(argument_index)
+                if not self.suspension_type(contract.parameter_types.get(argument_index)) or not self.suspension_input_call(argument):
+                    return Ok(None)
+            segment := [step]
+            # Copy the list of references, not the syntax nodes. Later
+            # declarations must never become visible at an earlier request.
+            let visible: list[Node] = []
+            for declaration in saved:
+                visible.append(declaration)
+            let captures = Node('Block', '', step.token, visible)
+            groups.append(Node('EffectTextStage', '', step.token, [request, Node('Block', '', step.token, segment), captures]))
+            if step.kind == 'VariableDeclaration':
+                saved.append(step)
+        if groups.len() == 0:
+            return Ok(None)
+        let request = groups.get(0).children.get(0)
         let before = Node('Block', '', iteration.token, prefix)
         let after = Node('Block', '', finish.token, suffix)
-        let state = Node('EffectTextState', name, source.token, [source, parameter, before, after])
+        let state = Node('EffectTextState', name, source.token, [source, parameter, before, after, reference, Node('Block', '', iteration.token, groups)])
         let subject = node.children.get(0)
         let start = self.managed_slots.len()
         let arguments = try self.call_arguments(subject, routine, self.scope, symbol(self.scope, routine.name))
@@ -298,7 +327,8 @@
             handlers: '%handlers', signal: '%signal', frame: '%frame', original_used: '%used' }
         let _ = try self.emit_split_clause(label, clause, stage, self.effect_handlers, contract, 'null',
                                            environment=context, define_only=true)
-        try self.emit_collection_fold(label, stage, 'string', bindings, initial, request, body, [], false, text_state=state)
+        try self.emit_collection_fold(label, stage, 'string', bindings, initial, request,
+                                      groups.get(groups.len() - 1).children.get(1).children, [], false, text_state=state)
         let ty = self.layouts.llvm_type(kind)
         let fields = `ptr {text}, i64 0, {ty} {value.value}, ptr {self.effect_handlers}, ptr {self.effect_signal}, ptr {context}`
         let result = self.output(`call {ty} @{label}.walk({fields}, ptr {text}, i64 0)`)
@@ -307,16 +337,47 @@
         self.effect_signal := previous
         return Ok(Operand { kind: kind, value: result })
 
-    fn text_fold_input(self, state: Node, bindings: list[Node], item: Operand, index: string) -> Result[Operand, CodegenError]:
+    fn text_loop_exit(self, node: Node) -> bool:
+        if node.kind in ['BreakStatement', 'ContinueStatement']:
+            return true
+        for child in node.children:
+            if self.text_loop_exit(child):
+                return true
+        return false
+
+    fn text_fold_input(self, label: string, state: Node, bindings: list[Node], item: Operand, index: string,
+                       initial: Node, frame: string, shape: string, input_slot: int64) -> Result[None, CodegenError]:
         if bindings.len() == 2:
             self.bind(bindings.get(0).value, Operand { kind: 'int64', value: index })
         self.bind(bindings.get(bindings.len() - 1).value, item)
-        if try self.block(state.children.get(2).children):
+        try self.text_stage_commands(label, state, initial, frame, shape, input_slot, state.children.get(2))
+        return self.save_text_locals(state, initial, frame, shape, input_slot, state.children.get(5).children.get(0))
+
+    fn save_text_locals(self, state: Node, initial: Node, frame: string, shape: string,
+                        input_slot: int64, successor: Node) -> Result[None, CodegenError]:
+        let total = self.values.get(initial.value)
+        let current = self.values.get(state.value)
+        if total is not StorageSlot or current is not StorageSlot:
             return Err(unsupported(state))
-        let slot = self.values.get(state.value)
-        if slot is not StorageSlot:
-            return Err(unsupported(state))
-        return Ok(self.load_slot(slot, 'string'))
+        self.save_suspension_value(frame, shape, 3, self.load_slot(total, total.kind))
+        self.save_suspension_value(frame, shape, input_slot, self.load_slot(current, 'string'))
+        for index, captured_node in successor.children.get(2).children:
+            let slot = self.values.get(captured_node.value)
+            if slot is not StorageSlot:
+                return Err(unsupported(captured_node))
+            self.save_suspension_value(frame, shape, input_slot + 2 + index, self.load_slot(slot, slot.kind))
+        return Ok(None)
+
+    # The handler receives the operation's declared argument layout, independent
+    # of the saved collection frame. Evaluate arguments once before dispatch.
+    fn text_fold_payload(self, state: Node, request: Node) -> Result[string, CodegenError]:
+        let operation = try self.effect_operation(state.children.get(4))
+        if operation.parameter_types.len() == 0:
+            return Ok('null')
+        let shape = self.effect_argument_type(operation)
+        let payload = self.suspended_payload(operation, shape)
+        try self.save_operation_arguments(request, operation, shape, payload)
+        return Ok(payload)
 
     fn emit_guard_transition(self, label: string, stage: EffectResumption, following: EffectResumption,
                              commands: list[Node], request: Node) -> Result[None, CodegenError]:
@@ -340,4 +401,130 @@
         let argument = self.layouts.payload_type(stage.argument)
         let header = `internal {ty} {stage.callback}({argument} %answer, ptr %handlers, ptr %signal, ptr %frame, ptr %environment)`
         self.native_declarations.set(stage.callback, '\n'.join(emitter.defined_function(header, emitter.lines)))
+        return Ok(None)
+
+    # A second request in the same iteration resumes at the same character.
+    # Copy the frame before changing either mutable slot. Another resume of
+    # the first request must still see the old accumulator and text.
+    fn emit_text_transition(self, label: string, active: EffectResumption, following: EffectResumption,
+                            state: Node, bindings: list[Node], initial: Node, shape: string, kinds: list[string],
+                            input_slot: int64, group: Node, successor: Node) -> Result[None, CodegenError]:
+        let emitter = self.fold_continuation(active, group.children.get(0))
+        emitter.bind_suspension_values('%frame', shape, kinds, bindings, offset=3 - bindings.len())
+        emitter.bind_suspension_values('%frame', shape, kinds, [initial], offset=3)
+        emitter.bind_suspension_values('%frame', shape, kinds, [state.children.get(1)])
+        emitter.bind_suspension_values('%frame', shape, kinds, [state], offset=input_slot)
+        emitter.bind_text_locals(shape, kinds, input_slot, group)
+        try emitter.text_stage_commands(label, state, initial, '%frame', shape, input_slot, group.children.get(1))
+        let frame = emitter.entry_slot(shape)
+        let snapshot = emitter.output(`load {shape}, ptr %frame`)
+        emitter.lines.append(`    store {shape} {snapshot}, ptr {frame}`)
+        try emitter.save_text_locals(state, initial, frame, shape, input_slot, successor)
+        let payload = try emitter.text_fold_payload(state, successor.children.get(0))
+        let used = emitter.entry_slot('i1')
+        emitter.lines.append(`    store i1 false, ptr {used}`)
+        let next = EffectResumption { ...following, frame: frame, original_used: used }
+        let args = emitter.split_clause_arguments(next, '%environment', payload, true)
+        let ty = self.layouts.llvm_type(active.returned)
+        let value = emitter.output(`call {ty} @{label}.clause({', '.join(args)})`)
+        try emitter.check_effect_abort()
+        try emitter.emit_return_value(Operand { kind: active.returned, value: value })
+        let argument = self.layouts.payload_type(active.argument)
+        let header = `internal {ty} {active.callback}({argument} %answer, ptr %handlers, ptr %signal, ptr %frame, ptr %environment)`
+        self.native_declarations.set(active.callback, '\n'.join(emitter.defined_function(header, emitter.lines)))
+        return Ok(None)
+
+    fn fold_continuation(self, active: EffectResumption, request: Node) -> ScalarFunction:
+        let emitter = self.suspension_emitter(None)
+        emitter.returns := active.returned
+        emitter.effect_returns := true
+        emitter.effect_handlers := '%handlers'
+        emitter.effect_signal := '%signal'
+        emitter.replaced_perform := request.token
+        emitter.performed_value := active.argument
+        return emitter
+
+    # Each stage captures just the declarations already evaluated. The final
+    # stage has the longest prefix. Locals follow the alias and byte cursor.
+    fn bind_text_locals(self, shape: string, kinds: list[string], input_slot: int64, group: Node) -> None:
+        self.bind_suspension_values('%frame', shape, kinds, group.children.get(2).children, offset=input_slot + 2)
+
+    fn text_fold_stages(self, label: string, stage: EffectResumption, state: Node, bindings: list[Node],
+                        initial: Node, shape: string, kinds: list[string], input_slot: int64) -> Result[EffectResumption, CodegenError]:
+        let groups = state.children.get(5).children
+        let active = stage
+        for index in 1..groups.len():
+            let next_stage = EffectResumption { ...stage, callback: `{stage.callback}.next.{index}` }
+            try self.emit_text_transition(label, active, next_stage, state, bindings, initial, shape,
+                                          kinds, input_slot, groups.get(index - 1), groups.get(index))
+            active := next_stage
+        return Ok(active)
+
+    fn last_text_stage(self, state: Node) -> Node:
+        let stages = state.children.get(5).children
+        return stages.get(stages.len() - 1)
+
+    # The final stage owns loop exits. Continue advances the saved cursor,
+    # while break executes the post-loop statements exactly once.
+    fn finish_fold_iteration(self, commands: list[Node], initial: Node, text_state: Option[Node]) -> Result[None, CodegenError]:
+        let labels = LoopLabels { entry: 'advance', exit: 'stop', scope_start: self.managed_slots.len(),
+                                  task_scope_depth: self.task_scopes.len() }
+        self.loops.append(labels)
+        let exits = try self.block(commands, scoped=true)
+        let _ = self.loops.pop()
+        if not exits:
+            self.lines.append('    br label %advance')
+        self.lines.append('stop:')
+        if text_state is Node:
+            if try self.block(text_state.children.get(3).children):
+                return Err(unsupported(text_state))
+        let result = self.values.get(initial.value)
+        if result is not StorageSlot:
+            return Err(unsupported(initial))
+        try self.emit_return_value(self.load_slot(result, result.kind))
+        self.lines.append('advance:')
+        return Ok(None)
+
+    # An exit before the first request or between two requests must bypass
+    # the remaining handler calls. Emit both targets in the incoming scope:
+    # the ordinary loop exit path releases declarations made by this stage.
+    fn text_stage_commands(self, label: string, state: Node, initial: Node, frame: string,
+                           shape: string, input_slot: int64, commands: Node) -> Result[None, CodegenError]:
+        if not self.text_loop_exit(commands):
+            if try self.block(commands.children, scoped=false):
+                return Err(unsupported(commands))
+            return Ok(None)
+        let total = self.values.get(initial.value)
+        let current = self.values.get(state.value)
+        if total is not StorageSlot or current is not StorageSlot:
+            return Err(unsupported(state))
+        let labels = LoopLabels { entry: 'text.advance', exit: 'text.stop', scope_start: self.managed_slots.len(),
+                                  task_scope_depth: self.task_scopes.len() }
+        self.lines.append('    br label %text.commands')
+        self.lines.append('text.stop:')
+        if try self.block(state.children.get(3).children):
+            return Err(unsupported(state))
+        try self.emit_return_value(self.load_slot(total, total.kind))
+        self.lines.append('text.advance:')
+        let items_ptr = self.output(`getelementptr inbounds {shape}, ptr {frame}, i32 0, i32 0`)
+        let items = self.output(`load ptr, ptr {items_ptr}`)
+        let cursor_ptr = self.output(`getelementptr inbounds {shape}, ptr {frame}, i32 0, i32 1`)
+        let cursor = self.output(`load i64, ptr {cursor_ptr}`)
+        let following = self.output(`add i64 {cursor}, 1`)
+        let bytes_ptr = self.output(`getelementptr inbounds {shape}, ptr {frame}, i32 0, i32 {input_slot + 1}`)
+        let after = self.output(`load i64, ptr {bytes_ptr}`)
+        let alias_value = self.load_slot(current, 'string')
+        let accumulated = self.load_slot(total, total.kind)
+        let ty = self.layouts.llvm_type(total.kind)
+        let args = `ptr {items}, i64 {following}, {ty} {accumulated.value}, ptr %handlers, ptr %signal, ptr %environment`
+        let answer = self.output(`call {ty} @{label}.walk({args}, ptr {alias_value.value}, i64 {after})`)
+        try self.emit_return_value(Operand { kind: total.kind, value: answer })
+        self.lines.append('text.commands:')
+        self.loops.append(labels)
+        let finished = try self.block(commands.children, scoped=false)
+        let _ = self.loops.pop()
+        if finished:
+            # The remaining request is unreachable. Keep subsequent lowering
+            # in a separate block so no instruction follows a terminator.
+            self.lines.append('text.unreachable:')
         return Ok(None)

@@ -224,6 +224,9 @@
         let byte_slot = kinds.len()
         if collection == 'string':
             kinds.append('int64')
+        if text_state is Node:
+            for captured_node in self.last_text_stage(text_state).children.get(2).children:
+                kinds.append(self.node_kind(captured_node))
         let shape = self.effect_storage_type(kinds)
         let walker = self.suspension_emitter(None)
         walker.returns := stage.returned
@@ -308,6 +311,8 @@
             walker.lines.append('    br label %test')
             walker.lines.append('request:')
         let frame = walker.entry_slot(shape)
+        if text_state is Node and kinds.len() > byte_slot + 1:
+            walker.lines.append(`    store {shape} zeroinitializer, ptr {frame}`)
         walker.save_suspension_value(frame, shape, 0, Operand { kind: collection, value: '%items' })
         walker.save_suspension_value(frame, shape, 1, Operand { kind: 'int64', value: index })
         walker.save_suspension_value(frame, shape, 2, item)
@@ -319,8 +324,8 @@
         let actual = EffectResumption { ...stage, frame: frame, original_used: used }
         let payload = 'null'
         if text_state is Node:
-            let current = try walker.text_fold_input(text_state, bindings, item, index)
-            walker.save_suspension_value(frame, shape, input_slot, current)
+            try walker.text_fold_input(label, text_state, bindings, item, index, initial, frame, shape, input_slot)
+            payload := try walker.text_fold_payload(text_state, request)
         else if tagged:
             walker.save_suspension_value(frame, shape, input_slot, Operand { kind: 'string', value: '%input' })
             if not captured:
@@ -331,7 +336,7 @@
             if request.children.len() == 2:
                 payload := walker.entry_slot('i32')
                 walker.lines.append(`    store i32 {supplied}, ptr {payload}`)
-        if (initial.kind == 'EffectLoopResult' and initial.value == '@scalar' or text_state is Node and request.children.len() == 2):
+        if initial.kind == 'EffectLoopResult' and initial.value == '@scalar':
             payload := walker.entry_slot('i32')
             walker.lines.append(`    store i32 {item.value}, ptr {payload}`)
         let held = walker.managed_slots.len()
@@ -364,8 +369,6 @@
         let header = `internal {ty} @{label}.walk({signature})`
         self.native_declarations.set(`@{label}.walk`, '\n'.join(walker.defined_function(header, walker.lines)))
 
-        # Several guards can match a single loaded item. Resume with the
-        # same frame until the final clause advances the collection cursor.
         let active = stage
         let commands = body
         let pending = request
@@ -379,13 +382,10 @@
                 active := next_stage
                 commands := following
                 pending := next_request
-        let continuation = self.suspension_emitter(None)
-        continuation.returns := stage.returned
-        continuation.effect_returns := true
-        continuation.effect_handlers := '%handlers'
-        continuation.effect_signal := '%signal'
-        continuation.replaced_perform := pending.token
-        continuation.performed_value := stage.argument
+        if text_state is Node:
+            active := try self.text_fold_stages(label, stage, text_state, bindings, initial, shape, kinds, input_slot)
+            pending := self.last_text_stage(text_state).children.get(0)
+        let continuation = self.fold_continuation(stage, pending)
         let list_address = continuation.output(`getelementptr inbounds {shape}, ptr %frame, i32 0, i32 0`)
         let items = continuation.output(`load ptr, ptr {list_address}`)
         let cursor_address = continuation.output(`getelementptr inbounds {shape}, ptr %frame, i32 0, i32 1`)
@@ -395,25 +395,14 @@
         if text_state is Node:
             continuation.bind_suspension_values('%frame', shape, kinds, [text_state.children.get(1)])
             continuation.bind_suspension_values('%frame', shape, kinds, [text_state], offset=input_slot)
+            continuation.bind_text_locals(shape, kinds, input_slot, self.last_text_stage(text_state))
         else if tagged:
             let binding = captured ? initial.children.get(0) : request.children.get(0)
             continuation.bind_suspension_values('%frame', shape, kinds, [binding], offset=input_slot)
         if delegated:
             continuation.bind_suspension_values('%frame', shape, kinds, [initial.children.get(0)], offset=supplied_slot)
-        if initial.kind == 'EffectLoopResult' and initial.value == '@scalar':
-            let labels = LoopLabels { entry: 'advance', exit: 'stop', scope_start: continuation.managed_slots.len(),
-                                      task_scope_depth: continuation.task_scopes.len() }
-            continuation.loops.append(labels)
-            let exits = try continuation.block(commands, scoped=true)
-            let _ = continuation.loops.pop()
-            if not exits:
-                continuation.lines.append('    br label %advance')
-            continuation.lines.append('stop:')
-            let result = continuation.values.get(initial.value)
-            if result is not StorageSlot:
-                return Err(unsupported(initial))
-            try continuation.emit_return_value(continuation.load_slot(result, result.kind))
-            continuation.lines.append('advance:')
+        if text_state is Node or initial.kind == 'EffectLoopResult' and initial.value == '@scalar':
+            try continuation.finish_fold_iteration(commands, initial, text_state)
         else if try continuation.block(commands, scoped=false):
             return Err(unsupported(request))
         if initial.kind == 'EffectLoopResult' and initial.value == '@after':
@@ -428,7 +417,13 @@
         let stopped = initial.kind == 'EffectLoopResult' and initial.value == '@stop'
         let following = stopped ? '-1' : continuation.output(`add i64 {cursor}, 1`)
         let suffix = ''
-        if tagged:
+        if text_state is Node:
+            let current = continuation.values.get(text_state.value)
+            if current is not StorageSlot:
+                return Err(unsupported(text_state))
+            let input = continuation.load_slot(current, 'string')
+            suffix := `, ptr {input.value}`
+        else if tagged:
             let held = continuation.output(`getelementptr inbounds {shape}, ptr %frame, i32 0, i32 {input_slot}`)
             let input = continuation.output(`load ptr, ptr {held}`)
             suffix := `, ptr {input}`
