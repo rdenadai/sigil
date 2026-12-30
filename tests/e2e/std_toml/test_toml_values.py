@@ -104,6 +104,8 @@ fn main() -> None:
     show({{'a': {{'b': [1, None]}}}})
     show({{'a': [{{'b': 1}}, {{'b': {{'c': [None]}}}}]}})
     show({{'a': [1, {{'b': [None]}}]}})
+    show({{'é': 'a\\tb', 'a_-1': 'é \\\\', 't': {{'é': {{'k': 'v'}}}}}})
+    show({{'a': {{'l': [[None]]}}}})
     show([1])
     show('x')
     show({{'a': nested(128)}})
@@ -134,6 +136,13 @@ n = nan
 a.b[1]: a list in TOML cannot have a None | a.b[1] 0 0
 a[1].b.c[0]: a list in TOML cannot have a None | a[1].b.c[0] 0 0
 a[1].b[0]: a list in TOML cannot have a None | a[1].b[0] 0 0
+"é" = "a\\tb"
+a_-1 = "é \\\\"
+
+[t."é"]
+k = "v"
+
+a.l[0][0]: a list in TOML cannot have a None | a.l[0][0] 0 0
 """
     no_table = "a TOML document is a table, so only a map or a record can become one |  0 0\n"
     deep = "more than 128 values inside each other |  0 0\n"

@@ -235,14 +235,14 @@ export fn float_text(value: float64) -> Result[string, TextError]:
     return Ok(text.contains('.') or text.contains('e') ? text : `{text}.0`)
 
 export fn quoted(text: string) -> string:
-    let data = encoding.utf8(text)
     let plain = true
-    for next in data:
-        if next < b' ' or next == b'"' or next == b'\\':
+    for symbol in text:
+        if symbol < c' ' or symbol == c'"' or symbol == c'\\':
             plain := false
             break
     if plain:
         return `"{text}"`
+    let data = encoding.utf8(text)
     let found: list[byte] = [b'"']
     for next in data:
         let letter = match next:
