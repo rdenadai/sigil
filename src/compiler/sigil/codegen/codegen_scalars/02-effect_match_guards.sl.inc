@@ -9,13 +9,19 @@
         let items = self.match_item_fold(selected_body, operation, placeholders)
         if items.len() != 0:
             return items
-        for raw in self.expand_guard_iterations(selected_body, operation, placeholders):
+        for raw in self.expand_guard_iterations(self.counted_match(selected_body), operation, placeholders):
             let statement = raw
             if statement.kind == 'DestructuringDeclaration' and self.save_tuple_fields(statement, result, placeholders):
                 continue
             if statement.kind in ['VariableDeclaration', 'ConstantDeclaration'] and statement.children.len() != 0:
                 let last = statement.children.len() - 1
-                let request = self.direct_request_call(statement.children.get(last), operation)
+                let value = statement.children.get(last)
+                let request = self.direct_request_call(value, operation)
+                if request is None and value.kind == 'LogicalExpression' and value.token.value in ['and', 'or']:
+                    let right = value.children.get(1)
+                    if (right.kind == 'PerformExpression' and self.effect_key(right.children.get(right.children.len() - 1)) == operation and
+                        self.literal_truth(value.children.get(0)) == (value.token.value == 'and' ? 'true' : 'false')):
+                        request := right
                 if request is Node:
                     let fields: list[Node] = [...statement.children]
                     fields.set(last, request)
@@ -194,6 +200,29 @@
 
     # Capture the left operand of a comparison before evaluating its
     # effectful right operand. Only bypass a leading, literal false branch.
+    # Only expose a right-hand operation when the left operand is a
+    # literal truth value, including a comparison of direct integer answers.
+    fn literal_truth(self, node: Node) -> string:
+        if node.kind == 'BooleanLiteral':
+            return node.value
+        if node.kind != 'LogicalExpression' or node.children.len() != 2:
+            return ''
+        let left = node.children.get(0)
+        let right = node.children.get(1)
+        if (left.kind != 'IntegerLiteral' or right.kind != 'IntegerLiteral' or
+            self.node_kind(left) not in ['int32', 'int64'] or self.node_kind(left) != self.node_kind(right) or
+            left.value != '0' and not self.positive_loop_count(left.value) or
+            right.value != '0' and not self.positive_loop_count(right.value)):
+            return ''
+        let a = int64(left.value)
+        let b = int64(right.value)
+        let op = node.token.value
+        if op not in ['==', '!=', '<', '>', '<=', '>=']:
+            return ''
+        let holds = (op == '==' and a == b or op == '!=' and a != b or op == '<' and a < b or
+                     op == '>' and a > b or op == '<=' and a <= b or op == '>=' and a >= b)
+        return holds ? 'true' : 'false'
+
     fn stage_condition_operand(self, statement: Node, operation: string, pending: list[Node], placeholders: list[string]) -> Node:
         let parts: list[Node] = [...statement.children]
         for index in 0..parts.len():
@@ -203,6 +232,21 @@
             let test = branch.children.get(0)
             if test.kind == 'BooleanLiteral' and test.value == 'false':
                 continue
+            # Negation runs after the short circuit. Only its eager operand
+            # belongs to the entry frame and the right side stays lazy.
+            if test.kind == 'UnaryExpression' and test.token.value == 'not':
+                let predicate = test.children.get(0)
+                if predicate.kind != 'LogicalExpression' or predicate.token.value not in ['and', 'or']:
+                    break
+                let eager = predicate.children.get(0)
+                if (eager.kind != 'PerformExpression' or self.count_effect_requests([statement], operation) != 1 or
+                    self.effect_key(eager.children.get(eager.children.len() - 1)) != operation):
+                    break
+                let operand = self.stage_binding(eager, 'bool', pending, placeholders)
+                let logic = Node(predicate.kind, predicate.value, predicate.token, [operand, predicate.children.get(1)])
+                let negated = Node(test.kind, test.value, test.token, [logic])
+                parts.set(index, Node(branch.kind, branch.value, branch.token, [negated, branch.children.get(1)]))
+                return Node(statement.kind, statement.value, statement.token, parts)
             if (test.kind != 'LogicalExpression' or test.token.value not in ['==', '!=', '<', '>', '<=', '>='] or
                 test.children.len() != 2):
                 break
@@ -276,6 +320,54 @@
         return self.stage_binding(test, 'bool', pending, placeholders)
 
 
+    # A private cursor can act as a range binding when its only use is
+    # as the match subject. In particular the suffix cannot read or write
+    # an older binding, and the match must not mutate the cursor.
+    fn counted_match(self, commands: list[Node]) -> list[Node]:
+        if commands.len() != 3:
+            return commands
+        let counter = commands.get(0)
+        let iteration = commands.get(1)
+        if (counter.kind != 'VariableDeclaration' or counter.children.len() == 0 or self.node_kind(counter) != 'int32' or
+            iteration.kind != 'LoopStatement' or iteration.children.len() != 2 or
+            self.references_loop_index([commands.get(2)], counter.value)):
+            return commands
+        let expanded = self.counter_range(counter, iteration)
+        if expanded is not Node:
+            return commands
+        let body = expanded.children.get(2).children
+        if body.len() not in [1, 3] or body.get(0).kind != 'MatchStatement':
+            return commands
+        if body.len() == 3 and not self.independent_match_tail(body, counter.value):
+            return commands
+        let parts = body.get(0).children
+        if parts.get(0).kind != 'Identifier' or parts.get(0).value != counter.value:
+            return commands
+        for index in 1..parts.len():
+            if self.references_loop_index([parts.get(index)], counter.value):
+                return commands
+        return [expanded, commands.get(2)]
+
+    # Only flatten a following request when it cannot refer to the range
+    # binder. A local consumed immediately gets a fresh slot per iteration.
+    fn independent_match_tail(self, body: list[Node], name: string) -> bool:
+        if body.len() == 1:
+            return true
+        if not self.quiet_print_match(body.get(0)):
+            return false
+        let suffix = body.get(1)
+        if body.len() == 2:
+            return (suffix.kind == 'PerformExpression' and suffix.children.len() == 1 and
+                    self.suspension_type(self.node_kind(suffix)))
+        if (body.len() != 3 or suffix.kind != 'VariableDeclaration' or suffix.children.len() == 0 or
+            self.references_loop_index([suffix, body.get(2)], name) or not self.suspension_type(self.node_kind(suffix))):
+            return false
+        let action = body.get(2)
+        let input = suffix.children.get(suffix.children.len() - 1)
+        return (input.kind in ['PerformExpression', 'CoalesceExpression'] and action.kind == 'CallExpression' and
+                action.value == 'print' and action.children.len() == 1 and action.children.get(0).kind == 'Identifier' and
+                action.children.get(0).value == suffix.value and self.node_kind(input) == self.node_kind(suffix))
+
     # A bounded literal range of independent matches needs only one stage
     # per item. Give every subject a stable value, including when the index
     # shadows a local outside the loop. Never duplicate a label or a jump.
@@ -289,7 +381,7 @@
             let body = step.children.get(2).children
             let names = step.children.get(0).children
             if (source.kind != 'RangeExpression' or source.value != '..' or source.children.len() != 2 or
-                names.len() != 1 or names.get(0).kind != 'IdentifierPattern' or body.len() != 1 or
+                names.len() != 1 or names.get(0).kind != 'IdentifierPattern' or body.len() == 0 or
                 body.get(0).kind != 'MatchStatement' or self.count_effect_requests(body, operation) != 1):
                 output.append(step)
                 continue
@@ -300,6 +392,7 @@
             if (lower.kind != 'IntegerLiteral' or upper.kind != 'IntegerLiteral' or
                 lower.value != '0' and not self.positive_loop_count(lower.value) or not self.positive_loop_count(upper.value) or
                 int64(lower.value) >= int64(upper.value) or int64(upper.value) - int64(lower.value) > 8 or
+                not self.independent_match_tail(body, names.get(0).value) or
                 subject.kind != 'Identifier' or subject.value == names.get(0).value and self.node_kind(subject) not in ['int32', 'int64']):
                 output.append(step)
                 continue
@@ -316,14 +409,23 @@
             for index in int64(lower.value)..int64(upper.value):
                 if subject.value != names.get(0).value:
                     output.append(statement)
-                    continue
-                let value = Node('IntegerLiteral', `{index}`, subject.token, [])
-                let id = key(value.kind, value.token, value.value)
-                placeholders.append(id)
-                self.kinds.set(id, Annotation { kind: value.kind, token: value.token, value: value.value, inferred: self.node_kind(subject) })
-                let parts: list[Node] = [...statement.children]
-                parts.set(0, value)
-                output.append(Node(statement.kind, statement.value, statement.token, parts))
+                else:
+                    let value = Node('IntegerLiteral', `{index}`, subject.token, [])
+                    let id = key(value.kind, value.token, value.value)
+                    placeholders.append(id)
+                    self.kinds.set(id, Annotation { kind: value.kind, token: value.token, value: value.value, inferred: self.node_kind(subject) })
+                    let parts: list[Node] = [...statement.children]
+                    parts.set(0, value)
+                    output.append(Node(statement.kind, statement.value, statement.token, parts))
+                if body.len() == 2:
+                    let request = body.get(1)
+                    let _ = self.stage_binding(request, self.node_kind(request), output, placeholders)
+                else if body.len() == 3:
+                    let suffix = body.get(1)
+                    let action = body.get(2)
+                    let input = suffix.children.get(suffix.children.len() - 1)
+                    let answer = self.stage_binding(input, self.node_kind(suffix), output, placeholders)
+                    output.append(Node(action.kind, action.value, action.token, [answer]))
         return output
 
 

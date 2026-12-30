@@ -4,20 +4,21 @@
     fn forwarded_range_requests(self, callback: Signature, clause: Node, returned: Node,
                                 placeholders: list[string]) -> list[Node]:
         let original = [returned]
-        if callback.body.len() != 2 or clause.children.len() != 4:
+        if callback.body.len() != 2 or clause.children.len() not in [4, 5]:
             return original
+        let offset = clause.children.len() - 4
         let binding = callback.body.get(0)
         let completed = callback.body.get(1)
-        let repeat_loop = clause.children.get(0)
-        let finish = clause.children.get(1)
+        let repeat_loop = clause.children.get(offset)
+        let finish = clause.children.get(offset + 1)
         if (binding.kind != 'VariableDeclaration' or completed.kind != 'ReturnStatement' or
-            completed.children.len() != 1 or repeat_loop.kind != 'ForStatement' or
+            completed.children.len() != 1 or repeat_loop.kind not in ['ForStatement', 'LoopStatement'] or
             finish.kind != 'ReturnStatement' or finish.children.len() != 1 or
             not self.suspension_input_call(finish.children.get(0))):
             return original
         let initial = binding.children.get(binding.children.len() - 1)
         if (initial.kind != 'PerformExpression' or initial.children.len() != 1 or
-            self.effect_key(initial.children.get(0)) != self.effect_key(clause.children.get(2))):
+            self.effect_key(initial.children.get(0)) != self.effect_key(clause.children.get(offset + 2))):
             return original
         let suffix = completed.children.get(0)
         let next = suffix
@@ -30,13 +31,33 @@
             let input = next.children.get(index)
             if input.kind != 'Identifier' or input.value != binding.value:
                 return original
-        let forwarded = self.forward_item_request(repeat_loop, finish, binding, suffix, next, placeholders)
-        if forwarded.len() != 0:
-            return forwarded
-        let values = self.literal_resume_indices(repeat_loop)
+        let commands: list[Node] = []
+        let after: list[Node] = []
+        let selected = repeat_loop
+        if offset == 0:
+            let forwarded = self.forward_item_request(repeat_loop, finish, binding, suffix, next, placeholders)
+            if forwarded.len() != 0:
+                return forwarded
+        else if repeat_loop.kind == 'LoopStatement':
+            let counter = clause.children.get(0)
+            if (counter.kind != 'VariableDeclaration' or self.node_kind(counter) != 'int32' or
+                counter.children.len() == 0 or repeat_loop.children.len() != 2 or
+                self.references_loop_index([finish], counter.value)):
+                return original
+            let converted = self.counter_range(counter, repeat_loop)
+            if converted is not Node:
+                return original
+            selected := converted
+        else:
+            let initial_state = clause.children.get(0)
+            let singleton = self.singleton_range_resume(repeat_loop, initial_state, after)
+            if singleton is not Node:
+                return original
+            commands.append(initial_state)
+            selected := singleton
+        let values = self.literal_resume_indices(selected)
         if values.len() == 0:
             return original
-        let commands: list[Node] = []
         for value in values:
             let id = key(value.kind, value.token, value.value)
             if self.kinds.get(id) is None:
@@ -45,8 +66,36 @@
                                                 inferred: self.node_kind(binding) })
             let expression = self.replace_lambda_parameter(suffix, binding.value, value)
             let _ = self.stage_binding(expression, callback.return_type, commands, placeholders)
-        commands.append(finish)
-        return commands
+        return [...commands, ...after, finish]
+
+    # With exactly one iteration the suffix after a discarded resume is
+    # local to that continuation. Keep its writes and prints after the
+    # request, including when the outer handler resumes multiple times.
+    fn singleton_range_resume(self, iteration: Node, state: Node, after: list[Node]) -> Option[Node]:
+        if (state.kind != 'VariableDeclaration' or state.children.len() == 0 or not self.suspension_value(self.node_kind(state)) or
+            not self.tail_capture_quiet(state.children.get(state.children.len() - 1))):
+            return None
+        let names = iteration.children.get(0).children
+        let domain = iteration.children.get(1)
+        let block = iteration.children.get(2)
+        if (names.len() != 1 or names.get(0).kind != 'IdentifierPattern' or domain.kind != 'RangeExpression' or
+            domain.value != '..' or domain.children.len() != 2 or block.children.len() == 0):
+            return None
+        let lower = domain.children.get(0)
+        let upper = domain.children.get(1)
+        if (lower.kind != 'IntegerLiteral' or upper.kind != 'IntegerLiteral' or
+            lower.value != '0' and not self.positive_loop_count(lower.value) or not self.positive_loop_count(upper.value) or
+            int64(upper.value) - int64(lower.value) != 1):
+            return None
+        let locals: set[string] = {state.value}
+        for index in 1..block.children.len():
+            let command = block.children.get(index)
+            if (self.references_loop_index([command], names.get(0).value) or
+                not self.suspension_quiet_statement(command, locals, false)):
+                return None
+            after.append(command)
+        let action = Node(block.kind, block.value, block.token, [block.children.get(0)])
+        return Node(iteration.kind, iteration.value, iteration.token, [iteration.children.get(0), domain, action])
 
     # Enumerate a small literal range, or select the unique integer reached
     # by a single equality guard. A large guarded range needs only one site.

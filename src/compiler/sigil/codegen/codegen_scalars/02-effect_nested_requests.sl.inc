@@ -422,7 +422,7 @@
         let clause = nested.children.get(1)
         let count = clause.children.len() - 2
         if (call.kind != 'CallExpression' or call.children.len() != 0 or clause.children.get(count + 1).children.len() != 0 or
-            count < 1 or clause.children.get(count - 1).kind not in ['ReturnStatement', 'ResumeExpression']):
+            count < 1 or clause.children.get(count - 1).kind not in ['ReturnStatement', 'ResumeExpression', 'ConditionalStatement']):
             return statements
         let invoked = call.value
         let position = routine.parameter_index(call.value)
@@ -444,7 +444,25 @@
             let inline = self.resume_delegated_request(routine, source, clause)
             if inline.len() != 0:
                 return inline
-        if clause.children.get(count - 1).kind != 'ReturnStatement':
+        let final_action = clause.children.get(count - 1)
+        if final_action.kind == 'ConditionalStatement':
+            if count != 1 or source.body.len() != 1 or source.return_type != routine.return_type:
+                return statements
+            let complete = source.body.get(0)
+            if complete.kind != 'ReturnStatement' or complete.children.len() != 1:
+                return statements
+            let operand = complete.children.get(0)
+            let start = operand
+            if operand.kind == 'BinaryExpression' and operand.children.get(1).kind == 'IntegerLiteral' and self.suspension_value(source.return_type):
+                start := operand.children.get(0)
+            if (start.kind != 'PerformExpression' or start.children.len() != 1 or
+                self.effect_key(start.children.get(0)) != self.effect_key(clause.children.get(count))):
+                return statements
+            let choice = self.terminal_branch_resumes(final_action, start, operand)
+            if choice is Node:
+                return [choice]
+            return statements
+        if final_action.kind != 'ReturnStatement':
             return statements
         let request = source.body.get(0)
         if placeholders is list[string] and source.body.len() == 1 and source.return_type == routine.return_type:
@@ -452,6 +470,9 @@
             if scoped.len() > 0:
                 return scoped
         if request.kind == 'VariableDeclaration' and source.return_type == routine.return_type:
+            if (placeholders is list[string] and count == 3 and clause.children.get(0).kind == 'VariableDeclaration' and
+                routine.parameter_index(clause.children.get(0).value) < 0 and clause.children.get(1).kind in ['ForStatement', 'LoopStatement']):
+                return self.forwarded_range_requests(source, clause, returned, placeholders)
             if placeholders is list[string] and clause.children.get(0).kind == 'ForStatement':
                 if source.body.len() == 3:
                     return self.forwarded_collection_loop(source, clause, returned)
@@ -505,6 +526,32 @@
             parts.set(parts.len() - 1, answer)
             body.append(Node(statement.kind, statement.value, statement.token, parts))
         return body
+
+    # A branch can finish a handler by resuming a callback with a
+    # literal arithmetic suffix. Substitute only immediate tail returns,
+    # preserving each arm's local declarations and evaluation order.
+    fn terminal_branch_resumes(self, node: Node, request: Node, operand: Node) -> Option[Node]:
+        if self.terminal_clause_value(node):
+            return node
+        if node.kind == 'ReturnStatement' and node.children.len() == 1:
+            let action = node.children.get(0)
+            if action.kind != 'ResumeExpression' or action.children.len() != 1:
+                return None
+            let value = action.children.get(0)
+            if self.node_kind(value) != self.node_kind(request) or not self.terminal_clause_value(value):
+                return None
+            if operand is not request:
+                value := Node(operand.kind, operand.value, operand.token, [value, operand.children.get(1)])
+            return Node(node.kind, node.value, node.token, [value])
+        if node.kind not in ['ConditionalStatement', 'IfStatement', 'ElseStatement', 'Block']:
+            return None
+        let children: list[Node] = []
+        for child in node.children:
+            let replacement = self.terminal_branch_resumes(child, request, operand)
+            if replacement is not Node:
+                return None
+            children.append(replacement)
+        return Node(node.kind, node.value, node.token, children)
 
     fn terminal_clause_value(self, node: Node) -> bool:
         if node.kind in ['ResumeExpression', 'AbortExpression', 'HandleExpression', 'TryExpression', 'TryStatement']:

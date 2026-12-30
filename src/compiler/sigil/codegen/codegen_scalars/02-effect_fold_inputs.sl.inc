@@ -12,12 +12,20 @@
             initial.kind != 'VariableDeclaration' or initial.value == counter.value or
             self.references_loop_index([initial, returned], counter.value) or iteration.children.len() != 2):
             return statements
+        let expanded = self.counter_range(counter, iteration)
+        if expanded is not Node or self.references_loop_index(expanded.children.get(2).children, counter.value):
+            return statements
+        return [initial, expanded, returned]
+
+    # The cursor is private to the caller. Check that the original step and
+    # the half-open range enumerate the same values without integer overflow.
+    fn counter_range(self, counter: Node, iteration: Node) -> Option[Node]:
         let zero = counter.children.get(counter.children.len() - 1)
         let condition = iteration.children.get(0)
         let block = iteration.children.get(1)
         if (zero.kind != 'IntegerLiteral' or zero.value != '0' or condition.kind != 'Condition' or
             condition.children.len() > 1 or block.kind != 'Block' or block.children.len() < 2):
-            return statements
+            return None
         let body: list[Node] = [...block.children]
         let comparison = '<'
         let test = condition
@@ -26,40 +34,37 @@
         else:
             let last = body.get(body.len() - 1)
             if last.kind != 'ConditionalStatement' or last.children.len() != 2:
-                return statements
+                return None
             let positive = last.children.get(0)
             let negative = last.children.get(1)
             if (positive.kind != 'IfStatement' or positive.children.len() != 2 or positive.children.get(1).children.len() != 1 or
                 positive.children.get(1).children.get(0).kind != 'BreakStatement' or negative.kind != 'ElseStatement' or
                 negative.children.len() != 1 or negative.children.get(0).kind != 'ContinueStatement'):
-                return statements
+                return None
             comparison := '>='
             test := positive.children.get(0)
             let _ = body.pop()
         if (test.kind != 'LogicalExpression' or test.token.value != comparison or test.children.len() != 2 or
             test.children.get(0).kind != 'Identifier' or test.children.get(0).value != counter.value):
-            return statements
+            return None
         let limit = test.children.get(1)
         if (limit.kind != 'IntegerLiteral' or not self.positive_loop_count(limit.value) or int64(limit.value) > 2147483647):
-            return statements
+            return None
         let increment = body.get(body.len() - 1)
         if (increment.kind != 'AssignmentExpression' or increment.token.value != ':=' or
             increment.children.get(0).kind != 'Identifier' or increment.children.get(0).value != counter.value):
-            return statements
+            return None
         let value = increment.children.get(1)
         if (value.kind != 'BinaryExpression' or value.token.value != '+' or value.children.get(0).kind != 'Identifier' or
             value.children.get(0).value != counter.value or value.children.get(1).kind != 'IntegerLiteral' or
             value.children.get(1).value != '1'):
-            return statements
+            return None
         let _ = body.pop()
-        if self.references_loop_index(body, counter.value):
-            return statements
         let domain = Node('RangeExpression', '..', iteration.token, [zero, limit])
         let index = Node('IdentifierPattern', counter.value, counter.token, [])
         let bindings = Node('ForBindings', '', iteration.token, [index])
         let steps = Node(block.kind, block.value, block.token, body)
-        let loop_node = Node('ForStatement', '', iteration.token, [bindings, domain, steps])
-        return [initial, loop_node, returned]
+        return Node('ForStatement', '', iteration.token, [bindings, domain, steps])
 
     # Immutable strings need no frame slot. Substitute only reads in the
     # accumulator update, and only when the operation and loop header never
