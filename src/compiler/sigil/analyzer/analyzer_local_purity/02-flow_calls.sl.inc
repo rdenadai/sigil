@@ -303,6 +303,12 @@
             if protocol_type is RecordLayout:
                 let method = protocol_type.methods.get(node.value)
                 if (method is ClassMethod and method.signature.finish_parameter == '' and frame.declared_pure and
+                    info.reference_module == '@bound-method' and method.signature.effects.len() == 0 and
+                    method.signature.parameters.len() == arguments.len() and not self.can_change(info.inferred)):
+                    # A generic receiver records the method obligation for
+                    # every concrete use, including calls with callbacks.
+                    return -1
+                if (method is ClassMethod and method.signature.finish_parameter == '' and frame.declared_pure and
                     info.reference_module == '@bound-method' and info.inferred.starts_with('$projection[')):
                     # The method is checked against its concrete implementation
                     # separately. Keep possible result aliases until then.
