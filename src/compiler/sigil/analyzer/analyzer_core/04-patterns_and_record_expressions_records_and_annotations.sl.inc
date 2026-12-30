@@ -79,13 +79,27 @@
 
     fn expected_enum(self, expected: string, enumeration: EnumLayout) -> string:
         let placed = self.records.base(expected) == 'Option' ? self.records.arguments(expected).get(0) : expected
+        if self.records.base(placed) == 'Union':
+            let candidate = ''
+            for member in self.records.arguments(placed):
+                if self.records.base(member) == enumeration.name:
+                    # Two instantiations of the same enum need explicit arguments.
+                    if candidate != '':
+                        return ''
+                    candidate := member
+            return candidate
         return self.records.base(placed) == enumeration.name ? placed : ''
 
     fn enum_access(self, node: Node, expected: string, origin: Option[Node] = None) -> Option[string]:
         let owner = node.value
         let member = node.children.get(0)
+        let written = node.children.get(node.children.len() - 1)
         let enumeration = self.records.enum_type(owner)
-        loop enumeration is None and member.kind == 'ClassMemberAccess' and member.children.len() == 1:
+        loop enumeration is None and member.kind == 'ClassMemberAccess' and member.children.len() > 0:
+            if member.children.len() == 2 and member.children.get(1).kind == 'TypeArguments':
+                written := member.children.get(1)
+            else if member.children.len() != 1:
+                return None
             owner := `{owner}.{member.value}`
             enumeration := self.records.enum_type(owner)
             member := member.children.get(0)
@@ -109,7 +123,6 @@
                 return ''
             let placed = selector is None ? self.expected_enum(expected, enumeration) : ''
             let result = placed
-            let written = node.children.get(node.children.len() - 1)
             if written.kind == 'TypeArguments':
                 let arity = enumeration.generics.names.len()
                 if written.children.len() != arity:

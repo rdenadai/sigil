@@ -23,7 +23,38 @@
                 return false
         return true
 
+    # Equalities introduced by one alternative are local to it. A guard
+    # or body can rely only on equalities shared by every alternative.
+    fn alternative_equations(self, pattern: Node, subject: string) -> map[string, string]:
+        let equations: list[tuple[string, string]] = []
+        self.pattern_variant_equations(pattern, subject, equations)
+        let result: map[string, string] = {}
+        for (actual, template) in equations:
+            if not self.records.solve_variant_equations(actual, template, result):
+                self.error(pattern.token, 'E0321', 'The variants selected by this pattern cannot match together')
+                return {}
+        return result
+
+    fn check_alternative(self, pattern: Node, subject: string, names: PatternBindings) -> bool:
+        if not subject.contains('$'):
+            return self.check_pattern(pattern, subject, names)
+        let equations = self.alternative_equations(pattern, subject)
+        let selected = self.records.effective_arm_kind(subject, equations)
+        return self.check_pattern(pattern, selected, names)
+
     fn pattern_variant_equations(self, pattern: Node, subject: string, equations: list[tuple[string, string]]) -> None:
+        if pattern.kind == 'OrPattern':
+            let common = self.alternative_equations(pattern.children.get(0), subject)
+            for index in 1..pattern.children.len():
+                let next = self.alternative_equations(pattern.children.get(index), subject)
+                let shared: map[string, string] = {}
+                for key, kind in common:
+                    if not key.starts_with('$__variant_') and next.get(key, '') == kind and not kind.contains('$__variant_'):
+                        shared.set(key, kind)
+                common := shared
+            for key, kind in common:
+                equations.append((key, kind))
+            return
         if pattern.kind == 'BindingPattern':
             self.pattern_variant_equations(pattern.children.get(0), subject, equations)
             return
@@ -32,6 +63,11 @@
             let selected = self.annotation(pattern.children.get(1))
             if selected != '':
                 self.pattern_variant_equations(pattern.children.get(0), selected, equations)
+            return
+        if family == 'Union' and pattern.kind in ['IdentifierPattern', 'BareStructPattern', 'StructPattern']:
+            let member = self.union_enum_choice(pattern, subject)
+            if member != '':
+                self.pattern_variant_equations(pattern, member, equations)
             return
         if family == 'Option' and pattern.kind in ['IdentifierPattern', 'BareStructPattern', 'StructPattern', 'ResultPattern', 'ListPattern', 'TuplePattern']:
             self.pattern_variant_equations(pattern, self.records.arguments(subject).get(0), equations)
@@ -74,14 +110,14 @@
                     let kind = self.records.substitute(declaration.kind, arguments)
                     self.pattern_variant_equations(field.children.get(0), kind, equations)
 
-    fn match_variant_arm(self, arm: Node, subject: string, subject_node: Node, expected: string, defer_value: bool) -> string:
+    fn match_variant_arm(self, arm: Node, subject: string, subject_node: Node, expected: string) -> string:
         if not subject.contains('$'):
-            return self.match_arm(arm, subject, subject_node, expected, defer_value)
+            return self.match_arm(arm, subject, subject_node, expected)
         let pattern = arm.children.get(0)
         let equations: list[tuple[string, string]] = []
         self.pattern_variant_equations(pattern, subject, equations)
         if equations.len() == 0:
-            return self.match_arm(arm, subject, subject_node, expected, defer_value)
+            return self.match_arm(arm, subject, subject_node, expected)
         let previous = self.gadt_equalities
         let inferred = previous.clone()
         for (selected, template) in equations:
@@ -94,9 +130,9 @@
                 equalities.set(variable, self.records.effective_arm_kind(kind, inferred))
         self.gadt_equalities := equalities
         let target = self.gadt_kind(expected)
-        let result = self.match_arm(arm, self.gadt_kind(subject), subject_node, target, defer_value)
+        let result = self.match_arm(arm, self.gadt_kind(subject), subject_node, target)
         let value = arm.children.get(arm.children.len() - 1)
-        let place = target != '' and result not in ['', '@empty-arm']
+        let place = target != '' and result != ''
         let compatible = not place or self.can_store(target, result, value)
         if not compatible:
             let actual = self.records.shown(result, source_types=true)

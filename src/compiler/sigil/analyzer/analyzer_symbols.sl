@@ -92,6 +92,7 @@ export class Signature:
     pub tuple_copies: list[string] = []
     pub stored_fields: list[string] = []
     pub hash_uses: list[string] = []
+    pub boxed_records: list[tuple[string, string]] = []
     pub print_uses: list[string] = []
     pub text_casts: list[string] = []
     pub text_members: list[string] = []

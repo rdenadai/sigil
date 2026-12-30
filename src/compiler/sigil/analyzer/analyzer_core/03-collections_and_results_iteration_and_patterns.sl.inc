@@ -258,6 +258,11 @@
         if self.finally_depth != 0:
             self.error(node.token, 'E0374', 'await is not allowed inside finally')
             return ''
+        if self.effect_subject_depth > 0 or self.in_handler_clause():
+            self.error(node.token, 'E0374', 'await is not allowed inside a handle expression',
+                       note='A Task cannot suspend while an effect handler is active',
+                       help='await before the handle, and pass the result in')
+            return ''
         let task = self.expression_type(node.children.get(0))
         if task == '':
             return ''
@@ -429,21 +434,21 @@
         let right_empty = self.needs_collection_context(right_arm)
         let arm_hint = (self.junction_destination(expected) ? expected :
                         collection_hint != '' and (left_empty or right_empty or collection_hint.contains('.refined.')) ? collection_hint : hint)
-        let defer_left = left_empty and arm_hint == '' and not right_empty
         let previous = self.copy_narrowing(self.narrowed)
         self.apply_condition_facts(node.children.get(0), true)
         let left_context = arm_hint == '' and self.contextual_match(left_arm) ? expected : arm_hint
-        let left = defer_left ? '' : self.expression_type(left_arm, left_context)
+        let left = self.expression_type(left_arm, left_context)
         let positive = self.copy_narrowing(self.narrowed)
         self.narrowed := previous
         self.apply_condition_facts(node.children.get(0), false)
-        let right_context = (right_empty and arm_hint == '' ? left :
-                             arm_hint == '' and self.contextual_match(right_arm) ? expected : arm_hint)
+        let right_context = arm_hint == '' and self.contextual_match(right_arm) ? expected : arm_hint
         let right = self.expression_type(right_arm, right_context)
         let negative = self.narrowed
-        if defer_left and right != '':
-            self.narrowed := positive
-            left := self.expression_type(left_arm, right)
+        if self.is_open(left) or self.is_open(right):
+            let kinds = [left, right]
+            self.close_open_arms([left_arm, right_arm], kinds)
+            left := kinds.get(0)
+            right := kinds.get(1)
         self.narrowed := self.common_narrowing([positive, negative])
         if left == 'none' and node.children.get(1).kind == 'CallExpression':
             self.error(node.children.get(1).token, 'E0300', 'This branch of the ternary has no value')

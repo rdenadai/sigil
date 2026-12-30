@@ -26,6 +26,13 @@
             let valid = self.enum_pattern(pattern, selected, enumeration, names, option)
             if valid is not None:
                 return valid ?? false
+        if self.records.base(selected) == 'Union' and pattern.kind in ['IdentifierPattern', 'BareStructPattern', 'StructPattern']:
+            let choice = self.union_enum_choice(pattern, selected)
+            if choice != '':
+                let owner = self.records.enum_type(choice)
+                if owner is EnumLayout:
+                    self.selected_pattern_types.set(constant_site(pattern), choice)
+                    return self.enum_pattern(pattern, choice, owner, names, true) ?? false
         if var_pattern(pattern):
             return self.bind_pattern(pattern, subject, names)
         if pattern.kind == 'BindingPattern':
@@ -95,10 +102,10 @@
                 self.skip(pattern.token)
             return false
         if pattern.kind in ['IntegerLiteral', 'FloatLiteral', 'ComplexLiteral', 'CharLiteral', 'ByteLiteral', 'StringLiteral', 'BooleanLiteral', 'NoneLiteral', 'UnaryExpression']:
-            let actual = self.pattern_literal(pattern, subject)
+            let actual = self.pattern_literal(pattern, refinement_storage(subject))
             if actual == '':
                 return false
-            if actual != subject:
+            if actual != refinement_storage(subject):
                 self.error(pattern.token, 'E0300', 'Match pattern type does not match subject')
                 return false
             return true
@@ -147,6 +154,11 @@
     fn covers_tuple_pattern(self, pattern: Node, subject: string) -> bool:
         if pattern.kind == 'BindingPattern':
             return self.covers_tuple_pattern(pattern.children.get(0), subject)
+        if pattern.kind == 'OrPattern':
+            for choice in pattern.children:
+                if self.covers_tuple_pattern(choice, subject):
+                    return true
+            return false
         if pattern.kind != 'TuplePattern' and covers_fixed_tuple(pattern):
             let payload = self.records.base(subject) == 'Option' ? self.records.arguments(subject).get(0) : subject
             let owner = self.records.enum_type(payload)
@@ -187,7 +199,7 @@
                 return false
         return true
 
-    fn match_arm(self, arm: Node, subject: string, subject_node: Node, expected: string, defer_value: bool) -> string:
+    fn match_arm(self, arm: Node, subject: string, subject_node: Node, expected: string) -> string:
         let names = PatternBindings()
         let pattern = arm.children.get(0)
         if not self.check_pattern(pattern, subject, names):
@@ -215,7 +227,7 @@
         if arm.kind == 'HandlerTailArm':
             let _ = self.statement(value)
         else:
-            result := defer_value ? '@empty-arm' : self.expression_type(value, expected)
+            result := self.expression_type(value, expected)
         self.leave_scope()
         return result
 
@@ -244,7 +256,6 @@
             return ''
         let results: list[string] = []
         let values: list[Node] = []
-        let pending: list[Node] = []
         let place = self.collection_context(expected)
         let absent = false
         let irrefutable_arm = false
@@ -262,11 +273,11 @@
             self.skip(node.token)
             return ''
         let enumeration = self.records.enum_type(subject)
+        let enum_union = false
         if union_subject:
             for member in self.union_members(subject):
                 if self.records.enum_type(member) is not None:
-                    self.skip(node.token)
-                    return ''
+                    enum_union := true
         let before = self.copy_narrowing(self.narrowed)
         let outcomes: list[map[int64, string]] = []
         let initializing = self.constructor and node.kind == 'MatchStatement'
@@ -289,7 +300,7 @@
             if initializing:
                 self.initialized_fields := self.copy_fields(initial)
                 self.assigned_fields := self.copy_fields(initial_assigned)
-            let kind = self.match_variant_arm(arm, subject, operand, empty and place != '' ? place : expected, empty and place == '')
+            let kind = self.match_variant_arm(arm, subject, operand, empty and place != '' ? place : expected)
             if initializing:
                 initialized.append(self.initialized_fields)
                 assigned.append(self.assigned_fields)
@@ -325,15 +336,15 @@
             if arm.children.len() == 2:
                 patterns.append(pattern)
                 irrefutable_arm := family == 'tuple' ? self.covers_tuple_pattern(pattern, subject) : irrefutable(pattern)
+                if enum_union and self.selected_pattern_types.contains(constant_site(pattern)):
+                    irrefutable_arm := false
             if node.kind == 'MatchStatement':
                 self.check_discarded_value(value, kind, match_arm=true)
                 continue
             if node.kind == 'HandlerTailMatch':
                 continue
-            if value.kind == 'NoneLiteral':
+            if value.kind == 'NoneLiteral' and kind == 'none':
                 absent := true
-            else if kind == '@empty-arm':
-                pending.append(value)
             else:
                 if expected == 'int8' and kind != expected and self.is_number_operand(value, expected):
                     kind := self.adapt_junction_operand(value, kind, expected)
@@ -349,7 +360,7 @@
         if not covered and family == 'Option' and self.records.enum_type(self.records.arguments(subject).get(0)) is None:
             covered := self.covers_union(subject, patterns)
         let product = family in ['tuple', 'tuple...'] or class_subject or self.records.contains(subject) and enumeration is None
-        if not covered and not union_subject and (product or enumeration is EnumLayout or names_missing_cases(subject, self.records) or family == 'Option'):
+        if not covered and (not union_subject or enum_union) and (enum_union or product or enumeration is EnumLayout or names_missing_cases(subject, self.records) or family == 'Option'):
             let missing = missing_patterns(subject, patterns, self.records, node.token, self.selected_pattern_types)
             if missing.len() == 0:
                 covered := true
@@ -390,9 +401,10 @@
             self.assigned_fields := self.common_fields(assigned)
         if node.kind in ['MatchStatement', 'HandlerTailMatch']:
             return subject
-        if absent and results.len() == 0 and pending.len() == 0 and expected == '':
+        if absent and results.len() == 0 and expected == '':
             self.error(node.token, 'E0373', 'Every arm of the match is None')
             return ''
+        self.close_open_arms(values, results)
         let result = (self.joins_junction_arms(expected, results) ? expected :
                       self.close_result_choices(values, results, node.token) ?? self.join_match_types(results))
         if result == '' and self.errors.len() == 0 and self.unsupported is None:
@@ -401,15 +413,6 @@
             return ''
         if not self.check_arm_parts_do_not_escape(result, node.token):
             return ''
-        if pending.len() != 0:
-            let hint = self.collection_context(result)
-            for value in pending:
-                let placed = self.expression_type(value, hint)
-                if placed == '':
-                    return ''
-                if not self.records.accepts(result, placed):
-                    self.skip(value.token)
-                    return ''
         if absent and result != 'none' and self.records.base(result) != 'Option':
             return self.records.apply_type('Option', [result])
         return result

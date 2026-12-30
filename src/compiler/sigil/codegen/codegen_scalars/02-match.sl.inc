@@ -39,6 +39,11 @@
     # Specialization can rule out a variant deep inside a product, even
     # though the arm is necessary in the unspecialized generic function.
     fn bind_variant_pattern(self, pattern: Node, kind: string, bound: map[string, string]) -> bool:
+        if pattern.kind == 'OrPattern':
+            for choice in pattern.children:
+                if self.bind_variant_pattern(choice, kind, {}):
+                    return true
+            return false
         if pattern.kind == 'BindingPattern':
             return self.bind_variant_pattern(pattern.children.get(0), kind, bound)
         let optional = option_part(kind)
@@ -66,6 +71,11 @@
         let annotation = self.kinds.get(key(pattern.kind, pattern.token, pattern.value))
         let storage = kind
         if annotation is Annotation and annotation.variant != '':
+            if kind.starts_with('Union[') and annotation.selects_member:
+                let selected = self.resolve_kind(annotation.inferred)
+                if self.union_member_index(union_parts(kind), selected) < 0:
+                    return false
+                return self.bind_variant_pattern(pattern, selected, bound)
             let enumeration = self.layouts.enum_layout(kind)
             if enumeration is EnumLayout:
                 storage := enumeration.records.get(annotation.variant, '')
@@ -141,7 +151,10 @@
             let selected = self.resolve_kind(annotation.inferred)
             self.require_pattern(self.union_matches(value, selected), rejected)
             let inner = pattern.kind == 'TypePattern' ? pattern.children.get(0) : pattern
-            return self.test_pattern(inner, self.union_payload(value, selected), rejected, names, rests)
+            let payload = self.union_payload(value, selected)
+            if pattern.kind != 'TypePattern' and payload.kind == value.kind:
+                return Err(unsupported(pattern))
+            return self.test_pattern(inner, payload, rejected, names, rests)
         let optional = option_part(value.kind)
         if optional != '' and annotation is Annotation and annotation.selects_member:
             let selected = self.resolve_kind(annotation.inferred)
@@ -214,7 +227,8 @@
         if pattern.kind in ['IntegerLiteral', 'FloatLiteral', 'CharLiteral', 'ByteLiteral',
                             'StringLiteral', 'BooleanLiteral', 'NoneLiteral', 'UnaryExpression']:
             let expected = try self.expression(pattern)
-            let same = try self.compare_identity(pattern, value, expected)
+            let tested = Operand { ...value, kind: refinement_storage(value.kind) }
+            let same = try self.compare_identity(pattern, tested, expected)
             self.release(expected)
             self.require_pattern(same, rejected)
             return Ok(None)
@@ -245,12 +259,18 @@
         # offsets. Borrow from the subject until the entire pattern succeeds.
         let slots: map[string, StorageSlot] = {}
         let sources: map[string, ListRestBinding] = {}
-        for index in 0..pattern.children.len():
-            let more = index + 1 < pattern.children.len()
+        let alternatives: list[Node] = []
+        for choice in pattern.children:
+            if self.bind_variant_pattern(choice, value.kind, {}):
+                alternatives.append(choice)
+        if alternatives.len() == 0:
+            return Err(unsupported(pattern))
+        for index in 0..alternatives.len():
+            let more = index + 1 < alternatives.len()
             let next = more ? `match_or_next{group}.{index}` : rejected
             let captures: map[string, Operand] = {}
             let tails: list[ListRestBinding] = []
-            try self.test_pattern(pattern.children.get(index), value, next, captures, tails)
+            try self.test_pattern(alternatives.get(index), value, next, captures, tails)
             if index > 0 and (slots.len() != captures.len() or sources.len() != tails.len()):
                 return Err(unsupported(pattern))
             for name, operand in captures:

@@ -1,3 +1,14 @@
+    fn check_record_boxing(self, concrete: string, target: string, anchor: Token) -> bool:
+        if self.records.get(concrete) is RecordLayout and self.records.holds_task(concrete):
+            let shape = target.starts_with('.row.') ? 'row type' : 'protocol'
+            let actual = self.records.shown(concrete, source_types=true)
+            let wanted = self.records.shown(target, source_types=true)
+            self.error(anchor, 'E0300', `Record '{actual}' holds a Task, so it cannot become a value of {shape} '{wanted}'`,
+                       note='Protocol and row values compare and hash the record they hold, and Task values have no ==',
+                       help='Keep the record type, or keep the Task outside the record')
+            return false
+        return true
+
     fn protocol_value_issue(self, concrete: string, target: string, generics: GenericParameters, token: Token) -> Option[AnalysisIssue]:
         if target.starts_with('.row.'):
             let row = self.records.protocol_layout(target)

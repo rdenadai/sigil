@@ -260,6 +260,16 @@
                         return Err(AnalysisIssue { token: node.token, code: 'E0372', message: `Generic class '{name}' does not accept associated type bindings` })
                 let generics = self.class_generics.get(object_type)
                 let arity = generics is GenericParameters ? generics.names.len() : int64(0)
+                # The parser attaches a trailing, implicit effect list to Task.
+                # User-defined classes with that name have ordinary arguments.
+                let last = node.children.len() - 1
+                if name == 'Task' and last >= 0 and node.children.get(last).kind == 'EffectList' and node.children.get(last).children.len() == 0:
+                    let args: list[string] = []
+                    for index in 0..last:
+                        args.append(try self.annotation(node.children.get(index), parameters, aliases, self_type))
+                    if last != arity:
+                        return Err(AnalysisIssue { token: node.token, code: 'E0372', message: `Generic type '{name}' expects {arity} argument(s), got {last}` })
+                    return Ok(self.apply_type(object_type, args))
                 if node.children.len() != arity:
                     return Err(AnalysisIssue { token: node.token, code: 'E0372', message: `Generic type '{name}' expects {arity} argument(s), got {node.children.len()}` })
                 let arguments: list[string] = []
@@ -346,7 +356,7 @@
                 if kind not in ['int8', 'int32', 'int64', 'byte']:
                     return Err(AnalysisIssue { token: node.token, code: 'E0372', message: 'Range values require integer bounds' })
                 return Ok(self.apply_type('range', [kind]))
-            if name == 'Task' and not self.contains(name):
+            if name == 'Task' and not self.contains(name) and self.enum_type(name) is None:
                 let arguments: list[string] = []
                 for child in node.children:
                     if child.kind == 'EffectList':

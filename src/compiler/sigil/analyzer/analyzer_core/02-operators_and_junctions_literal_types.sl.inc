@@ -193,6 +193,14 @@
                 self.skip(item.token)
                 return ''
             element := placed
+        if element == '' and self.open_depth > 0 and (node.children.len() == 0 or deferred.len() == node.children.len()):
+            element := '@open'
+            for item in deferred:
+                let part = self.expression_type(item)
+                if part == '':
+                    return ''
+                element := part
+            deferred := []
         if element == '' or (element == 'none' and hint != 'none'):
             self.skip(node.token)
             return ''
@@ -303,6 +311,8 @@
         if node.children.len() == 0:
             if self.records.base(expected) in ['map', 'set']:
                 return self.checked_collection(expected, node.token)
+            if self.open_depth > 0:
+                return 'set[@open]'
             self.skip(node.token)
             return ''
         let key = ''
@@ -363,7 +373,7 @@
                 continue
             if self.text_container(kind, 0):
                 continue
-            if self.records.is_callable_kind(kind):
+            if self.records.is_callable_kind(kind) or self.records.holds_task(kind):
                 self.error(part.token, 'E0300', `string interpolation does not support value type {self.records.shown(kind)}`)
             else:
                 self.skip(part.token)

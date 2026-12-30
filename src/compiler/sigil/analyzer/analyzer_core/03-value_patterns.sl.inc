@@ -46,11 +46,11 @@
 
     fn alternative_pattern(self, pattern: Node, subject: string, names: PatternBindings) -> bool:
         let common = PatternBindings()
-        if not self.check_pattern(pattern.children.get(0), subject, common):
+        if not self.check_alternative(pattern.children.get(0), subject, common):
             return false
         for index in 1..pattern.children.len():
             let alternative = PatternBindings()
-            if not self.check_pattern(pattern.children.get(index), subject, alternative):
+            if not self.check_alternative(pattern.children.get(index), subject, alternative):
                 return false
             if not common.agrees(alternative):
                 self.error(pattern.token, 'E0376', 'OR pattern alternatives must define the same bindings')
@@ -337,6 +337,23 @@
             return layout.name
         return self.records.class_types.get(pattern.value, '')
 
+    fn union_enum_choice(self, pattern: Node, subject: string) -> string:
+        let choice = ''
+        let variant = variant_name(pattern)
+        for member in self.records.arguments(subject):
+            let owner = self.records.enum_type(member)
+            if owner is not EnumLayout or not owner.records.contains(variant):
+                continue
+            if pattern.value.contains('.'):
+                let named = self.records.get(pattern.value)
+                if named is not RecordLayout or named.name != owner.records.get(variant, ''):
+                    continue
+            if choice != '':
+                self.error(pattern.token, 'E0322', `Ambiguous variant '{variant}' in {self.records.shown(subject)}`)
+                return ''
+            choice := member
+        return choice
+
     fn union_shape_members(self, pattern: Node, variants: list[string]) -> list[string]:
         let matches: list[string] = []
         if pattern.kind == 'StructPattern':
@@ -468,6 +485,9 @@
         let positive = false
         let negative = false
         for pattern in patterns:
+            let selected = self.selected_pattern_types.get(constant_site(pattern), '')
+            if pattern.kind != 'TypePattern' and self.records.enum_type(selected) is not None:
+                continue
             if irrefutable(pattern):
                 return true
             if pattern.kind == 'TypePattern' and self.whole_member_pattern(pattern.children.get(0)):

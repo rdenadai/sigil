@@ -1,3 +1,4 @@
+from analyzer_scalars import refinement_storage
 from analyzer_classes import ClassField, ClassLayout
 from lexer_core import Token
 from parser_ast import Node
@@ -132,7 +133,7 @@ export fn unreachable_variant(pattern: Node, subject: string, enumeration: EnumL
     return true
 
 fn tuple_boolean_width(kind: string, records: RecordLayouts) -> int64:
-    if kind == 'bool':
+    if refinement_storage(kind) == 'bool':
         return 1
     let width: int64 = 0
     if records.base(kind) == 'tuple':
@@ -151,7 +152,7 @@ fn matches_tuple_case(pattern: Node, kind: string, bits: int64, offset: int64, r
             if matches_tuple_case(child, kind, bits, offset, records):
                 return true
         return false
-    if kind == 'bool' and pattern.kind == 'BooleanLiteral':
+    if refinement_storage(kind) == 'bool' and pattern.kind == 'BooleanLiteral':
         let active = ((bits >> offset) & 1) != 0
         return (pattern.value == 'true') == active
     if records.base(kind) != 'tuple' or pattern.kind != 'TuplePattern':
@@ -238,7 +239,7 @@ export fn covers_match(subject: string, patterns: list[Node], records: RecordLay
                 ok.append(choice.children.get(0))
             else:
                 err.append(choice.children.get(0))
-    if subject == 'bool':
+    if refinement_storage(subject) == 'bool':
         return truth and falsehood
     if records.base(subject) == 'tuple':
         return covers_boolean_tuple(subject, choices, records)
@@ -248,7 +249,7 @@ export fn covers_match(subject: string, patterns: list[Node], records: RecordLay
     return false
 
 export fn names_missing_cases(subject: string, records: RecordLayouts) -> bool:
-    return subject == 'bool' or records.base(subject) == 'Result'
+    return refinement_storage(subject) == 'bool' or records.base(subject) == 'Result'
 
 export fn var_pattern(pattern: Node) -> bool:
     return pattern.kind == 'IdentifierPattern' or pattern.kind == 'ShorthandPattern'
@@ -268,7 +269,7 @@ class Coverage:
         self.wildcard = wildcard
 
     fn choices(self, kind: string) -> list[string]:
-        if kind == 'bool':
+        if refinement_storage(kind) == 'bool':
             return ['true', 'false']
         let family = self.records.base(kind)
         if family == 'Option':
@@ -287,6 +288,8 @@ class Coverage:
             return true
         if pattern.kind == 'IdentifierPattern':
             let payload = self.records.base(kind) == 'Option' ? self.records.arguments(kind).get(0) : kind
+            if self.records.base(payload) == 'Union' and self.selected.contains(`{pattern.token.line}:{pattern.token.column}`):
+                return false
             let owner = self.records.enum_type(payload)
             return owner is not EnumLayout or owner.records.get(variant_name(pattern)) is None
         return rest_only(pattern) and self.records.base(kind) == 'list'
@@ -302,7 +305,7 @@ class Coverage:
             # the binding. Different instantiations can share a base name.
             let selected = self.selected.get(`{pattern.token.line}:{pattern.token.column}`, '')
             return selected == choice or self.records.base(selected) == 'Union' and self.records.arguments(selected).contains(choice)
-        if kind == 'bool':
+        if refinement_storage(kind) == 'bool':
             return pattern.kind == 'BooleanLiteral' and pattern.value == choice
         if family == 'Result':
             return pattern.kind == 'ResultPattern' and pattern.value == choice

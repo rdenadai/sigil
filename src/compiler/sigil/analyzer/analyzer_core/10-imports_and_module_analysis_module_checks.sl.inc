@@ -643,6 +643,13 @@
             self.check_measured_cycles()
         if self.errors.len() == 0 and self.unsupported is None:
             for check in self.collection_checks:
+                # A generic conversion may be analyzed after its first call.
+                # Check every erased record with the concrete bindings at that site.
+                for (source, target) in check.signature.boxed_records:
+                    let concrete = self.records.substitute(source, check.bindings)
+                    let interface_kind = self.records.substitute(target, check.bindings)
+                    if not self.check_record_boxing(concrete, interface_kind, check.token):
+                        break
                 for index in check.checked..check.signature.type_uses.len():
                     let kind = self.records.substitute(check.signature.type_uses.get(index), check.bindings)
                     if self.checked_collection(kind, check.token) == '':

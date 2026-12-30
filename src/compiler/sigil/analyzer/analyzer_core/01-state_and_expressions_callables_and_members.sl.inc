@@ -164,6 +164,10 @@
     fn callable_value(self, node: Node, index: int64, kind: string, narrowed: bool) -> string:
         let applied = self.bindings.get(index).callable_kind
         let effective = self.gadt_kind(applied != '' ? applied : kind)
+        # A callback can use fewer effects than its declared interface allows.
+        # The caller must still honour the declared effect set.
+        if kind != effective and not self.require_call_effects(callable_effects(kind), node.token):
+            return ''
         let arguments: list[Node] = []
         if not self.callable_operands(node, arguments):
             return ''
@@ -192,6 +196,10 @@
     fn check_callable_arguments(self, node: Node, kind: string, required: int64 = -1,
                                indices: Option[list[string]] = None) -> string:
         let distributed: list[string] = []
+        if self.in_async_function() and callable_effects(kind).contains('Blocking'):
+            self.error(node.token, 'E0374', 'Blocking call in async fn would stop every Task',
+                       help='The call reads input, uses files, or computes for long. Await io.read_line(), io.read_text() or io.write_text() instead, or do it in a worker')
+            return ''
         if not self.require_call_effects(callable_effects(kind), node.token):
             return ''
         let types = self.records.arguments(kind)
@@ -411,6 +419,13 @@
                 if self.errors.len() != 0 or self.unsupported is not None:
                     return
             return
+        if not self.check_record_boxing(concrete, target, anchor):
+            return
+        let routine = self.current_signature
+        if concrete.contains('$') and routine is Signature:
+            let conversion = (concrete, target)
+            if not routine.boxed_records.contains(conversion):
+                routine.boxed_records.append(conversion)
         # Type parameters have no concrete witness until specialization.
         # Check their declared bounds here and box the specialized argument later.
         if concrete.starts_with('$') or self.records.protocol_layout(concrete) is not None:
@@ -419,7 +434,12 @@
                 self.error(anchor, 'E0305', failure)
             return
         if concrete.contains('$'):
-            self.skip(node.token)
+            if routine is not Signature or self.records.get(concrete) is None:
+                self.skip(node.token)
+                return
+            let failure = self.protocol_value_issue(concrete, target, self.active_generics, anchor)
+            if failure is AnalysisIssue:
+                let _ = self.annotation_issue(failure)
             return
         let pure_witness = false
         for method in interface_layout.methods.values():
