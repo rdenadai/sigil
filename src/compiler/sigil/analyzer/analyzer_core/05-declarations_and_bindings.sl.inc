@@ -150,7 +150,9 @@
             required_layout.parents.append(kind)
         self.set_generic_bounds(node.children.get(0), node.token, required_layout.generics)
         let own: set[string] = {}
-        for member in node.children:
+        for entry in node.children:
+            let finishing = entry.kind == 'FinishingMethod'
+            let member = finishing ? entry.children.get(0) : entry
             if member.kind in ['TypeParameters', 'Parents', 'EmptyMember', 'ProtocolAssociatedType']:
                 continue
             if own.contains(member.value):
@@ -158,7 +160,7 @@
                 return
             own.add(member.value)
             if member.kind == 'ProtocolMethod':
-                self.define_requirement(required_layout, member)
+                self.define_requirement(required_layout, member, finishing)
                 continue
             if member.kind != 'ProtocolField' or member.children.len() == 0 or member.children.get(0).kind != 'TypeAnnotation':
                 self.skip(member.token)
@@ -273,7 +275,7 @@
             if existing is None or inherited.signature.pure or existing is ClassMethod and existing.signature.blocking and not inherited.signature.blocking:
                 target.methods.set(name, inherited)
 
-    fn define_requirement(self, layout: RecordLayout, method: Node) -> None:
+    fn define_requirement(self, layout: RecordLayout, method: Node, finishing: bool) -> None:
         let parts = method.children.get(1).children
         let static_method = class_modifier(method, 'STATIC')
         if parts.len() != 5:
@@ -335,6 +337,7 @@
             return
         let produced = asynchronous ? self.records.apply_type('Task', [output]) : output
         let signature = Signature(method.value, method.token, parameters, kinds, produced, [], self.empty_generics)
+        signature.finish_parameter := finishing ? 'self' : ''
         signature.asynchronous := asynchronous
         signature.module_name := self.module_name
         signature.blocking := blocking

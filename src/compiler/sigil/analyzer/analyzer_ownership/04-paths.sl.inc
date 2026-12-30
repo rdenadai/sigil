@@ -22,9 +22,11 @@
                 for index in 0..signature.parameters.len():
                     if signature.parameters.get(index).value == signature.finish_parameter and signature.parameter_types.get(index) == place.kind:
                         names.append(signature.name)
-        if place.kind.contains('[') and layout is not ClassLayout:
-            self.unknown(place.declared)
-            return
+        for required in self.owned_protocols(place.kind):
+            for name in required.methods.keys():
+                let method = required.methods.get(name)
+                if method is ClassMethod and method.signature.finish_parameter == 'self' and not names.contains(name):
+                    names.append(name)
         let help = ''.join(['Nothing with @finishes ends a value of ', place.kind, ', so a plain `let` fits; or return it or store it'])
         if names.len() != 0:
             let wrapped: list[string] = []

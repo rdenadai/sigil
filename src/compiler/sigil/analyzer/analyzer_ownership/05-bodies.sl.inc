@@ -10,10 +10,6 @@
             self.local_names.add(decl.value)
             if owned:
                 let kind = self.binding_kind(decl)
-                if (self.records.base(kind) != 'list' and kind not in ['int8', 'int32', 'int64', 'float32', 'float64', 'bool', 'byte', 'char', 'string'] and
-                    self.records.class_layouts.get(self.records.base(kind)) is None):
-                    self.unknown(decl.token)
-                    return false
                 self.places.set(decl.value, OwnedPlace(decl.value, kind, node.value, decl.token))
         else if node.kind == 'TryStatement':
             return self.try_statement(node, signature)
@@ -54,6 +50,7 @@
         return self.result.issue is None and self.result.unsupported is None
 
     pub fn run(self, signature: Signature) -> OwnershipResult:
+        self.active_generics := signature.generics
         for parameter in signature.parameters:
             self.local_names.add(parameter.value)
         if self.body(signature.body, signature):

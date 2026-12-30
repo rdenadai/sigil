@@ -132,7 +132,17 @@
                 return true
         return false
 
+    fn owned_protocols(self, kind: string) -> list[RecordLayout]:
+        let protocols: list[RecordLayout] = []
+        let bounds = kind.starts_with('$') ? self.active_generics.bounds.get(kind.slice(1, kind.len()), []) : [kind]
+        for bound in bounds:
+            let required = self.records.protocol_layout(bound)
+            if required is RecordLayout:
+                protocols.append(required)
+        return protocols
+
     fn owned_method(self, place: OwnedPlace, method: string) -> Option[Signature]:
+        let selected: Option[Signature] = None
         let layout = self.records.class_layouts.get(self.records.base(place.kind))
         if layout is ClassLayout:
             for ancestor in layout.order:
@@ -140,8 +150,18 @@
                 if owner is ClassLayout:
                     let candidate = owner.methods.get(method)
                     if candidate is ClassMethod:
-                        return candidate.signature
-        return None
+                        if candidate.signature.finish_parameter == 'self':
+                            return candidate.signature
+                        if selected is None:
+                            selected := candidate.signature
+        for required in self.owned_protocols(place.kind):
+            let candidate = required.methods.get(method)
+            if candidate is ClassMethod:
+                if candidate.signature.finish_parameter == 'self':
+                    return candidate.signature
+                if selected is None:
+                    selected := candidate.signature
+        return selected
 
     fn read_member(self, node: Node) -> None:
         self.use(node, 'read')

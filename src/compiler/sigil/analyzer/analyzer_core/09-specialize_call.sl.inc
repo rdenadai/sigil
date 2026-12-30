@@ -297,6 +297,8 @@
                     bindings.set(key, signature.class_bindings.get(key, ''))
             self.capture_specialized_call(origin, positions, resolved, types, bindings)
         if routed.len() != 0:
+            self.distributed_calls.add(purity_site(node))
+            self.distributed_calls.add(purity_site(origin))
             if not self.junction_method_defaults(node, signature, positions, false):
                 return ''
             return self.junction_call_result(routed, result, 0)
