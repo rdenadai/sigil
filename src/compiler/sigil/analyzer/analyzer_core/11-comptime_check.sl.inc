@@ -117,8 +117,8 @@
     comptime_handlers: set[string] = {}
 
     fn comptime_handled(self, signature: Signature) -> bool:
-        for effect in signature.effects:
-            if not self.comptime_handlers.contains(effect):
+        for identity in signature.effects:
+            if not self.comptime_handlers.contains(identity):
                 return false
         return true
 

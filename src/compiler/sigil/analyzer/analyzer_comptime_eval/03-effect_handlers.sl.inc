@@ -1,8 +1,8 @@
     fn effects_handled(self, effects: list[string]) -> bool:
-        for effect in effects:
+        for identity in effects:
             let found = false
             for handler in self.handlers:
-                if handler.effects.contains(effect):
+                if handler.effects.contains(identity):
                     found := true
                     break
             if not found:
