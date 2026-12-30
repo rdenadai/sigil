@@ -26,8 +26,7 @@
 
     # Close compatible partial shapes first. Do not pick the first list in
     # a union, since a second list in a later arm may make it ambiguous.
-    fn common_open_types(self, kinds: list[string]) -> list[string]:
-        let waiting: list[string] = []
+    fn common_open_types(self, kinds: list[string], waiting: list[string]) -> list[string]:
         let closed: list[string] = []
         for kind in kinds:
             if not self.is_open(kind):

@@ -70,11 +70,20 @@
                 break
         if not any_open:
             return
-        let choices = self.common_open_types(kinds)
+        let waiting: list[string] = []
+        let choices = self.common_open_types(kinds, waiting)
         for index in 0..kinds.len():
             let kind = kinds.get(index)
             if self.is_open(kind):
-                let fitting = self.fitting_open_types(kind, choices)
+                # A broader hole inherits the constraints of compatible
+                # partial siblings before looking for a closed candidate.
+                let merged = kind
+                for sibling in waiting:
+                    if self.is_open(sibling):
+                        let candidate = self.close_type(merged, sibling)
+                        if candidate == self.close_type(sibling, merged):
+                            merged := candidate
+                let fitting = self.fitting_open_types(merged, choices)
                 if fitting.len() == 1:
                     let closed = self.close_type(kind, fitting.get(0))
                     self.close_literal(values.get(index), closed)

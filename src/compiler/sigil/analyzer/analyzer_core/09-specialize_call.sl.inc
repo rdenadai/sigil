@@ -118,7 +118,7 @@
                         if signature.parameter_types.get(sibling) == template and self.is_open(actual_types.get(sibling)):
                             siblings.append(actual_types.get(sibling))
                     if siblings.len() > 1:
-                        let choices = self.fitting_open_types(actual, self.common_open_types(siblings))
+                        let choices = self.fitting_open_types(actual, self.common_open_types(siblings, []))
                         if choices.len() == 1:
                             actual := self.close_type(actual, choices.get(0))
                     let closed = self.close_type(actual, wanted)

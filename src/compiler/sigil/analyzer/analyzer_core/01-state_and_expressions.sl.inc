@@ -302,7 +302,13 @@ export class ScalarAnalysis:
         if self.is_open(inferred):
             self.open_literals.set(self.open_literal_site(node), inferred)
             if self.open_depth == 0:
-                if not self.reject_open_literal(node, self.open_name, []):
+                let fitting: list[string] = []
+                if self.records.base(expected) == 'Union':
+                    for member in self.records.arguments(expected):
+                        let closed = self.close_type(inferred, member)
+                        if not self.is_open(closed) and self.records.accepts(member, closed):
+                            fitting.append(self.records.shown(member, source_types=true))
+                if not self.reject_open_literal(node, self.open_name, fitting):
                     self.skip(node.token)
                 return ''
         if expected != '' and self.records.refinements.len() != 0:

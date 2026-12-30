@@ -271,6 +271,8 @@
                              (raw == 'bool' and node.kind == 'BooleanLiteral')):
             return self.refine_primitive_literal(node, layout, raw)
         let number = self.contract_integer(node, {})
+        if number is None and integer_type(raw) and integer_type(actual) and self.fixed_integer(node):
+            number := self.integer_constant(node)
         if number is None and integer_type(raw) and integer_type(actual) and self.literal_arithmetic(node):
             let evaluator = ConstantEvaluator({}, {}, self.records, {})
             number := match evaluator.expression(node, {}, actual):
