@@ -113,7 +113,8 @@
         for reference in self.function_references:
             if reference.assignment and reference.target.blocking:
                 let described = ''.join([reference.target.name, ' & {Blocking}'])
-                self.error(reference.token, 'E0300', `Cannot assign {described} to callable`)
+                self.error(reference.token, 'E0300', `Cannot assign {described} to callable`,
+                           note='The declaration requires callable', help='Provide a value of type callable')
         if self.errors.len() == 0:
             for reference in self.function_references:
                 if reference.target.blocking:
