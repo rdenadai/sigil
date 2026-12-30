@@ -7,7 +7,8 @@ from project_manifest import ProjectManifest, find_manifest, read_metadata
 
 const RULES = ['unused-variable', 'unused-import', 'unreachable-code', 'shadowed-variable',
                'duplicate-match-arm', 'unused-alias', 'pure-candidate', 'comptime-candidate',
-               'sql-template', 'reference-cycle', 'unconditional-recursion']
+               'sql-template', 'reference-cycle', 'unconditional-recursion',
+               'print-in-server']
 const LEVELS = ['allow', 'warn', 'deny']
 
 export record LintConfig:
