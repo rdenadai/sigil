@@ -234,17 +234,24 @@ export fn float_text(value: float64) -> Result[string, TextError]:
     let text = string(value)
     return Ok(text.contains('.') or text.contains('e') ? text : `{text}.0`)
 
+# Whether the text stands between quotes as it is. It needs no copy of the bytes.
+export pure fn is_plain(text: string) -> bool:
+    for letter in text:
+        if letter < c' ' or letter == c'"' or letter == c'\\':
+            return false
+    return true
+
 export fn quoted(text: string) -> string:
-    let data = encoding.utf8(text)
-    let plain = true
-    for next in data:
-        if next < b' ' or next == b'"' or next == b'\\':
-            plain := false
-            break
-    if plain:
+    if is_plain(text):
         return `"{text}"`
-    let found: list[byte] = [b'"']
-    for next in data:
+    let found: list[byte] = []
+    add_quoted(text, found)
+    return encoding.from_utf8_lossy(found)
+
+# Adds the text between quotes to the bytes, with its escapes.
+export fn add_quoted(text: string, found: list[byte]) -> None:
+    found.append(b'"')
+    for next in encoding.utf8(text):
         let letter = match next:
             b'"' => next
             b'\\' => next
@@ -265,7 +272,6 @@ export fn quoted(text: string) -> string:
         else:
             found.append(next)
     found.append(b'"')
-    return encoding.from_utf8_lossy(found)
 
 # The variant with this name of an enum whose variants have no fields
 export fn variant_named[T](name: string) -> Option[T]:
