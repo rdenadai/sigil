@@ -4,6 +4,7 @@ import json
 from pathlib import Path
 from shutil import which
 import subprocess
+import sys
 
 import pytest
 
@@ -86,3 +87,75 @@ def test_native_build_saves_solver_answers_for_both_compilers(native_check_binar
     from src.verification.cache import AnswerCache
 
     assert AnswerCache(saved, "z3", writes=False)._saved == contents["answers"]
+
+
+def findings(diagnostics: list[dict[str, object]]) -> list[tuple[object, ...]]:
+    return [tuple(item[key] for key in ("code", "line", "column", "message", "note", "help")) for item in diagnostics]
+
+
+PARITY = {
+    "condition_of_a_type_is_reported_at_the_conversion": """type Small = int32 where value + 1 > 0
+
+pure fn f(n: int32) -> int32:
+    ensures result > 0
+    let s = Small(n)
+    return s
+""",
+    "invariant_is_reported_at_the_literal": """record Box:
+    n: int32
+    invariant n + 1 > 0
+
+pure fn f(n: int32) -> int32:
+    ensures result > 0
+    let b = Box { n: n }
+    return b.n
+""",
+    "lemma_names_the_type_of_a_recursive_condition": """record Box:
+    n: int32
+    invariant good(n)
+lemma fn about(box: Box) -> None:
+    ensures box.n > 0
+    return
+lemma fn claim(n: int32) -> None:
+    ensures n > 0
+    about(Box { n: n })
+pure fn good(n: int32) -> bool:
+    ensures result == (n > 0)
+    claim(n)
+    return true
+""",
+    "definition_of_a_recursive_function": """pure fn total(n: int32) -> int64:
+    requires 0 <= n <= 1000
+    ensures 0 <= result <= int64(n) * 1000
+    decreases n
+    return n == 0 ? 0 : int64(n) + total(n - 1)
+
+pure fn wrong(n: int32) -> int64:
+    requires 1 <= n <= 1000
+    ensures total(n) == total(n - 1)
+    return 0
+""",
+}
+
+
+@pytest.mark.skipif(which("z3") is None, reason="needs z3")
+@pytest.mark.parametrize("name", PARITY)
+def test_native_verification_matches_the_reference(native_check_binary: Path, tmp_path: Path, name: str) -> None:
+    native = check(native_check_binary, tmp_path, PARITY[name], "--verify")
+    reference = subprocess.run(
+        [sys.executable, "-m", "src.main", str(tmp_path / "program.sl"), "--check", "--verify", "--format=json"],
+        cwd=Path(__file__).parents[2],
+        capture_output=True,
+        text=True,
+        timeout=300,
+        check=False,
+    )
+    assert findings(native) == findings(json.loads(reference.stdout)["diagnostics"])
+
+
+@pytest.mark.skipif(which("z3") is None, reason="needs z3")
+def test_native_verification_refuses_deep_nesting_without_stopping(native_check_binary: Path, tmp_path: Path) -> None:
+    calls = "".join(f"pure fn f{i}(n: int32) -> int32:\n    return f{i + 1}(n)\n\n" for i in range(400))
+    text = calls + "pure fn f400(n: int32) -> int32:\n    return n\n"
+    diagnostics = check(native_check_binary, tmp_path, text, "--verify")
+    assert "'f0' is not verified: it uses an expression that nests too deeply" in [d["message"] for d in diagnostics]

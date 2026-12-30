@@ -191,6 +191,8 @@ async fn check_obligation(questions: Questions, program: Program, found: Conditi
             `{obligation.text} can never hold together, so everything would follow from them` :
             `{obligation.text} promises what no value can keep, so everything would follow from it`
         return Ok(verification_finding(obligation.token, 'E0428', message, help='Change the clauses that contradict each other'))
+    if obligation.goal == 'true':  # Kept only to say which checks at entry are proven: no question decides it.
+        return Ok(None)
     let names = asked_names(found, obligation)
     let answer = try await ask_facts(questions, script, obligation.facts, [obligation.path, `(not {obligation.goal})`], names)
     if answer.state == 'unsat':

@@ -19,6 +19,10 @@ from verification_script import tag_of, length_of, same_term, literal_number, lo
 
 # Enough for a long function, and a bound for calls that repeat their work in each other.
 const MOST_STEPS: int64 = 20000
+# A follower runs on the stack of a task, which holds about this many expressions inside each other.
+const MOST_NESTING: int64 = 900
+const CALL_DEPTH: int64 = 2
+const TOO_DEEP: string = 'an expression that nests too deeply'
 # Where a list of which only the type is known is: a variable, a record, or
 # another list, whose elements it shares.
 const SHARED: int64 = 0
@@ -361,6 +365,11 @@ export class Follower:
     memos: map[string, Memo] = {}
     subject_target: Option[Target] = None
     entry_measure: Option[Term] = None
+    depth: int64 = 0
+    pub too_deep: bool = false
+    # The measure and the source of the function whose definition is read.
+    defined_measure: Option[Term] = None
+    defined_source: string = ''
 
     fn new(program: Program, refused: set[string], proven: set[string]):
         self.program = program
