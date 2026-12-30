@@ -463,6 +463,18 @@ def test_a_server_that_prints_is_reported_once(tmp_path: Path) -> None:
     assert lint(tmp_path, SERVER) == [("print-in-server", 4)]
 
 
+@pytest.mark.parametrize(
+    "call", ["net.listen('127.0.0.1', 0)", "('127.0.0.1' |> net.listen(0))"], ids=["direct", "piped"]
+)
+def test_a_piped_server_call_counts_and_a_method_named_print_does_not(tmp_path: Path, call: str) -> None:
+    source = SERVER.replace("net.listen('127.0.0.1', 0)", call)
+    assert lint(tmp_path, source) == [("print-in-server", 4)]
+    box = "class Box:\n    pub a: int32 = 0\n\n    pub fn print(self) -> None:\n        return None\n\n"
+    source = source.replace("async fn main", box + "async fn main")
+    source = source.replace("print('starting')", "Box().print()").replace("print(net", "let _ = string(net")
+    assert lint(tmp_path, source) == []
+
+
 def test_print_without_a_server_and_a_server_without_print_are_fine(tmp_path: Path) -> None:
     assert lint(tmp_path, "fn main() -> None:\n    print('done')\n") == []
     assert lint(tmp_path, SERVER.replace("print(", "let _ = string(")) == []

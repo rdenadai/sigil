@@ -123,35 +123,41 @@ export fn structure_findings(nodes: list[Node], lines: list[string]) -> list[Dia
 fn call_position(token: Token) -> string:
     return `{token.line}:{token.column}`
 
-# The call on the right of a pipe. The reference does not resolve it, so it starts no server.
+# The call on the right of a pipe.
 fn piped_call(target: Node) -> Node:
     let current = target
     loop current.kind == 'ClassMemberAccess' and current.children.len() > 0:
         current := current.children.get(current.children.len() - 1)
     return current
 
-# A module with a server reports its first print. A method with this name counts, a function does not.
+# A module with a server reports its first print. A method with this name does not count.
 export fn server_print_findings(nodes: list[Node], analysis: ScalarAnalysis) -> list[Diagnostic]:
     let resolved: map[string, string] = {}
     for item in analysis.annotations:
         if item.kind in CALLS and item.reference_name != '' and not item.reference_module.starts_with('@'):
             resolved.set(call_position(item.token), `{item.reference_module}.{item.reference_name}`)
     let pending: list[Node] = []
-    let piped: set[string] = {}
+    let methods: set[string] = {}
     let serves = false
     let first = Token { kind: '', value: '', line: 0, column: 0, end_column: 0 }
     add_children(pending, nodes)
     loop pending.len() > 0:
         let node = pending.remove(pending.len() - 1)
-        if node.kind == 'PipeExpression' and node.children.len() > 1:
-            piped.add(call_position(piped_call(node.children.get(1)).token))
+        if node.kind in ['ClassMemberAccess', 'ReceiverMember'] and node.children.len() > 0:
+            methods.add(call_position(node.children.get(node.children.len() - 1).token))
+        else if node.kind == 'PipeExpression' and node.children.len() > 1:
+            # The analysis places a piped call at the pipe, or at the member that it names.
+            let stage = node.children.get(1)
+            for token in [node.token, stage.token, piped_call(stage).token]:
+                if resolved.get(call_position(token), '') in SERVERS:
+                    serves := true
         else if node.kind in CALLS:
             let token = node.token
             let site = call_position(token)
-            let target = piped.contains(site) ? '' : resolved.get(site, '')
+            let target = resolved.get(site, '')
             if target in SERVERS:
                 serves := true
-            if node.value == 'print' and target == '':
+            if node.value == 'print' and target == '' and not methods.contains(site):
                 if first.line == 0 or token.line < first.line or (token.line == first.line and token.column < first.column):
                     first := token
         # The reference does not look at the default values of parameters.

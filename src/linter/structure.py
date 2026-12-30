@@ -53,10 +53,22 @@ def structure_findings(program: list[ASTNode], source_lines: list[str]) -> list[
 
 def server_print_findings(analyzed: list[ASTNode]) -> list[LintDiagnostic]:
     """Report the first print of a module that starts a server. The analyzed tree has the names of the std calls."""
-    calls = [node for node in walk_protected_nodes(analyzed) if node.type == ASTType.CALL_EXPRESSION]
-    if not any(call.metadata.get("codegen_name") in _SERVERS for call in calls):
+    nodes = list(walk_protected_nodes(analyzed))
+    # A piped call keeps its name on the pipe.
+    kinds = (ASTType.CALL_EXPRESSION, ASTType.PIPE_EXPRESSION)
+    members = [node.metadata["pipe_member_call"] for node in nodes if "pipe_member_call" in node.metadata]
+    calls = [*nodes, *walk_protected_nodes(members)]
+    if not any(node.type in kinds and node.metadata.get("codegen_name") in _SERVERS for node in calls):
         return []
-    tokens = [call.token for call in calls if call.value == "print" and "codegen_name" not in call.metadata]
+    methods = {id(child) for node in nodes if node.type == ASTType.CLASS_MEMBER_ACCESS for child in node.children}
+    tokens = [
+        node.token
+        for node in nodes
+        if node.type == ASTType.CALL_EXPRESSION
+        and node.value == "print"
+        and "codegen_name" not in node.metadata
+        and id(node) not in methods
+    ]
     first = min(
         (token for token in tokens if token is not None), key=lambda token: (token.line, token.column), default=None
     )

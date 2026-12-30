@@ -138,20 +138,20 @@ def with_server(body: str) -> str:
         (with_server("fn g(v: int64) -> None:\n    match v:\n        0 => print('a')\n        _ => print('b')\n"), 1),
         (with_server(BOX + "        print(a)\n"), 1),
         (with_server(BOX + "    pub fn show(self) -> None:\n        print(self.a)\n"), 1),
-        # A method with the name `print` counts in the reference; a function with that name does not.
-        (with_server(BOX + "    pub fn print(self) -> None:\n        return None\nfn f() -> None:\n    Box(1).print()\n"), 1),
+        # Neither a method nor a function with the name `print` counts.
+        (with_server(BOX + "    pub fn print(self) -> None:\n        return None\nfn f() -> None:\n    Box(1).print()\n"), 0),
         (with_server("fn print(x: string) -> None:\n    return None\nfn f() -> None:\n    print('a')\n"), 0),
         ("fn listen() -> None:\n    return None\nfn main() -> None:\n    listen()\n    print(1)\n", 0),
         ("from std.network.net import listen as open_port, stop\nasync fn main() -> Result[None, Error]:\n"
          "    print(1)\n    stop(try await open_port('127.0.0.1', 0))\n    return Ok(None)\n", 1),
-        # A piped server call is not resolved by the reference.
+        # A piped server call starts a server too.
         ("import std.network.net as net\nasync fn main() -> Result[None, Error]:\n    print(1)\n"
-         "    net.stop(try await ('127.0.0.1' |> net.listen(0)))\n    return Ok(None)\n", 0),
+         "    net.stop(try await ('127.0.0.1' |> net.listen(0)))\n    return Ok(None)\n", 1),
         ("from std.network.http import serve, Request, Response, text\n" + WEB.format(call="serve(answer)"), 1),
         ("from std.network.http import serve as web, Request, Response, text\n" + WEB.format(call="web(answer)"), 1),
         ("import std.network.http as http\nfrom std.network.http import Request, Response, text\n"
          + WEB.format(call="http.serve(answer)"), 1),
-        ("from std.network.http import serve, Request, Response, text\n" + WEB.format(call="(answer |> serve())"), 0),
+        ("from std.network.http import serve, Request, Response, text\n" + WEB.format(call="(answer |> serve())"), 1),
         ("from std.network.http import serve_on, Request, Response, text\nimport std.network.net as net\n"
          "async fn answer(request: Request) -> Result[Response, Error]:\n    return Ok(text('x'))\n"
          "async fn run(listener: net.TcpListener) -> Result[None, Error]:\n    print(1)\n"
