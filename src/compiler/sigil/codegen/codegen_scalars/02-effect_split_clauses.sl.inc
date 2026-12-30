@@ -108,3 +108,35 @@
         let suspension = EffectSuspension(computation, operation, request, [], [], [], 0, [returned], [], None)
         suspension.live_captures := names
         return self.emit_suspension(node, clause, kind, suspension)
+
+    # A receiver and its fallback are mutually exclusive, even when both
+    # handlers are multi-shot. Dispatch one clause from the saved option,
+    # sharing the immutable continuation but never the two clause bodies.
+    fn dispatch_split_clause(self, label: string, clause: Node, resumption: EffectResumption, outer: string,
+                             suspension: EffectSuspension, payload: string, environment: string) -> Result[Operand, CodegenError]:
+        let request = suspension.request
+        if request.kind != 'EffectOptionalPair':
+            return self.emit_split_clause(label, clause, resumption, outer, suspension.operation, payload,
+                                          environment=environment, shared=suspension.stage_captures)
+        let index = suspension.computation.parameter_index(request.value)
+        let id = self.next_label()
+        let shape = self.effect_storage_type(suspension.frame_kinds)
+        let field = self.output(`getelementptr inbounds {shape}, ptr {resumption.frame}, i32 0, i32 {index}`)
+        let tag = self.output(`load i8, ptr {field}`)
+        let present = self.output(`icmp ne i8 {tag}, 0`)
+        let ty = self.layouts.payload_type(resumption.returned)
+        let slot = self.entry_slot(ty)
+        self.lines.append(`    br i1 {present}, label %effect_some{id}, label %effect_none{id}`)
+        self.lines.append(`effect_some{id}:`)
+        let left = try self.emit_split_clause(label, clause, resumption, outer, suspension.operation, payload)
+        self.lines.append(`    store {ty} {left.value}, ptr {slot}`)
+        self.lines.append(`    br label %effect_chosen{id}`)
+        self.lines.append(`effect_none{id}:`)
+        let alternate = suspension.stage_clauses.get(1)
+        let contract = try self.effect_operation(alternate.children.get(alternate.children.len() - 2))
+        let right = try self.emit_split_clause(`{label}.fallback`, alternate, resumption, outer, contract, payload)
+        self.lines.append(`    store {ty} {right.value}, ptr {slot}`)
+        self.lines.append(`    br label %effect_chosen{id}`)
+        self.lines.append(`effect_chosen{id}:`)
+        let selected = self.output(`load {ty}, ptr {slot}`)
+        return Ok(Operand { ...left, value: selected })

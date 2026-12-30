@@ -12,6 +12,8 @@
                                placeholders: list[string]) -> Result[Operand, CodegenError]:
         let node = original
         let subject = node.children.get(0)
+        if subject.kind == 'ChainedComparisonExpression':
+            return self.suspend_comparison_chain(node, clause, kind, placeholders)
         if subject.kind == 'EffectBranch':
             if subject.value == '@delegated':
                 return self.handle_delegated_branch(node, clause, kind)
@@ -274,7 +276,7 @@
                 prefix_performs := true
                 continue
             if self.materialized_guard(statement) and wrapped is None and forwarding is None:
-                request_node := statement.children.get(0)
+                request_node := self.materialized_request(statement)
                 fallback_slot := frame_kinds.len() - 1
                 optional_call := true
                 break
@@ -469,8 +471,7 @@
         if fallback_slot >= 0:
             self.emit_option_guard(suspension, fallback_slot, resumption, selected, id, optional_call,
                                    condition=condition, environment=environment)
-        let result = try self.emit_split_clause(label, clause, resumption, outer, operation, arguments,
-                                                environment=environment, shared=suspension.stage_captures)
+        let result = try self.dispatch_split_clause(label, clause, resumption, outer, suspension, arguments, environment)
         self.emit_split_discard(id, original_used, discard, frame)
         let returned = result.value
         if fallback_slot >= 0:

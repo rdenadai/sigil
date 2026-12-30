@@ -176,3 +176,49 @@
             let result = self.stage_binding(request, self.node_kind(request), pending, placeholders)
             parts.append(named ? Node(field.kind, field.value, field.token, [result]) : result)
         return Node(value.kind, value.value, value.token, parts)
+
+    # A comparison chain evaluates its first two operands once, then
+    # requests the third operand only when the first comparison passed.
+    # Reuse both saved values inside the ordinary comparison emitter so
+    # later operators keep their short-circuit behaviour in each copy.
+    fn suspend_comparison_chain(self, node: Node, clause: Node, kind: string,
+                                placeholders: list[string]) -> Result[Operand, CodegenError]:
+        let expression = node.children.get(0)
+        let operators = expression.children.get(0)
+        let operands = expression.children.get(1)
+        if kind != 'bool' or operands.children.len() < 3:
+            return Err(unsupported(expression))
+        let request = operands.children.get(2)
+        let reference = clause.children.get(clause.children.len() - 2)
+        let operation = self.effect_key(reference)
+        if (request.kind != 'PerformExpression' or request.children.len() != 1 or
+            self.effect_key(request.children.get(0)) != operation or self.count_effect_requests([expression], operation) != 1):
+            return Err(unsupported(expression))
+        let prelude: list[Node] = []
+        let kinds: list[string] = []
+        let values: list[Node] = []
+        for index in 0..2:
+            let source = operands.children.get(index)
+            let stored = self.node_kind(source)
+            if (source.kind != 'IntegerLiteral' and (source.kind != 'CallExpression' or source.children.len() != 0 or
+                not self.suspension_input_call(source)) or not signed(stored)):
+                return Err(unsupported(source))
+            values.append(self.stage_binding(source, stored, prelude, placeholders))
+            kinds.append(stored)
+        let first = Node(operators.kind, operators.value, operators.token, [operators.children.get(0)])
+        let pair = Node(operands.kind, operands.value, operands.token, [...values])
+        let gate = Node(expression.kind, expression.value, expression.token, [first, pair])
+        let _ = self.stage_binding(gate, 'bool', prelude, placeholders)
+        kinds.append('bool')
+        for index in 2..operands.children.len():
+            values.append(operands.children.get(index))
+        let supplied = Node(operands.kind, operands.value, operands.token, values)
+        let chain = Node(expression.kind, expression.value, expression.token, [operators, supplied])
+        let tail = [Node('ReturnStatement', 'RETURN', expression.token, [chain])]
+        let routine = Signature('@expression', expression.token, [], [], kind, tail, GenericParameters())
+        let contract = try self.effect_operation(reference)
+        let suspension = EffectSuspension(routine, contract, request, [], prelude, prelude, 0, tail, kinds, None)
+        let children: list[Node] = [...node.children]
+        children.set(0, Node('EffectBranch', '@expression', expression.token, [expression]))
+        let handler = Node(node.kind, node.value, node.token, children)
+        return self.emit_suspension(handler, clause, kind, suspension, fallback_slot=2, optional_call=true)

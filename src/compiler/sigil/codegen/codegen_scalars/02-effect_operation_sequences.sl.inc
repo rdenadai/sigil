@@ -146,6 +146,10 @@
                 handlers.set(self.effect_key(reference), clause)
         if handlers.len() < 2:
             return None
+        if handlers.len() == 2:
+            let choice = self.optional_request_pair(routine, subject, handlers)
+            if choice is EffectSuspension:
+                return choice
         let statements = routine.body
         let wrapped: Option[Node] = None
         let cleanup: list[Node] = []

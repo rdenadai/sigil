@@ -11,6 +11,8 @@
             return items
         for raw in self.expand_guard_iterations(self.counted_match(selected_body), operation, placeholders):
             let statement = raw
+            if statement.kind == 'ReturnStatement' and self.returned_match_gate(statement, operation, result, placeholders):
+                continue
             if statement.kind == 'DestructuringDeclaration' and self.save_tuple_fields(statement, result, placeholders):
                 continue
             if statement.kind in ['VariableDeclaration', 'ConstantDeclaration'] and statement.children.len() != 0:
@@ -26,6 +28,11 @@
                     let fields: list[Node] = [...statement.children]
                     fields.set(last, request)
                     statement := Node(statement.kind, statement.value, statement.token, fields)
+            if (statement.kind == 'AssertStatement' and statement.children.len() == 2 and
+                self.count_effect_requests([statement.children.get(0)], operation) == 1):
+                let check = self.stage_binding(statement.children.get(0), 'bool', result, placeholders)
+                result.append(Node(statement.kind, statement.value, statement.token, [check, statement.children.get(1)]))
+                continue
             if statement.kind == 'ConditionalStatement':
                 result.append(self.stage_condition_operand(statement, operation, result, placeholders))
                 continue
@@ -455,6 +462,14 @@
         let arm = commands.get(0).children.get(0)
         let flag = arm.children.get(0)
         let body = arm.children.get(1).children
+        if commands.len() == 1 and flag.kind == 'BooleanLiteral':
+            if flag.value == 'false':
+                let branches = commands.get(0).children
+                if branches.len() != 2 or branches.get(1).kind != 'ElseStatement':
+                    return commands
+                body := branches.get(1).children
+            if body.len() > 0 and body.get(body.len() - 1).kind == 'ReturnStatement':
+                return body
         let position = routine.parameter_index(flag.value)
         if flag.kind != 'Identifier' or position < 0 or body.len() != 1 or body.get(0).kind != 'MatchStatement':
             return commands
@@ -512,7 +527,68 @@
         return true
 
     fn materialized_guard(self, node: Node) -> bool:
-        return node.kind == 'VariableDeclaration' and node.value.starts_with('@match.first.')
+        return (node.kind == 'VariableDeclaration' and node.value.starts_with('@match.first.') or
+                node.kind == 'ReturnStatement' and node.value == '@match.result')
+
+    fn materialized_request(self, node: Node) -> Option[Node]:
+        if node.kind == 'VariableDeclaration':
+            return node.children.get(0)
+        let first = node.children.get(0).children.get(1)
+        return self.match_action_request(first.children.get(1))
+
+    # Only the first unconditional operand may precede a suspension.
+    # Pattern-bound strings are immutable, and len uses no user callback.
+    fn match_action_request(self, action: Node) -> Option[Node]:
+        let node = action
+        loop node.kind != 'PerformExpression':
+            if node.kind == 'CallExpression' and node.children.len() > 0:
+                node := node.children.get(0)
+                continue
+            if node.kind != 'BinaryExpression' or node.children.len() != 2:
+                return None
+            let left = node.children.get(0)
+            if left.kind == 'CallExpression' and left.value == 'int32' and left.children.len() == 1:
+                let length = left.children.get(0)
+                if length.kind == 'CallExpression' and self.pure_guard_operand(length):
+                    node := node.children.get(1)
+                    continue
+            node := left
+        return node.children.len() == 1 ? node : None
+
+    # Preserve the original expression in the callback, including the
+    # implicit conversions of the selected arm. An unmatched list takes
+    # the ordinary fallback without observing a dummy managed answer.
+    fn returned_match_gate(self, statement: Node, operation: string, result: list[Node], placeholders: list[string]) -> bool:
+        if statement.children.len() != 1:
+            return false
+        let expression = statement.children.get(0)
+        if expression.kind != 'MatchExpression' or expression.children.len() < 3:
+            return false
+        let subject = expression.children.get(0)
+        let arm = expression.children.get(1)
+        if (arm.children.len() != 2 or arm.children.get(0).kind != 'ListPattern' or
+            self.node_kind(subject) != 'list[string]' or not self.suspension_prefix_expression(subject)):
+            return false
+        let request = self.match_action_request(arm.children.get(1))
+        if (request is not Node or self.effect_key(request.children.get(0)) != operation or
+            self.count_effect_requests([expression], operation) != 1):
+            return false
+        let snapshot = Node('EffectListSnapshot', '', subject.token, [subject])
+        let held = self.stage_binding(snapshot, 'list[string]', result, placeholders)
+        let yes = Node('BooleanLiteral', 'true', arm.token, [])
+        let no = Node('BooleanLiteral', 'false', arm.token, [])
+        let wildcard = Node('WildcardPattern', '_', arm.token, [])
+        let check = Node('MatchExpression', '@match.gate', expression.token, [
+            held, Node('MatchArm', '', arm.token, [arm.children.get(0), yes]), Node('MatchArm', '', arm.token, [wildcard, no])])
+        let site = key(check.kind, check.token, check.value)
+        placeholders.append(site)
+        self.kinds.set(site, Annotation { kind: check.kind, token: check.token, value: check.value, inferred: 'bool' })
+        let _ = self.stage_binding(check, 'bool', result, placeholders)
+        let parts: list[Node] = [...expression.children]
+        parts.set(0, held)
+        let value = Node(expression.kind, expression.value, expression.token, parts)
+        result.append(Node(statement.kind, '@match.result', statement.token, [value]))
+        return true
 
     # The match runs once per answer against the original list snapshot.
     # A failed pattern skips both calls. For short-circuit operators the
@@ -598,3 +674,70 @@
         let block = Node(body.kind, body.value, body.token, steps)
         let seed = Node('EffectLoopResult', '@match.item', returned.token, returned.children)
         return [seed, Node(iteration.kind, iteration.value, iteration.token, [iteration.children.get(0), source, block]), returned]
+
+    # An optional call with a non-optional result evaluates exactly one
+    # of its argument and its fallback. A literal subject proves the first
+    # pattern matches before selecting either operation. The original
+    # option remains available to every resumed copy of the guard.
+    fn optional_request_pair(self, routine: Signature, subject: Node,
+                             handlers: map[string, Node]) -> Option[EffectSuspension]:
+        let body = self.terminal_handler_body(routine.body, routine, subject)
+        if body.len() == 0 or body.get(0).kind != 'MatchStatement' or body.get(0).children.len() < 2:
+            return None
+        let statement = body.get(0)
+        let value = statement.children.get(0)
+        let arm = statement.children.get(1)
+        if (arm.children.len() != 3 or value.kind not in ['IntegerLiteral', 'BooleanLiteral'] or
+            arm.children.get(0).kind != value.kind or arm.children.get(0).value != value.value):
+            return None
+        let test = arm.children.get(1)
+        if test.kind != 'LogicalExpression' or test.children.len() != 2 or test.children.get(1).kind != 'IntegerLiteral':
+            return None
+        let choice = test.children.get(0)
+        if choice.kind != 'CoalesceExpression':
+            return None
+        let safe = choice.children.get(0)
+        let fallback = choice.children.get(1)
+        if (safe.kind != 'SafeMemberExpression' or safe.children.get(0).kind != 'Identifier' or
+            fallback.kind != 'PerformExpression' or fallback.children.len() != 1):
+            return None
+        let receiver = safe.children.get(0)
+        let call = safe.children.get(1)
+        let position = routine.parameter_index(receiver.value)
+        if position < 0 or call.kind != 'CallExpression' or call.children.len() != 1:
+            return None
+        let layout = self.layouts.object_layout(option_part(routine.parameter_types.get(position)))
+        if layout is not LoweredClass or layout.bindings.len() != 0:
+            return None
+        let method = layout.method(call.value)
+        let argument = call.children.get(0)
+        if (method is not ClassMethod or method.is_static or method.signature.parameters.len() != 1 or
+            method.signature.asynchronous or method.signature.generics.names.len() != 0 or user_effects(method.signature) or
+            argument.kind != 'PerformExpression' or argument.children.len() != 1 or
+            self.node_kind(argument) != self.node_kind(fallback) or method.signature.return_type != self.node_kind(argument) or
+            not self.suspension_value(self.node_kind(argument))):
+            return None
+        let first = self.effect_key(argument.children.get(0))
+        let second = self.effect_key(fallback.children.get(0))
+        let primary = handlers.get(first)
+        let alternate = handlers.get(second)
+        if (primary is not Node or alternate is not Node or first == second or
+            self.count_effect_requests(body, first) != 1 or self.count_effect_requests(body, second) != 1):
+            return None
+        let contract = match self.effect_operation(argument.children.get(0)):
+            Ok(signature) => signature
+            Err(_) => None
+        if contract is not Signature:
+            return None
+        # Both arms consume the same answer slot; only the selected arm
+        # evaluates the replacement. Carry the original operation token.
+        let rewritten = Node(choice.kind, choice.value, choice.token, [safe, argument])
+        let comparison = Node(test.kind, test.value, test.token, [rewritten, test.children.get(1)])
+        let parts: list[Node] = [...statement.children]
+        parts.set(1, Node(arm.kind, arm.value, arm.token, [arm.children.get(0), comparison, arm.children.get(2)]))
+        let tail: list[Node] = [...body]
+        tail.set(0, Node(statement.kind, statement.value, statement.token, parts))
+        let request = Node('EffectOptionalPair', receiver.value, argument.token, argument.children)
+        let suspension = EffectSuspension(routine, contract, request, [], [], [], 0, tail, routine.parameter_types.clone(), None)
+        suspension.stage_clauses := [primary, alternate]
+        return suspension
