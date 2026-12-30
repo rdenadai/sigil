@@ -10,10 +10,11 @@
             if argument.kind == 'TypeArguments':
                 continue
             let value = argument.kind in ['NamedArgument', 'SpreadExpression'] ? argument.children.get(0) : argument
-            let forbidden = self.loop_contract_exit(value)
-            if forbidden != '':
+            let blocked = self.loop_contract_exit(value)
+            if blocked is Node:
+                let forbidden = self.exit_keyword(blocked)
                 let tick = '`'
-                self.error(value.token, 'E0436',
+                self.error(blocked.token, 'E0436',
                            `The call of the lemma '{signature.name}' never runs, so {tick}{forbidden}{tick} cannot be in it`,
                            help='Do this work before the call, and give the lemma the value')
                 return false
@@ -53,5 +54,6 @@
                 self.skip(failure.token)
                 continue
             let subject = self.lemma_arguments.get(index).subject
-            self.error(failure.token, failure.code == '' ? 'E0390' : failure.code, `The call of the lemma '{subject}' never runs, but it {failure.description}`,
+            let description = failure.code == 'E0391' ? 'changes a value of the function around it' : failure.description
+            self.error(failure.token, failure.code == '' ? 'E0390' : failure.code, `The call of the lemma '{subject}' never runs, but it {description}`,
                        note=failure.note, help='Do this work before the call, and give the lemma the value')

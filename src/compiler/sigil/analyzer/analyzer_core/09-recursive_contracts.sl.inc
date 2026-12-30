@@ -7,7 +7,37 @@
             for clause in leading_contracts(signature.body):
                 if clause.value == 'decreases':
                     self.check_recursion := true
-                    return
+                    if signature.name.starts_with('.decorator.'):
+                        self.error(clause.token, 'E0400', 'A decorated function takes no `decreases`',
+                                   help='Move the recursion to a function at the top of the file, and call it here')
+                        return
+                    if signature.name == 'main' or signature.class_callable:
+                        continue
+                    # A lambda may run after its enclosing function has
+                    # returned. Only a call in the current body can enter
+                    # its recursion group. Reject a body with none before
+                    # inferring unrelated lambdas and their parameters.
+                    if not self.possible_recursive_calls(signature.body):
+                        self.non_recursive_measure(signature, clause)
+                        return
+
+    fn possible_recursive_calls(self, body: list[Node]) -> bool:
+        let pending: list[Node] = [...body]
+        loop pending.len() > 0:
+            let node = pending.pop()
+            if node is not Node or node.kind in ['ContractClause', 'LambdaExpression']:
+                continue
+            if node.kind == 'CallExpression':
+                return true
+            for child in node.children:
+                pending.append(child)
+        return false
+
+    fn non_recursive_measure(self, signature: Signature, clause: Node) -> None:
+        let tick = '`'
+        self.error(clause.token, 'E0433', `'{signature.name}' has a {tick}decreases{tick} and does not call itself`,
+                   note='Only a call that names the function counts, not one through a value, a method, a pipe, or a lambda',
+                   help='Remove the clause')
 
     fn own_routine(self, signature: Signature) -> bool:
         let index = self.functions.get(signature.name, -1)
@@ -42,14 +72,14 @@
             self.error(clause.token, 'E0400', `A function takes one {tick}decreases{tick}`)
             return
         let expression = clause.children.get(0)
-        if self.loop_contract_exit(expression) != '':
+        if self.loop_contract_exit(expression) is Node:
             self.error(clause.token, 'E0400', `A function's {tick}decreases{tick} cannot change values or leave the expression`)
             return
         let kind = self.expression_type(expression)
         if kind == '':
             return
         if not integer_type(refinement_storage(kind)):
-            self.error(expression.token, 'E0300', `{tick}decreases{tick} needs an integer, got {kind}`)
+            self.error(clause.token, 'E0300', `{tick}decreases{tick} needs an integer, got {kind}`)
             return
         signature.recursive_measure := clause
         self.defer_contract_proof(clause)
@@ -76,7 +106,7 @@
                 continue
             let reachable = self.reachable_calls(signature.name)
             if not reachable.contains(signature.name):
-                self.error(clause.token, 'E0400', `'{signature.name}' has a {tick}decreases{tick} and does not call itself`)
+                self.non_recursive_measure(signature, clause)
                 continue
             let members: list[string] = []
             for name in reachable:
@@ -87,5 +117,7 @@
             for name in members:
                 let member = self.signatures.get(self.functions.get(name, 0))
                 if member.recursive_measure is None:
-                    self.error(member.token, 'E0400', `'{name}' needs a {tick}decreases{tick} too`)
+                    self.error(member.token, 'E0432', `'{name}' needs a {tick}decreases{tick} too`,
+                               note=`'{signature.name}' has one, and the two functions call each other`,
+                               help='Give it a value that can be compared with the other one, and that gets smaller in each call')
                 member.measure_group := group

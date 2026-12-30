@@ -133,6 +133,8 @@
         if self.errors.len() != self.invalid_overrides or self.unsupported is not None:
             return
         self.enable_recursion_checks()
+        if self.errors.len() != self.invalid_overrides:
+            return
         for layout in self.class_order:
             for field in layout.static_fields.values():
                 if field.eager:
