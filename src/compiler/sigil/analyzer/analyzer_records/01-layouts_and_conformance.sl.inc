@@ -339,6 +339,7 @@ export class RecordLayouts:
             'Equatable' => CORE_EQUATABLE
             'Hashable' => CORE_HASHABLE
             'Stringable' => CORE_STRINGABLE
+            'Addable' or 'Subtractable' or 'Multipliable' or 'Divisible' or 'Negatable' => `sigil_module_3_std_8_language_4_core___{name}`
             _ => ''
         return self.protocols.get(builtin) is RecordLayout ? builtin : name
 

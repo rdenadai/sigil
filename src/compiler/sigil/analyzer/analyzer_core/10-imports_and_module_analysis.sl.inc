@@ -639,13 +639,14 @@
             let layout = self.records.protocol_layout(name)
             if layout is RecordLayout:
                 self.define_protocol(error_entry, layout)
-        for source_name in ['Equatable', 'Hashable', 'Stringable']:
+        for source_name in ['Equatable', 'Hashable', 'Stringable', 'Addable', 'Subtractable', 'Multipliable', 'Divisible', 'Negatable']:
             let entry = catalog.get(source_name)
             if entry is Node:
                 let canonical = match source_name:
                     'Equatable' => CORE_EQUATABLE
                     'Hashable' => CORE_HASHABLE
-                    _ => CORE_STRINGABLE
+                    'Stringable' => CORE_STRINGABLE
+                    _ => `sigil_module_3_std_8_language_4_core___{source_name}`
                 self.records.declare_protocol(canonical, entry.token, self.empty_generics)
                 let layout = self.records.protocol_layout(canonical)
                 if layout is RecordLayout:
