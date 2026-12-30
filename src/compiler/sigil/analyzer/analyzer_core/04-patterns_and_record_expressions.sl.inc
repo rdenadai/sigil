@@ -242,6 +242,9 @@
     fn match_arm(self, arm: Node, subject: string, subject_node: Node, expected: string,
                  guard_paths: list[map[int64, int64]], names: PatternBindings) -> string:
         let pattern = arm.children.get(0)
+        let site = self.active_comptime_site
+        if site is Node and self.ambiguous_comptime_binding(pattern, arm, site):
+            return ''
         if not self.check_pattern(pattern, subject, names):
             return ''
         if self.invalid_none_binding(pattern, subject_node, subject):

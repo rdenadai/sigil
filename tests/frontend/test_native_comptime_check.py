@@ -304,3 +304,38 @@ fn main():
     entry.write_text(source.replace("other.set(0, 5)", "print(other)"))
     result = build_and_run(native_codegen, tmp_path)
     assert (result.returncode, result.stdout, result.stderr) == (0, "2\n", "")
+
+
+@pytest.mark.e2e
+def test_match_binding_may_name_a_variant_in_comptime(native_codegen: Path, tmp_path: Path) -> None:
+    from tests.frontend.test_native_objects import build_and_run
+
+    source = """enum Val:
+    B
+    C { a: int64 }
+record Pair:
+    B: int32
+fn f() -> int32:
+    const B: int32 = 1
+    return comptime (match 4:
+        B if B > 0 => B
+        _ => 0
+    )
+fn main() -> None:
+    print(f())
+"""
+    assert checked(native_codegen, tmp_path, source) == ["E0405"]
+    (error,) = build_errors(native_codegen, tmp_path)
+    assert (error["line"], error["column"]) == (8, 12)
+    assert error["message"] == "the value of 'B' is not known at compile time"
+
+    # The selector is not a read of the ambiguous name. In the absence of
+    # a variant the pattern simply shadows the constant.
+    selector = source.replace("B if B > 0 => B", "B if true => (Pair { B: 7 }).B")
+    named = selector.replace("    return comptime", "    const pair = Pair { B: 7 }\n    return comptime")
+    named = named.replace("(Pair { B: 7 }).B", "pair.B")
+    plain = source.replace("    B\n", "    A\n")
+    for program, expected in ((selector, "7\n"), (named, "7\n"), (plain, "4\n")):
+        assert checked(native_codegen, tmp_path, program) == []
+        run = build_and_run(native_codegen, tmp_path)
+        assert (run.returncode, run.stdout, run.stderr) == (0, expected, "")

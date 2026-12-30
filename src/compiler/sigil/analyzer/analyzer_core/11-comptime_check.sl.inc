@@ -22,6 +22,60 @@
             self.comptime_pattern_names(child, names)
 
 
+    # Before type resolution a bare name can select a variant or bind a
+    # value. Capturing a local constant of that name would bake in a guess.
+    fn ambiguous_comptime_binding(self, pattern: Node, arm: Node, site: Node) -> bool:
+        if pattern.kind == 'IdentifierPattern':
+            let name = pattern.value
+            let slot = self.lookup(name)
+            if slot < 0 or slot == self.module_names.get(name, -1):
+                return false
+            let binding = self.bindings.get(slot)
+            if binding.mutable or binding.parameter or binding.pattern_name:
+                return false
+            let variant = false
+            for layout in self.records.local_enums:
+                if layout.records.contains(name):
+                    variant := true
+                    break
+            if not variant:
+                for unit in self.modules.values():
+                    for layout in unit.layouts.local_enums:
+                        if layout.records.contains(name):
+                            variant := true
+                            break
+                    if variant:
+                        break
+            if variant:
+                for index in 1..arm.children.len():
+                    if self.comptime_reads_name(arm.children.get(index), name):
+                        self.error(site.token, 'E0405', `the value of '{name}' is not known at compile time`,
+                                   help='`comptime` can read literals, functions and constants of a module, and a local `const` made of them')
+                        return true
+        for child in pattern.children:
+            if self.ambiguous_comptime_binding(child, arm, site):
+                return true
+        return false
+
+    fn comptime_reads_name(self, node: Node, name: string, selector: bool = false) -> bool:
+        if not selector and node.kind in ['Identifier', 'ClassMemberAccess', 'CallExpression', 'IndexedCall'] and node.value == name:
+            return true
+        if node.kind == 'LambdaExpression':
+            for parameter in node.children.get(0).children:
+                if parameter.value == name:
+                    return false
+        if node.kind == 'MatchArm':
+            let names: set[string] = {}
+            self.comptime_pattern_names(node.children.get(0), names)
+            if names.contains(name):
+                return false
+        for index in 0..node.children.len():
+            # In x.y(arg), x and arg are lexical reads but y is a selector.
+            let member = node.kind == 'ClassMemberAccess' or (node.kind in ['ReceiverMember', 'SafeMemberExpression'] and index == 1)
+            if self.comptime_reads_name(node.children.get(index), name, selector=member):
+                return true
+        return false
+
     fn check_changed_constants(self) -> None:
         if self.read_constants.len() == 0:
             return
