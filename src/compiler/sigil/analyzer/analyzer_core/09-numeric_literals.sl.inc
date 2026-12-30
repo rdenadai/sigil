@@ -139,6 +139,7 @@
         else if node.kind == 'Identifier':
             return self.imported_values.get(node.value) is not None
         else if node.kind not in ['MatchExpression', 'MatchArm', 'WildcardPattern', 'TypeArguments', 'TypeAnnotation', 'NumericValuePlaceholder', 'IntegerLiteral', 'FloatLiteral', 'StringLiteral',
+                             'ComplexLiteral', 'CastExpression', 'StringTemplate', 'TemplateText',
                              'BooleanLiteral', 'NoneLiteral', 'CharLiteral', 'ByteLiteral', 'Parenthesized',
                              'UnaryExpression', 'BinaryExpression', 'RecordLiteral', 'TupleLiteral', 'NamedArgument', 'TernaryExpression']:
             return false

@@ -304,6 +304,12 @@
             # Capture after the operand, before stores that depend on success.
             self.failed_integer_paths.append(self.copy_integers())
         let given = self.records.arguments(source)
+        if given.get(1) == 'Unknown' and operand.kind == 'CallExpression' and operand.value == 'Ok':
+            # The surrounding function supplies the error type even when
+            # an arithmetic expression provides no success context.
+            let completed = self.records.apply_type('Result', [given.get(0), self.records.arguments(result).get(1)])
+            if not self.close_result_choice(operand, source, completed):
+                return ''
         if given.get(1) in ['Unknown', self.records.arguments(result).get(1)]:
             return given.get(0)
         let required = self.records.arguments(result).get(1)
