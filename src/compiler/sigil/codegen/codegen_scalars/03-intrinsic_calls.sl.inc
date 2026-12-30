@@ -10,7 +10,7 @@
         if kind != 'none' and not self.layouts.available(kind):
             return Err(unsupported(node))
         let callee = target.native_intrinsic
-        if callee in ['sigil_tls_connect', 'sigil_tls_listen']:
+        if node.kind != 'NativeCallable' and callee in ['sigil_tls_connect', 'sigil_tls_listen']:
             callee := self.network_call_target(callee, node)
         if callee.starts_with('sigil_matrix_') and target.module_name == 'std.numbers.matrix':
             return self.matrix_native_call(callee, kind, values, node)

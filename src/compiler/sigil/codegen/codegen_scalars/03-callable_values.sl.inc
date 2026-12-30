@@ -17,18 +17,7 @@
         if info is not Annotation or info.reference_name == '' or info.reference_module.starts_with('@'):
             return Err(unsupported(node))
         let declared = self.signatures.get(qualified(info.reference_module, info.reference_name))
-        if declared is not Signature or declared.c_import_name != '':
-            return Err(unsupported(node))
-        let intrinsic = declared.native_intrinsic
-        # Shared buffer scalar accessors have the same direct C ABI as
-        # math operations. Creation and mapping return indirect sums.
-        let scalar_access = (intrinsic.starts_with('sigil_shared_atomic_') or intrinsic.starts_with('sigil_shared_compare_exchange_') or
-                             intrinsic.starts_with('sigil_shared_get_') or intrinsic.starts_with('sigil_shared_set_') or intrinsic == 'sigil_shared_size')
-        # These entries pass handles directly. Stream reads additionally
-        # require element operations and cannot use this wrapper.
-        let direct_handle = intrinsic in ['sigil_listener_stop', 'sigil_listener_port', 'sigil_listener_accept',
-                                          'sigil_stream_write', 'sigil_stream_close', 'sigil_io_sleep_for']
-        if intrinsic != '' and declared.module_name != 'std.numbers.math' and not scalar_access and not direct_handle:
+        if declared is not Signature or declared.c_import_name != '' or declared.native_intrinsic == 'sigil_worker_spawn':
             return Err(unsupported(node))
         let callee = declared
         let target = symbol(declared.module_name, declared.name)
@@ -42,7 +31,7 @@
         if self.native_declarations.get(name) is None:
             let parameters = ['ptr %environment', 'ptr %handlers', 'ptr %signal']
             let arguments: list[string] = []
-            let scalar_types: list[string] = []
+            let operands: list[Operand] = []
             if user_effects(callee):
                 arguments.append('ptr %handlers')
                 arguments.append('ptr %signal')
@@ -53,16 +42,21 @@
                 let argument = `{ty} %arg{index}`
                 parameters.append(argument)
                 if callee.native_intrinsic != '':
-                    scalar_types.append(ty)
+                    operands.append(Operand { kind: callee.parameter_types.get(index), value: `%arg{index}` })
                 arguments.append(argument)
             let result = self.layouts.llvm_type(callee.return_type)
             if callee.native_intrinsic != '':
-                # Direct intrinsics use the scalar ABI without the closure prefix.
-                # Keep the wrapper name tied to the original Sigil symbol.
-                let implementation = callee.native_intrinsic
-                let label = implementation.starts_with('llvm.') ? `{implementation}.f64` : implementation
-                try self.declare_native(label, result, scalar_types)
-                target := `@{label}`
+                # Use the same argument conversions, result slots and element
+                # operations as a direct call. Callable arguments are complete,
+                # including optional TLS parameters supplied by the caller.
+                let emitter = ScalarFunction(self.unit, self.signatures, self.constants, self.layouts,
+                                             self.element_types, self.native_declarations, self.global_slots)
+                let site = Node('NativeCallable', callee.name, node.token, [])
+                let returned = try emitter.native_call(callee, operands, site)
+                emitter.lines.append(result == 'void' ? '    ret void' : `    ret {result} {returned.value}`)
+                let header = `internal {result} {name}({', '.join(parameters)})`
+                self.native_declarations.set(name, '\n'.join(emitter.defined_function(header, emitter.lines)))
+                return Ok(self.packed_callable(kind, name, 'null'))
             let call = `call {result} {target}({', '.join(arguments)})`
             let lines = [`define internal {result} {name}({', '.join(parameters)}) \{`, 'entry:']
             if result == 'void':
