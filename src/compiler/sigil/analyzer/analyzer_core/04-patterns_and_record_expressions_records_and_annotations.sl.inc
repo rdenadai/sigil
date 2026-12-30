@@ -205,7 +205,8 @@
             changed := changed or resolved is not child
         return changed ? Node(node.kind, node.value, node.token, parts) : node
 
-    fn annotation(self, node: Node, scope: Option[GenericParameters] = None, storage: Option[Token] = None) -> string:
+    fn annotation(self, node: Node, scope: Option[GenericParameters] = None, storage: Option[Token] = None,
+                  field: Option[Token] = None) -> string:
         if node.kind == 'ResolvedType':
             return node.value
         if node.kind == 'GroupedReturnType':
@@ -226,7 +227,7 @@
         let result = self.records.annotation(self.resolve_array_lengths(node), generics.names, generics.aliases, receiver)
         let inferred = match result:
             Ok(kind) => self.static_protocol_value(node, kind) ? '' : self.annotated_type(self.gadt_kind(kind), generics, node.token, storage)
-            Err(problem) => self.annotation_issue(problem)
+            Err(problem) => self.annotation_issue(problem, field)
         self.annotate(node, inferred)
         return inferred
 
@@ -261,11 +262,15 @@
             return ''
         return self.checked_collection(kind, token)
 
-    fn annotation_issue(self, problem: AnalysisIssue) -> string:
+    fn annotation_issue(self, problem: AnalysisIssue, field: Option[Token] = None) -> string:
         if problem.code == '':
             self.skip(problem.token)
         else:
             self.error(problem.token, problem.code, problem.message, note=problem.note, help=problem.help)
+        # Record layout validation has its own diagnostic in addition to
+        # the invalid union member reported at the type annotation.
+        if field is Token and problem.rejected_union != '' and not self.records.record_unions_supported(problem.rejected_union, {}):
+            self.error(field, 'E0381', 'Record field cannot store unsupported value ABI')
         return ''
 
     fn explicit_arguments(self, node: Node, layout: RecordLayout, written: Node) -> string:
@@ -579,7 +584,7 @@
             let written = first.kind == 'TypeAnnotation'
             if written and self.reject_row_fields(first, 'record'):
                 return
-            let kind = written ? self.annotation(first, layout.generics) : ''
+            let kind = written ? self.annotation(first, layout.generics, field=member.token) : ''
             if written and kind == '':
                 return
             let has_default = not written or member.children.len() == 2

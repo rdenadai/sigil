@@ -7,6 +7,7 @@ export record AnalysisIssue:
     message: string
     note: string = ''
     help: string = ''
+    rejected_union: string = ''
 
 export record ScalarConstant:
     number: int64

@@ -327,7 +327,7 @@
                     members.append(try self.annotation(child, parameters, aliases, self_type))
                 let kind = self.union_type(members)
                 let issue = self.union_issue(kind, node.token)
-                return issue is AnalysisIssue ? Err(issue) : Ok(kind)
+                return issue is AnalysisIssue ? Err(AnalysisIssue { ...issue, rejected_union: kind }) : Ok(kind)
             if node.children.len() == 0 and self.resolving_names.len() != 0 and builtin_protocol(name):
                 return Ok(name)
             let protocol_name = self.value_protocol_name(name)
