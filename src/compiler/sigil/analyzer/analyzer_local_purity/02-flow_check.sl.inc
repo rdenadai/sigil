@@ -5,7 +5,18 @@
             return None
         let fact = facts.found.get(choice)
         let causes = facts.reasons.get(choice)
-        let steps = self.chain(self.ordered_causes(fact, causes).get(0), causes)
+        let trace = self.chain(self.ordered_causes(fact, causes).get(0), causes)
+        let steps: list[Cause] = []
+        for step in trace:
+            # The initializer only lowers the decorator expressions. Blame
+            # the source decorator and show the calls it actually makes.
+            if step.callee != '':
+                let label = self.flow.frames.get(int64(step.callee)).name
+                if label.starts_with('.decorator.') and label.ends_with('.initialize'):
+                    continue
+            steps.append(step)
+        if steps.len() == 0:
+            steps := trace
         let first = steps.get(0)
         let token = self.sites.get(first.site)
         if token is not Token:
