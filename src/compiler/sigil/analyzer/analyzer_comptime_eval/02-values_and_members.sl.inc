@@ -16,7 +16,12 @@
         let count: int64 = 0
         for child in node.children:
             let value = try self.evaluate(child, locals, depth)
-            let text = try constant_text(value)
+            let object = self.constant_class(value.kind)
+            let shown = value
+            if object is ClassLayout and object.methods.get('to_string') is ClassMethod:
+                let member = Node('CallExpression', 'to_string', child.token, [])
+                shown := try self.member_call(value, member, locals, depth + 1, false)
+            let text = try constant_text(shown)
             count += text.len()
             if count > 1048576:
                 return Err(ConstantProblem { code: 'E0409', message: 'the value is larger than 1 MiB' })
@@ -313,27 +318,43 @@
                 'TAU' => floating_value('float64', math.TAU)
                 'E' => floating_value('float64', math.E)
                 _ => Err(unsupported(member))
-        if member.value == 'pow' and member.children.len() == 2:
-            let base = try self.evaluate(member.children.get(0), locals, depth, 'float64')
-            let exponent = try self.evaluate(member.children.get(1), locals, depth, 'float64')
-            let x = (try constant_cast('float64', base)).real
-            let y = (try constant_cast('float64', exponent)).real
-            return floating_value('float64', math.pow(x, y))
-        if member.children.len() != 1:
-            return Err(unsupported(member))
-        let input = try self.evaluate(member.children.get(0), locals, depth, 'float64')
-        let number = (try constant_cast('float64', input)).real
-        return match member.value:
-            'sin' => floating_value('float64', math.sin(number))
-            'cos' => floating_value('float64', math.cos(number))
+        let args: list[ConstantValue] = []
+        for argument in member.children:
+            let source = argument.kind == 'NamedArgument' ? argument.children.get(0) : argument
+            let value = try self.evaluate(source, locals, depth, 'float64')
+            args.append(try constant_cast('float64', value))
+        return self.scalar_math(member, member.value, args)
+
+    fn scalar_math(self, node: Node, name: string, args: list[ConstantValue]) -> Result[ConstantValue, ConstantProblem]:
+        if args.len() == 2:
+            let first = args.get(0).real
+            let second = args.get(1).real
+            return match name:
+                'pow' => floating_value('float64', math.pow(first, second))
+                'hypot' => floating_value('float64', math.hypot(first, second))
+                'atan2' => floating_value('float64', math.atan2(first, second))
+                _ => Err(unsupported(node))
+        if args.len() != 1:
+            return Err(unsupported(node))
+        let number = args.get(0).real
+        return match name:
             'sqrt' => floating_value('float64', math.sqrt(number))
-            'exp' => floating_value('float64', math.exp(number))
-            'log' => floating_value('float64', math.log(number))
+            'cbrt' => floating_value('float64', math.cbrt(number))
             'floor' => floating_value('float64', math.floor(number))
             'ceil' => floating_value('float64', math.ceil(number))
             'trunc' => floating_value('float64', math.trunc(number))
             'round' => floating_value('float64', math.round(number))
-            _ => Err(unsupported(member))
+            'exp' => floating_value('float64', math.exp(number))
+            'log' => floating_value('float64', math.log(number))
+            'log2' => floating_value('float64', math.log2(number))
+            'log10' => floating_value('float64', math.log10(number))
+            'sin' => floating_value('float64', math.sin(number))
+            'cos' => floating_value('float64', math.cos(number))
+            'tan' => floating_value('float64', math.tan(number))
+            'asin' => floating_value('float64', math.asin(number))
+            'acos' => floating_value('float64', math.acos(number))
+            'atan' => floating_value('float64', math.atan(number))
+            _ => Err(unsupported(node))
 
     fn member_expression(self, node: Node, locals: ConstantScope, depth: int64, hint: string) -> Result[ConstantValue, ConstantProblem]:
         if node.kind == 'ReceiverMember' and node.children.len() == 2:

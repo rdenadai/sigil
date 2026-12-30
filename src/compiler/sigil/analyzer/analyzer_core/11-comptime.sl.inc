@@ -237,7 +237,13 @@
         return ConstantValue(storage, value.number, value.real, value.text, items, value.fields, value.variant, value.frozen)
 
     fn record_comptime(self, node: Node, kind: string, value: ConstantValue) -> string:
-        let converted = constant_cast(self.embedded_type(kind), self.embedded_constant(value))
+        let target = self.embedded_type(kind)
+        let stored = self.embedded_constant(value)
+        # Numeric stdlib calls can have a narrower result at a concrete call
+        # site than the tagged return type of the function body.
+        if self.records.base(stored.kind) == 'Union' and stored.items.len() == 1 and stored.items.get(0).kind == target:
+            return self.keep_comptime(node, stored.items.get(0))
+        let converted = constant_cast(target, stored)
         return match converted:
             Ok(named) => self.keep_comptime(node, named)
             Err(problem) => self.comptime_failure(node, problem)

@@ -75,6 +75,8 @@
             let value = returned.value
             return value is ConstantValue ? Ok(value) : Err(failure)
         let values = try arguments
+        if defining_module == 'std.numbers.math' and signature.native_intrinsic != '' and result_kind == 'float64':
+            return self.scalar_math(node, signature.name, values)
         if signature.native_intrinsic in ['sigil_encoding_float_bits', 'sigil_encoding_float_of']:
             let size = values.get(1).number
             if size not in [4, 8]:
