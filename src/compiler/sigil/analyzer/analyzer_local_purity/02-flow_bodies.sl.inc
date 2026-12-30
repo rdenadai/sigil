@@ -213,7 +213,11 @@
             if unit is ModuleExports:
                 let expanded = unit.numeric_expansions.get(`{node.token.line}:{node.token.column}`)
                 if expanded is Node:
-                    return self.scan_value(frame, expanded.children.get(0), module_name, always)
+                    let previous = self.literal_site
+                    self.literal_site := node
+                    let result = self.scan_value(frame, expanded.children.get(0), module_name, always)
+                    self.literal_site := previous
+                    return result
             self.flow_failed := true
             return -1
         if node.kind == 'ComptimeExpression':

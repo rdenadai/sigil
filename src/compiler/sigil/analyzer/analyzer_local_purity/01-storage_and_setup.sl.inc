@@ -99,6 +99,7 @@ class LocalPurity:
     caught: list[int64] = []
     handled: list[set[string]] = []
     handles: list[int64] = []
+    literal_site: Option[Node] = None
 
     fn new(home: string, entry: ModuleExports, imports: map[string, ModuleExports]):
         self.units.set(home, entry)

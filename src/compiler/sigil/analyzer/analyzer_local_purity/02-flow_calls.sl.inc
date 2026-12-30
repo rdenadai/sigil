@@ -193,7 +193,12 @@
                 return -1
             let arguments = self.bind_arguments(frame, node, target, signature, values, types)
             let callee = self.scan_body(signature, target, '', types)
-            let cause = self.reason(node, module_name, `calls '{node.value}'`, `{callee.index}`)
+            # Expansion names and offset tokens are private to the
+            # analyzer. A source diagnostic belongs to the literal.
+            let expanded = node.value.starts_with('.literal.')
+            let origin = expanded ? self.literal_site ?? node : node
+            let label = expanded ? signature.name : node.value
+            let cause = self.reason(origin, module_name, `calls '{label}'`, `{callee.index}`)
             let call = LocalCall(callee.index, arguments, cause)
             call.result := self.flow.arena.make(opaque=true)
             self.link_call(frame, callee, call)
