@@ -96,7 +96,10 @@ export fn begin_evaluation(stream: ptr[byte], ticks: int64) -> int32:
                 not capacity(STACK_LIMIT, 8388608, limits) or not capacity(ADDRESS_LIMIT, base + 268435456, limits)):
                 _exit(125)
             free(ptr[byte](limits))
-            if not evaluation_timer(ticks):
+            # clock() checks the exact module budget during evaluation and
+            # again before accepting a value. Give the evaluator time to
+            # unwind with its source trace before the OS kills a stuck call.
+            if not evaluation_timer(ticks + 100000):
                 _exit(125)
         return pid
 
