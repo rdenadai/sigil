@@ -26,7 +26,7 @@
         let types: list[string] = []
         for index in 0..params.children.len():
             let param = params.children.get(index)
-            if param.children.len() != 1:
+            if param.children.len() not in [1, 2]:
                 self.skip(param.token)
                 return ''
             let type_node = param.children.get(0)
@@ -66,6 +66,15 @@
         for index in 0..params.children.len():
             let param = params.children.get(index)
             let kind = types.get(index)
+            if param.children.len() == 2:
+                # Earlier parameters are visible in a default. Keep checking
+                # the body even if the initializer itself is ill-typed.
+                let default = param.children.get(1)
+                let actual = self.expression_type(default, kind)
+                if actual != '' and self.fits_narrow_literal(kind, default) and not self.can_store(kind, actual, default):
+                    let wanted = self.records.shown(kind, source_types=true)
+                    let got = self.records.shown(actual, source_types=true)
+                    self.error(default.token, 'E0300', `Default for parameter '{param.value}' expects {wanted}, got {got}`)
             if self.local_names.get(param.value, -1) >= 0:
                 self.error(node.token, 'E0360', `Parameter '{param.value}' already declared`)
             self.local_names.set(param.value, self.bindings.len())

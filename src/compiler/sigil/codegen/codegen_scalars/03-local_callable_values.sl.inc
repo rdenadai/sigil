@@ -13,14 +13,20 @@
         if slot is StorageSlot:
             self.local_callables.set(slot.address, declaration)
 
-    fn declare_local_callable(self, node: Node) -> Result[None, CodegenError]:
+    fn declare_local_callable(self, node: Node, lambda_node: Option[Node] = None) -> Result[None, CodegenError]:
         let declaration = self.kinds.get(key(node.kind, node.token, node.value))
         if declaration is not Annotation:
             return Err(unsupported(node))
         let generic = declaration.reference_module == '@local-generic-function'
         let parameters: list[Node] = []
         let body = node.children
-        if node.children.len() > 0 and node.children.get(0).kind == 'Parameters':
+        if lambda_node is Node:
+            # A lambda with defaults uses the same capture environment and
+            # per-argument thunks as a named local function.
+            parameters := lambda_node.children.get(0).children
+            let value = lambda_node.children.get(2).children.get(0)
+            body := [Node('ReturnStatement', '', value.token, [value])]
+        else if node.children.len() > 0 and node.children.get(0).kind == 'Parameters':
             let header = node.children.get(0)
             if not generic and node.children.get(3).children.len() != 0:
                 return Err(unsupported(node))

@@ -440,6 +440,11 @@
         self.open_name := node.value
         let actual = self.expression_type(initializer, written)
         self.open_name := previous_name
+        if initializer.kind == 'LambdaExpression' and self.callable_written(actual):
+            let parameters = initializer.children.get(0).children
+            let required = self.required_arguments(parameters)
+            if required < parameters.len():
+                callable_required := required
         if actual != '' and self.callable_written(written):
             callable_kind := actual
         if (not self.records.c_memory_kind(actual) and self.records.stores_c_pointer(actual) or

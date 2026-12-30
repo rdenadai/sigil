@@ -279,3 +279,34 @@ fn main() -> None:
     )
     result = build_and_run(native_codegen, tmp_path)
     assert (result.returncode, result.stdout, result.stderr) == (0, "42\n", "")
+
+
+@pytest.mark.e2e
+def test_lambda_defaults_capture_values_and_use_previous_parameters(native_codegen: Path, tmp_path: Path) -> None:
+    (tmp_path / "main.sl").write_text(
+        """fn main():
+    let base: int32 = 4
+    let total = lambda x: int32 = base, y: int32 = x + 1 -> int32 => x + y
+    print(total())
+    print(total(6))
+    print(total(2, 7))
+"""
+    )
+    result = build_and_run(native_codegen, tmp_path)
+    assert (result.returncode, result.stdout, result.stderr) == (0, "9\n13\n9\n", "")
+
+
+@pytest.mark.parametrize("default", ["x: float32 = 1e300", "x: int32 = 'a'", "x: int32 = missing"])
+def test_lambda_default_errors_preserve_body_and_scope_diagnostics(
+    native_check_binary: Path, tmp_path: Path, default: str
+) -> None:
+    from tests.analyzer.purity.programs import errors
+
+    source = f"fn main():\n    let f = lambda {default} -> int32 => 'b' + 1\n    print(x)\n"
+    reference = errors(tmp_path, source)
+    assert len(reference) == 3
+    (tmp_path / "main.sl").write_text(source)
+    result = run_check(native_check_binary, tmp_path, "--format=json", "main.sl")
+    assert result.returncode == 0, result.stderr
+    diagnostics = json.loads(result.stdout)["diagnostics"]
+    assert sorted((d["code"], d["line"], d["message"]) for d in diagnostics) == sorted(reference)

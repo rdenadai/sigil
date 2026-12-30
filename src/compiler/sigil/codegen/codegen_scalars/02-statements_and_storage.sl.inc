@@ -156,6 +156,12 @@
             if first.kind == 'TypeAnnotation' and node.children.len() < 2:
                 return Err(unsupported(node))
             let child = node.children.get(first.kind == 'TypeAnnotation' ? 1 : 0)
+            if child.kind == 'LambdaExpression' and node.value != '_' and callable_parts(self.node_kind(node)).len() != 0:
+                let parameters = child.children.get(0).children
+                for parameter in parameters:
+                    if parameter.children.len() == 2:
+                        try self.declare_local_callable(node, child)
+                        return Ok(false)
             let operand = try self.expression(child)
             if node.value == '_':
                 self.release(operand)
