@@ -181,6 +181,10 @@
         if self.flow_failed:
             return -1
         let arena = self.flow.arena
+        if node.kind == 'ComptimeExpression':
+            # The runtime receives a fresh embedded value. Its operand has
+            # separate read checks and does not run inside this flow graph.
+            return self.can_change(self.kind(node, module_name)) ? arena.make() : -1
         if node.kind in ['IntegerLiteral', 'FloatLiteral', 'ComplexLiteral', 'CharLiteral', 'ByteLiteral',
                          'StringLiteral', 'BooleanLiteral', 'NoneLiteral', 'TemplateText', 'BreakStatement', 'ContinueStatement']:
             return -1
