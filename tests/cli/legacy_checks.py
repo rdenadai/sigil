@@ -11,7 +11,9 @@ import src.main as main_module
 from src.cli.command import main as reference_cli
 
 
-def public_command(args: list[str], *, legacy: bool = False, without_tools: bool = False) -> int:
+def public_command(
+    args: list[str], *, legacy: bool = False, without_tools: bool = False, forward_stdin: bool = False
+) -> int:
     compiler = os.environ.get("SIGIL_STANDALONE_E2E")
     if not compiler:
         return main_module.main(args) if legacy else reference_cli(args)
@@ -19,12 +21,12 @@ def public_command(args: list[str], *, legacy: bool = False, without_tools: bool
         [Path(compiler).resolve(strict=True), *(["legacy"] if legacy else []), *args],
         env={**os.environ, "PATH": ""} if without_tools else None,
         capture_output=True,
-        text=True,
+        input=sys.stdin.buffer.read() if forward_stdin else None,
         timeout=60,
         check=False,
     )
-    sys.stdout.write(result.stdout)
-    sys.stderr.write(result.stderr)
+    sys.stdout.write(result.stdout.decode("utf-8"))
+    sys.stderr.write(result.stderr.decode("utf-8"))
     return result.returncode
 
 

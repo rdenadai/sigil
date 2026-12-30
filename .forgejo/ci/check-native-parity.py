@@ -43,6 +43,10 @@ def check_commands(report: Path) -> None:
         "test_solver_diagnostic_identifies_the_source_obligation": {"native.check"},
         "test_json_has_the_verify_stage": {"native.legacy"},
         "test_new_creates_a_project_that_checks_and_is_formatted": {"native.new", "native.check", "native.fmt"},
+        "test_stdin_that_is_not_utf8_is_an_error": {"native.fmt"},
+        "test_formats_files_in_place_and_leaves_clean_files_alone": {"native.fmt"},
+        "test_config_error_points_into_the_manifest": {"native.lint"},
+        "test_denied_rule_exits_1": {"native.lint"},
         "test_test_uses_the_runner": {"native.test"},
     }
     seen = set()
