@@ -289,6 +289,27 @@ class ResumableState:
         self.callee := callee
         self.child := child
 
+fn short_circuit(node: Node) -> bool:
+    return node.kind == 'LogicalExpression' and node.token.value in ['and', 'or']
+
+fn contains_loop(nodes: list[Node]) -> bool:
+    for node in nodes:
+        if node.kind in ['ForStatement', 'LoopStatement'] or contains_loop(node.children):
+            return true
+    return false
+
+# A value that its statement computed before a request.
+class HeldOperand:
+    pub node: Node
+    pub slot: string
+    pub operand: Operand
+    pub used: bool = false
+
+    fn new(node: Node, slot: string, operand: Operand):
+        self.node = node
+        self.slot = slot
+        self.operand = operand
+
 class ResumableFrames:
     pub keys: list[string] = []
     pub effects: set[string] = {}
@@ -301,11 +322,6 @@ class ResumableFrames:
     fn new():
         self.keys := []
 
-    fn key_set(self) -> set[string]:
-        let found: set[string] = {}
-        for item in self.keys:
-            found.add(item)
-        return found
 
     # The same operations, for the states of one more function.
     fn nested(self) -> ResumableFrames:

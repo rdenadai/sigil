@@ -1,5 +1,7 @@
     chain_input: Option[Node] = None
     chain_operand: Option[Operand] = None
+    resumable_held: list[HeldOperand] = []
+    resumable_needs_hold: bool = false
 
     # Only peel stages that evaluate their receiver first. Placeholder pipes
     # can evaluate earlier arguments before the input and stay on the normal path.
@@ -30,7 +32,8 @@
         let current = node
         # The first call may use a static receiver or an argument binding
         # that has no independently materialized operand.
-        loop self.chain_link(current) and self.chain_link(current.children.get(0)):
+        loop (self.chain_link(current) and self.held_operand(current.children.get(0)) is not HeldOperand and
+              self.chain_link(current.children.get(0))):
             pending.append(current)
             current := current.children.get(0)
         let value = try self.expression(current)
@@ -48,6 +51,10 @@
         return Ok(value)
 
     fn expression(self, node: Node) -> Result[Operand, CodegenError]:
+        if self.resumable_held.len() != 0:
+            let held = self.held_operand(node)
+            if held is HeldOperand:
+                return Ok(self.read_held(held))
         let input = self.chain_input
         if input is Node and node.kind == input.kind and node.token == input.token and node.value == input.value:
             let stored = self.chain_operand
@@ -95,7 +102,8 @@
     fn integer_chain(self, node: Node, kind: string) -> Result[Operand, CodegenError]:
         let pending = [node]
         let left = node.children.get(0)
-        loop left.kind == 'BinaryExpression' and left.token.kind in ['+', '-', '*'] and self.node_kind(left) == kind:
+        loop (left.kind == 'BinaryExpression' and left.token.kind in ['+', '-', '*'] and self.node_kind(left) == kind and
+              self.held_operand(left) is not HeldOperand):
             let info = self.kinds.get(key(left.kind, left.token, left.value))
             if info is not Annotation or info.reference_module != '':
                 break
