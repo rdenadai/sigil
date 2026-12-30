@@ -7,7 +7,7 @@
         if result != '':
             let shown = self.records.shown(receiver, source_types=true)
             self.check_order_effects(receiver, member.token, 'E0362', `Type '{shown}' has no members`)
-        self.annotate(member, result, '@provided-compare')
+        self.annotate(member, result, '@provided-compare', receiver)
         return result
 
     fn single_operand_spread(self, member: Node, receiver: string, signature: Signature) -> string:

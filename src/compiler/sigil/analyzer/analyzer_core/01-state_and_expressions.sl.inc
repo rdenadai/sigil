@@ -395,8 +395,7 @@ export class ScalarAnalysis:
     fn infer_expression(self, node: Node, expected: string) -> string:
         # Keep the large dispatch frame off the stack for long operator chains.
         if node.kind == 'BinaryExpression' or node.kind == 'LogicalExpression':
-            if node.kind == 'BinaryExpression':
-                self.remember_error_code(node)
+            self.remember_error_code(node)
             return self.binary_type(node, expected)
         if node.kind in ['ReceiverMember', 'PipeExpression'] and node.children.get(0).kind == node.kind:
             return self.infer_chain(node, expected)
