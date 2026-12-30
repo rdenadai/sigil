@@ -28,6 +28,13 @@ from tests.frontend.native_check import run_check
         pytest.param("let x = a |> b\n", id="stage-after-failed-value"),
         pytest.param("@log\nfn f() -> None:\n    print(1)\n", id="unknown-decorator"),
         pytest.param("by_title.get('buy', paint).finish()\n", id="top-level-method-call"),
+        pytest.param("self.lines = lines\n", id="value-before-unknown-member"),
+        pytest.param("shop.cart := 1\n", id="member-of-unknown-target"),
+        pytest.param("x++\n", id="increment-of-unknown-name"),
+        pytest.param("names := []\n", id="empty-value-of-unknown-target"),
+        pytest.param("next.add(1)\n", id="member-of-builtin-function"),
+        pytest.param("fn main():\n    print(...)\n", id="print-ellipsis"),
+        pytest.param("fn main():\n    let v = m![a, b]\n", id="every-matrix-element"),
         pytest.param("unsafe:\n    print(1)\n", id="top-level-unsafe"),
     ],
 )
