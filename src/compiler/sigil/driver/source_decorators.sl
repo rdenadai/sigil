@@ -13,6 +13,12 @@ fn generated_routine(name: string, token: Token, returned: Node, body: list[Node
         Node('EffectList', '', token, []),
     ])
 
+# The parser stores a parameterless function with no explicit return
+# type as just its statements. Body length does not distinguish the forms.
+fn compact_routine(node: Node) -> bool:
+    return (node.kind in ['FunctionDeclaration', 'MainDeclaration'] and
+            (node.children.len() == 0 or node.children.get(0).kind != 'Parameters'))
+
 fn decorator_result(subject: Node) -> Option[Node]:
     let at = subject.token
     if subject.kind == 'ClassDeclaration' and subject.children.get(0).children.len() == 0:
@@ -118,6 +124,9 @@ fn lower_decorated(node: Node, routines: map[string, Node], nested: bool) -> lis
     loop subject.kind == 'Decorator':
         decorators.append(subject.children.get(0))
         subject := subject.children.get(1)
+    if subject.kind == 'FunctionDeclaration' and compact_routine(subject):
+        let returned = Node('TypeAnnotation', 'NONE', subject.token, [])
+        subject := generated_routine(subject.value, subject.token, returned, subject.children)
     # Keep nested class decorators intact for the scope diagnostic.
     if nested and subject.kind == 'ClassDeclaration':
         return [node]
@@ -207,7 +216,7 @@ fn lower_decorated(node: Node, routines: map[string, Node], nested: bool) -> lis
     return functions
 
 fn lower_nested_decorators(node: Node, inherited: map[string, Node]) -> Node:
-    if node.kind in ['Block', 'ElseStatement', 'FinallyClause']:
+    if compact_routine(node) or node.kind in ['Block', 'ElseStatement', 'FinallyClause']:
         return Node(node.kind, node.value, node.token, lower_source_decorators(node.children, inherited, nested=true))
     if node.kind in ['FunctionDeclaration', 'MainDeclaration', 'ConditionalStatement', 'IfStatement', 'ElseIfStatement',
                      'LoopStatement', 'ForStatement', 'TryStatement', 'CatchClause', 'ClassDeclaration',
@@ -230,7 +239,7 @@ fn lower_nested_decorators(node: Node, inherited: map[string, Node]) -> Node:
 # The exported syntax is needed only for the structural identity check.
 # Do not export arbitrary private declarations or copy function bodies.
 export fn generic_identity_candidate(node: Node) -> bool:
-    if (node.kind != 'FunctionDeclaration' or node.children.len() < 4 or
+    if (node.kind != 'FunctionDeclaration' or compact_routine(node) or node.children.len() < 4 or
         node.children.get(0).children.len() != 1 or node.children.get(3).children.len() != 1 or
         node.children.get(2).children.len() != 1):
         return false
@@ -248,7 +257,7 @@ export fn lower_source_decorators(nodes: list[Node], inherited: map[string, Node
             let _ = visible.remove(node.value)
     for node in nodes:
         let subject = node.kind == 'ExportDeclaration' and node.value == 'declaration' ? node.children.get(0) : node
-        if subject.kind == 'FunctionDeclaration':
+        if subject.kind == 'FunctionDeclaration' and not compact_routine(subject):
             routines.set(subject.value, subject)
             # A nested declaration sees the same effect contract as a module
             # declaration. Retain only potential decorators and factories.

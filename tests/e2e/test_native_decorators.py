@@ -579,3 +579,23 @@ fn main() -> None:
     assert result.returncode != 0
     assert "E0393" in result.stderr
     assert "'hidden' is declared pure but its decorator can return a function that is not" in result.stderr
+
+
+@E2E_SKIP
+def test_decorated_function_without_explicit_return_type(tmp_path: Path) -> None:
+    result = run_program(
+        tmp_path,
+        """fn identity(wrapped: Callable[None]) -> Callable[None]:
+    return wrapped
+
+@identity
+fn greet():
+    print(42)
+
+fn main():
+    greet()
+""",
+        capture_native_output=True,
+    )
+    assert result.returncode == 0, result.stderr
+    assert result.stdout == "42\n"
