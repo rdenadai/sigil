@@ -106,6 +106,8 @@
     fn statement(self, node: Node) -> Result[bool, CodegenError]:
         if node.kind == 'EffectCleanup':
             return self.block(node.children, scoped=true)
+        if node.kind == 'EffectBoundTry' and node.children.len() == 4:
+            return self.delegated_range_body(node)
         if self.unit.analysis.erased_lemma_statements.contains(constant_site(node)):
             return Ok(false)
         if node.kind == 'FunctionDeclaration':
@@ -421,6 +423,8 @@
         if self.measure_group != '':
             try self.prepare_recursive_measure(signature)
         let body = signature.asynchronous ? self.deferred_body(signature) : signature.body
+        if user_effects(signature) and not signature.asynchronous:
+            body := self.delegated_range(body, signature)
         let returned = try self.block(body, scoped=false)
         if not returned:
             if self.returns != 'none':

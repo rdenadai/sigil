@@ -340,3 +340,43 @@
             parts.set(index, request)
             return Node(subject.kind, subject.value, subject.token, parts)
         return subject
+
+    # Instance folds keep the receiver in slot zero. Advancing a branch
+    # copies its countdown, while field writes remain visible to siblings.
+    fn receiver_loop(self, node: Node, clause: Node, kind: string, computation: Signature,
+                     statements: list[Node], reference: Node) -> Result[Operand, CodegenError]:
+        let iteration = statements.get(0)
+        let finish = statements.get(1)
+        let operation = try self.effect_operation(reference)
+        if (not self.suspension_value(kind) or operation.parameter_types.len() != 0 or
+            not self.suspension_value(operation.return_type) or iteration.children.len() != 3 or
+            finish.kind != 'ReturnStatement' or finish.children.len() != 1 or
+            finish.children.get(0).kind != 'ClassMemberAccess' or finish.children.get(0).value != 'self' or
+            self.node_kind(finish.children.get(0)) != kind or not self.constructor_input(finish.children.get(0))):
+            return Err(unsupported(clause))
+        let bounds = iteration.children.get(1)
+        let bindings = iteration.children.get(0).children
+        let steps = iteration.children.get(2).children
+        if (bounds.kind != 'RangeExpression' or bounds.value != '..' or bounds.children.len() != 2 or
+            bounds.children.get(0).kind != 'IntegerLiteral' or bounds.children.get(0).value != '0' or
+            bounds.children.get(1).kind != 'IntegerLiteral' or not self.positive_loop_count(bounds.children.get(1).value) or
+            bindings.len() != 1 or bindings.get(0).kind != 'IdentifierPattern' or
+            self.references_loop_index(steps, bindings.get(0).value) or steps.len() < 2):
+            return Err(unsupported(iteration))
+        let first = steps.get(0)
+        if first.kind != 'VariableDeclaration' or first.children.len() == 0:
+            return Err(unsupported(first))
+        let request = first.children.get(first.children.len() - 1)
+        if request.kind != 'PerformExpression' or request.children.len() != 1 or self.effect_key(request.children.get(0)) != self.effect_key(reference):
+            return Err(unsupported(request))
+        for index in 1..steps.len():
+            let update = steps.get(index)
+            if (update.kind != 'AssignmentExpression' or update.children.len() != 2 or
+                update.children.get(0).kind != 'ClassMemberAccess' or update.children.get(0).value != 'self' or
+                not self.constructor_input(update.children.get(1))):
+                return Err(unsupported(update))
+        let kinds = [...computation.parameter_types, 'int64']
+        let frame = EffectSuspension(computation, operation, request, [], [], [], 0, [finish], kinds, None)
+        let stage = Node('FeedbackStage', bounds.children.get(1).value, iteration.token, steps)
+        frame.stages := [EffectAppendStage(stage, request)]
+        return self.emit_suspension(node, clause, kind, frame)

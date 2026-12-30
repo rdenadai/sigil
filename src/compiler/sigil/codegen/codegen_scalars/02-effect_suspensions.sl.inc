@@ -102,6 +102,7 @@
         if forwarding is None and not instance:
             commands := self.expose_immediate_clause(commands, computation, subject)
             commands := self.delegated_scope(commands, computation, subject)
+            commands := self.delegated_range(commands, computation)
             commands := self.terminal_handler_body(commands, computation, subject, placeholders=placeholders)
             commands := self.expose_default_calls(commands)
             commands := self.local_suspension_calls(computation, commands, placeholders)
@@ -143,6 +144,11 @@
             return Err(unsupported(clause))
         let reference = clause.children.get(count - 2)
         let operation_key = self.effect_key(reference)
+        if node.children.len() == 2 and wrapped is None and forwarding is None:
+            if instance and statements.len() == 2 and statements.get(0).kind == 'ForStatement':
+                return self.receiver_loop(node, clause, kind, computation, statements, reference)
+            if not instance:
+                statements := self.scalar_cursor_loop(statements)
         if ((node.children.len() == 2 or statements.len() == 3 and statements.get(0).kind == 'EffectLoopResult') and
             forwarding is None and not instance and statements.len() in [3, 4] and
             statements.get(statements.len() - 2).kind == 'ForStatement' and
@@ -251,7 +257,8 @@
                     continue
                 request_node := statement
                 break
-            if wrapped is None and forwarding is None and self.suspension_prefix_control(statement, saved):
+            if (statement.kind == 'ForStatement' and statement.value == '@repeat.clause' or
+                wrapped is None and forwarding is None and self.suspension_prefix_control(statement, saved)):
                 constants := {}
                 prefix.append(statement)
                 continue

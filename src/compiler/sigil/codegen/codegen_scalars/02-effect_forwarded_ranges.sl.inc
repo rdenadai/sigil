@@ -220,7 +220,11 @@
         let used = walker.entry_slot('i1')
         walker.lines.append(`    store i1 false, ptr {used}`)
         let actual = EffectResumption { ...stage, frame: frame, original_used: used }
-        let args = walker.split_clause_arguments(actual, '%environment', 'null', true)
+        let payload = 'null'
+        if initial.kind == 'EffectLoopResult' and initial.value == '@scalar':
+            payload := walker.entry_slot('i32')
+            walker.lines.append(`    store i32 {item.value}, ptr {payload}`)
+        let args = walker.split_clause_arguments(actual, '%environment', payload, true)
         let result = walker.output(`call {ty} @{label}.clause({', '.join(args)})`)
         if cleanup.len() != 0:
             let consumed = walker.output(`load i1, ptr {used}`)
@@ -265,7 +269,21 @@
         let cursor = continuation.output(`load i64, ptr {cursor_address}`)
         continuation.bind_suspension_values('%frame', shape, kinds, bindings, offset=3 - bindings.len())
         continuation.bind_suspension_values('%frame', shape, kinds, [initial], offset=3)
-        if try continuation.block(commands, scoped=false):
+        if initial.kind == 'EffectLoopResult' and initial.value == '@scalar':
+            let labels = LoopLabels { entry: 'advance', exit: 'stop', scope_start: continuation.managed_slots.len(),
+                                      task_scope_depth: continuation.task_scopes.len() }
+            continuation.loops.append(labels)
+            let exits = try continuation.block(commands, scoped=true)
+            let _ = continuation.loops.pop()
+            if not exits:
+                continuation.lines.append('    br label %advance')
+            continuation.lines.append('stop:')
+            let result = continuation.values.get(initial.value)
+            if result is not StorageSlot:
+                return Err(unsupported(initial))
+            try continuation.emit_return_value(continuation.load_slot(result, result.kind))
+            continuation.lines.append('advance:')
+        else if try continuation.block(commands, scoped=false):
             return Err(unsupported(request))
         let slot = continuation.values.get(initial.value)
         if slot is not StorageSlot:
@@ -402,3 +420,23 @@
         let body = Node('Block', '', block.token, [check])
         let parts = [iteration.children.get(0), iteration.children.get(1), body]
         return [seed, Node(iteration.kind, iteration.value, iteration.token, parts), finish]
+
+    # A string visitor can return a fixed scalar after a break or natural
+    # exhaustion. Its snapshot keeps both the byte cursor and scalar index.
+    fn scalar_cursor_loop(self, statements: list[Node]) -> list[Node]:
+        if statements.len() != 2:
+            return statements
+        let iteration = statements.get(0)
+        let finish = statements.get(1)
+        if (iteration.kind != 'ForStatement' or iteration.children.len() != 3 or
+            self.node_kind(iteration.children.get(1)) != 'string' or finish.kind != 'ReturnStatement' or
+            finish.children.len() != 1 or finish.children.get(0).kind != 'IntegerLiteral'):
+            return statements
+        let block = iteration.children.get(2).children
+        if block.len() < 2 or block.get(0).kind != 'VariableDeclaration' or block.get(0).children.len() == 0:
+            return statements
+        let declaration = block.get(0)
+        let request = declaration.children.get(declaration.children.len() - 1)
+        if request.kind != 'PerformExpression' or request.children.len() != 2:
+            return statements
+        return [Node('EffectLoopResult', '@scalar', finish.token, finish.children), iteration, finish]

@@ -540,7 +540,10 @@
         let returned = statements.get(count - 1)
         let kind = routine.return_type
         let constant_result = initial.kind == 'EffectLoopResult'
-        if (not self.suspension_value(kind) or operation.parameter_types.len() != 0 or not self.suspension_type(operation.return_type) or
+        let scalar_cursor = constant_result and initial.value == '@scalar'
+        if scalar_cursor and (operation.parameter_types.len() != 1 or operation.parameter_types.get(0) != 'char'):
+            return Err(unsupported(clause))
+        if (not self.suspension_value(kind) or not scalar_cursor and operation.parameter_types.len() != 0 or not self.suspension_type(operation.return_type) or
             initial.children.len() == 0 or routine.measure_group != '' or routine.asynchronous):
             return Err(unsupported(clause))
         if not constant_result and (initial.kind != 'VariableDeclaration' or self.node_kind(initial) != kind or
@@ -573,14 +576,20 @@
             body := arms.get(0).children.get(1).children
         if body.len() < 2 or body.get(0).kind != 'VariableDeclaration' or body.get(0).value == initial.value:
             return Err(unsupported(repeat_loop))
-        for index in 1..(body.len() - 1):
+        for index in 1..body.len():
             let action = body.get(index)
-            if action.kind != 'CallExpression' or action.value != 'print' or not self.suspension_input_call(action):
+            if scalar_cursor:
+                if not self.suspension_quiet_statement(action, {}, true):
+                    return Err(unsupported(action))
+            else if index + 1 < body.len() and (action.kind != 'CallExpression' or action.value != 'print' or not self.suspension_input_call(action)):
                 return Err(unsupported(action))
         let declaration = body.get(0)
         let request = declaration.children.get(declaration.children.len() - 1)
         let step = body.get(body.len() - 1)
-        if (request.kind != 'PerformExpression' or request.children.len() != 1 or self.effect_key(request.children.get(0)) != operation_key or
+        if (request.kind != 'PerformExpression' or request.children.len() != operation.parameter_types.len() + 1 or
+            self.effect_key(request.children.get(operation.parameter_types.len())) != operation_key or
+            scalar_cursor and (request.children.get(0).kind != 'Identifier' or
+                               request.children.get(0).value != bindings.get(bindings.len() - 1).value) or
             not constant_result and (step.kind != 'AssignmentExpression' or step.children.get(0).kind != 'Identifier' or
             step.children.get(0).value != initial.value or not self.suspension_input_call(step.children.get(1)))):
             return Err(unsupported(repeat_loop))
