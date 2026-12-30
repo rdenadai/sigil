@@ -31,10 +31,7 @@
         let arguments: list[string] = []
         let kind = self.method_value_type(node, member, method.signature, signature, expected, arguments)
         if self.records.base(kind) == 'Callable':
-            self.method_callbacks.set(purity_site(node), MethodCallback {
-                token: node.token, member: member, receiver: receiver, owner: owner.name,
-                is_static: on_class, arguments: arguments
-            })
+            self.method_callbacks.set(purity_site(node), MethodCallback(node.token, member, receiver, owner.name, on_class, arguments))
         if on_class:
             self.annotate(node, kind, '@static-method-value', owner.name, variant=receiver)
         else:

@@ -51,13 +51,21 @@ export record Annotation:
 
 # The callable remembers its receiver, and a generic method can be
 # specialized either explicitly or by the expected callback signature.
-export record MethodCallback:
-    token: Token
-    member: Node
-    receiver: string
-    owner: string
-    is_static: bool
-    arguments: list[string]
+export class MethodCallback:
+    pub token: Token
+    pub member: Node
+    pub receiver: string
+    pub owner: string
+    pub is_static: bool
+    pub arguments: list[string]
+
+    fn new(token: Token, member: Node, receiver: string, owner: string, is_static: bool, arguments: list[string]):
+        self.token = token
+        self.member = member
+        self.receiver = receiver
+        self.owner = owner
+        self.is_static = is_static
+        self.arguments = arguments
 
 export record OpenVariant:
     advice: string
