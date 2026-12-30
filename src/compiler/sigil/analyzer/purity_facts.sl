@@ -19,6 +19,7 @@ export record Cause:
     callee: string = ''
     fact: Fact = Fact { kind: '' }
     help: string = ''
+    bound_type: string = ''
 
 export fn not_effect(fact: Fact) -> bool:
     return fact.kind in ['leak', 'escape', 'result', 'late']

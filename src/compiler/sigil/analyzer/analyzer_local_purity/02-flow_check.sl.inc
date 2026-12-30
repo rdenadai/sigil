@@ -22,6 +22,19 @@
                 let label = self.flow.frames.get(int64(step.callee)).name
                 if label.starts_with('.decorator.') and label.ends_with('.initialize'):
                     continue
+            # A bound operation belongs to the call supplying its type.
+            # Keep the concrete method as the next speaker, omitting the
+            # generic body's intermediate dispatch from the explanation.
+            if step.bound_type != '' and steps.len() > 0:
+                let index = steps.len() - 1
+                let origin = steps.get(index)
+                let unit = self.units.get(origin.home)
+                if unit is ModuleExports:
+                    let actual = unit.layouts.shown(step.bound_type, source_types=true)
+                    let prefix = origin.bound_type == '' ? origin.text.split(' with ').get(0) : origin.text
+                    steps.set(index, Cause { ...origin, text: `{prefix} with {actual}`,
+                                            bound_type: step.bound_type, callee: step.callee })
+                    continue
             steps.append(step)
         if steps.len() == 0:
             steps := trace
@@ -50,7 +63,7 @@
                 note := note == '' ? prefix : `{prefix}; {note}`
             return PurityFailure { token: token, description: `{description}, which can change`, code: 'E0392',
                                    action: first.text, reason: last.text, note: note, copied: self.constants.contains(fact.subject) }
-        if fact.kind in ['parameter', 'capture', 'handler']:
+        if fact.kind in ['parameter', 'capture', 'handler'] and first.bound_type == '':
             code := 'E0391'
             if fact.kind == 'parameter':
                 description := fact.subject == 'self' ? 'changes `self`' : `changes its parameter '{fact.subject}'`

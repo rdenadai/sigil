@@ -37,7 +37,7 @@
                 return given
             let callee = self.flow.create(name)
             callee.around := around
-            self.names.set(callee.index, display)
+            self.names.set(callee.index, name)
             let outer = self.type_arguments
             self.type_arguments := types
             for previous in 0..index:

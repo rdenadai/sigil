@@ -1,7 +1,7 @@
     # The compiler invokes methods implicitly when it shows a value, compares
     # elements, or re-indexes keys after a copy. The receiver can be a subclass.
     fn core_call(self, frame: Frame, site: Node, module_name: string, owner: ClassLayout, method: ClassMethod,
-                 cells: list[int64], overriding: bool = false, receiver_kind: string = '') -> int64:
+                 cells: list[int64], overriding: bool = false, receiver_kind: string = '', bound_type: string = '') -> int64:
         let signature = method.signature
         let offset: int64 = method.is_static ? 0 : 1
         if method.derived != '' and signature.name in ['add', 'negate', 'subtract', 'clone', 'equals', 'hash', 'compare', 'to_string']:
@@ -40,7 +40,7 @@
             text := `{text} with {label}`
         let callee = self.scan_body(signature, owner.module_name, owner.name, types)
         let cause = self.reason(site, module_name, text, `{callee.index}`)
-        let call = LocalCall(callee.index, arguments, cause)
+        let call = LocalCall(callee.index, arguments, Cause { ...cause, bound_type: bound_type })
         call.created := signature.name == 'new'
         call.result := self.flow.arena.make(opaque=true, fresh=callee.done ? self.flow.step : -1)
         self.link_call(frame, callee, call)
@@ -135,7 +135,7 @@
         return ''
 
     fn operate(self, frame: Frame, site: Node, module_name: string, kind: string, operation: string,
-               cells: list[int64]) -> int64:
+               cells: list[int64], argument: string = '') -> int64:
         let unit = self.units.get(module_name)
         let arena = self.flow.arena
         let result = arena.make()
@@ -144,6 +144,11 @@
             return result
         if self.structural(kind, unit, {}) or unit.layouts.base(kind) == 'Matrix':
             return result
+        # A type parameter can stand for the entire container, or just
+        # an element. Keep the first substituted type on that path.
+        let bound_type = argument
+        if bound_type == '' and self.type_arguments.values().contains(kind):
+            bound_type := kind
         let family = unit.layouts.base(kind)
         let members = self.text_parts(kind, unit)
         if members.len() > 0:
@@ -154,7 +159,7 @@
                     if cell >= 0 and family not in ['Option', 'Result', 'Union']:
                         part := arena.field(cell, family == 'tuple' ? `{index}` : '*')
                     parts.append(part)
-                let inner = self.operate(frame, site, module_name, members.get(index), operation, parts)
+                let inner = self.operate(frame, site, module_name, members.get(index), operation, parts, bound_type)
                 if operation == 'clone':
                     let _ = arena.join(arena.field(result, '*'), inner)
             return result
@@ -198,7 +203,7 @@
                 let method = owner.methods.get(operation)
                 if method is ClassMethod:
                     if seen.add(owner.name):
-                        let value = self.core_call(frame, site, module_name, owner, method, cells, receiver_kind=kind)
+                        let value = self.core_call(frame, site, module_name, owner, method, cells, receiver_kind=kind, bound_type=bound_type)
                         if operation in ['clone', 'add', 'subtract', 'negate', 'multiply', 'divide']:
                             let _ = arena.join(result, value)
                     break
