@@ -553,6 +553,7 @@
                 self.records.declare_alias(node)
                 if node.kind == 'RefinementDeclaration':
                     self.records.declare_refinement(node, self.record_identity(node.value))
+        self.resolve_alias_lengths(nodes)
         self.register_effect_names(nodes)
         self.declare_classes(nodes)
         if self.deferred_comptime:

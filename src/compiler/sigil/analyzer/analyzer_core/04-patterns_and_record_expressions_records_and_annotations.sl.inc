@@ -169,6 +169,8 @@
             if self.pending_integer(operand):
                 return Node(node.kind, '?', node.token, node.children)
             let length = self.integer_constant(operand)
+            if length is None and self.literal_arithmetic(operand):
+                return Node(node.kind, '-1', node.token, node.children)
             return length is None ? node : Node(node.kind, string(length ?? 0), node.token, node.children)
         if node.children.len() == 0 or node.kind not in ['TypeAnnotation', 'TypeNamedArgument', 'TypeRowField']:
             return node

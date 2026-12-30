@@ -141,3 +141,29 @@ fn bump() -> int32:
     )
     issues = json.loads(result.stdout)["diagnostics"]
     assert [item["code"] for item in issues] == (["E0380"] if initializer else [])
+
+
+@pytest.mark.parametrize("length", ["1 / 2", "1 // 0", "9223372036854775807 + 1"])
+def test_array_length_rejects_invalid_arithmetic(native_check_binary: Path, tmp_path: Path, length: str) -> None:
+    from tests.frontend.native_check import run_check
+
+    (tmp_path / "main.sl").write_text(f"fn main():\n    let values: array[int8, {length}] = ![]\n")
+    result = run_check(native_check_binary, tmp_path, "--format=json", "main.sl")
+    assert result.returncode == 0, result.stderr
+    diagnostics = json.loads(result.stdout)["diagnostics"]
+    assert [(d["code"], d["line"], d["column"]) for d in diagnostics] == [("E0380", 2, 17)]
+
+
+@pytest.mark.e2e
+def test_alias_array_length_uses_preceding_module_value(native_codegen: Path, tmp_path: Path) -> None:
+    (tmp_path / "main.sl").write_text(
+        """let N = 2
+type Row = array[int32, N]
+fn pair() -> Row:
+    return ![1, 2]
+fn main():
+    print(pair().len())
+"""
+    )
+    result = build_and_run(native_codegen, tmp_path)
+    assert (result.returncode, result.stdout, result.stderr) == (0, "2\n", "")

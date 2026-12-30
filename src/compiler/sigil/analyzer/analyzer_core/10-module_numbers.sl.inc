@@ -126,3 +126,53 @@
                 if known is ConstantValue:
                     self.comptime_pattern_integers(node.children.get(1), known, self.module_numbers)
         return checked
+
+    fn has_array_length(self, node: Node) -> bool:
+        if node.kind == 'ArrayLength':
+            return true
+        for child in node.children:
+            if self.has_array_length(child):
+                return true
+        return false
+
+    fn resolve_alias_lengths(self, nodes: list[Node]) -> None:
+        # Layouts may expand aliases before signature registration. Snapshot
+        # lengths in source order without leaking later names into signatures.
+        let last: int64 = -1
+        for index in 0..nodes.len():
+            let item = nodes.get(index)
+            if item.kind == 'TypeAliasDeclaration' and self.has_array_length(item):
+                last := index
+        if last < 0:
+            return
+        let imported = self.module_numbers
+        let names = self.module_number_names
+        let pending = self.pending_module_values
+        let constants = self.signature_constants
+        let contracts = self.contract_constants
+        self.module_numbers := {}
+        for name, number in imported:
+            self.module_numbers.set(name, number)
+        self.module_number_names := self.copy_fields(names)
+        self.pending_module_values := self.copy_fields(pending)
+        self.signature_constants := {}
+        for name, value in constants:
+            self.signature_constants.set(name, value)
+        self.contract_constants := {}
+        self.signature_phase := true
+        let invoked: set[string] = {}
+        let scanned = false
+        for index in 0..(last + 1):
+            let item = nodes.get(index)
+            if item.kind == 'TypeAliasDeclaration':
+                let target = self.resolve_array_lengths(item.children.get(0))
+                if target is not item.children.get(0):
+                    self.records.declare_alias(Node(item.kind, item.value, item.token, [target]))
+            else if item.kind not in ['FunctionDeclaration', 'MainDeclaration', 'ExternWrapper']:
+                scanned := self.track_module_numbers(item, nodes, invoked, scanned)
+        self.signature_phase := false
+        self.module_numbers := imported
+        self.module_number_names := names
+        self.pending_module_values := pending
+        self.signature_constants := constants
+        self.contract_constants := contracts
