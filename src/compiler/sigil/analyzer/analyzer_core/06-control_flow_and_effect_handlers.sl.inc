@@ -473,6 +473,8 @@
                         'TernaryExpression', 'TestDeclaration', 'TypeAliasDeclaration', 'UnaryExpression',
                         'VariableDeclaration']
 
+    failed_declarations: set[string] = {}
+
     fn analyze_statement(self, node: Node) -> bool:
         if self.scope == '' and self.parent_scopes.len() == 0 and not self.module_initializer_kind(node.kind):
             self.error(node.token, 'E0387', `Top-level {node.kind} is not supported during module initialization`,
@@ -504,7 +506,10 @@
             else:
                 self.declaration(declaration)
         else if node.kind == 'VariableDeclaration' or node.kind == 'ConstantDeclaration':
+            let before = self.errors.len()
             self.declaration(node)
+            if self.errors.len() > before and self.lookup(node.value) < 0:
+                self.failed_declarations.add(`{self.scope}:{node.value}`)
         else if node.kind in ['DestructuringDeclaration', 'DestructuringAssignment']:
             self.destructure(node)
         else if node.kind == 'AssignmentExpression':

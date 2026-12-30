@@ -751,13 +751,14 @@
                 self.check_lemma_arguments()
                 self.check_property_generators()
             self.validate_static_initialization()
-            self.report_large_floats()
             for layout in self.records.ordered:
                 let path: set[string] = {}
                 let recursive = self.records.cycle(layout.name, path)
                 if recursive != '':
                     self.error(layout.token, 'E0379', `Recursive record field involving '{recursive}'`)
                     break
+        # Range checks for independent literals survive errors elsewhere in the body.
+        self.report_large_floats()
         if self.errors.len() == 0:
             self.check_type_flows()
         if self.errors.len() == 0:

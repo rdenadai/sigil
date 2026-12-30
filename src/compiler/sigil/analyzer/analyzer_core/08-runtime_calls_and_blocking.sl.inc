@@ -499,7 +499,8 @@
         return kind
 
     fn unresolved_name(self, name: string) -> bool:
-        return (self.unsupported is None and self.errors.len() == 0 and not self.import_conflict(name) and
+        return (self.unsupported is None and not self.failed_declarations.contains(`{self.scope}:{name}`) and
+                not self.import_conflict(name) and
                 self.records.prelude.get(name) is None and not self.records.named_type(name) and
                 not self.records.contains(name) and self.records.class_types.get(name) is None and
                 self.records.enum_type(name) is None and self.records.protocol_layout(name) is None and

@@ -214,7 +214,7 @@
                     return false
             else if (self.classes.get(family) is None and not self.testable_protocol(part) and
                      self.records.enum_type(part) is None and not part.starts_with('$') and
-                     not self.records.contains(part) and family not in ['list', 'Option', 'Result', 'Union'] and part not in ['none', 'bool', 'byte', 'char', 'int8', 'int32', 'int64', 'float32', 'float64', 'string']):
+                     not self.records.contains(part) and family not in ['list', 'Option', 'Result', 'Union'] and part not in ['none', 'complex', 'bool', 'byte', 'char', 'int8', 'int32', 'int64', 'float32', 'float64', 'string']):
                 return false
         return true
 
