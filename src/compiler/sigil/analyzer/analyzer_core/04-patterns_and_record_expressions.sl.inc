@@ -240,8 +240,7 @@
         return true
 
     fn match_arm(self, arm: Node, subject: string, subject_node: Node, expected: string,
-                 guard_paths: list[map[int64, int64]]) -> string:
-        let names = PatternBindings()
+                 guard_paths: list[map[int64, int64]], names: PatternBindings) -> string:
         let pattern = arm.children.get(0)
         if not self.check_pattern(pattern, subject, names):
             return ''
@@ -352,6 +351,7 @@
         let initial_assigned = self.assigned_fields
         let initialized: list[set[string]] = []
         let assigned: list[set[string]] = []
+        let prior_bindings: list[PatternBinding] = []
         let invalid_arm = false
         for index in 1..node.children.len():
             let arm = node.children.get(index)
@@ -359,7 +359,7 @@
             if irrefutable_arm and family != 'Option' and enumeration is None:
                 let message = union_subject ? 'Match arm can never match: earlier arms cover every member it selects' : 'Match arm is unreachable after an irrefutable pattern'
                 let help = union_subject ? 'Remove the arm, or move it before the arms that cover its members' : ''
-                self.error(pattern.token, 'E0321', message, help=help)
+                self.error(pattern.token, 'E0321', message, help=self.variant_spelling(prior_bindings, help))
                 return ''
             let value = arm.children.get(arm.children.len() - 1)
             let empty = node.kind == 'MatchExpression' and self.needs_collection_context(value, direct=true)
@@ -371,7 +371,8 @@
             self.known_integers := incoming
             self.known_integers := self.copy_integers()
             let missed: list[map[int64, int64]] = []
-            let kind = self.match_variant_arm(arm, subject, operand, empty and place != '' ? place : expected, blocked, missed)
+            let arm_names = PatternBindings()
+            let kind = self.match_variant_arm(arm, subject, operand, empty and place != '' ? place : expected, blocked, missed, arm_names)
             finished.append(self.known_integers)
             if missed.len() != 0:
                 # A failed guard has already evaluated its assignments.
@@ -403,17 +404,19 @@
                             present_arm := present_arm or self.annotation(prior.children.get(1)) == payload
                 if absent_arm and present_arm:
                     self.error(pattern.token, 'E0321', 'Match arm can never match: earlier arms cover every member it selects',
-                               help='Remove the arm, or move it before the arms that cover its members')
+                               help=self.variant_spelling(prior_bindings, 'Remove the arm, or move it before the arms that cover its members'))
                     return ''
             if union_subject and self.covered_union_arm(subject, pattern, patterns):
                 self.error(pattern.token, 'E0321', 'Match arm can never match: earlier arms cover every member it selects',
-                           help='Remove the arm, or move it before the arms that cover its members')
+                           help=self.variant_spelling(prior_bindings, 'Remove the arm, or move it before the arms that cover its members'))
                 return ''
             if enumeration is EnumLayout and unreachable_variant(pattern, subject, enumeration, patterns, self.records):
                 self.error(pattern.token, 'E0321', 'Match arm can never match: earlier arms cover every variant it selects',
-                           help='Remove the arm, or move it before the arms that cover its variants')
+                           help=self.variant_spelling(prior_bindings, 'Remove the arm, or move it before the arms that cover its variants'))
                 return ''
             if arm.children.len() == 2:
+                for binding in arm_names.ordered:
+                    prior_bindings.append(binding)
                 patterns.append(pattern)
                 irrefutable_arm := family == 'tuple' ? self.covers_tuple_pattern(pattern, subject) : irrefutable(pattern)
                 if enum_union and self.selected_pattern_types.contains(constant_site(pattern)):

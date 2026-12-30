@@ -143,15 +143,16 @@
         return false
 
     fn match_variant_arm(self, arm: Node, subject: string, subject_node: Node, expected: string,
-                         blocked: list[tuple[string, string, string]], guard_paths: list[map[int64, int64]]) -> string:
+                         blocked: list[tuple[string, string, string]], guard_paths: list[map[int64, int64]],
+                         names: PatternBindings) -> string:
         if not subject.contains('$'):
-            return self.match_arm(arm, subject, subject_node, expected, guard_paths)
+            return self.match_arm(arm, subject, subject_node, expected, guard_paths, names)
         let pattern = arm.children.get(0)
         let equations: list[tuple[string, string]] = []
         let scoped = GenericParameters()
         self.pattern_variant_equations(pattern, subject, equations, scoped)
         if equations.len() == 0:
-            return self.match_arm(arm, subject, subject_node, expected, guard_paths)
+            return self.match_arm(arm, subject, subject_node, expected, guard_paths, names)
         let previous = self.gadt_equalities
         let inferred = previous.clone()
         for (selected, template) in equations:
@@ -177,7 +178,7 @@
         # The selected variant fixes the payload even when its equation
         # cannot refine an enclosing class parameter in the arm body.
         let selected_subject = class_constraint ? self.records.effective_arm_kind(subject, inferred) : self.gadt_kind(subject)
-        let result = self.match_arm(arm, selected_subject, subject_node, target, guard_paths)
+        let result = self.match_arm(arm, selected_subject, subject_node, target, guard_paths, names)
         let value = arm.children.get(arm.children.len() - 1)
         let place = equalities.len() > 0 and not class_constraint and target != '' and result != ''
         let compatible = not place or self.can_store(target, result, value)

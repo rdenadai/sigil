@@ -55,7 +55,8 @@
             if not self.check_alternative(pattern.children.get(index), subject, alternative):
                 return false
             if not common.agrees(alternative):
-                self.error(pattern.token, 'E0376', 'OR pattern alternatives must define the same bindings')
+                let hint = self.variant_spelling(common.ordered, self.variant_spelling(alternative.ordered, ''))
+                self.error(pattern.token, 'E0376', 'OR pattern alternatives must define the same bindings', help=hint)
                 return false
         for binding in common.ordered:
             if not names.add(binding):
