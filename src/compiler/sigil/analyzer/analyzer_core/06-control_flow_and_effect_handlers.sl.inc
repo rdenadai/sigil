@@ -192,7 +192,7 @@
             if self.finally_depth != 0:
                 self.error(node.token, 'E0371', 'Iterator loops are not allowed inside finally')
                 return
-            if self.records.base(self.expected_return) != 'Result' or self.records.arguments(self.expected_return).get(1) not in [PIPELINE_ERROR_KIND, 'sigil_module_3_std_8_language_4_core___Error']:
+            if not self.accepts_pipeline_failure():
                 self.error(node.token, 'E0369', 'Iterator loops require a return type Result[..., PipelineError] or Result[..., Error]')
                 return
             if object_method != '':

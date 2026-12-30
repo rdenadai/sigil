@@ -375,3 +375,25 @@ fn main() -> Result[None, PipelineError]:
         "10\n[3, 2, 1]\n[1, 2]\n[3, 2, 1]\n['a', 'b']\nany(false, true)\nany(false, false)\n",
         "",
     )
+
+
+@pytest.mark.e2e
+def test_iterator_loop_and_spread_allow_pipeline_error_in_union(native_codegen: Path, tmp_path: Path) -> None:
+    (tmp_path / "main.sl").write_text(
+        """record Wrong:
+    message: string
+
+fn f(values: list[int32]) -> Result[int32, Union[PipelineError, Wrong]]:
+    for value in iter(values):
+        print(value)
+    let items = [...iter(values)]
+    print(items)
+    return Ok(1)
+
+fn main():
+    print(f([1, 2]))
+""",
+        encoding="utf-8",
+    )
+    result = build_and_run(native_codegen, tmp_path)
+    assert (result.returncode, result.stdout, result.stderr) == (0, "1\n2\n[1, 2]\nOk(1)\n", "")

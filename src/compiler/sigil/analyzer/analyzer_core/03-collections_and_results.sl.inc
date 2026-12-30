@@ -1,3 +1,13 @@
+    fn accepts_pipeline_failure(self) -> bool:
+        if self.records.base(self.expected_return) != 'Result':
+            return false
+        let failure = self.records.arguments(self.expected_return).get(1)
+        if failure == 'sigil_module_3_std_8_language_4_core___Error':
+            return true
+        if self.records.protocol_layout(failure) is RecordLayout:
+            return self.records.value_conformance(PIPELINE_ERROR_KIND, failure, self.active_generics) == ''
+        return self.records.accepts(failure, PIPELINE_ERROR_KIND)
+
     fn text_member(self, node: Node, receiver: string, member: Node, shape: Signature, binding: int64,
                    routed_receiver: string = '') -> string:
         let count = member.children.len()
@@ -537,7 +547,7 @@
             if not self.check_iteration_element(element, anchor):
                 return ''
             if family == 'Iterator':
-                if self.records.base(self.expected_return) != 'Result' or self.records.arguments(self.expected_return).get(1) not in [PIPELINE_ERROR_KIND, 'sigil_module_3_std_8_language_4_core___Error']:
+                if not self.accepts_pipeline_failure():
                     self.error(item.token, 'E0369', 'A spread of an iterator requires a return type Result[..., PipelineError] or Result[..., Error]')
                     return ''
                 if self.finally_depth != 0:
