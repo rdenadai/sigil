@@ -385,6 +385,9 @@ export class ExpressionParser:
             'CHAR' => 'CharLiteral'
             'ELLIPSIS' => token.value == '...' ? 'EllipsisLiteral' : ''
             _ => ''
+        # `string`, `byte` and `char` share their token kind with their literals.
+        if token.value in ['string', 'byte', 'char'] and token.end_column - token.column == token.value.len():
+            node_kind := ''
         if node_kind == '':
             let reserved = reserved_message(token)
             return Err(ParseIssue { message: reserved != '' ? reserved : 'Unexpected token in expression', token: token })
