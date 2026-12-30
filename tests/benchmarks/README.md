@@ -216,6 +216,11 @@ modes.
 [Put an HTTP server under load](keepalive/README.md) on many connections: HTTP alone, a router, and JSON, with server
 CPU per request, latency percentiles, throughput and memory.
 
+### Seeded distributions
+
+[The prototype of SEP-103](distributions/README.md): eleven samplers, their replay vectors, statistical checks and
+times.
+
 ## Areas of the stdlib without a workload
 
 The workloads above and `stdlib/` leave these out. A workload is worth its upkeep where programs call an operation in
