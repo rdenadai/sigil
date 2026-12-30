@@ -117,6 +117,6 @@
                 let guard = arm.children.get(1).token
                 let skipped = text == '' ? 'when the value does not match the pattern' : ''.join(['when the value does not match `', text, '`'])
                 let _ = self.merge_paths([OwnershipPath(before, guard, 'when the guard is false'), OwnershipPath(unmatched, guard, skipped)])
-            if self.result.issue is not None or self.result.unsupported is not None:
+            if self.result.unsupported is not None:
                 return false
         return self.merge_paths(paths)

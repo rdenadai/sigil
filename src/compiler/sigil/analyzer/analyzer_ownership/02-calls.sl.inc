@@ -34,7 +34,7 @@
             for variable in self.passed(value):
                 let place = self.places.get(variable.value)
                 if place is OwnedPlace and place.ended is None:
-                    ready.append(variable)
+                    ready.append(Node(variable.kind, variable.value, value.token, []))
         if call is Node and target is Signature:
             for omitted in self.defaults(call, target, values, ready, receiver):
                 values.append(omitted)
@@ -124,13 +124,13 @@
                 self.performed(node.token, performed)
 
     fn hold(self, token: Token, reason: string, depth: int64 = -1) -> None:
-        if self.result.issue is not None or self.result.unsupported is not None:
+        if self.result.unsupported is not None:
             return
         for place in self.places.values():
             if place.ended is not None and (not place.held or place.held_depth <= depth):
                 continue
             if place.word == 'linear' and depth < 0:
-                self.report_unfinished(place, token, `before {reason}`, suspended=true, same_exit=true)
+                self.report_unfinished(place, token, `before {reason}`, suspended=true)
             else:
                 place.held := true
                 place.held_depth := depth

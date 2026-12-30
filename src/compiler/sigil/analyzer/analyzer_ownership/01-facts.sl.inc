@@ -89,6 +89,7 @@ class OwnershipWalker:
     scope: string
     records: RecordLayouts
     evaluating: set[string] = {}
+    reported: set[string] = {}
     builtin_clone: bool
     active_generics: GenericParameters = GenericParameters()
     member_receivers: map[string, string]
@@ -110,12 +111,15 @@ class OwnershipWalker:
         self.iterator_sites = iterator_sites
 
     fn unknown(self, token: Token) -> None:
-        if self.result.issue is None and self.result.unsupported is None:
-            self.result := OwnershipResult { unsupported: token }
+        if self.result.unsupported is None:
+            self.result := OwnershipResult { issue: self.result.issue, unsupported: token }
 
-    fn problem(self, place: OwnedPlace, token: Token, code: string, message: string, help: string = '', suspended: bool = false, same_exit: bool = false) -> None:
-        if (self.result.issue is not None and not same_exit) or self.result.unsupported is not None:
+    fn problem(self, place: OwnedPlace, token: Token, code: string, message: string, help: string = '', suspended: bool = false) -> None:
+        let key = `{place.name}:{place.declared.line}:{place.declared.column}`
+        if self.reported.contains(key) or self.result.unsupported is not None:
             return
+        # A report retires this declaration across all branch snapshots.
+        self.reported.add(key)
         let note = ''.join(['`', place.name, '` is declared on line ', string(place.declared.line)])
         let ended = place.ended
         if suspended:
@@ -125,6 +129,19 @@ class OwnershipWalker:
         else if ended is Token:
             note := `{note} and {place.reason} on line {ended.line}`
         let issue = AnalysisIssue { token: token, code: code, message: ''.join(['`', place.name, '` ', message]), note: note, help: help }
+        self.record_issue(issue)
+
+    fn include_nested(self, checked: OwnershipResult) -> None:
+        let issue = checked.issue
+        if issue is AnalysisIssue:
+            self.record_issue(issue)
+        for more in checked.additional:
+            self.record_issue(more)
+        let missing = checked.unsupported
+        if missing is Token:
+            self.unknown(missing)
+
+    fn record_issue(self, issue: AnalysisIssue) -> None:
         if self.result.issue is None:
             self.result := OwnershipResult { issue: issue }
         else:

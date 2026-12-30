@@ -30,7 +30,7 @@
         for place in path.places.values():
             if outer.get(place.name) is None:
                 if place.ended is None or place.held:
-                    self.report_unfinished(place, path.token, path.reason, same_exit=true)
+                    self.report_unfinished(place, path.token, path.reason)
                 names.append(place.name)
         for name in names:
             path.places.remove(name)

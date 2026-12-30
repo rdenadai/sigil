@@ -42,7 +42,7 @@
                     self.use(variable, 'read')
 
     fn expression(self, node: Node, position: string) -> None:
-        if self.result.issue is not None or self.result.unsupported is not None:
+        if self.result.unsupported is not None:
             return
         if node.kind in ['FunctionDeclaration', 'LambdaExpression']:
             if node.kind == 'FunctionDeclaration':
@@ -53,8 +53,7 @@
             let body = headed ? node.children.get(2).children : node.children
             let routine = Signature(node.value, node.token, parameters, [], 'none', body, self.active_generics)
             let checked = inner.run(routine)
-            if checked.issue is not None or checked.unsupported is not None:
-                self.result := checked
+            self.include_nested(checked)
             return
         if node.kind == 'Identifier':
             self.use(node, position)
@@ -98,7 +97,7 @@
             return
         if node.kind == 'TryExpression':
             self.expression(node.children.get(0), position)
-            if self.result.issue is None and self.result.unsupported is None:
+            if self.result.unsupported is None:
                 self.fail(node, 'this `try`')
             return
         if node.kind == 'Parenthesized':

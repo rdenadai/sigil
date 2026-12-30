@@ -4,7 +4,7 @@
                 return binding.type_name
         return ''
 
-    fn report_unfinished(self, place: OwnedPlace, token: Token, ending: string, suspended: bool = false, same_exit: bool = false) -> None:
+    fn report_unfinished(self, place: OwnedPlace, token: Token, ending: string, suspended: bool = false) -> None:
         if place.word != 'linear':
             return
         let names = self.finishing_methods(place.kind)
@@ -28,10 +28,12 @@
             let owner = place.given_to
             let call = `{owner}({place.name})`
             help := ''.join([help, '. To give it to ', owner, ', call a function with @finishes(', place.name, ') that returns `', call, '`'])
-        self.problem(place, token, 'E0394', `is not finished {ending}`, help=help, suspended=suspended, same_exit=same_exit)
+        self.problem(place, token, 'E0394', `is not finished {ending}`, help=help, suspended=suspended)
 
     fn check_exit(self, token: Token, function_name: string, returned: bool) -> None:
         let ending = returned ? 'when this `return` leaves the function' : ''.join(['at the end of `', function_name, '`'])
+        if function_name == '<handler>' and not returned:
+            ending := 'at the end of this function'
         for place in self.places.values():
             if place.ended is None or place.held:
                 self.report_unfinished(place, returned ? token : place.declared, ending)
@@ -52,11 +54,11 @@
 
     fn body(self, statements: list[Node], signature: Signature) -> bool:
         for node in statements:
-            if self.result.issue is not None or self.result.unsupported is not None:
+            if self.result.unsupported is not None:
                 return false
             if not self.statement(node, signature):
                 return false
-        return self.result.issue is None and self.result.unsupported is None
+        return self.result.unsupported is None
 
     fn condition_name(self, condition: Node) -> string:
         return condition.kind == 'Identifier' ? ''.join(['`', condition.value, '`']) : 'this condition'
@@ -107,7 +109,7 @@
             let path = self.branch(body, signature, next, arm.token, suffix)
             if path is OwnershipPath:
                 paths.append(path)
-            if self.result.issue is not None or self.result.unsupported is not None:
+            if self.result.unsupported is not None:
                 return false
         if not has_else:
             paths.append(OwnershipPath(next, node.children.get(node.children.len() - 1).token, otherwise))
@@ -149,7 +151,7 @@
                         joined.held_depth := place.held_depth
             if joined.ended is not None and not joined.held and open is OwnershipPath:
                 self.report_unfinished(joined, open.token, open.reason)
-        return self.result.issue is None and self.result.unsupported is None
+        return self.result.unsupported is None
 
     fn exit_inner_loop(self, node: Node) -> bool:
         if self.loops.len() == 0:
@@ -176,7 +178,7 @@
                 has_binding := has_binding or binding.value != '_'
             if has_binding:
                 self.stored_names(source, source, false)
-            if self.result.issue is not None or self.result.unsupported is not None:
+            if self.result.unsupported is not None:
                 return false
             if self.iterator_sites.contains(purity_site(node)):
                 # A cursor error can reach the nearest catch or escape the function.
@@ -192,7 +194,7 @@
         let _ = self.loops.pop()
         if path is OwnershipPath:
             cycle.turns.append(path)
-        if self.result.issue is not None or self.result.unsupported is not None:
+        if self.result.unsupported is not None:
             return false
         let optional = bounded or condition.len() > 0
         if optional:

@@ -31,6 +31,17 @@
             return self.repeat_loop(node, signature)
         else if node.kind in ['BreakStatement', 'ContinueStatement']:
             return self.exit_inner_loop(node)
+        else if node.kind in ['YieldStatement', 'YieldFromStatement', 'AbortExpression']:
+            for value in node.children:
+                self.expression(value, 'alias')
+            if node.kind == 'AbortExpression':
+                let path = OwnershipPath(self.snapshot(self.places), node.token, 'when this `abort` leaves the handler')
+                self.travel(path, -1, false, false)
+                return false
+            # A consumer may stop after any yielded value.
+            for place in self.places.values():
+                if place.ended is None or place.held:
+                    self.report_unfinished(place, node.token, 'at this `yield`, which can be the last one')
         else if node.kind == 'ReturnStatement':
             for value in node.children:
                 self.expression(value, 'return')
@@ -54,7 +65,7 @@
                 self.expression(target, 'read')
         else:
             self.expression(node, 'read')
-        return self.result.issue is None and self.result.unsupported is None
+        return self.result.unsupported is None
 
     pub fn run(self, signature: Signature) -> OwnershipResult:
         self.active_generics := signature.generics

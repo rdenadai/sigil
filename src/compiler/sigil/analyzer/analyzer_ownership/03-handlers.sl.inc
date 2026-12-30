@@ -7,12 +7,14 @@
             return
         let identity = self.effect_identity(name)
         let required: list[string] = []
+        let display = name
         for definition in self.catalog.values():
             if definition.canonical == identity:
+                display := definition.name
                 for operation in definition.operations.keys():
                     required.append(operation)
                 break
-        let text = ''.join(['a call that performs `', name, '`'])
+        let text = ''.join(['a call that performs `', display, '`'])
         self.hold_for(token, text, identity, required)
 
     # The outermost handler needed to cover the operation set determines
@@ -60,8 +62,8 @@
                 body.append(clause.children.get(offset))
             let handler = Signature('<handler>', clause.token, [], [], 'none', body, GenericParameters())
             let checked = inner.run(handler)
-            if checked.issue is not None or checked.unsupported is not None:
-                self.result := checked
+            self.include_nested(checked)
+            if checked.unsupported is not None:
                 return
             for (token, text, name, operations) in inner.outward:
                 self.hold_for(token, text, name, operations)

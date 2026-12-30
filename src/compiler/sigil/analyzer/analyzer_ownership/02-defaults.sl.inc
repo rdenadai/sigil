@@ -39,7 +39,7 @@
             let value = self.at_call(parameter.children.get(1), names, call.token)
             self.expression(value, 'read')
             self.evaluating.remove(key)
-            if self.result.issue is not None or self.result.unsupported is not None:
+            if self.result.unsupported is not None:
                 return extra
             let passed = self.passed(value)
             if passed.len() > 0:
