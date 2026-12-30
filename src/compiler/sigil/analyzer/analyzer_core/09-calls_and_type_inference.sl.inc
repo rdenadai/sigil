@@ -465,7 +465,7 @@
                     let fixed = self.integer_constant(value)
                     if fixed is int64:
                         if not fits_integer(target, fixed):
-                            self.error(value.token, 'E0380', `Value {fixed} out of range for {target}`)
+                            self.error(self.signed_choice_site(value, value.token), 'E0380', `Value {fixed} out of range for {target}`)
                             return false
                         self.annotate(value, target, '@junction-number', string(fixed))
                         return true
@@ -499,7 +499,7 @@
         if value.kind == 'Parenthesized' and value.children.len() == 1:
             return self.fit_int8_expression(value.children.get(0), sign, anchor)
         if value.kind == 'UnaryExpression' and value.token.kind in ['+', '-']:
-            return self.fit_int8_expression(value.children.get(0), value.token.kind == '-' ? -sign : sign, anchor)
+            return self.fit_int8_expression(value.children.get(0), value.token.kind == '-' ? -sign : sign, self.signed_choice_site(value, anchor))
         if value.kind == 'TernaryExpression':
             let left = self.fit_int8_expression(value.children.get(1), sign, anchor)
             if left is None or not (left ?? false):
@@ -526,6 +526,8 @@
         if target == 'int8' and integer_type(actual) and argument_rank(value) >= 2:
             let fits = self.fit_int8_expression(value, 1, value.token)
             if fits is bool:
+                if fits and value.kind in ['MatchExpression', 'TernaryExpression'] and not self.place_numeric_literals(target, actual, value):
+                    return ''
                 return fits ? target : ''
         if target == 'list[int8]' and self.records.base(actual) == 'list' and value.kind == 'ListLiteral':
             for item in value.children:
@@ -533,7 +535,7 @@
                     return actual
                 if not self.fits_narrow_literal('int8', item):
                     return ''
-            return target
+            return self.place_numeric_literals(target, actual, value) ? target : ''
         if (target != actual and self.records.base(target) in ['list', 'array', 'set', 'tuple', 'map'] and
             self.can_place_numeric_literals(target, actual, value)):
             return self.place_numeric_literals(target, actual, value) ? target : ''

@@ -1,3 +1,50 @@
+    # conversions.sign_arms: a sign before a choice of numeric literals
+    # belongs to each selected value. In particular, int8 can represent
+    # -128 even though its positive magnitude does not fit.
+    fn sign_choice_arms(self, node: Node, written: Option[Token] = None) -> None:
+        let choice = node.children.get(0)
+        loop choice.kind == 'Parenthesized':
+            choice := choice.children.get(0)
+        if choice.kind == 'UnaryExpression' and choice.token.kind == '-':
+            self.sign_choice_arms(choice)
+        if choice.kind not in ['TernaryExpression', 'MatchExpression'] or argument_rank(choice) == 0:
+            return
+        # Keep the condition, patterns and guards. Each value needs its
+        # own token location so that its type and constant do not collide
+        # with the annotations of a different arm.
+        let at = written ?? node.token
+        if choice.kind == 'TernaryExpression':
+            for index in 1..3:
+                choice.children.set(index, self.signed_choice_arm(choice.children.get(index), at))
+        else:
+            for index in 1..choice.children.len():
+                let arm = choice.children.get(index)
+                let last = arm.children.len() - 1
+                arm.children.set(last, self.signed_choice_arm(arm.children.get(last), at))
+        node.kind := choice.kind
+        node.value := choice.value
+        node.token := choice.token
+        node.children := choice.children
+
+    fn signed_choice_arm(self, value: Node, at: Token) -> Node:
+        let operand = value
+        loop operand.kind == 'Parenthesized':
+            operand := operand.children.get(0)
+        if operand.kind == 'UnaryExpression' and operand.token.kind == '-':
+            return operand.children.get(0)
+        let sign = Token { ...operand.token, kind: '-', value: '-' }
+        let arm = Node('UnaryExpression', '-', sign, [operand])
+        if operand.kind in ['TernaryExpression', 'MatchExpression']:
+            self.sign_choice_arms(arm, at)
+        else:
+            self.signed_choice_sites.set(constant_site(arm), at)
+        return arm
+
+    fn signed_choice_site(self, node: Node, fallback: Token) -> Token:
+        if node.kind == 'UnaryExpression' and node.token.kind == '-' and self.signed_choice_sites.len() > 0:
+            return self.signed_choice_sites.get(constant_site(node), fallback)
+        return fallback
+
     fn is_numeric_choice(self, node: Node, target: string) -> bool:
         if target not in ['int8', 'int32', 'int64', 'float32', 'float64']:
             return false

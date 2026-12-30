@@ -507,6 +507,8 @@
             return target
         if floating_type(target) and compatible(target, actual):
             if target == 'float64' and actual == 'float32' and rank == 1:
+                if self.literal_arithmetic(value) and value.kind in ['BinaryExpression', 'Parenthesized', 'UnaryExpression']:
+                    return self.widen_float_arithmetic(value) ? target : ''
                 let _ = self.adapt_junction_operand(value, actual, target)
             return target
         return actual

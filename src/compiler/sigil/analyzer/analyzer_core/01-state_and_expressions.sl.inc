@@ -203,6 +203,7 @@ export class ScalarAnalysis:
     matrix_shapes: map[string, list[int64]] = {}
     failed_integer_paths: list[map[int64, int64]] = []
     large_floats: map[string, LargeFloat] = {}
+    signed_choice_sites: map[string, Token] = {}
     member_receivers: map[string, string] = {}
     distributed_calls: set[string] = {}
     ownership_iterators: set[string] = {}
@@ -315,6 +316,8 @@ export class ScalarAnalysis:
         let input = self.pipe_input
         if input is Node and node.token == input.token and node.kind == input.kind and node.value == input.value:
             return self.place_pipe_input(node, expected)
+        if node.kind == 'UnaryExpression' and node.token.kind == '-':
+            self.sign_choice_arms(node)
         let conditional = self.constructor and node.kind in ['CoalesceExpression', 'LogicalExpression', 'TernaryExpression', 'MatchExpression']
         if conditional:
             self.conditional_value_depth += 1

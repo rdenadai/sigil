@@ -572,7 +572,7 @@
         let value = signed_integer_literal(node)
         if value is None or fits_integer(kind, value ?? 0):
             return true
-        self.error(anchor ?? node.token, 'E0380', `Value {value ?? 0} out of range for {kind}`)
+        self.error(anchor ?? self.signed_choice_site(node, node.token), 'E0380', `Value {value ?? 0} out of range for {kind}`)
         return false
 
     fn unary_type(self, node: Node, expected: string = '') -> string:
