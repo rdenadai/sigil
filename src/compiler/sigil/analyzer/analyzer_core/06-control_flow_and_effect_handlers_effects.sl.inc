@@ -239,7 +239,10 @@
                           self.records.arguments(expected).get(0) : expected)
             let wraps = self.records.base(expected) in ['Option', 'Union']
             if (wraps and not explicit_literal) or not self.can_store(target, result, subject):
-                self.error(subject.token, 'E0300', `The generator gives {self.records.shown(result)}, not {self.records.shown(expected)}`)
+                let wanted = self.records.shown(expected, source_types=true)
+                let tick = '`'
+                let hint = wraps ? `Call a function that returns {wanted}: give its value a name with {tick}let value: {wanted} = ...{tick}, then return that` : ''
+                self.error(subject.token, 'E0300', `The generator gives {self.records.shown(result, source_types=true)}, not {wanted}`, help=hint)
                 return ''
             result := expected
         for index in 1..node.children.len():
