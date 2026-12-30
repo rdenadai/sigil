@@ -111,6 +111,10 @@
             if name.starts_with('std.') and name != home:
                 continue
             for signature in unit.proof_functions.values():
+                # Foreign bodies have no Sigil globals. Calls still account
+                # for escapes of any arguments in scan_native.
+                if signature.c_import_name != '' or signature.native_intrinsic != '':
+                    continue
                 let _ = self.scan_body(signature, name, '')
             for owner in unit.class_catalog.values():
                 if owner.module_name != name:

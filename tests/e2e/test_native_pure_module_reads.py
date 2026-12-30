@@ -59,3 +59,23 @@ fn main() -> None:
     assert result.returncode != 0
     assert code in result.stderr
     assert "static field 'K." in result.stderr
+
+
+@pytest.mark.parametrize("write", [False, True])
+def test_foreign_declarations_do_not_hide_module_writers(tmp_path: Path, write: bool) -> None:
+    source = """extern 'C' fn abs(x: int32) -> int32 & {}
+let base = 1
+pure fn read() -> int32:
+    return base
+fn main():
+    print(read())
+"""
+    if write:
+        source += "    base += 1\n"
+    result = run_program(tmp_path, source, capture_native_output=True)
+    if write:
+        assert result.returncode != 0
+        assert "E0392" in result.stderr
+    else:
+        assert result.returncode == 0, result.stderr
+        assert result.stdout == "1\n"
