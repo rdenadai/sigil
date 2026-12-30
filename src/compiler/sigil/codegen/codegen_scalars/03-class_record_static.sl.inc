@@ -10,7 +10,7 @@
         let selected = signature
         let callee = symbol(template.scope, name)
         if member.value == 'from_json' and signature.generics.names.len() != 0:
-            let codec = self.specialize_json_codec(signature, template.name)
+            let codec = self.specialize_derived_function(signature, template.name)
             selected := codec.signature
             callee := codec.label
         let arguments = try self.call_arguments(member, selected, template.scope, callee)

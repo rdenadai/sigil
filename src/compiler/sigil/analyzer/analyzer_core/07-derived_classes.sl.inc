@@ -18,6 +18,19 @@
         if names.len() == 0 and not c_layout:
             return node
         if names.len() != 0:
+            if subject.kind in ['RecordDeclaration', 'EnumDeclaration']:
+                for requested in names:
+                    let name = requested.value
+                    if name in ['Multipliable', 'Divisible']:
+                        self.error(requested.token, 'E0410', `'{name}' cannot be derived`,
+                                   note='A type decides what the product or the quotient of two of its values is',
+                                   help='The protocols are Stringable, Equatable, Hashable, Comparable, Cloneable, Addable, Subtractable, Negatable, Default')
+                        return subject
+                    if subject.kind == 'EnumDeclaration' and name in ['Addable', 'Subtractable', 'Negatable']:
+                        self.error(requested.token, 'E0410', `An enum cannot derive {name}`,
+                                   note='Two values can hold different variants, which have no common fields',
+                                   help='Write a function that says what each pair of variants gives')
+                        return subject
             if subject.kind == 'RecordDeclaration':
                 let defaults = false
                 for requested in names:
@@ -226,8 +239,7 @@
             return problem is CloneProblem ? problem.note : ''
         if method.derived == 'Default':
             return self.derived_default_problem(kind, {})
-        let scalar = numeric_type(kind) and kind not in ['byte', 'complex']
-        return scalar or self.records.has_core_method(kind, name) ? '' : `Values of type {shown} have no '{name}'`
+        return self.records.value_conformance(kind, method.derived, active) == '' ? '' : `Values of type {shown} have no '{name}'`
 
     fn derived_default_problem(self, kind: string, pending: set[string]) -> string:
         let refined = self.records.refinements.get(kind)

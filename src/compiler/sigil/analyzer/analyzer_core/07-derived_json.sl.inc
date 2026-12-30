@@ -101,13 +101,13 @@
             let generated = self.derived_source_node(routine, names, defaults, offset)
             if routine.value == 'write_codec' and parameters.len() != 0:
                 let children = [generated.children.get(0), generated.children.get(1), generated.children.get(2),
-                                self.json_codec_parameters(node.children.get(0), layout.generics, requirement),
+                                self.derived_parameters(node.children.get(0), layout.generics, requirement),
                                 generated.children.get(4)]
                 generated := Node(generated.kind, generated.value, generated.token, children)
             routines.append(generated)
         return routines
 
-    fn json_codec_parameters(self, original: Node, declared: GenericParameters, requirement: string) -> Node:
+    fn derived_parameters(self, original: Node, declared: GenericParameters, requirement: string) -> Node:
         let parameters: list[Node] = []
         for parameter in original.children:
             if self.records.covers(`${parameter.value}`, requirement, declared):

@@ -249,7 +249,12 @@
                 if implementation is ClassMethod and not implementation.signature.blocking and not implementation.signature.asynchronous:
                     return ''
             return bound_failure(self.shown(actual), protocol_name)
-        if arithmetic != '' and self.record_arithmetic(actual, arithmetic) is Signature:
+        if arithmetic != '' and layout is RecordLayout and self.record_arithmetic(actual, arithmetic) is Signature:
+            let bindings = self.bindings(layout, actual)
+            for field in layout.fields:
+                let kind = self.substitute(field.kind, bindings)
+                if kind == actual or self.value_conformance(kind, required, active) != '':
+                    return `Field '{layout.source_name}.{field.name}': Values of type {self.shown(kind)} have no '{arithmetic}'`
             return ''
         if arithmetic not in ['', 'negate'] and self.base(actual) == 'Matrix':
             let element = self.arguments(actual).get(0)
@@ -265,7 +270,7 @@
             'Hashable' => self.hashable(actual, active, 0)
             'Comparable' => numeric_type(actual) and actual != 'complex' or actual in ['string', 'char']
             'Sized' => actual == 'string' or self.base(actual) in ['list', 'set', 'map', 'array', 'tuple', 'tuple...']
-            'Addable' => numeric_type(actual) or actual == 'string'
+            'Addable' => numeric_type(actual)
             'Subtractable' => numeric_type(actual)
             'Multipliable' => numeric_type(actual)
             'Divisible' => floating_type(actual) or actual == 'complex'

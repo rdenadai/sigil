@@ -265,6 +265,13 @@
                 self.error(node.token, 'E0300',
                            `Cannot perform operation '{operator}' between {self.records.shown(left)} and {self.records.shown(right)}`)
                 return ''
+            let protocol_name = method == 'add' ? 'Addable' : 'Subtractable'
+            let problem = self.records.value_conformance(left, protocol_name, self.active_generics)
+            if problem != '':
+                self.error(node.token, 'E0300',
+                           `Cannot perform operation '{operator}' between {self.records.shown(left)} and {self.records.shown(right)}`,
+                           note=problem)
+                return ''
             if not distributed:
                 self.annotate(node, left, '@record-arithmetic', method)
             return left

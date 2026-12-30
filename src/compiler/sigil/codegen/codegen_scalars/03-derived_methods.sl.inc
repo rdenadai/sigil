@@ -254,12 +254,24 @@
 
     fn lower_core_arithmetic(self, receiver: Operand, name: string, args: list[Operand], node: Node) -> Result[Operand, CodegenError]:
         let kind = receiver.kind
+        let storage = refinement_storage(kind)
+        if storage != kind:
+            let raw = Operand { kind: storage, value: receiver.value }
+            let operands: list[Operand] = []
+            for argument in args:
+                operands.append(Operand { kind: storage, value: argument.value })
+            let result = try self.lower_core_arithmetic(raw, name, operands, node)
+            return self.check_refined_operand(node, kind, result)
         let template = self.layouts.record_layout(kind)
         if template is LoweredRecord:
             let member = record_static_name(template.source_name, name)
-            if self.signatures.get(qualified(template.scope, member)) is not Signature:
+            let signature = self.signatures.get(qualified(template.scope, member))
+            if signature is not Signature:
                 return Err(unsupported(node))
-            return Ok(self.object_invoke(symbol(template.scope, member), kind, [receiver, ...args]))
+            if signature.generics.names.len() == 0:
+                return Ok(self.object_invoke(symbol(template.scope, member), kind, [receiver, ...args]))
+            let callee = self.specialize_derived_function(signature, kind)
+            return Ok(self.object_invoke(callee.label, kind, [receiver, ...args]))
         let layout = self.layouts.object_layout(kind)
         if layout is LoweredClass:
             let method = layout.method(name)
