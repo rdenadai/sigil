@@ -507,6 +507,8 @@
                 target := target.children.get(1)
             if target.kind == 'ClassDeclaration':
                 self.error(target.token, 'E0371', 'Class decorators are only supported at module scope')
+            else if target.kind == 'FunctionDeclaration':
+                self.local_function(target, decorators=node)
             else:
                 self.skip(node.token)
         else if node.kind == 'FunctionDeclaration':

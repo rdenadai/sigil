@@ -1,7 +1,7 @@
     fn captured_local(self, index: int64) -> bool:
         return index >= 0 and index < self.local_function_floor and self.bindings.get(index).scope != 'module'
 
-    fn local_function(self, node: Node) -> None:
+    fn local_function(self, node: Node, decorators: Option[Node] = None) -> None:
         let name = node.value
         if self.local_names.get(name) is not None:
             self.error(node.token, 'E0360', `Function '{name}' already declared`)
@@ -27,9 +27,6 @@
             required := declared
             let header = node.children.get(3)
             if header.children.len() > 0:
-                if asynchronous:
-                    self.skip(header.token)
-                    return
                 generics := self.generic_names(header, node.token)
                 self.shadow_generic_names(available, generics)
                 available := self.combined_generics(available, generics)
@@ -79,6 +76,20 @@
         let address = generics.names.len() == 0 ? '@local-function' : '@local-generic-function'
         let parent = generics.names.len() == 0 ? '' : self.local_generic_owner
         self.annotate(node, closure_kind, address, parent, binding_index=binding, variant=','.join(generics.names))
+        if decorators is Node:
+            # Check against the open callable. Each concrete instantiation
+            # later binds its own decorator result, just like module functions.
+            let expected = self.records.apply_type('Callable', [closure_kind, closure_kind])
+            let wrapper = decorators
+            self.active_generics := available
+            loop wrapper.kind == 'Decorator':
+                let expression = wrapper.children.get(0)
+                let binding_node = Node('DecoratorValue', '', expression.token, [node, expression])
+                let actual = self.check_decorator_signature(binding_node, expression, expected)
+                if actual == '':
+                    break
+                wrapper := wrapper.children.get(1)
+            self.active_generics := before_generics
         # Keep the signature visible when the body has an invalid clause,
         # so later calls do not produce a second, unrelated unknown name.
         for clause in leading_contracts(block.children):
@@ -267,3 +278,42 @@
             if selected != name:
                 inner.names.set(index, selected)
                 inner.aliases.set(name, selected)
+
+    fn check_decorator_signature(self, node: Node, expression: Node, target: string) -> string:
+        let routine = self.top_level_routine(expression)
+        # Applying the decorator executes its code, not the wrapped body.
+        if routine is Signature and self.own_routine(routine):
+            self.statics.depend(`function:{routine.name}`)
+        let actual = ''
+        if routine is Signature and routine.generics.names.len() != 0:
+            if routine.parameters.len() != 1 or routine.asynchronous or routine.c_import_name != '' or routine.native_intrinsic != '':
+                self.error(expression.token, 'E0384', 'A generic decorator must take one argument and return its type')
+                return ''
+            let types = self.records.arguments(target)
+            let input = Node('TupleCallPart', types.get(0), expression.token, [])
+            let first = self.specialized_calls.len()
+            let invocation = Node('DecoratorApplication', routine.name, expression.token, [input])
+            let returned = self.call_signature(invocation, routine, types.get(1),
+                                                explicit_types=self.routine_reference_types(expression), origin=node)
+            if returned == '':
+                return ''
+            let parameter = types.get(0)
+            for index in first..self.specialized_calls.len():
+                let call = self.specialized_calls.get(index)
+                if call.kind == node.kind and call.token == node.token:
+                    parameter := call.types.get(0)
+                    break
+            let family = callable_effect_family(`fn:{routine.name}`, routine.effects)
+            actual := self.records.apply_type(family, [parameter, returned])
+            self.annotate(node, actual, routine.module_name, routine.name)
+        else:
+            actual := self.expression_type(expression, target)
+        if actual == '':
+            return ''
+        if (not self.records.accepts(target, actual) or
+            (target.contains('PureCallable[') or actual.contains('PureCallable[')) and
+            self.records.arguments(target) != self.records.arguments(actual)):
+            let kind = self.records.base(self.records.arguments(target).get(0)) == 'ClassValue' ? 'Class' : 'Function'
+            self.error(expression.token, 'E0384', `{kind} decorator must accept and return the same {kind.lower()} value type`)
+            return ''
+        return actual

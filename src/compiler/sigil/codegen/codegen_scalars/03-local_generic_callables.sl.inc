@@ -135,3 +135,54 @@
             let closure = self.packed_callable(variant.kind, variant.routine.label, environment)
             self.bind_local_callable(variant.binding, Operand { ...closure, owned: position == 0 }, variant.routine)
         return Ok(None)
+
+    # Bind the original closure before evaluating the decorators. The
+    # specializations may share a capture environment but each slot owns
+    # a separate reference and may receive a different replacement.
+    fn decorated_local_declaration(self, node: Node) -> Result[None, CodegenError]:
+        let wrappers: list[Node] = []
+        let target = node
+        loop target.kind == 'Decorator':
+            let expression = target.children.get(0)
+            wrappers.append(Node('DecoratorValue', '', expression.token, [node, expression]))
+            target := target.children.get(1)
+        if target.kind != 'FunctionDeclaration':
+            return Err(unsupported(node))
+        let info = self.kinds.get(key(target.kind, target.token, target.value))
+        if info is not Annotation:
+            return Err(unsupported(target))
+        try self.declare_local_callable(target)
+        if info.reference_module != '@local-generic-function':
+            return self.apply_local_wrappers(target.value, wrappers)
+        let previous = self.substitutions
+        for context in try self.generic_local_contexts(target, info):
+            let name = self.generic_local_slot_name(info.binding_index, context.arguments)
+            self.substitutions := context.substitutions
+            let applied = self.apply_local_wrappers(name, wrappers)
+            self.substitutions := previous
+            try applied
+        return Ok(None)
+
+    fn apply_local_wrappers(self, name: string, wrappers: list[Node]) -> Result[None, CodegenError]:
+        let slot = self.values.get(name)
+        if slot is not StorageSlot:
+            return Err(unsupported(wrappers.get(0)))
+        let decorators: list[Operand] = []
+        for wrapper in wrappers:
+            let decorator = try self.expression(wrapper)
+            if has_callable_user_effects(decorator.kind):
+                return Err(unsupported(wrapper))
+            decorators.append(Operand { kind: decorator.kind, value: self.retain(decorator), owned: true })
+        let current = self.output(`load {CALLABLE_VALUE}, ptr {slot.address}`)
+        loop decorators.len() > 0:
+            let decorator = decorators.get(decorators.len() - 1)
+            let _ = decorators.pop()
+            let callee = self.output(`extractvalue {CALLABLE_VALUE} {decorator.value}, 0`)
+            let env = self.output(`extractvalue {CALLABLE_VALUE} {decorator.value}, 1`)
+            let args = `ptr {env}, ptr {self.effect_handlers}, ptr {self.effect_signal}, {CALLABLE_VALUE} {current}`
+            let replacement = self.output(`call {CALLABLE_VALUE} {callee}({args})`)
+            self.release(decorator)
+            self.release(Operand { kind: slot.kind, value: current, owned: true })
+            current := replacement
+        self.lines.append(`    store {CALLABLE_VALUE} {current}, ptr {slot.address}`)
+        return Ok(None)

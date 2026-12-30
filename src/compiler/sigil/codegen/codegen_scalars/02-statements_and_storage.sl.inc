@@ -112,6 +112,9 @@
             return self.delegated_range_body(node)
         if self.unit.analysis.erased_lemma_statements.contains(constant_site(node)):
             return Ok(false)
+        if node.kind == 'Decorator':
+            try self.decorated_local_declaration(node)
+            return Ok(false)
         if node.kind == 'FunctionDeclaration':
             try self.declare_local_callable(node)
             return Ok(false)

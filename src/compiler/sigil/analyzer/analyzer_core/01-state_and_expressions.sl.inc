@@ -375,43 +375,7 @@ export class ScalarAnalysis:
             let expression = node.children.get(1)
             if target == '':
                 return ''
-            let routine = self.top_level_routine(expression)
-            # Applying the decorator executes its code, not the wrapped body.
-            if routine is Signature and self.own_routine(routine):
-                self.statics.depend(`function:{routine.name}`)
-            let actual = ''
-            if routine is Signature and routine.generics.names.len() != 0:
-                if routine.parameters.len() != 1 or routine.asynchronous or routine.c_import_name != '' or routine.native_intrinsic != '':
-                    self.error(expression.token, 'E0384', 'A generic decorator must take one argument and return its type')
-                    return ''
-                let types = self.records.arguments(target)
-                let input = Node('TupleCallPart', types.get(0), expression.token, [])
-                let first = self.specialized_calls.len()
-                let invocation = Node('DecoratorApplication', routine.name, expression.token, [input])
-                let returned = self.call_signature(invocation, routine, types.get(1),
-                                                    explicit_types=self.routine_reference_types(expression), origin=node)
-                if returned == '':
-                    return ''
-                let parameter = types.get(0)
-                for index in first..self.specialized_calls.len():
-                    let call = self.specialized_calls.get(index)
-                    if call.kind == node.kind and call.token == node.token:
-                        parameter := call.types.get(0)
-                        break
-                let family = callable_effect_family(`fn:{routine.name}`, routine.effects)
-                actual := self.records.apply_type(family, [parameter, returned])
-                self.annotate(node, actual, routine.module_name, routine.name)
-            else:
-                actual := self.expression_type(expression, target)
-            if actual == '':
-                return ''
-            if (not self.records.accepts(target, actual) or
-                (target.contains('PureCallable[') or actual.contains('PureCallable[')) and
-                self.records.arguments(target) != self.records.arguments(actual)):
-                let kind = self.records.base(self.records.arguments(target).get(0)) == 'ClassValue' ? 'Class' : 'Function'
-                self.error(expression.token, 'E0384', `{kind} decorator must accept and return the same {kind.lower()} value type`)
-                return ''
-            return actual
+            return self.check_decorator_signature(node, expression, target)
         if node.kind == 'TupleCallPart':
             return node.value
         if node.kind == 'DerivedDefaultValue':
