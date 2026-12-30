@@ -31,7 +31,9 @@
         return self.output(`call i64 @.sigil.list.len(ptr {receiver})`)
 
     fn store_element(self, slot: string, kind: string, value: string) -> None:
-        let data = refinement_storage(kind) == 'bool' ? self.output(`zext i1 {value} to i8`) : value
+        # A void call has no SSA value, but None occupies one byte when
+        # passed to an element callback, including a junction write.
+        let data = kind == 'none' ? '0' : refinement_storage(kind) == 'bool' ? self.output(`zext i1 {value} to i8`) : value
         self.lines.append(`    store {self.layouts.element_storage_type(kind)} {data}, ptr {slot}`)
 
     fn load_element(self, slot: string, kind: string) -> string:
