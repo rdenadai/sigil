@@ -440,3 +440,39 @@ fn main() -> None:
     execution = build_and_run(native_codegen, tmp_path)
     expected = "second\nindex\nsecond!\nthird\nkey\nthird!\nnone\nnone!\n"
     assert (execution.returncode, execution.stdout, execution.stderr) == (0, expected, "")
+
+
+@pytest.mark.parametrize(
+    ("statement", "codes"),
+    [
+        ("let a = Ok([])", ["E0373"]),
+        ("let a = Bag { items: [] }", ["E0373"]),
+        ("let a: Union[list[int32], list[string]] = []", ["E0373"]),
+        ("print((flag ? None : []) ?? [])", ["E0373", "E0373"]),
+        ("let a: list[int32] = ![]", ["E0300"]),
+        ("let a: map[string, int32] = []", ["E0300"]),
+        ("let a = wide_only(...([],))", ["E0307"]),
+        ("let a: Union[list[int8], list[Word]] = [-129]", ["E0300"]),
+    ],
+)
+def test_open_collection_diagnostics_keep_the_consuming_place(
+    native_check_binary: Path, tmp_path: Path, capsys: pytest.CaptureFixture[str], statement: str, codes: list[str]
+) -> None:
+    import json
+
+    from src.cli.command import main as check
+    from tests.frontend.native_check import run_check
+
+    entry = tmp_path / "main.sl"
+    entry.write_text(
+        "type Word = string where len(value) > 0\n"
+        "record Bag[A]:\n    items: list[A]\n"
+        "fn wide_only(a: int64) -> int64:\n    return a\n"
+        f"fn run(flag: bool) -> None:\n    {statement}\n"
+    )
+    assert check(["check", "--format=json", str(entry)]) == 0
+    expected = json.loads(capsys.readouterr().out)["diagnostics"]
+    assert [issue["code"] for issue in expected] == codes
+    result = run_check(native_check_binary, tmp_path, "--format=json", "main.sl")
+    assert (result.returncode, result.stderr) == (0, "")
+    assert json.loads(result.stdout)["diagnostics"] == expected
