@@ -134,15 +134,33 @@ def annotation_kind(node: ASTNode | None) -> tuple[TokenAnnotationTypes, str | N
 
 
 def type_tree(part: ASTNode) -> ASTNode:
+    """Translate a type tree without depending on the host recursion limit."""
+    root, children = _type_node(part)
+    pending: list[tuple[ASTNode, list[ASTNode] | None]] = [(root, children)]
+    while pending:
+        parent, args = pending.pop()
+        if args is None:
+            parent.value = " & ".join(map(type_text, parent.children))
+            continue
+        if parent.type == ASTType.BOUND_LIST:
+            # Render the bound after its argument trees have been populated.
+            pending.append((parent, None))
+        for arg in args:
+            child, nested = _type_node(arg)
+            parent.children.append(child)
+            if nested:
+                pending.append((child, nested))
+    return root
+
+
+def _type_node(part: ASTNode) -> tuple[ASTNode, list[ASTNode]]:
     if part.type == "BoundTypes":
-        bounds = [type_tree(bound) for bound in part.children]
-        return ASTNode(ASTType.BOUND_LIST, " & ".join(map(type_text, bounds)), bounds, part.token)
-    if part.type == "TypeNamedArgument":
-        return ASTNode(ASTType.NAMED_ARGUMENT, part.value, [type_tree(part.children[0])], part.token)
-    if part.type == "TypeRowField":
-        return ASTNode(ASTType.ROW_FIELD, part.value, [type_tree(part.children[0])], part.token)
+        return ASTNode(ASTType.BOUND_LIST, "", token=part.token), part.children
+    if part.type in {"TypeNamedArgument", "TypeRowField"}:
+        tag = ASTType.NAMED_ARGUMENT if part.type == "TypeNamedArgument" else ASTType.ROW_FIELD
+        return ASTNode(tag, part.value, token=part.token), part.children
     if part.type == "ArrayLength":
-        return part.children[0]
+        return part.children[0], []
 
     children = part.children
     metadata = {}
@@ -172,7 +190,7 @@ def type_tree(part: ASTNode) -> ASTNode:
                 metadata["pure"] = True
         if children and children[0].type == "EmptyTypeArguments":
             children = []
-    return ASTNode(kind, value, [type_tree(arg) for arg in children], part.token, metadata)
+    return ASTNode(kind, value, token=part.token, metadata=metadata), children
 
 
 def declared_type(annotation: ASTNode | None, *, collections: bool = False) -> ASTNode | None:

@@ -274,8 +274,44 @@
             message: `Type argument '{written}' has a name, but only the associated types of a protocol have names`,
             help: `Write '{type_source(argument.children.get(0))}'` }
 
+    # Only unwrap ordinary one-argument applications. Named types, classes,
+    # associated bindings and constrained constructors keep their own checks.
+    fn unary_application(self, node: Node) -> string:
+        if node.kind != 'TypeAnnotation' or node.children.len() != 1 or node.children.get(0).kind != 'TypeAnnotation':
+            return ''
+        let name = node.value
+        if name == 'option' or name == 'iterator':
+            name := name == 'option' ? 'Option' : 'Iterator'
+        if name not in ['Option', 'Iterator', 'LIST', 'SET', 'TUPLE', 'ptr']:
+            return ''
+        if self.named_type(name) or self.class_types.get(name) is not None or self.contains(name):
+            return ''
+        if self.protocol_layout(self.value_protocol_name(name)) is RecordLayout:
+            return ''
+        if name == 'TUPLE' and node.children.get(0).value == 'ELLIPSIS':
+            return ''
+        return name in ['LIST', 'SET', 'TUPLE'] ? name.lower() : name
+
     pub fn annotation(self, node: Node, parameters: list[string] = [], aliases: map[string, string] = {},
                       self_type: string = '') -> Result[string, AnalysisIssue]:
+        # A long sequence of type constructors can be well within the
+        # parser's depth limit and still exhaust the native call stack.
+        if node.children.len() == 1 and node.children.get(0).children.len() == 1:
+            let wrappers: list[string] = []
+            let part = node
+            loop:
+                let constructor = self.unary_application(part)
+                if constructor == '':
+                    break
+                wrappers.append(constructor)
+                part := part.children.get(0)
+            if wrappers.len() != 0:
+                let kind = try self.annotation(part, parameters, aliases, self_type)
+                let index = wrappers.len()
+                loop index > 0:
+                    index -= 1
+                    kind := self.apply_type(wrappers.get(index), [kind])
+                return Ok(kind)
         if node.kind == 'TypeNamedArgument':
             return Err(self.named_argument_issue(node))
         if node.kind == 'TypeAnnotation':

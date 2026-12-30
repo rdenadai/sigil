@@ -147,6 +147,14 @@ fn compile_before_executor() -> int32:
         return wants_verification(args) ? 0 : check_command(args)
     if args.len() > 0 and is_package_command(args.get(0)):
         return package_command(args)
+    # Analyze in-memory graphs on the same stack as ordinary check commands.
+    if args.len() == 2 and args.get(0) == 'semantic-wire' and args.get(1) == '-':
+        let result = match packet:
+            Ok(contents) => analyze_graph(contents, in_memory=true)
+            Err(issue) => Err(issue)
+        return match result:
+            Ok(status) => status
+            Err(issue) => codegen_failure(issue)
     if args.len() == 2 and args.get(0) == 'emit-object':
         return match packet:
             Ok(source) => object_status(source, '<stdin>', args.get(1))
@@ -180,7 +188,7 @@ async fn main() -> Result[None, Error]:
         if mode == 'parse-wire' and detail in ['ast', 'tokens', 'lex']:
             process.exit(try parse_source(try packet, detail))
         else if mode == 'semantic-wire' and detail == '-':
-            process.exit(try await analyze_graph(try packet, in_memory=true))
+            process.exit(project_status)
         else if mode == 'emit-object':
             process.exit(project_status)
         else:

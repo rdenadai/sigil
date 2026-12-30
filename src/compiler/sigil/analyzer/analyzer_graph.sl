@@ -7,7 +7,7 @@ from lexer_core import scan, source_lines
 from parser_ast import Node
 from parser_core import Parser
 import std.formats.encoding as encoding
-import std.files.io as io
+import std.files.fs as fs
 from std.files.io import IoError, IoReason
 
 fn hex_text(value: string) -> string:
@@ -231,11 +231,11 @@ fn emit_module(name: string, analysis: ScalarAnalysis, annotations: bool = true)
             print('\t'.join(['EXPORT', hex_text(name)]))
     print('END')
 
-async fn read_source(value: string, in_memory: bool) -> Result[string, Error]:
+fn read_source(value: string, in_memory: bool) -> Result[string, Error]:
     if in_memory:
         let bytes = try encoding.from_hex(value)
         return Ok(try encoding.from_utf8(bytes))
-    return Ok(try await io.read_text(value))
+    return Ok(try fs.read_text(value))
 
 export fn verification_declaration(node: Node, strict: set[string]) -> Node:
     if (node.kind == 'ExportDeclaration' and node.value == 'declaration' and node.children.len() == 1 and
@@ -251,13 +251,13 @@ export fn verification_declaration(node: Node, strict: set[string]) -> Node:
     strict.add(subject.kind == 'MainDeclaration' ? 'main' : subject.value)
     return declaration
 
-export async fn analyze_graph(plan: string, in_memory: bool = false) -> Result[int32, Error]:
-    let contents = in_memory ? plan : try await io.read_text(plan)
+export fn analyze_graph(plan: string, in_memory: bool = false) -> Result[int32, Error]:
+    let contents = in_memory ? plan : try fs.read_text(plan)
     let lines = contents.split('\n')
     if lines.len() < 2 or lines.get(0) != 'sigil-native-analysis/1':
         print('Invalid native module analysis plan')
         return Ok(2)
-    let prelude = prelude_catalog(try parse_tree(source_lines(try await read_source(lines.get(1), in_memory))))
+    let prelude = prelude_catalog(try parse_tree(source_lines(try read_source(lines.get(1), in_memory))))
     let modules: map[string, ModuleExports] = {}
     let prelude_exports = ModuleExports()
     for name in prelude.keys():
@@ -285,7 +285,7 @@ export async fn analyze_graph(plan: string, in_memory: bool = false) -> Result[i
                 core.module_name := name
                 pending.append(core)
             continue
-        let module_lines = source_lines(try await read_source(fields.get(1), in_memory))
+        let module_lines = source_lines(try read_source(fields.get(1), in_memory))
         let nodes = try parse_tree(module_lines)
         let analysis = ScalarAnalysis()
         analysis.module_name := name
