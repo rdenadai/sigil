@@ -117,3 +117,25 @@ def test_native_lint_distinguishes_entry_and_dependency_paths(
     assert report["file"] == str(entry)
     [error] = report["diagnostics"]
     assert (failed.returncode, error["file"], error["code"]) == (1, "util.sl", "E0361")
+
+
+@pytest.mark.parametrize(
+    ("config", "positions"),
+    [
+        ('lint = { deny = ["unused-thing"] }\n', [(1, 18, 32)]),
+        ('lint.deny = [\n    "unused-variable",\n    "unused-thing",\n]\n', [(3, 5, 19)]),
+        ('[lint]\nwarn = ["unused-thing"]\nallow = ["unused-thing"]\n', [(2, 9, 23), (3, 10, 24)]),
+        ('[lint.deny]\nrules = ["unused-variable"]\n', [(1, 7, 11)]),
+    ],
+)
+def test_native_lint_config_uses_the_declaring_key(
+    native_codegen: Path, tmp_path: Path, config: str, positions: list[tuple[int, int, int]]
+) -> None:
+    manifest = tmp_path / "sigil.toml"
+    manifest.write_text(config + '[package]\nname = "demo"\n')
+    (tmp_path / "main.sl").write_text("fn main():\n    print(1)\n")
+    report = run_lint(native_codegen, tmp_path, "--format=json", "main.sl")
+    assert (report.returncode, report.stderr) == (1, "")
+    errors = json.loads(report.stdout)["diagnostics"]
+    assert all(error["file"] == str(manifest) and error["code"] == "lint-config" for error in errors)
+    assert [(item["line"], item["column"], item["endColumn"]) for item in errors] == positions

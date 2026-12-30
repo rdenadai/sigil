@@ -16,20 +16,72 @@ export record LintConfig:
     filename: string = ''
     lines: list[string] = []
 
-fn config_issue(filename: string, lines: list[string], message: string, needle: string) -> Diagnostic:
-    let fallback: int64 = 0
+# TOML gives us the values without spans. Restrict the search to the
+# matching key so a rule mentioned under two levels points at the conflict.
+fn config_issue(filename: string, lines: list[string], message: string, needle: string,
+                level: string = '') -> Diagnostic:
+    let issue = Diagnostic { stage: 'lint', code: 'lint-config', message: message, filename: filename }
+    let header = issue
+    let root = true
+    let in_lint = false
+    let current = ''
     for index in 0..lines.len():
         let row = lines.get(index)
         let trimmed = row.trim()
-        if trimmed.starts_with('[lint') or trimmed.starts_with('lint'):
-            if fallback == 0:
-                fallback := index + 1
-        if fallback > 0:
-            let found = row.find(needle)
-            if found is int64:
-                return Diagnostic { stage: 'lint', code: 'lint-config', message: message, filename: filename,
-                                    line: index + 1, column: found + 1, end_column: found + needle.len() + 1 }
-    return Diagnostic { stage: 'lint', code: 'lint-config', message: message, filename: filename, line: fallback }
+        if trimmed == '' or trimmed.starts_with('#'):
+            continue
+        if trimmed.starts_with('[') and trimmed.contains(']'):
+            root := false
+            let section = trimmed.slice(1, trimmed.find(']') ?? trimmed.len()).trim()
+            in_lint := section == 'lint' or section.starts_with('lint.')
+            current := section.starts_with('lint.') ? section.slice(5, section.len()) : ''
+            if in_lint and header.line == 0:
+                header := Diagnostic { ...issue, line: index + 1, column: 1 + row.len() - row.trim_start().len(),
+                                       end_column: row.trim_end().len() + 1 }
+            if in_lint and level == '' and current == needle:
+                let column = 1 + (row.find(needle) ?? 0)
+                return Diagnostic { ...issue, line: index + 1, column: column, end_column: column + needle.len() }
+            continue
+        if not root and not in_lint:
+            continue
+        let equal = row.find('=')
+        let start: int64 = 0
+        if equal is int64:
+            let key = row.slice(0, equal).trim()
+            current := key
+            if root:
+                if key != 'lint' and not key.starts_with('lint.'):
+                    current := ''
+                    continue
+                current := key == 'lint' ? 'lint' : key.slice(5, key.len())
+            start := equal + 1
+            if current == 'lint' and needle != 'lint':
+                let wanted = level == '' ? needle : level
+                let field = row.slice(start, row.len()).find(wanted)
+                if field is None:
+                    continue
+                let offset = start + field
+                if level == '':
+                    return Diagnostic { ...issue, line: index + 1, column: offset + 1, end_column: offset + 1 + needle.len() }
+                current := wanted
+                start := offset + wanted.len()
+            if level == '' and current == needle:
+                let column = 1 + (row.find(needle) ?? 0)
+                return Diagnostic { ...issue, line: index + 1, column: column, end_column: column + needle.len() }
+        if level != '' and current == level:
+            for delimiter in ['"', '\'']:
+                let quoted = ''.join([delimiter, needle, delimiter])
+                let found = row.slice(start, row.len()).find(quoted)
+                if found is int64:
+                    let column = start + found + 1
+                    return Diagnostic { ...issue, line: index + 1, column: column, end_column: column + quoted.len() }
+    return header
+
+fn valid_names(names: list[Json]) -> bool:
+    for name in names:
+        if name is not string:
+            return false
+    return true
 
 fn config_table(filename: string, text: string, table: Json) -> LintConfig:
     let lines = source_lines(text)
@@ -38,26 +90,23 @@ fn config_table(filename: string, text: string, table: Json) -> LintConfig:
     if table is not map[string, Json]:
         errors.append(config_issue(filename, lines, '[lint] must be a table', 'lint'))
         return LintConfig { filename: filename, lines: lines, errors: errors }
-    let keys = table.keys()
-    keys.sort()
     let absent: Json = None
-    for key in keys:
+    for key in table.keys():
         let names = table.get(key, absent)
         if key not in LEVELS:
             errors.append(config_issue(filename, lines, `unknown [lint] key '{key}'; use allow, warn, or deny`, key))
-        else if names is not list[Json]:
+        else if names is not list[Json] or not valid_names(names):
             errors.append(config_issue(filename, lines, `[lint] {key} must be a list of rule names`, key))
         else:
             for name in names:
                 if name is not string:
-                    errors.append(config_issue(filename, lines, `[lint] {key} must be a list of rule names`, key))
-                    break
+                    continue
                 if name not in RULES:
-                    errors.append(config_issue(filename, lines, `unknown lint rule '{name}'`, name))
+                    errors.append(config_issue(filename, lines, `unknown lint rule '{name}'`, name, key))
                 else:
                     let old = levels.get(name, '')
                     if old != '' and key != old:
-                        errors.append(config_issue(filename, lines, `lint rule '{name}' is in both {old} and {key}`, name))
+                        errors.append(config_issue(filename, lines, `lint rule '{name}' is in both {old} and {key}`, name, key))
                     else:
                         levels.set(name, key)
     return LintConfig { filename: filename, lines: lines, levels: levels, errors: errors }
