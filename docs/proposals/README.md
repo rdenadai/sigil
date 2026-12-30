@@ -142,10 +142,10 @@ markers, then run the generator with all merged proposal files present.
 | Status | Count |
 | --- | ---: |
 | proposed | 2 |
-| accepted | 28 |
+| accepted | 27 |
 | in-progress | 0 |
 | partial | 0 |
-| implemented | 90 |
+| implemented | 91 |
 | reserved | 2 |
 | deferred | 0 |
 | rejected | 0 |

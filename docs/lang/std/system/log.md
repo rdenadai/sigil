@@ -45,10 +45,14 @@ if log.enabled(Level.Debug):
 
 ## In a server
 
-Report what a long-running program does with `log`, not with `print`. `print` writes to the standard output, and
-into a pipe or a file that text stays in a buffer until the buffer is full or the program ends. A supervisor or
-a container then shows nothing for a long time, and `io.stdout().flush()` is rejected in an `async fn`, as it
-could stop every Task. Each line of `log` is written at once.
+Report what a long-running program does with `log`. Each line is written at once. `print` writes to the standard
+output, and into a pipe or a file that text waits in a buffer. An async program writes the buffer out before it
+waits for the network or a timer with nothing else to run, but a busy server and a synchronous one can hold the
+text for a long time. [`sigil lint`](../../tools/linting.md) warns about `print` in a module that starts a server.
+
+Where a supervisor reads only the standard output, send the log there with
+`log.setup(file='/dev/stdout')`. The lines keep their place between those of `print`, also when the output is a
+redirected file or a socket.
 
 ## The same fields in several lines
 

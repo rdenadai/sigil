@@ -6,6 +6,7 @@ import json
 import os
 import re
 import select
+import socket
 import subprocess
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
@@ -175,6 +176,44 @@ async fn main() -> Result[None, Error]:
             arrived, _, _ = select.select([server.stderr], [], [], 60)
             assert arrived, "no line while the server runs"
             assert without_time(server.stderr.readline()) == "T INFO  ready\n"
+            assert server.poll() is None
+        finally:
+            server.kill()
+            server.wait()
+
+
+def test_the_standard_output_takes_lines_between_those_of_print(tmp_path: Path) -> None:
+    source = main("log.setup(file='/dev/stdout')\nprint('one')\nlog.info('two')\nprint('three')")
+    for program in binaries(tmp_path, source):
+        path = tmp_path / "out.log"
+        path.write_text("old\n")
+        with path.open("w") as output:
+            subprocess.run([program], stdout=output, check=True, timeout=60, env={**os.environ, "ASAN_OPTIONS": ASAN_OPTIONS})
+        assert without_time(path.read_text()) == "one\nT INFO  two\nthree\n"
+        ours, theirs = socket.socketpair()
+        with ours, theirs:
+            subprocess.run([program], stdout=theirs.fileno(), check=True, timeout=60, env={**os.environ, "ASAN_OPTIONS": ASAN_OPTIONS})
+            theirs.close()
+            received = b"".join(iter(lambda: ours.recv(4096), b""))
+        assert without_time(received.decode()) == "one\nT INFO  two\nthree\n"
+
+
+def test_print_arrives_while_an_async_program_waits(tmp_path: Path) -> None:
+    source = """import std.system.process as process
+
+async fn main() -> Result[None, Error]:
+    print('ready')
+    let _ = await process.wait_for_stop()
+    return Ok(None)
+"""
+    for program in binaries(tmp_path, source):
+        environment = {**os.environ, "ASAN_OPTIONS": ASAN_OPTIONS}
+        server = subprocess.Popen([program], stdout=subprocess.PIPE, text=True, env=environment)
+        try:
+            assert server.stdout is not None
+            arrived, _, _ = select.select([server.stdout], [], [], 60)
+            assert arrived, "no text while the program runs"
+            assert server.stdout.readline() == "ready\n"
             assert server.poll() is None
         finally:
             server.kill()

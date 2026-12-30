@@ -89,6 +89,7 @@ suppression comments; the `L` code is the diagnostic code.
 | `L0501` | `sql-template` | warning | no |
 | `L0502` | `reference-cycle` | warning | no |
 | `L0503` | `unconditional-recursion` | warning | no |
+| `L0504` | `print-in-server` | warning | no |
 
 Common to the name rules: a name that starts with `_`, including `_` itself,
 is never reported. Function, method, lambda, and effect handler parameters are
@@ -155,6 +156,10 @@ not checked, and neither are names declared with `export` or re-exported with
 - **`unconditional-recursion` (L0503).** Every modeled path in a synchronous
   module function reaches a direct self call before it can return.
   See [SEP-124](124-automatic-tail-recursion-elimination.md#diagnostics).
+
+- **`print-in-server` (L0504).** The first `print` of a module that calls `net.listen`, `http.serve`,
+  `http.serve_on` or `http_sync.serve`. Into a pipe or a file the text waits in a buffer;
+  [`std.system.log`](083-logging.md) writes each line at once. A `print` in another module is not reported.
 
 ### Levels and exit status
 
@@ -299,3 +304,4 @@ comments, text and JSON output, and the `unused-import` fix. Tests live in
 ### Update — 2026-12-30
 
 - Renamed the section of settled questions.
+- Added `print-in-server`, since a server that reports with `print` can show nothing under a pipe (#792).
