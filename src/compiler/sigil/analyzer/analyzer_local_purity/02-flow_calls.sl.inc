@@ -238,7 +238,7 @@
         if info is Annotation and info.reference_module == '@text-member':
             return arena.make()
         for part in node.children:
-            if part.kind == 'NamedArgument':
+            if part.kind == 'NamedArgument' and not (info is Annotation and info.reference_module == '@collection' and info.variant == 'sort'):
                 self.flow_failed := true
                 return -1
         if info is Annotation and info.reference_module == '@matrix-member':
@@ -331,8 +331,21 @@
             self.look_up(frame, node, module_name, key, element, arguments.get(0))
         else if node.value == 'contains' and family in ['array', 'list'] and arguments.len() > 0:
             self.compare(frame, node, module_name, parts.get(0), element, arguments.get(0))
-        else if family == 'list' and node.value == 'sort' and arguments.len() == 0:
-            let _ = self.operate(frame, node, module_name, parts.get(0), 'compare', [element, element])
+        else if family == 'list' and node.value == 'sort':
+            let order = parts.get(0)
+            let found = element
+            for index in 0..arguments.len():
+                let argument = node.children.get(index)
+                if argument.kind == 'NamedArgument' ? argument.value == 'by' : index == 0:
+                    let kind = self.kind(collection_argument(argument), module_name)
+                    let types = unit.layouts.arguments(kind)
+                    if types.len() != 2:
+                        self.flow_failed := true
+                        return -1
+                    order := types.get(1)
+                    found := self.invoke_callback(frame, node, module_name, kind, arguments.get(index), [element],
+                                                  'the callback', order, false)
+            let _ = self.operate(frame, node, module_name, order, 'compare', [found, found])
         else if family == 'list' and node.value == 'search' and arguments.len() == 1:
             let _ = self.operate(frame, node, module_name, parts.get(0), 'compare', [element, arguments.get(0)])
         else if not self.collection(node, info.reference_name, module_name):

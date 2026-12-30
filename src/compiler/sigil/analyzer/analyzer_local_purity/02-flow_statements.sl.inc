@@ -53,27 +53,38 @@
             self.flow_failed := true
             return -1
         let callback_cell = values.get(count - 1)
-        let target = callback_cell < 0 ? arena.make(opaque=true) : callback_cell
         let shown = callback.kind == 'Identifier' ? callback.value : 'the callback'
         let arguments: list[int64] = []
         if name == 'reduce':
             arguments.append(values.get(1))
         arguments.append(item)
-        let site = self.reason(node, module_name, `calls '{shown}'`)
-        let call = ValueCall(frame.index, target, arguments, site, shown)
-        call.promised := unit.layouts.base(kind) == 'PureCallable'
-        call.late := name in ['transform', 'filter']
-        if self.can_change(parts.get(count - 1)):
-            call.result := arena.make()
-        self.value_calls.append(call)
-        let _ = self.decide(call)
+        let value = self.invoke_callback(frame, node, module_name, kind, callback_cell, arguments, shown,
+                                         parts.get(count - 1), name in ['transform', 'filter'])
         if name == 'reduce':
-            return arena.join(values.get(1), call.result)
+            return arena.join(values.get(1), value)
         if name == 'each':
             return -1
         let result = arena.make()
-        let _ = arena.join(arena.field(result, '*'), name == 'filter' ? item : call.result)
+        let _ = arena.join(arena.field(result, '*'), name == 'filter' ? item : value)
         return result
+
+    fn invoke_callback(self, frame: Frame, node: Node, module_name: string, kind: string, callback_cell: int64,
+                       arguments: list[int64], shown: string, returned: string, late: bool) -> int64:
+        let arena = self.flow.arena
+        let unit = self.units.get(module_name)
+        if unit is not ModuleExports:
+            self.flow_failed := true
+            return -1
+        let target = callback_cell < 0 ? arena.make(opaque=true) : callback_cell
+        let site = self.reason(node, module_name, `calls '{shown}'`)
+        let call = ValueCall(frame.index, target, arguments, site, shown)
+        call.promised := unit.layouts.base(kind) == 'PureCallable'
+        call.late := late
+        if self.can_change(returned):
+            call.result := arena.make()
+        self.value_calls.append(call)
+        let _ = self.decide(call)
+        return call.result
 
     fn scan_for(self, frame: Frame, node: Node, module_name: string) -> None:
         let unit = self.units.get(module_name)
