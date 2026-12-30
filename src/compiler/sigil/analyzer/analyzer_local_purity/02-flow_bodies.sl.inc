@@ -205,6 +205,17 @@
         if self.flow_failed:
             return -1
         let arena = self.flow.arena
+        if node.kind == 'SourceEnd':
+            return -1
+        if (node.kind == 'CustomNumericLiteral' or node.kind == 'UnaryExpression' and node.token.kind == '-' and
+            node.children.get(0).kind == 'CustomNumericLiteral'):
+            let unit = self.units.get(module_name)
+            if unit is ModuleExports:
+                let expanded = unit.numeric_expansions.get(`{node.token.line}:{node.token.column}`)
+                if expanded is Node:
+                    return self.scan_value(frame, expanded.children.get(0), module_name, always)
+            self.flow_failed := true
+            return -1
         if node.kind == 'ComptimeExpression':
             # The runtime receives a fresh embedded value. Its operand has
             # separate read checks and does not run inside this flow graph.
