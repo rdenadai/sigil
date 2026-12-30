@@ -482,7 +482,8 @@
             if layout.bases.len() == 1:
                 break
         if repeated.len() != 0 and params.len() != 0:
-            self.error(layout.node.token, 'E0378', `Class '{layout.node.value}' cannot combine the constructors of '{repeated.get(0)}' and '{repeated.get(1)}': both take '{repeated.get(2)}'`)
+            self.error(layout.node.token, 'E0378', `Class '{layout.node.value}' cannot combine the constructors of '{repeated.get(0)}' and '{repeated.get(1)}': both take '{repeated.get(2)}'`,
+                       help='Give the parameters different names, so that a value reaches one constructor')
             return
         if inherited:
             let signature = Signature('new', layout.node.token, params, kinds, layout.self_kind, [], self.empty_generics)

@@ -492,7 +492,8 @@
             let wanted = self.records.shown(declared, source_types=true)
             let supplied = self.records.shown(actual, source_types=true)
             self.error(node.token, 'E0300', `Cannot assign {supplied} to {wanted}`,
-                       note=`The declaration requires {wanted}`, help=`Provide a value of type {wanted}`)
+                       note=`The declaration requires {wanted}`,
+                       help=self.place_help(initializer, actual, declared, `Provide a value of type {wanted}`))
         else if declared != actual and self.records.base(declared) == 'Iterator' and self.records.base(actual) == 'Iterator':
             self.annotate(initializer, declared, '@iterator-conversion', actual)
         let scalar: Option[ScalarConstant] = None

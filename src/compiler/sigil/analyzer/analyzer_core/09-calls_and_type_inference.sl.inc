@@ -284,10 +284,7 @@
                 continue
             if (actual != '' and not self.records.accepts(wanted, actual) and not self.defer_pure_callback(needed, actual, value) and
                 not self.place_container_protocols(value, actual, wanted, value.token)):
-                let message = parent_pool ? `Super argument '{signature.parameters.get(part).value}' type mismatch` : `Argument {part + 1} expects {self.records.shown(wanted)}, got {self.records.shown(actual)}`
-                let note = signature.native_intrinsic == '' ? '' : `Parameter '{signature.parameters.get(part).value}' is declared as {wanted}`
-                let help = signature.native_intrinsic == '' ? '' : `Pass a value of type {wanted}`
-                self.error(value.token, 'E0307', message, note=note, help=help)
+                self.argument_type_error(value, signature, part, wanted, actual, parent_pool)
                 break
         if routed.len() != 0:
             if not self.junction_method_defaults(node, signature, bound, routed_receiver != ''):

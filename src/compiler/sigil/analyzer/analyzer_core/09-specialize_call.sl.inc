@@ -321,9 +321,7 @@
             if placed == '':
                 return ''
             if not self.can_store(wanted, placed, value):
-                let note = signature.native_intrinsic == '' ? '' : `Parameter '{signature.parameters.get(index).value}' is declared as {wanted}`
-                let help = signature.native_intrinsic == '' ? '' : `Pass a value of type {wanted}`
-                self.error(value.token, 'E0307', `Argument {index + 1} expects {wanted}, got {actual}`, note=note, help=help)
+                self.argument_type_error(value, signature, index, wanted, actual)
                 return ''
         if matrix and self.matrix_operation(signature.name):
             if not self.matrix_call_shapes(node, signature.name, arguments, positions, actual_types):
