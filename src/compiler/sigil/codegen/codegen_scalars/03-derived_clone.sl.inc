@@ -14,6 +14,15 @@
                 return Err(unsupported(node))
             let callee = self.object_dispatch(operand.value, instance.method_slot('clone'), 'clone')
             return Ok(self.object_invoke(callee, kind, [], operand.value))
+        let interface_layout = self.layouts.protocol_layout(kind)
+        if interface_layout is LoweredProtocol:
+            let index = interface_layout.slot('clone')
+            if index < 0:
+                return Err(unsupported(node))
+            let data = self.protocol_part(operand, 0)
+            let callee = self.protocol_slot(self.protocol_part(operand, 1), index)
+            let copied = self.output(`call {PROTOCOL_VALUE} {callee}(ptr {data})`)
+            return Ok(Operand { kind: kind, value: copied, owned: true })
         let family = self.layouts.reference_family(kind)
         if family == 'matrix':
             self.native_declarations.set('sigil_matrix_copy', 'declare ptr @sigil_matrix_copy(ptr)')

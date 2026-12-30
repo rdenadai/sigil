@@ -115,6 +115,8 @@
                         let selected = self.indexed_junction_field(member, kind)
                         self.annotate(node, selected, binding_index=binding)
                         return selected
+                if member.value == 'to_string' and field is None:
+                    return self.provided_text_member(node, receiver, member, binding)
                 if member.value in ['equals', 'hash'] and interface_layout.field(member.value) is None:
                     let result = self.equality_member(member, receiver)
                     self.annotate(node, result, binding_index=binding)

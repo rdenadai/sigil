@@ -641,7 +641,7 @@
             let layout = self.records.protocol_layout(name)
             if layout is RecordLayout:
                 self.define_protocol(error_entry, layout)
-        for source_name in ['Equatable', 'Hashable', 'Stringable', 'Addable', 'Subtractable', 'Multipliable', 'Divisible', 'Negatable']:
+        for source_name in ['Equatable', 'Hashable', 'Stringable', 'Cloneable', 'Comparable', 'Addable', 'Subtractable', 'Multipliable', 'Divisible', 'Negatable']:
             let entry = catalog.get(source_name)
             if entry is Node:
                 let canonical = match source_name:

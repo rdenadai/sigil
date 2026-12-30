@@ -163,9 +163,7 @@
             return ''
         if self.class_text_operand(value, kind):
             return 'none'
-        let payload = self.records.base(kind) in ['Option', 'list', 'array'] ? self.records.arguments(kind).get(0) : ''
-        let printable_payload = self.records.junction(payload) and self.records.junction_printable(payload)
-        if (not printable_payload and not self.records.junction(kind) and self.records.contains_junction(kind) or
+        if (not self.printable_junctions(kind) or
                 is_c_pointer(kind) and not self.records.contains(kind) or
                 self.records.contains_callable(kind) or self.records.holds_task(kind) or self.holds_cursor(kind)):
             self.error(anchors.get(0), 'E0307', `print does not support argument type '{self.records.shown(kind)}'`)
@@ -175,3 +173,13 @@
             if not self.check_composite_text(kind, anchors.get(0), 'E0307', `print does not support argument type '{shown}'`, {}):
                 return ''
         return kind == '' ? '' : 'none'
+
+    fn printable_junctions(self, kind: string) -> bool:
+        if kind == JSON_TYPE:
+            return true
+        if self.records.junction(kind):
+            return self.records.junction_printable(kind)
+        for part in self.records.arguments(kind):
+            if not self.printable_junctions(part):
+                return false
+        return true

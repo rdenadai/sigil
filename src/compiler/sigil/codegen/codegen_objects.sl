@@ -82,7 +82,7 @@ export class LoweredClass:
             let method = owner.methods.get('to_string')
             if (method is ClassMethod and method.available and not method.is_abstract and not method.signature.asynchronous and
                 method.signature.generics.names.len() == 0 and method.signature.parameters.len() == 0 and
-                method.signature.effects.len() == 0 and method.signature.return_type == 'string'):
+                not method.signature.blocking and method.signature.effects.len() == 0 and method.signature.return_type == 'string'):
                 return owner
         return None
 
@@ -112,6 +112,7 @@ export fn specialize_class(template: ClassLayout, kind: string, bindings: map[st
         let returns = records.substitute(declared.return_type, bindings)
         let signature = Signature(declared.name, declared.token, declared.parameters, parameter_types, returns, declared.body, declared.generics)
         signature.asynchronous := declared.asynchronous
+        signature.blocking := declared.blocking
         signature.effects := declared.effects
         signature.default_effects := declared.default_effects
         signature.inherited_defaults := declared.inherited_defaults

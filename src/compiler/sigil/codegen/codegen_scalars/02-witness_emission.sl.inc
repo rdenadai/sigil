@@ -45,6 +45,14 @@
                     self.emit_protocol_class_method(sections, adapter, witness, concrete_class,
                                                     required.signature, actual.signature, layout.name)
                     entries.append(`ptr {adapter}`)
+                else if (not user_effects(required.signature) and method_name == 'clone' and
+                         required.signature.parameter_types.len() == 0 and required.signature.return_type == '$Self'):
+                    self.emit_protocol_record_clone(sections, adapter, witness, layout.name)
+                    entries.append(`ptr {adapter}`)
+                else if (not user_effects(required.signature) and method_name == 'compare' and
+                         required.signature.parameter_types == ['$Self'] and required.signature.return_type == 'int32'):
+                    try self.emit_protocol_record_compare(sections, adapter, witness, concrete, required.node)
+                    entries.append(`ptr {adapter}`)
                 else if not user_effects(required.signature) and method_name == 'equals' and required.signature.parameter_types == ['$Self'] and required.signature.return_type == 'bool':
                     self.emit_protocol_record_equals(sections, adapter, witness, equality)
                     entries.append(`ptr {adapter}`)
@@ -160,6 +168,27 @@
 
     fn protocol_self_data(self, value: string, witness: string) -> string:
         return self.output(`call ptr @.sigil.protocol.require_self({PROTOCOL_VALUE} {value}, ptr {witness})`)
+
+    fn emit_protocol_record_clone(self, sections: list[string], adapter: string, witness: string, kind: string) -> None:
+        # Record payloads are frozen. A new protocol value shares the retained box.
+        self.lines := []
+        let data = self.output('call ptr @.sigil.protocol.share_box(ptr %data, i1 false)')
+        let pair = self.protocol_pair(kind, data, witness, true)
+        self.lines.append(`    ret {PROTOCOL_VALUE} {pair.value}`)
+        for line in self.defined_function(`internal {PROTOCOL_VALUE} {adapter}(ptr %data)`, self.lines):
+            sections.append(line)
+
+    fn emit_protocol_record_compare(self, sections: list[string], adapter: string, witness: string, concrete: string,
+                                    node: Node) -> Result[None, CodegenError]:
+        self.lines := []
+        let other = self.protocol_self_data('%other', witness)
+        let left = Operand { kind: concrete, value: self.boxed_record('%data', concrete) }
+        let right = Operand { kind: concrete, value: self.boxed_record(other, concrete) }
+        let result = try self.derived_order(left, right, node)
+        self.lines.append(`    ret i32 {result}`)
+        for line in self.defined_function(`internal i32 {adapter}(ptr %data, {PROTOCOL_VALUE} %other)`, self.lines):
+            sections.append(line)
+        return Ok(None)
 
     fn emit_protocol_record_equals(self, sections: list[string], adapter: string, witness: string, equality: string) -> None:
         self.lines := []
