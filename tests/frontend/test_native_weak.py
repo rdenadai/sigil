@@ -94,8 +94,9 @@ fn show(observer: Weak[Button]) -> None:
 
 fn build_callback() -> Callable[None]:
     let button = Button()
-    button.press()
-    return button.press
+    let press = button.press
+    press()
+    return press
 
 fn main():
     let press = build_callback()
