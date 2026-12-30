@@ -510,6 +510,9 @@
         if self.peek().kind == 'DEDENT' or self.peek().kind == 'EOF':
             return Ok(None)
         let token = self.peek()
+        let reserved = reserved_message(token)
+        if reserved != '':
+            return Err(ParseIssue { message: reserved, token: token })
         return Err(ParseIssue { message: `Expected a new line after the statement but got {actual_name(token)}`, token: token, code: 'E0388',
             help: self.statement_help(token, statement) })
 

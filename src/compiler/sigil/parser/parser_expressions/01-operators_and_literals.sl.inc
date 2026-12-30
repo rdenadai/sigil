@@ -85,9 +85,12 @@ export class ExpressionParser:
         return Ok(token)
 
     fn taken_name(self, token: Token) -> bool:
-        if (token.kind in ['SELF', 'IDENTIFIER', 'CHAR_LITERAL', 'BYTE_LITERAL', 'COMPLEX_LITERAL',
-                           'BOOLEAN', 'INTEGER', 'FLOAT', 'NEWLINE', 'END', 'INDENT', 'DEDENT', 'EOF'] or
-                token.value.len() == 0 or (token.kind == 'STRING' and token.end_column - token.column != token.value.len()) or
+        # These literal kinds share a token kind with their type keyword.
+        # For quoted values the source span includes the delimiters.
+        if (token.kind in ['SELF', 'IDENTIFIER', 'BOOLEAN', 'INTEGER', 'FLOAT', 'CUSTOM_NUMERIC',
+                           'NEWLINE', 'INDENT', 'DEDENT', 'EOF'] or token.value.len() == 0 or
+                (token.kind == 'COMPLEX' and token.value != 'complex') or
+                (token.kind in ['CHAR', 'BYTE', 'STRING'] and token.end_column - token.column != token.value.len()) or
                 self.tokens.get(self.position + 1).kind == 'IDENTIFIER'):
             return false
         for letter in token.value:
