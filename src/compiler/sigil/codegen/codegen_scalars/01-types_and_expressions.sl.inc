@@ -292,6 +292,7 @@ class ScalarFunction:
     effect_clause_output: Option[EffectClauseOutput] = None
     effect_resumption: Option[EffectResumption] = None
     staged_abort: string = ''
+    feedback_tail: Option[Node] = None
     consuming_resumes: set[string] = {}
     replaced_call: Option[Token] = None
     forwarded_value: Option[Operand] = None
@@ -301,6 +302,7 @@ class ScalarFunction:
     values: map[string, StorageSlot] = {}
     local_callables: map[string, LocalCallable] = {}
     effect_lambdas: map[string, Signature] = {}
+    effect_receivers: map[string, string] = {}
     effect_factory_bindings: set[string] = {}
     source_body: Option[list[Node]] = None
     global_slots: map[string, StorageSlot]

@@ -339,7 +339,8 @@
         return self.emit_suspension(node, clause, kind, suspension)
 
     fn emit_feedback_stage(self, label: string, first: EffectResumption, discard: string,
-                           suspension: EffectSuspension) -> Result[EffectResumption, CodegenError]:
+                           suspension: EffectSuspension, clause: Node) -> Result[EffectResumption, CodegenError]:
+        let dispatch = try self.feedback_dispatch(label, first, clause, suspension, discard)
         let stage = suspension.stages.get(0).statement
         let kinds = suspension.frame_kinds
         let layout = self.effect_storage_type(kinds)
@@ -373,8 +374,8 @@
             return Err(unsupported(stage))
         try continuation.emit_return_value(answer)
         continuation.lines.append('again:')
-        let next = continuation.entry_slot(layout)
-        if fold and arity != 0:
+        let next = dispatch ? '%frame' : continuation.entry_slot(layout)
+        if not dispatch and fold and arity != 0:
             let previous = continuation.output(`load {layout}, ptr %frame`)
             continuation.lines.append(`    store {layout} {previous}, ptr {next}`)
         let fewer = continuation.output(`sub i64 {remaining}, 1`)
@@ -385,7 +386,7 @@
                 let source = suspension.bindings.get(index - arity).children.get(0)
                 let value = try continuation.convert(try continuation.expression(source), kinds.get(index), source)
                 continuation.save_suspension_value(next, layout, index, value)
-        let consumed = continuation.entry_slot('i1')
+        let consumed = dispatch ? '%request' : continuation.entry_slot('i1')
         continuation.lines.append(`    store i1 false, ptr {consumed}`)
         let resumption = EffectResumption { ...first, handlers: '%handlers', signal: '%signal', frame: next, original_used: consumed }
         let shape = self.effect_argument_type(suspension.operation)
@@ -394,14 +395,25 @@
             continuation.save_suspension_value(payload, shape, 0, answer)
         let arguments = continuation.split_clause_arguments(resumption, '%environment', payload, true)
         let ty = self.layouts.llvm_type(first.returned)
-        let result = continuation.output(`call {ty} @{label}.clause({', '.join(arguments)})`)
+        let clause_label = dispatch ? `{label}.step` : label
+        let result = continuation.output(`call {ty} @{clause_label}.clause({', '.join(arguments)})`)
         if suspension.cleanup.len() != 0:
+            if dispatch:
+                let flag = continuation.output('getelementptr inbounds i1, ptr %request, i32 1')
+                let again = continuation.output(`load i1, ptr {flag}`)
+                continuation.lines.append(`    br i1 {again}, label %skip_discard, label %discard`)
+                continuation.lines.append('discard:')
             continuation.emit_split_discard(continuation.next_label(), consumed, discard, next)
+            if dispatch:
+                continuation.lines.append('    br label %skip_discard')
+                continuation.lines.append('skip_discard:')
         try continuation.check_effect_abort()
         try continuation.emit_return_value(Operand { kind: first.returned, value: result, owned: self.needs_storage(first.returned) })
         let arg = self.layouts.payload_type(first.argument)
-        let header = `internal {ty} {first.callback}({arg} %answer, ptr %handlers, ptr %signal, ptr %frame, ptr %environment)`
-        self.native_declarations.set(first.callback, '\n'.join(continuation.defined_function(header, continuation.lines)))
+        let pointer = dispatch ? `{first.callback}.step` : first.callback
+        let request = dispatch ? ', ptr %request' : ''
+        let header = `internal {ty} {pointer}({arg} %answer, ptr %handlers, ptr %signal, ptr %frame, ptr %environment{request})`
+        self.native_declarations.set(pointer, '\n'.join(continuation.defined_function(header, continuation.lines)))
         let discarded = self.suspension_emitter(None)
         discarded.returns := 'none'
         if try discarded.block(suspension.cleanup, scoped=true):

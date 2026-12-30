@@ -7,8 +7,9 @@
         let slot = self.local_or_global(subject.value)
         if member.kind != 'CallExpression' or slot is not StorageSlot:
             return None
-        let layout = self.layouts.object_layout(slot.kind)
-        if layout is not LoweredClass or layout.bindings.len() != 0:
+        let concrete = self.effect_receivers.get(slot.address, slot.kind)
+        let layout = self.layouts.object_layout(concrete)
+        if layout is not LoweredClass or concrete == slot.kind and layout.bindings.len() != 0:
             return None
         let method = layout.method(member.value)
         let owner = layout.methods.get(member.value)
@@ -24,32 +25,49 @@
                         return None
         let signature = method.signature
         if (signature.generics.names.len() != 0 or signature.body.len() == 0 or
-            signature.return_type != kind or not user_effects(signature) or signature.asynchronous or
+            not user_effects(signature) or signature.asynchronous or
             not self.suspension_type(kind) or self.has_precondition(signature)):
+            return None
+        let commands = signature.body
+        let receiver_kind = concrete
+        if concrete != slot.kind:
+            let source = self.source_body
+            if (source is not list[Node] or self.effect_factory_binding_written(source, subject.value) or
+                signature.parameters.len() != 0 or member.children.len() != 0):
+                return None
+            let witness = self.protocol_receiver_body(slot, kind, member, signature)
+            if witness.len() != 0:
+                commands := witness
+                receiver_kind := slot.kind
+            else if signature.return_type != kind or layout.bindings.len() != 0:
+                return None
+        else if signature.return_type != kind:
             return None
         for argument in member.children:
             if not self.suspension_input_call(argument):
                 return None
         let receiver = Node('Parameter', 'self', signature.token, [])
         let routine = Signature(signature.name, signature.token, [receiver, ...signature.parameters],
-                                [slot.kind, ...signature.parameter_types], kind, signature.body, signature.generics)
+                                [receiver_kind, ...signature.parameter_types], kind, commands, signature.generics)
         routine.module_name := self.scope
         routine.effects := signature.effects
         return routine
 
-    fn save_method_frame(self, subject: Node, frame: string, shape: string) -> Result[None, CodegenError]:
+    fn save_method_frame(self, subject: Node, frame: string, shape: string, receiver_kind: string) -> Result[None, CodegenError]:
         let slot = self.local_or_global(subject.value)
         if slot is not StorageSlot:
             return Err(unsupported(subject))
-        let layout = self.layouts.object_layout(slot.kind)
+        let layout = self.layouts.object_layout(self.effect_receivers.get(slot.address, slot.kind))
         if layout is not LoweredClass:
             return Err(unsupported(subject))
         let member = subject.children.get(0)
         let method = layout.method(member.value)
         if method is not ClassMethod:
             return Err(unsupported(subject))
-        let receiver = self.hold_argument(self.load_slot(slot, slot.kind))
+        let receiver = self.hold_argument(self.load_slot(slot, receiver_kind))
         self.save_suspension_value(frame, shape, 0, receiver)
+        if method.signature.parameters.len() == 0 and member.children.len() == 0:
+            return Ok(None)
         let label = class_symbol(slot.kind, `method.{member.value}`)
         let values = try self.call_arguments(member, method.signature, self.scope, label, receiver)
         for index in 0..values.len():
@@ -164,3 +182,28 @@
         for index in 0..arguments.len():
             self.save_suspension_value(frame, shape, index + 1, arguments.get(index))
         return Ok(None)
+
+    # An immutable protocol binding with a known witness can keep the pair
+    # intact when the implementation returns the receiver. Reusing the
+    # original pair preserves the concrete type tag, including generic
+    # instantiations, and the normal conversion wraps Option[Self].
+    fn protocol_receiver_body(self, slot: StorageSlot, kind: string, member: Node, signature: Signature) -> list[Node]:
+        let layout = self.layouts.protocol_layout(slot.kind)
+        if layout is not LoweredProtocol or signature.body.len() != 2:
+            return []
+        let required = layout.source.methods.get(member.value)
+        if (required is not ClassMethod or required.signature.return_type not in ['$Self', 'Option[$Self]'] or
+            protocol_return_kind(required.signature.return_type, slot.kind) != kind):
+            return []
+        let first = signature.body.get(0)
+        let last = signature.body.get(1)
+        if (last.kind != 'ReturnStatement' or last.children.len() != 1 or
+            last.children.get(0).kind != 'Identifier' or last.children.get(0).value != 'self'):
+            return []
+        let request = first
+        if first.kind == 'VariableDeclaration':
+            request := first.children.get(first.children.len() - 1)
+        if request.kind != 'PerformExpression' or self.references_loop_index([request], 'self'):
+            return []
+        let pair = Node('EffectReceiver', 'self', last.token, [])
+        return [first, Node(last.kind, last.value, last.token, [pair])]

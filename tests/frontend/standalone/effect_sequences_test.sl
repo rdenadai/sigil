@@ -256,3 +256,56 @@ test 'a comparison keeps the prefix evaluated before a request':
             return a + b
     assert_eq(result, 1)
     assert_eq(calls, [1])
+
+fn tally_many() -> int32 & {Step}:
+    let total: int32 = 0
+    for index in 0..200000:
+        let item: int32 = perform Step.number()
+        total := total + item
+    return total
+
+test 'the terminal resume of a branching clause is dispatched without stack growth':
+    let count: int32 = 0
+    let total = handle tally_many():
+        effect Step.number():
+            if count < 0:
+                let _ = resume 0
+            count += 1
+            return resume 1
+    assert_eq(total, 200000)
+    assert_eq(count, 200000)
+
+test 'return abort unwinds pending clauses even after the inner branch has returned':
+    let seen: list[string] = []
+    let result = handle describe():
+        effect Signal.text():
+            let text = resume 'a'
+            seen.append('unexpected')
+            return text
+        effect Signal.number(prefix):
+            let n = resume 7
+            seen.append(n)
+            return abort 'finished'
+    assert_eq(result, 'finished')
+    assert_eq(seen, ['a7'])
+
+protocol Duplicate:
+    n: int32
+    fn duplicate(self) -> Self & {Step}:
+        ...
+
+class Stamp[T]:
+    n: int32 = 42
+    fn duplicate(self) -> Stamp[T] & {Step}:
+        perform Step.number()
+        return self
+
+test 'a protocol self result retains the witness of the concrete generic receiver':
+    let source: Duplicate = Stamp[string]()
+    let result: Duplicate = handle source.duplicate():
+        effect Step.number():
+            let first: Duplicate = resume 1
+            let second: Duplicate = resume 2
+            return first
+    assert_eq(result.n, 42)
+    assert_eq(source.n, 42)

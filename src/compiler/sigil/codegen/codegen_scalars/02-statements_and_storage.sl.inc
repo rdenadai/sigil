@@ -131,6 +131,12 @@
                 try self.emit_return_value(Operand { kind: 'none', value: '0' })
             else:
                 let child = node.children.get(0)
+                let tail = self.feedback_tail
+                if tail is Node and tail is child:
+                    try self.request_feedback_resume(child)
+                    return Ok(true)
+                if child.kind == 'AbortExpression' and self.effect_resumption is EffectResumption:
+                    return self.statement(child)
                 let operand = try self.expression(child)
                 if node.kind == 'AbortExpression' and self.staged_abort != '':
                     self.lines.append(`    store i1 true, ptr {self.staged_abort}`)
@@ -155,6 +161,10 @@
                 self.effect_lambda_signature(node, child, kind)
             self.bind(node.value, try self.convert(operand, kind, child), effect_lambda=lambda_signature,
                       effect_factory=factory_signature is Signature)
+            if operand.kind != kind and self.layouts.protocol_layout(kind) is LoweredProtocol:
+                let slot = self.values.get(node.value)
+                if slot is StorageSlot and self.layouts.object_layout(operand.kind) is LoweredClass:
+                    self.effect_receivers.set(slot.address, operand.kind)
             return Ok(false)
         if node.kind in ['DestructuringDeclaration', 'DestructuringAssignment']:
             try self.destructure(node)

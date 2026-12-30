@@ -1,4 +1,9 @@
     fn expression(self, node: Node) -> Result[Operand, CodegenError]:
+        if node.kind == 'EffectReceiver':
+            let receiver = self.values.get('self')
+            if receiver is not StorageSlot:
+                return Err(unsupported(node))
+            return Ok(self.load_slot(receiver, receiver.kind))
         if node.kind == 'EffectDefaultSlot':
             let global_slot = self.global_slots.get(qualified(self.scope, node.value))
             if global_slot is not StorageSlot:
