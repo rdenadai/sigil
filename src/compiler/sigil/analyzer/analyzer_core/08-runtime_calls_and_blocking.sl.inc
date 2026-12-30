@@ -133,6 +133,9 @@
                 self.functions.get('collect') is None and self.imported_functions.get('collect') is None):
                 self.error(node.token, 'E0361', `Unknown callable 'collect'`)
             return ''
+        if stage.kind == 'AssertMatchesCall':
+            self.error(stage.token, 'E0385', 'assert_matches cannot be a pipe stage')
+            return ''
         if (stage.kind == 'ClassMemberAccess' or stage.kind == 'IndexedCall' and stage.children.len() == 1 or
             stage.kind == 'ReceiverMember' and stage.children.get(0).kind == 'IndexExpression' and
             stage.children.get(1).kind == 'ClassMemberAccess' and stage.children.get(1).children.len() == 0):

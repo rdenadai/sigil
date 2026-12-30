@@ -423,6 +423,74 @@ fn main() -> None:
 """,
             ("E0300", "list.sort does not support element type Entry"),
         ),
+        (
+            """fn main() -> None:
+    let safe: Callable[string] = caller
+
+fn caller() -> string:
+    let alias: Callable[string, string] = ask
+    return alias()
+
+fn ask(text: string = input()) -> string:
+    return text
+""",
+            ("E0300", "Cannot assign caller & {Blocking} to callable"),
+        ),
+        (
+            """fn main() -> None:
+    let numbers: set[int64] = {1, 2}
+    let nested: list[set[float64]] = [numbers]
+""",
+            ("E0300", "Converting set[int64] to set[float64] can merge different keys"),
+        ),
+        (
+            """fn main() -> None:
+    let value: Result[int32, string] = Ok(1)
+    value |> assert_matches(_, Ok(_))
+""",
+            ("E0385", "assert_matches cannot be a pipe stage"),
+        ),
+        (
+            """fn main() -> None:
+    fn f(n: int32) -> int32:
+        decreases n
+        return n < 1 ? 0 : f(n - 1)
+    print(f(1))
+""",
+            ("E0400", "A local function takes no `decreases`"),
+        ),
+        (
+            """record R:
+    n: int32 = R { n: 1, v: 5 }.v
+    v = 4
+""",
+            ("E0373", "The type of field 'v' of 'R' is not known yet"),
+        ),
+        (
+            """enum Shape:
+    Empty
+
+fn main() -> None:
+    let s: Stringable = Shape.Empty
+""",
+            ("E0305", "A value of type Shape cannot become a value of protocol 'Stringable'"),
+        ),
+        (
+            """from std.data.collections import SortedSet
+
+fn main() -> None:
+    SortedSet[char]().starting_with(c'a')
+""",
+            ("E0300", "'starting_with' needs keys that are a string, got char"),
+        ),
+        (
+            """from std.data.collections import SortedMap
+
+fn main() -> None:
+    SortedMap[int32, int32]().starting_with(1)
+""",
+            ("E0300", "'starting_with' needs keys that are a string, got int32"),
+        ),
     ],
 )
 def test_binding_and_member_diagnostics(

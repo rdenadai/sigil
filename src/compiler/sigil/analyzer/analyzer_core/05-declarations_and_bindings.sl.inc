@@ -475,7 +475,7 @@
         let inferred = actual == 'none' and initializer.kind == 'NoneLiteral' ? self.records.apply_type('Option', ['Unknown']) : actual
         let declared = annotated ? written : inferred
         if self.records.merges_collection_keys(declared, actual):
-            self.error(initializer.token, 'E0300', `Converting {actual} to {declared} can merge different keys`)
+            self.merged_key_error(initializer.token, declared, actual)
             return
         let cycle = self.records.frozen_class_cycle(declared)
         if cycle != '':

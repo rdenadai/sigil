@@ -97,6 +97,9 @@
     fn collection_placement(self, target: string, actual: string, value: Node) -> string:
         if target == '':
             return refinement_storage(actual)
+        if self.records.merges_collection_keys(target, actual):
+            self.merged_key_error(value.token, target, actual)
+            return ''
         if target != actual and self.defer_pure_callback(target, actual, value):
             return target
         if target != actual and numeric_type(target) and self.records.accepts(target, actual):
@@ -262,12 +265,19 @@
                     return ''
         return joined
 
+    fn merged_key_error(self, token: Token, target: string, source: string) -> None:
+        let given = self.records.shown(source, source_types=true)
+        let wanted = self.records.shown(target, source_types=true)
+        self.error(token, 'E0300', `Converting {given} to {wanted} can merge different keys`,
+                   note='The target cannot hold every source key exactly',
+                   help='Convert each key with an explicit cast')
+
     fn check_key_conversion(self, target: string, source: string, value: Node) -> bool:
         if not self.records.merges_key_values(target, source):
             return true
         if signed_integer_literal(value) is not None:
             return true
-        self.error(value.token, 'E0300', `Converting {source} to {target} can merge different keys`)
+        self.merged_key_error(value.token, target, source)
         return false
 
     fn key_hint(self, hint: string, value: Node) -> string:

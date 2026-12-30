@@ -122,7 +122,7 @@
                     self.error(target.token, 'E0300', `Cannot assign {self.records.shown(leaf.kind)} to {self.records.shown(binding.type_name)}`)
                     return
                 if self.records.merges_collection_keys(binding.type_name, leaf.kind):
-                    self.error(target.token, 'E0300', `Converting {leaf.kind} to {binding.type_name} can merge different keys`)
+                    self.merged_key_error(target.token, binding.type_name, leaf.kind)
                     return
                 self.note_local_write(index)
                 let _ = self.known_integers.remove(index)
@@ -462,7 +462,7 @@
             self.bindings.set(index, Binding { ...target, type_name: closed })
             return closed
         if self.records.merges_collection_keys(target.type_name, actual):
-            self.error(value.token, 'E0300', `Converting {actual} to {target.type_name} can merge different keys`)
+            self.merged_key_error(value.token, target.type_name, actual)
             return ''
         if not self.can_store(target.type_name, actual, value, node.token):
             self.error(node.token, 'E0300', `Cannot assign {actual} to {target.type_name}`)

@@ -558,6 +558,13 @@
             if calling:
                 let method = owner.methods.get(name)
                 if method is ClassMethod:
+                    if (name == 'starting_with' and owner.module_name == 'std.data.collections.sorted' and
+                        self.module_name != owner.module_name):
+                        let keys = self.records.arguments(self.records.class_as(receiver, owner.name))
+                        if keys.len() > 0 and refinement_storage(keys.get(0)) != 'string':
+                            let key = self.records.shown(keys.get(0), source_types=true)
+                            self.error(member.token, 'E0300', `'starting_with' needs keys that are a string, got {key}`)
+                            return ''
                     if not fallback and not self.can_access_class_member(owner, method.public, member, 'method'):
                         return ''
                     if name == 'new':

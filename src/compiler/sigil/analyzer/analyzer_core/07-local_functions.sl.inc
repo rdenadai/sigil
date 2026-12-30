@@ -10,6 +10,11 @@
         let parameters: list[Node] = headed ? node.children.get(0).children : []
         let returned: list[Node] = headed ? node.children.get(1).children : []
         let block = headed ? node.children.get(2) : Node('Block', '', node.token, node.children)
+        for clause in leading_contracts(block.children):
+            if clause.value == 'decreases':
+                self.error(clause.token, 'E0400', 'A local function takes no `decreases`',
+                           help='Move the recursion to a function at the top of the file, and call it here')
+                return
         let generics = self.empty_generics
         let available = self.active_generics
         let required: list[string] = []
