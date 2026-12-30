@@ -26,7 +26,7 @@
             return ''
         if not self.embeddable_constant(inferred, {}, 0):
             let shown = self.records.shown(inferred, source_types=true)
-            self.error(node.token, 'E0407', 'a `comptime` value cannot have the type ' + shown,
+            self.error(node.token, 'E0407', ''.join(['a `comptime` value cannot have the type ', shown]),
                        help='Return a number, bool, byte, char or string, or a collection, tuple, record, enum or Option of them')
             return ''
         let evaluator = self.comptime_evaluator()
