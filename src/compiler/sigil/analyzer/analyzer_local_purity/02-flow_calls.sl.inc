@@ -118,6 +118,19 @@
             if node.value == 'default' and values.len() == 0:
                 return self.scan_default(frame, site ?? node, module_name, kind)
             if info.reference_module == '@bound-static' and kind.starts_with('$') and frame.declared_pure:
+                # Omitted parameters evaluate protocol defaults at the
+                # call site. Let protocol_defaults prove those expressions.
+                if member is not Annotation:
+                    self.flow_failed := true
+                    return -1
+                let bound = unit.layouts.protocol_layout(member.reference_name)
+                if bound is not RecordLayout:
+                    self.flow_failed := true
+                    return -1
+                let requirement = bound.methods.get(node.value)
+                if requirement is not ClassMethod or values.len() != requirement.signature.parameters.len():
+                    self.flow_failed := true
+                    return -1
                 # The open static method has a PureMethodUse at the caller.
                 # Its specialization checks effects, while its result can
                 # still alias any argument passed to it.

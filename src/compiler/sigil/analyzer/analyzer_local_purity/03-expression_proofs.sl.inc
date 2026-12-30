@@ -633,7 +633,7 @@ export fn prove_local_purity(signature: Signature, module_name: string, unit: Mo
     let proof = LocalPurity(module_name, unit, imports)
     proof.allowed_effect := allowed_effect
     proof.checking_override := checking_override
-    if allowed_effect == '' and (supplied == 0 or types.len() != 0):
+    if allowed_effect == '' and (supplied == 0 or supplied == signature.parameters.len() or types.len() != 0):
         let failure = proof.scan_purity(signature, module_name, owner, types)
         if not proof.flow_failed:
             return failure
