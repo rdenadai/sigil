@@ -193,6 +193,7 @@ are reserved for SEP-044 and E0355-E0359 for SEP-038. The codes are:
 | `E0435` | Variant with a result type that is not allowed, or in a place that cannot use it ([SEP-050](050-gadts.md)) |
 | `E0436` | Lemma, or use of one, that is not allowed ([SEP-055](055-static-verification.md)) |
 | `E0437` | Discarded `Result` ([SEP-018](018-result-and-try.md#discarded-results)) |
+| `E0438` | A dotted name where a record literal takes a plain name ([SEP-013](013-modules.md)) |
 
 The first mention of a type is fully printed. Repeated long types may be
 abbreviated. Human-readable notes point to declaration sites when available,
@@ -322,3 +323,5 @@ Deferred by design: structured fix edits wait for `sigilc.diagnostics/2`.
 ### Update — 2026-12-30
 
 - Renamed the open question about fix edits to deferred work.
+- Gave a dotted name in a record literal its own code, `E0438`. It used `E0388`, which means text after the end
+  of a statement. Tools that match the old code for this error have to match the new one.
