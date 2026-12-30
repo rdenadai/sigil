@@ -277,6 +277,10 @@
                      self.unresolved_name(stage.value)):
                 # The reference still reads the stage after a piped value that fails.
                 self.error(node.token, 'E0361', `Unknown callable '{stage.value}'`)
+            if self.errors.len() > previous_errors and stage.kind == 'CallExpression':
+                for argument in stage.children:
+                    if argument.kind == 'Identifier' and self.unresolved_name(argument.value) and not self.functions.contains(argument.value):
+                        let _ = self.expression_type(argument)
             return ''
         if stage.kind == 'AssertMatchesCall':
             self.error(stage.token, 'E0385', 'assert_matches cannot be a pipe stage')
