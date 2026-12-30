@@ -127,6 +127,21 @@
             self.skip(left.token)
         return ''
 
+    # An optional operand may initialize fields that later expressions in
+    # that operand can read. Its caller can also skip the operand entirely.
+    fn branch_fields(self) -> tuple[set[string], set[string]]:
+        let initial = self.initialized_fields
+        let assigned = self.assigned_fields
+        if self.constructor:
+            self.initialized_fields := self.copy_fields(initial)
+            self.assigned_fields := self.copy_fields(assigned)
+        return (initial, assigned)
+
+    fn restore_fields(self, state: tuple[set[string], set[string]]) -> None:
+        let (initial, assigned) = state
+        self.initialized_fields := initial
+        self.assigned_fields := assigned
+
     fn class_assignment(self, node: Node, left: Node, layout: ClassLayout, binding: int64, receiver_kind: string,
                         projected: Option[Node] = None) -> string:
         let member = projected ?? left.children.get(0)
@@ -150,9 +165,6 @@
             self.error(postfix ? node.token : left.token, 'E0366', detail)
             return ''
         let own = projected is None and self.constructor and left.value == 'self'
-        if own and self.conditional_value_depth > 0:
-            self.skip(node.token)
-            return ''
         let initialized = not own or self.assigned_fields.contains(member.value)
         if node.token.kind == '=' and initialized:
             self.error(node.token, 'E0367', `Cannot initialize an initialized member with '='`,

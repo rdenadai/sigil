@@ -101,6 +101,10 @@
         let right_hint = (right_matrix ? left : widen ? '@wide-float' : right_collection != '' ? right_collection :
                           compare ? self.optional_comparison_hint(left, rhs) :
                           left == 'float64' and (self.literal_arithmetic(rhs) or self.is_numeric_choice(rhs, left)) ? '@wide-float' : '')
+        let initial = self.initialized_fields
+        let assigned = self.assigned_fields
+        if short_circuit and self.constructor:
+            let _ = self.branch_fields()
         let right = presence_test ? self.option_storage_type(rhs) : self.expression_type(rhs, right_hint)
         if defer_left and right != '':
             let json_hint = self.json_comparison_context(right, lhs)
@@ -111,6 +115,8 @@
             self.narrowed := self.common_narrowing([previous, self.narrowed])
             # Junctions distribute eagerly. Only scalar booleans can skip the RHS.
             if left == 'bool' and right == 'bool':
+                if self.constructor:
+                    self.restore_fields((initial, assigned))
                 if lhs.kind != 'BooleanLiteral':
                     self.known_integers := self.common_integers([before_right, self.known_integers], self.bindings.len())
                 else if (lhs.value == 'true') == (operator == 'OR'):
@@ -603,8 +609,11 @@
         let pending: list[set[int64]] = []
         let outer = self.bindings.len()
         let deferred = false
+        let fields = (self.initialized_fields, self.assigned_fields)
         for index in 0..operands.len():
             let operand = operands.get(index)
+            if index == 2 and self.constructor:
+                fields := self.branch_fields()
             if index >= 2:
                 branches.append(self.copy_narrowing(self.narrowed))
                 numbers.append(self.copy_integers())
@@ -637,6 +646,8 @@
         if self.deferred_comptime:
             pending.append(self.pending_integer_bindings)
             self.pending_integer_bindings := self.merge_pending(pending, numbers, outer)
+        if self.constructor and operands.len() > 2:
+            self.restore_fields(fields)
         if governing == '' and kinds.contains('float32'):
             governing := 'float32'
         # An operand is evaluated once, so a literal uses the same width on both sides.

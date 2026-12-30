@@ -328,7 +328,9 @@
         let inner = self.records.arguments(receiver).get(0)
         self.conditional_value_depth += 1
         let before = self.copy_integers()
+        let fields = self.branch_fields()
         let value = self.projected_member(node, inner, selector, expected)
+        self.restore_fields(fields)
         self.known_integers := self.common_integers([before, self.known_integers], self.bindings.len())
         self.conditional_value_depth -= 1
         if value == '':
@@ -450,7 +452,11 @@
         self.apply_condition_facts(node.children.get(0), true)
         let left_context = arm_hint == '' and self.contextual_match(left_arm) ? expected : arm_hint
         let before = self.copy_integers()
+        let fields = self.branch_fields()
         let left = self.expression_type(left_arm, left_context)
+        let positive_fields = self.initialized_fields
+        let positive_assigned = self.assigned_fields
+        self.restore_fields(fields)
         let positive_numbers = self.known_integers
         self.known_integers := before
         let positive = self.copy_narrowing(self.narrowed)
@@ -458,6 +464,9 @@
         self.apply_condition_facts(node.children.get(0), false)
         let right_context = arm_hint == '' and self.contextual_match(right_arm) ? expected : arm_hint
         let right = self.expression_type(right_arm, right_context)
+        if self.constructor:
+            self.initialized_fields := self.common_fields([positive_fields, self.initialized_fields])
+            self.assigned_fields := self.common_fields([positive_assigned, self.assigned_fields])
         let predicate = node.children.get(0)
         if predicate.kind == 'BooleanLiteral':
             if predicate.value == 'true':

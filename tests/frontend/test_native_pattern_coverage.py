@@ -293,3 +293,29 @@ def test_destructuring_narrows_only_proven_integer_expressions(native_codegen: P
         check = run_check(native_codegen, tmp_path, "--format=json", "main.sl")
         assert check.returncode == 0, check.stderr
         assert json.loads(check.stdout)["diagnostics"][0]["code"] in {"E0300", "E0380"}
+
+
+@pytest.mark.e2e
+@pytest.mark.parametrize("expression", ["present ?? (self.value = value)", "receiver?.accept(self.value = value)"])
+def test_optional_expression_does_not_guarantee_field_initialization(
+    native_codegen: Path, tmp_path: Path, expression: str
+) -> None:
+    (tmp_path / "main.sl").write_text(
+        f"""class Receiver:
+    fn accept(self, value: int32) -> int32:
+        return value
+
+class Counter:
+    value: int32
+    fn new(value: int32, present: Option[int32], receiver: Option[Receiver]):
+        let ignored = {expression}
+""",
+        encoding="utf-8",
+    )
+    checked = run_check(native_codegen, tmp_path, "--format=json", "main.sl")
+    [issue] = json.loads(checked.stdout)["diagnostics"]
+    assert (issue["code"], issue["line"], issue["message"]) == (
+        "E0367",
+        7,
+        "Constructor does not initialize field(s): value",
+    )

@@ -335,7 +335,7 @@
         let outer = self.bindings.len()
         let incoming = self.known_integers
         let finished: list[map[int64, int64]] = []
-        let initializing = self.constructor and node.kind == 'MatchStatement'
+        let initializing = self.constructor
         let initial = self.initialized_fields
         let initial_assigned = self.assigned_fields
         let initialized: list[set[string]] = []
@@ -459,6 +459,9 @@
                 self.error(node.token, 'E0376', `Match wildcard '_' must be unguarded to act as the catch-all arm`)
                 return ''
         if not covered:
+            if initializing:
+                initialized.append(initial)
+                assigned.append(initial_assigned)
             outcomes.append(before)
             finished.append(incoming)
         self.known_integers := self.common_integers(finished, outer)

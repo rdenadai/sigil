@@ -499,7 +499,9 @@
             place := self.records.arguments(place).get(0)
         let kind = (place.starts_with('.refined.') and self.records.accepts(place, payload) ? place : refinement_storage(payload))
         let fallback = node.children.get(1)
+        let fields = self.branch_fields()
         let actual = self.expression_type(fallback, self.is_open(kind) ? place : kind)
+        self.restore_fields(fields)
         if actual == '':
             return ''
         if self.is_open(kind):
