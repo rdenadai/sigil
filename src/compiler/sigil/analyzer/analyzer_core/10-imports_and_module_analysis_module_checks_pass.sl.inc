@@ -272,7 +272,10 @@
             self.check_type_flows()
             if prior == self.errors.len():
                 self.check_specialized_copies()
-                if self.only_purity_issues():
+                if self.errors.len() != 0 and self.only_purity_issues():
+                    # This module cannot be published. Resolve its pending
+                    # reads now, before the driver reports its diagnostics.
+                    self.report_module_reads()
                     self.order_purity_issues(0)
         self.report_stale_callable_defaults()
         if self.errors.len() == 0:

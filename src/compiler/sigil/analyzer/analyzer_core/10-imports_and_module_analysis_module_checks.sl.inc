@@ -80,7 +80,10 @@
                     if reason is PurityFailure:
                         let name = read.callback_name
                         let why = 'A pure function is needed because the type that receives it ends with `& {}`'
-                        let path = reason.note == '' ? '' : `; {reason.note}`
+                        # A write elsewhere explains the mutable read, but is
+                        # not a call step made by this callback.
+                        let direct = reason.action.starts_with('reads the module variable ')
+                        let path = direct or reason.note == '' ? '' : `; {reason.note}`
                         let note = `See line {reason.token.line}{path}. {why}`
                         self.error(callback, 'E0393', `{name} is not pure: it {reason.description}`, note=note)
                 else:
