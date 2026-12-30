@@ -241,3 +241,30 @@ def test_native_pointer_storage_and_abi(native_check_binary: Path, tmp_path: Pat
     assert result.returncode == 0, result.stderr
     diagnostics = json.loads(result.stdout)["diagnostics"]
     assert [(d["code"], d["line"], d["message"]) for d in diagnostics] == reference
+
+
+@pytest.mark.e2e
+def test_extern_callback_uses_its_c_symbol(native_codegen: Path, tmp_path: Path) -> None:
+    source = tmp_path / "main.sl"
+    source.write_text("""extern 'C' as 'increment_native' fn increment(n: int32) -> int32
+extern 'C' fn apply_callback(n: int32, work: cfn[int32, int32]) -> int32
+
+fn main() -> None:
+    unsafe:
+        print(apply_callback(10, increment))
+        print(apply_callback(20, work=increment))
+""")
+    helper = tmp_path / "helper.c"
+    helper.write_text("""#include <stdint.h>
+int32_t increment_native(int32_t n) { return n + 1; }
+int32_t apply_callback(int32_t n, int32_t (*work)(int32_t)) { return work(n); }
+""")
+    result = subprocess.run(
+        [native_codegen, "build", "--build-dir", tmp_path / "out", f"--link-arg={helper}", source],
+        text=True,
+        capture_output=True,
+        timeout=40,
+    )
+    assert result.returncode == 0, result.stderr
+    output = subprocess.run([tmp_path / "out/main"], text=True, capture_output=True, timeout=10)
+    assert (output.returncode, output.stdout, output.stderr) == (0, "11\n21\n", "")

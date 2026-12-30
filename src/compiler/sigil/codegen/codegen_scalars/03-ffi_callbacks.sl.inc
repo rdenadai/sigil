@@ -26,6 +26,10 @@
         let target = self.signatures.get(qualified(scope, annotation.reference_name))
         if target is not Signature or target.blocking or user_effects(target):
             return Err(unsupported(node))
+        # An extern import already uses the C ABI. It has no Sigil body
+        # for a thunk to call, and its link name may differ from its alias.
+        if target.c_import_name != '':
+            return Ok(Operand { kind: kind, value: `@{target.c_import_name}` })
         let name = `.sigil.c.callback.{encoding.hex(encoding.utf8(qualified(scope, target.name)))}`
         if self.native_declarations.get(name) is None:
             let returns = target.return_type

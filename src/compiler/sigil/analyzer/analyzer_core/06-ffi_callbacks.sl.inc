@@ -59,7 +59,7 @@
             return self.invalid_c_callback(node)
         let index = self.functions.get(node.value, -1)
         let signature = index < 0 ? self.imported_functions.get(node.value) : self.signatures.get(index)
-        if signature is not Signature or signature.generics.names.len() != 0 or signature.c_import_name != '' or signature.proof_only or signature.name == 'main':
+        if signature is not Signature or signature.generics.names.len() != 0 or signature.c_variadic or signature.proof_only or signature.name == 'main':
             return self.invalid_c_callback(node)
         if signature.asynchronous:
             self.error(node.token, 'E0351', 'A C callback cannot be async')
