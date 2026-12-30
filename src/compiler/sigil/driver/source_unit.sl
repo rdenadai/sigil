@@ -47,7 +47,7 @@ export fn parse_source(lines: list[string], filename: string) -> Result[list[Nod
             let token = issue.token
             entries.append(Diagnostic {
                 stage: 'parser', message: issue.message, code: issue.code, line: token.line, column: token.column,
-                end_column: ends.get(`{token.line}:{token.column}`, 0),
+                end_column: ends.get(`{token.line}:{token.column}`, 0), help: issue.help,
             })
         let issue = entries.get(0)
         let message = `{filename}:{issue.line}:{issue.column}: {issue.message}`

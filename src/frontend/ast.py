@@ -5,7 +5,6 @@ from typing import Any, cast
 
 from src.lexer import Token, TokenAnnotationTypes
 from src.lexer.scanners import (
-    decode_char_literal,
     decode_integer_literal,
     match_float_literal,
     split_custom_numeric_literal,
@@ -46,7 +45,10 @@ def source_span(source_lines, first, last):
 def decode_program(filename: str, packet: str, wire_nodes=None) -> tuple[bytes, dict]:
     lines = packet.split("\n")
     source = bytes.fromhex(lines[0])
-    expected = int(lines[1])
+    count, *flags = lines[1].split("\t")
+    expected = int(count)
+    if flags and (len(flags) != 2 or any(flag not in {"0", "1"} for flag in flags)):
+        raise ValueError("invalid parser source flags")
     parsed: list[tuple[ASTNode, int]] = []
     for line in lines[2:]:
         if not line:
@@ -99,13 +101,18 @@ def decode_program(filename: str, packet: str, wire_nodes=None) -> tuple[bytes, 
             node.metadata["pattern_text"] = source_span(source_lines, first, last)
     if contracts:
         program["contracts"] = contracts
-    if any(
-        node.type == ASTType.MATRIX_LITERAL
-        or (node.token is not None and node.token.type == "IDENTIFIER" and node.token.value == "Matrix")
-        for node, _ in parsed
-    ):
+    if flags:
+        matrix_name, refinement_error = (flag == "1" for flag in flags)
+    else:
+        # Older bootstrap binaries only sent the tree.
+        matrix_name = any(
+            node.token is not None and node.token.type == "IDENTIFIER" and node.token.value == "Matrix"
+            for node, _ in parsed
+        )
+        refinement_error = any(node.token is not None and node.token.value == "RefinementError" for node, _ in parsed)
+    if matrix_name or any(node.type == ASTType.MATRIX_LITERAL for node, _ in parsed):
         program["uses_matrix"] = True
-    if any(node.token is not None and node.token.value == "RefinementError" for node, _ in parsed):
+    if refinement_error:
         program["names_refinement_error"] = True
     if any(node.type == ASTType.COMPTIME_EXPRESSION for node, _ in parsed):
         program["uses_comptime"] = True
@@ -196,6 +203,15 @@ def unwrap_unsafe(nodes: list[ASTNode]) -> list[ASTNode]:
         else:
             result.append(node)
     return result
+
+
+def clear_shorthand(pattern: ASTNode) -> None:
+    """A destructuring binding has no implicit match guard, even in a for loop."""
+    pending = [pattern]
+    while pending:
+        part = pending.pop()
+        part.metadata.pop("shorthand", None)
+        pending.extend(part.children)
 
 
 def adapt(node: ASTNode) -> ASTNode:
@@ -619,6 +635,7 @@ def adapt(node: ASTNode) -> ASTNode:
                 targets.append(pattern)
                 continue
             else:
+                clear_shorthand(pattern)
                 text = f".for.{pattern.token.line}.{pattern.token.column}"
                 value = ASTNode(ASTType.IDENTIFIER, text, token=pattern.token)
                 destructuring.append(
@@ -668,8 +685,6 @@ def adapt(node: ASTNode) -> ASTNode:
         node.value = tuple(TOKEN_KINDS[op.value] for op in operators.children)
         node.metadata["operator_tokens"] = tuple(op.token for op in operators.children)
         node.children = operands.children
-    elif kind == "CharLiteral":
-        node.value = decode_char_literal(node.value)
     elif kind == "ReturnStatement" and parts and parts[0].type == ASTType.ABORT_EXPRESSION:
         return parts[0]
     elif kind == "AssertStatement":
@@ -695,11 +710,7 @@ def adapt(node: ASTNode) -> ASTNode:
     elif kind == "NoneLiteral":
         node.value = None
     if kind in ("DestructuringDeclaration", "DestructuringAssignment"):
-        patterns = [node.children[1]]
-        while patterns:
-            pattern = patterns.pop()
-            pattern.metadata.pop("shorthand", None)
-            patterns.extend(pattern.children)
+        clear_shorthand(node.children[1])
     if kind in {"FunctionDeclaration", "MainDeclaration", "LoopStatement", "ForStatement", "RecordDeclaration"}:
         clauses = [child for child in node.children if child.type == ASTType.CONTRACT_CLAUSE]
         if clauses:

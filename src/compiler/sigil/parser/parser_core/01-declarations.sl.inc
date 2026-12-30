@@ -30,7 +30,7 @@ export class Parser(ExpressionParser):
                 return Err(ParseIssue { message: 'Invalid declaration binding', token: binding.token })
             let _ = try self.take('=')
             let source = try self.expression(1, 0)
-            try self.line_end()
+            try self.line_end(source)
             return Ok(Node('DestructuringDeclaration', keyword.kind == 'CONST' ? 'const' : '', binding.token, [source, binding]))
         let name_kind = self.peek().kind == '_' ? '_' : 'IDENTIFIER'
         let name = try self.take(name_kind)
@@ -41,7 +41,7 @@ export class Parser(ExpressionParser):
         if self.peek().kind == '=':
             let _ = self.advance()
             parts.append(try self.expression(1, 0))
-        try self.line_end()
+        try self.line_end(parts.len() == 0 ? None : parts.get(parts.len() - 1))
         let kind = keyword.kind == 'CONST' ? 'ConstantDeclaration' : 'VariableDeclaration'
         return Ok(Node(kind, name.value, name, parts))
 
@@ -229,12 +229,14 @@ export class Parser(ExpressionParser):
         loop self.peek().kind != 'DEDENT' and self.peek().kind != 'EOF':
             let variant = try self.take('IDENTIFIER')
             if variant.value == 'pass':
-                return Err(ParseIssue { message: `'pass' cannot name a variant: enum '{name.value}' needs at least one`, token: variant })
+                return Err(ParseIssue { message: `'pass' cannot name a variant: enum '{name.value}' needs at least one`, token: variant,
+                    help: 'Write each variant by its name: an enum without variants has no values' })
             let fields: list[Node] = []
             if self.peek().kind == '{':
                 let opening = self.advance()
                 if self.peek().kind == '}':
-                    return Err(ParseIssue { message: `Variant '{variant.value}' has no fields`, token: opening })
+                    return Err(ParseIssue { message: `Variant '{variant.value}' has no fields`, token: opening,
+                        help: ''.join(['Write a variant without fields as a plain name: `', variant.value, '`']) })
                 loop:
                     fields.append(try self.record_field())
                     if self.peek().kind != ',':
@@ -396,7 +398,8 @@ export class Parser(ExpressionParser):
         let keyword = self.advance()
         let name = try self.take('IDENTIFIER')
         if self.peek().kind == '[':
-            return Err(ParseIssue { message: `The type '{name.value}' cannot have parameters`, token: self.peek(), code: 'E0400' })
+            return Err(ParseIssue { message: `The type '{name.value}' cannot have parameters`, token: self.peek(), code: 'E0400',
+                help: 'Write the whole type after the `=`, or declare a record, an enum or a class with parameters' })
         let _ = try self.take('=')
         let base = try self.annotation()
         if self.peek().value != 'where':
@@ -407,7 +410,7 @@ export class Parser(ExpressionParser):
         let condition = try self.expression(1, 0)
         let end = Node('SourceEnd', '', self.tokens.get(self.position - 1), [])
         let start = Node('SourceStart', '', first, [])
-        try self.line_end()
+        try self.line_end(condition)
         return Ok(Node('RefinementDeclaration', name.value, keyword, [base, Node('ContractClause', 'where', where, [condition, end, start])]))
 
     fn decorated(self, function_body: bool, depth: int64) -> Result[Node, ParseIssue]:

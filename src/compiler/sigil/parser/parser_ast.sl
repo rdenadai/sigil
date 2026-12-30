@@ -6,6 +6,7 @@ export record ParseIssue:
     message: string
     token: Token
     code: string = ''
+    help: string = ''
 
 export fn absent_location(token: Token) -> Token:
     return Token { kind: token.kind, value: token.value, line: 0, column: 0, end_column: 0 }
@@ -46,7 +47,8 @@ export fn depth_issue(nodes: list[Node]) -> Option[ParseIssue]:
         let _ = depths.pop()
         # Block wrappers are removed when the wire tree is adapted.
         if node.kind != 'Block' and depth > MAX_TREE_DEPTH:
-            return ParseIssue { message: 'Source nests too deeply', token: node.token, code: 'E0415' }
+            return ParseIssue { message: 'Source nests too deeply', token: node.token, code: 'E0415',
+                help: 'Give a part of the expression a name, or move a part of the code to a function' }
         let child_depth = node.kind == 'Block' ? depth : depth + 1
         for child in node.children:
             pending.append(child)

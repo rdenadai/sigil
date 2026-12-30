@@ -43,7 +43,7 @@
             let declared = try self.annotation()
             let _ = try self.take('=')
             let content = try self.expression(1, 0)
-            try self.line_end()
+            try self.line_end(content)
             return Ok(Node('LiteralDeclaration', suffix.value, token, [declared, content, Node('LiteralSuffix', suffix.value, suffix, [])]))
         if token.kind == 'LINEAR' or token.kind == 'AFFINE':
             let next = self.tokens.get(self.position + 1).kind
@@ -56,7 +56,7 @@
             let values: list[Node] = []
             if self.peek().kind != 'NEWLINE' and self.peek().kind != 'EOF' and self.peek().kind != 'DEDENT':
                 values.append(try self.expression(1, 0))
-            try self.line_end()
+            try self.line_end(values.len() == 0 ? None : values.get(0))
             return Ok(Node('ReturnStatement', token.kind, token, values))
         if token.kind == 'YIELD':
             let _ = self.advance()
@@ -66,7 +66,7 @@
             if not expression_start(self.peek().kind):
                 return Err(ParseIssue { message: 'yield requires a value', token: token })
             let value = try self.expression(1, 0)
-            try self.line_end()
+            try self.line_end(value)
             let kind = delegated ? 'YieldFromStatement' : 'YieldStatement'
             return Ok(Node(kind, '', token, [value]))
         if self.function_start():
@@ -104,7 +104,7 @@
                 return Err(ParseIssue { message: 'assert requires a condition', token: token })
             let expr = try self.expression(1, 0)
             let end = Node('SourceEnd', '', self.tokens.get(self.position - 1), [])
-            try self.line_end()
+            try self.line_end(expr)
             return Ok(Node('AssertStatement', token.kind, token, [expr, end]))
         if token.kind == 'BREAK' or token.kind == 'CONTINUE':
             let _ = self.advance()
@@ -116,11 +116,11 @@
             if binding.kind != '':
                 let op = self.advance()
                 let value = try self.expression(1, 0)
-                try self.line_end()
+                try self.line_end(value)
                 return Ok(Node('DestructuringAssignment', '', op, [value, binding]))
         if expression_start(token.kind):
             let expr = try self.expression(1, 0)
-            try self.line_end()
+            try self.line_end(expr)
             return Ok(expr)
         let reserved = reserved_message(token)
         return Err(ParseIssue { message: reserved != '' ? reserved : 'Unexpected token in expression', token: token })
@@ -267,7 +267,8 @@
         let prefix = self.peek()
         let lemma = prefix.value == 'lemma'
         if lemma and self.layout_depth != 0:
-            return Err(ParseIssue { message: 'A lemma goes at the top of a file', token: prefix, code: 'E0436' })
+            return Err(ParseIssue { message: 'A lemma goes at the top of a file', token: prefix, code: 'E0436',
+                help: 'Move it out of the function' })
         let pure = self.peek().value == 'pure' or lemma
         if pure:
             let _ = self.advance()
@@ -327,9 +328,11 @@
             if name_kind == 'MAIN':
                 return Err(ParseIssue { message: '`main` cannot be a lemma, because no program runs a lemma', token: prefix, code: 'E0436' })
             if generics.len() > 0:
-                return Err(ParseIssue { message: 'A lemma takes no type parameters', token: prefix, code: 'E0436' })
+                return Err(ParseIssue { message: 'A lemma takes no type parameters', token: prefix, code: 'E0436',
+                    help: 'Write a lemma for each type that needs one' })
             if result_type.len() > 0 and result_type.get(0).value != 'NONE':
-                return Err(ParseIssue { message: 'A lemma returns nothing', token: prefix, code: 'E0436' })
+                return Err(ParseIssue { message: 'A lemma returns nothing', token: prefix, code: 'E0436',
+                    help: 'Say what it proves in its `ensures`, and end the line with `-> None:`' })
             let proves = false
             for entry in body:
                 if entry.kind == 'ContractClause' and entry.value == 'ensures':

@@ -24,10 +24,18 @@ fn add_reverse(pending: list[Node], nodes: list[Node]) -> None:
         count -= 1
         pending.append(nodes.get(count))
 
-fn write_ast(nodes: list[Node], source: string) -> Result[None, Error]:
+fn write_ast(nodes: list[Node], source: string, tokens: list[Token]) -> Result[None, Error]:
     let output = io.buffer()
     let _ = try output.write_line(hex_text(source))
-    let _ = try output.write_line(nodes.len().to_string())
+    # Declarations and aliases can consume names without keeping their tokens in the tree.
+    let matrix_name = false
+    let refinement_error = false
+    for token in tokens:
+        if token.kind == 'IDENTIFIER' and token.value == 'Matrix':
+            matrix_name := true
+        if token.value == 'RefinementError':
+            refinement_error := true
+    let _ = try output.write_line('\t'.join([nodes.len().to_string(), matrix_name ? '1' : '0', refinement_error ? '1' : '0']))
     let pending: list[Node] = []
     add_reverse(pending, nodes)
     loop pending.len() > 0:
@@ -46,17 +54,17 @@ fn write_tokens(tokens: list[Token], include: bool) -> None:
     print(include ? tokens.len() : 0)
     if include:
         for token in tokens:
-            let kind = token.kind == 'TEMPLATE_TEXT' ? 'STRING' : token.kind
-            print('\t'.join([kind, hex_text(token.value), token.line.to_string(), token.column.to_string(),
+            print('\t'.join([token.kind, hex_text(token.value), token.line.to_string(), token.column.to_string(),
                               token.end_column.to_string()]))
 
 fn parse_source(source: string, detail: string) -> Result[int32, Error]:
-    print('sigil-native-parse/1')
+    print('sigil-native-parse/2')
     let scanner = scan(source_lines(source))
     write_tokens(scanner.tokens, detail != 'ast' and scanner.errors.len() == 0)
     if scanner.errors.len() != 0:
         for error in scanner.errors:
-            print('\t'.join(['LEX', error.line.to_string(), error.column.to_string(), error.message]))
+            let kind = error.kind == 'IndentationError' ? 'LEX_INDENT' : 'LEX'
+            print('\t'.join([kind, error.line.to_string(), error.column.to_string(), error.message]))
         return Ok(1)
     if detail == 'lex':
         return Ok(0)
@@ -69,9 +77,9 @@ fn parse_source(source: string, detail: string) -> Result[int32, Error]:
             let token = issue.token
             let end = ends.get(`{token.line}:{token.column}`, 0)
             print('\t'.join(['PARSE_SPAN', token.line.to_string(), token.column.to_string(),
-                              end.to_string(), issue.code, hex_text(issue.message)]))
+                              end.to_string(), issue.code, hex_text(issue.message), hex_text(issue.help)]))
         return Ok(1)
-    try write_ast(parsed.nodes, source)
+    try write_ast(parsed.nodes, source, scanner.tokens)
     return Ok(0)
 
 # Read the source before the executor starts. The frontend receives one request per process.

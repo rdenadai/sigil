@@ -109,7 +109,8 @@ export class ExpressionParser:
             let _ = self.advance()
 
     pub fn indentation_issue(self, token: Token) -> ParseIssue:
-        return ParseIssue { message: 'Unexpected indentation', token: token, code: 'E0389' }
+        return ParseIssue { message: 'Unexpected indentation', token: token, code: 'E0389',
+            help: 'Only a line that ends with \':\' opens a block. Start this line where its block starts' }
 
     pub fn skip_unexpected_indentation(self, target_depth: int64) -> None:
         let first = self.peek().kind == 'INDENT' ? self.tokens.get(self.position + 1) : self.peek()
@@ -145,9 +146,9 @@ export class ExpressionParser:
                 brackets += 1
             else if kind == ')' or kind == ']' or kind == '}':
                 brackets -= 1
-            let _ = self.advance()
             if brackets < 0:
                 return true
+            let _ = self.advance()
         if self.position == start or self.tokens.get(self.position - 1).kind == ':':
             return false
         self.skip_blank_lines()
@@ -168,7 +169,8 @@ export class ExpressionParser:
         let _ = self.advance()
         self.reported.append(ParseIssue {
             message: `A lambda body is one expression on the line of its '=>', not a block`,
-            token: self.peek(), code: 'E0389'
+            token: self.peek(), code: 'E0389',
+            help: `Declare a local function with 'fn' for a body with statements, and use its name here`
         })
         let brackets: int64 = 0
         loop self.layout_depth > depth and self.peek().kind != 'EOF':
@@ -217,7 +219,8 @@ export class ExpressionParser:
     fn grouped(self, opening: Token, depth: int64) -> Result[Node, ParseIssue]:
         let run = self.same_group_depth()
         if run < 0:
-            return Err(ParseIssue { message: 'Source nests too deeply', token: self.tokens.get(self.position - run), code: 'E0415' })
+            return Err(ParseIssue { message: 'Source nests too deeply', token: self.tokens.get(self.position - run), code: 'E0415',
+                help: 'Give a part of the expression a name, or move a part of the code to a function' })
         if run > 1:
             self.position += run
             let inner = try self.primary(depth + 1)
@@ -562,8 +565,12 @@ export class ExpressionParser:
                         return Err(ParseIssue { message: 'Unexpected end of input in expression', token: absent_location(question) })
                     outcomes.append(try self.expression(1, depth + 1))
                     self.skip_layout()
+                    if self.peek().kind == 'EOF':
+                        return Err(ParseIssue { message: `Expected ':' but got the end of the file`, token: absent_location(question) })
                     let _ = try self.take(':')
                     self.skip_layout()
+                    if self.peek().kind == 'EOF':
+                        return Err(ParseIssue { message: 'Unexpected end of input in expression', token: absent_location(question) })
                     left := try self.expression(1, depth + 1, false)
                 let index = questions.len()
                 loop index > 0:

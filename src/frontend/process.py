@@ -8,10 +8,12 @@ from typing import Any
 
 from src.frontend.ast import TOKEN_KINDS, decode, decode_program
 from src.lexer import Token
+from src.lexer.rules import TYPE_LEXEMES
+from src.lexer.token import TokenLiteral
 from src.module_graph import ModuleGraph
 from src.parser.schema import ASTNode, ParserError
 
-PARSE_SCHEMA = "sigil-native-parse/1"
+PARSE_SCHEMAS = {"sigil-native-parse/1", "sigil-native-parse/2"}
 
 
 class NativeFrontendError(RuntimeError):
@@ -31,12 +33,16 @@ def read_diagnostics(filename: str, packet: str) -> list[SyntaxError | ParserErr
         kind, _, data = row.partition("\t")
         if not data:
             continue
-        if kind == "LEX":
+        if kind in {"LEX", "LEX_INDENT"}:
             row, column, message = data.split("\t", 2)
-            errors.append(SyntaxError(message, (filename, int(row), int(column), None)))
+            lexer_error = IndentationError if kind == "LEX_INDENT" else SyntaxError
+            errors.append(lexer_error(message, (filename, int(row), int(column), None)))
         elif kind == "PARSE_SPAN":
-            row, column, end, code, message = data.split("\t")
+            row, column, end, code, payload = data.split("\t", 4)
+            message, _, advice = payload.partition("\t")
             error = ParserError(decode(message), line=int(row) or None, column=int(column) or None, code=code or None)
+            if advice:
+                error.help = decode(advice)
             if int(end) > 0:
                 error.end_line, error.end_column = error.line, int(end)
             errors.append(error)
@@ -59,7 +65,15 @@ def read_tokens(filename: str, packet: str, allowed: bool) -> tuple[list[Token],
     tokens = []
     for part in parts[:-1]:
         kind, spelling, line, column, end = part.split("\t")
-        tokens.append(Token(filename, int(line), int(column), TOKEN_KINDS[kind], decode(spelling), int(end)))
+        text = decode(spelling)
+        token_type = TokenLiteral.STRING if kind == "TEMPLATE_TEXT" else TOKEN_KINDS[kind]
+        # Some annotation and literal members share a wire name and compare equal.
+        # A quoted literal spans its delimiters, even when its body is "string".
+        if kind in {"STRING", "BYTE", "CHAR", "COMPLEX", "ELLIPSIS"} and int(end) - int(column) == len(text):
+            annotation = TYPE_LEXEMES.get(text)
+            if annotation == kind:
+                token_type = annotation
+        tokens.append(Token(filename, int(line), int(column), token_type, text, int(end)))
     return tokens, parts[-1]
 
 
@@ -78,14 +92,14 @@ class NativeFrontend:
         reply = self.run("parse-wire", ["lex"], source, filename)
         try:
             schema, _, packet = reply.stdout.decode("utf-8").partition("\n")
-            if schema != PARSE_SCHEMA or reply.returncode not in (0, 1):
+            if schema not in PARSE_SCHEMAS or reply.returncode not in (0, 1):
                 raise ValueError(reply.stderr.decode("utf-8", errors="replace").strip() or schema)
             tokens, tail = read_tokens(filename, packet, allowed=reply.returncode == 0)
             if reply.returncode == 1:
                 errors = read_diagnostics(filename, tail)
                 if not errors:
                     raise ValueError("Missing lexer diagnostics")
-                raise ExceptionGroup(f"{filename}: native lexer", errors)
+                raise ExceptionGroup("Lexing errors occurred", errors)
             if tail:
                 raise ValueError("Unexpected content after tokens")
             return tokens
@@ -97,7 +111,7 @@ class NativeFrontend:
 
         response = reply.stdout.decode("utf-8", errors="strict")
         schema, _, packet = response.partition("\n")
-        if schema != PARSE_SCHEMA or reply.returncode not in (0, 1):
+        if schema not in PARSE_SCHEMAS or reply.returncode not in (0, 1):
             reason = reply.stderr.decode("utf-8", errors="replace").strip() or schema
             raise NativeFrontendError(f"Invalid frontend response for '{filename}': {reason}")
         try:
@@ -128,7 +142,8 @@ class NativeFrontend:
     @staticmethod
     def require_ast(filename: str, parsed: ParsedSource) -> dict[str, Any]:
         if parsed.errors:
-            raise ExceptionGroup(f"{filename}: native frontend", parsed.errors)
+            stage = "Lexing" if isinstance(parsed.errors[0], SyntaxError) else "Parsing"
+            raise ExceptionGroup(f"{stage} errors occurred", parsed.errors)
         assert parsed.ast is not None
         return parsed.ast
 

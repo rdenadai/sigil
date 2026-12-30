@@ -344,7 +344,8 @@
         if junction and self.tokens.get(self.position + 1).kind != '[':
             return Err(ParseIssue { message: 'Junction types require at least one member type', token: token })
         if token.kind == 'UNION' and depth == 0 and self.tokens.get(self.position + 1).kind != '[':
-            return Err(ParseIssue { message: `'{token.value}' needs its member types`, token: token })
+            return Err(ParseIssue { message: `'{token.value}' needs its member types`, token: token,
+                help: 'Write the members in brackets: `Union[int32, string]`' })
         if token.end_column - token.column != token.value.len():
             return Err(ParseIssue { message: 'Expected type annotation after \':\'', token: token })
         let _ = self.advance()
@@ -459,6 +460,8 @@
             if path.len() > 1:
                 return Ok(Node('BareStructPattern', '.'.join(path), token, []))
             return Ok(Node('IdentifierPattern', token.value, token, []))
+        if destructuring and (token.kind == 'NEWLINE' or token.kind == 'EOF'):
+            return Err(ParseIssue { message: `Expected a name but got {actual_name(token)}`, token: token })
         return self.primary(depth + 1)
 
     fn pattern_alternative(self, depth: int64, allow_type: bool, destructuring: bool) -> Result[Node, ParseIssue]:
@@ -487,7 +490,38 @@
             return Ok(Node('BindingPattern', binding.value, binding, [chosen]))
         return Ok(chosen)
 
-    pub fn line_end(self) -> Result[None, ParseIssue]:
+    fn statement_help(self, token: Token, statement: Option[Node]) -> string:
+        if token.kind == ')' or token.kind == ']' or token.kind == '}':
+            return `This '{token.value}' has no opening bracket`
+        if token.kind == ',':
+            return 'A tuple needs parentheses: `(first, second)`'
+        let fallback = 'Write each statement on its own line'
+        if self.position == 0:
+            return fallback
+        let previous = self.tokens.get(self.position - 1)
+        if previous.value == 'requires' or previous.value == 'ensures' or previous.value == 'invariant' or previous.value == 'decreases':
+            return 'A contract goes before the other statements of a function or a loop, and after the fields of a record'
+        if statement is Node:
+            let last = statement
+            loop last.children.len() > 0:
+                # The body precedes type parameters and effects in a lambda.
+                last := last.children.get(last.kind == 'LambdaExpression' ? 2 : last.children.len() - 1)
+            if last.kind != 'Identifier' or last.token.line != previous.line or last.token.column != previous.column:
+                return fallback
+            let end = self.position
+            loop end < self.tokens.len():
+                let kind = self.tokens.get(end).kind
+                if kind == 'NEWLINE' or kind == 'DEDENT' or kind == 'EOF':
+                    break
+                end += 1
+            if self.tokens.get(end - 1).kind == ':':
+                return `'{previous.value}' does not start a block`
+            let k = token.kind
+            if k == 'IDENTIFIER' or k == '_' or k == 'CUSTOM_NUMERIC' or k == 'INTEGER' or k == 'FLOAT' or k == 'BOOLEAN' or k == '{' or k == '`' or k == 'SELF' or k == 'AWAIT' or k == 'COMPTIME' or type_annotation(k) or collection_type(k):
+                return ''.join([`To call '{previous.value}', put its arguments in parentheses: `, '`', previous.value, '(...)`'])
+        return fallback
+
+    pub fn line_end(self, statement: Option[Node] = None) -> Result[None, ParseIssue]:
         if self.peek().kind == 'NEWLINE':
             let _ = self.advance()
             return Ok(None)
@@ -496,7 +530,8 @@
         if self.peek().kind == 'DEDENT' or self.peek().kind == 'EOF':
             return Ok(None)
         let token = self.peek()
-        return Err(ParseIssue { message: `Expected a new line after the statement but got {actual_name(token)}`, token: token, code: 'E0388' })
+        return Err(ParseIssue { message: `Expected a new line after the statement but got {actual_name(token)}`, token: token, code: 'E0388',
+            help: self.statement_help(token, statement) })
 
     pub fn match_body(self, statement: bool, depth: int64) -> Result[Node, ParseIssue]:
         let token = try self.take('MATCH')
@@ -658,7 +693,8 @@
             if token.kind == '[':
                 shape := try self.matrix_row(elements, depth + 1)
             else if token.value == '...':
-                return Err(ParseIssue { message: 'A matrix literal cannot spread a value', token: token, code: 'E0397' })
+                return Err(ParseIssue { message: 'A matrix literal cannot spread a value', token: token, code: 'E0397',
+                    help: 'Write every element, or build the matrix with `matrix.from_rows` or `matrix.from_nested`' })
             else:
                 elements.append(try self.expression(1, depth))
             if length == 0:
@@ -679,7 +715,8 @@
                             let dimensions = ', '.join(shape)
                             let original = ', '.join(expected)
                             message := `This row has shape [{dimensions}], but the first row has shape [{original}]`
-                return Err(ParseIssue { message: message, token: token, code: 'E0397' })
+                return Err(ParseIssue { message: message, token: token, code: 'E0397',
+                    help: found_rank > 0 and expected_rank > 0 ? 'Every row of a matrix has the same shape' : 'Put every element at the same depth, as in `m![[1, 2], [3, 4]]`' })
             length += 1
             if self.peek().kind != ',':
                 break
