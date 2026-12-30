@@ -394,8 +394,15 @@ export fn emit_scalar_ir(units: list[CompileUnit], library: bool = false, test_c
                     'declare ptr @sigil_format_f64(double)']
     let external: map[string, string] = { 'free': 'declare void @free(ptr)', 'calloc': 'declare ptr @calloc(i64, i64)' }
     # Erased Object references can occur even without local classes.
-    for line in class_counts():
-        sections.append(line)
+    if testing:
+        # Cycle detection traces releases without changing the live reference counts.
+        sections.append('declare void @sigil_class_retain(ptr)')
+        sections.append('declare void @sigil_class_release(ptr)')
+        external.set('sigil_test_object_begins', 'declare void @sigil_test_object_begins(ptr, ptr)')
+        external.set('sigil_test_object_ends', 'declare void @sigil_test_object_ends(ptr)')
+    else:
+        for line in class_counts():
+            sections.append(line)
     if layouts.has_classes():
         for line in class_runtime():
             sections.append(line)

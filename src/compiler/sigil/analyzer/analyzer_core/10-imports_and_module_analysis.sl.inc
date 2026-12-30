@@ -512,6 +512,9 @@
         if self.module_name == 'std.data.sqlite':
             self.register_sqlite(anchor)
             return
+        if self.module_name == 'std.language.testing':
+            self.register_std_native(anchor, 'allow_cycles', 'sigil_test_allow_cycles', [], [], 'none', exported=true)
+            return
         if self.module_name == 'std.language.weak':
             self.register_weak(anchor)
             return
