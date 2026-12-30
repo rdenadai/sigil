@@ -218,3 +218,36 @@ print(build(E.L { items: [E.M { keys: ['a'], v: 'b' }] }))
         timeout=30,
     )
     assert json.loads(run.stdout)["diagnostics"] == []
+
+
+@pytest.mark.parametrize("arguments", ["1", "x=1", "y=2, x=1"])
+def test_native_purity_checks_only_omitted_defaults_through_an_alias(
+    native_check_binary: Path, tmp_path: Path, capsys: pytest.CaptureFixture[str], arguments: str
+) -> None:
+    from src.cli.command import main
+    from tests.frontend.native_check import run_check
+
+    entry = tmp_path / "main.sl"
+    entry.write_text(
+        f"""fn noisy(x: int32) -> int32:
+    print(x)
+    return x
+fn f(x: int32, y: int32 = noisy(1)) -> int32:
+    return x + y
+pure fn p() -> int32:
+    let g = f
+    return g({arguments})
+""",
+        encoding="utf-8",
+    )
+    assert main(["check", "--format=json", str(entry)]) == 0
+    expected = json.loads(capsys.readouterr().out)["diagnostics"]
+    if arguments.startswith("y="):
+        assert expected == []
+    else:
+        [error] = expected
+        assert error["code"] == "E0390"
+        assert "default of 'y'" in error["message"]
+    checked = run_check(native_check_binary, tmp_path, "--format=json", "main.sl")
+    assert (checked.returncode, checked.stderr) == (0, "")
+    assert json.loads(checked.stdout)["diagnostics"] == expected

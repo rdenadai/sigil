@@ -82,14 +82,17 @@
             return -1
         if info is Annotation and info.reference_module == '@local-function':
             return self.call_value(frame, node, info, values, module_name)
+        # An unwritten local alias can preserve its declaration's defaults
+        # and parameter names. Resolve its call at that declaration.
+        let alias = info is Annotation and info.reference_module == '@callable-signature'
         for child in node.children:
-            if child.kind == 'NamedArgument' and (info is not Annotation or info.reference_module == '' or info.reference_module.starts_with('@')):
+            if child.kind == 'NamedArgument' and not alias and (info is not Annotation or info.reference_module == '' or info.reference_module.starts_with('@')):
                 self.flow_failed := true
                 return -1
         let target = module_name
         let name = node.value
-        if info is Annotation and info.reference_module != '' and not info.reference_module.starts_with('@'):
-            target := info.reference_module
+        if info is Annotation and (alias or info.reference_module != '' and not info.reference_module.starts_with('@')):
+            target := alias ? info.variant : info.reference_module
             name := info.reference_name
         let unit = self.units.get(target)
         if info is Annotation and info.reference_module == '@blocking-input':
@@ -152,8 +155,8 @@
             return -1
         if info is Annotation and info.reference_module == '' and info.binding_index >= 0:
             return self.call_value(frame, node, info, values, module_name)
-        if (info is not Annotation or unit is not ModuleExports or info.reference_module.starts_with('@') or
-            info.binding_index >= 0 and target == module_name):
+        if (info is not Annotation or unit is not ModuleExports or
+            not alias and (info.reference_module.starts_with('@') or info.binding_index >= 0 and target == module_name)):
             self.flow_failed := true
             return -1
         let signature = unit.proof_functions.get(name)
