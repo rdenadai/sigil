@@ -53,17 +53,18 @@
         self.guard(self.output(`icmp ugt {ty} {result.value}, 255`), '.integer_overflow', node.token)
         return Ok(Operand { kind: 'byte', value: self.output(`trunc {ty} {result.value} to i8`) })
 
-    fn mixed_integer_division(self, node: Node, lhs: Operand, rhs: Operand) -> Result[Operand, CodegenError]:
+    fn mixed_integer_update(self, node: Node, operator: string, lhs: Operand, rhs: Operand) -> Result[Operand, CodegenError]:
         let wide = lhs.kind == 'int64' or rhs.kind == 'int64' ? 'int64' : 'int32'
         let left = try self.coerce(lhs, wide, node.children.get(0))
         let right = try self.coerce(rhs, wide, node.children.get(1))
-        let quotient = self.integer_division(node.token, wide, left, right, '/')
+        let computed = try self.integer_binary(node, wide, operator, left, right)
+        let updated = computed.value
         if wide == lhs.kind:
-            return Ok(Operand { kind: wide, value: quotient })
+            return Ok(Operand { kind: wide, value: updated })
         let wide_type = self.layouts.llvm_type(wide)
         let narrow_type = self.layouts.llvm_type(lhs.kind)
-        let narrowed = self.output(`trunc {wide_type} {quotient} to {narrow_type}`)
+        let narrowed = self.output(`trunc {wide_type} {updated} to {narrow_type}`)
         let extension = lhs.kind == 'byte' ? 'zext' : 'sext'
         let restored = self.output(`{extension} {narrow_type} {narrowed} to {wide_type}`)
-        self.guard(self.output(`icmp ne {wide_type} {restored}, {quotient}`), '.integer_overflow', node.token)
+        self.guard(self.output(`icmp ne {wide_type} {restored}, {updated}`), '.integer_overflow', node.token)
         return Ok(Operand { kind: lhs.kind, value: narrowed })

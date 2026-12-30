@@ -320,8 +320,8 @@
         let child = node.children.get(1)
         if kind == 'byte' and (signed(operand.kind) or operand.kind == 'byte'):
             return self.byte_update(node, operator, before, operand)
-        if operator == '/' and operand.kind != kind and (kind == 'byte' or operand.kind == 'byte'):
-            return self.mixed_integer_division(node, Operand { kind: kind, value: before }, operand)
+        if signed(kind) and operand.kind == 'byte' and operator not in ['<<', '>>']:
+            return self.mixed_integer_update(node, operator, Operand { kind: kind, value: before }, operand)
         let right = try self.coerce(operand, kind, child)
         if signed(kind) or kind == 'byte' and operator == '/':
             return self.integer_binary(node, kind, operator, before, right)

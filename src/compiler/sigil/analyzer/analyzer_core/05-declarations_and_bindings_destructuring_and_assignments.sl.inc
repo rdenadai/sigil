@@ -325,7 +325,9 @@
         if result == '':
             return ''
         let truncates = operation == '/' and integer_type(target) and floating_type(result)
-        let byte_update = target == 'byte' and integer_type(refinement_storage(actual)) and integer_type(result)
+        let source = refinement_storage(actual)
+        let byte_update = integer_type(result) and ((target == 'byte' and integer_type(source)) or
+                                                   (target == 'int8' and source == 'byte'))
         if not truncates and not byte_update and not self.records.accepts(target, result):
             self.error(node.token, 'E0300', `Cannot assign {result} to {target}`)
             return ''

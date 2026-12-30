@@ -295,7 +295,12 @@
         if operator == '**' and signed(kind):
             return Ok(Operand { kind: kind, value: self.integer_power(node.token, kind, left, right) })
         if operator in ['<<', '>>']:
-            let invalid = self.output(`icmp uge {ty} {right}, {width(kind)}`)
+            # A byte shift uses a 32-bit count limit even if the other
+            # operand promotes the LLVM operation to i64.
+            let byte_shift = kind == 'int64' and node.kind == 'BinaryExpression' and (
+                self.node_kind(node.children.get(0)) == 'byte' or self.node_kind(node.children.get(1)) == 'byte')
+            let limit = byte_shift ? int64(32) : width(kind)
+            let invalid = self.output(`icmp uge {ty} {right}, {limit}`)
             self.guard(invalid, '.invalid_shift', node.token)
         let operation = match operator:
             '&' => 'and'
