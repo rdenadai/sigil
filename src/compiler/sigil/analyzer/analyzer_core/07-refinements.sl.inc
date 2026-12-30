@@ -235,6 +235,16 @@
     fn refinement_literal(self, node: Node, expected: string, actual: string) -> string:
         if actual == '' or node.kind == 'CoalesceExpression' or not expected.contains('.refined.'):
             return actual
+        if node.kind == 'ComptimeExpression' and not expected.starts_with('.refined.') and expected != actual:
+            let value = self.comptime_values.get(constant_site(node))
+            if value is ConstantValue:
+                let before = self.errors.len()
+                let placed = self.place_constant_part(node, expected, value, 0)
+                if placed is ConstantValue:
+                    self.comptime_values.set(constant_site(node), placed)
+                    return expected
+                if self.errors.len() != before:
+                    return ''
         let target = self.refinement_target(expected)
         if self.records.base(target) == 'Union':
             # An unrefined literal may enter exactly one compatible member.

@@ -597,3 +597,37 @@ fn main() -> None:
     )
     result = build_and_run(native_codegen, tmp_path)
     assert (result.returncode, result.stdout, result.stderr) == (0, "a\n3\n", "")
+
+
+@pytest.mark.e2e
+def test_comptime_refines_nested_elements_without_retyping_the_source(native_codegen: Path, tmp_path: Path) -> None:
+    (tmp_path / "main.sl").write_text(
+        """type Port = int32 where 1 <= value <= 65535
+fn ports() -> list[int32]:
+    return [80, 443]
+const VALUE: list[Port] = comptime ports()
+const OTHER = comptime ports()
+fn main():
+    print(VALUE)
+    print(OTHER)
+"""
+    )
+    result = build_and_run(native_codegen, tmp_path)
+    assert (result.returncode, result.stdout, result.stderr) == (0, "[80, 443]\n[80, 443]\n", "")
+
+
+def test_comptime_rejects_invalid_refined_element(native_check_binary: Path, tmp_path: Path) -> None:
+    from tests.frontend.native_check import build_errors
+
+    (tmp_path / "main.sl").write_text(
+        """type Port = int32 where 1 <= value <= 65535
+fn ports() -> list[int32]:
+    return [80, 0]
+const VALUE: list[Port] = comptime ports()
+fn main():
+    print(VALUE)
+"""
+    )
+    [error] = build_errors(native_check_binary, tmp_path)
+    assert error["code"] == "E0401"
+    assert "0 is not a valid Port" in str(error["message"])

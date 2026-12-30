@@ -1,5 +1,11 @@
     fn comptime_operand(self, node: Node, stored: ConstantValue) -> Result[Operand, CodegenError]:
         let kind = stored.kind
+        if kind.starts_with('.refined.'):
+            let raw = ConstantValue(refinement_storage(kind), stored.number, stored.real, stored.text)
+            let value = try self.comptime_operand(node, raw)
+            if stored.proven_refinement == kind:
+                return Ok(Operand { ...value, kind: kind })
+            return self.check_refined_operand(node, kind, value)
         if kind == 'string':
             return Ok(self.literal_text(stored.text))
         if floating(kind):
