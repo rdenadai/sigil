@@ -5,7 +5,7 @@ import std.formats.encoding as encoding
 import std.system.process as process
 import std.system.env as env
 from std.system.process import ProcessError, ProcessResult
-from package_git_tree import package_sha256
+from package_git_tree import package_sha256, sha256_bytes
 
 extern 'C' fn getpid() -> int32
 extern 'C' fn sigilc_open_regular(filename: string, require_owner: int32) -> int32
@@ -54,6 +54,9 @@ export record PropertyResult:
     report: PropertyReport
 
 class ShrinkSearch:
+    # Count attempts on distinct candidates. Storing the vectors themselves
+    # can cost hundreds of MiB for large generated cases.
+    pub seen: set[string] = {}
     pub best: list[int64]
     pub remaining: int64
     pub shrinks: int64 = 0
@@ -356,6 +359,11 @@ async fn replay_property(search: ShrinkSearch, choices: list[int64], show: bool,
 
 async fn try_smaller(search: ShrinkSearch, choices: list[int64]) -> bool:
     if not can_try(search) or not simpler(choices, search.best):
+        return false
+    let fingerprint = match sha256_bytes(encode_choices(choices)):
+        Ok(digest) => digest
+        Err(_) => ''
+    if fingerprint != '' and not search.seen.add(fingerprint):
         return false
     search.remaining -= 1
     let replay = await replay_property(search, choices, false)

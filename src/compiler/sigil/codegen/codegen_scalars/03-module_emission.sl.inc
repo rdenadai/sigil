@@ -340,6 +340,7 @@ export fn emit_scalar_ir(units: list[CompileUnit], library: bool = false, test_c
     let layouts = LoweredTypes(units)
     let last = units.len() - 1
     let testing = test_cases.len() != 0
+    layouts.testing := testing
     for index in 0..units.len():
         try register_unit(units.get(index), functions, layouts, index == last, index == last and testing)
     try select_http_listener(units, functions)

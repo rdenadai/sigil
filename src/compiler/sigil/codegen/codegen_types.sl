@@ -203,6 +203,7 @@ export class MethodDispatchTarget:
         self.layout = layout
 
 export class LoweredTypes:
+    pub testing: bool = false
     records: map[string, LoweredRecord] = {}
     record_sources: map[string, LoweredRecord] = {}
     pub pending_records: list[LoweredRecord] = []

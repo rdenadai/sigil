@@ -387,7 +387,7 @@
         let identity = copied_identity == '' ? self.output('call i64 @sigil_class_new_id()') : copied_identity
         let id_slot = self.output(`getelementptr inbounds {ty}, ptr {instance}, i32 0, i32 2`)
         self.lines.append(`    store i64 {identity}, ptr {id_slot}`)
-        if self.native_declarations.get('sigil_test_object_begins') is string and layout.source.node.value != 'Weak':
+        if self.layouts.testing and layout.source.node.value != 'Weak':
             let label = `.class.name.{encoding.hex(encoding.utf8(name))}`
             self.lines.append(`    call void @sigil_test_object_begins(ptr {instance}, ptr @{label})`)
         return Operand { kind: name, value: instance, owned: true }
@@ -486,7 +486,7 @@
 
     fn lower_destroy(self, layout: LoweredClass) -> list[string]:
         let name = layout.source.name
-        if self.native_declarations.get('sigil_test_object_ends') is string and layout.source.node.value != 'Weak':
+        if self.layouts.testing and layout.source.node.value != 'Weak':
             self.lines.append('    call void @sigil_test_object_ends(ptr %self)')
         let instance = Operand { kind: name, value: '%self' }
         for index in 0..layout.fields.len():
