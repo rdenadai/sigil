@@ -333,7 +333,7 @@ int64_t sigil_string_find_last(const sigil_string *value, const sigil_string *te
     for (uint64_t start = value->byte_length - size + 1; start-- > 0;) {
         if (value->bytes[start] == text->bytes[0] && value->bytes[start + size - 1] == text->bytes[size - 1] &&
             memcmp(value->bytes + start, text->bytes, (size_t)size) == 0) {
-            return (int64_t)count_scalars(value->bytes, start);
+            return (int64_t)(value->byte_length == value->scalar_length ? start : count_scalars(value->bytes, start));
         }
     }
     return -1;
@@ -342,7 +342,10 @@ int64_t sigil_string_find_last(const sigil_string *value, const sigil_string *te
 int64_t sigil_string_find(const sigil_string *value, const sigil_string *text) {
     if (text->byte_length == 0) return 0;
     const uint8_t *start = find_bytes(value->bytes, value->byte_length, text);
-    return start == NULL ? -1 : (int64_t)count_scalars(value->bytes, (uint64_t)(start - value->bytes));
+    if (start == NULL) return -1;
+    uint64_t at = (uint64_t)(start - value->bytes);
+    /* A text of one byte per scalar needs no count: the byte offset is the scalar one. */
+    return (int64_t)(value->byte_length == value->scalar_length ? at : count_scalars(value->bytes, at));
 }
 
 sigil_list *sigil_string_split(const sigil_string *value, const sigil_string *separator, const sigil_type_ops *ops) {

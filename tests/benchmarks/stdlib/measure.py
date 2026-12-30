@@ -7,6 +7,7 @@ python tests/benchmarks/stdlib/measure.py json_ url_parse --old-compiler ../main
 from __future__ import annotations
 
 import json
+import os
 import random
 import subprocess
 import sys
@@ -23,6 +24,8 @@ from run import ROOT, measured, metadata, paired_verdict, positive  # noqa: E402
 from stdlib import CASES, Case  # noqa: E402
 
 SCHEMA = "sigil.benchmark-stdlib/1"
+# The probe writes one line with the counts at exit, among whatever the program prints to stderr.
+ALLOCATIONS = "sigil allocations "
 
 
 class Side:
@@ -49,9 +52,15 @@ def check(name: str, output: bytes, expected: str) -> None:
 def allocated(side: Side, case: Case, count: int, probe: Path) -> tuple[int, int]:
     """The allocation calls of one run, and the bytes that they ask for. The same in every run."""
     command = side.command(case, count)
-    done = subprocess.run(command, env={"LD_PRELOAD": str(probe)}, capture_output=True, check=True)
+    # The probe joins the environment of this process, which the program may need: a cleared one would drop
+    # LD_LIBRARY_PATH and PATH, and the program would fail to start.
+    done = subprocess.run(command, env={**os.environ, "LD_PRELOAD": str(probe)}, capture_output=True, check=True)
     check(" ".join(command), done.stdout, case.expected(count))
-    calls, size = map(int, done.stderr.split())
+    message = done.stderr.decode("utf-8", "replace")
+    lines = [line for line in message.splitlines() if line.startswith(ALLOCATIONS)]
+    if len(lines) != 1:
+        raise SystemExit(f"{' '.join(command)}: printed {message!r}, not one {ALLOCATIONS.strip()!r} line")
+    calls, size = (int(word) for word in lines[0][len(ALLOCATIONS) :].split())
     return calls, size
 
 
@@ -77,7 +86,8 @@ def measure(names: list[str], sides: list[Side], counts: dict[str, int], pairs: 
                 full = allocated(side, CASES[name], counts[name], probe)
                 result["allocations"] = {"startup": empty, "run": full}
             result["startup"], result["run"] = [], []
-    order = random.Random(701)
+    # The order changes from run to run, so no side is always the first one and meets the colder machine.
+    order = random.Random()
     for number in range(pairs):
         for name in order.sample(names, len(names)):
             # The samples of a pair follow each other, so both meet the same machine.
@@ -99,8 +109,10 @@ def show(found: dict[str, Any], pairs: int, floor: float) -> None:
             peak = median(each["peak_bytes"] for each in side["run"]) / 2**20
             # The kernel never reports less than the peak of the runner itself.
             memory = f"< {floor / 2**20:.0f}" if peak * 2**20 <= floor * 1.05 else f"{peak:.0f}"
+            # The medians are of separate samples, so noise can make the run look shorter than the startup.
+            work = max(run - startup, 0.0)
             line = f"{name if index == 0 else '':34}{count:8}{1000 * startup:10.1f}{1000 * run:9.1f}"
-            line += f"{1e9 * (run - startup) / count:9.0f}{memory:>10}"
+            line += f"{1e9 * work / count:9.0f}{memory:>10}"
             if "allocations" in side:
                 empty, full = side["allocations"]["startup"], side["allocations"]["run"]
                 line += "".join(f"{(full[i] - empty[i]) / count:{width}.2f}" for i, width in ((0, 11), (1, 9)))
