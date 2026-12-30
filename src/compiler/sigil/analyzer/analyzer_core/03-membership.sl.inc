@@ -1,7 +1,56 @@
+    # A collection literal inside a junction receives the same placement
+    # that it would have as an individual comparison operand.
+    fn junction_collection_hint(self, node: Node, target: string) -> string:
+        if node.children.len() == 0:
+            return ''
+        for member in node.children:
+            if not self.collection_literal_member(member, target):
+                return ''
+        return self.records.apply_type(node.value.lower(), [target])
+
+    fn searched_collection_hint(self, node: Node, item: string) -> string:
+        if node.kind == 'JunctionLiteral':
+            let target = self.records.apply_type('list', [item])
+            return self.junction_collection_hint(node, target)
+        if item == JSON_TYPE and node.kind == 'TupleLiteral':
+            let positions: list[string] = []
+            for member in node.children:
+                positions.append(item)
+            return self.records.apply_type('tuple', positions)
+        if node.kind == 'ListLiteral' and (item == JSON_TYPE or self.records.base(item) in ['Option', 'Union']):
+            return self.records.apply_type('list', [item])
+        return ''
+
+    fn junction_containers(self, kind: string) -> bool:
+        for member in self.records.arguments(kind):
+            if self.records.base(member) not in ['list', 'array', 'set', 'map', 'range']:
+                return false
+        return true
+
+    fn searched_junction(self, node: Node, needle: Node, actual: string, held: string) -> string:
+        if actual == '':
+            actual := self.expression_type(needle)
+        if actual == '' or not self.supports_comparing_tasks(actual, node.token):
+            return ''
+        for member in self.records.arguments(held):
+            if self.records.base(member) == 'range' and integer_type(refinement_storage(actual)):
+                continue
+            let element = self.records.arguments(member).get(0)
+            if not self.can_store(element, actual, needle):
+                self.error(node.token, 'E0300', `Cannot check membership of {actual} in {member}`)
+                return ''
+            if not self.require_equality(element, node.token):
+                return ''
+        return self.junction_call_result([actual, held], 'bool', 0)
+
     fn membership_type(self, node: Node, needle: Node, container: Node) -> string:
         let actual = ''
         let hint = ''
-        if container.kind == 'ListLiteral':
+        if needle.kind == 'Identifier' and container.kind in ['ListLiteral', 'TupleLiteral', 'JunctionLiteral']:
+            let binding = self.lookup(needle.value)
+            if binding >= 0:
+                hint := self.searched_collection_hint(container, self.bindings.get(binding).type_name)
+        if container.kind == 'ListLiteral' and hint == '':
             let empty = container.children.len() == 0
             let absent = false
             for item in container.children:
@@ -19,6 +68,8 @@
         let held = self.expression_type(container, hint)
         if held == '':
             return ''
+        if self.records.junction(held) and self.junction_containers(held):
+            return self.searched_junction(node, needle, actual, held)
         let bound = self.records.iteration_bound_element(held, CORE_CONTAINER, self.active_generics)
         if bound != '':
             let found = self.expression_type(needle, bound)

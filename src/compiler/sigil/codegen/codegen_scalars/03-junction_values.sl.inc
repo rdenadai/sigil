@@ -181,6 +181,11 @@
         if matrix_element_kind(kind) != '':
             return self.matrix_operation(node, kind, node.token.kind, left, right)
         if node.token.kind == 'IN' or node.value == 'not in':
+            if right.kind.starts_with('range['):
+                let item = try self.coerce(left, 'int64', node)
+                let found = self.range_contains(self.range_operand_bounds(right), item)
+                let value = node.value == 'not in' ? self.output(`xor i1 {found}, true`) : found
+                return Ok(Operand { kind: 'bool', value: value })
             let layout = self.layouts.object_layout(right.kind)
             if layout is LoweredClass:
                 let method = layout.method('contains')

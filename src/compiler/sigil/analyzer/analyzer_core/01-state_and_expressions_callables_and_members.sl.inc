@@ -736,6 +736,8 @@
         return ''
 
     fn optional_comparison_hint(self, kind: string, operand: Node) -> string:
+        if operand.kind == 'JunctionLiteral' and self.records.base(kind) in ['list', 'tuple', 'map', 'array', 'set']:
+            return self.junction_collection_hint(operand, kind)
         if operand.kind in ['ClassMemberAccess', 'RecordLiteral'] and self.records.enum_type(kind) is not None:
             return kind
         let family = self.records.base(kind)
@@ -755,6 +757,8 @@
         if (family == 'list' and operand.kind == 'ListLiteral' or family == 'array' and operand.kind == 'ArrayLiteral'):
             let element = self.records.arguments(kind).get(0)
             let base = refinement_storage(element)
+            if self.records.base(element) in ['Option', 'Union']:
+                return kind
             if numeric_type(base) and base not in ['byte', 'complex']:
                 for value in operand.children:
                     if not self.is_number_operand(value, base):
@@ -773,6 +777,8 @@
         if self.records.base(kind) != 'Option':
             return ''
         let payload = self.records.arguments(kind).get(0)
+        if operand.kind in ['ClassMemberAccess', 'RecordLiteral'] and self.records.enum_type(payload) is not None:
+            return payload
         if self.records.base(payload) == 'Matrix' and operand.kind == 'MatrixLiteral':
             return payload
         if payload == 'int8' and operand.kind == 'JunctionLiteral':
