@@ -46,12 +46,6 @@
             return true
         return false
 
-    fn suspension_quiet_block(self, statements: list[Node], local_names: set[string], in_loop: bool) -> bool:
-        for statement in statements:
-            if not self.suspension_quiet_statement(statement, local_names, in_loop):
-                return false
-        return true
-
     fn suspension_prefix_loop(self, node: Node, operations: set[string]) -> bool:
         if node.kind == 'PerformExpression':
             return self.suspension_prefix_perform(node, operations)

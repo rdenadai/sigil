@@ -432,3 +432,71 @@
         self.kinds.set(site, Annotation { kind: branch.kind, token: branch.token, value: branch.value, inferred: self.node_kind(choice) })
         result.append(Node(returned.kind, returned.value, returned.token, [branch]))
         return result
+
+    # A generic forwarding function can pass the actual receiver and
+    # arguments straight through to an inherited method. Reuse its frame
+    # only when no subclass could dispatch to a different implementation.
+    fn specialized_receiver_frame(self, routine: Signature, clause: Node) -> Option[EffectSuspension]:
+        if routine.body.len() != 1 or routine.parameters.len() == 0 or self.has_precondition(routine):
+            return None
+        let returned = routine.body.get(0)
+        if returned.kind != 'ReturnStatement' or returned.children.len() != 1:
+            return None
+        let receiver = returned.children.get(0)
+        if (receiver.kind != 'ClassMemberAccess' or receiver.children.len() != 1 or
+            receiver.value != routine.parameters.get(0).value):
+            return None
+        let member = receiver.children.get(0)
+        let layout = self.layouts.object_layout(routine.parameter_types.get(0))
+        if (layout is not LoweredClass or member.kind != 'CallExpression' or
+            member.children.len() + 1 != routine.parameters.len()):
+            return None
+        let owner = layout.methods.get(member.value)
+        let method = layout.method(member.value)
+        if owner is not ClassLayout or owner.module_name != self.scope or method is not ClassMethod or method.is_static:
+            return None
+        let signature = method.signature
+        if (signature.body.len() == 0 or signature.parameters.len() != member.children.len() or
+            signature.generics.names.len() != 0 or signature.asynchronous or signature.measure_group != '' or
+            self.has_precondition(signature) or not user_effects(signature)):
+            return None
+        for unit in self.layouts.modules.values():
+            let records = unit.analysis.records
+            for name, parents in records.class_ancestors:
+                if parents.contains(owner.name):
+                    let child = records.class_layouts.get(name)
+                    if child is ClassLayout and child.methods.contains(member.value):
+                        return None
+        for index in 0..member.children.len():
+            let item = member.children.get(index)
+            if item.kind != 'Identifier' or item.value != routine.parameters.get(index + 1).value:
+                return None
+        let first = signature.body.get(0)
+        if (first.kind != 'CallExpression' or first.value != 'print' or first.children.len() != 1 or
+            self.signatures.get(qualified(self.scope, 'print')) is Signature):
+            return None
+        let request = first.children.get(0)
+        let target = self.effect_key(clause.children.get(clause.children.len() - 2))
+        if (request.kind != 'PerformExpression' or request.children.len() != 1 or
+            self.effect_key(request.children.get(0)) != target or self.count_effect_requests(signature.body, target) != 1):
+            return None
+        let operation = match self.effect_operation(request.children.get(0)):
+            Ok(value) => value
+            Err(_) => None
+        if operation is not Signature:
+            return None
+        let saved = self.substitutions
+        self.substitutions := signature.class_bindings.len() > 0 ? signature.class_bindings : layout.bindings
+        if self.resolve_kind(signature.return_type) != routine.return_type:
+            self.substitutions := saved
+            return None
+        for index in 0..signature.parameter_types.len():
+            if self.resolve_kind(signature.parameter_types.get(index)) != routine.parameter_types.get(index + 1):
+                self.substitutions := saved
+                return None
+        let instance = Node('Parameter', 'self', signature.token, [])
+        let entry = Signature(routine.name, routine.token, [instance, ...signature.parameters], routine.parameter_types,
+                              routine.return_type, signature.body, GenericParameters())
+        entry.module_name := routine.module_name
+        entry.effects := signature.effects
+        return EffectSuspension(entry, operation, request, [], [], [], 0, signature.body, routine.parameter_types, None)

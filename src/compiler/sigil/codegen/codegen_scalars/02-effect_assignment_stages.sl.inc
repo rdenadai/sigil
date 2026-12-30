@@ -343,3 +343,34 @@
             let suffix = Node(domain.kind, domain.value, domain.token, [resume_at, upper])
             output.append(Node(step.kind, step.value, step.token, [names, suffix, quiet]))
         return true
+
+    fn suspension_quiet_block(self, statements: list[Node], local_names: set[string], in_loop: bool) -> bool:
+        for statement in statements:
+            # A nested block owns these declarations and releases them
+            # before capturing later bindings that reuse the same name.
+            if statement.kind in ['VariableDeclaration', 'ConstantDeclaration'] and statement.children.len() > 0:
+                if not self.tail_capture_quiet(statement.children.get(statement.children.len() - 1)):
+                    return false
+                continue
+            if not self.suspension_quiet_statement(statement, local_names, in_loop):
+                return false
+        return true
+
+    # A direct mutation of a shared list is a prefix side effect. Run
+    # it once before copying the frame, including inside a protected body.
+    fn prefix_list_append(self, statement: Node, routine: Signature, saved: list[Node]) -> bool:
+        if statement.kind != 'ClassMemberAccess' or statement.children.len() != 1:
+            return false
+        let member = statement.children.get(0)
+        if (member.kind != 'CallExpression' or member.value != 'append' or member.children.len() != 1 or
+            not self.stage_literal(member.children.get(0), {})):
+            return false
+        let index = routine.parameter_index(statement.value)
+        let kind = index < 0 ? '' : routine.parameter_types.get(index)
+        for declaration in saved:
+            if declaration.value == statement.value:
+                kind := self.node_kind(declaration)
+        if list_element(kind) == '':
+            return false
+        let info = self.kinds.get(key(member.kind, member.token, member.value))
+        return info is Annotation and info.reference_module == '@collection' and info.reference_name == kind

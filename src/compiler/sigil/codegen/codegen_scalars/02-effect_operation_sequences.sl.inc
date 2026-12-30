@@ -150,7 +150,7 @@
             let choice = self.optional_request_pair(routine, subject, handlers)
             if choice is EffectSuspension:
                 return choice
-        let statements = routine.body
+        let statements = self.expose_sequence_wrapper(routine)
         let wrapped: Option[Node] = None
         let cleanup: list[Node] = []
         let prefix: list[Node] = []
@@ -439,4 +439,40 @@
             if index == selected:
                 result := receiver ? call.children.get(0) : value
         steps.append(Node(finish.kind, finish.value, finish.token, [result]))
+        return steps
+
+    # A zero-argument forwarding call has no operands to replay. Splice
+    # its final return into the caller's binding so each resumed copy runs
+    # the caller's arithmetic before it returns to the handler.
+    fn expose_sequence_wrapper(self, routine: Signature) -> list[Node]:
+        if routine.body.len() != 2 or routine.parameters.len() != 0:
+            return routine.body
+        let binding = routine.body.get(0)
+        let returned = routine.body.get(1)
+        if (binding.kind != 'VariableDeclaration' or binding.children.len() == 0 or
+            returned.kind != 'ReturnStatement' or returned.children.len() != 1 or not self.tail_capture_quiet(returned.children.get(0))):
+            return routine.body
+        let call = binding.children.get(binding.children.len() - 1)
+        if call.kind != 'CallExpression' or call.children.len() != 0:
+            return routine.body
+        let target = self.suspension_routine(call, self.node_kind(binding))
+        if (target is not Signature or target.parameters.len() != 0 or target.body.len() < 3 or target.asynchronous or
+            target.measure_group != '' or target.name == routine.name or self.has_precondition(target)):
+            return routine.body
+        let last = target.body.get(target.body.len() - 1)
+        if last.kind != 'ReturnStatement' or last.children.len() != 1 or not self.tail_capture_quiet(last.children.get(0)):
+            return routine.body
+        let steps: list[Node] = []
+        for index in 0..(target.body.len() - 1):
+            let step = target.body.get(index)
+            if step.kind == 'VariableDeclaration':
+                if step.value == binding.value or self.references_loop_index([returned], step.value):
+                    return routine.body
+            else if step.kind != 'CallExpression' or step.value != 'print' or not self.suspension_input_call(step):
+                return routine.body
+            steps.append(step)
+        let fields: list[Node] = [...binding.children]
+        fields.set(fields.len() - 1, last.children.get(0))
+        steps.append(Node(binding.kind, binding.value, binding.token, fields))
+        steps.append(returned)
         return steps

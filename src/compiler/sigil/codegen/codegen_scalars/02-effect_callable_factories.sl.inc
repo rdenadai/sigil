@@ -322,6 +322,10 @@
             if not self.suspension_type(parameter):
                 return Err(unsupported(subject))
         let placeholders: list[string] = []
+        if provider.scope == self.scope and entry.generics.names.len() > 0:
+            let receiver = provider.specialized_receiver_frame(entry, clause)
+            if receiver is EffectSuspension:
+                return self.emit_suspension(node, clause, kind, receiver, provider=provider)
         let emitted = self.provider_body_suspension(node, clause, kind, provider, entry, placeholders)
         for id in placeholders:
             let _ = provider.kinds.remove(id)
@@ -503,6 +507,9 @@
     fn local_suspension_calls(self, routine: Signature, statements: list[Node], placeholders: list[string]) -> list[Node]:
         if statements.len() < 2 or self.substitutions.len() != 0:
             return statements
+        let local_templates = self.stage_template_calls(statements, placeholders)
+        if local_templates.len() > 0:
+            return local_templates
         let declaration = statements.get(0)
         if declaration.kind not in ['VariableDeclaration', 'ConstantDeclaration'] or declaration.children.len() == 0:
             return statements

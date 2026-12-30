@@ -100,7 +100,7 @@
             callbacks := self.confirmed_callback_requests(computation, subject)
         let commands = self.expose_forwarded_requests(computation.body, computation, callbacks=callbacks)
         if forwarding is None and not instance:
-            commands := self.expose_immediate_clause(commands, computation, subject)
+            commands := self.expose_immediate_clause(commands, computation, subject, placeholders)
             commands := self.delegated_scope(commands, computation, subject, placeholders)
             commands := self.delegated_range(commands, computation)
             commands := self.terminal_handler_body(commands, computation, subject, placeholders=placeholders)
@@ -256,7 +256,7 @@
                                                       saved, outer_bindings, remainder, frame_kinds, None)
                     suspension.stages := stages
                     return self.emit_suspension(node, clause, kind, suspension)
-            if statement.kind == 'CallExpression' and statement.value == 'print' and self.suspension_input_call(statement):
+            if statement.kind == 'CallExpression' and statement.value == 'print' and self.suspension_input_call(statement) or self.prefix_list_append(statement, computation, saved):
                 prefix.append(statement)
                 continue
             if statement.kind == 'PerformExpression':

@@ -2,7 +2,7 @@
     # continuation. Normalize its handler in the caller's scope. A leading
     # perform belongs to the outer handler and keeps the caller's mutable
     # bindings, whereas the following try starts only after that perform.
-    fn expose_immediate_clause(self, commands: list[Node], routine: Signature, subject: Node) -> list[Node]:
+    fn expose_immediate_clause(self, commands: list[Node], routine: Signature, subject: Node, placeholders: list[string]) -> list[Node]:
         if (routine.parameters.len() != subject.children.len() or routine.asynchronous or
             routine.measure_group != '' or routine.generics.names.len() != 0):
             return commands
@@ -28,6 +28,8 @@
             let call = expression.children.get(0)
             let clause = expression.children.get(1)
             let count = clause.children.len() - 2
+            if call.kind == 'StringTemplate' and count == 2:
+                return self.inline_template_clause(commands, outer, command, call, clause, placeholders)
             if (call.kind == 'CallExpression' and call.children.len() == 1 and command.kind == 'VariableDeclaration' and
                 count == 1 and clause.children.get(2).children.len() == 0 and not names.contains(command.value)):
                 let forwarded = self.identity_argument_requests(subject, routine, call, clause, command)
@@ -357,3 +359,144 @@
         let direct = Node(returned.kind, returned.value, returned.token, [action])
         let parts = [saved, binding, direct, clause.children.get(4), clause.children.get(5)]
         return Node(clause.kind, clause.value, clause.token, parts)
+
+    # Template fields to the left of a handled request are evaluated
+    # before the clause writes its local. Fields to the right see the
+    # updated binding. Snapshot each preceding string before suspension.
+    fn inline_template_clause(self, commands: list[Node], outer: list[Node], command: Node, template: Node, clause: Node,
+                              placeholders: list[string]) -> list[Node]:
+        let assignment = clause.children.get(0)
+        let answer = self.delegated_answer([clause.children.get(1)])
+        let bindings = clause.children.get(3).children
+        if (assignment.kind != 'AssignmentExpression' or assignment.token.value != ':=' or bindings.len() != 1 or
+            answer is not Node or self.node_kind(answer) != 'string' or not self.suspension_input_call(answer)):
+            return commands
+        let target = assignment.children.get(0)
+        let name = bindings.get(0).value
+        if target.kind != 'Identifier' or target.value == name:
+            return commands
+        let declared = false
+        for variable in outer:
+            if variable.value == target.value and self.node_kind(variable) == 'string':
+                declared := true
+        if not declared:
+            return commands
+        let operation = self.effect_key(clause.children.get(2))
+        if self.count_effect_requests(template.children, operation) != 1:
+            return commands
+        let output: list[Node] = [...outer]
+        let parts: list[Node] = []
+        let handled = false
+        for value in template.children:
+            if handled or value.kind == 'TemplateText':
+                parts.append(value)
+                continue
+            if value.kind != 'PerformExpression' or self.node_kind(value) != 'string' or value.children.len() != 2:
+                return commands
+            if self.effect_key(value.children.get(1)) != operation:
+                parts.append(self.stage_binding(value, 'string', output, placeholders))
+                continue
+            let argument = value.children.get(0)
+            if argument.kind != 'StringLiteral':
+                return commands
+            let update = self.replace_lambda_parameter(assignment.children.get(1), name, argument)
+            if update.kind == 'StringTemplate':
+                let fields: list[Node] = []
+                for field in update.children:
+                    if field.kind == 'PerformExpression' and self.node_kind(field) == 'string':
+                        fields.append(self.stage_binding(field, 'string', output, placeholders))
+                    else if field.kind in ['TemplateText', 'StringLiteral'] or field.kind == 'Identifier' and field.value == target.value:
+                        fields.append(field)
+                    else:
+                        return commands
+                update := Node(update.kind, update.value, update.token, fields)
+            else if update.kind != 'StringLiteral':
+                return commands
+            output.append(Node(assignment.kind, assignment.value, assignment.token, [target, update]))
+            parts.append(self.replace_lambda_parameter(answer, name, argument))
+            handled := true
+        if not handled:
+            return commands
+        let result: list[Node] = [...command.children]
+        result.set(result.len() - 1, Node(template.kind, template.value, template.token, parts))
+        output.append(Node(command.kind, command.value, command.token, result))
+        for index in (outer.len() + 1)..commands.len():
+            output.append(commands.get(index))
+        return output
+
+    # A local string formatter with immutable captures can be expanded
+    # after its argument suspends. Evaluate that argument exactly once,
+    # even when the formatter repeats it or never interpolates it.
+    fn stage_template_calls(self, statements: list[Node], placeholders: list[string]) -> list[Node]:
+        let names: set[string] = {}
+        let output: list[Node] = []
+        let formatter = ''
+        let argument = ''
+        let aliases: set[string] = {}
+        let template: Option[Node] = None
+        for step in statements:
+            if formatter == '':
+                if step.kind == 'VariableDeclaration' and self.node_kind(step) == 'string':
+                    names.add(step.value)
+                    output.append(step)
+                    continue
+                if (step.kind != 'FunctionDeclaration' or step.children.len() != 5 or step.children.get(0).children.len() != 1 or
+                    step.children.get(2).children.len() != 1 or step.children.get(3).children.len() != 0):
+                    return []
+                let returned = step.children.get(2).children.get(0)
+                if returned.kind != 'ReturnStatement' or returned.children.len() != 1:
+                    return []
+                let value = returned.children.get(0)
+                argument := step.children.get(0).children.get(0).value
+                if value.kind != 'StringTemplate':
+                    return []
+                for field in value.children:
+                    if field.kind == 'TemplateText':
+                        continue
+                    if (field.kind != 'Identifier' or self.node_kind(field) != 'string' or
+                        field.value != argument and not names.contains(field.value)):
+                        return []
+                template := value
+                formatter := step.value
+                aliases.add(step.value)
+                continue
+            if step.kind == 'VariableDeclaration' and step.children.len() > 0:
+                let alias = step.children.get(step.children.len() - 1)
+                if alias.kind != 'Identifier' or alias.value not in aliases or callable_parts(self.node_kind(step)) != ['string', 'string']:
+                    return []
+                aliases.add(step.value)
+                continue
+            if (template is not Node or step.children.len() != 1 or step.kind != 'ReturnStatement' and
+                (step.kind != 'CallExpression' or step.value != 'print' or self.signatures.get(qualified(self.scope, 'print')) is Signature)):
+                return []
+            let call = step.children.get(0)
+            if call.kind != 'CallExpression' or call.children.len() not in [1, 2] or self.node_kind(call) != 'string':
+                return []
+            if call.children.len() == 1:
+                if call.value not in aliases:
+                    return []
+            else if not self.immediate_formatter_call(call, aliases):
+                return []
+            let request = call.children.get(call.children.len() - 1)
+            if request.kind != 'PerformExpression' or self.node_kind(request) != 'string':
+                return []
+            let value = self.stage_binding(request, 'string', output, placeholders)
+            let text = self.replace_lambda_parameter(template, argument, value)
+            output.append(Node(step.kind, step.value, step.token, [text]))
+        return formatter != '' and output.len() > 0 and output.get(output.len() - 1).kind == 'ReturnStatement' ? output : []
+
+    fn immediate_formatter_call(self, call: Node, aliases: set[string]) -> bool:
+        let first = call.children.get(0)
+        if first.kind != 'Identifier' or first.value not in aliases:
+            return false
+        let target = self.signatures.get(qualified(self.scope, call.value))
+        if (target is not Signature or target.module_name != self.scope or target.parameters.len() != 2 or
+            target.body.len() != 1 or target.asynchronous or target.generics.names.len() != 0 or self.has_precondition(target)):
+            return false
+        let last = target.body.get(0)
+        if last.kind != 'ReturnStatement' or last.children.len() != 1:
+            return false
+        let callback = last.children.get(0)
+        return (callback.kind == 'CallExpression' and callback.value == target.parameters.get(0).value and
+                callback.children.len() == 1 and callback.children.get(0).kind == 'Identifier' and
+                callback.children.get(0).value == target.parameters.get(1).value)
