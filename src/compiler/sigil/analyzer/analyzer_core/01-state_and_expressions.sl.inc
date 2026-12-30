@@ -558,6 +558,9 @@ export class ScalarAnalysis:
                 let kind = self.gadt_kind(narrowed)
                 let layout = self.classes.get(self.records.base(kind))
                 let selected = node.children.get(0)
+                if kind == 'complex' and selected.kind != 'CallExpression':
+                    self.error(node.token, 'E0362', `Type 'complex' has no members`)
+                    return ''
                 let result = (layout is ClassLayout ? self.class_member(node, layout, selected, receiver, receiver_kind=kind, expected=expected) :
                               kind == '' ? '' : self.value_member(node, kind, selected, receiver, expected))
                 if narrowed != declared:
