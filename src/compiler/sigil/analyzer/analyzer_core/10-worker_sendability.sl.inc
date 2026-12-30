@@ -58,6 +58,10 @@
         else if family in ['any', 'all']:
             note := 'A junction can hold an object'
             guidance := 'Send a list, and build the junction in the worker'
+        else if self.records.native_handles.contains(family):
+            let handle = self.records.shown(family, source_types=true)
+            note := `A {handle} belongs to the event loop of the worker that made it`
+            guidance := 'Send the values that it gives, or a Sender for them'
         let held = self.records.shown(kind, source_types=true)
         let inside = kind == invalid ? '' : `: it holds '{shown}'`
         self.error(token, 'E0329', `Type '{held}' is not sendable between workers{inside}`, note=note, help=guidance)

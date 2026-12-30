@@ -69,7 +69,9 @@
                             self.define_enum_variant(variant, enumeration, layout)
                             for field in layout.fields:
                                 if self.records.growing_enum_field(field.kind, enumeration):
-                                    self.error(node.token, 'E0379', `The type of field '{field.name}' of '{variant.value}' has no end`)
+                                    self.error(node.token, 'E0379', `The type of field '{field.name}' of '{variant.value}' has no end`,
+                                               note='Each level of the value needs a larger type than the level above it',
+                                               help=`Use the type parameters of '{enumeration.source_name}' as they are`)
                                     return
 
     fn uses_map_part(self, nodes: list[Node]) -> bool:

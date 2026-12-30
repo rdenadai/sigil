@@ -61,7 +61,7 @@
                 if failure is CloneProblem:
                     return failure
             return None
-        return CloneProblem { note: `A value of type {self.shown(kind)} has no copy: it stands for something outside of the program` }
+        return CloneProblem { note: `A value of type {self.shown(kind, source_types=true)} has no copy: it stands for something outside of the program` }
 
     fn clone_fields_problem(self, layout: RecordLayout, kind: string, active: GenericParameters,
                             seen: set[string]) -> Option[CloneProblem]:

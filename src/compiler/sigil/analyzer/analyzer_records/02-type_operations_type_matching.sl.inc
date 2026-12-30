@@ -98,6 +98,8 @@
         let shape = self.applications.get(kind)
         if shape is not AppliedRecord:
             if source_types:
+                if self.native_handles.contains(kind):
+                    return kind.split('___').pop() ?? kind
                 let object_layout = self.class_layouts.get(kind)
                 if object_layout is ClassLayout:
                     return object_layout.node.value
