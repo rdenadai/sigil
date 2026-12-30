@@ -328,6 +328,10 @@ fn make_plan(options: BuildOptions, tests: Option[TestCompilation] = None) -> Re
     let arguments = [plan.object_file, archive]
     if options.sanitize:
         arguments.append('-fsanitize=address,undefined,float-cast-overflow')
+        # The linker driver may also compile C sources supplied via --link-arg.
+        arguments.append('-fno-sanitize-recover=all')
+        arguments.append('-fno-omit-frame-pointer')
+        arguments.append('-g')
     for flag in options.search:
         arguments.append(flag)
     for flag in options.libraries:
