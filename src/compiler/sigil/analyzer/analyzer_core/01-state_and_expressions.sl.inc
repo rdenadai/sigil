@@ -42,7 +42,7 @@ const PRIVATE_DRAW = '.test.Draw'
 
 export fn module_initializer_kind(kind: string) -> bool:
     return kind in ['AssignmentExpression', 'CallExpression', 'ClassDeclaration', 'ClassMemberAccess',
-                    'CoalesceExpression', 'ComptimeExpression', 'ConstantDeclaration', 'Decorator', 'DestructuringAssignment',
+                    'CoalesceExpression', 'ConstantDeclaration', 'Decorator', 'DestructuringAssignment',
                     'DestructuringDeclaration', 'EffectDeclaration', 'EnumDeclaration', 'ExportDeclaration',
                     'ExternDeclaration', 'ExternWrapper', 'FunctionDeclaration', 'ImportStatement',
                     'LiteralDeclaration', 'MainDeclaration', 'ModuleDeclaration', 'OwnedDeclaration',

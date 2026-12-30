@@ -113,3 +113,17 @@ def test_attributes_keep_exports_at_module_scope(native_check_binary: Path, tmp_
     (tmp_path / "main.sl").write_text(source)
     result = run_check(native_check_binary, tmp_path, "--format=json", "main.sl")
     assert json.loads(result.stdout)["diagnostics"] == []
+
+
+def test_standalone_comptime_expression_is_not_a_module_initializer(native_check_binary: Path, tmp_path: Path) -> None:
+    source = tmp_path / "main.sl"
+    source.write_text("comptime 1\n")
+    result = run_check(native_check_binary, tmp_path, "--format=json", "main.sl")
+    [error] = json.loads(result.stdout)["diagnostics"]
+    assert (error["code"], error["line"], error["column"]) == ("E0387", 1, 1)
+    assert error["message"] == "Top-level ComptimeExpression is not supported during module initialization"
+    assert error["help"] == "Put it in a function; the program starts at `fn main()`"
+
+    source.write_text("let answer = comptime 42\n")
+    result = run_check(native_check_binary, tmp_path, "--format=json", "main.sl")
+    assert json.loads(result.stdout)["diagnostics"] == []
