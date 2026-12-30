@@ -428,22 +428,23 @@ class ScalarFunction:
     fn load_slot(self, stored: StorageSlot, narrowed: string) -> Operand:
         let ty = self.layouts.payload_type(stored.kind)
         let loaded = self.output(`load {ty}, ptr {stored.address}`)
-        let source = self.union_payload(Operand { kind: stored.kind, value: loaded }, narrowed)
-        if source.kind != stored.kind:
-            return source
-        if narrowed != '' and option_part(stored.kind) == narrowed:
-            let value = self.output(`extractvalue {ty} {loaded}, 1`)
-            return Operand { kind: narrowed, value: value }
-        if narrowed != '' and narrowed != stored.kind and (self.layouts.record_layout(narrowed) is LoweredRecord or
-                                                          self.layouts.object_layout(narrowed) is LoweredClass):
-            if self.layouts.protocol_layout(stored.kind) is LoweredProtocol:
-                return self.protocol_unbox(Operand { kind: stored.kind, value: loaded }, narrowed)
-            let payload = option_part(stored.kind)
-            if payload != '' and self.layouts.protocol_layout(payload) is LoweredProtocol:
-                # The first guard proved presence and a later one established the witness.
-                let value = self.output(`extractvalue {ty} {loaded}, 1`)
-                return self.protocol_unbox(Operand { kind: payload, value: value }, narrowed)
-        return Operand { kind: stored.kind, value: loaded }
+        let original = Operand { kind: stored.kind, value: loaded }
+        let source = original
+        # A sequence of presence tests can expose several nested payloads
+        # before the final union tag or protocol witness is selected.
+        loop narrowed != '' and source.kind != narrowed:
+            let member = self.union_payload(source, narrowed)
+            if member.kind != source.kind:
+                return member
+            let payload = option_part(source.kind)
+            if payload == '':
+                if (self.layouts.protocol_layout(source.kind) is LoweredProtocol and
+                    (self.layouts.record_layout(narrowed) is LoweredRecord or self.layouts.object_layout(narrowed) is LoweredClass)):
+                    return self.protocol_unbox(source, narrowed)
+                return original
+            let value = self.output(`extractvalue {self.layouts.payload_type(source.kind)} {source.value}, 1`)
+            source := Operand { kind: payload, value: value }
+        return source
 
     fn convert(self, operand: Operand, target: string, node: Node) -> Result[Operand, CodegenError]:
         if operand.kind == target:
