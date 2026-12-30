@@ -198,17 +198,10 @@
                     element := resolved
                     continue
                 if family == 'list' and (hint == '' or spreads):
-                    let joined = self.common_sequence_member(element, placed)
-                    if joined != '':
-                        element := joined
-                        continue
-                    if self.reject_protocol_literal(node, family, element, placed):
+                    element := self.inferred_member(node, family, element, placed, item)
+                    if element == '':
                         return ''
-                    if element != 'none' and placed != 'none':
-                        let inferred = self.records.union_type([element, placed])
-                        let issue = self.records.union_issue(inferred, node.token)
-                        if issue is AnalysisIssue:
-                            return self.annotation_issue(issue)
+                    continue
                 self.skip(item.token)
                 return ''
             element := placed
@@ -240,6 +233,19 @@
                    note=`A union tags each member by its concrete type, and a {hidden} value hides it`,
                    help=`{advice}, or use the record or class types themselves as union members`)
         return true
+
+    fn inferred_member(self, node: Node, family: string, left: string, right: string, item: Node) -> string:
+        let joined = self.common_sequence_member(left, right)
+        if joined != '':
+            return joined
+        if self.reject_protocol_literal(node, family, left, right):
+            return ''
+        let inferred = self.records.union_type([left, right])
+        let issue = self.records.union_issue(inferred, node.token)
+        if issue is AnalysisIssue:
+            return self.annotation_issue(issue)
+        self.skip(item.token)
+        return ''
 
     fn common_sequence_member(self, left: string, right: string) -> string:
         if (self.records.is_callable_kind(left) and self.records.is_callable_kind(right) and
@@ -393,13 +399,19 @@
         for index in 1..keys.len():
             let placed = key_types.get(index)
             if placed != key:
-                if family == 'set' and key_hint == '' and self.reject_protocol_literal(node, family, key, placed):
+                if key_hint != '':
+                    self.skip(node.children.get(index).token)
                     return ''
-                self.skip(node.children.get(index).token)
-                return ''
+                key := self.inferred_member(node, family, key, placed, keys.get(index))
+                if key == '':
+                    return ''
             if family == 'map' and value_types.get(index) != value:
-                self.skip(node.children.get(index).token)
-                return ''
+                if value_hint != '':
+                    self.skip(node.children.get(index).token)
+                    return ''
+                value := self.inferred_member(node, family, value, value_types.get(index), values.get(index))
+                if value == '':
+                    return ''
         let kinds = family == 'map' ? [key, value] : [key]
         return self.checked_collection(self.records.apply_type(family, kinds), node.token)
 

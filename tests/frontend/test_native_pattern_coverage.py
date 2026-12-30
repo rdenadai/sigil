@@ -173,3 +173,33 @@ fn main() -> None:
     assert result.returncode == 0, result.stderr
     diagnostics = json.loads(result.stdout)["diagnostics"]
     assert [(d["code"], d["line"], d["message"]) for d in diagnostics] == reference
+
+
+@pytest.mark.e2e
+def test_native_flattens_union_keys_and_values(native_codegen: Path, tmp_path: Path) -> None:
+    from tests.frontend.test_native_objects import build_and_run
+
+    (tmp_path / "main.sl").write_text(
+        """fn main():
+    let u: Union[int32, string] = 1
+    let w: Union[bool, int32] = true
+    let values = {u, w}
+    let names = {'a': u, 'b': w}
+    let counts = {u: 1, w: 2}
+    print(values.len())
+    print(names.len())
+    print(counts.len())
+"""
+    )
+    result = build_and_run(native_codegen, tmp_path)
+    assert (result.returncode, result.stdout, result.stderr) == (0, "2\n2\n2\n", "")
+
+
+@pytest.mark.parametrize("value", ["[1, None]", "{'a': None, 'b': 1}"])
+def test_inferred_union_cannot_store_none(native_check_binary: Path, tmp_path: Path, value: str) -> None:
+    (tmp_path / "main.sl").write_text(f"fn main():\n    let values = {value}\n")
+    result = run_check(native_check_binary, tmp_path, "--format=json", "main.sl")
+    assert result.returncode == 0, result.stderr
+    [error] = json.loads(result.stdout)["diagnostics"]
+    assert error["code"] == "E0300"
+    assert error["message"] == "Union cannot include None: Union[int32, none]"
