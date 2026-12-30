@@ -67,3 +67,21 @@ def test_comparison_literal_context(native_check_binary: Path, tmp_path: Path, l
         result = run_check(native_check_binary, tmp_path, "--format=json", "main.sl")
         assert result.returncode == 0, result.stderr
         assert json.loads(result.stdout)["diagnostics"] == []
+
+
+@pytest.mark.e2e
+@pytest.mark.parametrize("returns, arm, fallback", [("T", "value", "spare"), ("string", "`{value}`", "'other'")])
+def test_match_keeps_class_parameters(
+    native_check_binary: Path, tmp_path: Path, returns: str, arm: str, fallback: str
+) -> None:
+    from tests.analyzer.enums.test_gadts import CLASS, EXPR, errors_of
+
+    source = EXPR + CLASS.format(returns, arm, fallback)
+    (tmp_path / "main.sl").write_text(source, encoding="utf-8")
+    result = run_check(native_check_binary, tmp_path, "--format=json", "main.sl")
+    assert result.returncode == 0, result.stderr
+    diagnostics = json.loads(result.stdout)["diagnostics"]
+    assert [d["code"] for d in diagnostics] == [code for code, _ in errors_of(source)]
+    if returns == "T":
+        assert diagnostics[0]["message"] == "The arms of this match have different types: int64, T"
+        assert "IntLit needs T to be int64" in diagnostics[0]["note"]

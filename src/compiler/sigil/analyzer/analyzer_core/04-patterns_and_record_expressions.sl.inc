@@ -280,6 +280,7 @@
         if self.open_result_issue(node.children.get(0), subject) is AnalysisIssue:
             return ''
         let results: list[string] = []
+        let blocked: list[tuple[string, string, string]] = []
         let values: list[Node] = []
         let place = self.collection_context(expected)
         let absent = false
@@ -333,7 +334,7 @@
             if initializing:
                 self.initialized_fields := self.copy_fields(initial)
                 self.assigned_fields := self.copy_fields(initial_assigned)
-            let kind = self.match_variant_arm(arm, subject, operand, empty and place != '' ? place : expected)
+            let kind = self.match_variant_arm(arm, subject, operand, empty and place != '' ? place : expected, blocked)
             if initializing:
                 initialized.append(self.initialized_fields)
                 assigned.append(self.assigned_fields)
@@ -436,6 +437,8 @@
             return subject
         if absent and results.len() == 0 and expected == '':
             self.error(node.token, 'E0373', 'Every arm of the match is None')
+            return ''
+        if self.reject_class_equations(node, results, blocked):
             return ''
         self.close_open_arms(values, results)
         let result = (self.joins_junction_arms(expected, results) ? expected :

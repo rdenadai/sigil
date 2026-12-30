@@ -110,7 +110,28 @@
                     let kind = self.records.substitute(declaration.kind, arguments)
                     self.pattern_variant_equations(field.children.get(0), kind, equations)
 
-    fn match_variant_arm(self, arm: Node, subject: string, subject_node: Node, expected: string) -> string:
+    fn reject_class_equations(self, node: Node, results: list[string], blocked: list[tuple[string, string, string]]) -> bool:
+        if blocked.len() == 0:
+            return false
+        let distinct: list[string] = []
+        let variables: set[string] = {}
+        for kind in results:
+            self.gadt_parameters(kind, variables)
+            let shown = self.records.shown(kind, source_types=true)
+            if not distinct.contains(shown):
+                distinct.append(shown)
+        if distinct.len() < 2:
+            return false
+        for (variant, name, required) in blocked:
+            if variables.contains(name):
+                let detail = `{variant} needs {name} to be {required}, and a match knows that only for a type parameter of a function, not for one of a class`
+                self.error(node.token, 'E0373', `The arms of this match have different types: {', '.join(distinct)}`,
+                           note=detail, help='Move the match to a function with its own type parameter, and call it from the class')
+                return true
+        return false
+
+    fn match_variant_arm(self, arm: Node, subject: string, subject_node: Node, expected: string,
+                         blocked: list[tuple[string, string, string]]) -> string:
         if not subject.contains('$'):
             return self.match_arm(arm, subject, subject_node, expected)
         let pattern = arm.children.get(0)
@@ -125,14 +146,22 @@
                 self.error(pattern.token, 'E0321', 'The variants selected by this pattern cannot match together')
                 return ''
         let equalities = previous.clone()
+        let owner = self.classes.get(self.current_class)
+        let class_constraint = false
         for variable, kind in inferred:
             if not variable.starts_with('$__variant_'):
-                equalities.set(variable, self.records.effective_arm_kind(kind, inferred))
+                let effective = self.records.effective_arm_kind(kind, inferred)
+                let name = variable.slice(1, variable.len())
+                if owner is ClassLayout and owner.generics.names.contains(name):
+                    blocked.append((pattern.value, name, self.records.shown(effective, source_types=true)))
+                    class_constraint := true
+                else:
+                    equalities.set(variable, effective)
         self.gadt_equalities := equalities
         let target = self.gadt_kind(expected)
         let result = self.match_arm(arm, self.gadt_kind(subject), subject_node, target)
         let value = arm.children.get(arm.children.len() - 1)
-        let place = target != '' and result != ''
+        let place = not class_constraint and target != '' and result != ''
         let compatible = not place or self.can_store(target, result, value)
         if not compatible:
             let actual = self.records.shown(result, source_types=true)
