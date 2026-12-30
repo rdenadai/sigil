@@ -353,6 +353,9 @@
                     return self.annotation_issue(issue)
             if not self.check_specialized_class_text(instance, (origin ?? node).token):
                 return ''
+            # The factory initializes one slot per field. A subclass can
+            # replace even a blocking initializer with a pure expression.
+            let selected: set[string] = {}
             for ancestor in layout.order:
                 let owner = self.classes.get(ancestor)
                 if owner is ClassLayout:
@@ -368,7 +371,7 @@
                     for name in owner.fields.keys():
                         let field = owner.fields.get(name)
                         if field is ClassField:
-                            if field.initialized:
+                            if selected.add(name) and field.initialized:
                                 self.note_omission(node.token, field.initializer_effects)
                             let kind = self.records.substitute(field.kind, substitutions)
                             if self.checked_collection(kind, node.token) == '':
