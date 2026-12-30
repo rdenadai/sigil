@@ -1,23 +1,15 @@
-    fn names_loop_binding(self, node: Node, names: set[string]) -> bool:
-        if node.kind in ['Identifier', 'ClassMemberAccess', 'CallExpression'] and names.contains(node.value):
-            return true
-        for child in node.children:
-            if self.names_loop_binding(child, names):
-                return true
-        return false
-
     fn check_collection_loop_names(self, clauses: list[Node], names: set[string]) -> None:
         let tick = '`'
         for clause in clauses:
-            if self.names_loop_binding(clause.children.get(0), names):
+            for name in names:
+                if not loop_contract_names(clause.children.get(0), name):
+                    continue
                 self.error(clause.token, 'E0400',
                            `The {tick}{clause.value}{tick} of this loop cannot name its variable, which has no value before the first iteration and after the last one`,
                            help='Only a loop over a range can do that; keep what you need in a variable outside of the loop')
+                break
 
     fn check_loop_contracts(self, clauses: list[Node]) -> None:
-        if clauses.len() != 0 and self.generator_type() != '':
-            self.skip(clauses.get(0).token)
-            return
         let tick = '`'
         for clause in clauses:
             let expression = clause.children.get(0)
@@ -35,7 +27,7 @@
                 continue
             if clause.value == 'invariant' and kind != 'bool':
                 self.error(expression.token, 'E0300', `{tick}invariant{tick} takes a bool, not {kind}`)
-            else if clause.value == 'decreases' and not integer_type(kind):
+            else if clause.value == 'decreases' and not integer_type(refinement_storage(kind)):
                 self.error(expression.token, 'E0300', `{tick}decreases{tick} needs an integer, got {kind}`)
             else:
                 self.defer_contract_proof(clause, subject='loop')

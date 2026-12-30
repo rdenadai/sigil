@@ -193,17 +193,20 @@
         if indexed:
             self.lines.append(`    store i64 0, ptr {index_slot}`)
         let label = self.next_label()
+        let checks = self.prepare_loop_contracts(delegate ? [] : leading_contracts(node.children.get(2).children))
         let condition = `iterator_test{label}`
         let body = `iterator_body{label}`
         let failed = `iterator_failed{label}`
         let done = `iterator_done{label}`
         self.lines.append(`    br label %{condition}`)
         self.lines.append(`{condition}:`)
+        try self.check_loop_header(checks)
         self.iterator_pull(iterator, storage, body, done, failed)
         self.lines.append(`{failed}:`)
         let reason = Operand { kind: PIPELINE_ERROR_KIND, value: self.iterator_failure(iterator), owned: true }
         try self.emit_error(reason, node)
         self.lines.append(`{body}:`)
+        try self.check_loop_entry(checks)
         let value = self.load_element(storage, element)
         let item = Operand { kind: element, value: value, owned: true }
         if delegate:

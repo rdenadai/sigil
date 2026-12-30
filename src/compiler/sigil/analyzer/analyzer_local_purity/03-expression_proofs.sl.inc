@@ -407,6 +407,10 @@
         return None
 
     fn node(self, node: Node, module_name: string, owner: string) -> Option[PurityFailure]:
+        if self.contract_mode and node.kind == 'LambdaExpression':
+            # Making a callback does not run its body. Invoking it must
+            # satisfy the callee's callable contract at the call site.
+            return None
         if node.kind == 'PipeExpression':
             return self.pipeline(node, module_name, owner)
         if (node.kind == 'FunctionDeclaration' or node.kind == 'VariableDeclaration' and node.children.len() > 0 and

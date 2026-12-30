@@ -266,3 +266,33 @@ export fn match_tuple_plan(node: Node) -> Option[Node]:
     for index in 1..node.children.len():
         patterns.append(node.children.get(index).children.get(0))
     return direct_tuple_plan(node.children.get(0), patterns)
+
+# A selector is a member, not a reference to the surrounding variable.
+# Match arms, callback parameters and handler bindings can shadow it.
+fn loop_pattern_declares(node: Node, name: string) -> bool:
+    if node.kind in ['BindingPattern', 'IdentifierPattern', 'RestPattern', 'ShorthandPattern'] and node.value == name:
+        return true
+    for part in node.children:
+        if loop_pattern_declares(part, name):
+            return true
+    return false
+
+export fn loop_contract_names(node: Node, name: string, member: bool = false) -> bool:
+    if not member and node.kind in ['Identifier', 'ClassMemberAccess', 'CallExpression'] and node.value == name:
+        return true
+    if node.kind == 'MatchArm' and loop_pattern_declares(node.children.get(0), name):
+        return false
+    if node.kind == 'LambdaExpression':
+        for parameter in node.children.get(0).children:
+            if parameter.value == name:
+                return false
+    if node.kind == 'HandlerClause':
+        for binding in node.children:
+            if binding.kind == 'HandlerBinding' and binding.value == name:
+                return false
+    for index in 0..node.children.len():
+        let child = node.children.get(index)
+        let selector = node.kind == 'ClassMemberAccess' or node.kind == 'SafeMemberExpression' and index != 0
+        if loop_contract_names(child, name, member=selector):
+            return true
+    return false

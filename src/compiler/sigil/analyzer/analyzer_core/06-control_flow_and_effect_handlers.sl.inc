@@ -235,7 +235,7 @@
         let clauses = leading_contracts(statements)
         let body = after_contracts(statements, clauses.len())
         let supported_contract = (range_value ? targets.get(0).kind in ['IdentifierPattern', 'WildcardPattern'] :
-                                  collection or text)
+                                  collection or text or iterator)
         if clauses.len() != 0 and not supported_contract:
             self.skip(clauses.get(0).token)
             return

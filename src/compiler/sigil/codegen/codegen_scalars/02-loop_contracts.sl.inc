@@ -8,17 +8,9 @@
             checks.append(LoopContract(clause, previous))
         return checks
 
-    fn loop_contract_names(self, node: Node, name: string) -> bool:
-        if node.kind in ['Identifier', 'ClassMemberAccess', 'CallExpression'] and node.value == name:
-            return true
-        for child in node.children:
-            if self.loop_contract_names(child, name):
-                return true
-        return false
-
     fn check_loop_header(self, checks: list[LoopContract], variable: string = '', fits: string = 'true') -> Result[None, CodegenError]:
         for check in checks:
-            let needs_value = variable != '' and self.loop_contract_names(check.clause.children.get(0), variable)
+            let needs_value = variable != '' and loop_contract_names(check.clause.children.get(0), variable)
             if needs_value and fits == 'false':
                 continue
             let guarded = needs_value and fits != 'true'
