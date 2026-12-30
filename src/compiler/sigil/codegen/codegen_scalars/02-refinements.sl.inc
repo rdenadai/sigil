@@ -16,6 +16,9 @@
             'BooleanLiteral' => Operand { kind: 'bool', value: node.value.lower() }
             'StringLiteral' => self.literal_text(try decode_text(node.value))
             'CharLiteral' => Operand { kind: 'char', value: int32(char(try decode_text(node.value))).to_string() }
+            'ByteLiteral' => match byte_literal_value(node.value):
+                number: int64 => Operand { kind: 'byte', value: number.to_string() }
+                None => Operand { kind: '', value: '' }
             _ => Operand { kind: '', value: '' }
         if value.kind != refinement_storage(kind):
             return Err(unsupported(node))
