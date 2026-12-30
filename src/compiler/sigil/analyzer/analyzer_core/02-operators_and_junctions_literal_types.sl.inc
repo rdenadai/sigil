@@ -299,6 +299,13 @@
                     kinds.set(index, placed)
         self.close_open_arms(values, kinds)
         if family == 'list' and hint == '':
+            # Infer Option[T] from the non-None siblings before attempting
+            # a disjoint union, which cannot represent absence.
+            if contextual_element.starts_with('Option[$') and kinds.contains('none'):
+                for index in 0..kinds.len():
+                    let actual = kinds.get(index)
+                    if actual != 'none' and self.records.base(actual) != 'Option':
+                        kinds.set(index, self.records.apply_type('Option', [actual]))
             self.place_absent_members(kinds)
         for index in 0..kinds.len():
             let item = values.get(index)
