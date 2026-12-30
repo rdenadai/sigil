@@ -67,6 +67,10 @@
             return a
         if a == 'Unknown':
             return b
+        if a == '@open':
+            return b
+        if b == '@open':
+            return a
         if self.records.base(a) != self.records.base(b):
             return ''
         let first = self.records.arguments(a)

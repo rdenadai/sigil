@@ -392,7 +392,7 @@
                     let slots: map[string, string] = {}
                     let _ = self.records.infer(entry.kind, actual, fixed, slots)
                     for key in slots.keys():
-                        if found.get(key) is None:
+                        if found.get(key) is None or (found.get(key, '') == key and fixed.get(key) is None):
                             found.set(key, slots.get(key, ''))
         let result = generic ? self.finish_specialization(layout, node, found) : layout.name
         if result == '':

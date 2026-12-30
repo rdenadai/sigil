@@ -13,8 +13,18 @@
         let parts = self.records.arguments(closed)
         if node.kind == 'RecordLiteral':
             let layout = self.records.get(closed)
+            let concrete = closed
+            let enumeration = self.records.enum_type(closed)
+            if enumeration is EnumLayout:
+                layout := self.records.get(node.value)
+                if layout is RecordLayout:
+                    let path = layout.source_name.split('.')
+                    let solved = self.records.variant_arguments(enumeration, path.get(path.len() - 1), closed)
+                    if solved is not list[string]:
+                        return
+                    concrete := self.records.apply_type(layout.name, solved)
             if layout is RecordLayout:
-                let bindings = self.records.bindings(layout, closed)
+                let bindings = self.records.bindings(layout, concrete)
                 for argument in node.children:
                     let field = layout.field(argument.value)
                     if field is RecordField and argument.kind == 'NamedArgument':
@@ -70,6 +80,20 @@
                 break
         if not any_open:
             return
+        # A variant may supply the missing element of a sibling whose
+        # other parameter is the only evidence for the whole expression.
+        if kinds.len() > 1 and self.records.enum_type(kinds.get(0)) is EnumLayout:
+            let joined = kinds.get(0)
+            for index in 1..kinds.len():
+                joined := self.join_enum_choices(joined, kinds.get(index))
+                if joined == '':
+                    break
+            if joined != '' and not self.is_open(joined) and not self.records.has_open_enum(joined):
+                for index in 0..kinds.len():
+                    self.close_literal(values.get(index), joined)
+                    self.place_enum_choice(values.get(index), joined)
+                    kinds.set(index, joined)
+                return
         let waiting: list[string] = []
         let choices = self.common_open_types(kinds, waiting)
         for index in 0..kinds.len():

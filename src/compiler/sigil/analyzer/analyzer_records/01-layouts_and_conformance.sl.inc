@@ -589,7 +589,8 @@ export class RecordLayouts:
                 for index in 0..shape.arguments.len():
                     let argument = shape.arguments.get(index)
                     if argument != 'Unknown':
-                        bound.set(enumeration.generics.names.get(index), argument)
+                        let name = enumeration.generics.names.get(index)
+                        bound.set(`${name}`, argument)
                 return self.validate_bounds(enumeration.generics, bound, active, token)
             let parameters = self.class_generics.get(shape.base)
             if parameters is GenericParameters and parameters.bounds.len() > 0:
