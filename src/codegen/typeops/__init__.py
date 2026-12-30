@@ -85,9 +85,8 @@ class TypeOpsCodegenMixin(
 
         self._ensure_type_ops_type()
         callbacks = self._emit_type_ops_callbacks(semantic_type)
-        plain = semantic_type in {NONE, BOOL, BYTE, CHAR, INT8, INT32, INT64, FLOAT32, FLOAT64}
         pointers = [callback.bitcast(ir.IntType(8).as_pointer()) for callback in callbacks]
-        if plain:
+        if self._type_ops_plain_value(semantic_type):
             pointers[:3] = [ir.Constant(ir.IntType(8).as_pointer(), None)] * 3
         name = self.module.scope.deduplicate(f".sigil.typeops.{semantic_type}")
         descriptor = ir.GlobalVariable(self.module, self._type_ops_type, name=name)
@@ -162,6 +161,35 @@ class TypeOpsCodegenMixin(
         if supported:
             self._supported_records.add(layout_name)  # type: ignore[attr-defined]
         return supported
+
+    @memoized_by_type
+    def _type_ops_plain_value(self, semantic_type: SemanticType) -> bool:
+        """Report whether a value owns nothing, so that its copy, retain and release are no-ops.
+
+        A record or a tuple of plain scalars is copied by copying its bytes: the callbacks that the
+        descriptor would point to only walk the fields and copy each one. Leaving them out lets the
+        runtime take its memcpy path, and keeps a container from calling the runtime for each element.
+        """
+        plain = {NONE, BOOL, BYTE, CHAR, INT8, INT32, INT64, FLOAT32, FLOAT64}
+        pending: list[SemanticType] = [semantic_type]
+        seen: set[SemanticType] = set()
+        while pending:
+            current = pending.pop()
+            if current in plain:
+                continue
+            if current in seen:
+                continue
+            seen.add(current)
+            if isinstance(current, TupleType) and not current.variadic:
+                pending.extend(current.elements)
+            elif isinstance(current, RecordType) or (
+                isinstance(current, GenericType) and isinstance(current.base, RecordType)
+            ):
+                layout = self._record_layout_name(current)  # type: ignore[attr-defined]
+                pending.extend(stored for _, _, stored in self._stored_fields(layout))  # type: ignore[attr-defined]
+            else:
+                return False
+        return True
 
     @memoized_by_type
     def _type_ops_copy_owns(self, semantic_type: SemanticType) -> bool:

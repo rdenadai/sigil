@@ -78,7 +78,9 @@ void sigil_stop(int status) {
 void *sigil_vtable_lookup(void *const *vtable, const char *name, uint64_t legacy_index) {
     if (vtable[1] != &sigil_vtable_marker) return vtable[legacy_index];
     for (size_t index = 3; vtable[index] != NULL; index += 2) {
-        if (strcmp((const char *)vtable[index], name) == 0) return vtable[index + 1];
+        const char *candidate = (const char *)vtable[index];
+        /* The caller and the table often share the same constant, which needs no comparison. */
+        if (candidate == name || strcmp(candidate, name) == 0) return vtable[index + 1];
     }
     abort();
 }

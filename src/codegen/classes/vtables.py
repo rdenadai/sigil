@@ -95,14 +95,25 @@ class ClassVtableMixin:
     def _class_mro_symbol(self, class_symbol: ClassSymbol, owner_name: str) -> Any:
         return class_symbol.owner(owner_name)
 
-    def _vtable_method_key(self, name: str):
+    def _vtable_marker(self):
+        marker = self.module.globals.get("sigil_vtable_marker")
+        if marker is None:
+            marker = ir.GlobalVariable(self.module, ir.IntType(8), name="sigil_vtable_marker")
+            marker.global_constant = True
+        return marker
+
+    def _vtable_method_key(self: Any, name: str):
+        # Share the address between named tables and call sites in this module.
+        if name in self._vtable_method_keys:
+            return self._vtable_method_keys[name]
         data = bytearray(name.encode("utf-8")) + b"\0"
         array = ir.ArrayType(ir.IntType(8), len(data))
         key = ir.GlobalVariable(self.module, array, name=f".sigil.vtable.key.{len(self.module.globals)}")
         key.linkage = "private"
         key.global_constant = True
         key.initializer = ir.Constant(array, data)
-        return key.bitcast(ir.IntType(8).as_pointer())
+        self._vtable_method_keys[name] = key.bitcast(ir.IntType(8).as_pointer())
+        return self._vtable_method_keys[name]
 
     @staticmethod
     def _cooperative_method_name(layout_name: str, owner_name: str, method_name: str, suffix: str = "") -> str:
@@ -186,11 +197,7 @@ class ClassVtableMixin:
         class_symbol = self._class_symbol_by_name(source_name)  # type: ignore[attr-defined]
         named = self._vtable_is_named(class_symbol, self._vtable_slots[class_name])  # type: ignore[attr-defined]
         if named:
-            marker = self.module.globals.get("sigil_vtable_marker")
-            if marker is None:
-                marker = ir.GlobalVariable(self.module, ir.IntType(8), name="sigil_vtable_marker")
-                marker.global_constant = True
-            values.append(marker.bitcast(byte_pointer))
+            values.append(self._vtable_marker().bitcast(byte_pointer))
             values.append(self._field_offset_table(class_name, class_symbol))
         for method_key in self._vtable_slots[class_name]:
             key = method_key
