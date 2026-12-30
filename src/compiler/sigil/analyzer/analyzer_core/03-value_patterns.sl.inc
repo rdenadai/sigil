@@ -120,7 +120,9 @@
         let target = self.records.get(kind)
         if target is not RecordLayout or self.records.refinements.get(kind) is not None or self.records.owner_of_variant(kind) is not None:
             self.error(tail.token, 'E0376', 'Record rest requires a nominal record destination')
-            return ''
+            # The type was written explicitly. Keep the binding to avoid
+            # reporting a second, unrelated undefined name on its uses.
+            return kind
         if target.invariants.len() != 0:
             self.skip(tail.token)
             return ''

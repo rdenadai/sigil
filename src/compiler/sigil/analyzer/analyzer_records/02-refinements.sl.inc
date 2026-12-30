@@ -8,7 +8,8 @@
         if forbidden != '':
             let note = forbidden == storage ? '' : `The part '{self.shown(forbidden, source_types=true)}' cannot be in it`
             return Err(AnalysisIssue { token: layout.node.children.get(0).token, code: 'E0400',
-                message: `A refinement cannot have the base '{self.shown(base, source_types=true)}'`, note: note })
+                message: `A refinement cannot have the base '{self.shown(base, source_types=true)}'`, note: note,
+                help: 'Use a number, a bool, a char, a string, a tuple, a record, or another refinement: the check has to stay true, so the value cannot change' })
         let kind = refinement_name(storage, layout.canonical)
         layout.kind := kind
         layout.parent := base.starts_with('.refined.') ? base : ''

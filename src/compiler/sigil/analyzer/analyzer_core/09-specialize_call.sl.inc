@@ -204,6 +204,12 @@
                                 break
                     self.error(node.token, 'E0373', conflict)
                     return ''
+            # A receiving refinement can tighten an inferred base type.
+            # Explicit type arguments and a different inferred type win.
+            for key, hint in contextual:
+                if (hint.starts_with('.refined.') and fixed.get(key) is None and
+                    bindings.get(key, '') == refinement_storage(hint)):
+                    bindings.set(key, hint)
             self.records.infer_protocol_arguments(signature.generics, bindings, self.active_generics)
             if matrix and signature.name == 'divide' and bindings.get('$T', '') != '':
                 bindings.set('$Q', matrix_reduction_element('mean', bindings.get('$T', '')))

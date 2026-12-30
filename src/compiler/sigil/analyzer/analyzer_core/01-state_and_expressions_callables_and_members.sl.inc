@@ -13,7 +13,7 @@
             return ''
         let capture_problem = self.lambda_capture_problem(body.get(0), params.children)
         if capture_problem != '':
-            self.error(node.token, 'E0381', capture_problem)
+            self.error(node.token, 'E0381', capture_problem, help=self.receiver_capture_help(capture_problem))
             return ''
         let target = self.records.base(expected) == 'Option' ? self.records.arguments(expected).get(0) : expected
         let contextual = self.records.is_callable_kind(target) ? self.records.arguments(target) : []
@@ -671,7 +671,7 @@
                 self.error(node.token, 'E0365', 'Postfix increment requires mutable junction identifier')
                 return ''
             self.annotate(operand, kind, binding_index=index)
-            return self.unary_result(node, kind, 0)
+            return self.checked_junction_update(node, kind, self.unary_result(node, kind, 0))
         if not binding.mutable or not numeric_type(kind):
             self.skip(node.token)
             return ''
@@ -696,7 +696,7 @@
                     return ''
                 results.append(result)
             return self.records.apply_type(self.records.base(kind), results)
-        if depth > 0 and node.token.kind in ['-', '+', '~'] and refinement_storage(kind) != kind:
+        if depth > 0 and node.token.kind in ['-', '+', '~', '++', '--'] and refinement_storage(kind) != kind:
             return self.unary_result(node, refinement_storage(kind), depth)
         if depth > 0 and node.token.kind in ['++', '--']:
             if numeric_type(kind) or kind in ['byte', 'complex']:

@@ -90,8 +90,14 @@
             let subject = signature.proof_only ? `The lemma '{signature.name}' is only a proof, but it` : `'{signature.name}' is declared pure but`
             if signature.name.starts_with('<lambda:'):
                 subject := 'The lambda is declared pure but'
+            let refinement = self.predicate_owner(signature.name)
             if failure.description == '':
                 self.skip(at)
+            else if refinement != '':
+                let tick = '`'
+                self.error(failure.token, failure.code == '' ? 'E0390' : failure.code,
+                           `The {tick}where{tick} clause of '{refinement}' must be pure but {failure.description}`,
+                           note=failure.note, help='A contract only reads values, so do this work outside of it')
             else if signature.proof_only:
                 self.error(failure.token, failure.code == '' ? 'E0390' : failure.code, `{subject} {failure.description}`,
                            note=failure.note, help='Remove the statement: no program runs a lemma')

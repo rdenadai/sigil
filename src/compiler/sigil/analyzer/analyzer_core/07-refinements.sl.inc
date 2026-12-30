@@ -16,6 +16,13 @@
     fn refinement_symbol(self, layout: RefinementLayout, method: string) -> string:
         return `.refinement.{layout.canonical}.{method}`
 
+    fn predicate_owner(self, name: string) -> string:
+        if name.starts_with('.refinement.') and name.ends_with('.predicate'):
+            for layout in self.records.refinements.values():
+                if self.refinement_symbol(layout, 'predicate') == name:
+                    return layout.source_name
+        return ''
+
     fn refinement_clause_text(self, node: Node) -> string:
         let clause = self.precondition_excerpt(node.children.get(1), self.exports.contract_lines)
         return clause.starts_with('where ') ? clause.slice(6, clause.len()) : clause
@@ -187,7 +194,10 @@
             if routine is Signature:
                 return self.named_function_value(node, routine, expected)
         if member.kind != 'CallExpression' or member.value not in ['from', 'parse']:
-            self.error(member.token, 'E0362', `The type '{layout.source_name}' has no member '{member.value}'`)
+            let tick = '`'
+            let name = layout.source_name
+            self.error(member.token, 'E0362', `The type '{name}' has no member '{member.value}'`,
+                       help=`{tick}{name}.from(x){tick} returns a Result, and {tick}{name}(x){tick} stops the program when x is not valid`)
             return ''
         if member.children.len() != 1:
             let action = member.value == 'from' ? 'check' : 'parse'
@@ -342,6 +352,14 @@
             return ''
         self.annotate(origin ?? node, actual, '@refinement-cast')
         return actual
+
+    fn checked_junction_update(self, node: Node, target: string, changed: string) -> string:
+        if changed != '' and target != changed:
+            let supplied = self.records.shown(changed, source_types=true)
+            let expected = self.records.shown(target, source_types=true)
+            self.error(node.token, 'E0300', `Cannot assign {supplied} to {expected}`)
+            return ''
+        return changed
 
     fn refinement_assignment_error(self, kind: string, token: Token) -> string:
         let name = self.records.shown(kind, source_types=true)

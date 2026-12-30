@@ -615,6 +615,10 @@
                 let diagnostic_type = self.scope == 'main' and expected in ['none', 'int32'] ? 'int32' : expected
                 let shown = self.records.shown(diagnostic_type)
                 let source = node.children.len() == 0 ? node : node.children.get(0)
+                if self.predicate_owner(self.scope) != '':
+                    let tick = '`'
+                    self.error(source.token, 'E0300', `{tick}where{tick} takes a bool, not {self.records.shown(actual, source_types=true)}`)
+                    return true
                 let help = self.place_help(source, actual, diagnostic_type, `Return a value of type {shown}`)
                 self.error(node.token, 'E0300', `Cannot return {self.records.shown(actual)} from function returning {shown}`,
                            note=self.union_conversion_note(diagnostic_type, actual, `The function is declared to return {shown}`), help=help)

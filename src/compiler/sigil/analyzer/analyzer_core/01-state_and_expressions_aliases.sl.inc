@@ -75,3 +75,8 @@
             for part in self.records.arguments(current):
                 pending.append(part)
         return false
+
+    fn receiver_capture_help(self, problem: string) -> string:
+        if problem.starts_with('Lambdas cannot capture self'):
+            return 'Capture `Weak(self)` of std.language.weak, and call `get` in the lambda'
+        return ''
