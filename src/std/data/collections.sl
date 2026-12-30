@@ -731,7 +731,8 @@ export class MultiMap[K, V]:
         return [...self.entries.get(key, [])]
 
     pub fn set(self, key: K, value: V) -> None:
-        self.size := self.size - len(self.entries.get(key, [])) + 1
+        let values = self.entries.get(key)
+        self.size := self.size - (values is None ? 0 : values.len()) + 1
         self.entries.set(key, [value])
 
     pub fn remove(self, key: K) -> list[V]:

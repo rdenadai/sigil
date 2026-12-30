@@ -66,13 +66,16 @@ export class Headers(MultiMap[string, string]):
 
 export fn headers_of(values: Fields) -> Headers:
     let found = Headers()
+    add_fields(found, values)
+    return found
+
+export fn add_fields(headers: Headers, values: Fields) -> None:
     if values is map[string, string]:
         for name, value in values:
-            found.add(name, value)
+            headers.add(name, value)
     else:
         for header in values.to_list():
-            found.add(header.key, header.value)
-    return found
+            headers.add(header.key, header.value)
 
 # Most names are in lower case already, and then they need no copy.
 export pure fn lower(text: string) -> string:
