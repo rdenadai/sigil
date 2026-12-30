@@ -44,7 +44,7 @@
     fn pattern_member_note(self, subject: string) -> string:
         let names = self.pattern_names(self.union_members(subject))
         if self.records.base(subject) == 'Option':
-            names.append('None')
+            names.insert(0, 'None')
         return `members are {', '.join(names)}`
 
     fn reject_union_literal(self, token: Token, subject: string, actual: string) -> None:

@@ -587,7 +587,8 @@
         if not self.fits_narrow_literal(kind, fallback):
             return ''
         if not self.can_store(kind, actual, fallback):
-            self.error(fallback.token, 'E0300', 'Fallback type of ?? must match Option payload')
+            self.error(fallback.token, 'E0300', 'Fallback type of ?? must match Option payload',
+                       note=`The Option payload is {self.records.shown(kind, source_types=true)}`)
             return ''
         return kind
 

@@ -150,13 +150,14 @@
         let arguments: list[Node] = []
         let kinds: list[string] = []
         let invalid: list[Token] = []
-        if not self.iterator_operands(call, arguments, kinds, invalid):
+        let anchors: list[Token] = []
+        if not self.iterator_operands(call, arguments, kinds, invalid, anchors):
             return ''
         let node = Node(call.kind, call.value, call.token, arguments)
         let builtin = node.value
         let expected: int64 = builtin in ['take', 'skip'] ? 2 : 1
         if node.children.len() != expected:
-            if (builtin in ['iter', 'to_list'] and call.children.len() == 1 and call.children.get(0).kind == 'SpreadExpression'):
+            if (builtin in ['iter', 'to_list', 'next'] and call.children.len() == 1 and call.children.get(0).kind == 'SpreadExpression'):
                 self.error(call.children.get(0).token, 'E0300', `{builtin} spread requires a one-element tuple`)
                 return ''
             self.error(node.token, 'E0306', `{builtin} expects {expected} argument(s), got {node.children.len()}`,
@@ -191,10 +192,9 @@
             let contents = self.records.apply_type(builtin == 'next' ? 'Option' : 'list', [element])
             return self.records.apply_type('Result', [contents, PIPELINE_ERROR_KIND])
         if expected == 2:
-            let count = node.children.get(1)
             let kind = kinds.get(1)
             if kind not in ['int8', 'int32', 'int64']:
-                self.error(count.token, 'E0307', `{builtin} expects an integer count`)
+                self.error(anchors.get(1), 'E0307', `{builtin} expects an integer count`)
                 return ''
             if invalid.len() > 0:
                 self.error(invalid.get(0), 'E0380', `{builtin} count cannot be negative`)
