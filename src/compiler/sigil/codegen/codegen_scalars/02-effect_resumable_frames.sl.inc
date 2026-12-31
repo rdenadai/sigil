@@ -414,7 +414,7 @@
         step.spill_frame_scalars()
 
         if frames.unframed:
-            return Err(CodegenError { message: `Native codegen has no lowering for an indirect effectful call in {routine.name}` })
+            return Err(CodegenError { message: `Native codegen cannot compile an indirect effectful call in {routine.name}. {UNNAMED_FUNCTION_HINT}` })
 
         let types: list[string] = []
         let fields: map[string, int64] = {}

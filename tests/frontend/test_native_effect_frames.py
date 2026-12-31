@@ -510,3 +510,43 @@ def test_native_frames_answer_every_request_of_a_computation(
     expected = reference_output(tmp_path, source)
     monkeypatch.setenv("SIGIL_STANDALONE_E2E", str(native_codegen))
     run_with_asan(tmp_path, source, expected)
+
+
+UNNAMED = """
+fn make() -> Picker:
+    fn inner() -> int32 & {Choice}:
+        return perform Choice.pick('c')
+    return inner
+
+fn build() -> int32 & {Choice}:
+    fn first() -> int32 & {Choice}:
+        return perform Choice.pick('a')
+    let items: list[Picker] = [first]
+    let f: Picker = first
+    f := VALUE
+    return f()
+
+fn main() -> None:
+    let found: int32 = handle build():
+        effect Choice.pick(label):
+            print(label)
+            let a: int32 = resume 1
+            return a
+    print(found)
+"""
+
+
+@pytest.mark.e2e
+@pytest.mark.parametrize(
+    "value",
+    ["lambda -> int32 & {Choice} => perform Choice.pick('b')", "items.get(0)", "make()"],
+    ids=["lambda", "element", "factory"],
+)
+def test_native_frames_explain_a_function_value_they_cannot_name(
+    native_codegen: Path, tmp_path: Path, value: str
+) -> None:
+    program = tmp_path / "unnamed.sl"
+    program.write_text(PICK + "type Picker = Callable[int32] & {Choice}\n" + UNNAMED.replace("VALUE", value))
+    finished = subprocess.run([native_codegen, "build", program], capture_output=True, text=True, timeout=120)
+    assert finished.returncode != 0
+    assert "issue #812" in finished.stdout + finished.stderr

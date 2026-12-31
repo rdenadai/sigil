@@ -20,7 +20,7 @@ from source_unit import CompileUnit, arithmetic_proof_site
 from codegen_test_entry import test_case_name, test_dispatch
 from codegen_property_cases import property_wrapper
 from codegen_types import function_symbol
-from codegen_errors import CodegenError, unsupported
+from codegen_errors import CodegenError, UNNAMED_FUNCTION_HINT, unsupported
 from codegen_list_access import list_access_ir, list_access_name
 from codegen_literals import decode_text, float_constant
 from analyzer_text_literals import byte_literal_value
