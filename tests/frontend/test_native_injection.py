@@ -921,6 +921,20 @@ fn main() -> None:
     use_it()
 """
 
+STATIC_HANDOFF = """class Registry:
+    pub static items: list[int32] = []
+
+fn held() -> Resource[list[int32]]:
+    yield Registry.items
+
+@inject(held)
+fn use_it(held: list[int32]) -> None:
+    held.append(1)
+
+fn main() -> None:
+    use_it()
+"""
+
 STORED_HANDOFF = """let registry: list[list[int32]] = []
 
 fn keep(items: list[int32]) -> None:
@@ -966,6 +980,7 @@ def test_loans_cross_modules_records_and_local_functions(native_codegen: Path, t
     [
         (GLOBAL_HANDOFF, "a value that a module also holds"),
         (STORED_HANDOFF, "a value that a module also holds"),
+        (STATIC_HANDOFF, "a value that a module also holds"),
         (RETURNING_CLOSURE, "Borrowed resource 'held' may outlive"),
     ],
 )

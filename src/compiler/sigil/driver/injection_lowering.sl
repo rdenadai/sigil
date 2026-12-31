@@ -51,6 +51,14 @@ fn local_names(node: Node, names: set[string], nested: bool):
     for child in node.children:
         local_names(child, names, nested or node.kind == 'FunctionDeclaration' or node.kind == 'MainDeclaration')
 
+# A static attribute that is not a plain copy lives as long as the program.
+fn held_by_class(attribute: Node, aliases: map[string, Node]) -> bool:
+    let is_static = false
+    for flag in attribute.children.get(attribute.children.len() - 1).children:
+        if flag.value == 'STATIC':
+            is_static := true
+    return is_static and type_text(attribute.children.get(0), aliases) not in SCALARS
+
 class Injection:
     unit: ModuleInjection
     # The modules loaded before this one.
@@ -101,6 +109,10 @@ class Injection:
                 self.unit.class_owners.set(name, dependency.class_owners.get(item.value) ?? dependency.name)
             if dependency.globals.contains(item.value):
                 self.unit.globals.add(name)
+            let prefix = `{item.value}.`
+            for held in dependency.globals:
+                if held.starts_with(prefix):
+                    self.unit.globals.add(`{name}.{held.slice(prefix.len(), held.len())}`)
 
     # The classes, records and module values that the loan checks need.
     fn collect_values(self, nodes: list[Node]):
@@ -121,6 +133,9 @@ class Injection:
                 self.unit.class_owners.set(subject.value, self.unit.name)
             if subject.kind != 'ClassDeclaration':
                 continue
+            for entry in subject.children:
+                if entry.kind == 'ClassAttribute' and held_by_class(entry, self.unit.aliases):
+                    self.unit.globals.add(`{subject.value}.{entry.value}`)
             let parents = subject.children.get(1)
             for parent in parents.children:
                 derived.add(parent.value)

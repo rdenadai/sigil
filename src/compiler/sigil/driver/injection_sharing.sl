@@ -48,6 +48,9 @@ export class Sharing:
     fn shares(self, node: Node, unit: ModuleInjection) -> bool:
         if node.kind in ['Identifier', 'ClassMemberAccess'] and unit.globals.contains(node.value):
             return not unit.locals.contains(node.value)
+        if node.kind == 'ClassMemberAccess' and node.children.len() == 1:
+            if unit.globals.contains(`{node.value}.{node.children.get(0).value}`):
+                return true
         if node.kind == 'CallExpression':
             let callee = unit.visible.get(node.value)
             if callee is Routine and self.seen.add(callee.id()):
