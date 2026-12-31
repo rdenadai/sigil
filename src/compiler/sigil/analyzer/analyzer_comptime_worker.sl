@@ -5,7 +5,7 @@ import std.formats.encoding as encoding
 
 extern 'C' fn fork() -> int32
 extern 'C' fn dup2(source: int32, destination: int32) -> int32
-extern 'C' fn __errno_location() -> ptr[int32]
+extern 'C' fn platform_errno_interrupted() -> int32
 extern 'C' fn waitpid(pid: int32, status: ptr[int32], options: int32) -> int32
 extern 'C' fn _exit(status: int32) -> None
 extern 'C' fn alarm(seconds: int32) -> int32
@@ -349,7 +349,7 @@ export fn receive_evaluation(stream: ptr[byte], pid: int32, ticks: list[int64]) 
     unsafe:
         let scratch = calloc(1, 8)
         let waited = waitpid(pid, ptr[int32](scratch), 0)
-        loop waited < 0 and __errno_location().read() == 4:
+        loop waited < 0 and platform_errno_interrupted() != 0:
             waited := waitpid(pid, ptr[int32](scratch), 0)
         if waited != pid or scratch.is_null():
             free(scratch)

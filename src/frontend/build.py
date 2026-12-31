@@ -124,6 +124,7 @@ def build_runtime_archive(destination: Path, build_dir: Path) -> None:
         test_objects=True,
         properties=True,
         generators=True,
+        platform_helpers=True,
         optimize=True,
     )
     sources, cflags, _ = parts.sources(compiler)
@@ -160,6 +161,7 @@ def _self_host(source: Path, stage_one: Path, llvm_args: tuple[str, ...], build_
         digests=True,
         passwords=True,
         generators=True,
+        platform_helpers=True,
         optimize=True,
     )
     if not link_program(stage_two_object, stage_two, build_dir, LinkOptions(args=llvm_args), parts):

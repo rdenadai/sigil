@@ -84,7 +84,10 @@ signed overflow, while floating-point and complex values use their LLVM
 arithmetic representation. Prefix `~` accepts `int8`, `int32`, and `int64`;
 `byte` is intentionally rejected. A literal behind `~` takes the type of the
 other operand, as one behind `-` does: `a & ~1` works for an `int64`, and its value must fit
-that type. Postfix updates return the old value, then
+that type. So does arithmetic made only of
+literals (`+ - * / // % **` under any signs): `a == -6 + 0` works for an `int64`, and only the final
+value must fit, or it is `E0380`. Bit and shift operators between literals keep their own type.
+Postfix updates return the old value, then
 store the checked integer or floating-point increment/decrement.
 
 `in` and `∈` search strings for a substring, lists, sets, arrays, and `tuple[T, ...]` for an
@@ -229,3 +232,7 @@ total++
 
 - Stated that a literal behind `~` takes the type of the other operand, which the native
   compiler did not do (#783). A value that does not fit that type is `E0380`.
+- Stated that arithmetic made only of literals takes the type of the other operand, as a single
+  literal does, which the native compiler did not do (#823). The arithmetic is then computed in
+  that type: `i == 2147483647 + 1` with an `int32` `i` is `E0380`, where it compiled and failed at
+  run time.

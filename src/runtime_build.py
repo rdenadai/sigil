@@ -206,6 +206,8 @@ def user_runtime_folder() -> Path | None:
     """The folder of the runtime objects that the programs of this user share, or None when it is not safe or usable."""
     from src.packages.git import cache_root
 
+    if os.name != "posix":
+        return None  # Windows has no user of its own to share the objects with.
     try:
         folder = cache_root() / "runtime"
         existing = next(path for path in folder.parents if path.exists())
