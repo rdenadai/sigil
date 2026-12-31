@@ -127,7 +127,7 @@ def test_native_check_explains_static_rejection(
     assert (issue["code"], issue["message"]) == (code, message)
 
 
-def test_pattern_shadows_module_constant_in_comptime(native_check_binary: Path, tmp_path: Path) -> None:
+def test_pattern_shadows_module_constant_in_comptime(native_codegen: Path, tmp_path: Path) -> None:
     source = """const B: int64 = 1
 fn same(x: int64) -> int64:
     return x
@@ -138,9 +138,9 @@ fn f() -> int64:
 fn main() -> None:
     print(1)
 """
-    assert checked(native_check_binary, tmp_path, source) == ["E0405"]
+    assert checked(native_codegen, tmp_path, source) == ["E0405"]
     result = subprocess.run(
-        [native_check_binary, "build", "main.sl"], cwd=tmp_path, capture_output=True, text=True, check=False
+        [native_codegen, "build", "main.sl"], cwd=tmp_path, capture_output=True, text=True, check=False
     )
     assert result.returncode != 0
     assert "E0405" in result.stderr and "the value of 'B' is not known at compile time" in result.stderr
@@ -221,7 +221,7 @@ const VALUE = comptime compute()
     ],
 )
 def test_native_refined_parts_wait_for_their_values(
-    native_check_binary: Path, tmp_path: Path, target: str, expression: str, code: str
+    native_codegen: Path, tmp_path: Path, target: str, expression: str, code: str
 ) -> None:
     source = f"""type Port = int32 where 1 <= value <= 65535
 type Tiny = int8 where value > 0
@@ -229,8 +229,8 @@ const VALUE: {target} = comptime {expression}
 fn main():
     print(VALUE)
 """
-    assert checked(native_check_binary, tmp_path, source) == []
-    (error,) = build_errors(native_check_binary, tmp_path)
+    assert checked(native_codegen, tmp_path, source) == []
+    (error,) = build_errors(native_codegen, tmp_path)
     assert (error["code"], error["line"]) == (code, 3)
 
 
@@ -242,7 +242,9 @@ def test_native_refined_parts_still_require_the_right_shape(
     assert checked(native_check_binary, tmp_path, source) == ["E0300"]
 
 
-def test_native_check_runs_the_condition_as_a_build_does(native_check_binary: Path, tmp_path: Path) -> None:
+def test_native_check_runs_the_condition_as_a_build_does(
+    native_check_binary: Path, native_codegen: Path, tmp_path: Path
+) -> None:
     source = """type Even = int32 where even(value)
 
 pure fn even(value: int32) -> bool:
@@ -256,13 +258,15 @@ fn main():
     print(bad)
 """
     assert checked(native_check_binary, tmp_path, source) == ["E0401"]
-    (error,) = build_errors(native_check_binary, tmp_path)
+    (error,) = build_errors(native_codegen, tmp_path)
     assert (error["code"], error["line"], error["column"]) == ("E0401", 10, 21)
     assert error["message"] == "5 is not a valid Even: requires even(value)"
 
 
 @pytest.mark.parametrize("choices", ["NAMES", "['a', ...['b']]"])
-def test_native_condition_reads_its_own_collection(native_check_binary: Path, tmp_path: Path, choices: str) -> None:
+def test_native_condition_reads_its_own_collection(
+    native_check_binary: Path, native_codegen: Path, tmp_path: Path, choices: str
+) -> None:
     source = f"""const NAMES = ['a', 'b']
 type Letter = string where value in {choices}
 
@@ -275,7 +279,7 @@ fn main():
     print(NAMES)
 """
     assert checked(native_check_binary, tmp_path, source) == ["E0401"]
-    (error,) = build_errors(native_check_binary, tmp_path)
+    (error,) = build_errors(native_codegen, tmp_path)
     assert (error["code"], error["line"], error["column"]) == ("E0401", 7, 23)
     assert error["message"] == f"'x' is not a valid Letter: requires value in {choices}"
 

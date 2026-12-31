@@ -41,7 +41,7 @@ fn main():
     ],
 )
 def test_native_comptime_regex_reports_invalid_patterns_without_stopping_the_compiler(
-    native_check_binary: Path, tmp_path: Path, inside: str, code: str, message: str, note: str | None
+    native_codegen: Path, tmp_path: Path, inside: str, code: str, message: str, note: str | None
 ) -> None:
     source = tmp_path / "main.sl"
     source.write_text(
@@ -55,7 +55,7 @@ fn main():
 """,
         encoding="utf-8",
     )
-    [diagnostic] = build_errors(native_check_binary, tmp_path)
+    [diagnostic] = build_errors(native_codegen, tmp_path)
     assert diagnostic["code"] == code
     assert message in diagnostic["message"]
     assert diagnostic["note"] == note
@@ -177,7 +177,7 @@ fn main():
 
 
 def test_native_comptime_regex_find_does_not_call_a_host_group_lookup(
-    native_check_binary: Path, tmp_path: Path
+    native_codegen: Path, tmp_path: Path
 ) -> None:
     (tmp_path / "main.sl").write_text(
         """import std.formats.regex as regex
@@ -194,5 +194,5 @@ fn main():
 """,
         encoding="utf-8",
     )
-    [diagnostic] = build_errors(native_check_binary, tmp_path)
+    [diagnostic] = build_errors(native_codegen, tmp_path)
     assert diagnostic["code"] == "E0405"
