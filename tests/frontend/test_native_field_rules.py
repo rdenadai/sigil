@@ -35,3 +35,17 @@ def test_a_field_cannot_store_a_function_or_a_protocol_value(
 ) -> None:
     found = diagnostics(native_codegen, tmp_path, declaration)
     assert [(code, message) for code, _, _, message in found] == [("E0381", f"{noun} field cannot store '{shown}'")]
+
+
+@pytest.mark.parametrize(
+    ("read", "name"),
+    [("x.hash.a", "hash"), ("r.a.hash.a", "hash"), ("x.hash.a.b", "hash"), ("r.hash.a", "hash"), ("xs.len.a", "len")],
+)
+def test_a_member_of_a_method_that_is_not_called_is_rejected(
+    native_codegen: Path, tmp_path: Path, read: str, name: str
+) -> None:
+    text = f"record R:\n    a: int64\nfn main():\n    let r = R {{ a: 1 }}\n    let x = 5\n    let xs = [1]\n    print({read})\n"
+    found = diagnostics(native_codegen, tmp_path, text)
+    assert [(code, line, message) for code, line, _, message in found] == [
+        ("E0371", 7, f"The method '{name}' is not called")
+    ]
