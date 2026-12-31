@@ -97,6 +97,7 @@
   {"path": "03-advanced/15g-enums.sl", "exit_code": 0, "stdout": "[Circle { radius: 2 }, Rect { width: 1, height: 1 }, Empty]\nsome shape: 12\na square of 1: 1\nnothing: 0\nnothing\nwhat is a blob?\nless than nothing\n3\n0\ntrue\n[1, 2, 5, 8]\nNum { value: 7 }\n"},
   {"path": "03-advanced/15h-gadts.sl", "exit_code": 0, "stdout": "BR: 0\ntrue\n[250, 0]\nPT: 12.5\nfalse\n[250, 12.5]\ncompares two numbers and compares two texts\nSame { left: Country, right: Country }\n"},
   {"path": "03-advanced/15i-type-aliases.sl", "exit_code": 0, "stdout": "point 1 2\npath of 2\n1\ncircle 3\ntext hello\n[(a, 1), (b, 2)]\n4\n"},
+  {"path": "03-advanced/15j-union-syntax.sl", "exit_code": 0, "stdout": "7\noffline\nabc\nempty\nio\n"},
   {"path": "03-advanced/16-protocols.sl", "exit_code": 32, "stdout": null},
   {"path": "03-advanced/16b-generic-protocol-specializations.sl", "exit_code": 41, "stdout": null},
   {"path": "03-advanced/16c-row-types.sl", "exit_code": 0, "stdout": "Hello Ana\nHello Bia\nRex\nNext: Ana\n30\n<Ana><Rex>\ntrue\nfalse\n"},
