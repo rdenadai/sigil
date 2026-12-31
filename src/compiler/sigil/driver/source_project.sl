@@ -14,8 +14,9 @@ from codegen_errors import CodegenError
 from source_unit import CompileUnit, analyze_source, parse_source
 from unused_std import SyntaxModule, without_unused_std
 from compiler_diagnostics import Diagnostic, SourceFailure
+from injection_lowering import lower_injection
 from lexer_core import source_lines
-from parser_ast import Node
+from parser_ast import Node, ParseIssue
 from parser_decorators import attribute_wrapper
 from project_manifest import ProjectManifest, find_manifest
 from project_packages import PackageResolution, resolve_packages
@@ -37,6 +38,22 @@ fn uses_matrices(nodes: list[Node]) -> bool:
         if uses_matrices(node.children):
             return true
     return false
+
+# The functions that `@inject` and `Resource[T]` stand for.
+fn injection_failure(found: ParseIssue, filename: string, lines: list[string]) -> SourceFailure:
+    let token = found.token
+    let issue = Diagnostic {
+        stage: 'analyzer', message: found.message, help: found.help, line: token.line, column: token.column,
+        end_column: token.end_column,
+    }
+    let detail = `{filename}:{token.line}:{token.column}: {found.message}`
+    return SourceFailure { message: detail, filename: filename, lines: lines, entries: [issue] }
+
+fn expanded_source(lines: list[string], filename: string) -> Result[list[Node], SourceFailure]:
+    let parsed = try parse_source(lines, filename)
+    return match lower_injection(parsed):
+        Ok(nodes) => Ok(nodes)
+        Err(found) => Err(injection_failure(found, filename, lines))
 
 fn uses_refinements(nodes: list[Node]) -> bool:
     for node in nodes:
@@ -349,7 +366,7 @@ class SourceProject:
         self.active.add(name)
         self.sources.set(physical, name)
         let lines = source_lines(text)
-        let nodes = try parse_source(lines, filename)
+        let nodes = try expanded_source(lines, filename)
         if name == ENTRY and filename != '<stdin>':
             let folder = self.manifest is None ? path.parent(try path.absolute(filename)) : self.root
             let manifest = try source_manifest(folder, path.name(filename), lines, self.manifest)
