@@ -13,12 +13,30 @@ analyzer and the code generator need no new node.
 
 - `f` with `@inject` becomes a private body and a wrapper `f` with the
   projected signature.
-- A resource provider `p` becomes `with_p(dependencies, body)`: setup, the
-  call of `body(value)` at the place of `yield`, then the suffix. Release
-  order is the reverse of the nesting. A failing suffix never replaces an
-  error of the body.
+- A resource provider becomes one function per place that acquires it: setup,
+  a direct call of the rest of the scope at the place of `yield`, then the
+  suffix. Release order is the reverse of the nesting. A failing suffix never
+  replaces an error of the body. No callable value is passed, because a
+  `Callable` type does not take the effects of its argument.
 - A call that names an injected parameter goes to a second wrapper for that
   set of names, which skips the overridden edges.
+
+## Status
+
+Done: phases 1 to 3, for functions of one module. Not done: phases 4 to 7.
+The SEP is not delivered, so the branch must not be merged as SEP-123.
+
+Also missing inside phases 1 to 3:
+
+- Diagnostics have no code and no path of the escaped value.
+- The loan check does not follow methods of user classes or calls of other
+  modules, and refuses a value kept by a record, a closure or a local.
+- `return Err(e)` in a provider needs `e` to have the error type of the
+  consumer; only `try` converts.
+- The second and later copies of a provider shift the column of their
+  runtime errors by a multiple of 100000.
+- Release failures, ASan of failed setup, optimized builds and overrides in
+  pipes have no tests or only refusals.
 
 ## Phases
 
@@ -34,9 +52,8 @@ analyzer and the code generator need no new node.
 
 ## Risks
 
-- Two copies of the provider statements share source positions. Annotations
-  are keyed by position and name, so one provider gets one error type in a
-  module.
+- Each acquisition place copies the statements of its provider, which grows
+  the code with the number of consumers.
 - The loan check accepts only uses it can prove. Programs that the SEP
   allows are refused until the summaries of phase 5 exist.
 - Phase 6 needs runtime work: the executor has no cleanup phase that is
@@ -45,14 +62,21 @@ analyzer and the code generator need no new node.
   examples stay out of `docs/examples/` until the reference is retired, or
   enter as strict xfails.
 
-## Points that need a decision
+## Decisions
 
-1. Secondary errors: the SEP asks for a bounded diagnostic with provider,
-   phase, location and error type. The compiler writes one line to stderr
-   with `std.files.io.stderr`, so a program with a fallible resource links
-   that module.
-2. `Resource[T]` providers may not use `try` or `return`, even when they
-   handle an error in a nested `match`. "Handled locally" could allow more.
-3. A consumer and a provider may not declare user effects, and a program
-   that declares any effect cannot use resources. The SEP says to reject
-   unproven cases; a finer proof needs the effect analysis.
+Taken by the user on 2026-12-31. All belong to the one pull request.
+
+1. A secondary error writes one line to stderr with `std.files.io.stderr`,
+   so a program with a fallible resource links that module.
+2. A `Resource[T]` provider may use `try` and `return` when the error is
+   handled locally, for example in a nested match. Today a nested function
+   with its own `Result` may use both, and `try` outside one is left to the
+   type check, which refuses an error that leaves the provider. Sigil allows
+   `catch` only in a function that returns a `Result`, so `try:` with `catch`
+   directly in a `Resource[T]` provider is still refused. A bare `return` in
+   the provider itself stays refused: the SEP forbids success returns.
+3. Resources are not refused because a program declares effects. Only an
+   effect that crosses a resource scope is refused. Sigil requires an
+   effect that is not handled to appear in the signature, so the check reads
+   the signatures of the consumer and of its providers. An effect handled
+   inside one of them is accepted.
