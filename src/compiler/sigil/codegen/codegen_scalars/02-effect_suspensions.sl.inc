@@ -733,7 +733,6 @@
             return Err(unsupported(request))
         try discarded.emit_return_value(Operand { kind: 'none', value: '0' })
         self.native_declarations.set(discard, '\n'.join(discarded.defined_function(`internal void {discard}(ptr %frame)`, discarded.lines)))
-
         let continuation = self.suspension_emitter(provider)
         let forwarding = suspension.forwarding
         continuation.returns := resumption.returned
