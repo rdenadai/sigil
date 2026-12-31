@@ -87,6 +87,7 @@ Designs without a guide page are in the
 | Feature | SEP | Example | Status |
 |---|---|---|---|
 | [`Result`, `try`, `catch`, `finally`](03-advanced/03-result.md) | [018](../proposals/018-result-and-try.md) | [`17-result-and-try.sl`](../examples/03-advanced/17-result-and-try.sl) | implemented |
+| [Closed error sets](03-advanced/03-result.md#several-types-of-error) | [120](../proposals/120-closed-error-sets.md) | [`16m-closed-error-sets.sl`](../examples/03-advanced/16m-closed-error-sets.sl) | implemented |
 | [Effects and handlers](04-expert/01-effects.md) | [022](../proposals/022-effects.md) | [`20-effects.sl`](../examples/04-expert/20-effects.sl) | implemented |
 | [`pure fn` and `& {}`](04-expert/12-pure-functions.md) | [046](../proposals/046-pure-functions.md) | [`29-pure-functions.sl`](../examples/04-expert/29-pure-functions.sl) | implemented |
 | [Regions, `defer`](04-expert/planned.md#regions-and-cleanup) | [024](../proposals/024-regions.md) | [`22-regions-and-defer.sl`](../examples/04-expert/22-regions-and-defer.sl) | reserved |

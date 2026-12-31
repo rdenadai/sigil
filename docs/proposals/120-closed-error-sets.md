@@ -1,9 +1,9 @@
 ---
 sep: 120
-status: accepted
+status: implemented
 proposed: 2026-12-28
 approved: 2026-12-29
-implemented:
+implemented: 2026-12-31
 superseded-by:
 categories: [errors, type-system]
 depends-on: [018, 043]
@@ -12,7 +12,10 @@ related: [049, 061, 119]
 
 # Closed Error Sets
 
-> **Status:** accepted on 2026-12-29. Full contract validation is pending.
+> **Status:** implemented on 2026-12-31. The [example](../examples/03-advanced/16m-closed-error-sets.sl)
+> and the native tests cover the contract.
+
+**Guide:** [Result and `try`](../lang/03-advanced/03-result.md#several-types-of-error). **Example:** [`16m-closed-error-sets.sl`](../examples/03-advanced/16m-closed-error-sets.sl).
 
 ## Motivation
 
@@ -203,3 +206,15 @@ validation separately from adoption of the convention.
 - Accepted the design on 2026-12-29 in the review of
   [PR #757](https://git.rdenadai.dev/rdenadai/sigil/pulls/757). Closed sets
   remain opt-in and work with bracket syntax independently of SEP-119.
+
+### Update — 2026-12-31
+
+- Marked the proposal implemented. The validation and performance items passed without a compiler
+  change: `docs/examples/03-advanced/16m-closed-error-sets.sl` and
+  `tests/e2e/test_native_closed_errors.py`, ordinary and optimized, with ASan.
+- Recorded two existing rules that the validation met. A protocol cannot be a union member, so a
+  closed list never contains an open protocol. A union does not convert to `Error` through `try`.
+  Neither changes the contract.
+- Compared the generated LLVM IR of `try` with an explicit match and reconstruction of a string
+  result: one call of the operand, no allocation and no formatting on the success path, and fewer
+  instructions than the explicit form. No compatibility impact.
