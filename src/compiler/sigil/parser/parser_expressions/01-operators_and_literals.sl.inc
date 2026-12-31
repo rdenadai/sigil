@@ -55,6 +55,7 @@ export class ExpressionParser:
     pub enclosing_class: string = ''
     pub enclosing_generics: list[string] = []
     pub reported: list[ParseIssue] = []
+    pub skip_next_line: bool = false
     type_argument_brackets: map[int64, bool] = {}
 
     pub fn new(tokens: list[Token]):

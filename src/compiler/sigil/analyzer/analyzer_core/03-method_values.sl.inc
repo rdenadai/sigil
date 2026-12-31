@@ -180,6 +180,10 @@
         loop current.children.len() == 1 and current.children.get(0).kind == 'ClassMemberAccess':
             current := current.children.get(0)
             links.append(current)
+        if links.len() == 0:
+            return None
+        if self.uncalled_chain_method(node, links):
+            return ''
         if links.len() < 2 or current.children.len() != 0:
             return None
         let member = links.remove(links.len() - 1)
@@ -189,12 +193,7 @@
         for link in links:
             names.append(link.value)
         names.append(member.value)
-        let children: list[Node] = []
-        for index in 0..links.len():
-            let link = links.get(links.len() - 1 - index)
-            let copy = Node(link.kind, link.value, link.token, children)
-            children := [copy]
-        let subject = Node(node.kind, node.value, node.token, children)
+        let subject = self.chain_prefix(node, links, links.len())
         let errors = self.errors.len()
         let annotations = self.annotations.len()
         let unsupported = self.unsupported
@@ -203,12 +202,48 @@
             let bound = self.bind_receiver_method(node, subject, member, '.'.join(names), kind, expected)
             if bound is string:
                 return bound
+        self.forget_trial(errors, annotations, unsupported)
+        return None
+
+    # `x.hash.a`: a member of a method that is not called.
+    fn uncalled_chain_method(self, node: Node, links: list[Node]) -> bool:
+        for index in 0..links.len():
+            let member = links.get(index)
+            if member.children.len() == 0 or (member.children.len() == 1 and member.children.get(0).kind == 'TypeArguments'):
+                continue
+            if not self.provided_method_name(member.value, member.token):
+                continue
+            let errors = self.errors.len()
+            let annotations = self.annotations.len()
+            let unsupported = self.unsupported
+            let kind = self.expression_type(self.chain_prefix(node, links, index))
+            let found = kind != '' and self.errors.len() == errors
+            let types: Option[list[string]] = found ? self.provided_parameters(kind, member.value, member.token) : None
+            self.forget_trial(errors, annotations, unsupported)
+            if types is list[string]:
+                let call = types.len() == 0 ? `{member.value}()` : `{member.value}(...)`
+                self.error(member.token, 'E0371', `The method '{member.value}' is not called`,
+                           help=''.join(['Did you mean `', call, '`?']))
+                return true
+        return false
+
+    # A copy of the chain up to the link at `count`, which is not part of it.
+    fn chain_prefix(self, node: Node, links: list[Node], count: int64) -> Node:
+        if count == 0:
+            return Node('Identifier', node.value, node.token, [])
+        let children: list[Node] = []
+        for index in 0..count:
+            let link = links.get(count - 1 - index)
+            let copy = Node(link.kind, link.value, link.token, children)
+            children := [copy]
+        return Node(node.kind, node.value, node.token, children)
+
+    fn forget_trial(self, errors: int64, annotations: int64, unsupported: Option[Token]) -> None:
         self.unsupported := unsupported
         loop self.errors.len() > errors:
             self.errors.remove(self.errors.len() - 1)
         loop self.annotations.len() > annotations:
             self.annotations.remove(self.annotations.len() - 1)
-        return None
 
     fn class_method_value(self, node: Node, receiver: string, member: Node, binding: int64, owner: ClassLayout,
                           method: ClassMethod, on_class: bool, expected: string = '') -> string:

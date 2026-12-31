@@ -139,8 +139,6 @@
             body.append(try self.contract_clause())
             self.skip_blank_lines()
         let clause_count = body.len()
-        if clause_count > 0 and self.peek().kind == 'DEDENT':
-            return Err(self.contract_only_issue(body.get(clause_count - 1), clauses))
         let malformed = false
         loop self.peek().kind != 'EOF' and self.layout_depth >= block_depth:
             if self.peek().kind == 'DEDENT':
@@ -178,6 +176,7 @@
             let _ = try self.take('DEDENT')
         # Every statement after the clauses may have failed to parse.
         if clause_count > 0 and body.len() == clause_count:
+            self.skip_next_line := true
             return Err(self.contract_only_issue(body.get(clause_count - 1), clauses))
         return Ok(body)
 
@@ -361,6 +360,11 @@
         return Ok(Node(kind, name.value, token, [Node('Parameters', flags, token, params), Node('ReturnType', '', token, result_type), Node('Block', '', token, body), Node('TypeParameters', '', token, generics), effect_list]))
 
     fn recover(self, before: int64, target_depth: int64, nested: bool = false) -> None:
+        # The block of a contract left without statements is closed, and the line after it is skipped.
+        if self.skip_next_line:
+            self.skip_next_line := false
+            self.skip_line(target_depth)
+            return
         if self.position > before and self.tokens.get(self.position - 1).kind == 'DEDENT' and self.layout_depth <= target_depth:
             return
         if self.position == before and (self.peek().kind != 'DEDENT' or target_depth == 0):
@@ -379,6 +383,16 @@
                 let _ = self.advance()
             loop self.layout_depth > target_depth and self.peek().kind != 'EOF':
                 let _ = self.advance()
+
+    # Stop at the next statement boundary, without consuming it.
+    fn skip_line(self, target_depth: int64) -> None:
+        loop self.peek().kind != 'EOF' and self.peek().kind != 'NEWLINE':
+            let next = self.peek().kind
+            if next == 'DEDENT' and (target_depth == 0 or self.layout_depth <= target_depth):
+                break
+            if target_depth > 0 and self.layout_depth == target_depth and next in ['LET', 'CONST', 'FUNCTION', 'IF', 'LOOP', 'FOR', 'RETURN', 'CLASS']:
+                break
+            let _ = self.advance()
 
     pub fn parse(self) -> ParseReport:
         let nodes: list[Node] = []
