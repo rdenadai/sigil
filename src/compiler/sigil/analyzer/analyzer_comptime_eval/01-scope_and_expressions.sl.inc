@@ -14,7 +14,8 @@ from analyzer_effects import single_shot_clause
 from analyzer_pipes import lower_pipe_stage, replace_pipe_placeholder
 from analyzer_classes import ClassLayout, ClassMethod
 from analyzer_comptime_math import ConstantProblem, ConstantValue, boolean_value, constant_binary, constant_cast, constant_failure, constant_text, constant_unary, floating_value, string_value
-from analyzer_scalars import arithmetic_method, fits_int32, fitting_decimal, floating_type, integer_literal, integer_type, minimum_integer_magnitude, refinement_storage, type_name
+from analyzer_literal_bits import bit_literal, literal_integer, literal_target
+from analyzer_scalars import arithmetic_method, fits_int32, fits_integer, fitting_decimal, floating_type, integer_literal, integer_type, minimum_integer_magnitude, refinement_storage, type_name
 from analyzer_symbols import ScalarConstant, Binding, GenericParameters, Signature
 from analyzer_records import EnumLayout, JSON_MODULE, JSON_TYPE, ModuleExports, RecordField, RecordLayout, RecordLayouts, RefinementLayout
 from analyzer_text import text_method, text_scalar
@@ -243,6 +244,11 @@ export class ConstantEvaluator:
             if expanded is Node:
                 let value = try self.evaluate(expanded.children.get(0), locals, depth + 1, expanded.value)
                 return constant_cast(expanded.value, value)
+        let width = hint != '' and bit_literal(node) ? literal_target(self.records, hint) : ''
+        if width in ['int8', 'int32', 'int64']:
+            return match literal_integer(node, width):
+                Ok(number) => fits_integer(width, number) ? Ok(ConstantValue(width, number)) : Err(constant_failure(`Value {number} out of range for {width}`))
+                Err(problem) => Err(constant_failure(problem))
         if node.kind == 'MatrixLiteral':
             return self.matrix_constant(node, locals, depth + 1, hint)
         if node.kind == 'IntegerLiteral':

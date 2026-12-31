@@ -8,8 +8,13 @@
 
     fn binary_expression(self, node: Node, locals: ConstantScope, depth: int64, hint: string) -> Result[ConstantValue, ConstantProblem]:
         let wide = hint == 'float64' and self.literal_arithmetic(node) ? hint : ''
-        let left = try self.evaluate(node.children.get(0), locals, depth, wide)
         let operator = node.token.kind
+        # A bit literal is computed in the type of the other operand.
+        let other: Option[ConstantValue] = None
+        if bit_literal(node.children.get(0)) and not bit_literal(node.children.get(1)):
+            other := try self.evaluate(node.children.get(1), locals, depth, wide)
+        let left = try self.evaluate(node.children.get(0), locals, depth,
+                                     other is ConstantValue and integer_type(other.kind) ? other.kind : wide)
         if operator == 'AND' and left.number == 0:
             return Ok(boolean_value(false))
         if operator == 'OR' and left.number != 0:
@@ -21,7 +26,8 @@
         if operator in ['AND', 'OR']:
             rhs := ConstantScope({}, locals)
             self.narrow_constant_condition(node.children.get(0), locals, rhs, operator == 'AND')
-        let right = try self.evaluate(node.children.get(1), rhs, depth, wide)
+        let other_hint = bit_literal(node.children.get(1)) and integer_type(left.kind) ? left.kind : wide
+        let right = other ?? (try self.evaluate(node.children.get(1), rhs, depth, other_hint))
         if operator in ['AND', 'OR']:
             return Ok(boolean_value(right.number != 0))
         if self.records.junction(left.kind) or self.records.junction(right.kind):

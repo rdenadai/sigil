@@ -117,7 +117,7 @@ fn numeric_literal_kind(node: Node) -> int32:
     if node.kind == 'TernaryExpression' or node.kind == 'BinaryExpression':
         let ternary = node.kind == 'TernaryExpression'
         let operator = node.token.kind
-        if not ternary and operator != '+' and operator != '-' and operator != '*' and operator != '/' and operator != '//' and operator != '%' and operator != '**':
+        if not ternary and operator not in ['+', '-', '*', '/', '//', '%', '**', '&', '|', '^', '<<', '>>']:
             return 0
         let left = numeric_literal_kind(node.children.get(ternary ? 1 : 0))
         let right = numeric_literal_kind(node.children.get(ternary ? 2 : 1))

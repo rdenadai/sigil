@@ -11,6 +11,11 @@ from tests.comptime.valid_programs import VALID_PROGRAMS
 from tests.frontend.native_check import build_errors, run_check
 
 
+def write_program(folder: Path, source: str) -> None:
+    """Write the program that a test builds, without asking the compiler to check it first."""
+    (folder / "main.sl").write_text(source, encoding="utf-8")
+
+
 def checked(binary: Path, folder: Path, source: str) -> list[str]:
     (folder / "main.sl").write_text(source, encoding="utf-8")
     before = {p: p.stat().st_mtime_ns for p in folder.rglob("*")}
@@ -127,8 +132,7 @@ def test_native_check_explains_static_rejection(
     assert (issue["code"], issue["message"]) == (code, message)
 
 
-def test_pattern_shadows_module_constant_in_comptime(native_check_binary: Path, tmp_path: Path) -> None:
-    source = """const B: int64 = 1
+PATTERN_SHADOWS_A_MODULE_CONSTANT = """const B: int64 = 1
 fn same(x: int64) -> int64:
     return x
 fn f() -> int64:
@@ -138,9 +142,18 @@ fn f() -> int64:
 fn main() -> None:
     print(1)
 """
-    assert checked(native_check_binary, tmp_path, source) == ["E0405"]
+
+
+def test_native_check_reports_the_pattern_that_shadows_a_module_constant(
+    native_check_binary: Path, tmp_path: Path
+) -> None:
+    assert checked(native_check_binary, tmp_path, PATTERN_SHADOWS_A_MODULE_CONSTANT) == ["E0405"]
+
+
+def test_native_build_reports_the_pattern_that_shadows_a_module_constant(native_codegen: Path, tmp_path: Path) -> None:
+    write_program(tmp_path, PATTERN_SHADOWS_A_MODULE_CONSTANT)
     result = subprocess.run(
-        [native_check_binary, "build", "main.sl"], cwd=tmp_path, capture_output=True, text=True, check=False
+        [native_codegen, "build", "main.sl"], cwd=tmp_path, capture_output=True, text=True, check=False
     )
     assert result.returncode != 0
     assert "E0405" in result.stderr and "the value of 'B' is not known at compile time" in result.stderr
@@ -211,26 +224,36 @@ const VALUE = comptime compute()
     assert "E0406" in checked(native_check_binary, tmp_path, source)
 
 
-@pytest.mark.parametrize(
-    ("target", "expression", "code"),
-    [
-        ("list[Port]", "[80, 0]", "E0401"),
-        ("map[string, Port]", "{'http': 0}", "E0401"),
-        ("Option[list[Port]]", "[0]", "E0401"),
-        ("list[Tiny]", "[300]", "E0380"),
-    ],
-)
-def test_native_refined_parts_wait_for_their_values(
-    native_check_binary: Path, tmp_path: Path, target: str, expression: str, code: str
-) -> None:
-    source = f"""type Port = int32 where 1 <= value <= 65535
+REFINED_PARTS = [
+    ("list[Port]", "[80, 0]", "E0401"),
+    ("map[string, Port]", "{'http': 0}", "E0401"),
+    ("Option[list[Port]]", "[0]", "E0401"),
+    ("list[Tiny]", "[300]", "E0380"),
+]
+
+
+def refined_parts_program(target: str, expression: str) -> str:
+    return f"""type Port = int32 where 1 <= value <= 65535
 type Tiny = int8 where value > 0
 const VALUE: {target} = comptime {expression}
 fn main():
     print(VALUE)
 """
-    assert checked(native_check_binary, tmp_path, source) == []
-    (error,) = build_errors(native_check_binary, tmp_path)
+
+
+@pytest.mark.parametrize(("target", "expression"), [(target, expression) for target, expression, _ in REFINED_PARTS])
+def test_native_refined_parts_wait_for_their_values(
+    native_check_binary: Path, tmp_path: Path, target: str, expression: str
+) -> None:
+    assert checked(native_check_binary, tmp_path, refined_parts_program(target, expression)) == []
+
+
+@pytest.mark.parametrize(("target", "expression", "code"), REFINED_PARTS)
+def test_native_build_refuses_the_refined_parts_until_they_have_their_values(
+    native_codegen: Path, tmp_path: Path, target: str, expression: str, code: str
+) -> None:
+    write_program(tmp_path, refined_parts_program(target, expression))
+    (error,) = build_errors(native_codegen, tmp_path)
     assert (error["code"], error["line"]) == (code, 3)
 
 
@@ -242,8 +265,7 @@ def test_native_refined_parts_still_require_the_right_shape(
     assert checked(native_check_binary, tmp_path, source) == ["E0300"]
 
 
-def test_native_check_runs_the_condition_as_a_build_does(native_check_binary: Path, tmp_path: Path) -> None:
-    source = """type Even = int32 where even(value)
+CONDITION_AS_A_BUILD = """type Even = int32 where even(value)
 
 pure fn even(value: int32) -> bool:
     let remainder = value % 2
@@ -255,15 +277,21 @@ fn main():
     let bad: Even = 5
     print(bad)
 """
-    assert checked(native_check_binary, tmp_path, source) == ["E0401"]
-    (error,) = build_errors(native_check_binary, tmp_path)
+
+
+def test_native_check_runs_the_condition_as_a_build_does(native_check_binary: Path, tmp_path: Path) -> None:
+    assert checked(native_check_binary, tmp_path, CONDITION_AS_A_BUILD) == ["E0401"]
+
+
+def test_native_build_runs_the_condition_as_a_build_does(native_codegen: Path, tmp_path: Path) -> None:
+    write_program(tmp_path, CONDITION_AS_A_BUILD)
+    (error,) = build_errors(native_codegen, tmp_path)
     assert (error["code"], error["line"], error["column"]) == ("E0401", 10, 21)
     assert error["message"] == "5 is not a valid Even: requires even(value)"
 
 
-@pytest.mark.parametrize("choices", ["NAMES", "['a', ...['b']]"])
-def test_native_condition_reads_its_own_collection(native_check_binary: Path, tmp_path: Path, choices: str) -> None:
-    source = f"""const NAMES = ['a', 'b']
+def condition_collection_program(choices: str) -> str:
+    return f"""const NAMES = ['a', 'b']
 type Letter = string where value in {choices}
 
 fn main():
@@ -274,29 +302,45 @@ fn main():
     print(bad)
     print(NAMES)
 """
-    assert checked(native_check_binary, tmp_path, source) == ["E0401"]
-    (error,) = build_errors(native_check_binary, tmp_path)
+
+
+@pytest.mark.parametrize("choices", ["NAMES", "['a', ...['b']]"])
+def test_native_condition_reads_its_own_collection(native_check_binary: Path, tmp_path: Path, choices: str) -> None:
+    assert checked(native_check_binary, tmp_path, condition_collection_program(choices)) == ["E0401"]
+
+
+@pytest.mark.parametrize("choices", ["NAMES", "['a', ...['b']]"])
+def test_native_build_reads_the_condition_as_a_build_does(native_codegen: Path, tmp_path: Path, choices: str) -> None:
+    write_program(tmp_path, condition_collection_program(choices))
+    (error,) = build_errors(native_codegen, tmp_path)
     assert (error["code"], error["line"], error["column"]) == ("E0401", 7, 23)
     assert error["message"] == f"'x' is not a valid Letter: requires value in {choices}"
 
 
-@pytest.mark.parametrize(
-    ("source", "name"),
-    [
-        ("import std.chrono.date as date\nfn main():\n    let p: date.Pattern = 'MMMMM'\n    print(p)\n", "Pattern"),
-        ("import std.formats.uuid as uuid\nfn main():\n    let u: uuid.Uuid = 'no'\n    print(u)\n", "Uuid"),
-        (
-            "type Short = string where ok(value)\npure fn ok(text: string) -> bool:\n    let long = ['abc']\n"
-            "    return not long.contains(text)\nfn main():\n    let s: Short = 'abc'\n    print(s)\n",
-            "Short",
-        ),
-    ],
-)
+CONSTANTS_THAT_BREAK_A_REFINEMENT = [
+    ("import std.chrono.date as date\nfn main():\n    let p: date.Pattern = 'MMMMM'\n    print(p)\n", "Pattern"),
+    ("import std.formats.uuid as uuid\nfn main():\n    let u: uuid.Uuid = 'no'\n    print(u)\n", "Uuid"),
+    (
+        "type Short = string where ok(value)\npure fn ok(text: string) -> bool:\n    let long = ['abc']\n"
+        "    return not long.contains(text)\nfn main():\n    let s: Short = 'abc'\n    print(s)\n",
+        "Short",
+    ),
+]
+
+
+@pytest.mark.parametrize(("source", "name"), CONSTANTS_THAT_BREAK_A_REFINEMENT)
 def test_native_check_reports_a_constant_that_breaks_a_refinement(
     native_check_binary: Path, tmp_path: Path, source: str, name: str
 ) -> None:
-    assert checked(native_check_binary, tmp_path, source) == ["E0401"]
-    (error,) = build_errors(native_check_binary, tmp_path)
+    assert checked(native_check_binary, tmp_path, source) == ["E0401"], name
+
+
+@pytest.mark.parametrize(("source", "name"), CONSTANTS_THAT_BREAK_A_REFINEMENT)
+def test_native_build_reports_a_constant_that_breaks_a_refinement(
+    native_codegen: Path, tmp_path: Path, source: str, name: str
+) -> None:
+    write_program(tmp_path, source)
+    (error,) = build_errors(native_codegen, tmp_path)
     assert error["code"] == "E0401" and f"is not a valid {name}" in error["message"]
 
 
@@ -326,11 +370,7 @@ fn main():
     assert (result.returncode, result.stdout, result.stderr) == (0, "2\n", "")
 
 
-@pytest.mark.e2e
-def test_match_binding_may_name_a_variant_in_comptime(native_codegen: Path, tmp_path: Path) -> None:
-    from tests.frontend.test_native_objects import build_and_run
-
-    source = """enum Val:
+MATCH_BINDING_SHADOWS_A_VARIANT = """enum Val:
     B
     C { a: int64 }
 record Pair:
@@ -344,17 +384,29 @@ fn f() -> int32:
 fn main() -> None:
     print(f())
 """
-    assert checked(native_codegen, tmp_path, source) == ["E0405"]
+
+
+def test_native_check_reports_the_match_binding_that_shadows_a_variant(
+    native_check_binary: Path, tmp_path: Path
+) -> None:
+    assert checked(native_check_binary, tmp_path, MATCH_BINDING_SHADOWS_A_VARIANT) == ["E0405"]
+
+
+@pytest.mark.e2e
+def test_match_binding_may_name_a_variant_in_comptime(native_codegen: Path, tmp_path: Path) -> None:
+    from tests.frontend.test_native_objects import build_and_run
+
+    write_program(tmp_path, MATCH_BINDING_SHADOWS_A_VARIANT)
     (error,) = build_errors(native_codegen, tmp_path)
     assert (error["line"], error["column"]) == (8, 12)
     assert error["message"] == "the value of 'B' is not known at compile time"
 
     # The selector is not a read of the ambiguous name. In the absence of
     # a variant the pattern simply shadows the constant.
-    selector = source.replace("B if B > 0 => B", "B if true => (Pair { B: 7 }).B")
+    selector = MATCH_BINDING_SHADOWS_A_VARIANT.replace("B if B > 0 => B", "B if true => (Pair { B: 7 }).B")
     named = selector.replace("    return comptime", "    const pair = Pair { B: 7 }\n    return comptime")
     named = named.replace("(Pair { B: 7 }).B", "pair.B")
-    plain = source.replace("    B\n", "    A\n")
+    plain = MATCH_BINDING_SHADOWS_A_VARIANT.replace("    B\n", "    A\n")
     for program, expected in ((selector, "7\n"), (named, "7\n"), (plain, "4\n")):
         assert checked(native_codegen, tmp_path, program) == []
         run = build_and_run(native_codegen, tmp_path)
