@@ -124,6 +124,7 @@ export class Program:
     imported_names: list[map[string, string]] = []
     aliases: list[map[string, int64]] = []
     endless: map[string, bool] = {}
+    recursive: map[string, bool] = {}
 
     fn new(units: list[CompileUnit]):
         for index in 0..units.len():
@@ -462,7 +463,14 @@ export class Program:
         return false
 
     pub fn calls_itself(self, target: Target) -> bool:
-        return self.reaches(target, self.source_of(target))
+        # Each call that is followed asks this, and the answer walks the whole call graph below the function.
+        let source = self.source_of(target)
+        let known = self.recursive.get(source)
+        if known is bool:
+            return known
+        let result = self.reaches(target, source)
+        self.recursive.set(source, result)
+        return result
 
     pub fn has_measure(self, routine: Signature) -> bool:
         for node in routine.body:
@@ -496,7 +504,9 @@ export class Program:
                 if self.reaches_loop(callee, longer):
                     result := true
                     break
-        if result or open.len() == 0:
+        # A function outside every cycle cannot lead back to an open one, so its answer holds on every path.
+        # Without this a long chain of calls is walked again from each of its functions.
+        if result or open.len() == 0 or not self.calls_itself(target):
             self.endless.set(source, result)
         return result
 

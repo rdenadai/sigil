@@ -39,6 +39,9 @@ class PurityProof:
     # Callees without a failure. A failure ends the whole proof, so a chain of
     # calls needs one visit of each function.
     proven: set[string] = {}
+    # The bindings of each scope, and the types of the module, so that a check does not read all bindings.
+    scoped: map[string, list[Binding]] = {}
+    module_types: map[string, string] = {}
 
     fn new(functions: list[Signature], indices: map[string, int64], bindings: list[Binding],
            records: RecordLayouts, module_name: string, text_evaluations: map[string, string]):
@@ -48,6 +51,12 @@ class PurityProof:
         self.records = records
         self.module_name = module_name
         self.text_evaluations = text_evaluations
+        for binding in bindings:
+            let group = self.scoped.get(binding.scope, [])
+            group.append(binding)
+            self.scoped.set(binding.scope, group)
+            if binding.scope == 'module':
+                self.module_types.set(binding.name, binding.mutable ? '' : binding.type_name)
 
     fn check(self, signature: Signature, scope: string, fields: map[string, string], visiting: set[string]) -> Option[PurityFailure]:
         if signature.asynchronous or signature.generics.names.len() > 0 or signature.finish_parameter != '':
@@ -55,18 +64,14 @@ class PurityProof:
         if visiting.contains(scope):
             return None
         visiting.add(scope)
-        let locals = bindings_for(scope, self.bindings)
+        let locals = bindings_for(scope, self.scoped.get(scope, []))
         if signature.name.starts_with('<lambda:'):
             # Lambda parameters were bound in the enclosing lexical scope.
             # Resolve shadowing from the lambda's own signature.
             for index in 0..signature.parameters.len():
                 locals.set(signature.parameters.get(index).value, signature.parameter_types.get(index))
-        let globals: map[string, string] = {}
-        for binding in self.bindings:
-            if binding.scope == 'module':
-                globals.set(binding.name, binding.mutable ? '' : binding.type_name)
         for node in signature.body:
-            let failure = self.node(node, locals, globals, fields, visiting)
+            let failure = self.node(node, locals, self.module_types, fields, visiting)
             if failure is PurityFailure:
                 let _ = visiting.remove(scope)
                 return failure
