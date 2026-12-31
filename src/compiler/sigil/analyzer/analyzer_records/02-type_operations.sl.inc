@@ -215,6 +215,9 @@
             return ''
         if self.class_ancestors.get(self.base(kind)) is not None and not self.persistent_collection(kind):
             return kind
+        # A record has no layout for a value that carries its code: a function or a protocol.
+        if self.is_callable_kind(kind) or (self.get(kind) is None and self.protocol_layout(kind) is RecordLayout):
+            return kind
         for part in self.arguments(kind):
             let unsupported = self.unsupported_record_class(part)
             if unsupported != '':
