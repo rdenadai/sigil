@@ -23,7 +23,7 @@ from project_manifest import read_metadata
 from source_project import load_project, save_comptime_cache
 from source_targets import directory_sources
 from source_unit import CompileUnit
-from target_platform import archiver_of, compiler_of, family_of
+from target_platform import archiver_of, compiler_of, family_of, is_known_family, system_of
 from test_properties import PropertySettings, property_failure_file, property_seed, property_signals
 from verification_cache import saved_text
 from verification_command import needs_strict_verification, property_refutations, verify_source_units
@@ -294,6 +294,12 @@ fn make_plan(options: BuildOptions, tests: Option[TestCompilation] = None) -> Re
     let builds_object = options.emits != ['header']
     let archive = options.sanitizer_archive
     if builds_object and options.target != '':
+        # The driver links the programs of Linux only, so a target of another
+        # system is refused before anything is written.
+        if system_of(options.target) != 'linux':
+            return Err(CodegenError { message: `The compiler builds for Linux targets only; '{options.target}' is not supported yet` })
+        if not is_known_family(options.target):
+            return Err(CodegenError { message: `LLVM has no target for '{options.target}'` })
         let own = llvm_cache_target()
         if own != '' and family_of(options.target) != family_of(own) and (env.get('SIGIL_RUNTIME_ARCHIVE') ?? '') == '':
             return Err(CodegenError { message: `A build for '{options.target}' needs the runtime archive of that target; set SIGIL_RUNTIME_ARCHIVE` })
@@ -451,7 +457,7 @@ async fn link_artifact(plan: BuildPlan, artifact: BuildArtifact) -> int32:
     if artifact.kind in ['header', 'intermediate']:
         return 0
     if artifact.kind == 'staticlib':
-        return await invoke_linker(archiver_of(family_of(plan.target)), ['rcs', artifact.staged, plan.object_file])
+        return await invoke_linker(archiver_of(plan.target, family_of(llvm_cache_target())), ['rcs', artifact.staged, plan.object_file])
     let args: list[string] = []
     for argument in plan.linker_args:
         args.append(argument)
@@ -476,7 +482,7 @@ async fn link_artifact(plan: BuildPlan, artifact: BuildArtifact) -> int32:
         args.append('-no-pie')
     args.append('-o')
     args.append(artifact.staged)
-    return await invoke_linker(compiler_of(family_of(plan.target)), args)
+    return await invoke_linker(compiler_of(plan.target, family_of(llvm_cache_target())), args)
 
 export async fn finish_build(plan: BuildPlan) -> int32:
     if plan.work == '':
