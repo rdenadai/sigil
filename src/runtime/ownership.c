@@ -265,7 +265,9 @@ void *sigil_closure_alloc(uint64_t payload_size, sigil_closure_destructor destru
         sigil_abort_oom();
     }
     uint64_t rounded = (total + (SIGIL_CLOSURE_UNIT - 1)) & ~(uint64_t)(SIGIL_CLOSURE_UNIT - 1);
+#ifndef SIGIL_CLOSURE_POOL_OFF
     uint64_t pool_class = rounded / SIGIL_CLOSURE_UNIT;
+#endif
     sigil_closure_header *header = NULL;
 #ifndef SIGIL_CLOSURE_POOL_OFF
     if (pool_class <= SIGIL_CLOSURE_POOL_CLASSES && closure_pool[pool_class] != NULL) {
