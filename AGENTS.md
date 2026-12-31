@@ -86,11 +86,13 @@ Decided on 2026-12-30.
 
 ```
 src/
+  compiler/sigil/   the default compiler, written in Sigil
+  compiler/bootstrap/ build, bundle, install and release scripts
   lexer/         tokens, scanners, rules
   parser/        AST schema, Parser, sigil.ebnf (normative grammar)
   analyzer/      semantic analysis, types, symbols, errors
   codegen/       LLVM IR generation (llvmlite); C helpers in src/runtime/
-  main.py        CLI: sigilc
+  main.py        Python reference CLI: sigilc
   diagnostics.py structured JSON envelope (schema sigilc.diagnostics/1)
 packages/        official packages in Sigil, each with its own `*_test.sl`
 tests/
@@ -111,7 +113,11 @@ pyproject.toml requires-python >=3.13; deps: llvmlite
                                      native tests in parallel (e2e nightly), performance
 ```
 
-CLI: `uv run python -m src.main <file.sl>` with `--run --optimize --check
+The lexer, parser, analyzer, codegen and `main.py` entries above are the Python
+reference: stage zero of the bootstrap, kept for comparison. The test suite
+exercises it.
+
+CLI: `bin/sigilc <file.sl>` with `--run --optimize --check
 --format=json --verbose --build-dir`. The VS Code extension calls
 `--check --format=json` on every keystroke; that path must not touch the
 filesystem.
@@ -307,28 +313,40 @@ dedicated, scoped changes.
 
 ## Build / run quick refs
 
-Run as a module (`-m src.main`), not as a script, so `import src` resolves:
+`bin/sigil` and `bin/sigilc` run the native compiler in `SIGIL_TOOLCHAIN` or
+`build/installed`. Install the pinned release once per checkout:
+
+```sh
+bash src/compiler/bootstrap/fetch-release.sh
+```
+
+That release does not contain your changes to `src/compiler/sigil`. Build them
+with [`rebuild.sh`](src/compiler/bootstrap/README.md) and set
+`SIGIL_TOOLCHAIN` to the new directory.
 
 ```sh
 # Compile to native executable (artifacts in build/ next to the source)
-uv run python -m src.main docs/examples/01-basics/02-variables.sl
+bin/sigilc docs/examples/01-basics/02-variables.sl
 
 # Compile and execute
-uv run python -m src.main <file.sl> --run
+bin/sigilc <file.sl> --run
 
 # Compile and print tokens, AST, semantic analysis, and LLVM IR
-uv run python -m src.main <file.sl> --verbose
+bin/sigilc <file.sl> --verbose
 
 # Optimize at -O3 (experimental; emits *_opt.ll)
-uv run python -m src.main <file.sl> --optimize --run
+bin/sigilc <file.sl> --optimize --run
 
 # Stop after semantic analysis; no build/, no LLVM tooling.
 # Used by the VS Code extension on every keystroke.
-uv run python -m src.main <file.sl> --check
+bin/sigilc <file.sl> --check
 
 # JSON diagnostics envelope on stdout (requires --check)
-uv run python -m src.main <file.sl> --check --format=json
+bin/sigilc <file.sl> --check --format=json
 ```
+
+To run the Python reference, use `uv run python -m src.main <file.sl>` with the
+same flags. Run it as a module, not as a script, so `import src` resolves.
 
 See `docs/examples/README.md` for example status. `--check` reports parser
 and semantic errors without compiling; it does not cover codegen or execution.

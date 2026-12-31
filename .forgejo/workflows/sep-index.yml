@@ -8,6 +8,8 @@ on:
       - "docs/**/*.md"
       - "docs/proposals/**"
       - ".forgejo/ci/check-docs.sh"
+      - "src/compiler/bootstrap/fetch-release.sh"
+      - "src/compiler/bootstrap/release.txt"
       - "tools/sep_index.sl"
       - "tests/test_guide_status.py"
       - "tests/sep_index.sh"
@@ -26,6 +28,7 @@ jobs:
       image: ubuntu:24.04@sha256:c4a8d5503dfb2a3eb8ab5f807da5bc69a85730fb49b5cfca2330194ebcc41c7b
     env:
       LLVM_BIN: /usr/lib/llvm-20/bin
+      SIGIL_RELEASE_LLVM: "20"
     steps:
       - name: Install CI toolchain
         run: |
@@ -79,6 +82,9 @@ jobs:
       - name: Install the project
         run: |
           uv sync --locked --all-extras --dev
+
+      - name: Install the published compiler
+        run: bash src/compiler/bootstrap/fetch-release.sh
 
       - name: Check the guide and affected documentation
         env:
