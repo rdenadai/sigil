@@ -61,3 +61,77 @@
                 self.allocations.append(`    {spill_slot(defined)} = alloca {kind}`)
                 output.append(`    store {kind} {defined}, ptr {spill_slot(defined)}`)
         self.lines := output
+
+    # Whether every value is still there where it is read. LLVM rejects a read
+    # that a path from the entry reaches without passing the definition, as a
+    # resumption does for a value that the spills cannot keep.
+    fn frame_values_dominate(self) -> bool:
+        let code: list[string] = []
+        for chunk in self.lines:
+            for line in chunk.split('\n'):
+                if line.trim() != '':
+                    code.append(line)
+        let labels: map[string, int64] = {}
+        let homes: map[string, int64] = {}
+        let block: int64 = 0
+        for line in code:
+            if not line.starts_with(' '):
+                block += 1
+                labels.set(line.split(':').get(0), block)
+                continue
+            let parts = line.split(' = ')
+            if parts.len() >= 2 and parts.get(0).trim().starts_with('%'):
+                homes.set(parts.get(0).trim(), block)
+        let successors: list[list[int64]] = []
+        for _ in 0..(block + 1):
+            let empty: list[int64] = []
+            successors.append(empty)
+        # The switch of the step function, which is written around these lines,
+        # enters the first block and every resumption.
+        let entries: list[int64] = [0]
+        for name, target in labels:
+            if name.starts_with('cps_state'):
+                entries.append(target)
+        block := 0
+        for line in code:
+            if not line.starts_with(' '):
+                block += 1
+                continue
+            let targets = line.split('label %')
+            for index in 1..targets.len():
+                let name = local_names(`%{targets.get(index)}`).get(0)
+                let target = labels.get(name.replace('%', ''), -1)
+                if target >= 0:
+                    successors.get(block).append(target)
+        # The blocks that the entry reaches without each definition block.
+        let around: map[string, set[int64]] = {}
+        block := 0
+        for line in code:
+            if not line.starts_with(' '):
+                block += 1
+                continue
+            let phi = line.contains(' = phi ')
+            let reads: list[string] = []
+            let sites: list[int64] = []
+            if phi:
+                let incoming = line.split('[ ')
+                for index in 1..incoming.len():
+                    let pair = incoming.get(index).split(', %')
+                    if pair.len() == 2:
+                        reads.append(pair.get(0).trim())
+                        sites.append(labels.get(pair.get(1).split(' ').get(0), 0))
+            else:
+                for name in local_names(line):
+                    reads.append(name)
+                    sites.append(block)
+            for index in 0..reads.len():
+                let home = homes.get(reads.get(index), -1)
+                let site = sites.get(index)
+                if home < 0 or home == site:
+                    continue
+                let key = `{home}`
+                if not around.contains(key):
+                    around.set(key, reached_blocks(successors, entries, home))
+                if site in around.get(key, {}):
+                    return false
+        return true

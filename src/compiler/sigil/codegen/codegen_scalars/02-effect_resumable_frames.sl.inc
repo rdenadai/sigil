@@ -412,6 +412,8 @@
             try step.emit_return_value(Operand { kind: 'none', value: '0' })
 
         step.spill_frame_scalars()
+        if not step.frame_values_dominate():
+            return Err(CodegenError { message: `Native codegen has no lowering for a value that is used after a request in {routine.name}` })
 
         if frames.unframed:
             return Err(CodegenError { message: `Native codegen cannot compile an indirect effectful call in {routine.name}. {UNNAMED_FUNCTION_HINT}` })

@@ -361,6 +361,17 @@ fn replace_local(line: string, name: string, value: string) -> string:
         result := `{result}{value}{tail}`
     return result
 
+fn reached_blocks(successors: list[list[int64]], entries: list[int64], without: int64) -> set[int64]:
+    let reached: set[int64] = {}
+    let pending: list[int64] = entries.clone()
+    loop pending.len() != 0:
+        let block = pending.remove(pending.len() - 1)
+        if block != without and block not in reached:
+            reached.add(block)
+            for next in successors.get(block):
+                pending.append(next)
+    return reached
+
 # A value that its statement computed before a request.
 class HeldOperand:
     pub node: Node
