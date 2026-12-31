@@ -155,3 +155,49 @@ def test_a_literal_under_complement_keeps_the_range_of_the_other_side(tmp_path: 
     result = run_program(tmp_path, source)
     assert result.returncode != 0
     assert "E0380" in result.stderr and "out of range for int8" in result.stderr
+
+
+def test_computed_literals_take_the_type_of_the_other_side(tmp_path: Path) -> None:
+    source = """
+    fn main() -> None:
+        let a: int64 = -6
+        print(`{a == -6 + 0} {-6 + 0 == a} {a != (1 + 2)} {a < 1 + 2} {(1 + 2) < a}`)
+        print(`{a + (1 + 2)} {(1 + 2) + a} {a * -(2 + 1)} {a & ~(1 + 0)} {a + 2147483647 * 2}`)
+        print(`{a == 2147483647 + 1} {a + 2 ** 3} {a + 7 // 2} {a + 7 % 2}`)
+        let narrow: int8 = 7
+        print(`{narrow == 130 - 3} {narrow + (1 + 2)} {(100 - 90) * narrow}`)
+        let real: float64 = 3.0
+        let single: float32 = 3.0
+        print(`{real == 1 + 2} {1 + 2 == real} {single == 1 + 2} {0.1 + 0.2 == 0.1 + 0.2 + real - real}`)
+        print(`{5000000000 == 1 + 2} {1 + 2 < 5000000000} {(1 + 2) == (5000000000 + 0)}`)
+        print(`{-6 + 0 <= a <= 3 + 3} {0 < a < 1 + 2} {a in [-7 + 1]} {(1 + 2) in [a]} {a == (narrow > 0 ? -3 - 3 : 0)}`)
+        print(`{[a] == [-6 + 0]} {(a, 1) == (-6 + 0, 1)} {[narrow] == [3 + 4]}`)
+    """
+    expected = (
+        "true true true true false\n"
+        "-3 -3 18 -6 4294967288\n"
+        "false 2 -3 -5\n"
+        "false 10 70\n"
+        "true true true false\n"
+        "false true false\n"
+        "true false true false true\n"
+        "true true true\n"
+    )
+    run_with_asan(tmp_path, source, expected)
+
+
+@pytest.mark.parametrize(
+    "expression",
+    [
+        "narrow == 100 + 100",
+        "100 + 100 == narrow",
+        "narrow + (100 + 100)",
+        "[narrow] == [100 + 100]",
+        "wider == 2147483647 + 1",
+    ],
+)
+def test_computed_literals_keep_the_range_of_the_other_side(tmp_path: Path, expression: str) -> None:
+    source = f"fn main() -> None:\n    let narrow: int8 = 7\n    let wider: int32 = 9\n    print({expression})\n"
+    result = run_program(tmp_path, source)
+    assert result.returncode != 0
+    assert "E0380" in result.stderr and "out of range for" in result.stderr

@@ -75,3 +75,4 @@ testing/objects.c
 testing/choices.c
 testing/values.c
 fiber/generator.c
+platform/errno.c

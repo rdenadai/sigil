@@ -142,10 +142,10 @@ markers, then run the generator with all merged proposal files present.
 | Status | Count |
 | --- | ---: |
 | proposed | 3 |
-| accepted | 26 |
+| accepted | 24 |
 | in-progress | 0 |
 | partial | 1 |
-| implemented | 91 |
+| implemented | 93 |
 | reserved | 2 |
 | deferred | 0 |
 | rejected | 0 |
@@ -298,8 +298,8 @@ markers, then run the generator with all merged proposal files present.
 | [116](116-wav-pcm-audio.md) | WAV Audio Files | accepted | 2026-12-27 | 2026-12-29 |  |  |
 | [117](117-sampled-audio-analysis.md) | Signal Processing and Audio Analysis | accepted | 2026-12-27 | 2026-12-29 |  |  |
 | [118](118-unicode-word-token-spans.md) | Unicode Word and Sentence Spans | accepted | 2026-12-27 | 2026-12-29 |  |  |
-| [119](119-union-type-syntax.md) | Union Type Syntax | accepted | 2026-12-28 | 2026-12-29 |  |  |
-| [120](120-closed-error-sets.md) | Closed Error Sets | accepted | 2026-12-28 | 2026-12-29 |  |  |
+| [119](119-union-type-syntax.md) | Union Type Syntax | implemented | 2026-12-28 | 2026-12-29 | 2026-12-31 |  |
+| [120](120-closed-error-sets.md) | Closed Error Sets | implemented | 2026-12-28 | 2026-12-29 | 2026-12-31 |  |
 | [122](122-unified-test-api.md) | A Unified Test API | accepted | 2026-12-29 | 2026-12-29 |  |  |
 | [123](123-dependency-injection-and-managed-resources.md) | Dependency Injection and Managed Resources | partial | 2026-12-29 | 2026-12-29 |  |  |
 | [124](124-automatic-tail-recursion-elimination.md) | Automatic Tail Recursion Elimination | implemented | 2026-12-29 | 2026-12-29 | 2026-12-29 |  |

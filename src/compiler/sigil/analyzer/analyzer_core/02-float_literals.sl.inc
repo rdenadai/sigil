@@ -105,8 +105,12 @@
         let signed = signed_integer_literal(node)
         if signed is int64:
             return signed
-        if node.kind == 'UnaryExpression' and node.token.kind == '-':
+        if node.kind == 'UnaryExpression' and node.token.kind in ['-', '+', '~']:
             let inner = self.wide_integer_result(node.children.get(0))
+            if node.token.kind == '+':
+                return inner
+            if node.token.kind == '~':
+                return inner is int64 ? ~inner : None
             return inner is int64 and inner != int64.lowest() ? -inner : None
         if node.kind != 'BinaryExpression':
             return None

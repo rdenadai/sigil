@@ -378,7 +378,7 @@ comparison_expression = bitwise_or_expression,
                           { ordered_comparison_operator, bitwise_or_expression }
                         | non_chained_comparison_operator, bitwise_or_expression
                         | membership_operator, bitwise_or_expression, { range_operator, bitwise_or_expression }
-                        | identity_operator, ( type | bitwise_or_expression ) ];
+                        | identity_operator, ( type_member | bitwise_or_expression ) ];
 ordered_comparison_operator = "<" | "<=" | ">" | ">=";
 non_chained_comparison_operator = "==" | "!=" | membership_operator;
 membership_operator = "in" | "∈" | "not" "in";
@@ -515,8 +515,15 @@ set_or_map_literal = lbrace, [ map_entry_or_expression,
                                { comma, map_entry_or_expression }, [ comma ] ], rbrace;
 map_entry_or_expression = expression, [ colon, expression ];
 
-type = plain_type | effectful_type;
-plain_type = [ type_qualifier ], base_type;
+(* `A | B` is `Union[A, B]`, and a chain is one union of all its members
+   (SEP-119). Only the compiler written in Sigil reads the bar. In a value,
+   brackets with one item that starts with a bare name and holds a bar stay
+   an index, unless a type of the language is named in them, as in
+   `Box[Pair[int32] | T]`. *)
+type = type_member, { bar, type_member };
+type_member = plain_member | effectful_type;
+plain_type = plain_member, { bar, plain_member };
+plain_member = [ type_qualifier ], base_type;
 effectful_type = ( function_type | task_type ), effect_clause;
 (* Type qualifiers are reserved. *)
 type_qualifier = "count" | "at_least";
