@@ -3,7 +3,7 @@ import std.files.io as io
 import std.files.path as path
 from codegen_c_header import c_header, c_version_script
 from codegen_errors import CodegenError
-from codegen_llvm import IrFiles, llvm_object
+from codegen_llvm import IrFiles, llvm_library_version, llvm_object
 export IrFiles
 from compiler_dump import dump_frontend, dump_llvm
 from source_project import load_project, load_project_text
@@ -79,3 +79,6 @@ export fn compile_tests(units: list[CompileUnit], destination: string, names: li
     let cases = try find_test_cases(units.get(units.len() - 1), names)
     let ir = try emit_scalar_ir(units, test_cases=cases, sanitize=sanitize)
     return Ok(try llvm_object(ir, destination, optimized=optimized, sanitize=sanitize, ir_files=ir_files))
+
+export fn llvm_version() -> string:
+    return llvm_library_version()

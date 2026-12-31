@@ -3,6 +3,7 @@ import std.files.io as io
 import std.files.path as path
 from cli_help import help_text
 from command_values import property_number, separate_value
+from version_command import version_text
 
 const USAGE = 'usage: sigilc [--check | --test | --run] [options] file [-- program arguments]'
 
@@ -39,6 +40,9 @@ export fn legacy_request(args: list[string]) -> LegacyRequest:
             break
         if argument in ['-h', '--help']:
             print(help_text('sigilc'))
+            return LegacyRequest {}
+        if argument == '--version':
+            print(version_text('sigilc'))
             return LegacyRequest {}
         if argument == '--check':
             checking := true

@@ -1,5 +1,6 @@
 from codegen_errors import CodegenError
 
+extern 'C' fn LLVMGetVersion(major: ptr[int32], minor: ptr[int32], patch: ptr[int32]) -> None
 extern 'C' fn LLVMContextCreate() -> ptr[byte]
 extern 'C' fn LLVMContextDispose(context: ptr[byte]) -> None
 extern 'C' fn LLVMCreateMemoryBufferWithMemoryRangeCopy(text: ptr[byte], size: int64, name: ptr[byte]) -> ptr[byte]
@@ -181,6 +182,21 @@ export fn llvm_object(ir: string, destination: string, optimized: bool = true,
         free(text)
         LLVMContextDispose(context)
     return result
+
+# The version of the LLVM library that this compiler loaded.
+export fn llvm_library_version() -> string:
+    unsafe:
+        let major = ptr[int32](calloc(1, 4))
+        let minor = ptr[int32](calloc(1, 4))
+        let patch = ptr[int32](calloc(1, 4))
+        if major.is_null() or minor.is_null() or patch.is_null():
+            return 'unknown'
+        LLVMGetVersion(major, minor, patch)
+        let version = `{major.read()}.{minor.read()}.{patch.read()}`
+        free(ptr[byte](patch))
+        free(ptr[byte](minor))
+        free(ptr[byte](major))
+        return version
 
 export fn llvm_cache_target() -> string:
     unsafe:

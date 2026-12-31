@@ -49,6 +49,11 @@ The Sigil compiler sources live under `src/compiler/sigil`, with separate direct
 for the lexer, parser, analyzer, code generator and driver. The bootstrap joins each module's
 numbered `.sl.inc` fragments in order in a temporary build workspace.
 
+Both preparers also generate `version_info.sl` for `sigil --version` from the
+version in `pyproject.toml` and the `SIGIL_SOURCE_REVISION` environment
+variable. See the [bootstrap README](../../src/compiler/bootstrap/README.md)
+for how the build scripts set it. The Python reference has no `--version`.
+
 Stage 0 joins the fragments in `src/frontend/build.py`. A native rebuild
 uses `src/compiler/bootstrap/prepare_sources.sl` for the same job. The test
 `test_the_stage_zero_reference_accepts_the_native_sources` checks whether
