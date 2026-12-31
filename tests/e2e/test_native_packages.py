@@ -5,12 +5,11 @@ from __future__ import annotations
 import os
 import shutil
 import subprocess
-import sys
 from pathlib import Path
 
 import pytest
 
-from tests.e2e.native_harness import E2E_SKIP, ROOT, compile_program
+from tests.e2e.native_harness import E2E_SKIP, compiler_command, ROOT, compile_program
 
 # docs/examples/02-intermediate/21-packages/main.sl: programs that import path and git packages run.
 pytestmark = [pytest.mark.e2e, E2E_SKIP]
@@ -66,7 +65,7 @@ def test_sigil_run_fetches_a_git_dependency(tmp_path: Path) -> None:
     # The shipped `sigil run` runs here, not the prebuilt compiler of the other tests: only `sigil` fetches,
     # and the fetch must see this test's XDG_CACHE_HOME, which the long-lived compiler process does not.
     result = subprocess.run(
-        [sys.executable, "-m", "src.cli", "run", str(script)],
+        [*compiler_command(), "run", str(script)],
         cwd=tmp_path,
         env=environment,
         capture_output=True,

@@ -399,6 +399,8 @@ sigil_list *sigil_string_encode_utf8(const sigil_string *value, const sigil_type
 
 sigil_tuple *sigil_tuple_new(const sigil_type_ops *ops, const void *values, uint64_t length);
 sigil_tuple *sigil_tuple_tail(const sigil_tuple *tuple);
+sigil_tuple *sigil_tuple_retype_preserving(const sigil_tuple *source, const sigil_type_ops *target_ops,
+                                           void (*convert)(const void *source, void *target));
 sigil_tuple *sigil_tuple_copy_frozen(const sigil_tuple *tuple);
 uint8_t sigil_tuple_equals(const sigil_tuple *left, const sigil_tuple *right);
 uint8_t sigil_tuple_content_equals(const sigil_tuple *left, const sigil_tuple *right);
@@ -406,6 +408,7 @@ uint64_t sigil_tuple_hash(const sigil_tuple *tuple);
 void sigil_tuple_retain(sigil_tuple *tuple);
 void sigil_tuple_release(sigil_tuple *tuple);
 uint64_t sigil_tuple_len(const sigil_tuple *tuple);
+uint8_t sigil_tuple_contains(const sigil_tuple *tuple, const void *value);
 uint8_t sigil_tuple_get(const sigil_tuple *tuple, uint64_t index, void *destination);
 uint8_t sigil_tuple_freeze(sigil_tuple *tuple);
 void *sigil_tuple_iterator_new(sigil_tuple *tuple, const sigil_type_ops *ops);
@@ -567,6 +570,7 @@ void sigil_put_format(const char *format, ...);
 typedef void (*sigil_value_printer)(const void *value);
 /* A negative number, zero or a positive number: the first value comes before, with or after the second. */
 typedef int32_t (*sigil_compare)(const void *left, const void *right);
+sigil_compare sigil_list_order(uint8_t element);
 void sigil_print_items(char open, char close, const void *values, uint64_t length, uint64_t size,
                        sigil_value_printer print);
 void sigil_print_char_item(const void *item);

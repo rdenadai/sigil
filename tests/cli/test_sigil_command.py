@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import os
 import re
+import shutil
 import subprocess
 import sys
 from pathlib import Path
@@ -15,6 +16,7 @@ import pytest
 import src.main as main_module
 from src import runtime_sources
 from src.cli import main as sigil
+from tests.packages.commands import sigil as public_cli
 
 ROOT = Path(__file__).parents[2]
 
@@ -159,7 +161,7 @@ def test_check_json_writes_the_diagnostics_envelope(tmp_path: Path, capsys: pyte
     source = tmp_path / "bad.sl"
     source.write_text("fn main():\n    let x: int32 = 'text'\n")
 
-    assert sigil(["check", "--format=json", str(source)]) == 0
+    assert public_cli(["check", "--format=json", str(source)]) == 0
 
     envelope = json.loads(capsys.readouterr().out)
     assert envelope["schema"] == "sigilc.diagnostics/1"
@@ -171,7 +173,7 @@ def test_check_text_exits_one_on_errors(tmp_path: Path, capsys: pytest.CaptureFi
     source = tmp_path / "bad.sl"
     source.write_text("fn main():\n    let x: int32 = 'text'\n")
 
-    assert sigil(["check", str(source)]) == 1
+    assert public_cli(["check", str(source)]) == 1
     assert "bad.sl" in capsys.readouterr().err
 
 
@@ -179,7 +181,7 @@ def test_test_uses_the_runner(tmp_path: Path, capsys: pytest.CaptureFixture[str]
     program = tmp_path / "bad_test.sl"
     program.write_text("test 'same':\n    assert true\n\ntest 'same':\n    assert true\n")
 
-    assert sigil(["test", str(program), "--build-dir", str(tmp_path / "build")]) == 1
+    assert public_cli(["test", str(program), "--build-dir", str(tmp_path / "build")]) == 1
     assert "Duplicate test name 'same'" in capsys.readouterr().err
 
 
@@ -204,7 +206,10 @@ def test_sigilc_run_keeps_its_time_limit(tmp_path: Path, monkeypatch: pytest.Mon
 
 
 @pytest.mark.parametrize(("script", "module"), [("sigil", "src.cli"), ("sigilc", "src.main")])
-def test_bin_wrapper_keeps_the_working_directory(tmp_path: Path, script: str, module: str) -> None:
+def test_uninstalled_checkout_uses_the_reference(tmp_path: Path, script: str, module: str) -> None:
+    checkout = tmp_path / "checkout"
+    (checkout / "bin").mkdir(parents=True)
+    shutil.copy2(ROOT / "bin" / script, checkout / "bin" / script)
     fake_bin = tmp_path / "fake-bin"
     fake_bin.mkdir()
     fake_uv = fake_bin / "uv"
@@ -212,8 +217,9 @@ def test_bin_wrapper_keeps_the_working_directory(tmp_path: Path, script: str, mo
     fake_uv.chmod(0o755)
     environment = {**os.environ, "PATH": f"{fake_bin}{os.pathsep}{os.environ['PATH']}"}
 
+    environment.pop("SIGIL_TOOLCHAIN", None)
     result = subprocess.run(
-        [str(ROOT / "bin" / script), "x.sl", "--run"],
+        [str(checkout / "bin" / script), "x.sl", "--run"],
         cwd=tmp_path,
         env=environment,
         capture_output=True,
@@ -226,7 +232,7 @@ def test_bin_wrapper_keeps_the_working_directory(tmp_path: Path, script: str, mo
         str(tmp_path),
         "run",
         "--project",
-        str(ROOT),
+        str(checkout),
         "python",
         "-P",
         "-m",
@@ -251,6 +257,7 @@ def test_bin_wrapper_ignores_a_src_package_in_the_working_directory(tmp_path: Pa
         "PATH": f"{fake_bin}{os.pathsep}{Path(sys.executable).parent}{os.pathsep}{os.environ['PATH']}",
     }
 
+    environment.pop("SIGIL_TOOLCHAIN", None)
     result = subprocess.run(
         [str(ROOT / "bin" / script), "--help"],
         cwd=tmp_path,
@@ -265,16 +272,99 @@ def test_bin_wrapper_ignores_a_src_package_in_the_working_directory(tmp_path: Pa
     assert result.stdout.startswith(usage)
 
 
+@pytest.mark.parametrize("script", ["sigil", "sigilc"])
+def test_bin_wrapper_keeps_the_working_directory(tmp_path: Path, script: str) -> None:
+    checkout = tmp_path / "sigil checkout"
+    installed = checkout / "build/installed"
+    installed.mkdir(parents=True)
+    launcher = checkout / "bin" / script
+    launcher.parent.mkdir()
+    shutil.copy2(ROOT / "bin" / script, launcher)
+    caller = tmp_path / "caller"
+    (caller / "src").mkdir(parents=True)
+    (caller / "src/__init__.py").write_text("raise AssertionError()")
+    alias = tmp_path / script
+    alias.symlink_to(launcher)
+    env = os.environ.copy()
+    env.pop("SIGIL_TOOLCHAIN", None)
+    tools = tmp_path / "tools"
+    tools.mkdir()
+    for name in ("bash", "dirname", "realpath"):
+        path = shutil.which(name)
+        assert path is not None
+        (tools / name).symlink_to(path)
+    env["PATH"] = str(tools)
+
+    missing = subprocess.run([alias, "--help"], cwd=caller, env=env, capture_output=True, text=True, timeout=10)
+    assert missing.returncode == 2
+    assert "build/installed" in missing.stderr
+    assert missing.stdout == ""
+
+    installed.rmdir()
+    installed.symlink_to(tmp_path / "missing")
+    broken = subprocess.run([alias], cwd=caller, env=env, capture_output=True, text=True, timeout=10)
+    assert broken.returncode == 2
+    assert "build/installed" in broken.stderr
+    installed.unlink()
+    installed.mkdir()
+    executable = installed / script
+    executable.write_text('#!/bin/sh\npwd\nprintf "%s\\n" "$@"\nexit 17\n')
+    executable.chmod(0o755)
+    result = subprocess.run(
+        [alias, "a b.sl", "--", "x y"], cwd=caller, env=env, capture_output=True, text=True, timeout=10
+    )
+    assert result.returncode == 17
+    assert result.stdout.splitlines() == [str(caller), "a b.sl", "--", "x y"]
+    assert result.stderr == ""
+
+
 def test_new_creates_a_project_that_checks_and_is_formatted(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
     folder = tmp_path / "hello_app"
-    assert sigil(["new", str(folder)]) == 0
+    assert public_cli(["new", str(folder)]) == 0
     assert sorted(path.name for path in folder.iterdir()) == [".gitignore", "main.sl", "sigil.toml"]
     assert (folder / "sigil.toml").read_text() == '[package]\nname = "hello_app"\nversion = "0.1.0"\n'
-    assert sigil(["check", str(folder / "main.sl")]) == 0
-    assert sigil(["fmt", "--check", str(folder)]) == 0
+    assert public_cli(["check", str(folder / "main.sl")]) == 0
+    assert public_cli(["fmt", "--check", str(folder)]) == 0
     capsys.readouterr()
-    assert sigil(["new", str(folder)]) == 1
+    assert public_cli(["new", str(folder)]) == 1
     assert "already exists" in capsys.readouterr().err
-    assert sigil(["new", str(tmp_path / "my-app")]) == 1
+    assert public_cli(["new", str(tmp_path / "my-app")]) == 1
     assert "is not a package name" in capsys.readouterr().err
     assert not (tmp_path / "my-app").exists()
+
+
+@pytest.mark.parametrize("script", ["sigil", "sigilc"])
+def test_checkout_uses_selected_native_installation(tmp_path: Path, script: str) -> None:
+    install = tmp_path / "native install"
+    install.mkdir()
+    executable = install / script
+    executable.write_text('#!/bin/sh\npwd\nprintf "%s\\n" "$@"\nexit 17\n')
+    executable.chmod(0o755)
+    env = {**os.environ, "SIGIL_TOOLCHAIN": str(install)}
+    result = subprocess.run(
+        [ROOT / "bin" / script, "a b.sl", "--", "x y"],
+        cwd=tmp_path,
+        env=env,
+        capture_output=True,
+        text=True,
+        timeout=10,
+    )
+    assert result.returncode == 17
+    assert result.stdout.splitlines() == [str(tmp_path), "a b.sl", "--", "x y"]
+    assert result.stderr == ""
+
+
+@pytest.mark.parametrize("script", ["sigil", "sigilc"])
+@pytest.mark.parametrize("selection", ["missing", "relative", "recursive", "empty"])
+def test_invalid_native_installation_never_falls_back_to_python(tmp_path: Path, script: str, selection: str) -> None:
+    toolchain = {"missing": str(tmp_path), "relative": "bin", "recursive": str(ROOT / "bin"), "empty": ""}[selection]
+    result = subprocess.run(
+        [ROOT / "bin" / script, "--help"],
+        cwd=tmp_path,
+        env={**os.environ, "SIGIL_TOOLCHAIN": toolchain},
+        capture_output=True,
+        text=True,
+        timeout=10,
+    )
+    assert result.returncode == 2
+    assert "SIGIL_TOOLCHAIN" in result.stderr

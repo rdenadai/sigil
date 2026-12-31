@@ -37,17 +37,18 @@ class BoundInferenceMixin:
         marked = {name: TypeParameterType(unique) for name, unique in own.items()}
         self._push_type_parameters(tuple(own))
         try:
-            targets = {
-                own[name]: self._substitute_type(self._bound_protocol(bound, node, symbol), marked)
+            # A conjunction stores its parameters on its parents, not on the anonymous protocol.
+            targets = [
+                (own[name], self._substitute_type(required, marked))
                 for name, bound in bounds.items()
-            }
+                for required in self._required_protocols(self._bound_protocol(bound, node, symbol))
+            ]
         finally:
             self._pop_type_parameters()
-        for _ in targets:
-            for name, target in targets.items():
+        for _ in bounds:
+            for name, target in targets:
                 if name in bindings and not _parameters(target) <= bindings.keys():
-                    for required in self._required_protocols(target):
-                        self._infer_from_protocol(required, bindings[name], bindings, node)
+                    self._infer_from_protocol(target, bindings[name], bindings, node)
 
     def _bound_note(self: Any, symbol: object, missing: str, bindings: dict[str, SemanticType]) -> str | None:
         """Say which bound should give a type parameter that is not known."""

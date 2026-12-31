@@ -8,7 +8,7 @@ on:
       - "**/*.md"
       - ".forgejo/ci/check-docs.sh"
       - ".forgejo/workflows/sep-index.yml"
-  # Native tests run nightly and on demand; pull requests skip them, and a merge starts nothing.
+  # Full E2E runs nightly and on demand. Pull requests also run compiler parity.
   schedule:
     - cron: "0 5 * * *"
   workflow_dispatch:
@@ -58,7 +58,7 @@ jobs:
           apt-get -o APT::Update::Error-Mode=any update
           DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
             "llvm-20=$llvm_version" 7zip build-essential ca-certificates curl git libsqlite3-dev libssl-dev libuv1-dev \
-            openssl pkg-config tzdata xz-utils z3 zip zlib1g-dev
+            openssl pkg-config procps tzdata xz-utils z3 zip zlib1g-dev
           printf '%s\n' "$LLVM_BIN" >> "$GITHUB_PATH"
 
           node_release="node-${node_version}-linux-${node_arch}"
@@ -210,6 +210,70 @@ jobs:
           if [[ -f .coverage.native ]]; then data+=(.coverage.native); fi
           uv run coverage combine --rcfile=.forgejo/ci/coverage.ini "${data[@]}"
           uv run coverage report --rcfile=.forgejo/ci/coverage.ini
+
+      - name: Check native compiler parity and rebuild the nightly bundle
+        run: |
+          if [[ "$(uname -m)" != x86_64 ]]; then
+            printf '%s\n' 'Native parity requires a Linux x86-64 runner.' >&2
+            exit 1
+          fi
+          llvm=$(ldconfig -p | awk '$1 ~ /^libLLVM(-20|\.so\.20)/ && !found++ { print $NF }')
+          test -f "$llvm"
+          workspace=$(mktemp -d)
+          trap 'rm -rf -- "$workspace"' EXIT
+          # Skip optional stage-zero folding. Native object optimization is tested separately.
+          uv run python -m src.frontend.build --with-runtime --llvm-library "$llvm" "$workspace/seed"
+          # The fast selection has already checked both source variants with the Python reference.
+          SIGIL_NATIVE_FRONTEND="$workspace/seed" SIGIL_NATIVE_CODEGEN="$workspace/seed" \
+            SIGIL_RUNTIME_ARCHIVE="$workspace/seed.runtime.a" \
+            uv run pytest tests/frontend -q -rs -n auto --maxprocesses=4 \
+              -k "not test_the_stage_zero_reference_accepts_the_native_sources" \
+              --junitxml="$workspace/parity.xml"
+          # Trace the public CLI tests without enabling the Python frontend adapters.
+          SIGIL_STANDALONE_E2E="$workspace/seed" SIGIL_STANDALONE_PACKAGES="$workspace/seed" \
+            SIGIL_RUNTIME_ARCHIVE="$workspace/seed.runtime.a" \
+            uv run python -m pytest -p tests.benchmarks.native.trace_compiler -q \
+              tests/cli/test_emit.py tests/cli/test_entry.py tests/cli/test_verify.py tests/cli/test_sigil_command.py tests/cli/test_test_runner.py \
+              tests/formatter/test_fmt_command.py tests/linter/test_lint_command.py tests/linter/test_lint_fix.py \
+              --junitxml="$workspace/commands.xml"
+          SIGIL_STANDALONE_E2E="$workspace/seed" SIGIL_STANDALONE_PACKAGES="$workspace/seed" \
+            SIGIL_RUNTIME_ARCHIVE="$workspace/seed.runtime.a" \
+            uv run python -m pytest -p tests.benchmarks.native.trace_compiler -q -rs tests/packages \
+              --junitxml="$workspace/packages.xml"
+          uv run python .forgejo/ci/check-native-parity.py \
+            "$workspace/parity.xml" "$workspace/commands.xml" "$workspace/packages.xml"
+          if [[ "$NATIVE" != true ]]; then
+            exit 0
+          fi
+          bash .forgejo/ci/native-path.sh "$workspace/toolchain"
+          export PATH="$workspace/toolchain"
+          /bin/bash src/compiler/bootstrap/build-runtime.sh "$PWD" "$workspace/runtime.a"
+          /bin/bash src/compiler/bootstrap/rebuild.sh "$PWD" "$workspace/seed" "$workspace/runtime.a" "$llvm" "$workspace/compiler" --portable
+          /bin/bash src/compiler/bootstrap/build-runtime.sh "$PWD" "$workspace/compiler/sigil.runtime.asan.a" --sanitize=address
+          revision=$(git rev-parse HEAD)
+          epoch=$(git show -s --format=%ct "$revision")
+          for archive in "$workspace/sigil.tar.gz" "$workspace/sigil-repeated.tar.gz"; do
+            /bin/bash src/compiler/bootstrap/bundle.sh "$PWD" "$workspace/compiler" "$revision" "$epoch" "$archive"
+          done
+          cmp -- "$workspace/sigil.tar.gz" "$workspace/sigil-repeated.tar.gz"
+          digest=$(sha256sum < "$workspace/sigil.tar.gz")
+          digest=${digest%% *}
+          /bin/bash src/compiler/bootstrap/install-bundle.sh "$workspace/sigil.tar.gz" "$digest" "$revision" "$workspace/installed"
+          llvm_dir=$(dirname -- "$llvm")
+          export LD_LIBRARY_PATH="$llvm_dir${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
+          unset SIGIL_RUNTIME_ARCHIVE SIGIL_SANITIZED_RUNTIME_ARCHIVE PYTHONHOME PYTHONPATH VIRTUAL_ENV
+          export XDG_CACHE_HOME="$workspace/cache"
+          diagnostics=$("$workspace/installed/sigilc" --check --format=json docs/examples/03-advanced/16h-iterable.sl | sed -E 's/^ +//; s/": /":/' | tr -d '\n')
+          [[ "$diagnostics" == *'"diagnostics":[]}' ]]
+          "$workspace/installed/sigil" test --seed=42 --cases=20 --filter 'split then join' \
+            --build-dir "$workspace/test" tests/properties/text_test.sl
+          "$workspace/installed/sigil" test --sanitize=address --seed=42 --cases=20 --filter 'split then join' \
+            --build-dir "$workspace/sanitized-test" tests/properties/text_test.sl
+
+          # Keep package edits and generated files out of the performance checkout.
+          mkdir "$workspace/source"
+          git archive "$revision" | tar -xf - -C "$workspace/source"
+          bash "$workspace/source/src/compiler/bootstrap/test-installed.sh" "$workspace/source" "$workspace"
 
       # Time limits fail when other tests compete for the CPU, so these run alone without coverage.
       - name: Run compiler performance tests

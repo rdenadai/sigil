@@ -380,7 +380,7 @@ class RecordAnalyzerMixin:
             self._raise_error(
                 f"'{node.value}' is not a plain name",
                 node,
-                code="E0388",
+                code="E0438",
                 help=f"A record literal takes a plain name: import '{record.name}' by name to build it",
             )
         explicit_nodes = node.metadata.get("type_arguments", ())

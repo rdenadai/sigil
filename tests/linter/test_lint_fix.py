@@ -7,10 +7,11 @@ from pathlib import Path
 
 import pytest
 
-from src.cli import main as sigil
+from src.cli import main as reference_cli
 from src.linter import LintDiagnostic, lint_source, scopes
 from src.linter.config import LintConfig
 from src.linter.fix import fix_imports
+from tests.cli.legacy_checks import public_command as sigil
 
 UTIL = (
     "export fn double(value: int32) -> int32:\n    return value * 2\n\n"
@@ -86,7 +87,7 @@ def test_fix_is_not_written_when_the_result_does_not_compile(
     source = "from util import double, triple\n\nfn main() -> None:\n    print(triple(1) + double(2))\n"
     path.write_text(source)
 
-    assert sigil(["lint", "--fix", str(path)]) == 0
+    assert reference_cli(["lint", "--fix", str(path)]) == 0
 
     assert path.read_text() == source
     assert "unused import `double`" in capsys.readouterr().out

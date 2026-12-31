@@ -6,6 +6,7 @@ from functools import lru_cache
 from pathlib import Path
 from typing import Any
 
+from src.analyzer.generated_source import SourceParser, source_parser
 from src.analyzer.core_methods import runs_by_itself
 from src.analyzer.ownership.marks import finished_parameter
 from src.analyzer.symbols import (
@@ -18,8 +19,6 @@ from src.analyzer.symbols import (
     qualified_codegen_name,
 )
 from src.analyzer.types import GenericType, ProtocolType, RecordType, SemanticType, TypeParameterType
-from src.lexer import Lexer
-from src.parser import Parser
 from src.parser.schema import ASTNode, ASTType
 
 CORE_MODULE = "std.language.core"
@@ -30,11 +29,15 @@ ERROR = ProtocolType(qualified_codegen_name(CORE_MODULE, "Error"))
 PIPELINE_ERROR = RecordType(qualified_codegen_name(CORE_MODULE, "PipelineError"))
 
 
-@lru_cache(maxsize=1)
 def core_declarations() -> tuple[ASTNode, ...]:
+    return _core_declarations(source_parser())
+
+
+@lru_cache(maxsize=4)
+def _core_declarations(parser: SourceParser) -> tuple[ASTNode, ...]:
     path = Path(__file__).resolve().parents[1] / "std" / "language" / "core.sl"
     lines = path.read_text(encoding="utf-8").splitlines()
-    body = Parser(Lexer(str(path), lines).tokenize(), lines).parse()["body"]
+    body = parser(str(path), lines)["body"]
     return tuple(node.children[0] for node in body if node.type == ASTType.EXPORT_DECLARATION)
 
 

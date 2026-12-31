@@ -224,6 +224,7 @@ class JunctionOperatorAnalyzerMixin:
                     self._raise_error(
                         "Postfix increment requires mutable junction identifier", node, TypeMismatchError, code="E0365"
                     )
+                self._reject_captured_assignment(str(operand_node.value), operand_node)
             elif operand_node.type == ASTType.CLASS_MEMBER_ACCESS:
                 if operand_node.metadata.get("module_member"):
                     module_symbol = operand_node.metadata.get("resolved_symbol")

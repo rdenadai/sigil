@@ -105,6 +105,12 @@ fn is_close(name: string, wanted: string) -> bool:
 
 # Records. `@derive(Settings)` writes a function that calls these.
 
+fn field_text(given: Given, field: string) -> Option[string]:
+    return given.value(field)
+
+fn missing_field(given: Given, field: string) -> SettingsError:
+    return given.wrong(field, MISSING)
+
 fn has(given: Given, field: string) -> bool:
     return given.value(field) is not None
 

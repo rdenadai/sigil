@@ -1,6 +1,17 @@
 #!/usr/bin/env bash
-# Run the compiler from this checkout without changing the caller's directory.
-# -P keeps a `src` package in the working directory from shadowing the compiler.
+# Resolve the checkout independently of the caller's working directory.
 set -euo pipefail
-root="$(cd "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")/.." && pwd)"
-exec uv run --project "$root" python -P -m src.main "$@"
+launcher=$(realpath -e -- "${BASH_SOURCE[0]}")
+root=$(dirname -- "$(dirname -- "$launcher")")
+install=${SIGIL_TOOLCHAIN-"$root/build/installed"}
+# Only a checkout with no selected installation uses the stage-zero reference.
+# Drop this branch when the release gate in SEP-099 passes.
+if [[ ! -v SIGIL_TOOLCHAIN && ! -e "$install" && ! -L "$install" ]]; then
+    exec uv run --project "$root" python -P -m src.main "$@"
+fi
+command="$install/sigilc"
+if [[ "$install" != /* || ! -f "$command" || ! -x "$command" || "$command" -ef "$launcher" ]]; then
+    printf '%s\n' 'sigilc: install the verified native bundle in build/installed or set SIGIL_TOOLCHAIN to its absolute directory.' >&2
+    exit 2
+fi
+exec "$command" "$@"

@@ -7,9 +7,9 @@ from pathlib import Path
 
 import pytest
 
-import src.main as main_module
-from src.cli import main as sigil
+from src.cli import main as reference_cli
 from src.linter import command
+from tests.cli.legacy_checks import legacy_command, public_command as sigil
 
 UNUSED = "fn main() -> None:\n    let unused = 1\n"
 CLEAN = "fn main() -> None:\n    print(1)\n"
@@ -127,7 +127,7 @@ def test_check_never_reports_lint_findings(tmp_path: Path, capsys: pytest.Captur
     path = tmp_path / "main.sl"
     path.write_text(UNUSED)
 
-    assert main_module.main([str(path), "--check", "--format=json"]) == 0
+    assert legacy_command([str(path), "--check", "--format=json"]) == 0
     assert json.loads(capsys.readouterr().out)["diagnostics"] == []
     assert sigil(["check", str(path)]) == 0
     assert capsys.readouterr() == ("", "")
@@ -147,7 +147,7 @@ def test_an_internal_error_in_one_file_keeps_the_others(
     (tmp_path / "a.sl").write_text("fn main() -> None:\n    print('crash')\n")
     (tmp_path / "b.sl").write_text(UNUSED)
 
-    assert sigil(["lint", "--format=json", str(tmp_path)]) == 1
+    assert reference_cli(["lint", "--format=json", str(tmp_path)]) == 1
 
     captured = capsys.readouterr()
     assert [item["file"] for item in json.loads(captured.out)["diagnostics"]] == [str(tmp_path / "b.sl")]

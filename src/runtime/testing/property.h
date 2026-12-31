@@ -59,6 +59,7 @@ typedef enum {
     SHAPE_UNION,
     SHAPE_RECORD,
     SHAPE_CELL, /* a pointer to a large field of a record */
+    SHAPE_NATIVE_UNION, /* a uint32_t tag followed by separate fields at their native sizes */
 } shape_kind;
 
 /* The condition of a refinement type, and what the compiler could read in it: a range for numbers, whose

@@ -1,0 +1,85 @@
+name: Sigil native bootstrap
+
+on:
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      seed_url:
+        description: HTTPS URL for a trusted native Sigil archive
+        required: true
+        type: string
+      seed_sha256:
+        description: SHA-256 from the trusted release metadata
+        required: true
+        type: string
+      seed_revision:
+        description: Source commit recorded by the seed release
+        required: true
+        type: string
+
+defaults:
+  run:
+    shell: bash --noprofile --norc -euo pipefail {0}
+
+jobs:
+  native-bootstrap:
+    # A partial pin must fail validation. An unconfigured PR has no bootstrap proof.
+    if: >-
+      github.event_name == 'workflow_dispatch' ||
+      vars.SIGIL_SEED_URL != '' ||
+      vars.SIGIL_SEED_SHA256 != '' ||
+      vars.SIGIL_SEED_REVISION != ''
+    runs-on: ubuntu
+    timeout-minutes: 90
+    container:
+      image: ubuntu:24.04@sha256:c4a8d5503dfb2a3eb8ab5f807da5bc69a85730fb49b5cfca2330194ebcc41c7b
+    steps:
+      - name: Install the pinned native toolchain
+        run: |
+          if [[ "$(dpkg --print-architecture)" != amd64 ]]; then
+            printf '%s\n' 'The native release archive currently targets Linux x86-64.' >&2
+            exit 1
+          fi
+          apt-get -o APT::Update::Error-Mode=any update
+          DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
+            'llvm-20=1:20.1.2-0ubuntu1~24.04.3' build-essential ca-certificates curl git \
+            libsqlite3-dev libssl-dev libuv1-dev openssl pkg-config procps xz-utils z3 zlib1g-dev
+
+          node_release=node-v22.24.0-linux-x64
+          node_sha256=d97f6cf3dcda8aac8401ffc168b0e6b6debb387a10816752e40e4bc88de33fa2
+          archive=$(mktemp)
+          trap 'rm -f -- "$archive"' EXIT
+          curl --proto '=https' --proto-redir '=https' -fsSL --retry 3 \
+            "https://nodejs.org/dist/v22.24.0/$node_release.tar.xz" -o "$archive"
+          printf '%s  %s\n' "$node_sha256" "$archive" | sha256sum --check
+          tar -xJf "$archive" -C /usr/local/bin --strip-components=2 "$node_release/bin/node"
+          test "$(node --version)" = v22.24.0
+
+      - name: Checkout repository
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+
+      - name: Rebuild and test the distribution without Python
+        env:
+          SIGIL_SEED_URL: ${{ inputs.seed_url || vars.SIGIL_SEED_URL }}
+          SIGIL_SEED_SHA256: ${{ inputs.seed_sha256 || vars.SIGIL_SEED_SHA256 }}
+          SIGIL_SEED_REVISION: ${{ inputs.seed_revision || vars.SIGIL_SEED_REVISION }}
+        run: |
+          case "$SIGIL_SEED_URL" in
+            https://*) ;;
+            *) printf '%s\n' 'The seed archive must use HTTPS.' >&2; exit 2 ;;
+          esac
+          [[ "$SIGIL_SEED_SHA256" =~ ^[0-9a-f]{64}$ ]]
+          [[ "$SIGIL_SEED_REVISION" =~ ^([0-9a-f]{40}|[0-9a-f]{64})$ ]]
+          llvm=$(ldconfig -p | awk '$1 ~ /^libLLVM(-20|\.so\.20)/ && !found++ { print $NF }')
+          test -f "$llvm"
+          workspace=$(mktemp -d)
+          trap 'rm -rf -- "$workspace"' EXIT
+          curl --proto '=https' --proto-redir '=https' -fsSL --retry 3 \
+            --output "$workspace/seed.tar.gz" -- "$SIGIL_SEED_URL"
+          bash .forgejo/ci/native-path.sh "$workspace/toolchain"
+          export PATH="$workspace/toolchain"
+          bash src/compiler/bootstrap/validate.sh "$PWD" "$workspace/seed.tar.gz" \
+            "$SIGIL_SEED_SHA256" "$SIGIL_SEED_REVISION" "$llvm" "$workspace/validation"

@@ -255,7 +255,7 @@ class TypeAliasMixin:
             self._raise_error(
                 f"'{node.value}' is not a plain name",
                 node,
-                code="E0388",
+                code="E0438",
                 help="A record literal takes a plain name: import the type by name to build it",
             )
         self._expand_alias(node)

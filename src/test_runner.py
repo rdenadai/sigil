@@ -16,6 +16,7 @@ import shlex
 import signal
 import subprocess
 import sys
+from contextlib import nullcontext
 from dataclasses import dataclass, field
 from hashlib import sha256
 from pathlib import Path
@@ -24,12 +25,14 @@ from typing import Any, TextIO
 from src import diagnostics
 from src.build_files import BuildFiles
 from src.build_cache import BuildCache, CachedBuild, cache_key
+from src.analyzer.generated_source import using_source_parser
 from src.analyzer.schema import SemanticError, TypeMismatchError
 from src.cli.project import display_path, find_project, source_files
 from src.cli.proofs import chosen_solver
 from src.cli.sanitizers import instrument_addresses, missing_sanitizers
 from src.cli.toolchain import LinkOptions
 from src.comptime.runner import Runner
+from src.frontend.process import NativeFrontend, NativeFrontendError
 from src.lexer import Lexer
 from src.module_compiler import analyze_module_graph, compile_module_graph
 from src.module_graph import load_module_graph, read_module_bytes
@@ -136,9 +139,13 @@ def _build(
     errors: list[BaseException] = []
     paths: dict[str, Path] = {}
     cached: CachedBuild | None = None
+    frontend = NativeFrontend.configured()
     try:
-        lines = source.splitlines()
-        ast = Parser(Lexer(filename=display, lines=lines).tokenize(), lines).parse()
+        if frontend is None:
+            lines = source.splitlines()
+            ast = Parser(Lexer(filename=display, lines=lines).tokenize(), lines).parse()
+        else:
+            ast = frontend.parse_dependency(source_path, source_bytes, display)
         project = find_project(source_path)
         root = project.root if project is not None else None
         packages = load_packages(source_path, project, source)
@@ -153,12 +160,16 @@ def _build(
             display=display_path,
             packages=packages,
             paths_by_name=paths,
+            parse_dependency=frontend.parse_dependency if frontend is not None else None,
         )
-        key = cache_key(graph, optimize=optimize, sanitize=sanitize, test_mode=True)
+        key = cache_key(graph, optimize=optimize, sanitize=sanitize, test_mode=True) if frontend is None else None
         cached = None if verify else build_cache.load(key)
-        if cached is None:
+        if frontend is not None:
+            with using_source_parser(frontend.parse_generated):
+                analyses = frontend.analyze(graph, check=False)
+        elif cached is None:
             analyses = analyze_module_graph(graph, Runner(build_dir, check=False, optimize=optimize), optimize=optimize)
-    except* (SemanticError, TypeMismatchError, ParserError, SyntaxError) as group:
+    except* (SemanticError, TypeMismatchError, ParserError, SyntaxError, NativeFrontendError) as group:
         errors.extend(group.exceptions)
     suggested: dict[int, list[list[int]]] = {}
     if verify and not errors:
@@ -181,7 +192,8 @@ def _build(
     from src.codegen.base import CodegenError
 
     try:
-        llvm_ir = compile_module_graph(graph, analyses, test_mode=True, drops_unused=True) if cached is None else ""
+        with using_source_parser(frontend.parse_generated) if frontend is not None else nullcontext():
+            llvm_ir = compile_module_graph(graph, analyses, test_mode=True, drops_unused=True) if cached is None else ""
     except (CodegenError, RuntimeError) as error:
         print(f"Error: LLVM code generation failed: {error}", file=sys.stderr)
         return None

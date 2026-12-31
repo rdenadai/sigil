@@ -63,6 +63,7 @@ read.
 | `E0431` | a function with effects called for each member of a junction | [Junctions](../03-advanced/04-junctions.md#supported-operations-and-limits) |
 | `E0432`, `E0433` | a recursion where one function has no `decreases`, or a `decreases` without a recursion | [Contracts](../04-expert/14-contracts.md#recursion) |
 | `E0436` | a lemma, or a use of one, that is not allowed | [Static verification](../04-expert/17-static-verification.md#lemmas) |
+| `E0438` | a dotted name in a record literal, which takes a plain name: import the type by name | [Modules](../02-intermediate/05-modules.md) |
 
 [SEP-034](../../proposals/034-structured-diagnostics.md#semantics) lists every code.
 Codes that start with `L` come from [`sigil lint`](linting.md).

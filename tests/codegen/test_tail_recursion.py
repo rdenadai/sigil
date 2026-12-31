@@ -117,20 +117,23 @@ fn main() -> None:
     assert "llvm.stackrestore" not in body
 
 
-def test_comptime_uses_same_loop(tmp_path, runner) -> None:
-    from tests.comptime.programs import constants
-
-    found = constants(
-        tmp_path,
-        runner,
-        """fn walk(n: int32, acc: int32) -> int32:
+DEEP_RECURSION = """fn walk(n: int32, acc: int32) -> int32:
     return n == 0 ? acc : walk(n - 1, acc + 1)
 
 const DEEP = comptime walk(500000, 0)
 
 fn main() -> None:
     print(DEEP)
-""",
+"""
+
+
+def test_comptime_uses_same_loop(tmp_path, runner) -> None:
+    from tests.comptime.programs import constants
+
+    found = constants(
+        tmp_path,
+        runner,
+        DEEP_RECURSION,
     )
     assert found["DEEP"] == "500000"
 

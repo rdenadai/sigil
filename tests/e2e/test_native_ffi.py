@@ -34,7 +34,7 @@ from src.runtime_sources import (
     tls_runtime_inputs,
     worker_runtime_inputs,
 )
-from tests.e2e.native_harness import ROOT, E2E_SKIP, compile_program, run_program, run_with_asan
+from tests.e2e.native_harness import compiler_command, ROOT, E2E_SKIP, compile_program, run_program, run_with_asan
 
 pytestmark = [pytest.mark.e2e, E2E_SKIP]
 needs_ar = pytest.mark.skipif(shutil.which("ar") is None, reason="ar is not installed")
@@ -702,7 +702,7 @@ def test_shared_libraries_load_into_a_c_host(tmp_path: Path) -> None:
         )
         # The harness links a prebuilt runtime that is not position independent; sigilc compiles one that is.
         result = subprocess.run(
-            [sys.executable, "-m", "src.main", str(tmp_path / f"{name}.sl"), "--build-dir", str(build)]
+            [*compiler_command(legacy=True), str(tmp_path / f"{name}.sl"), "--build-dir", str(build)]
             + ["--emit=shared", "--emit=header"],
             cwd=ROOT,
             capture_output=True,

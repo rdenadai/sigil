@@ -1,12 +1,11 @@
 from __future__ import annotations
 
 import subprocess
-import sys
 from pathlib import Path
 
 import pytest
 
-from tests.e2e.native_harness import E2E_SKIP, ROOT, run_program, run_with_asan
+from tests.e2e.native_harness import E2E_SKIP, compiler_command, ROOT, run_program, run_with_asan
 
 pytestmark = [pytest.mark.e2e, E2E_SKIP]
 
@@ -1683,7 +1682,7 @@ def test_analyzer_rejects_recursive_growth_of_generic_method_type_arguments(tmp_
         encoding="utf-8",
     )
     result = subprocess.run(
-        [sys.executable, "-m", "src.main", str(source)],
+        [*compiler_command(legacy=True), str(source)],
         cwd=ROOT,
         capture_output=True,
         text=True,

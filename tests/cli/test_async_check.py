@@ -6,12 +6,12 @@ Coverage program: docs/examples/04-expert/21a-async-tasks.sl.
 from __future__ import annotations
 
 import json
-import sys
 from pathlib import Path
 
 import pytest
 
 import src.main as main_module
+from tests.cli.legacy_checks import run_main
 
 VALID = """async fn square(value: int32) -> int32:
     return value * value
@@ -20,11 +20,6 @@ async fn main() -> None:
     let first = spawn(square(3))
     print(await first)
 """
-
-
-def run_main(monkeypatch: pytest.MonkeyPatch, *args: str) -> int:
-    monkeypatch.setattr(sys, "argv", ["sigilc", *args])
-    return main_module.main()
 
 
 def test_check_accepts_a_valid_async_program(

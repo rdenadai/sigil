@@ -106,6 +106,26 @@ export PATH="$PWD/sigil/bin:$PATH"
 sigil run sigil/docs/examples/01-basics/02-variables.sl
 ```
 
+### Try the native compiler
+
+On Linux x86-64, install a [verified native bundle](src/compiler/bootstrap/README.md)
+in the checkout. Use the archive path, SHA-256 and revision provided by a trusted
+build. The compiler requires LLVM 20, libuv 1 and OpenSSL 3 libcrypto.
+The platform C compiler and linker build executables.
+
+```sh
+mkdir -p build
+bash src/compiler/bootstrap/install-bundle.sh "$archive" "$digest" "$revision" "$PWD/build/installed"
+bin/sigil run docs/examples/01-basics/02-variables.sl
+bin/sigilc --check --format=json docs/examples/01-basics/02-variables.sl
+```
+
+Both launchers use this installation without Python. To try another version,
+set `SIGIL_TOOLCHAIN` to its absolute directory. Unset it to select the
+checkout installation again. An incomplete installation or invalid override
+exits with an error. During the [migration](docs/development/native-frontend.md),
+a checkout without either selection still uses the Python reference.
+
 ## Commands
 
 ```sh

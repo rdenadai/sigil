@@ -13,7 +13,7 @@ import pytest
 from src import runtime_build
 from src.main import c_compiler, run_command
 from src.runtime_build import user_runtime_folder
-from tests.e2e.native_harness import E2E_SKIP, ROOT
+from tests.e2e.native_harness import E2E_SKIP, ROOT, compiler_command
 
 
 pytestmark = [pytest.mark.e2e, E2E_SKIP, pytest.mark.skipif(os.name != "posix", reason="requires a POSIX toolchain")]
@@ -215,6 +215,34 @@ def test_a_failed_link_names_the_folder_of_the_objects(tmp_path: Path, runtime_f
     assert (result.returncode, result.stdout) == (0, "8\n"), result.stderr
 
 
+def _watch_installed_runtime(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path | None:
+    """A standalone build links the installed archive instead of caching individual C objects."""
+    executable = os.environ.get("SIGIL_STANDALONE_E2E")
+    if not executable:
+        return None
+    archive = Path(os.environ.get("SIGIL_RUNTIME_ARCHIVE") or f"{Path(executable).resolve()}.runtime.a")
+    assert archive.is_file()
+    cc = shutil.which("cc")
+    assert cc
+    log = tmp_path / "links"
+    wrapper = tmp_path / "cc"
+    wrapper.write_text(
+        "#!/bin/sh\n"
+        "count=0\n"
+        "for arg do\n"
+        '  case "$arg" in\n'
+        '    -c|*.c) echo "unexpected source compilation" >&2; exit 77 ;;\n'
+        f"    {shlex.quote(str(archive.absolute()))}) count=$((count+1)) ;;\n"
+        "  esac\n"
+        "done\n"
+        f'echo "$count" >> {shlex.quote(str(log))}\n'
+        f'exec {shlex.quote(cc)} "$@"\n'
+    )
+    wrapper.chmod(0o755)
+    monkeypatch.setenv("PATH", str(tmp_path), prepend=os.pathsep)
+    return log
+
+
 def test_programs_with_different_runtime_sources_share_the_objects(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -227,14 +255,19 @@ def test_programs_with_different_runtime_sources_share_the_objects(
     )
     (tmp_path / "less.sl").write_text(generator + main + "    return Ok(None)\n")
     monkeypatch.setenv("XDG_CACHE_HOME", str(tmp_path / "cache"))
+    links = _watch_installed_runtime(tmp_path, monkeypatch)
     # A process of its own, because the shared test compiler links prebuilt objects.
     for name, output in (("more", "1\ntrue\n"), ("less", "1\n"), ("more", "1\ntrue\n")):
         # Each one has a build folder of its own.
-        command = [sys.executable, "-m", "src.main", str(tmp_path / f"{name}.sl"), "--run", "--build-dir"]
+        command = [*compiler_command(legacy=True), str(tmp_path / f"{name}.sl"), "--run", "--build-dir"]
         command.append(str(tmp_path / f"build-{name}"))
         result = subprocess.run(command, cwd=ROOT, capture_output=True, text=True, timeout=120)
         assert (result.returncode, result.stdout) == (0, output), result.stderr
     objects = [path.name.partition("-")[2] for path in (tmp_path / "cache/sigil/runtime").glob("*.o")]
+    if links is not None:
+        assert links.read_text().splitlines() == ["1", "1", "1"]
+        assert not objects
+        return
     assert objects
     assert len(objects) == len(set(objects)), "a source of both programs was compiled twice"
 
@@ -246,10 +279,17 @@ def test_a_comptime_build_compiles_each_source_once(
     """The evaluator loads the objects that the program links, and neither needs the matrix kernels."""
     monkeypatch.setenv("XDG_CACHE_HOME", str(tmp_path / "cache"))
     (tmp_path / "main.sl").write_text(COMPTIME)
-    command = [sys.executable, "-m", "src.main", str(tmp_path / "main.sl"), "--run", *["--optimize"] * optimize]
+    links = _watch_installed_runtime(tmp_path, monkeypatch)
+    command = [*compiler_command(legacy=True), str(tmp_path / "main.sl"), "--run", *["--optimize"] * optimize]
     result = subprocess.run(command, cwd=ROOT, capture_output=True, text=True, timeout=300)
     assert (result.returncode, result.stdout) == (0, "41\n"), result.stderr
     objects = [path.name.partition("-")[2] for path in (tmp_path / "cache/sigil/runtime").glob("*.o")]
+    if links is not None:
+        assert links.read_text().splitlines() == ["1"]
+        assert not objects
+        symbols = subprocess.check_output(["nm", tmp_path / "build/main"], text=True)
+        assert "sigil_matrix_operate" not in symbols
+        return
     assert len(objects) == len(set(objects))
     assert "lists.o" in objects and "elementwise.o" not in objects
 
@@ -257,7 +297,7 @@ def test_a_comptime_build_compiles_each_source_once(
 def test_a_check_leaves_the_cache_of_the_user_alone(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("XDG_CACHE_HOME", str(tmp_path / "cache"))
     (tmp_path / "main.sl").write_text(COMPTIME)
-    command = [sys.executable, "-m", "src.main", str(tmp_path / "main.sl"), "--check"]
+    command = [*compiler_command(legacy=True), str(tmp_path / "main.sl"), "--check"]
     assert subprocess.run(command, cwd=ROOT, capture_output=True, timeout=120).returncode == 0
     assert [path.name for path in tmp_path.iterdir()] == ["main.sl"]
 

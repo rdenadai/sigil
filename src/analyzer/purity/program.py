@@ -583,6 +583,9 @@ class PurityAnalysis:
 
     def is_written(self, variable: int) -> bool:
         """Whether any code of the program changes a module variable after its declaration, or can do so."""
+        symbol = self.module_variables[variable]
+        if symbol.is_const and isinstance(symbol.type, PrimitiveType) and symbol.compile_time_value is not None:
+            return False
         return self.writer(variable) is not None
 
     def writer(self, variable: int) -> Cause | None:

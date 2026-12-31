@@ -1,3 +1,6 @@
+import json
+import subprocess
+import sys
 from textwrap import dedent
 
 import pytest
@@ -678,3 +681,20 @@ def test_record_used_before_its_declaration_still_checks_fields() -> None:
         """,
         "Cannot assign string to int32",
     )
+
+
+def test_a_dotted_name_in_a_record_literal_has_its_own_code(tmp_path) -> None:
+    (tmp_path / "geo.sl").write_text("export record Point:\n    x: int32\n")
+    program = tmp_path / "main.sl"
+    program.write_text("import geo\n\nfn main() -> None:\n    let _ = geo.Point { x: 1 }\n")
+
+    result = subprocess.run(
+        [sys.executable, "-m", "src.main", str(program), "--check", "--format=json"],
+        capture_output=True,
+        text=True,
+        check=False,
+        timeout=60,
+    )
+
+    codes = [each["code"] for each in json.loads(result.stdout)["diagnostics"]]
+    assert codes == ["E0438"], result.stdout

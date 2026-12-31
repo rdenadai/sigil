@@ -101,8 +101,21 @@ fn main() -> None:
     built = compile_program(source, tmp_path, "--verify=remove")
     assert built.returncode == 0, built.stderr
     ir = (tmp_path / "proof.ll").read_text()
-    assert ir.count('call void @"sigil__walk$contract$again$tail"') == 1
-    assert ir.count('call i64 @"sigil__walk$contract$kept$tail"') == 2
+    if os.environ.get("SIGIL_STANDALONE_E2E"):
+        # The native emitter shares the entry block. Both transfers must
+        # save the new measure, but only the proven site can skip checks.
+        # As the reference: the proven edge, the two calls of `main`, an overflow and the sign of the measure.
+        assert "removed 5 check(s)" in built.stderr
+        assert ir.count("call { i32, i1 } @llvm.ssub.with.overflow.i32") == 1  # `n - by`; `n - 1` is proven
+        assert ir.count("store i1 true, ptr %tail.proved") == 1
+        assert ir.count("store i1 false, ptr %tail.proved") == 2  # initial entry and unproved edge
+        assert ir.count("br label %tail.entry") == 3
+        assert "label %tail.kept, label %tail.again" in ir
+        assert "tail.again:" in ir
+        assert "tail.kept:" in ir
+    else:
+        assert ir.count('call void @"sigil__walk$contract$again$tail"') == 1
+        assert ir.count('call i64 @"sigil__walk$contract$kept$tail"') == 2
     result = subprocess.run([tmp_path / "proof"], capture_output=True, text=True, timeout=15)
     assert result.returncode == -6
     assert result.stdout == "0\n"

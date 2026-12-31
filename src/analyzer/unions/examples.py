@@ -5,13 +5,12 @@ from __future__ import annotations
 import re
 from collections.abc import Iterator
 
+from src.analyzer.generated_source import parse_generated
 from src.analyzer.schema import SemanticError
 from src.analyzer.symbols import ModuleSymbol, source_names
 from src.analyzer.type_parts import subject_members
 from src.analyzer.types import NONE, EnumType, SemanticType
 from src.analyzer.unions.members import UnionMemberMixin
-from src.lexer import Lexer
-from src.parser import Parser
 from src.parser.schema import ASTNode, ParserError
 
 _NAME = re.compile(r"(?<![\w.])[A-Za-z_]\w*")
@@ -37,7 +36,7 @@ class PatternExampleMixin(UnionMemberMixin):
         errors = len(self.diagnostics)
         try:
             lines = ["match value:", f"    {text} => 1"]
-            arm = Parser(Lexer("<example>", lines).tokenize()).parse()["body"][0].children[0]
+            arm = parse_generated("<example>", lines)["body"][0].children[0]
             # The analyzer keeps facts by the identity of a node, so the node must not be freed.
             node.metadata.setdefault("examples", []).append(arm)
             self._analyze_arm_pattern(arm, subject)  # type: ignore[attr-defined]

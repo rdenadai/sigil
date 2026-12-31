@@ -64,3 +64,14 @@ fn main() -> None:
     assert result.stdout.splitlines() == [
         "-128", "127", "-128", "-5", "-7", "3", "-1", "-9", "100", "-4", "[1, -2]", "{5}", "{1: -1}", "false", "-1"
     ]  # fmt: skip
+
+
+def test_callable_context_survives_literal_tuple_spreads(tmp_path):
+    source = """fn main() -> None:
+    let f: Callable[int8, int8, int8] = lambda a: int8, b: int8 -> int8 => a + b
+    print(f(...(-120, 1)))
+    print(f(...(-120,), -2))
+"""
+    result = run_program(tmp_path, source, capture_native_output=True)
+    assert result.returncode == 0, result.stderr
+    assert result.stdout.splitlines() == ["-119", "-122"]

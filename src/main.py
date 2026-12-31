@@ -23,18 +23,20 @@ import subprocess
 import sys
 import traceback
 from argparse import ArgumentParser, Namespace
+from contextlib import nullcontext
 from hashlib import sha256
 from pathlib import Path
 
 from src import diagnostics
+from src.analyzer.generated_source import using_source_parser
+from src.analyzer.schema import SemanticError, TypeMismatchError
 from src.build_cache import BuildCache, cache_key
 from src.build_files import BuildFiles, link_or_copy
-from src.analyzer.schema import SemanticError, TypeMismatchError
-from src.cli.project import display_path, find_project
 from src.cli.c_header import render_header
-from src.cli.proofs import REMOVE, add_removal_argument, proof_request
 from src.cli.entry import complete_entry, has_c_exports
 from src.cli.leave import leave
+from src.cli.project import display_path, find_project
+from src.cli.proofs import REMOVE, add_removal_argument, proof_request
 from src.cli.sanitizers import ASAN_FLAGS, add_sanitize_argument
 from src.cli.toolchain import (
     LinkOptions,
@@ -48,11 +50,12 @@ from src.cli.toolchain import (
     shared_library_command,
     shared_library_suffix,
 )
-from src.dump import dump
-from src.lexer import Lexer
-from src.module_graph import load_module_graph, read_module_bytes
 from src.comptime.runner import Runner
+from src.dump import dump
+from src.frontend.process import NativeFrontend, NativeFrontendError
+from src.lexer import Lexer
 from src.module_compiler import analyze_module_graph, c_exports, compile_module_graph
+from src.module_graph import load_module_graph, read_module_bytes
 from src.packages import load_packages
 from src.parser import Parser
 from src.parser.schema import ASTType, ParserError
@@ -454,20 +457,31 @@ def _compile(args: Namespace, source_path: Path, source_bytes: bytes, build_dir:
     named_from_cwd = project is not None and args.format != "json"
     filename = display_path(input_file) if named_from_cwd else input_file.name
 
-    try:
-        tokens = Lexer(filename=filename, lines=source_code.splitlines()).tokenize()
-    except* SyntaxError as eg:
-        errors.extend(eg.exceptions)
-        tokens = []
-    if not args.check and not errors:
+    frontend = NativeFrontend.configured()
+    ast = None
+    if frontend is None:
+        try:
+            tokens = Lexer(filename=filename, lines=source_code.splitlines()).tokenize()
+        except* SyntaxError as eg:
+            errors.extend(eg.exceptions)
+            tokens = []
+    else:
+        try:
+            parsed = frontend.parse(filename, source_bytes, tokens=not args.check, path=source_path)
+        except NativeFrontendError as error:
+            errors.append(error)
+            tokens = []
+        else:
+            tokens, ast = parsed.tokens, parsed.ast
+            errors.extend(parsed.errors)
+    if not args.check and (tokens or not errors):
         if args.verbose:
             print("Tokens:")
             print("-" * 20)
             print(dump(tokens, pretty=True))
         token_path.write_text("\n".join(map(str, tokens)))
 
-    ast = None
-    if not errors:
+    if frontend is None and not errors:
         try:
             p = Parser(tokens, source_code.splitlines())
             p.parse()
@@ -498,8 +512,11 @@ def _compile(args: Namespace, source_path: Path, source_bytes: bytes, build_dir:
                 display=display_path if named_from_cwd else None,
                 packages=packages,
                 paths_by_name=module_paths,
+                parse_dependency=frontend.parse_dependency if frontend is not None else None,
             )
         except* (SemanticError, TypeMismatchError, ParserError, SyntaxError) as eg:
+            errors.extend(eg.exceptions)
+        except* NativeFrontendError as eg:
             errors.extend(eg.exceptions)
 
     nothing_to_run = None
@@ -513,6 +530,7 @@ def _compile(args: Namespace, source_path: Path, source_bytes: bytes, build_dir:
     request = proof_request(args, project, module_graph, packages, build_dir) if module_graph is not None else None
     if (
         request is None
+        and frontend is None
         and not args.check
         and not errors
         and nothing_to_run is None
@@ -534,12 +552,20 @@ def _compile(args: Namespace, source_path: Path, source_bytes: bytes, build_dir:
         try:
             if module_graph is None:
                 raise RuntimeError("Module graph is missing after successful parsing")
-            comptime = Runner(build_dir, check=args.check, optimize=args.optimize)
-            module_analyses = analyze_module_graph(
-                module_graph, comptime, check=args.check, optimize=args.optimize and not args.check
-            )
-            analysis = module_analyses[module_graph.root_name]
+            if frontend is None:
+                comptime = Runner(build_dir, check=args.check, optimize=args.optimize)
+                module_analyses = analyze_module_graph(
+                    module_graph, comptime, check=args.check, optimize=args.optimize and not args.check
+                )
+            else:
+                with using_source_parser(frontend.parse_generated):
+                    module_analyses = frontend.analyze(
+                        module_graph, check=args.check and request is None, library=bool(emit & {"staticlib", "shared"})
+                    )
+            analysis = module_analyses.get(module_graph.root_name)
         except* (SemanticError, TypeMismatchError) as eg:
+            errors.extend(eg.exceptions)
+        except* NativeFrontendError as eg:
             errors.extend(eg.exceptions)
     if not args.check and not errors:
         if args.verbose:
@@ -590,7 +616,8 @@ def _compile(args: Namespace, source_path: Path, source_bytes: bytes, build_dir:
     from src.codegen.base import CodegenError
 
     try:
-        llvm_ir = compile_module_graph(module_graph, module_analyses, library=bool(library), drops_unused=True)
+        with using_source_parser(frontend.parse_generated) if frontend is not None else nullcontext():
+            llvm_ir = compile_module_graph(module_graph, module_analyses, library=bool(library), drops_unused=True)
     except (CodegenError, RuntimeError) as error:
         print(f"Error: LLVM code generation failed: {error}", file=sys.stderr)
         return 1

@@ -292,6 +292,14 @@ def _compiler() -> subprocess.Popen[str]:
     )
 
 
+def compiler_command(*, legacy: bool = False, unbuffered: bool = False) -> list[str]:
+    """Select the command before a fixture changes the subprocess working directory."""
+    standalone = os.environ.get("SIGIL_STANDALONE_E2E")
+    if standalone:
+        return [str(Path(standalone).resolve()), *(["legacy"] if legacy else [])]
+    return [sys.executable, *(["-u"] if unbuffered else []), "-m", "src.main" if legacy else "src.cli"]
+
+
 def compile_program(
     program: Path, build_dir: Path, *options: str, input_data: str = "", limits: tuple[float, float] | None = None
 ) -> subprocess.CompletedProcess[str]:
@@ -299,6 +307,20 @@ def compile_program(
 
     `limits` replaces the seconds that a case of a property test, and an attempt to shrink it, may take.
     """
+    standalone = os.environ.get("SIGIL_STANDALONE_E2E")
+    if standalone:
+        from tests.e2e.standalone_compiler import compile_program as compile_standalone
+
+        return compile_standalone(
+            Path(standalone),
+            program,
+            build_dir,
+            options,
+            input_data=input_data,
+            timeout=HANG_SECONDS,
+            cwd=ROOT,
+            limits=limits,
+        )
     arguments = [str(program), "--build-dir", str(build_dir), *options]
     with tempfile.TemporaryDirectory(prefix="sigil-compile-") as directory:
         streams = [Path(directory, name) for name in ("stdin", "stdout", "stderr")]

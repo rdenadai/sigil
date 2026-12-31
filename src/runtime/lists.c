@@ -581,6 +581,10 @@ static const sigil_compare sigil_comparisons[] = {
     sigil_compare_float32, sigil_compare_float64, sigil_compare_char,  sigil_compare_string,
 };
 
+sigil_compare sigil_list_order(uint8_t element) {
+    return element < sizeof(sigil_comparisons) / sizeof(*sigil_comparisons) ? sigil_comparisons[element] : NULL;
+}
+
 /* Sort `*data`, whose elements have the size and alignment of `ops`. Elements that are equal in order keep theirs, also
  * in a descending sort. `*data` has every element, in some order, whenever `compare` runs a method of the program.
  * Return 0 without memory; `*changed` says whether an element moved. */
@@ -749,7 +753,8 @@ SIGIL_RADIX_SORT(sigil_radix_int64, int64_t, uint64_t, UINT64_C(0x80000000000000
 SIGIL_RADIX_SORT(sigil_radix_char, uint32_t, uint32_t, 0)
 
 uint8_t sigil_list_sort(sigil_list *list, uint8_t element, uint8_t descending) {
-    if (element >= sizeof(sigil_comparisons) / sizeof(*sigil_comparisons)) return 0;
+    sigil_compare compare = sigil_list_order(element);
+    if (compare == NULL) return 0;
     if (list != NULL && list->ops.copy == NULL && list->ops.retain == NULL && list->ops.release == NULL) {
         uint64_t size = list->ops.size;
         uint8_t large = list->length >= 512;
@@ -764,7 +769,7 @@ uint8_t sigil_list_sort(sigil_list *list, uint8_t element, uint8_t descending) {
         if (element == 6 && size == sizeof(uint32_t))
             return large ? sigil_radix_char(list, descending) : sigil_merge_char(list, descending);
     }
-    return sigil_list_sort_by(list, sigil_comparisons[element], descending);
+    return sigil_list_sort_by(list, compare, descending);
 }
 
 typedef uint8_t (*sigil_list_key)(const void *function, void *environment, const void *element, void *key);

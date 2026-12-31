@@ -7,12 +7,11 @@ from __future__ import annotations
 
 import json
 import subprocess
-import sys
 from pathlib import Path
 
 import pytest
 
-from tests.e2e.native_harness import E2E_SKIP, ROOT, compile_program, require_asan
+from tests.e2e.native_harness import compiler_command, E2E_SKIP, ROOT, compile_program, require_asan
 
 pytestmark = [pytest.mark.e2e, E2E_SKIP]
 
@@ -174,7 +173,7 @@ def test_the_runtime_has_its_own_objects_for_each_kind_of_build(tmp_path: Path, 
     program.write_text("test 'x':\n    assert true\n")
 
     def symbols(*sanitize: str) -> str:
-        command = [sys.executable, "-m", "src.main", str(program), "--test", *options, *sanitize]
+        command = [*compiler_command(legacy=True), str(program), "--test", *options, *sanitize]
         subprocess.run(command, cwd=ROOT, check=True, capture_output=True, timeout=180)
         binary = tmp_path / "build/small_test.test"
         return subprocess.run(["nm", binary], capture_output=True, text=True, check=True).stdout
