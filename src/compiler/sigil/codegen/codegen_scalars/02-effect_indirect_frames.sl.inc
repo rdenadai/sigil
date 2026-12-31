@@ -102,7 +102,8 @@
         if node.kind != 'CallExpression':
             return false
         let slot = self.local_or_global(node.value)
-        if slot is StorageSlot and self.local_callables.contains(slot.address) and self.suspending_kind(slot.kind, frames):
+        if slot is StorageSlot and (self.method_values.contains(slot.address) or
+                                    self.local_callables.contains(slot.address) and self.suspending_kind(slot.kind, frames)):
             return true
         if self.signatures.contains(qualified(self.scope, node.value)):
             return false
@@ -302,7 +303,7 @@
                 return true
         return false
 
-    # `let f = local` in a frame: a binding that is
+    # `let f = local` and `let f = object.method` in a frame: a binding that is
     # never written again keeps what its value calls.
     fn alias_frame_value(self, name: string, value: Node) -> None:
         let body = self.source_body
@@ -317,6 +318,39 @@
                 let declared = self.local_callables.get(source.address)
                 if declared is LocalCallable:
                     self.local_callables.set(slot.address, declared)
+            return
+        if (value.kind != 'ClassMemberAccess' or value.children.len() != 1 or
+            value.children.get(0).kind not in ['Identifier', 'ClassMemberAccess'] or value.children.get(0).children.len() != 0):
+            return
+        let receiver = self.values.get(value.value)
+        if receiver is not StorageSlot or self.layouts.object_layout(receiver.kind) is not LoweredClass:
+            return
+        # The receiver is the one that the value was made with.
+        let hidden = `.method.{name}`
+        self.bind(hidden, self.load_slot(receiver, receiver.kind))
+        self.method_values.set(slot.address, BoundMethod { receiver: hidden, method: value.children.get(0).value })
+
+    fn frame_method_value_call(self, node: Node, slot: StorageSlot, closure_kind: string) -> Result[Option[Operand], CodegenError]:
+        let frames = self.resumable
+        let bound = self.method_values.get(slot.address)
+        if frames is not ResumableFrames or bound is not BoundMethod:
+            return Ok(None)
+        for child in node.children:
+            if child.kind in ['NamedArgument', 'SpreadExpression']:
+                return Ok(None)
+        let parts = callable_parts(closure_kind)
+        let call = Node('CallExpression', bound.method, node.token, node.children)
+        let subject = Node('ClassMemberAccess', bound.receiver, node.token, [call])
+        let routine = self.suspension_method(subject, parts.get(parts.len() - 1))
+        if routine is not Signature or node.children.len() + 1 != routine.parameter_types.len():
+            return Ok(None)
+        for statement in routine.body:
+            if not self.resumable_clause(statement, frames):
+                return Err(unsupported(node))
+        let start = self.managed_slots.len()
+        let result = try self.emit_resumable_call(subject, routine)
+        self.release_temporaries(start)
+        return Ok(result)
 
     fn frame_value_call(self, node: Node, slot: StorageSlot, closure_kind: string) -> bool:
         let frames = self.resumable

@@ -279,6 +279,14 @@
   "status": 0,
   "stdout": "2164834\n"
  },
+ "method_value": {
+  "status": 0,
+  "stdout": "11443704\n"
+ },
+ "method_value_mutated": {
+  "status": 0,
+  "stdout": "99136\n"
+ },
  "minus_const": {
   "status": 0,
   "stdout": "40928634\n"

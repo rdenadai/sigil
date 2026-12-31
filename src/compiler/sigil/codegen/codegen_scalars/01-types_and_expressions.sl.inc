@@ -385,6 +385,11 @@ class BoundCallable:
         self.captures = captures
         self.inner = inner
 
+# A method value that was made in a frame: the local that keeps its receiver.
+record BoundMethod:
+    receiver: string
+    method: string
+
 class ResumableFrames:
     # By routine label and parameter name.
     pub bound: map[string, map[string, BoundCallable]] = {}
@@ -495,6 +500,8 @@ class ScalarFunction:
     # What each local function captured, by its label.
     closure_captures: map[string, LocalCaptures] = {}
     closure_inner: map[string, map[string, BoundCallable]] = {}
+    # By the storage address of the value.
+    method_values: map[string, BoundMethod] = {}
     effect_lambdas: map[string, Signature] = {}
     effect_receivers: map[string, string] = {}
     effect_factory_bindings: set[string] = {}

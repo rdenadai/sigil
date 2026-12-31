@@ -86,6 +86,9 @@
             let framed = try self.frame_closure_call(node, slot, closure_kind)
             if framed is Operand:
                 return Ok(framed)
+            let method = try self.frame_method_value_call(node, slot, closure_kind)
+            if method is Operand:
+                return Ok(method)
         if has_callable_user_effects(closure_kind) and self.frame_value_call(node, slot, closure_kind):
             return self.call_frame_value(node, slot, closure_kind)
         let parts = callable_parts(closure_kind)
