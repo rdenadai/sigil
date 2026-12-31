@@ -129,6 +129,10 @@ export class ScalarAnalysis:
     c_callback_references: list[FunctionReference] = []
     callback_lambda: bool = false
     method_value_reads: map[string, string] = {}
+    provided_names: map[string, bool] = {}
+    # The object of a method read, which has its type already and must not be analyzed again.
+    analyzed_subject: Option[Node] = None
+    analyzed_kind: string = ''
     pub class_order: list[ClassLayout] = []
     current_class: string = ''
     constructor: bool = false
@@ -345,6 +349,10 @@ export class ScalarAnalysis:
         let input = self.pipe_input
         if input is Node and node.token == input.token and node.kind == input.kind and node.value == input.value:
             return self.place_pipe_input(node, expected)
+        let analyzed = self.analyzed_subject
+        if analyzed is Node and node.token == analyzed.token and node.kind == analyzed.kind and node.value == analyzed.value:
+            self.analyzed_subject := None
+            return self.analyzed_kind
         if node.kind == 'UnaryExpression' and node.token.kind == '-':
             self.sign_choice_arms(node)
         let conditional = self.constructor and node.kind in ['CoalesceExpression', 'LogicalExpression', 'TernaryExpression', 'MatchExpression']
@@ -433,6 +441,10 @@ export class ScalarAnalysis:
         return kind
 
     fn receiver_step(self, node: Node, expected: string, receiver: string) -> string:
+        let member = node.children.get(1)
+        let bound = self.bind_receiver_method(node, node.children.get(0), member, member.value, receiver, expected)
+        if bound is string:
+            return bound
         let layout = self.classes.get(self.records.base(receiver))
         if layout is ClassLayout:
             return self.class_member(node, layout, node.children.get(1), -1, receiver_kind=receiver, expected=expected)
@@ -552,6 +564,9 @@ export class ScalarAnalysis:
             if node.value == 'super' and self.current_class != '':
                 return self.super_method(node, expected)
             let receiver = self.lookup(node.value)
+            let chained = self.chain_method_value(node, expected)
+            if chained is string:
+                return chained
             if receiver >= 0 and node.children.len() == 1:
                 let declared = self.bindings.get(receiver).type_name
                 let narrowed = self.narrowed.get(receiver, declared)
@@ -561,7 +576,8 @@ export class ScalarAnalysis:
                 if selected.kind == 'ClassMemberAccess' and selected.children.len() == 0:
                     let provided = self.provided_parameters(kind, selected.value, selected.token)
                     if provided is list[string]:
-                        return self.bind_provided_method(node, provided, expected)
+                        return self.bind_provided_method(node, Node('Identifier', node.value, node.token, []), selected,
+                                                         `{node.value}.{selected.value}`, provided, expected)
                 if kind == 'complex' and selected.kind != 'CallExpression':
                     self.error(node.token, 'E0362', `Type 'complex' has no members`)
                     return ''
