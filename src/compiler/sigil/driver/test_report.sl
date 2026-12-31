@@ -3,7 +3,7 @@ import std.chrono.time as time
 import std.formats.encoding as encoding
 import std.system.process as process
 from std.system.process import ProcessError, ProcessResult
-from compiler_diagnostics import Diagnostic, diagnostic_rows, json_string, write_report
+from compiler_diagnostics import Diagnostic, diagnostic_list, json_block, json_string, write_report
 from test_properties import PropertyReport, PropertySettings, run_property
 
 const TIMEOUT: int32 = 60
@@ -150,37 +150,38 @@ export fn report_case_failure(result: TestOutcome) -> None:
     report_test_stream('stderr', result.stderr)
     write_report(1, `{result.message}\n`)
 
-fn property_json(report: PropertyReport) -> string:
+fn property_json(report: PropertyReport, indent: string) -> string:
     let values: list[string] = []
     for argument in report.counterexample:
-        values.append(''.join([json_string(argument.name), ':', json_string(argument.text)]))
-    let example = values.len() == 0 and not report.reproduced ? 'null' : ''.join(['{', ','.join(values), '}'])
-    return ''.join([
-        '{"seed":', report.seed, ',"cases":', report.cases.to_string(),
-        ',"shrinks":', report.shrinks.to_string(), ',"counterexample":', example, ',"flaky":', report.flaky ? 'true' : 'false',
-        ',"saved":', report.saved ? 'true' : 'false', ',"solved":', report.solved ? 'true' : 'false', '}',
-    ])
+        values.append(''.join([json_string(argument.name), ': ', json_string(argument.text)]))
+    let example = values.len() == 0 and not report.reproduced ? 'null' : json_block(values, `{indent}  `)
+    return json_block([
+        ''.join(['"seed": ', report.seed]), ''.join(['"cases": ', report.cases.to_string()]),
+        ''.join(['"shrinks": ', report.shrinks.to_string()]), ''.join(['"counterexample": ', example]),
+        ''.join(['"flaky": ', report.flaky ? 'true' : 'false']), ''.join(['"saved": ', report.saved ? 'true' : 'false']),
+        ''.join(['"solved": ', report.solved ? 'true' : 'false']),
+    ], indent)
 
 fn case_json(result: TestOutcome) -> string:
     let passed = case_passed(result)
     let status = result.status
     let fields = [
-        ''.join(['"file":', json_string(result.filename)]),
-        ''.join(['"name":', json_string(result.name)]),
-        passed ? '"status":"pass"' : '"status":"fail"',
-        ''.join(['"exit":', status is int32 ? status.to_string() : 'null']),
-        ''.join(['"stdout":', json_string(result.stdout)]),
-        ''.join(['"stderr":', json_string(result.stderr)]),
-        ''.join(['"message":', passed ? 'null' : json_string(result.message)]),
+        ''.join(['"file": ', json_string(result.filename)]),
+        ''.join(['"name": ', json_string(result.name)]),
+        passed ? '"status": "pass"' : '"status": "fail"',
+        ''.join(['"exit": ', status is int32 ? status.to_string() : 'null']),
+        ''.join(['"stdout": ', json_string(result.stdout)]),
+        ''.join(['"stderr": ', json_string(result.stderr)]),
+        ''.join(['"message": ', passed ? 'null' : json_string(result.message)]),
     ]
     let property = result.property
     if property is PropertyReport:
-        fields.append(''.join(['"property":', property_json(property)]))
-    return ''.join(['{', ','.join(fields), '}'])
+        fields.append(''.join(['"property": ', property_json(property, '      ')]))
+    return json_block(fields, '    ')
 
 export fn report_tests(results: list[TestOutcome], diagnostics: list[Diagnostic], filename: string) -> None:
     let rows: list[string] = []
     for outcome in results:
         rows.append(case_json(outcome))
-    print(''.join(['{"schema":"sigilc.tests/1","results":[', ','.join(rows),
-                   '],"diagnostics":[', diagnostic_rows(filename, diagnostics), ']}']))
+    print(json_block(['"schema": "sigilc.tests/1"', ''.join(['"results": ', json_block(rows, '  ', '[', ']')]),
+                      ''.join(['"diagnostics": ', diagnostic_list(filename, diagnostics, '  ')])], ''))
