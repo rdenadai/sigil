@@ -1,3 +1,4 @@
+#include "../../../portability.h"
 #include "internal.h"
 
 /* TLS between a stream and its socket (SEP-072): the greeting, the bytes that go out, and the end of a connection
@@ -31,7 +32,7 @@ static void farewell_took_too_long(uv_timer_t *timer) {
 }
 
 static void offer_waste(uv_handle_t *handle, size_t suggested, uv_buf_t *buffer) {
-    static _Thread_local char waste[4096];
+    static SIGIL_THREAD_LOCAL char waste[4096];
     (void)handle, (void)suggested;
     *buffer = uv_buf_init(waste, sizeof(waste));
 }

@@ -15,7 +15,7 @@
 #endif
 
 uint64_t sigil_hash_secret[6];
-_Thread_local uint8_t sigil_hash_secret_on;
+SIGIL_THREAD_LOCAL uint8_t sigil_hash_secret_on;
 
 static uint64_t rotate(uint64_t value, int count) { return value << count | value >> (64 - count); }
 

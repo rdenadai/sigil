@@ -64,7 +64,7 @@ struct SigilRangeValue64 {
 };
 
 /* Generated code checks the step before, and knows the position. */
-static _Noreturn void stop_at_zero_step(void) {
+static SIGIL_NORETURN void stop_at_zero_step(void) {
     sigil_report("Runtime error: the step of a range is zero");
     sigil_stop(SIGIL_TRAP);
 }

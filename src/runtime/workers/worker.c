@@ -1,4 +1,6 @@
 #define _GNU_SOURCE
+#include "../portability.h"
+#include "../portability.h"
 #include "channel.h"
 #include "port.h"
 #include "reply.h"
@@ -119,13 +121,13 @@ typedef struct {
 } spawn_result;
 
 static worker_runtime main_runtime = {.lock = PTHREAD_MUTEX_INITIALIZER, .ended = PTHREAD_COND_INITIALIZER};
-static _Thread_local worker_runtime *own_runtime;
-static _Thread_local char trap_message[TRAP_MESSAGE_SIZE];
+static SIGIL_THREAD_LOCAL worker_runtime *own_runtime;
+static SIGIL_THREAD_LOCAL char trap_message[TRAP_MESSAGE_SIZE];
 /* The initializers of the modules run in every worker, so a worker that they start would start the next one. */
-static _Thread_local uint8_t initializing;
+static SIGIL_THREAD_LOCAL uint8_t initializing;
 /* What the trap of this worker closes: the files and the databases. */
 enum { TRAP_CLOSERS = 2 };
-static _Thread_local void (*trap_closers[TRAP_CLOSERS])(void);
+static SIGIL_THREAD_LOCAL void (*trap_closers[TRAP_CLOSERS])(void);
 /* The process ends without its workers. */
 static atomic_uchar leaving;
 
@@ -239,7 +241,7 @@ static void when_trapped(void (*close)(void)) {
 static const sigil_worker_hooks hooks = {in_worker, report, trap, cancel_own, leave, cancel_waits, when_trapped};
 
 /* A failure that generated code finds. A program without workers has the trap instruction here. */
-_Noreturn void sigil_worker_trap(void) {
+SIGIL_NORETURN void sigil_worker_trap(void) {
     if (in_worker()) trap();
     __builtin_trap();
 }
