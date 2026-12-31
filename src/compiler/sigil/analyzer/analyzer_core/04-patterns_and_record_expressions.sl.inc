@@ -568,7 +568,7 @@
             let category = family == 'Option' ? 'member' : 'case'
             self.error(node.token, 'E0320', `match does not cover every {category} of {self.records.shown(subject, source_types=true)}`)
             return ''
-        if (not covered or final.kind == 'IdentifierPattern') and family != 'Option' and not union_subject and enumeration is None:
+        if (not covered or final.kind == 'IdentifierPattern') and family != 'Option' and not union_subject and enumeration is None and final.value != '$object':
             let wildcard = bare_wildcard(final)
             let ending = final
             loop ending.kind == 'BindingPattern':
@@ -683,7 +683,7 @@
         if layout is RecordLayout:
             self.unknown_record_field(layout, member, `Unknown member '{member.value}' on '{layout.source_name}'`)
             return ''
-        if member.kind != 'CallExpression' and member.value in ['to_string', 'equals', 'hash', 'compare', 'clone', 'to_json']:
+        if member.kind != 'CallExpression' and member.value in ['to_string', 'equals', 'hash', 'compare', 'clone']:
             self.skip(member.token)
             return ''
         let shown = self.records.shown(receiver, source_types=true)

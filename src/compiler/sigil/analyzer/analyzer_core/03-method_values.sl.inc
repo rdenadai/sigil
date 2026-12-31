@@ -10,10 +10,89 @@
         if read is not string:
             return fallback
         let name = node.kind == 'ClassMemberAccess' ? `{node.value}.{read}` : read
-        return ''.join(['Did you mean `', name, '()`?'])
+        let call = name.ends_with(')') ? name : `{name}()`
+        return ''.join(['Did you mean `', call, '`?'])
 
     fn operand_call_help(self, left: Node, right: Node) -> string:
         return self.method_call_help(left, self.method_call_help(right))
+
+    # The parameters of a method that the compiler provides for `kind`, when `name` is one.
+    fn provided_parameters(self, kind: string, name: string, token: Token) -> Option[list[string]]:
+        if kind == '' or kind.starts_with('$') or self.records.junction(kind):
+            return None
+        if self.records.protocol_layout(kind) is RecordLayout:
+            return None
+        let layout = self.classes.get(self.records.base(kind))
+        if layout is ClassLayout and (layout.fields.contains(name) or layout.methods.contains(name)):
+            return None
+        let record_layout = self.records.get(kind)
+        if record_layout is RecordLayout and record_layout.field(name) is RecordField:
+            return None
+        let raw = refinement_storage(kind)
+        let family = self.records.base(kind)
+        if name == 'to_string' and raw in ['float32', 'float64']:
+            return ['int32']
+        if text_scalar(raw):
+            for count in 0..4:
+                let shape = text_method(raw, name, 3 - count, token)
+                if shape is Signature and (name != 'join' or kind != 'string'):
+                    # An optional parameter is part of the value.
+                    if name == 'to_string' and shape.parameter_types.len() == 0:
+                        return None
+                    return shape.parameter_types
+        if family in ['list', 'array', 'set', 'map']:
+            let types = self.records.arguments(kind)
+            let element = types.get(0)
+            if family == 'list' and name == 'sort':
+                return ['bool']
+            if family == 'list' and name == 'search':
+                return [element]
+            if name == 'append' and family == 'list' or name == 'get' and family == 'map':
+                return None
+            let value = family == 'map' ? types.get(1) : element
+            for count in 0..3:
+                let shape = collection_method(family, name, element, value, count, token)
+                if shape is Signature:
+                    return shape.parameter_types
+        # A class has no method of its own for these, so the compiler provides them as for another value.
+        if name == 'to_string':
+            if layout is not ClassLayout and (self.composite_text_kind(kind) or text_scalar(raw)):
+                return None
+            return []
+        if name in ['hash', 'clone', 'negate']:
+            return []
+        if name in ['equals', 'compare', 'add', 'subtract', 'multiply', 'divide']:
+            if name == 'equals' and self.records.equatable_value(kind) and layout is not ClassLayout:
+                return None
+            return [kind]
+        return None
+
+    # A method that is read without a call is a function that calls it on the object, as in the reference:
+    # `x.len` is `match x:` with one arm, `object => lambda => object.len()`.
+    fn bind_provided_method(self, node: Node, types: list[string], expected: string) -> string:
+        let member = node.children.get(0)
+        let token = member.token
+        let parameters: list[Node] = []
+        let arguments: list[Node] = []
+        for index in 0..types.len():
+            let name = `$value{index}`
+            parameters.append(Node('Parameter', name, token, [Node('ResolvedType', types.get(index), token, [])]))
+            arguments.append(Node('Identifier', name, token, []))
+        let call = Node('CallExpression', member.value, token, arguments)
+        let body = Node('ClassMemberAccess', '$object', token, [call])
+        let taken = Node('LambdaExpression', '<lambda>', token, [
+            Node('Parameters', '', token, parameters), Node('ReturnType', '', token, []), Node('Block', '', token, [body]),
+            Node('TypeParameters', '', token, []), Node('EffectList', '', token, []),
+        ])
+        let owner = Node('Identifier', node.value, node.token, [])
+        let plain = `{node.value}.{member.value}`
+        let written = types.len() == 0 ? plain : `{plain}(...)`
+        node.kind := 'MatchExpression'
+        node.value := ''
+        node.children := [owner, Node('MatchArm', '', token, [Node('IdentifierPattern', '$object', token, []), taken])]
+        let result = self.expression_type(node, expected)
+        self.method_value_reads.set(purity_site(node), written)
+        return result
 
     fn class_method_value(self, node: Node, receiver: string, member: Node, binding: int64, owner: ClassLayout,
                           method: ClassMethod, on_class: bool, expected: string = '') -> string:
@@ -165,7 +244,7 @@
         if not self.bound_receiver_available(node, receiver, member, binding):
             return ''
         let kind = self.records.apply_type('Callable', parts)
-        self.method_value_reads.set(purity_site(node), member.value)
+        self.method_value_reads.set(purity_site(node), parts.len() > 1 ? `{member.value}(...)` : member.value)
         self.annotate(member, kind, '@bound-builtin-method-value', receiver)
         self.annotate(node, kind, binding_index=binding)
         return kind
