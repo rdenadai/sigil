@@ -30,6 +30,11 @@ if [[ -n "$raw_flags" ]]; then
     words=$(printf '%s\n' "$raw_flags" | xargs -r -n 1 printf '%s\n')
     mapfile -t flags <<< "$words"
 fi
+if [[ -n "${CFLAGS:-}" ]]; then
+    # A build for another target needs the headers of that target.
+    read -ra extra_flags <<< "$CFLAGS"
+    flags+=("${extra_flags[@]}")
+fi
 flags+=(-pthread -O2 -fno-strict-aliasing -fwrapv -fPIC -ffunction-sections -fdata-sections)
 source_root="$repo/src/runtime"
 if [[ "${3:-}" == --sanitize=address ]]; then

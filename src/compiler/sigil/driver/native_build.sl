@@ -9,6 +9,7 @@ import std.system.process as process
 from build_workspace import check_destination, check_library_entry, check_build_source, prepare_directory, temporary_directory
 from check_command import check_failure
 from codegen_driver import IrFiles, compile_loaded_artifacts, compile_tests, compile_verified_artifacts
+from codegen_llvm import llvm_cache_target
 from codegen_errors import CodegenError
 from command_values import property_number, separate_value
 from cli_usage import value_problem
@@ -22,6 +23,7 @@ from project_manifest import read_metadata
 from source_project import load_project, save_comptime_cache
 from source_targets import directory_sources
 from source_unit import CompileUnit
+from target_platform import archiver_of, compiler_of, family_of
 from test_properties import PropertySettings, property_failure_file, property_seed, property_signals
 from verification_cache import saved_text
 from verification_command import needs_strict_verification, property_refutations, verify_source_units
@@ -61,6 +63,7 @@ class BuildOptions:
     pub keep_intermediates: bool = false
     pub verbose: bool = false
     pub legacy: bool = false
+    pub target: string = ''
 
 record BuildArtifact:
     kind: string
@@ -92,6 +95,7 @@ export class BuildPlan:
     pub verification_source: string = ''
     pub only_strict_proofs: bool = false
     pub deferred: Option[DeferredArtifacts] = None
+    pub target: string = ''
 
 class TestCompilation:
     pub units: list[CompileUnit]
@@ -197,7 +201,7 @@ fn read_options(args: list[string], legacy: bool = false) -> Result[BuildOptions
             let test_format = testing and flag == '--format'
             let test_sanitizer = testing and flag == '--sanitize'
             let property_flag = testing and flag in ['--cases', '--seed', '--max-shrinks']
-            if not test_filter and not test_format and not test_sanitizer and not property_flag and flag not in ['--build-dir', '--link-search', '--link-lib', '--link-arg', '--emit']:
+            if not test_filter and not test_format and not test_sanitizer and not property_flag and flag not in ['--build-dir', '--link-search', '--link-lib', '--link-arg', '--emit', '--target']:
                 return Err(CodegenError { message: `Unknown option '{flag}'` })
             let value = ''
             if equals is int64:
@@ -229,6 +233,8 @@ fn read_options(args: list[string], legacy: bool = false) -> Result[BuildOptions
                 options.libraries.append(`-l{value}`)
             else if flag == '--link-arg':
                 options.link_args.append(value)
+            else if flag == '--target':
+                options.target := value
             else if (options.run and not legacy) or value not in ['exe', 'staticlib', 'shared', 'header']:
                 return Err(CodegenError { message: 'Expected --emit=exe, --emit=staticlib, --emit=shared or --emit=header for build' })
             else if not options.emits.contains(value):
@@ -287,6 +293,10 @@ fn intermediates(plan: BuildPlan, directory: string, name: string, optimized: bo
 fn make_plan(options: BuildOptions, tests: Option[TestCompilation] = None) -> Result[BuildPlan, Error]:
     let builds_object = options.emits != ['header']
     let archive = options.sanitizer_archive
+    if builds_object and options.target != '':
+        let own = llvm_cache_target()
+        if own != '' and family_of(options.target) != family_of(own) and (env.get('SIGIL_RUNTIME_ARCHIVE') ?? '') == '':
+            return Err(CodegenError { message: `A build for '{options.target}' needs the runtime archive of that target; set SIGIL_RUNTIME_ARCHIVE` })
     if builds_object and archive == '':
         archive := try runtime_archive()
     let source = try path.absolute(options.source)
@@ -304,6 +314,7 @@ fn make_plan(options: BuildOptions, tests: Option[TestCompilation] = None) -> Re
         plan.answers := path.join(directory, `.{path.stem(source)}.proofs.json`)
         plan.saved_answers := saved_text(plan.answers)
     plan.object_file := builds_object ? path.join(work, 'out.o') : ''
+    plan.target := options.target
     plan.run := options.run
     plan.program_args := options.program_args
     let header_file = ''
@@ -342,7 +353,7 @@ fn make_plan(options: BuildOptions, tests: Option[TestCompilation] = None) -> Re
     plan.linker_args := arguments
     plan.trailing_args := options.link_args
     let cache_object = not options.keep_intermediates and options.emits == ['exe']
-    let compiled = (tests is TestCompilation ? compile_tests(tests.units, plan.object_file, tests.names, options.optimize, options.sanitize, ir_files) :
+    let compiled = (tests is TestCompilation ? compile_tests(tests.units, plan.object_file, tests.names, options.optimize, options.sanitize, ir_files, options.target) :
                     make_artifacts(plan, source, archive, options, library, header_file, ir_files, cache_object))
     let checked: Result[None, Error] = match compiled:
         Ok(_) => validate_artifacts(plan, source)
@@ -379,7 +390,8 @@ fn make_artifacts(plan: BuildPlan, source: string, archive: string, options: Bui
         }
     else:
         try compile_loaded_artifacts(units, source, plan.object_file, options.optimize, library, header_file,
-                                     plan.version_script, ir_files, cache_object, verbose=options.verbose)
+                                     plan.version_script, ir_files, cache_object, verbose=options.verbose,
+                                     target=options.target)
     # Caching is optional. A read-only cache cannot invalidate a build.
     let _ = save_comptime_cache(path.parent(plan.work), units)
     for artifact in plan.artifacts:
@@ -439,7 +451,7 @@ async fn link_artifact(plan: BuildPlan, artifact: BuildArtifact) -> int32:
     if artifact.kind in ['header', 'intermediate']:
         return 0
     if artifact.kind == 'staticlib':
-        return await invoke_linker('ar', ['rcs', artifact.staged, plan.object_file])
+        return await invoke_linker(archiver_of(family_of(plan.target)), ['rcs', artifact.staged, plan.object_file])
     let args: list[string] = []
     for argument in plan.linker_args:
         args.append(argument)
@@ -464,7 +476,7 @@ async fn link_artifact(plan: BuildPlan, artifact: BuildArtifact) -> int32:
         args.append('-no-pie')
     args.append('-o')
     args.append(artifact.staged)
-    return await invoke_linker('cc', args)
+    return await invoke_linker(compiler_of(family_of(plan.target)), args)
 
 export async fn finish_build(plan: BuildPlan) -> int32:
     if plan.work == '':
@@ -482,7 +494,8 @@ export async fn finish_build(plan: BuildPlan) -> int32:
     if deferred is DeferredArtifacts:
         let compiled = await compile_verified_artifacts(plan.verification_units, plan.verification_source, plan.object_file,
                                                          deferred.optimized, deferred.library, deferred.header_file,
-                                                         plan.version_script, deferred.ir_files, verbose=deferred.verbose)
+                                                         plan.version_script, deferred.ir_files, verbose=deferred.verbose,
+                                                         target=plan.target)
         match compiled:
             Ok(_) => None
             Err(issue) => status := report_wait_error(plan.verification_source, issue.message)

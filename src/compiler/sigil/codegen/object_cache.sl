@@ -66,17 +66,19 @@ fn fingerprint(units: list[CompileUnit], optimized: bool, images: string, target
         append_part(parts, '\n'.join(unit.source))
     return package_sha256(''.join(parts))
 
-export fn object_cache_file(units: list[CompileUnit], optimized: bool) -> Option[string]:
+export fn object_cache_file(units: list[CompileUnit], optimized: bool, target: string = '') -> Option[string]:
     if (env.get('LD_PRELOAD') ?? '') != '' or (env.get('LD_AUDIT') ?? '') != '':
         return None
     let cache = xdg_directory('XDG_CACHE_HOME', '.cache')
     if cache is not string:
         return None
     let images = llvm_images()
-    let target = llvm_cache_target()
-    if images is not string or target == '':
+    # The object of a build for another target is another object, so the name of
+    # the target belongs to the name of the entry.
+    let name_of_target = target == '' ? llvm_cache_target() : target
+    if images is not string or name_of_target == '':
         return None
-    return match fingerprint(units, optimized, images, target):
+    return match fingerprint(units, optimized, images, name_of_target):
         Ok(name) => path.join(path.join(cache, 'sigil/native-build/objects-v1'), name)
         Err(_) => None
 

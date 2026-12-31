@@ -31,7 +31,8 @@ fn help_sigil() -> string:
 fn help_run() -> string:
     return '\n'.join([
         'usage: sigil run [-h] [--optimize] [--build-dir BUILD_DIR] [--link-lib NAME]',
-        '                 [--link-search DIR] [--link-arg ARG] [--verbose]',
+        '                 [--link-search DIR] [--link-arg ARG] [--target TRIPLE]',
+        '                 [--verbose]',
         '                 file ...',
         '',
         'positional arguments:',
@@ -46,15 +47,17 @@ fn help_run() -> string:
         '  --link-lib NAME       Link the library NAME',
         '  --link-search DIR     Search DIR for link libraries',
         '  --link-arg ARG        Pass ARG to the linker (write --link-arg=-x)',
+        '  --target TRIPLE       Build for another target (for example aarch64-linux-',
+        '                        gnu)',
         '  --verbose             Print tokens, AST, analyzer result, and LLVM IR',
     ])
 
 fn help_build() -> string:
     return '\n'.join([
         'usage: sigil build [-h] [--optimize] [--build-dir BUILD_DIR] [--link-lib NAME]',
-        '                   [--link-search DIR] [--link-arg ARG] [--verbose]',
-        '                   [--emit {exe,staticlib,shared,header}] [--verify]',
-        '                   [--verify=remove]',
+        '                   [--link-search DIR] [--link-arg ARG] [--target TRIPLE]',
+        '                   [--verbose] [--emit {exe,staticlib,shared,header}]',
+        '                   [--verify] [--verify=remove]',
         '                   file',
         '',
         'positional arguments:',
@@ -68,6 +71,8 @@ fn help_build() -> string:
         '  --link-lib NAME       Link the library NAME',
         '  --link-search DIR     Search DIR for link libraries',
         '  --link-arg ARG        Pass ARG to the linker (write --link-arg=-x)',
+        '  --target TRIPLE       Build for another target (for example aarch64-linux-',
+        '                        gnu)',
         '  --verbose             Print tokens, AST, analyzer result, and LLVM IR',
         '  --emit {exe,staticlib,shared,header}',
         '                        Output to write: exe (default), staticlib (lib<name>.a',

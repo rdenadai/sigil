@@ -10,6 +10,8 @@ fn option_kind(command: string, flag: string) -> int32:
         return 1
     if building and flag in ['--build-dir', '--link-lib', '--link-search', '--link-arg']:
         return 2
+    if command in ['run', 'build'] and flag == '--target':
+        return 2
     let alone = match command:
         'run' => ['--verbose']
         'build' => ['--verbose', '--verify', '--verify=remove']
