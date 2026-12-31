@@ -39,14 +39,20 @@ static int fill(uint8_t *bytes, size_t size) {
     }
     return 0;
 #elif defined(_WIN32)
-    for (size_t index = 0; index < size / sizeof(unsigned); ++index) {
-        if (rand_s((unsigned *)bytes + index) != 0) return errno;
-    }
-    size_t rest = size % sizeof(unsigned);
-    if (rest != 0) {
+    /* rand_s fills one unsigned at a time and answers with the error of the call. */
+    size_t index = 0;
+    while (index + sizeof(unsigned) <= size) {
         unsigned value = 0;
-        if (rand_s(&value) != 0) return errno;
-        memcpy(bytes + size - rest, &value, rest);
+        int failure = rand_s(&value);
+        if (failure != 0) return failure;
+        memcpy(bytes + index, &value, sizeof(value));
+        index += sizeof(value);
+    }
+    if (index < size) {
+        unsigned value = 0;
+        int failure = rand_s(&value);
+        if (failure != 0) return failure;
+        memcpy(bytes + index, &value, size - index);
     }
     return 0;
 #else

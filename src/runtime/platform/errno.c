@@ -6,13 +6,9 @@
 #include <stdint.h>
 
 int32_t platform_errno_value(void) {
-#if defined(_WIN32)
-    return _errno;
-#elif defined(__linux__)
-    return *__errno_location();
-#else
-    return *__error();
-#endif
+    /* errno is a macro that names the place where the platform keeps it: __errno_location on glibc, __error on
+       macOS and the BSDs, and _errno on Windows. */
+    return errno;
 }
 
 int32_t platform_errno_interrupted(void) {
