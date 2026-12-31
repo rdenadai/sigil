@@ -218,3 +218,19 @@ def test_hundreds_of_nested_parentheses_are_accepted(native_check_binary: Path, 
     result = run_check(native_check_binary, tmp_path, "--format=json", "main.sl")
     assert result.returncode == 0, result.stderr
     assert json.loads(result.stdout)["diagnostics"] == []
+
+
+@pytest.mark.e2e
+@pytest.mark.parametrize("depth", [300, 998, 999])
+def test_nested_blocks_use_the_tree_limit(native_check_binary: Path, tmp_path: Path, depth: int) -> None:
+    blocks = "".join("    " * level + "if x > 0:\n" for level in range(1, depth + 1))
+    body = "    " * (depth + 1) + "print(x)\n"
+    (tmp_path / "main.sl").write_text(f"fn main() -> None:\n    let x = 1\n{blocks}{body}")
+    result = run_check(native_check_binary, tmp_path, "--format=json", "main.sl")
+    assert result.returncode == 0, result.stderr
+    diagnostics = json.loads(result.stdout)["diagnostics"]
+    if depth < 999:
+        assert diagnostics == []
+    else:
+        [error] = diagnostics
+        assert (error["stage"], error["code"], error["line"]) == ("parser", "E0415", depth + 3)

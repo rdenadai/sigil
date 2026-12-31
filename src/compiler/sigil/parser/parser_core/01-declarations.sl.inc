@@ -1,6 +1,6 @@
 from lexer_core import Token, valid_numeric_suffix
 
-from parser_ast import Node, ParseIssue, ParseReport, depth_issue
+from parser_ast import Node, ParseIssue, ParseReport, depth_issue, MAX_TREE_DEPTH
 from parser_operators import binding_power, collection_type, comparison, compound_assignment, expression_start, type_annotation
 
 from parser_expressions import ExpressionParser, reserved_message
