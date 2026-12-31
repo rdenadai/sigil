@@ -31,8 +31,57 @@ The largest `int32`, `2147483647`, passes validation but leaves no room for
 another item. `with_spare` returns its own `Err` before adding: overflowing an
 integer would stop the program, and `try` only handles a returned `Result`.
 
-When the errors have several types, return `Result[T, Error]`: `try` converts a record or an
-object with a `message` to it. See [Errors and resources](02-protocols.md#errors-and-resources).
+## Several Types of Error
+
+**Status: implemented.** See [SEP-120](../../proposals/120-closed-error-sets.md).
+
+There are two ways to return errors of several types. Choose one for each signature.
+
+| Error type | Accepts | A `match` on the error |
+| --- | --- | --- |
+| `Result[T, Union[IoError, ConfigError]]` | The named types, and no other | Needs an arm for every member, or `_` |
+| `Result[T, Error]` | Every record and object with a `message: string` | Needs a `_` arm, because the set is open |
+
+Use `Result[T, E]` for one type of failure. Use a closed set when the caller should know every
+failure:
+
+```sigil
+fn load(path: string) -> Result[string, Union[IoError, ConfigError]]:
+    let text = try fs.read_text(path)
+    return Ok(try parse(text))
+
+fn checked(path: string) -> Result[string, Union[ConfigError, PolicyError, IoError]]:
+    let text = try load(path)
+    if text == 'blocked':
+        return Err(PolicyError { message: 'denied' })
+    return Ok(text)
+
+fn report(path: string) -> None:
+    match checked(path):
+        Ok(value) => print(value)
+        Err(error) => print(match error:
+            io: IoError => 'io'
+            config: ConfigError => config.message
+            policy: PolicyError => policy.message
+        )
+```
+
+`try` adds a single type to the set, or passes a smaller set on to a wider one. The order of the
+members does not matter, and the arm that runs follows the type of the error. Two records with the
+same fields stay two types. `try` is error E0300 when the set of the caller lacks a member that can
+arrive, and when the error is an open `Error`, whose type is not known.
+
+A new member of a public set stops the compilation of each complete `match` with E0320, which names
+the member. It also stops each function that passes the set on without that member. Treat it as a
+change of the API. A `_` arm accepts new members silently, and an arm with a guard does not cover
+its member.
+
+A protocol such as `Error` cannot be a member of a union. Use `Result[T, Error]` for an open
+extension point, such as a host of plugins. It does not accept a closed set through `try`: match the
+set and return each member. See [Errors and resources](02-protocols.md#errors-and-resources).
+
+Run [`16m-closed-error-sets.sl`](../../examples/03-advanced/16m-closed-error-sets.sl) to see each
+member arrive.
 
 ## Ignore a Result on Purpose
 
@@ -107,4 +156,4 @@ returning early from the whole batch.
 
 [Previous: Protocols](02-protocols.md) | [Advanced](README.md) | Next: [Junctions](04-junctions.md)
 
-Designed in: [SEP-018: Result and Try](../../proposals/018-result-and-try.md).
+Designed in: [SEP-018: Result and Try](../../proposals/018-result-and-try.md), [SEP-120: Closed Error Sets](../../proposals/120-closed-error-sets.md).

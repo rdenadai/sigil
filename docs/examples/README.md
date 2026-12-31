@@ -130,6 +130,7 @@ The numbers in the file names order the programs. They are not SEP numbers.
 | [`03-advanced/16j-arithmetic-protocols.sl`](03-advanced/16j-arithmetic-protocols.sl) | `add`, `subtract`, and `negate` of a class in `+`, `-`, and `+=`; derived arithmetic of records; `Addable` bounds | passing |
 | [`03-advanced/16k-default-parse-bounds.sl`](03-advanced/16k-default-parse-bounds.sl) | `default`, `parse`, `lowest`, and `highest` on types and type parameters; derived `Default` | passing |
 | [`03-advanced/16l-errors-of-several-types.sl`](03-advanced/16l-errors-of-several-types.sl) | `Error` and `Closeable`; `try` to a protocol, type tests on a protocol value, `Self` before a static member | passing |
+| [`03-advanced/16m-closed-error-sets.sl`](03-advanced/16m-closed-error-sets.sl) | `Result[T, Union[...]]`: closed error sets, forwarding into a wider set, a match over every member | passing |
 | [`03-advanced/17-result-and-try.sl`](03-advanced/17-result-and-try.sl) | `Result`, `try`, `try expr` | passing |
 | [`03-advanced/18-junctions.sl`](03-advanced/18-junctions.sl) | Junction values, distribution, collapse, narrowing, and printing | passing |
 | [`03-advanced/19-custom-numeric-literals.sl`](03-advanced/19-custom-numeric-literals.sl) | Numeric suffix declarations, conversion, signed payloads, and arithmetic | passing |
