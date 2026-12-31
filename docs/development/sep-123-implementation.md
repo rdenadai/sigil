@@ -29,8 +29,11 @@ The SEP is not delivered, so the branch must not be merged as SEP-123.
 Also missing inside phases 1 to 3:
 
 - Diagnostics have no code and no path of the escaped value.
-- The loan check does not follow methods of user classes or calls of other
-  modules, and refuses a value kept by a record, a closure or a local.
+- The loan check follows methods of a class of the module without parents,
+  children or type parameters. It does not follow other classes or calls of
+  other modules, and refuses a value kept by a record, a closure or a local.
+- A provider is not stopped from handing off a value that a global also
+  holds.
 - `return Err(e)` in a provider needs `e` to have the error type of the
   consumer; only `try` converts.
 - The second and later copies of a provider shift the column of their
