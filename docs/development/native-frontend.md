@@ -196,14 +196,16 @@ of that target:
 
 ```sh
 CC=aarch64-linux-gnu-gcc AR=aarch64-linux-gnu-ar \
-    CFLAGS=-I/usr/include/aarch64-linux-gnu \
+    SIGIL_RUNTIME_CFLAGS=-I/usr/include/aarch64-linux-gnu \
     bash src/compiler/bootstrap/build-runtime.sh "$PWD" build/sigil-native.runtime.a
 ```
 
 The C flags name the headers of the target, because the headers of OpenSSL
-carry the configuration of the architecture. The environment names the C
-compiler and the archiver of the target when the triple cannot say which one
-to use: `SIGIL_TARGET_CC` and `SIGIL_TARGET_AR`.
+carry the configuration of the architecture. The name is the one of the project,
+so a shell that exports `CFLAGS` for its own builds does not change the runtime
+of Sigil. The environment names the C compiler and the archiver of the target
+when the triple cannot say which one to use: `SIGIL_TARGET_CC` and
+`SIGIL_TARGET_AR`.
 
 Every platform the compiler knows lives in one place.
 `src/compiler/sigil/driver/target_platform.sl` answers the family of a triple,
@@ -213,7 +215,7 @@ of each platform in `src/runtime/platform`. A new platform is a new family in
 the adapter, a new branch for that family in LLVM and the sources of the
 platform in the runtime.
 
-The library of LLVM carries the backends it was built with. A compiler built
+Library of LLVM carries the backends it was built with. A compiler built
 against a library without the AArch64 backend cannot build for AArch64, and
 says so instead of failing in the middle of the build.
 
