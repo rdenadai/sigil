@@ -127,7 +127,9 @@ def test_native_check_explains_static_rejection(
     assert (issue["code"], issue["message"]) == (code, message)
 
 
-def test_pattern_shadows_module_constant_in_comptime(native_codegen: Path, tmp_path: Path) -> None:
+def test_pattern_shadows_module_constant_in_comptime(
+    native_check_binary: Path, native_codegen: Path, tmp_path: Path
+) -> None:
     source = """const B: int64 = 1
 fn same(x: int64) -> int64:
     return x
@@ -138,7 +140,7 @@ fn f() -> int64:
 fn main() -> None:
     print(1)
 """
-    assert checked(native_codegen, tmp_path, source) == ["E0405"]
+    assert checked(native_check_binary, tmp_path, source) == ["E0405"]
     result = subprocess.run(
         [native_codegen, "build", "main.sl"], cwd=tmp_path, capture_output=True, text=True, check=False
     )
@@ -221,7 +223,7 @@ const VALUE = comptime compute()
     ],
 )
 def test_native_refined_parts_wait_for_their_values(
-    native_codegen: Path, tmp_path: Path, target: str, expression: str, code: str
+    native_check_binary: Path, native_codegen: Path, tmp_path: Path, target: str, expression: str, code: str
 ) -> None:
     source = f"""type Port = int32 where 1 <= value <= 65535
 type Tiny = int8 where value > 0
@@ -229,7 +231,7 @@ const VALUE: {target} = comptime {expression}
 fn main():
     print(VALUE)
 """
-    assert checked(native_codegen, tmp_path, source) == []
+    assert checked(native_check_binary, tmp_path, source) == []
     (error,) = build_errors(native_codegen, tmp_path)
     assert (error["code"], error["line"]) == (code, 3)
 
@@ -331,7 +333,9 @@ fn main():
 
 
 @pytest.mark.e2e
-def test_match_binding_may_name_a_variant_in_comptime(native_codegen: Path, tmp_path: Path) -> None:
+def test_match_binding_may_name_a_variant_in_comptime(
+    native_check_binary: Path, native_codegen: Path, tmp_path: Path
+) -> None:
     from tests.frontend.test_native_objects import build_and_run
 
     source = """enum Val:
@@ -348,7 +352,7 @@ fn f() -> int32:
 fn main() -> None:
     print(f())
 """
-    assert checked(native_codegen, tmp_path, source) == ["E0405"]
+    assert checked(native_check_binary, tmp_path, source) == ["E0405"]
     (error,) = build_errors(native_codegen, tmp_path)
     assert (error["line"], error["column"]) == (8, 12)
     assert error["message"] == "the value of 'B' is not known at compile time"

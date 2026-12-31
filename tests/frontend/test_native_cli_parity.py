@@ -80,7 +80,7 @@ def test_the_commands_that_build_match_the_reference(
     # These commands build a program, so the frontend that has no LLVM cannot report what the reference reports.
     native_compiler, environment = standalone_linker
     # The reference cannot use the native frontend for a program with contracts and refinements.
-    monkeypatch.delenv("SIGIL_NATIVE_FRONTEND")
+    monkeypatch.delenv("SIGIL_NATIVE_FRONTEND", raising=False)
     monkeypatch.delenv("SIGIL_NATIVE_CODEGEN", raising=False)
     for name, source in {"broken.sl": BROKEN, "script": "print('x')\n", "good_test.sl": TESTS}.items():
         (tmp_path / name).write_text(source, encoding="utf-8")

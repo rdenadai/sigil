@@ -75,7 +75,7 @@ def test_program_behaves_as_with_the_reference(
     # The program runs, so it needs a compiler that links.
     native_compiler, environment = standalone_linker
     # The reference cannot use the native frontend for a program with contracts and refinements.
-    monkeypatch.delenv("SIGIL_NATIVE_FRONTEND")
+    monkeypatch.delenv("SIGIL_NATIVE_FRONTEND", raising=False)
     monkeypatch.delenv("SIGIL_NATIVE_CODEGEN", raising=False)
     folders = [tmp_path / "native", tmp_path / "reference"]
     for folder in folders:
