@@ -770,6 +770,8 @@
                 if family == 'list' and element != base:
                     return `list[{base}]`
                 return kind
+        if family in ['list', 'array', 'set'] and not kind.contains('.refined.') and self.written_numbers(kind, operand):
+            return kind
         if family == 'Union' and operand.kind == 'JunctionLiteral':
             let parts = self.records.arguments(kind)
             if parts.contains('float64') and not parts.contains('float32'):
@@ -788,6 +790,25 @@
         if self.records.base(payload) == 'Result' and operand.kind == 'CallExpression' and operand.value in ['Ok', 'Err']:
             return payload
         return ''
+
+    # A collection literal, nested or not, whose values are all written
+    # numbers that the element type of `kind` can take.
+    fn written_numbers(self, kind: string, operand: Node) -> bool:
+        if kind in ['int8', 'int32', 'int64', 'float32', 'float64']:
+            return self.is_number_operand(operand, kind)
+        let family = self.records.base(kind)
+        let wanted = match family:
+            'list' => 'ListLiteral'
+            'array' => 'ArrayLiteral'
+            'set' => 'SetLiteral'
+            _ => ''
+        if operand.kind != wanted:
+            return false
+        let element = self.records.arguments(kind).get(0)
+        for value in operand.children:
+            if not self.written_numbers(element, value):
+                return false
+        return true
 
     fn supports_comparing_tasks(self, kind: string, token: Token) -> bool:
         let signature = self.current_signature

@@ -403,3 +403,22 @@ def test_literal_expressions_keep_the_range_of_the_expected_type(tmp_path: Path,
     result = run_program(tmp_path, source)
     assert result.returncode != 0
     assert "E0380" in result.stderr, result.stderr
+
+
+def test_a_written_collection_takes_the_type_of_the_other_side(tmp_path: Path) -> None:
+    source = """
+    fn main() -> None:
+        let seen: set[int64] = {1}
+        print(seen == {1})
+        print({1} != seen)
+        let rows: list[list[int64]] = [[1]]
+        print(`{rows == [[1]]} {[[2]] != rows} {rows == [[1 + 0]]}`)
+    """
+    run_with_asan(tmp_path, source, "true\nfalse\ntrue true true\n")
+
+
+def test_a_written_collection_keeps_the_range_of_the_other_side(tmp_path: Path) -> None:
+    source = "fn main() -> None:\n    let rows: list[list[int8]] = [[1]]\n    print(rows == [[300]])\n"
+    result = run_program(tmp_path, source)
+    assert result.returncode != 0
+    assert "E0380" in result.stderr, result.stderr
