@@ -249,6 +249,39 @@ export fn check_edges(consumer: Routine) -> Result[None, ParseIssue]:
     let _ = try plan(consumer, {})
     return Ok(None)
 
+# A value that an `await` acquired and that an `await` releases must reach the
+# handoff at once: a cancel at a later suspension, or an early exit, would
+# lose it.
+fn check_handoff(routine: Routine, handoff: int64) -> Result[None, ParseIssue]:
+    let statements = routine.statements()
+    let released: list[Node] = []
+    for index in (handoff + 1)..statements.len():
+        collect_kind(statements.get(index), 'AwaitExpression', released)
+    for index in 0..handoff:
+        let statement = statements.get(index)
+        if statement.kind != 'VariableDeclaration' and statement.kind != 'ConstantDeclaration':
+            continue
+        if contains_kind(statement, ['AwaitExpression']) is not Node:
+            continue
+        let owed = false
+        for awaited in released:
+            owed := owed or mentions(awaited, {statement.value}) is Node
+        if not owed:
+            continue
+        for later in (index + 1)..handoff:
+            let next = statements.get(later)
+            let leaving = contains_kind(next, ['AwaitExpression', 'TryExpression', 'ReturnStatement'])
+            if leaving is Node:
+                let text = `'{statement.value}' must reach 'yield' before another await or early exit`
+                return Err(issue(text, leaving.token, help='Split the setup into two providers'))
+    return Ok(None)
+
+fn collect_kind(node: Node, kind: string, found: list[Node]) -> None:
+    if node.kind == kind:
+        found.append(node)
+    for child in node.children:
+        collect_kind(child, kind, found)
+
 export fn check_resource(routine: Routine) -> Result[None, ParseIssue]:
     let at = routine.node.token
     let name = routine.name
@@ -264,6 +297,7 @@ export fn check_resource(routine: Routine) -> Result[None, ParseIssue]:
             return Err(issue(`Provider '{name}' must hand off with one 'yield' at the top level of its body`, nested.token))
     if yields.len() != 1:
         return Err(issue(`Provider '{name}' must have exactly one top-level 'yield'`, at))
+    try check_handoff(routine, yields.get(0))
     for index in 0..statements.len():
         let statement = statements.get(index)
         # A `try` of a Resource[T] must be handled locally: the check of the

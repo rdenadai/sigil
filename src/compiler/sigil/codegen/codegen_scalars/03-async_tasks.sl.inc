@@ -25,8 +25,10 @@
         let owned = Operand { ...task, value: self.retain(task), owned: true }
         self.hold_temporary(owned)
         let slot = self.entry_slot('ptr')
-        self.native_declarations.set('sigil_task_await', 'declare i8 @sigil_task_await(ptr, ptr)')
-        let status = self.output(`call i8 @sigil_task_await(ptr {owned.value}, ptr {slot})`)
+        # The await of a provider setup (SEP-123) keeps a value that a cancel races.
+        let wait = node.value == '.acquire' ? 'sigil_task_acquire' : 'sigil_task_await'
+        self.native_declarations.set(wait, `declare i8 @{wait}(ptr, ptr)`)
+        let status = self.output(`call i8 @{wait}(ptr {owned.value}, ptr {slot})`)
         let cancelled = self.output(`icmp ne i8 {status}, 0`)
         let label = self.next_label()
         self.lines.append(`    br i1 {cancelled}, label %await_cancel{label}, label %await_ready{label}`)

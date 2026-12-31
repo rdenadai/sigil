@@ -14,7 +14,7 @@ from codegen_errors import CodegenError
 from source_unit import CompileUnit, analyze_source, parse_source
 from unused_std import SyntaxModule, without_unused_std
 from compiler_diagnostics import Diagnostic, SourceFailure
-from injection_lowering import Lowered, lower_injection
+from injection_lowering import Injection, Lowered, lower_injection
 from injection_model import ModuleInjection
 from lexer_core import source_lines
 from parser_ast import Node, ParseIssue
@@ -52,8 +52,9 @@ fn injection_failure(found: ParseIssue, filename: string, lines: list[string]) -
     return SourceFailure { message: detail, filename: filename, lines: lines, entries: [issue] }
 
 fn expanded_source(nodes: list[Node], name: string, filename: string, lines: list[string],
-                   dependencies: map[string, ModuleInjection]) -> Result[Lowered, SourceFailure]:
-    return match lower_injection(nodes, name, dependencies):
+                   dependencies: map[string, ModuleInjection],
+                   passes: map[string, Injection]) -> Result[Lowered, SourceFailure]:
+    return match lower_injection(nodes, name, dependencies, passes):
         Ok(lowered) => Ok(lowered)
         Err(found) => Err(injection_failure(found, filename, lines))
 
@@ -244,6 +245,7 @@ class SourceProject:
     analyzed: map[string, ModuleExports] = {}
     loaded_names: set[string] = {}
     injections: map[string, ModuleInjection] = {}
+    injection_passes: map[string, Injection] = {}
     loaded: list[LoadedModule] = []
     sources: map[string, string] = {}
     units: list[CompileUnit] = []
@@ -382,7 +384,7 @@ class SourceProject:
             if node.kind == 'ImportStatement':
                 try self.load_import(name, filename, lines, node)
         # The injections of a module need those of the modules that it imports.
-        let lowered = try expanded_source(nodes, name, filename, lines, self.injections)
+        let lowered = try expanded_source(nodes, name, filename, lines, self.injections, self.injection_passes)
         self.injections.set(name, lowered.injection)
         for node in lowered.nodes:
             # The hidden import of std is new; every other one is loaded.

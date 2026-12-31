@@ -6,7 +6,7 @@ from injection_nodes import name_node, type_node, call_node, return_node, let_no
 from injection_nodes import COPY_COLUMNS, WAITING, await_node, drained
 from injection_nodes import routine_node, parameter_node
 from injection_providers import with_function, forwarder, exported, type_export
-from injection_providers import barrier_import
+from injection_providers import barrier_import, lost_check
 from lexer_core import Token
 from parser_ast import Node, ParseIssue
 
@@ -59,12 +59,16 @@ fn held_by_class(attribute: Node, aliases: map[string, Node]) -> bool:
             is_static := true
     return is_static and type_text(attribute.children.get(0), aliases) not in SCALARS
 
-class Injection:
+export class Injection:
     unit: ModuleInjection
     # The modules loaded before this one.
     units: map[string, ModuleInjection] = {}
     emitted: set[string] = {}
     functions: list[Node] = []
+    # The passes of the modules loaded before, and the nodes that this one gives
+    # to the analyzer: an override of an imported function adds a wrapper there.
+    passes: map[string, Injection] = {}
+    lowered: list[Node] = []
     # The names that the module imports from each module, beyond its own.
     needed: map[string, set[string]] = {}
     managed_type: bool = true
@@ -90,12 +94,13 @@ class Injection:
             let routine = dependency.routines.get(item.value)
             if routine is Routine and dependency.exports.contains(item.value):
                 self.unit.visible.set(imported_as(item), routine)
-                self.found := self.found or routine.resource()
+                self.found := self.found or routine.resource() or routine.roots.len() != 0
         if qualified != '':
             for name in dependency.exports:
                 let routine = dependency.routines.get(name)
                 if routine is Routine:
                     self.unit.visible.set(`{qualified}.{name}`, routine)
+                    self.found := self.found or routine.roots.len() != 0
 
     fn import_values(self, node: Node, dependency: ModuleInjection):
         for item in node.children:
@@ -432,6 +437,10 @@ class Injection:
         let test = success_test(succeeded, self.fresh(at), returned)
         let scoped = call_node(acquire, inside, dependencies)
         let steps = waits ? drained(`{prefix}.t{index}`, scoped) : []
+        if waits:
+            let lost = lost_check(consumer, found, `{prefix}.t{index}`, inside)
+            if lost is Node:
+                steps.append(self.placed(lost, lost.token))
         let produced = waits ? await_node(name_node(`{prefix}.t{index}`, inside)) : scoped
         let acquired = let_node(carried, inside, [produced])
         let opened = let_node(result, inside, [Node('TryExpression', '', inside, [name_node(carried, inside)])])
@@ -442,6 +451,9 @@ class Injection:
         if not consumer.waits():
             return [self.finish(consumer, call)]
         let steps = drained(task, call)
+        let lost = lost_check(consumer, None, task, at)
+        if lost is Node:
+            steps.append(self.placed(lost, lost.token))
         steps.append(self.finish(consumer, await_node(name_node(task, at))))
         return steps
 
@@ -483,6 +495,7 @@ class Injection:
         for index in 0..node.children.len():
             let child = node.children.get(index)
             try self.overrides(child, shadowed, node.kind == 'PipeExpression' and index == 1)
+        self.qualified_override(node, shadowed)
         if node.kind != 'CallExpression':
             return Ok(None)
         let found = self.named(node.value)
@@ -502,9 +515,6 @@ class Injection:
         for parameter in found.parameters():
             if not found.links.contains(parameter.value):
                 remaining.append(parameter.value)
-                # A default of another module would be read in this one.
-                if found.owner != self.unit.name and parameter.children.len() > 1:
-                    return Err(issue(`Overriding an imported function with defaults is not implemented yet`, node.token))
             else if parameter.value in supplied:
                 mask.add(parameter.value)
                 chosen.append(parameter.value)
@@ -517,12 +527,53 @@ class Injection:
             node.children.set(index, Node('NamedArgument', remaining.get(index), argument.token, [argument]))
         let suffix = '.'.join(chosen)
         let name = `{found.hidden('with')}.{suffix}`
-        if not self.emitted.contains(name):
-            self.emitted.add(name)
-            let start = self.fresh(node.token)
-            self.functions.append(self.placed(try self.wrapper(found, mask, name, start), start))
+        if found.owner == self.unit.name:
+            if not self.emitted.contains(name):
+                self.emitted.add(name)
+                let start = self.fresh(node.token)
+                self.functions.append(self.placed(try self.wrapper(found, mask, name, start), start))
+        else:
+            # The defaults and the names of the providers are read where the
+            # function is declared.
+            let owner = self.passes.get(found.owner)
+            if owner is not Injection:
+                return Err(issue(`'{node.value}' cannot be overridden here`, node.token))
+            try owner.variant(found, mask, name)
+            let names = self.needed.get(found.owner) ?? {}
+            names.add(name)
+            self.needed.set(found.owner, names)
         node.value := name
         return Ok(None)
+
+    fn variant(self, consumer: Routine, mask: set[string], name: string) -> Result[None, ParseIssue]:
+        if not self.emitted.contains(name):
+            self.emitted.add(name)
+            let start = self.fresh(consumer.marker ?? consumer.node.token)
+            self.lowered.append(exported(self.placed(try self.wrapper(consumer, mask, name, start), start)))
+        return Ok(None)
+
+    # `storage.save(x, db=value)` is the call of one function, like `save`.
+    fn qualified_override(self, node: Node, shadowed: set[string]):
+        if node.kind != 'ClassMemberAccess' or node.children.len() != 1 or shadowed.contains(node.value):
+            return
+        let member = node.children.get(0)
+        if member.kind != 'CallExpression':
+            return
+        let written = `{node.value}.{member.value}`
+        let found = self.named(written)
+        if found is not Routine:
+            return
+        let overridden = false
+        for argument in member.children:
+            if argument.kind == 'NamedArgument' and found.links.contains(argument.value):
+                overridden := true
+        if not overridden:
+            return
+        node.kind := 'CallExpression'
+        node.value := written
+        let _ = node.children.pop()
+        for argument in member.children:
+            node.children.append(argument)
 
     # What importers can reach: the providers and bodies behind the exports.
     fn published(self) -> set[string]:
@@ -630,15 +681,18 @@ class Injection:
             for name in names:
                 items.append(Node('ImportedName', name, at, []))
             lowered.insert(start, Node('ImportStatement', source, at, items))
+        self.lowered := lowered
         return Ok(lowered)
 
 # Rewrites the injected functions of one module into ordinary ones.
-export fn lower_injection(nodes: list[Node], name: string,
-                          dependencies: map[string, ModuleInjection]) -> Result[Lowered, ParseIssue]:
+export fn lower_injection(nodes: list[Node], name: string, dependencies: map[string, ModuleInjection],
+                          passes: map[string, Injection]) -> Result[Lowered, ParseIssue]:
     let pass_ = Injection(ModuleInjection(name))
+    pass_.passes := passes
     try pass_.collect(nodes, dependencies)
     if not pass_.found:
         return Ok(Lowered(nodes, pass_.unit))
+    passes.set(name, pass_)
     for name, routine in pass_.unit.routines:
         if routine.resource():
             try pass_.check_signature(routine)

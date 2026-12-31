@@ -46,6 +46,12 @@ The release runs after the body has ended, also when the scope is cancelled,
 and a cancel does not interrupt it. A synchronous function cannot inject an
 `async` provider.
 
+A cancel that arrives while a provider setup awaits cancels that work. If the
+work still ends with a value, the provider takes it and its release runs. So a
+value that an `await` acquired and an `await` releases must reach `yield`
+before another `await`, `try` or `return`; split such a setup into two
+providers. An error that the cancel replaces writes one line to standard error.
+
 ## Loans
 
 The compiler borrows a resource to the call. It refuses a use that it cannot

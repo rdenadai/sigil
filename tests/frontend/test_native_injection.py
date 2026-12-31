@@ -838,7 +838,7 @@ def test_async_release_failures(native_codegen: Path, tmp_path: Path) -> None:
     )
     assert (result.returncode, result.stdout) == (0, expected)
     secondary = "secondary error: release of 'broken' at line 22 failed with Failed\n"
-    lost = "secondary error: a body under 'broken' at line 22 had failed when it was cancelled\n"
+    lost = "secondary error: the body of 'bad' at line 39 failed with Failed, and the call was cancelled\n"
     assert result.stderr == secondary * 3 + secondary + lost + secondary
 
 
@@ -1068,3 +1068,218 @@ def test_a_borrowing_task_has_no_finally(native_codegen: Path, tmp_path: Path) -
         "    try:\n        return 1\n    finally:\n        print(connection.id)\n",
     )
     assert "outlive" in refusal(native_codegen, tmp_path, source)
+
+
+# The acquisition cancels its own scope, so that the cancel and its value meet.
+RACED_ACQUISITION = """from std.chrono.time import sleep, Duration
+
+record Failed:
+    text: string
+
+let running: list[Task[None]] = []
+let checked: list[Task[Result[int32, Failed]]] = []
+
+fn stop_running() -> None:
+    cancel(running.get(0))
+
+fn stop_checked() -> None:
+    cancel(checked.get(0))
+
+async fn pause(ms: int64) -> None:
+    let _ = await sleep(Duration(ms * 1000000))
+
+async fn connect(fire: Callable[None], later: bool) -> list[int32]:
+    await pause(5)
+    print('cancel in connect')
+    fire()
+    if later:
+        await pause(5)
+    print('connected')
+    return [41]
+
+async fn disconnect(items: list[int32]) -> None:
+    await pause(1)
+    print(items.get(0))
+
+async fn raced() -> Resource[list[int32]]:
+    let items = await connect(stop_running, false)
+    print('registered')
+    yield items
+    await disconnect(items)
+
+async fn refused() -> Resource[list[int32]]:
+    let items = await connect(stop_running, true)
+    print('registered')
+    yield items
+    await disconnect(items)
+
+async fn broken(fire: Callable[None]) -> Result[list[int32], Failed]:
+    await pause(5)
+    fire()
+    return Err(Failed { text: 'no server' })
+
+async fn failing() -> Resource[list[int32], Failed]:
+    let items = try await broken(stop_checked)
+    yield items
+    await disconnect(items)
+
+async fn plain() -> Resource[int32]:
+    yield 1
+    await pause(5)
+    print('close plain')
+
+@inject(items=raced)
+async fn use_raced(items: list[int32]) -> None:
+    print('body')
+
+@inject(items=refused)
+async fn use_refused(items: list[int32]) -> None:
+    print('body')
+
+@inject(items=failing)
+async fn use_failing(items: list[int32]) -> Result[int32, Failed]:
+    return Ok(1)
+
+@inject(plain)
+async fn use_plain(plain: int32) -> Result[int32, Failed]:
+    print('body')
+    return Err(Failed { text: 'body failed' })
+
+async fn start(task: Task[None]) -> None:
+    running.clear()
+    running.append(spawn(task))
+    await pause(100)
+    print('done')
+
+async fn stop(task: Task[Result[int32, Failed]], ms: int64) -> None:
+    checked.clear()
+    checked.append(spawn(task))
+    if ms > 0:
+        await pause(ms)
+        cancel(checked.get(0))
+    await pause(100)
+    print('done')
+
+async fn main() -> None:
+    await start(use_raced())
+    print('-- cancelled before it connects')
+    await start(use_refused())
+    print('-- setup error')
+    await stop(use_failing(), 0)
+    print('-- body error without a failing provider')
+    await stop(use_plain(), 2)
+"""
+
+
+def test_a_cancel_that_races_an_acquisition_releases_its_value(native_codegen: Path, tmp_path: Path) -> None:
+    result = run_async(native_codegen, tmp_path, RACED_ACQUISITION)
+    expected = (
+        "cancel in connect\nconnected\nregistered\n41\ndone\n"
+        "-- cancelled before it connects\ncancel in connect\ndone\n"
+        "-- setup error\ndone\n"
+        "-- body error without a failing provider\nbody\nclose plain\ndone\n"
+    )
+    assert (result.returncode, result.stdout) == (0, expected)
+    assert result.stderr == (
+        "secondary error: setup or release of 'failing' at line 48 failed with Failed, and the call was cancelled\n"
+        "secondary error: the body of 'use_plain' at line 71 failed with Failed, and the call was cancelled\n"
+    )
+
+
+@pytest.mark.parametrize("step", ["await acquire()", "let checked = try check()"])
+def test_an_acquired_obligation_reaches_the_handoff_at_once(native_codegen: Path, tmp_path: Path, step: str) -> None:
+    source = f"""async fn acquire() -> int32:
+    return 1
+
+async fn release(value: int32) -> None:
+    print(value)
+
+fn check() -> Result[int32, string]:
+    return Ok(1)
+
+async fn ticket() -> Resource[int32, string]:
+    let value = await acquire()
+    {step}
+    yield value
+    await release(value)
+
+@inject(ticket)
+async fn use_it(ticket: int32) -> Result[None, string]:
+    return Ok(None)
+
+async fn main() -> None:
+    let _ = await use_it()
+"""
+    assert "'value' must reach 'yield' before another await or early exit" in refusal(native_codegen, tmp_path, source)
+
+
+OVERRIDDEN_STORAGE = """let PREFIX: string = 'id'
+
+fn number() -> int32:
+    return 7
+
+@inject(number)
+export fn show(number: int32, name: string, label: string = PREFIX, width: int64 = 2) -> None:
+    print(`{label} {name} {number} {width}`)
+"""
+
+
+@pytest.mark.parametrize(
+    ("imports", "call"),
+    [("from storage import show", "show"), ("import storage", "storage.show")],
+)
+def test_overriding_an_imported_function_keeps_its_defaults(
+    native_codegen: Path, tmp_path: Path, imports: str, call: str
+) -> None:
+    (tmp_path / "storage.sl").write_text(OVERRIDDEN_STORAGE, encoding="utf-8")
+    source = f"""{imports}
+
+let PREFIX: string = 'other'
+
+fn main() -> None:
+    {call}('a')
+    {call}('b', number=8)
+    {call}('c', width=5, number=9)
+    {call}(name='d', label='key', number=10)
+    {call}('e', 'pos', number=11)
+    print(PREFIX)
+"""
+    result = run(native_codegen, tmp_path, source)
+    expected = "id a 7 2\nid b 8 2\nid c 9 5\nkey d 10 2\npos e 11 2\nother\n"
+    assert (result.returncode, result.stdout, result.stderr) == (0, expected, "")
+
+
+HELD_ELSEWHERE = """let shared: list[int32] = [1]
+
+class Repo:
+    pub fn items(self) -> list[int32]:
+        return shared
+
+fn current() -> list[int32]:
+    return shared
+
+fn source() -> Resource[list[int32]]:
+SETUP
+    yield held
+
+@inject(held=source)
+fn use_it(held: list[int32]) -> None:
+    print(held.len())
+
+fn main() -> None:
+    use_it()
+"""
+
+
+@pytest.mark.parametrize(
+    "setup",
+    [
+        "    let held = Repo().items()",
+        "    let get: Callable[list[int32]] = current\n    let held = get()",
+    ],
+)
+def test_a_module_value_cannot_come_through_a_method_or_function_value(
+    native_codegen: Path, tmp_path: Path, setup: str
+) -> None:
+    output = refusal(native_codegen, tmp_path, HELD_ELSEWHERE.replace("SETUP", setup))
+    assert "cannot hand off a value that a module also holds" in output

@@ -26,24 +26,15 @@ All phases are in the native compiler: the synchronous and asynchronous forms,
 providers across modules, loan checks, the secondary failure policy, the
 cancellation barrier and the diagnostic codes.
 
-Refused, each with a diagnostic:
+These stay refused, each with a diagnostic:
 
-- an override of an imported function that has parameter defaults;
-- `try:` with `catch` directly in a `Resource[T]` provider, because Sigil
-  allows `catch` only in a function that returns `Result`;
-- every use of a resource that the loan check cannot prove, for example a
-  method of a class that has parents or type parameters.
+- `try:` with `catch` directly in a `Resource[T]` provider. This is a language
+  rule: Sigil allows `catch` only in a function that returns `Result`.
+- Every use of a resource that the loan check cannot prove, for example a
+  method of a class that has parents or type parameters. The SEP requires the
+  rejection.
 
-Not covered:
-
-- Tests as injection targets wait for SEP-122.
-- An `await` in a provider setup whose Task had ended when the cancel arrived
-  drops the value without a release action. It needs acquisition primitives
-  that register the handoff.
-- A setup error that loses to a cancel, and a body error in a scope whose
-  providers cannot fail, are not reported as secondary.
-- A release that is cancelled from inside, with a failed body, is left as it
-  is: the body error stays.
+Tests as injection targets wait for SEP-122, so the SEP stays `partial`.
 
 ## Cancellation
 
@@ -51,7 +42,19 @@ The body of an asynchronous scope and its release are Tasks of their own.
 `sigil_task_drain` returns only when such a Task has ended and cancels it
 first when the scope is cancelled. The release runs in a shielded region,
 where a cancel is recorded but not delivered, and its Task joins no group.
-The await that follows the region delivers the cancel. A loan can go to an
+The await that follows the region delivers the cancel.
+
+An `await` in a provider setup uses `sigil_task_acquire`. A cancel cancels the
+acquisition and waits for it to end. An acquisition that ends with a value
+hands it over, the body does not start and the release runs. So a value that
+an `await` acquired and an `await` releases must reach `yield` before another
+`await`, `try` or `return`.
+
+The scope returns its outcome from the shielded region. The caller reports a
+body, setup or release error that the pending cancel is about to drop, and
+the await of the scope then delivers the cancel.
+
+A loan can go to an
 `async` function only in a direct `await`, and only if that function has no
 `finally`, so a cancelled Task runs no code that uses the loan.
 
@@ -92,7 +95,8 @@ its own. No body is copied into a consumer.
   by name from source.
 - The identity of a provider is (module, function), so two import aliases are
   one node of the graph.
-- Refused: overriding an imported function that has parameter defaults.
+- An override of an imported function adds its wrapper to the module that
+  declares the function, where the defaults and the providers resolve.
 
 
 

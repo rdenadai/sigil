@@ -60,54 +60,51 @@ fn waited(name: string, at: Token) -> Node:
 fn asked(native: string, at: Token) -> Node:
     return call_node(native, at, [name_node('.releasing', at)])
 
-
-# A body that had failed when the cancel arrived loses its error to it.
-fn lost_error(routine: Routine, at: Token) -> Node:
-    let message = `secondary error: a body under '{routine.name}' at line {routine.node.token.line} had failed when it was cancelled`
-    let report = call_node(REPORT, at, [Node('StringLiteral', message, at, [])])
-    let failed = when_node(call_node('.succeeded', at, [name_node('.last', at)]), [call_node('.cancel_requested', at, [])], [report])
-    let read = [let_node('.last', at, [waited('.pending', at)]), failed]
-    return when_node(call_node('.interrupted', at, [name_node('.pending', at)]), [], read)
+# The last statement of a scope: the outcome of the body, read in a shielded
+# region. A cancel does not drop it here: the caller reports its error.
+fn pass_up(routine: Routine, at: Token) -> Node:
+    let finished = waited('.pending', at)
+    return return_node(routine.error is Node ? call_node('Ok', at, [finished]) : finished)
 
 fn async_release(routine: Routine, body: list[Node], suffix: list[Node], at: Token) -> None:
     body.append(let_node('.pending', at, [call_node('.body', at, [name_node('.value', at)])]))
     body.append(call_node('.drain', at, [name_node('.pending', at)]))
-    let failure = routine.error
-    let release = routine.hidden('arelease')
-    if suffix.len() == 0:
-        let finished = waited('.pending', at)
-        body.append(return_node(failure is Node ? call_node('Ok', at, [finished]) : finished))
-        return
-    body.append(release_function(routine, suffix, at, WAITING))
     body.append(call_node('.shield_begin', at, []))
-    body.append(let_node('.releasing', at, [call_node(release, at, [])]))
+    if suffix.len() == 0:
+        body.append(pass_up(routine, at))
+        return
+    let failure = routine.error
+    body.append(release_function(routine, suffix, at, WAITING))
+    body.append(let_node('.releasing', at, [call_node(routine.hidden('arelease'), at, [])]))
     body.append(call_node('.drain', at, [name_node('.releasing', at)]))
     if failure is not Node:
-        body.append(call_node('.shield_end', at, []))
-        body.append(let_node('.outcome', at, [waited('.pending', at)]))
-        # An interrupted release cancels a scope that would else succeed.
-        body.append(waited('.releasing', at))
-        body.append(return_node(name_node('.outcome', at)))
+        # An interrupted release cancels the scope.
+        body.append(when_node(asked('.interrupted', at), [call_node('.shield_end', at, []), waited('.releasing', at)]))
+        body.append(pass_up(routine, at))
         return
-    # Read the outcome of the release before a pending cancel is delivered.
-    let report = release_report(routine, failure, at)
-    let cancelled = result_match(name_node('.released', at), discard_none(at), report)
-    let early = [let_node('.released', at, [waited('.releasing', at)]),
-                 when_node(call_node('.cancel_requested', at, []), [cancelled])]
-    body.append(when_node(call_node('.cancel_requested', at, []), [
-        when_node(asked('.interrupted', at), [], early),
-        lost_error(routine, at),
-        call_node('.shield_end', at, []),
-        let_node('.first', at, [waited('.pending', at)]),
-        return_node(call_node('Ok', at, [name_node('.first', at)])),
+    # An interrupted release cancels a scope that would else succeed.
+    let cut = [call_node('.shield_end', at, []), let_node('.cut', at, [waited('.releasing', at)])]
+    body.append(when_node(asked('.interrupted', at), [
+        let_node('.outcome', at, [waited('.pending', at)]),
+        when_node(succeeded_call(at), cut),
+        return_node(call_node('Ok', at, [name_node('.outcome', at)])),
     ]))
-    body.append(call_node('.shield_end', at, []))
-    body.append(let_node('.outcome', at, [waited('.pending', at)]))
-    let kept = [let_node('.kept', at, [waited('.releasing', at)]),
-                settle_release(name_node('.kept', at), release_report(routine, failure, at), succeeded_call(at), at)]
-    let cut = [when_node(succeeded_call(at), [let_node('.cut', at, [waited('.releasing', at)])])]
-    body.append(when_node(asked('.interrupted', at), cut, kept))
-    body.append(return_node(call_node('Ok', at, [name_node('.outcome', at)])))
+    body.append(let_node('.released', at, [waited('.releasing', at)]))
+    let report = release_report(routine, failure, at)
+    let secondary = result_match(name_node('.released', at), discard_none(at), report)
+    let kept = [let_node('.kept', at, [waited('.pending', at)]),
+                settle_release(name_node('.released', at), release_report(routine, failure, at),
+                               call_node('.succeeded', at, [name_node('.kept', at)]), at)]
+    body.append(when_node(call_node('.cancel_requested', at, []), [secondary], kept))
+    body.append(pass_up(routine, at))
+
+fn acquiring(node: Node) -> None:
+    if node.kind in ['FunctionDeclaration', 'LambdaExpression']:
+        return
+    if node.kind == 'AwaitExpression':
+        node.value := '.acquire'
+    for child in node.children:
+        acquiring(child)
 
 # `with(dependencies, body)`, and for a fallible provider also `succeeded`,
 # which tells whether the outcome of the body is a success. An asynchronous
@@ -125,6 +122,8 @@ export fn with_function(routine: Routine, waits: bool) -> Node:
     let suffix: list[Node] = []
     let handed = false
     for statement in routine.statements():
+        if not handed:
+            acquiring(statement)
         if statement.kind == 'YieldStatement':
             handed := true
             body.append(let_node('.value', statement.token, [provided, statement.children.get(0)]))
@@ -169,3 +168,46 @@ export fn exported(declaration: Node) -> Node:
 export fn type_export(routine: Routine) -> Node:
     let at = routine.node.token
     return exported(Node('TypeAliasDeclaration', routine.hidden('type'), at, [routine.provided_type()]))
+
+fn lost_report(what: string, routine: Routine, failed: string, at: Token) -> Node:
+    let line = routine.node.token.line
+    let message = `secondary error: {what} '{routine.name}' at line {line} failed with {failed}, and the call was cancelled`
+    return call_node(REPORT, at, [Node('StringLiteral', message, at, [])])
+
+fn result_arm(kind: string, pattern: Node, value: Node) -> Node:
+    return Node('MatchArm', '', value.token, [Node('ResultPattern', kind, value.token, [pattern]), value])
+
+# What to report of the outcome of a Task that a cancel is about to drop: the
+# error of the body of `consumer` and, around it, of the fallible `provider`.
+fn lost_match(consumer: Routine, provider: Option[Routine], subject: Node) -> Option[Node]:
+    let at = subject.token
+    let returned = consumer.returned()
+    let body: Option[Node] = None
+    if returned is Node and returned.children.len() == 2 and type_text(returned, consumer.aliases).starts_with('Result'):
+        let failed = type_text(returned.children.get(1), consumer.aliases)
+        body := lost_report('the body of', consumer, failed, at)
+    if provider is not Routine:
+        if body is not Node:
+            return None
+        return result_match(subject, discard_none(at), body)
+    let failed = provider.error ?? consumer.node
+    let setup = lost_report('setup or release of', provider, type_text(failed, provider.aliases), at)
+    let inner = discard_none(at)
+    if body is Node:
+        inner := result_match(name_node('.ok', at), discard_none(at), body)
+        inner.kind := 'MatchExpression'
+    let succeeded = result_arm('Ok', Node('IdentifierPattern', '.ok', at, []), inner)
+    let refused = result_arm('Err', Node('WildcardPattern', '', at, []), setup)
+    return Node('MatchStatement', '', at, [subject, succeeded, refused])
+
+# Between the drain of `task` and its await: when a cancel is about to drop an
+# error, report it.
+export fn lost_check(consumer: Routine, provider: Option[Routine], task: string, at: Token) -> Option[Node]:
+    let found = `{task}.lost`
+    let matched = lost_match(consumer, provider, name_node(found, at))
+    if matched is not Node:
+        return None
+    let read = [call_node('.shield_begin', at, []), let_node(found, at, [await_node(name_node(task, at))]), matched,
+                call_node('.shield_end', at, [])]
+    let ended = call_node('.interrupted', at, [name_node(task, at)])
+    return when_node(call_node('.cancel_requested', at, []), [when_node(ended, [], read)])

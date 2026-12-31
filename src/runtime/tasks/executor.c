@@ -409,6 +409,49 @@ uint8_t sigil_task_interrupted(const sigil_task *task) {
     return task->state == SIGIL_TASK_CANCELLED;
 }
 
+/* The await of a provider setup (SEP-123). A cancel that arrives while the acquisition is in flight cancels it and
+ * waits for it to end. An acquisition that ended with a value hands it over, so that the scope can register its
+ * release; the cancel stays requested and is delivered at the next suspension. */
+uint8_t sigil_task_acquire(sigil_task *task, void **result) {
+    sigil_task *self = running_task("await outside a running task");
+    if (cancel_due(self)) return deliver_cancel(self);
+    if (task->state == SIGIL_TASK_COLD) start(task);
+    sigil_task_retain(task);
+    uint8_t cancelled = 0;
+    uint8_t waited = 0;
+    while (!has_ended(task)) {
+        if (cancel_due(self)) {
+            /* A shared target goes on for its other holders, and hands nothing over to this Task. */
+            if (task->spawned || task->waiters_head != NULL) {
+                sigil_task_release(task);
+                return deliver_cancel(self);
+            }
+            cancelled = 1;
+            sigil_task_cancel(task);
+            ++self->shield;
+            continue;
+        }
+        waited = 1;
+        self->settling = 1;
+        park_on(self, task);
+        self->settling = 0;
+    }
+    if (!waited && task->eager) {
+        make_ready(self);
+        sigil_fiber_suspend();
+    }
+    if (cancelled) --self->shield;
+    if (task->state == SIGIL_TASK_CANCELLED) {
+        sigil_task_release(task);
+        self->cancel_requested = 1;
+        return deliver_cancel(self);
+    }
+    *result = task->result;
+    task->received = 1;
+    sigil_task_release(task);
+    return 0;
+}
+
 void sigil_task_cancel(sigil_task *task) {
     if (task->state == SIGIL_TASK_DONE || task->state == SIGIL_TASK_CANCELLED || task->cancel_requested) return;
     if (task->state == SIGIL_TASK_COLD) {

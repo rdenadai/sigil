@@ -600,7 +600,10 @@ or to user-written [SEP-047](047-design-by-contract.md) contracts is required.
   cancellation barrier. Status changed from `accepted` to `partial`. The
   Python reference compiler does not accept these programs.
 - Added the diagnostic codes `E0439` to `E0441`.
-- Open: tests as targets (SEP-122), handoff of an acquisition that ends while
-  a cancel arrives, and the cases that the
-  [implementation notes](../development/sep-123-implementation.md) list as
-  refused. Tracked in [#770](https://git.rdenadai.dev/rdenadai/sigil/issues/770).
+- Open: tests as targets (SEP-122). Tracked in
+  [#770](https://git.rdenadai.dev/rdenadai/sigil/issues/770).
+- A cancel that races an acquisition now hands its value to the scope, setup
+  and body errors that a cancel replaces are reported as secondary, and an
+  imported function with parameter defaults can be overridden. The cases that
+  the language or the loan check refuse are in the
+  [implementation notes](../development/sep-123-implementation.md).

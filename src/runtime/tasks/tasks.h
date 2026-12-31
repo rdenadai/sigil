@@ -94,6 +94,7 @@ uint8_t sigil_task_scope_close(sigil_task_scope *scope, uint8_t cancel_children)
 void sigil_task_run_group(sigil_task *work, uint8_t fallible);
 
 void sigil_task_drain(sigil_task *work);
+uint8_t sigil_task_acquire(sigil_task *task, void **result);
 void sigil_task_shield_begin(void);
 void sigil_task_shield_end(void);
 uint8_t sigil_task_cancel_requested(void);
