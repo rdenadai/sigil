@@ -324,8 +324,7 @@
             if target == 'string' and source == 'cstring' and not self.records.contains(source):
                 continue
             if target == 'string' and source == 'none':
-                if operand.kind in ['CallExpression', 'IndexedCall', 'ReceiverMember'] or (operand.kind == 'ClassMemberAccess' and
-                        operand.children.len() != 0 and operand.children.get(0).kind == 'CallExpression'):
+                if gives_no_value(operand):
                     self.error(node.token, 'E0300', 'Cannot cast none to string', note='A call that returns None gives no value')
                     return ''
                 continue

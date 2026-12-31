@@ -707,6 +707,10 @@
             if kind.contains('$'):
                 self.defer_text_cast(kind)
                 continue
+            if kind == 'none' and gives_no_value(part):
+                self.error(part.token, 'E0300', 'string interpolation does not support value type none',
+                           note='A call that returns None gives no value')
+                return ''
             if kind == 'none' or self.records.base(kind) == 'Matrix' or text_scalar(refinement_storage(kind)) or self.class_text_operand(part, kind):
                 continue
             if self.records.junction(kind):

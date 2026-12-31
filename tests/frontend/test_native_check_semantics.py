@@ -779,3 +779,26 @@ def test_native_purity_can_check_a_variadic_tuple_refinement(native_check_binary
     checked = run_check(native_check_binary, tmp_path, "--format=json", "main.sl")
     assert (checked.returncode, checked.stderr) == (0, "")
     assert json.loads(checked.stdout)["diagnostics"] == []
+
+
+def test_native_rejects_the_text_of_a_call_that_returns_none(native_check_binary: Path, tmp_path: Path) -> None:
+    (tmp_path / "main.sl").write_text(
+        """fn nothing() -> None:
+    return
+
+fn main():
+    let g = lambda => nothing()
+    let value = g()
+    print(value)
+    print(None)
+    print(g())
+    print(nothing())
+    print(`{g()}`)
+""",
+        encoding="utf-8",
+    )
+    checked = run_check(native_check_binary, tmp_path, "--format=json", "main.sl")
+    assert checked.returncode == 0, checked.stderr
+    found = [(item["code"], item["line"], item["note"]) for item in json.loads(checked.stdout)["diagnostics"]]
+    note = "A call that returns None gives no value"
+    assert found == [("E0307", 9, note), ("E0307", 10, note), ("E0300", 11, note)]

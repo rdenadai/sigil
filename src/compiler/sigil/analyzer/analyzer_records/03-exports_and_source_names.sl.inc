@@ -244,3 +244,11 @@ export fn contract_truth(node: Node, integers: map[string, int64], booleans: map
             return lhs
         return contract_truth(node.children.get(1), integers, booleans)
     return contract_comparison(operator, node.children.get(0), node.children.get(1), integers, booleans)
+
+# A value of type None is a variable, a field or `None` itself, or else what a call gives.
+export fn gives_no_value(node: Node) -> bool:
+    let value = node
+    loop value.kind in ['ClassMemberAccess', 'Parenthesized'] and value.children.len() != 0:
+        value := value.children.get(0)
+    # A part of a spread tuple names a place, too.
+    return value.kind not in ['Identifier', 'ClassMemberAccess', 'NoneLiteral', 'TupleCallPart']
