@@ -299,10 +299,10 @@ fn main():
     ],
 )
 def test_native_check_reports_a_constant_that_breaks_a_refinement(
-    native_check_binary: Path, tmp_path: Path, source: str, name: str
+    native_check_binary: Path, native_codegen: Path, tmp_path: Path, source: str, name: str
 ) -> None:
     assert checked(native_check_binary, tmp_path, source) == ["E0401"]
-    (error,) = build_errors(native_check_binary, tmp_path)
+    (error,) = build_errors(native_codegen, tmp_path)
     assert error["code"] == "E0401" and f"is not a valid {name}" in error["message"]
 
 
