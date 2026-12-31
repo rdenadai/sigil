@@ -44,7 +44,11 @@ RESERVED_FEATURES: dict[str, set[str]] = {
 NATIVE_SYNTAX = {"03-advanced/15j-union-syntax.sl"}
 
 # Map example paths to reasons for known gaps after parsing.
-SEMANTIC_FAILURES: dict[str, str] = {}
+SEMANTIC_FAILURES: dict[str, str] = {
+    # SEP-123 is in the native compiler only; tests/frontend/test_native_injection.py runs both.
+    "02-intermediate/42-injection.sl": "the reference compiler has no `@inject`",
+    "04-expert/21q-async-injection.sl": "the reference compiler has no `@inject`",
+}
 
 # Each reason quotes the CodegenError message the example must stop with.
 CODEGEN_FAILURES: dict[str, str] = {}

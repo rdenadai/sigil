@@ -8,6 +8,7 @@ import std.system.env as env
 from std.system.process import ProcessError, ProcessResult
 from package_git_tree import package_sha256, sha256_bytes
 from build_workspace import temporary_directory
+from test_record import CaseRecord, blocks_retry, record_environment, take_record
 
 extern 'C' fn sigilc_property_signals(enable: int32) -> int32
 extern 'C' fn sigilc_property_signal() -> int32
@@ -50,14 +51,19 @@ export record PropertyReport:
     solved: bool = false
     shrinks: int64 = 0
     counterexample: list[PropertyArgument] = []
+    # A provider of the test failed, or nothing confirms that its scopes were
+    # released, so the case is not run again.
+    held: bool = false
 
 record PropertyRun:
     status: Option[process.ProcessResult] = None
     timeout: bool = false
     error: string = ''
+    observed: CaseRecord = CaseRecord {}
 
 export record PropertyResult:
     process: Option[process.ProcessResult] = None
+    observed: CaseRecord = CaseRecord {}
     error: string = ''
     report: PropertyReport
 
@@ -75,6 +81,8 @@ class ShrinkSearch:
     pub status_file: string = ''
     pub shown_file: string = ''
     pub failure: string
+    # An attempt that must not be repeated ends the search.
+    pub blocked: bool = false
 
     fn new(program: string, index: string, owner: string, best: list[int64], remaining: int64, failure: string):
         self.program = program
@@ -192,7 +200,8 @@ async fn watch_case(child: process.Child, filename: string, watch: CaseWatch, li
             return
 
 async fn inherited_process(program: string, args: list[string], filename: string, watch: CaseWatch, limit: int64) -> Result[process.ProcessResult, process.ProcessError]:
-    let child = try await process.start(program, args, stdin=process.Stdio.Null, kill_on_drop=true)
+    let child = try await process.start(program, args, env=record_environment(program, args.get(0)),
+                                        stdin=process.Stdio.Null, kill_on_drop=true)
     let monitor = spawn(watch_case(child, filename, watch, limit))
     let ended = await process.wait(child)
     cancel(monitor)
@@ -220,7 +229,8 @@ async fn read_output(pipe: process.Pipe) -> Result[list[byte], process.ProcessEr
     return Ok(ordered)
 
 async fn captured_process(program: string, args: list[string], filename: string, watch: CaseWatch, limit: int64) -> Result[process.ProcessResult, process.ProcessError]:
-    let child = try await process.start(program, args, stdin=process.Stdio.Null, stdout=process.Stdio.Pipe,
+    let child = try await process.start(program, args, env=record_environment(program, args.get(0)),
+                                        stdin=process.Stdio.Null, stdout=process.Stdio.Pipe,
                                         stderr=process.Stdio.Pipe, kill_on_drop=true)
     let output = process.stdout(child)
     let errors = process.stderr(child)
@@ -234,7 +244,7 @@ async fn captured_process(program: string, args: list[string], filename: string,
     let status = try ended
     return Ok(ProcessResult { status: status, stdout: try await stdout, stderr: try await stderr })
 
-async fn execute(program: string, args: list[string], seconds: int64, capture: bool, filename: string = '') -> PropertyRun:
+async fn executed(program: string, args: list[string], seconds: int64, capture: bool, filename: string = '') -> PropertyRun:
     if interrupted():
         return PropertyRun {}
     let watch = CaseWatch()
@@ -251,6 +261,10 @@ async fn execute(program: string, args: list[string], seconds: int64, capture: b
     return match result:
         Ok(inner) => process_result(inner)
         Err(_) => PropertyRun { timeout: true, error: `timed out after {seconds}s` }
+
+async fn execute(program: string, args: list[string], seconds: int64, capture: bool, filename: string = '') -> PropertyRun:
+    let run = await executed(program, args, seconds, capture, filename)
+    return PropertyRun { ...run, observed: await take_record(program, args.get(0)) }
 
 fn process_result(result: Result[process.ProcessResult, process.ProcessError]) -> PropertyRun:
     return match result:
@@ -393,7 +407,7 @@ fn clear_replay(folder: string, filename: string) -> None:
         let _ = rmdir(folder)
 
 async fn replay_property(search: ShrinkSearch, choices: list[int64], show: bool, mode: string = 'replay') -> PropertyReplay:
-    if interrupted():
+    if interrupted() or search.blocked:
         return PropertyReplay { execution: PropertyRun {} }
     # One private directory per attempt prevents overwriting a file left
     # by an earlier child. Only the saved failure needs a durable write.
@@ -416,12 +430,13 @@ async fn replay_property(search: ShrinkSearch, choices: list[int64], show: bool,
     let position = status_word(words, 0) ?? NO_VALUE
     let values = show ? shown_arguments(search.shown_file) : []
     let result_key = failure_key(execution)
+    search.blocked := blocks_retry(execution.observed)
     remove_temporary(search.status_file)
     remove_temporary(search.shown_file)
     clear_replay(folder, input_file)
     return PropertyReplay {
         execution: execution, used: used_choices(words), shown: values,
-        failed: position >= 0 and result_key != '' and (search.failure == '' or result_key == search.failure),
+        failed: not search.blocked and position >= 0 and result_key != '' and (search.failure == '' or result_key == search.failure),
     }
 
 async fn try_smaller(search: ShrinkSearch, choices: list[int64]) -> bool:
@@ -619,7 +634,7 @@ async fn saved_property(program: string, index: string, owner: string, settings:
             let report = PropertyReport { seed: previous.seed, cases: previous.cases, counterexample: reduced.shown,
                                           shrinks: search.shrinks, reproduced: true, saved: true }
             await write_failure(filename, report, search.best)
-            return PropertyResult { process: reduced.execution.status, error: reduced.execution.error, report: report }
+            return PropertyResult { process: reduced.execution.status, error: reduced.execution.error, report: report, observed: reduced.execution.observed }
     # Keep a different counterexample written by another test runner.
     let entries = failure_entries(filename)
     if entries is not map[string, SavedProperty]:
@@ -646,7 +661,7 @@ async fn solved_property(program: string, index: string, owner: string, settings
             let report = PropertyReport { seed: settings.seed, cases: 1, counterexample: reduced.shown,
                                           shrinks: search.shrinks, reproduced: true, solved: true }
             await write_failure(filename, report, search.best)
-            return PropertyResult { process: reduced.execution.status, error: reduced.execution.error, report: report }
+            return PropertyResult { process: reduced.execution.status, error: reduced.execution.error, report: report, observed: reduced.execution.observed }
     return None
 
 export async fn run_property(program: string, index: int64, settings: PropertySettings, capture: bool,
@@ -677,7 +692,10 @@ export async fn run_property(program: string, index: int64, settings: PropertySe
     let failed = last >= 0 and last < settings.count
     let report = PropertyReport { seed: settings.seed, cases: failed ? last + 1 : 0, value_failed: rejected_value }
     if interrupted() or not failed or rejected_value:
-        return PropertyResult { process: initial.status, error: initial.error, report: report }
+        return PropertyResult { process: initial.status, error: initial.error, report: report, observed: initial.observed }
+    if blocks_retry(initial.observed):
+        let held = PropertyReport { ...report, held: true }
+        return PropertyResult { process: initial.status, error: initial.error, report: held, observed: initial.observed }
     let rerun_args = [index_text, 'run', owner, shown_file, status_file, settings.seed, last.to_string(), '1']
     let rerun = await execute(program, rerun_args, 10, true)
     let replay_words = read_bytes(status_file, (MAX_CHOICES + 1) * 8)
@@ -690,17 +708,23 @@ export async fn run_property(program: string, index: int64, settings: PropertySe
         return PropertyResult { process: initial.status, error: initial.error, report: final_report }
     let choices = used_choices(replay_words)
     let failure = failure_key(rerun)
+    if blocks_retry(rerun.observed):
+        let held = PropertyReport { ...report, held: true, counterexample: values }
+        return PropertyResult { process: rerun.status, error: rerun.error, report: held, observed: rerun.observed }
     if choices.len() >= MAX_CHOICES:
         let large = PropertyReport { ...report, too_large: true, counterexample: values }
         return PropertyResult { process: rerun.status, error: rerun.error, report: large }
     if replay is int64 and replay >= 0 and failure != '':
         let search = ShrinkSearch(program, index_text, owner, choices, settings.max_shrinks, failure)
         let simplified = await shrink_property(search)
+        if search.blocked:
+            let held = PropertyReport { ...report, held: true, counterexample: values }
+            return PropertyResult { process: rerun.status, error: rerun.error, report: held, observed: rerun.observed }
         if simplified.failed:
             let found = PropertyReport { ...report, counterexample: simplified.shown, shrinks: search.shrinks, reproduced: true }
             await write_failure(failures, found, search.best)
-            return PropertyResult { process: simplified.execution.status, error: simplified.execution.error, report: found }
+            return PropertyResult { process: simplified.execution.status, error: simplified.execution.error, report: found, observed: simplified.execution.observed }
         let unstable = PropertyReport { ...report, flaky: not interrupted() }
         return PropertyResult { process: rerun.status, error: rerun.error, report: unstable }
     let final_report = PropertyReport { ...report, counterexample: values }
-    return PropertyResult { process: rerun.status, error: rerun.error, report: final_report }
+    return PropertyResult { process: rerun.status, error: rerun.error, report: final_report, observed: rerun.observed }

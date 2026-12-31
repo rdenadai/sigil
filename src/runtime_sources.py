@@ -137,7 +137,7 @@ REGEX_RUNTIME_SOURCES = ("regex/classes.c", "regex/parse.c", "regex/search.c")
 REGEX_SYMBOLS = re.compile(r"^declare [^\n]*@sigil_regex_", re.MULTILINE)
 
 # The search of a test for objects that nothing can reach, and `allow_cycles` of std.language.testing.
-TEST_OBJECT_SOURCES = ("testing/objects.c",)
+TEST_OBJECT_SOURCES = ("testing/objects.c", "testing/scopes.c")
 TEST_OBJECT_SYMBOLS = re.compile(r"^declare [^\n]*@sigil_test_", re.MULTILINE)
 
 # The cases, generators and choices of property tests, linked only into test binaries that have one.
