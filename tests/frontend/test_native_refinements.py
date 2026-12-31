@@ -620,7 +620,7 @@ fn main():
     assert (result.returncode, result.stdout, result.stderr) == (0, "[80, 443]\n[80, 443]\n", "")
 
 
-def test_comptime_rejects_invalid_refined_element(native_check_binary: Path, tmp_path: Path) -> None:
+def test_comptime_rejects_invalid_refined_element(native_codegen: Path, tmp_path: Path) -> None:
     from tests.frontend.native_check import build_errors
 
     (tmp_path / "main.sl").write_text(
@@ -632,7 +632,7 @@ fn main():
     print(VALUE)
 """
     )
-    [error] = build_errors(native_check_binary, tmp_path)
+    [error] = build_errors(native_codegen, tmp_path)
     assert error["code"] == "E0401"
     assert "0 is not a valid Port" in str(error["message"])
 
@@ -696,7 +696,7 @@ fn main():
 
 
 @pytest.mark.parametrize(("kind", "prefix"), [("char", "c"), ("byte", "b")])
-def test_native_scalar_refinement_diagnostic(native_check_binary: Path, tmp_path: Path, kind: str, prefix: str) -> None:
+def test_native_scalar_refinement_diagnostic(native_codegen: Path, tmp_path: Path, kind: str, prefix: str) -> None:
     from tests.frontend.native_check import build_errors
 
     (tmp_path / "main.sl").write_text(
@@ -706,7 +706,7 @@ fn main():
     print(bad)
 """
     )
-    (error,) = build_errors(native_check_binary, tmp_path)
+    (error,) = build_errors(native_codegen, tmp_path)
     assert (error["code"], error["line"], error["column"]) == ("E0401", 3, 24)
     assert error["message"] == f"This value is not a valid Initial: requires value != {prefix}'?'"
 
@@ -719,7 +719,7 @@ fn main():
     ],
 )
 def test_native_refined_field_defaults(
-    native_check_binary: Path, tmp_path: Path, declaration: str, column: int
+    native_codegen: Path, tmp_path: Path, declaration: str, column: int
 ) -> None:
     from tests.frontend.native_check import build_errors
 
@@ -734,7 +734,7 @@ fn main():
     print(1)
 """
     )
-    (error,) = build_errors(native_check_binary, tmp_path)
+    (error,) = build_errors(native_codegen, tmp_path)
     assert (error["code"], error["line"], error["column"]) == ("E0401", 6, column)
     assert error["message"] == "81 is not a valid Even: requires even(value)"
 

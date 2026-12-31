@@ -7,7 +7,7 @@ from tests.frontend.native_check import build_errors
 
 
 def test_native_comptime_failure_shows_imported_and_recursive_source_calls(
-    native_check_binary: Path, tmp_path: Path
+    native_codegen: Path, tmp_path: Path
 ) -> None:
     (tmp_path / "remote.sl").write_text(
         """fn inner(divisor: int64) -> int64:
@@ -66,7 +66,7 @@ fn main():
 """,
         encoding="utf-8",
     )
-    diagnostics = build_errors(native_check_binary, tmp_path)
+    diagnostics = build_errors(native_codegen, tmp_path)
     assert [(item["line"], item["code"], item["note"]) for item in diagnostics] == [
         (36, "E0408", "in 'inner', called by 'exported'"),
         (37, "E0408", "in 'recurse' (4 calls), called by 'start'"),
@@ -79,7 +79,7 @@ fn main():
 
 
 def test_native_comptime_failure_keeps_the_innermost_calls_and_the_outermost_caller(
-    native_check_binary: Path, tmp_path: Path
+    native_codegen: Path, tmp_path: Path
 ) -> None:
     functions = ["fn f0(divisor: int64) -> int64:\n    return 12 // divisor\n"]
     functions.extend(
@@ -87,7 +87,7 @@ def test_native_comptime_failure_keeps_the_innermost_calls_and_the_outermost_cal
     )
     functions.append("const VALUE = comptime(f10(0))\n\nfn main():\n    print(VALUE)\n")
     (tmp_path / "main.sl").write_text("\n".join(functions), encoding="utf-8")
-    [diagnostic] = build_errors(native_check_binary, tmp_path)
+    [diagnostic] = build_errors(native_codegen, tmp_path)
     assert diagnostic["code"] == "E0408"
     assert diagnostic["note"] == (
         "in 'f0', called by 'f1', called by 'f2', called by 'f3', called by 'f4', "
@@ -95,7 +95,7 @@ def test_native_comptime_failure_keeps_the_innermost_calls_and_the_outermost_cal
     )
 
 
-def test_native_comptime_depth_limit_reports_an_open_call_chain(native_check_binary: Path, tmp_path: Path) -> None:
+def test_native_comptime_depth_limit_reports_an_open_call_chain(native_codegen: Path, tmp_path: Path) -> None:
     (tmp_path / "main.sl").write_text(
         """fn forever(level: int64) -> int64:
     return 1 + forever(level + 1)
@@ -110,12 +110,12 @@ fn main():
 """,
         encoding="utf-8",
     )
-    [diagnostic] = build_errors(native_check_binary, tmp_path)
+    [diagnostic] = build_errors(native_codegen, tmp_path)
     assert (diagnostic["code"], diagnostic["line"], diagnostic["column"]) == ("E0409", 7, 15)
     assert re.fullmatch(r"in 'forever' \([1-9][0-9]+ calls\), called by 'start'", diagnostic["note"])
 
 
-def test_native_comptime_step_limit_reports_open_source_calls(native_check_binary: Path, tmp_path: Path) -> None:
+def test_native_comptime_step_limit_reports_open_source_calls(native_codegen: Path, tmp_path: Path) -> None:
     (tmp_path / "main.sl").write_text(
         """fn repeat(seed: int64) -> int64:
     let value = seed
@@ -133,13 +133,13 @@ fn main():
 """,
         encoding="utf-8",
     )
-    [diagnostic] = build_errors(native_check_binary, tmp_path)
+    [diagnostic] = build_errors(native_codegen, tmp_path)
     assert (diagnostic["code"], diagnostic["line"], diagnostic["column"]) == ("E0409", 10, 15)
     assert diagnostic["note"] == "in 'repeat', called by 'start'"
 
 
 def test_native_comptime_checks_preconditions_before_matrix_operations(
-    native_check_binary: Path, tmp_path: Path
+    native_codegen: Path, tmp_path: Path
 ) -> None:
     (tmp_path / "main.sl").write_text(
         """import std.numbers.stats as stats
@@ -157,7 +157,7 @@ fn main():
 """,
         encoding="utf-8",
     )
-    diagnostics = build_errors(native_check_binary, tmp_path)
+    diagnostics = build_errors(native_codegen, tmp_path)
     assert [(item["line"], item["code"], item["note"]) for item in diagnostics] == [
         (8, "E0408", "in 'median', called by 'middle'"),
     ]

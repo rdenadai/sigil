@@ -69,11 +69,11 @@ def test_native_contract_reports_impure_operator(native_check_binary: Path, tmp_
 
 
 @pytest.mark.skipif(which("z3") is None, reason="needs z3")
-def test_native_build_saves_solver_answers_for_both_compilers(native_check_binary: Path, tmp_path: Path) -> None:
+def test_native_build_saves_solver_answers_for_both_compilers(native_codegen: Path, tmp_path: Path) -> None:
     source = "pure fn f(x: int32) -> int32:\n    return x + 1\n\nfn main() -> int32:\n    return 0\n"
     (tmp_path / "program.sl").write_text(source, encoding="utf-8")
     subprocess.run(
-        [native_check_binary, "build", "--verify", "program.sl"],
+        [native_codegen, "build", "--verify", "program.sl"],
         cwd=tmp_path,
         capture_output=True,
         timeout=600,
