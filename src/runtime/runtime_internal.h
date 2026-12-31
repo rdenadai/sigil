@@ -7,6 +7,8 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include "portability.h"
+
 static inline int sigil_allocation_fits(uint64_t count, size_t element_size) {
     return element_size == 0 || count <= SIZE_MAX / element_size;
 }
@@ -61,7 +63,7 @@ void sigil_report_at(const char *file, sigil_place place, const char *format, ..
 /* What is wrong with the arguments of the operation that sigil_runtime_error reports. */
 enum { SIGIL_EMPTY_SEPARATOR = 0, SIGIL_BAD_INDEX = 1, SIGIL_BAD_NUMBER = 2 };
 /* A change of a frozen or a held value on this thread has printed its reason. */
-extern _Thread_local uint8_t sigil_change_refused;
+extern SIGIL_THREAD_LOCAL uint8_t sigil_change_refused;
 /* The clause of a contract that runs on this thread, for the report of a stop inside of it. Safe in a signal handler. */
 void sigil_contract_report_clause(void);
 /* The report of a stack overflow (stack.c): `main` starts it, and so does each thread that runs a fiber. */
@@ -69,7 +71,7 @@ void sigil_stack_watch(void);
 void sigil_stack_watch_thread(void);
 void sigil_stack_leave_thread(void);
 /* Whether the fiber that runs overflowed its stack at an address; fiber.c sets it. */
-extern uint8_t (*_Atomic sigil_fiber_overflowed)(uintptr_t address);
+extern uint8_t (*SIGIL_ATOMIC sigil_fiber_overflowed)(uintptr_t address);
 /* End the report of a failed assertion of this thread, if it has one. */
 void sigil_assert_return_stdout(void);
 
