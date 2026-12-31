@@ -737,6 +737,7 @@
         let continuation = self.suspension_emitter(provider)
         let forwarding = suspension.forwarding
         continuation.returns := resumption.returned
+        continuation.split_remainder := true
         if forwarding is EffectForward and forwarding.discarded_result != '':
             continuation.returns := forwarding.discarded_result
         continuation.effect_returns := true

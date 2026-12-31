@@ -10,7 +10,7 @@
         let signal = self.effect_signal
         # The shape lowerings keep the native stack bounded, but drop what a
         # statement computes before a request. Frames take those computations.
-        if self.resumable_handle(node, kind) and self.handle_keeps_operands(node, kind):
+        if not self.split_remainder and self.resumable_handle(node, kind) and self.handle_keeps_operands(node, kind):
             let framed = self.framed_handle(node, kind)
             if framed is Operand:
                 return Ok(framed)
@@ -92,7 +92,10 @@
 
     # Whether a routine, or one that it calls, performs a suspending operation.
     fn resumable_performs(self, node: Node, frames: ResumableFrames, visited: set[string]) -> bool:
-        if self.held_operand(node) is HeldOperand or self.resumable_enclosed(node, frames):
+        # The shape lowerings ask this too, outside a frame, about the calls
+        # that they must not leave without a handler.
+        let framing = self.resumable is ResumableFrames
+        if self.held_operand(node) is HeldOperand or framing and self.resumable_enclosed(node, frames):
             return false
         if node.kind == 'ClassMemberAccess' and node.children.len() != 0:
             let call = node.children.get(0)
@@ -106,7 +109,7 @@
         if node.kind == 'CallExpression' and node.value not in visited:
             let target = self.signatures.get(qualified(self.scope, node.value))
             # Such a call runs in a child frame, which adds a state to this one.
-            if target is Signature and self.resumable_reaches(target, frames):
+            if framing and target is Signature and self.resumable_reaches(target, frames):
                 return true
             if target is Signature and user_effects(target):
                 visited.add(node.value)

@@ -3,6 +3,10 @@
     fn resumable_admissible(self, node: Node, frames: ResumableFrames) -> bool:
         if node.kind == 'LambdaExpression':
             return not has_callable_user_effects(self.node_kind(node))
+        # The other lowerings write these for a `finally` that they run
+        # themselves. A frame that is discarded would not run it.
+        if node.kind in ['EffectCleanup', 'EffectBoundTry']:
+            return false
         if self.resumable_enclosed(node, frames):
             return true
         if node.kind in ['HandleExpression', 'AwaitExpression']:

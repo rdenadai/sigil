@@ -82,6 +82,10 @@
             self.check_decorator_value(missing, node, diagnostic, `decorated function '{name}' called before initialization`)
 
     fn call_value(self, node: Node, slot: StorageSlot, closure_kind: string) -> Result[Operand, CodegenError]:
+        if has_callable_user_effects(closure_kind):
+            let framed = try self.frame_closure_call(node, slot, closure_kind)
+            if framed is Operand:
+                return Ok(framed)
         if has_callable_user_effects(closure_kind) and self.frame_value_call(node, slot, closure_kind):
             return self.call_frame_value(node, slot, closure_kind)
         let parts = callable_parts(closure_kind)

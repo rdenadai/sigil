@@ -68,13 +68,16 @@
         let declares = node.kind == 'FunctionDeclaration'
         if declares and nested:
             others.add(node.value)
+            if self.suspending_kind(self.node_kind(node), frames):
+                frames.closures.add(node.value)
         for child in node.children:
             self.collect_callable_names(child, frames, others, nested or declares)
 
     # Whether this call reads a value that may suspend.
     fn may_call_value(self, node: Node, frames: ResumableFrames) -> bool:
-        return (node.kind == 'CallExpression' and frames.targets.len() != 0 and node.value in frames.callables and
-                not self.signatures.contains(qualified(self.scope, node.value)))
+        if node.kind != 'CallExpression' or self.signatures.contains(qualified(self.scope, node.value)):
+            return false
+        return node.value in frames.closures or frames.targets.len() != 0 and node.value in frames.callables
 
     # `handle f()`, where f is a value: the computation is a function that only
     # returns the call, with the value and the arguments as its parameters.
@@ -153,6 +156,48 @@
             names.append(node.value)
         for child in node.children:
             self.read_locals(child, names, seen)
+
+    # A call of a local function runs as a child frame: a routine that takes
+    # what the function captured as more parameters.
+    fn frame_closure_call(self, node: Node, slot: StorageSlot, closure_kind: string) -> Result[Option[Operand], CodegenError]:
+        let frames = self.resumable
+        let declared = self.local_callables.get(slot.address)
+        if frames is not ResumableFrames or frames.blocked or declared is not LocalCallable:
+            return Ok(None)
+        let captures = self.closure_captures.get(declared.label)
+        let written = declared.signature
+        if (captures is not LocalCaptures or self.substitutions.len() != 0 or written.asynchronous or
+            written.generator_element != '' or self.has_precondition(written) or
+            node.children.len() != written.parameters.len()):
+            return Ok(None)
+        for child in node.children:
+            if child.kind in ['NamedArgument', 'SpreadExpression']:
+                return Ok(None)
+        let start = self.managed_slots.len()
+        let closure = self.hold_argument(self.load_slot(slot, closure_kind))
+        let environment = self.output(`extractvalue {CALLABLE_VALUE} {closure.value}, 1`)
+        let parameters = [...written.parameters]
+        let kinds = written.parameter_types.clone()
+        let arguments: list[Node] = [...node.children]
+        for index in 0..captures.names.len():
+            let kind = captures.slots.get(index).kind
+            let address = self.output(`getelementptr inbounds {captures.shape}, ptr {environment}, i32 0, i32 {index}`)
+            let alias = `@capture{self.next_label()}`
+            self.values.set(alias, StorageSlot { kind: kind, address: address })
+            parameters.append(Node('Parameter', captures.names.get(index), node.token, []))
+            kinds.append(kind)
+            arguments.append(Node('EffectValueRead', alias, node.token, []))
+        let name = `.closure{declared.label.slice(1, declared.label.len())}`
+        let routine = Signature(name, written.token, parameters, kinds, written.return_type, written.body, written.generics)
+        routine.module_name := self.scope
+        routine.effects := callable_effects(closure_kind)
+        let call = Node('CallExpression', name, node.token, arguments)
+        for statement in routine.body:
+            if not self.resumable_clause(statement, frames):
+                return Err(unsupported(node))
+        let result = try self.emit_resumable_call(call, routine)
+        self.release_temporaries(start)
+        return Ok(result)
 
     fn frame_value_call(self, node: Node, slot: StorageSlot, closure_kind: string) -> bool:
         let frames = self.resumable

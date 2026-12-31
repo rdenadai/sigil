@@ -303,6 +303,7 @@
                                      self.element_types, self.native_declarations, self.global_slots)
         if provider is ScalarFunction:
             emitter.substitutions := provider.substitutions
+        emitter.split_remainder := self.split_remainder
         return emitter
 
     fn handle_provider_suspension(self, node: Node, clause: Node, kind: string) -> Result[Operand, CodegenError]:

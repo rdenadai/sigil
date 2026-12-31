@@ -384,6 +384,8 @@ class ResumableFrames:
     # The named functions that a value of a suspending type can be.
     pub targets: list[Signature] = []
     pub callables: set[string] = {}
+    # The local functions whose calls can suspend.
+    pub closures: set[string] = {}
     pub blocked: bool = false
     pub decorated: bool = false
     pub direct: bool = false
@@ -402,6 +404,7 @@ class ResumableFrames:
         other.root := self.root
         other.targets := self.targets
         other.callables := self.callables
+        other.closures := self.closures
         other.blocked := self.blocked
         other.decorated := self.decorated
         return other
@@ -460,6 +463,9 @@ class ScalarFunction:
     staged_abort: string = ''
     feedback_tail: Option[Node] = None
     consuming_resumes: set[string] = {}
+    # The code after a request that a lowering split off. A `finally` around it
+    # can be written apart from the statements, where frames do not see it.
+    split_remainder: bool = false
     replaced_call: Option[Token] = None
     forwarded_value: Option[Operand] = None
     replaced_perform: Option[Token] = None
@@ -467,6 +473,8 @@ class ScalarFunction:
     effect_catch_kind: string = ''
     values: map[string, StorageSlot] = {}
     local_callables: map[string, LocalCallable] = {}
+    # What each local function captured, by its label.
+    closure_captures: map[string, LocalCaptures] = {}
     effect_lambdas: map[string, Signature] = {}
     effect_receivers: map[string, string] = {}
     effect_factory_bindings: set[string] = {}
