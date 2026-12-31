@@ -430,9 +430,10 @@ fn main() -> None:
     run_with_asan(tmp_path, source, expected)
 
 
-def test_native_frames_reject_a_local_function_as_a_value(native_codegen: Path, tmp_path: Path) -> None:
-    program = tmp_path / "local.sl"
-    program.write_text(
+def test_native_frames_run_a_local_function_passed_as_a_value(
+    native_codegen: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    source = (
         PICK
         + ASK
         + """
@@ -443,10 +444,9 @@ fn build(n: int32) -> int32 & {Choice}:
 """
         + TWICE
     )
-    command = [str(native_codegen), "build", "--build-dir", str(tmp_path / "build"), str(program)]
-    finished = subprocess.run(command, cwd=ROOT, capture_output=True, text=True, check=False, timeout=120)
-    assert finished.returncode != 0
-    assert "Native codegen has no lowering" in finished.stdout + finished.stderr
+    expected = reference_output(tmp_path, source)
+    monkeypatch.setenv("SIGIL_STANDALONE_E2E", str(native_codegen))
+    run_with_asan(tmp_path, source, expected)
 
 
 SPLIT_CASES = {
