@@ -52,13 +52,42 @@
         return Ok(constant(number, kind))
 
     fn expression(self, node: Node) -> Result[Option[Term], Gap]:
-        if self.depth >= MOST_NESTING:
-            self.too_deep := true
-            return Err(gap_at(node, TOO_DEEP))
+        return self.followed(node, AS_EXPRESSION)
+
+    # Follow what may be inside itself any number of times, on a new stack when this one gets full.
+    fn followed(self, node: Node, step: int64) -> Result[Option[Term], Gap]:
         self.depth += 1
-        let found = self.dispatch(node)
+        let found = self.depth - self.stack_start >= STACK_DEPTH ? self.apart(node, step) : self.take(node, step)
         self.depth -= 1
         return found
+
+    fn take(self, node: Node, step: int64) -> Result[Option[Term], Gap]:
+        if step == AS_EXPRESSION:
+            return self.dispatch(node)
+        if step == AS_STATEMENT:
+            try self.run_statement(node)
+        else:
+            try self.run_branches(node, step)
+        return Ok(None)
+
+    # A generator runs on a stack of its own.
+    fn on_new_stack(self, node: Node, step: int64) -> Iterator[Result[Option[Term], Gap]]:
+        let start = self.stack_start
+        self.stack_start := self.depth
+        let found = self.take(node, step)
+        self.stack_start := start
+        yield found
+
+    fn apart(self, node: Node, step: int64) -> Result[Option[Term], Gap]:
+        let results: list[Result[Option[Term], Gap]] = []
+        let _ = self.collect_apart(node, step, results)
+        return results.get(0)
+
+    # A loop over a generator needs a function that can return an `Error`.
+    fn collect_apart(self, node: Node, step: int64, results: list[Result[Option[Term], Gap]]) -> Result[None, Error]:
+        for found in self.on_new_stack(node, step):
+            results.append(found)
+        return Ok(None)
 
     fn dispatch(self, node: Node) -> Result[Option[Term], Gap]:
         self.steps += 1

@@ -112,6 +112,10 @@
         return Ok(None)
 
     fn statement(self, node: Node) -> Result[None, Gap]:
+        let _ = try self.followed(node, AS_STATEMENT)
+        return Ok(None)
+
+    fn run_statement(self, node: Node) -> Result[None, Gap]:
         let kind = node.kind
         if kind == 'VariableDeclaration' or kind == 'ConstantDeclaration':
             let values: list[Node] = []
@@ -134,7 +138,7 @@
         if kind == 'DestructuringDeclaration' or kind == 'DestructuringAssignment':
             return self.destructure(node)
         if kind == 'ConditionalStatement':
-            return self.conditional(node.children, 0)
+            return self.run_branches(node, 0)
         if kind == 'LoopStatement' or kind == 'ForStatement':
             return self.follow_loop(node)
         if kind == 'BreakStatement' or kind == 'ContinueStatement':
@@ -184,7 +188,8 @@
         self.unwatch(watched)
         return Ok(None)
 
-    fn conditional(self, branches: list[Node], index: int64) -> Result[None, Gap]:
+    fn run_branches(self, node: Node, index: int64) -> Result[None, Gap]:
+        let branches = node.children
         if index >= branches.len():
             return Ok(None)
         let branch = branches.get(index)
@@ -198,7 +203,7 @@
             try self.statements(block_of([branch.children.get(1)]))
         self.other_way(made)
         if self.path != 'false':
-            try self.conditional(branches, index + 1)
+            let _ = try self.followed(node, index + 1)
         let _ = self.join_ways(made)
         return Ok(None)
 

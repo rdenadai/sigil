@@ -495,8 +495,6 @@ export fn followed_conditions(program: Program, subject: Subject, proven: set[st
                            follower.has_loop, follower.uses, follower.rests, subject.unit)
     found.checks := follower.checks
     found.traps := follower.traps
-    if follower.too_deep:  # Whatever call it was in, the whole function is what has no translation.
-        return FollowResult(found, gap_at(subject.node, TOO_DEEP))
     return FollowResult(found, gap)
 
 # The conditions of a function, or why a part of it has no translation.

@@ -19,11 +19,13 @@ from verification_script import tag_of, length_of, same_term, literal_number, lo
 
 # Enough for a long function, and a bound for calls that repeat their work in each other.
 const MOST_STEPS: int64 = 20000
-# A follower runs on the 1 MiB stack of a task. A compiler built without optimization overflows it near 800
-# expressions inside each other, so stop well before that.
-const MOST_NESTING: int64 = 600
+# A follower runs on the 1 MiB stack of a task, which a compiler built without optimization overflows near 800
+# expressions inside each other. So it takes a new stack each time it gets this much deeper.
+const STACK_DEPTH: int64 = 200
+# What `followed` follows: one of these, or the branches of a condition from this index on.
+const AS_EXPRESSION: int64 = -2
+const AS_STATEMENT: int64 = -1
 const CALL_DEPTH: int64 = 2
-const TOO_DEEP: string = 'an expression that nests too deeply'
 # Where a list of which only the type is known is: a variable, a record, or
 # another list, whose elements it shares.
 const SHARED: int64 = 0
@@ -392,7 +394,8 @@ export class Follower:
     subject_target: Option[Target] = None
     entry_measure: Option[Term] = None
     depth: int64 = 0
-    pub too_deep: bool = false
+    # The depth at which the stack that runs now started.
+    stack_start: int64 = 0
     # The measure and the source of the function whose definition is read.
     defined_measure: Option[Term] = None
     defined_source: string = ''
