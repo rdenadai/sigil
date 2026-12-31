@@ -107,7 +107,8 @@
             return true
         if self.signatures.contains(qualified(self.scope, node.value)):
             return false
-        return node.value in frames.closures or frames.targets.len() != 0 and node.value in frames.callables
+        return (node.value in frames.closures or
+                (frames.targets.len() != 0 or frames.closures.len() != 0) and node.value in frames.callables)
 
     # `handle f()`, where f is a value: the computation is a function that only
     # returns the call, with the value and the arguments as its parameters.
@@ -192,17 +193,29 @@
     fn frame_closure_call(self, node: Node, slot: StorageSlot, closure_kind: string) -> Result[Option[Operand], CodegenError]:
         let frames = self.resumable
         let declared = self.local_callables.get(slot.address)
-        if frames is not ResumableFrames or declared is not LocalCallable:
+        if frames is not ResumableFrames or declared is not LocalCallable or not self.frames_closure(node, declared):
             return Ok(None)
-        let captures = self.closure_captures.get(declared.label)
+        return self.run_closure_frame(node, slot, closure_kind, declared)
+
+    # Whether this call of a local function can run as a child frame.
+    fn frames_closure(self, node: Node, declared: LocalCallable) -> bool:
         let written = declared.signature
-        if (captures is not LocalCaptures or self.substitutions.len() != 0 or written.asynchronous or
-            written.generator_element != '' or self.has_precondition(written) or
+        if (not self.closure_captures.contains(declared.label) or self.substitutions.len() != 0 or
+            written.asynchronous or written.generator_element != '' or self.has_precondition(written) or
             node.children.len() != written.parameters.len()):
-            return Ok(None)
+            return false
         for child in node.children:
             if child.kind in ['NamedArgument', 'SpreadExpression']:
-                return Ok(None)
+                return false
+        return true
+
+    fn run_closure_frame(self, node: Node, slot: StorageSlot, closure_kind: string,
+                         declared: LocalCallable) -> Result[Option[Operand], CodegenError]:
+        let frames = self.resumable
+        let captures = self.closure_captures.get(declared.label)
+        let written = declared.signature
+        if frames is not ResumableFrames or captures is not LocalCaptures:
+            return Err(unsupported(node))
         let start = self.managed_slots.len()
         let closure = self.hold_argument(self.load_slot(slot, closure_kind))
         let environment = self.output(`extractvalue {CALLABLE_VALUE} {closure.value}, 1`)
@@ -254,7 +267,7 @@
                 continue
             let held = self.bound_value(slot.address)
             let name = routine.parameters.get(index).value
-            if held is BoundCallable and not self.assigns(routine.body, name):
+            if held is BoundCallable:
                 found.set(name, held)
         return found
 
@@ -298,7 +311,13 @@
             let entry = bound.get(name)
             let slot = self.values.get(name)
             if entry is BoundCallable and slot is StorageSlot:
-                self.install_bound(slot.address, entry)
+                let body = self.source_body
+                if body is list[Node] and self.assigns(body, name):
+                    self.written_callables.set(slot.address, entry)
+                    self.closure_captures.set(entry.declared.label, entry.captures)
+                    self.closure_inner.set(entry.declared.label, entry.inner)
+                else:
+                    self.install_bound(slot.address, entry)
 
     fn assigns(self, body: list[Node], name: string) -> bool:
         for node in body:
@@ -309,6 +328,161 @@
             if self.assigns(node.children, name):
                 return true
         return false
+
+    # Like `names_itself`, without the text of a literal that spells the name.
+    fn refers_to(self, body: list[Node], name: string) -> bool:
+        for node in body:
+            if node.value == name and not node.kind.ends_with('Literal') or self.refers_to(node.children, name):
+                return true
+        return false
+
+    # The places that declare a name and the values that are written to it. False
+    # when the name is used in a way that could bind it to something else.
+    fn name_writes(self, body: list[Node], name: string, declared: list[Node], written: list[Node]) -> bool:
+        for node in body:
+            if node.kind in ['DestructuringDeclaration', 'DestructuringAssignment']:
+                if self.names_itself([node], name):
+                    return false
+            if node.kind == 'AssignmentExpression' and node.children.len() != 0:
+                let target = node.children.get(0)
+                if target.kind == 'Identifier' and target.value == name:
+                    if node.children.len() != 2:
+                        return false
+                    written.append(node.children.get(1))
+                else if target.kind != 'Identifier' and self.names_itself([target], name):
+                    return false
+            if node.value == name and not node.kind.ends_with('Literal'):
+                if node.kind in ['VariableDeclaration', 'FunctionDeclaration']:
+                    declared.append(node)
+                else if node.kind not in ['Identifier', 'CallExpression']:
+                    return false
+            if not self.name_writes(node.children, name, declared, written):
+                return false
+        return true
+
+    # Every function that a written variable or parameter can hold, or false
+    # when one of them is not known.
+    fn written_values(self, name: string, kind: string, found: WrittenCallables, seen: set[string]) -> bool:
+        if name in seen:
+            return true
+        seen.add(name)
+        let body = self.source_body
+        let slot = self.values.get(name)
+        if body is not list[Node] or slot is not StorageSlot or slot.kind != kind:
+            return false
+        let declared: list[Node] = []
+        let written: list[Node] = []
+        if not self.name_writes(body, name, declared, written):
+            return false
+        let initial = self.written_callables.get(slot.address)
+        if initial is BoundCallable:
+            if declared.len() != 0:
+                return false
+            found.add_closure(initial.declared)
+        else:
+            if declared.len() != 1:
+                return false
+            let declaration = declared.get(0)
+            if declaration.kind != 'VariableDeclaration' or declaration.children.len() == 0:
+                return false
+            written.append(declaration.children.get(declaration.children.len() - 1))
+        for value in written:
+            if value.kind != 'Identifier' or not self.written_value(value.value, kind, found, seen):
+                return false
+        return true
+
+    fn written_value(self, name: string, kind: string, found: WrittenCallables, seen: set[string]) -> bool:
+        let body = self.source_body
+        if body is not list[Node]:
+            return false
+        let slot = self.values.get(name)
+        if slot is not StorageSlot:
+            return self.written_named(name, kind, found)
+        let held = self.local_callables.get(slot.address)
+        if held is not LocalCallable:
+            return self.written_values(name, kind, found, seen)
+        let declared: list[Node] = []
+        let written: list[Node] = []
+        if (slot.kind != kind or not self.name_writes(body, name, declared, written) or written.len() != 0 or
+            declared.len() > 1):
+            return false
+        found.add_closure(held)
+        return true
+
+    fn written_named(self, name: string, kind: string, found: WrittenCallables) -> bool:
+        let target = self.signatures.get(qualified(self.scope, name))
+        let parts = callable_parts(kind)
+        if (target is not Signature or target.module_name != self.scope or target.generics.names.len() != 0 or
+            target.asynchronous or target.c_import_name != '' or target.generator_element != '' or
+            target.measure_group != '' or self.has_precondition(target) or
+            parts.len() != target.parameter_types.len() + 1 or parts.get(parts.len() - 1) != target.return_type):
+            return false
+        for index in 0..target.parameter_types.len():
+            if parts.get(index) != target.parameter_types.get(index):
+                return false
+        for known in found.named:
+            if known.name == target.name:
+                return true
+        found.named.append(target)
+        return true
+
+    # A call through a written variable or parameter that may hold a local
+    # function. The function pointer picks which of the written values runs.
+    fn frame_reassigned_call(self, node: Node, slot: StorageSlot, closure_kind: string) -> Result[Option[Operand], CodegenError]:
+        let frames = self.resumable
+        if (frames is not ResumableFrames or frames.direct or frames.decorated or node.kind != 'CallExpression' or
+            self.local_callables.contains(slot.address) or junction_kind(self.node_kind(node))):
+            return Ok(None)
+        let lexical = self.values.get(node.value)
+        if lexical is not StorageSlot or lexical.address != slot.address:
+            return Ok(None)
+        for child in node.children:
+            if child.kind in ['NamedArgument', 'SpreadExpression']:
+                return Ok(None)
+        let found = WrittenCallables([], [])
+        if not self.written_values(node.value, closure_kind, found, {}) or found.closures.len() == 0:
+            return Ok(None)
+        # A function that calls itself needs a value that is known to be its own.
+        for declared in found.closures:
+            if (not self.frames_closure(node, declared) or
+                self.refers_to(declared.signature.body, declared.signature.name)):
+                return Ok(None)
+        let start = self.managed_slots.len()
+        let closure = self.hold_argument(self.load_slot(slot, closure_kind))
+        let target = self.output(`extractvalue {CALLABLE_VALUE} {closure.value}, 0`)
+        let kind = self.node_kind(node)
+        let answer = kind == 'none' ? '' : self.entry_slot(self.layouts.llvm_type(kind))
+        let id = self.next_label()
+        let done = `written_done{id}`
+        for index in 0..found.closures.len():
+            let declared = found.closures.get(index)
+            let matched = self.output(`icmp eq ptr {target}, {declared.label}`)
+            self.lines.append(`    br i1 {matched}, label %written_hit{id}_{index}, label %written_miss{id}_{index}`)
+            self.lines.append(`written_hit{id}_{index}:`)
+            let result = try self.run_closure_frame(node, slot, closure_kind, declared)
+            if result is not Operand:
+                return Err(unsupported(node))
+            self.keep_answer(answer, result)
+            self.lines.append(`    br label %{done}`)
+            self.lines.append(`written_miss{id}_{index}:`)
+        for index in 0..found.named.len():
+            let candidate = found.named.get(index)
+            let wrapper = try self.define_callable_wrapper(candidate, symbol(candidate.module_name, candidate.name), node)
+            let matched = self.output(`icmp eq ptr {target}, {wrapper}`)
+            self.lines.append(`    br i1 {matched}, label %named_hit{id}_{index}, label %named_miss{id}_{index}`)
+            self.lines.append(`named_hit{id}_{index}:`)
+            let direct = Node('CallExpression', candidate.name, node.token, node.children)
+            let result = try self.emit_resumable_call(direct, candidate)
+            self.keep_answer(answer, result)
+            self.lines.append(`    br label %{done}`)
+            self.lines.append(`named_miss{id}_{index}:`)
+        # Every write of the value is one of the functions above.
+        self.lines.append('    call void @llvm.trap()')
+        self.lines.append('    unreachable')
+        self.lines.append(`{done}:`)
+        let value = kind == 'none' ? '' : self.output(`load {self.layouts.llvm_type(kind)}, ptr {answer}`)
+        self.release_temporaries(start)
+        return Ok(Operand { kind: kind, value: value, owned: self.needs_storage(kind) })
 
     # `let f = local` and `let f = object.method` in a frame: a binding that is
     # never written again keeps what its value calls.
