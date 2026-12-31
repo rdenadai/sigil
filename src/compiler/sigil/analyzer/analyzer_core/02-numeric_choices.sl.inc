@@ -125,9 +125,22 @@
     # A declaration, an argument or a result gives a literal expression its type.
     fn place_literal_expression(self, node: Node, expected: string, actual: string) -> string:
         let single = literal_expression(node)
+        let place = self.refinement_storage_hint(expected)
+        let payload = place
+        loop self.records.base(payload) == 'Option':
+            payload := self.records.arguments(payload).get(0)
+        let members: list[string] = self.records.base(payload) == 'Union' ? self.records.arguments(payload) : []
         if not single and not literal_choice(node):
+            # A literal takes int8 where that is the one integer member of a
+            # union and no other member takes the literal.
+            if members.contains('int8') and not members.contains('byte') and not payload.contains('$'):
+                return self.narrow_choice_operand(payload, actual, node)
             return actual
-        let target = literal_target(self.records, self.refinement_storage_hint(expected))
+        let target = literal_target(self.records, place)
+        # Without a bit operator, a union keeps the member that it gives a single literal.
+        if (members.len() > 0 and target == 'int8' and not has_bit_operator(node) and
+            (members.contains('byte') or self.records.accepts(payload, actual))):
+            return actual
         if target not in ['int8', 'int32', 'int64', 'float32', 'float64']:
             return actual
         # Arithmetic alone already takes a float type where it is typed.

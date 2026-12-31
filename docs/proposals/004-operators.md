@@ -103,7 +103,10 @@ does at run time:
 
 A `byte` still takes no integer literals, and beside one the literals keep their own type. A float
 type takes the value computed as an `int64`. A union that holds `int32` keeps the literals `int32`;
-one that holds `int64` or `int8` gives them that type. Without a type to take, as in
+one that holds `int64` or `int8` gives them that type.
+Where `int8` is the only integer member of a union, a single literal takes it too, as in
+`let u: Union[int8, string] = 127`, and a value outside `int8` is `E0380`. A literal that another
+member already takes keeps that member, and with `byte` beside `int8` the literal stays an error. Without a type to take, as in
 `print(1 << 40)`, the literals keep their own type and a wrong count traps at run time.
 Postfix updates return the old value, then
 store the checked integer or floating-point increment/decrement.
@@ -264,3 +267,6 @@ total++
   `[n, -1 >> 1]` with an `int64` `n` now holds `int64.highest()`, not `2147483647`, and a literal
   expression that does not fit an `int32` value beside it in a list, set, map or range is `E0380`,
   where it trapped at run time.
+- Stated that an integer literal takes `int8` where it is the only integer member of a union (#834).
+  It was `E0300`. A literal or a literal arithmetic that a float or a wider integer member takes
+  keeps that member.

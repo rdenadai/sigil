@@ -422,3 +422,65 @@ def test_a_written_collection_keeps_the_range_of_the_other_side(tmp_path: Path) 
     result = run_program(tmp_path, source)
     assert result.returncode != 0
     assert "E0380" in result.stderr, result.stderr
+
+
+def test_a_literal_takes_the_one_integer_member_of_a_union(tmp_path: Path) -> None:
+    source = """
+    record Held:
+        v: Union[int8, string]
+
+    fn show(x: Union[int8, string]) -> None:
+        match x:
+            n: int8 => print(n)
+            s: string => print(s)
+
+    fn back() -> Union[int8, string]:
+        return -128
+
+    fn main() -> None:
+        let a: Union[int8, string] = 127
+        show(a)
+        show(127)
+        show(back())
+        show(Held { v: 5 }.v)
+        show(true ? 6 : 'a')
+        let xs: list[Union[int8, string]] = [7, 'a', 8 + 1]
+        for x in xs:
+            show(x)
+        let held: Option[Union[int8, string]] = 9
+        show(held ?? 'none')
+    """
+    run_with_asan(tmp_path, source, "127\n127\n-128\n5\n6\n7\na\n9\n9\n")
+
+
+@pytest.mark.parametrize(
+    "union, member, value",
+    [
+        ("Union[int8, float64]", "float64", "5"),
+        ("Union[int8, float64]", "float64", "1 + 2"),
+        ("Union[int8, float64]", "int8", "1 << 3"),
+        ("Union[int8, int64]", "int64", "5"),
+        ("Union[int8, int32]", "int32", "5"),
+        ("Union[float32, string]", "float32", "1.5"),
+    ],
+)
+def test_a_union_keeps_the_member_that_it_gave_a_literal(tmp_path: Path, union: str, member: str, value: str) -> None:
+    source = f"fn main() -> None:\n    let u: {union} = {value}\n    match u:\n"
+    source += f"        a: {member} => print('yes')\n        _ => print('no')\n"
+    assert run_program(tmp_path, source).stdout == "yes\n"
+
+
+@pytest.mark.parametrize(
+    "union, value, code",
+    [
+        ("Union[int8, string]", "128", "E0380"),
+        ("Union[int8, string]", "-129", "E0380"),
+        ("Union[int8, string]", "3000000000", "E0380"),
+        ("Union[int8, byte]", "5", "E0300"),
+        ("Union[int8, byte]", "2 + 3", "E0300"),
+    ],
+)
+def test_a_union_member_bounds_its_literal(tmp_path: Path, union: str, value: str, code: str) -> None:
+    result = run_program(tmp_path, f"fn main() -> None:\n    let u: {union} = {value}\n    print(u)\n")
+    assert result.returncode != 0
+    assert code in result.stderr, result.stderr

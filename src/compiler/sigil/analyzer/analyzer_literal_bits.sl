@@ -16,7 +16,7 @@ fn literal_integers(node: Node) -> bool:
     return (node.kind == 'BinaryExpression' and (node.token.kind in BITS or node.token.kind in ARITHMETIC) and
             literal_integers(node.children.get(0)) and literal_integers(node.children.get(1)))
 
-fn has_bit_operator(node: Node) -> bool:
+export fn has_bit_operator(node: Node) -> bool:
     if node.kind == 'BinaryExpression' and node.token.kind in BITS:
         return true
     for child in node.children:
