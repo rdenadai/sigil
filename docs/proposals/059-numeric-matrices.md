@@ -72,6 +72,9 @@ Supported v1 numeric element types are `int8`, `int32`, `int64`, `float32`, and 
 `bool` is supported for boolean masks with logical operations, not numeric
 arithmetic. `byte`, `complex`, and other types are future decisions.
 
+> **Accepted change, not implemented:** [byte matrices](#accepted-extension-byte-matrices) add the element
+> type `byte`.
+
 > **Accepted change, not implemented:** [SEP-095](095-complex-numbers-as-elements.md) adds `complex`
 > elements, with their results and errors, and lets a `float64` value or matrix stand beside complex
 > ones without `convert`. Today only the five real types are numeric.
@@ -760,6 +763,95 @@ specified arithmetic, error, and ownership behavior.
 - Automatically converting every numeric operand to `float64` is convenient
   but can silently lose integer precision and ignores an explicit element type.
 
+## Accepted extension: byte matrices
+
+> Accepted on 2026-12-31, **not implemented**. The rest of this page describes what the compiler does.
+
+`Matrix[byte]` stores one unsigned byte per element, for images, audio, and large matrices. A
+4096 x 4096 RGBA image takes 64 MiB, and 256 MiB as `Matrix[int32]`.
+
+```sigil
+import std.numbers.matrix as matrix
+
+fn main() -> Result[None, Error]:
+    let image: Matrix[byte] = m![[10, 200], [30, 40]]
+    let darker: Matrix[byte] = image - 10        # [[0, 190], [20, 30]]
+    print(image.sum())                           # 280, an int64
+    let wide = try image.convert[int32]()
+    print(wide + wide)                           # [[20, 400], [60, 80]], a Matrix[int32]
+    print(darker + 100)                          # stops: 190 + 100 does not fit in byte
+    return Ok(None)
+```
+
+### Contract
+
+`byte` is a numeric element type like the others. The rules of this proposal apply, except as follows.
+
+- **Construction.** `m![...]`, typed constructors (`matrix.zeros[byte](shape)`), and the conversions
+  from collections work when the element type is `byte`. It is never inferred: `matrix.from_list` of a
+  `list[byte]` with no expected type still gives a `Matrix[float64]`.
+- **Literals.** An integer literal from 0 to 255 takes the type `byte`, as in `let c: byte = 255`. Any
+  other is `E0380`. This relies on the same rule for scalars, a separate change to
+  [SEP-003](003-primitive-types.md), which today gives a `byte` only byte literals.
+- **Indexing.** `get` returns a `byte` and `set` takes one.
+- **Element-wise.** `+`, `-`, and `*` of two byte matrices give a `Matrix[byte]`. A result below 0 or
+  above 255 stops the program, or is an `Err` from `matrix.add`, `subtract`, and `multiply`. `/` gives
+  `Matrix[float64]`. `negate` is an error (`E0300`), as `-` is for a `byte`. The float functions need
+  `convert`. Comparisons, `where`, `minimum`, `maximum`, `clip`, sorting, and searching keep their rules.
+- **Scalars and mixing.** The other operand is a byte matrix, a `byte`, or a literal that fits. Every
+  other type needs `convert` (`E0300`), also `int32` and `int8`. A scalar `byte` still widens to `int32`
+  in arithmetic without a matrix, so `m + (b + c)` needs `byte(b + c)`.
+- **Reductions.** `sum`, `prod`, `cumsum`, and `cumprod` give `int64`, or a `Matrix[int64]`, with checked
+  overflow. `min`, `max`, `median` and `quantile` follow the rules of the other integer types,
+  as do `mean`, `var`, and `std`. `argmin` and `argmax` give `int64`.
+- **`matmul`.** Two byte matrices give a `Matrix[int32]`, added and checked in `int32`. An inner length
+  up to 33025 cannot overflow.
+- **Conversions.** `convert[byte]()` is checked: a fraction, NaN, or a value outside 0 to 255 is an `Err`
+  with the reason `Conversion`. Nothing rounds or saturates:
+  `m.round().clip(0.0, 255.0).convert[byte]()` says both. From `byte`, every numeric type is exact.
+- **Other modules.** `std.numbers.stats` ([SEP-087](087-statistics.md), [SEP-106](106-matrix-axis-statistics-and-histograms.md))
+  accepts byte matrices, and `std.numbers.linalg` ([SEP-089](089-linear-algebra.md)) computes them in
+  `float64`. `transform` and `zip` ([SEP-105](105-matrix-scalar-mapping.md)) accept `byte` as an
+  element and as a result.
+- **Ownership and errors.** As for every matrix. Messages name `byte`:
+  `matrix +: integer overflow at [0, 1]: 200 + 100 does not fit in byte`.
+
+### Implementation and performance
+
+The runtime already has a byte code for lists that a matrix is built from. It becomes an element type:
+add `byte` to `MATRIX_ELEMENTS`, and `uint8_t` kernels to `src/runtime/matrix/`. Storage is one byte per
+element, a quarter of `int32` and an eighth of `float64`. Checked loops need not use vector
+instructions, so no speed gain is promised. Before the status changes, record in `tests/benchmarks/`
+the time and peak memory of `+`, `sum`, and `matmul` for `byte` and `int32` on the same shapes, in
+normal and optimized builds. Element-wise `byte` must not be slower than `int32`.
+
+### Validation
+
+Native and AddressSanitizer tests of each operation at 0, 1, 254, and 255, both overflow directions,
+broadcasting, empty and rank-zero shapes, every conversion with its first value outside the range,
+`E0300` and `E0380` cases, reductions above 255, and `matmul` at inner lengths 33025 and 33026. Compare
+results with NumPy computed in a wider type.
+
+### Not included
+
+Saturating or wrapping operations, bit operators on matrices, byte lanes of
+[SEP-052](052-simd-vector-types.md), and a change of the `Matrix[int32]` pixels of
+[SEP-115](115-still-image-png.md) or the `float64` samples of [SEP-116](116-wav-pcm-audio.md).
+
+### Decisions for review
+
+All recommendations were accepted on 2026-12-31 as the contract above. Each can still change before
+implementation.
+
+| Question | Decision and trade-off | Other choices |
+| --- | --- | --- |
+| Result of `+ - *`? | `byte`, checked: keeps the memory and the rule of `int8` | widen to `int32` as scalars do (four times the memory); saturate (silent, usual for images) |
+| `sum`, `prod`, `cumsum`, `cumprod`? | `int64`: a `byte` total overflows almost at once. Differs from `int8` | stay `byte`; `int32` |
+| `matmul` result? | `int32`: matches scalar widening | `int64` (twice the memory, never overflows in practice); `byte` (nearly always overflows) |
+| Mixing with other element types? | explicit `convert`, as today | widen to the other type |
+| Out of range in `convert[byte]`? | `Err`; `clip` is written by the caller | a saturating conversion |
+| `std.numbers.stats` and pixels? | stats accept bytes; `Pixels` stays `Matrix[int32]` | change `Pixels`, which breaks programs |
+
 ## References
 
 - [NumPy array objects](https://numpy.org/doc/stable/reference/arrays.html)
@@ -795,3 +887,9 @@ specified arithmetic, error, and ownership behavior.
 ### Update — 2026-12-30
 
 - Linked the accepted complex element type and promotion rules of SEP-095.
+
+### Update — 2026-12-31
+
+- Accepted [byte matrices](#accepted-extension-byte-matrices) for images, audio and large matrices: the
+  element type `byte` with checked element-wise results, `int64` totals and `int32` products. Not
+  implemented. Existing programs do not change.
