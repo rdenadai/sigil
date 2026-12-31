@@ -55,10 +55,23 @@ def test_native_build_reports_a_target_that_the_compiler_does_not_know(
     standalone_linker: tuple[Path, dict[str, str]], tmp_path: Path
 ) -> None:
     binary, environment = standalone_linker
-    # The runtime is named, so the build reaches the compiler and its answer about the target.
-    archive = environment.get("SIGIL_RUNTIME_ARCHIVE") or f"{binary}.runtime.a"
-    result = build(
-        binary, {**environment, "SIGIL_RUNTIME_ARCHIVE": archive}, tmp_path, "--target", "riscv64-unknown-linux-gnu"
-    )
+    # The family of the target is unknown, so the answer about the target comes
+    # before the runtime of the target.
+    without = {name: value for name, value in environment.items() if name != "SIGIL_RUNTIME_ARCHIVE"}
+    result = build(binary, without, tmp_path, "--target", "riscv64-unknown-linux-gnu")
     assert result.returncode != 0
     assert "no target" in result.stdout + result.stderr
+
+
+@pytest.mark.e2e
+def test_native_build_refuses_a_target_of_another_system(
+    standalone_linker: tuple[Path, dict[str, str]], tmp_path: Path
+) -> None:
+    binary, environment = standalone_linker
+    # The driver links the programs of Linux only.
+    archive = environment.get("SIGIL_RUNTIME_ARCHIVE") or f"{binary}.runtime.a"
+    result = build(
+        binary, {**environment, "SIGIL_RUNTIME_ARCHIVE": archive}, tmp_path, "--target", "x86_64-apple-darwin"
+    )
+    assert result.returncode != 0
+    assert "Linux targets only" in result.stdout + result.stderr
