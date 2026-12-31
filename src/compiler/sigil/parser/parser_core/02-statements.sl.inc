@@ -138,9 +138,9 @@
         loop self.contract_starts(clauses):
             body.append(try self.contract_clause())
             self.skip_blank_lines()
-        if body.len() > 0 and self.peek().kind == 'DEDENT':
-            let owner_name = clauses == 'fn' ? 'function' : 'loop'
-            return Err(ParseIssue { message: `A {owner_name} needs a statement after its contract`, token: body.get(body.len() - 1).token, code: 'E0400' })
+        let clause_count = body.len()
+        if clause_count > 0 and self.peek().kind == 'DEDENT':
+            return Err(self.contract_only_issue(body.get(clause_count - 1), clauses))
         let malformed = false
         loop self.peek().kind != 'EOF' and self.layout_depth >= block_depth:
             if self.peek().kind == 'DEDENT':
@@ -176,7 +176,14 @@
             self.skip_blank_lines()
         if self.layout_depth == block_depth:
             let _ = try self.take('DEDENT')
+        # Every statement after the clauses may have failed to parse.
+        if clause_count > 0 and body.len() == clause_count:
+            return Err(self.contract_only_issue(body.get(clause_count - 1), clauses))
         return Ok(body)
+
+    fn contract_only_issue(self, clause: Node, clauses: string) -> ParseIssue:
+        let owner_name = clauses == 'fn' ? 'function' : 'loop'
+        return ParseIssue { message: `A {owner_name} needs a statement after its contract`, token: clause.token, code: 'E0400' }
 
     fn test_decl(self, depth: int64) -> Result[Node, ParseIssue]:
         let top_level = self.layout_depth == 0
