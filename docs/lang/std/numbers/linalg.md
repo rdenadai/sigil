@@ -31,7 +31,8 @@ fn least_squares(a: AnyMatrix, b: AnyMatrix) -> Result[Matrix, LinalgError]
 fn inverse(a: AnyMatrix) -> Result[Matrix, LinalgError]
 ```
 
-`AnyMatrix` is the name of the module for a matrix of `float64`, `float32`, `int32`, or `int8`.
+`AnyMatrix` is the name of the module for a matrix of `float64`, `float32`, `int32`, `int8`, or
+`byte`.
 
 - `solve` takes a square `a`. `b` has one dimension, or a column for each question, and the answer
   has the same shape. Several questions in one call are faster than one call for each.
@@ -65,7 +66,7 @@ fn norm(a: AnyMatrix) -> float64
 
 ## Which numbers
 
-- The matrices hold `float64`, `float32`, `int32`, or `int8`. A `Matrix[int64]` needs
+- The matrices hold `float64`, `float32`, `int32`, `int8`, or `byte`. A `Matrix[int64]` needs
   `try m.convert[float64]()`, because a `float64` does not hold every one of them.
 - The answer is a `Matrix[float32]` when every matrix of the call is one, and a `Matrix[float64]`
   for all others. The compiler knows which one it is. When an argument is a `Union` of both, or the

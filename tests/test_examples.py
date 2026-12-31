@@ -43,8 +43,11 @@ RESERVED_FEATURES: dict[str, set[str]] = {
 # The native tests run these programs.
 NATIVE_SYNTAX = {"03-advanced/15j-union-syntax.sl"}
 
+# Examples of features that only the compiler written in Sigil has. The native tests run these programs.
+NATIVE_FEATURES = {"02-intermediate/24f-byte-matrices.sl": "byte matrices of the Sigil compiler"}
+
 # Map example paths to reasons for known gaps after parsing.
-SEMANTIC_FAILURES: dict[str, str] = {}
+SEMANTIC_FAILURES: dict[str, str] = {**NATIVE_FEATURES}
 
 # Each reason quotes the CodegenError message the example must stop with.
 CODEGEN_FAILURES: dict[str, str] = {}

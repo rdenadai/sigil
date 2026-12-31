@@ -13,6 +13,7 @@ from tests.e2e.native_harness import E2E_SKIP, ROOT
 from tests.test_examples import (
     CODEGEN_FAILURES,
     MODULE_SUPPORT_FILES,
+    NATIVE_FEATURES,
     NATIVE_SYNTAX,
     RESERVED_FEATURES,
     SEMANTIC_FAILURES,
@@ -29,14 +30,17 @@ EXPECTED_OUTPUTS = {entry["path"]: entry["stdout"] for entry in _EXPECTATIONS if
 def _passing_examples() -> list[object]:
     cases = []
     included = set()
-    excluded = MODULE_SUPPORT_FILES | RESERVED_FEATURES.keys() | SEMANTIC_FAILURES.keys() | CODEGEN_FAILURES.keys()
+    excluded = MODULE_SUPPORT_FILES | RESERVED_FEATURES.keys() | CODEGEN_FAILURES.keys()
+    excluded |= SEMANTIC_FAILURES.keys() - NATIVE_FEATURES.keys()
     for path in sorted(EXAMPLES_DIR.rglob("*.sl")):
         example = path.relative_to(EXAMPLES_DIR).as_posix()
         if example in excluded:
             continue
         included.add(example)
         python_only = not (os.environ.get("SIGIL_STANDALONE_EXAMPLES") or os.environ.get("SIGIL_STANDALONE_E2E"))
-        skip = pytest.mark.skipif(example in NATIVE_SYNTAX and python_only, reason="needs the Sigil compiler")
+        skip = pytest.mark.skipif(
+            (example in NATIVE_SYNTAX or example in NATIVE_FEATURES) and python_only, reason="needs the Sigil compiler"
+        )
         cases.append(pytest.param(path, id=example, marks=skip))
     expected = EXPECTED_OUTPUTS.keys() | EXPECTED_EXIT_CODES.keys()
     missing = expected - included
