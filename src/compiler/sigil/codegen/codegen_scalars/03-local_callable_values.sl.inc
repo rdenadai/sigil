@@ -47,6 +47,9 @@
         let environment = self.capture_environment(name, captures.shape, captures.values)
         self.record_closure(routine.label, captures)
         self.bind_local_callable(node.value, self.packed_callable(kind, routine.label, environment), routine)
+        let declared = self.values.get(node.value)
+        if declared is StorageSlot:
+            self.declared_closures.set(node.value, declared)
         self.track_local_suspension(node, kind, parameters, body, captures)
         return Ok(None)
 

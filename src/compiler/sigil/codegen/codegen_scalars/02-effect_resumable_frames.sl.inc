@@ -322,6 +322,9 @@
         if indirect:
             frames.callables.add(routine.parameters.get(0).value)
         frames.root := label
+        let bound = self.bound_callables(computation, routine)
+        if bound.len() != 0:
+            frames.bound.set(label, bound)
         try self.emit_resumable_function(label, routine, frames)
         for index in 0..suspending.len():
             let operation = frames.operations.get(index)
