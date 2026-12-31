@@ -76,3 +76,4 @@ testing/choices.c
 testing/values.c
 fiber/generator.c
 platform/errno.c
+platform/llvm_target.c

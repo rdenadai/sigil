@@ -215,9 +215,10 @@ of each platform in `src/runtime/platform`. A new platform is a new family in
 the adapter, a new branch for that family in LLVM and the sources of the
 platform in the runtime.
 
-Library of LLVM carries the backends it was built with. A compiler built
-against a library without the AArch64 backend cannot build for AArch64, and
-says so instead of failing in the middle of the build.
+The library of LLVM carries the backends it was built with. The C side of the
+platform asks the loader for the backend of the family and calls it through
+the pointer it finds, so the compiler links against a library without that
+backend and says so instead of failing in the middle of a build.
 
 ### Test and manage projects with the native CLI
 

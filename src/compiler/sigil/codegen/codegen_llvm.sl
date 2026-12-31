@@ -9,16 +9,7 @@ extern 'C' fn LLVMParseIRInContext(context: ptr[byte], memory: ptr[byte], module
 extern 'C' fn LLVMVerifyModule(module_ref: ptr[byte], action: int32, error: ptr[cstring]) -> int32
 extern 'C' fn LLVMDisposeModule(module_ref: ptr[byte]) -> None
 extern 'C' fn LLVMDisposeMessage(message: cstring) -> None
-extern 'C' fn LLVMInitializeX86TargetInfo() -> None
-extern 'C' fn LLVMInitializeX86Target() -> None
-extern 'C' fn LLVMInitializeX86TargetMC() -> None
-extern 'C' fn LLVMInitializeX86AsmPrinter() -> None
-extern 'C' fn LLVMInitializeAArch64TargetInfo() -> None
-extern 'C' fn LLVMInitializeAArch64Target() -> None
-extern 'C' fn LLVMInitializeAArch64TargetMC() -> None
-extern 'C' fn LLVMInitializeAArch64AsmPrinter() -> None
-extern 'C' fn dlopen(filename: ptr[byte], flags: int32) -> ptr[byte]
-extern 'C' fn dlsym(owner: ptr[byte], symbol: ptr[byte]) -> ptr[byte]
+extern 'C' fn sigilc_llvm_initialize_target(family: string) -> int32
 extern 'C' fn LLVMGetDefaultTargetTriple() -> cstring
 extern 'C' fn LLVMGetTargetFromTriple(target: ptr[byte], slot: ptr[ptr[byte]], error: ptr[cstring]) -> int32
 extern 'C' fn LLVMCreateTargetMachine(target: ptr[byte], triple: ptr[byte], cpu: ptr[byte], features: ptr[byte],
@@ -127,47 +118,18 @@ fn generate(module_ref: ptr[byte], machine: ptr[byte], scratch: ptr[byte], error
             return Err(message(error, 'LLVM object emission failed'))
     return Ok(None)
 
-# The compiler can build for a target other than the machine that runs it. LLVM keeps
-# one backend per family of processors, and the family of the triple says which one to
-# register. Some builds of the library carry only the family of their own machine, so the
-# compiler asks the loader before it calls a backend that the library may not carry.
-fn library_has(name: string) -> bool:
-    unsafe:
-        let library = dlopen(ptr[byte](), 1)
-        if library.is_null():
-            return false
-        let size = name.len() + 1
-        let buffer = calloc(size, 1)
-        if buffer.is_null():
-            return false
-        let count = snprintf(buffer, size, '%s', name)
-        let symbol = dlsym(library, buffer)
-        let found = int64(count) == name.len() and not symbol.is_null()
-        free(buffer)
-        return found
-
-# One branch per family of processors. LLVM names each family apart, and a
-# family the library does not carry cannot be built for.
+# LLVM keeps one backend per family of processors, and the family of the triple
+# says which one to register. The C side of the platform asks the library, because
+# some builds of it carry only the family of their own machine.
 fn register_target(triple: string) -> Result[None, CodegenError]:
     let family = family_of(triple)
-    if family == 'x86_64':
-        unsafe:
-            LLVMInitializeX86TargetInfo()
-            LLVMInitializeX86Target()
-            LLVMInitializeX86TargetMC()
-            LLVMInitializeX86AsmPrinter()
-        return Ok(None)
-    if family == 'aarch64':
-        # Some builds of the library carry only the family of their own machine.
-        if not library_has('LLVMInitializeAArch64TargetInfo'):
-            return Err(CodegenError { message: 'This compiler carries no AArch64 backend; build it against an LLVM that has one' })
-        unsafe:
-            LLVMInitializeAArch64TargetInfo()
-            LLVMInitializeAArch64Target()
-            LLVMInitializeAArch64TargetMC()
-            LLVMInitializeAArch64AsmPrinter()
-        return Ok(None)
-    return Err(CodegenError { message: `LLVM has no target for '{triple}'` })
+    unsafe:
+        let status = sigilc_llvm_initialize_target(family)
+        if status == 0:
+            return Err(CodegenError { message: `LLVM has no target for '{triple}'` })
+        if status < 0:
+            return Err(CodegenError { message: `The LLVM library of this compiler has no backend for '{family}'` })
+    return Ok(None)
 
 fn target_module(module_ref: ptr[byte], slot: ptr[ptr[byte]], error: ptr[cstring], scratch: ptr[byte],
                  destination: string, optimized: bool, ir_files: IrFiles, sanitize: bool,

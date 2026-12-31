@@ -149,7 +149,7 @@ GENERATOR_RUNTIME_SOURCES = (*FIBER_RUNTIME_SOURCES, "fiber/generator.c")
 
 # The errno of the platform, linked only into programs that read it. The compiler needs it to tell an
 # interrupted wait from a real failure, and no program of the language has another use for it.
-PLATFORM_RUNTIME_SOURCES = ("platform/errno.c",)
+PLATFORM_RUNTIME_SOURCES = ("platform/errno.c", "platform/llvm_target.c")
 PLATFORM_SYMBOLS = re.compile(r"^declare [^\n]*@platform_(?:errno_value|errno_interrupted)", re.MULTILINE)
 
 
