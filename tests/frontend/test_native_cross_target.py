@@ -3,15 +3,15 @@
 from pathlib import Path
 import subprocess
 
+import pytest
+
 PROGRAM = """fn main() -> None:
     let answer: int32 = 42
     print(answer)
 """
 
 
-def build(
-    binary: Path, environment: dict[str, str], folder: Path, *arguments: str
-) -> subprocess.CompletedProcess[str]:
+def build(binary: Path, environment: dict[str, str], folder: Path, *arguments: str) -> subprocess.CompletedProcess[str]:
     """Build the program of the test for the target the arguments name."""
     (folder / "main.sl").write_text(PROGRAM, encoding="utf-8")
     return subprocess.run(
@@ -24,7 +24,10 @@ def build(
     )
 
 
-def test_native_build_for_the_target_of_the_host(standalone_linker: tuple[Path, dict[str, str]], tmp_path: Path) -> None:
+@pytest.mark.e2e
+def test_native_build_for_the_target_of_the_host(
+    standalone_linker: tuple[Path, dict[str, str]], tmp_path: Path
+) -> None:
     binary, environment = standalone_linker
     result = build(binary, environment, tmp_path, "--target", "x86_64-unknown-linux-gnu")
     assert result.returncode == 0, result.stderr
@@ -35,6 +38,7 @@ def test_native_build_for_the_target_of_the_host(standalone_linker: tuple[Path, 
     assert run.stdout.strip() == "42"
 
 
+@pytest.mark.e2e
 def test_native_build_for_another_architecture_needs_its_own_runtime(
     standalone_linker: tuple[Path, dict[str, str]], tmp_path: Path
 ) -> None:
@@ -46,12 +50,15 @@ def test_native_build_for_another_architecture_needs_its_own_runtime(
     assert "SIGIL_RUNTIME_ARCHIVE" in result.stdout + result.stderr
 
 
+@pytest.mark.e2e
 def test_native_build_reports_a_target_that_the_compiler_does_not_know(
     standalone_linker: tuple[Path, dict[str, str]], tmp_path: Path
 ) -> None:
     binary, environment = standalone_linker
     # The runtime is named, so the build reaches the compiler and its answer about the target.
     archive = environment.get("SIGIL_RUNTIME_ARCHIVE") or f"{binary}.runtime.a"
-    result = build(binary, {**environment, "SIGIL_RUNTIME_ARCHIVE": archive}, tmp_path, "--target", "riscv64-unknown-linux-gnu")
+    result = build(
+        binary, {**environment, "SIGIL_RUNTIME_ARCHIVE": archive}, tmp_path, "--target", "riscv64-unknown-linux-gnu"
+    )
     assert result.returncode != 0
     assert "no target" in result.stdout + result.stderr
