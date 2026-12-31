@@ -44,3 +44,18 @@ fn arm(kind: string, at: Token, value: Node) -> Node:
 export fn result_match(subject: Node, ok: Node, failed: Node) -> Node:
     let at = subject.token
     return Node('MatchStatement', '', at, [subject, arm('Ok', at, ok), arm('Err', at, failed)])
+
+export const COPY_COLUMNS: int64 = 100000
+
+# Annotations are keyed by source position. A generated function takes a
+# column of its own, which the diagnostics map back.
+export fn fresh_token(at: Token, serial: int64) -> Token:
+    let column = at.column + serial * COPY_COLUMNS
+    return Token { kind: at.kind, value: at.value, line: at.line, column: column, end_column: column + 1 }
+
+export fn success_test(name: string, at: Token, outcome: Node) -> Node:
+    let yes = Node('BooleanLiteral', 'true', at, [])
+    let no = Node('BooleanLiteral', 'false', at, [])
+    let answered = result_match(name_node('.outcome', at), yes, no)
+    answered.kind := 'MatchExpression'
+    return routine_node(name, at, [parameter_node('.outcome', at, outcome)], type_node('BOOL', at), [return_node(answered)])

@@ -508,3 +508,137 @@ export fn read(number: int32) -> int32:
         [native_codegen, "run", tmp_path / "main.sl"], text=True, capture_output=True, timeout=60
     )
     assert (shipped.returncode, shipped.stdout) == (0, "open\nclose\n6\n"), shipped.stderr
+
+
+STORAGE = """export class Db:
+    pub name: string = 'main'
+    pub rows: list[int32] = []
+
+class Config:
+    pub name: string = 'private'
+
+fn config() -> Config:
+    print('config')
+    return Config()
+
+fn helper() -> string:
+    return 'storage helper'
+
+@inject(settings=config)
+export fn db(settings: Config) -> Resource[Db]:
+    print(`open {settings.name} by {helper()}`)
+    yield Db()
+    print('close')
+
+export fn prefix() -> string:
+    print('prefix')
+    return 'row'
+
+export fn boom() -> Resource[int32]:
+    let values: list[int32] = []
+    yield 1
+    print(values.get(3))
+
+@inject(db, label=prefix)
+export fn save(value: int32, db: Db, label: string) -> int32:
+    db.rows.append(value)
+    print(`{label} {db.name} {value}`)
+    return int32(db.rows.len())
+"""
+
+IMPORTING = """import storage
+from storage import db as database, save, Db
+
+fn helper() -> string:
+    return 'main helper'
+
+@inject(one=database, two=storage.db)
+fn both(one: Db, two: Db) -> None:
+    print(1)
+
+fn main() -> None:
+    both()
+    print(save(5))
+    let mine = Db()
+    print(save(6, db=mine))
+    print(mine.rows.len())
+    print(helper())
+"""
+
+IMPORTED_FAILURES = """export class DbError:
+    pub text: string = 'down'
+
+class Pool:
+    pub size: int32 = 2
+
+fn pool() -> Resource[Pool, DbError]:
+    print('pool open')
+    yield Pool()
+    print('pool close')
+
+@inject(pool)
+export fn connection(pool: Pool) -> Resource[int32, DbError]:
+    print('connect')
+    yield pool.size
+    print('disconnect')
+
+@inject(connection)
+export fn query(label: string, connection: int32) -> Result[int32, DbError]:
+    print(label)
+    return Ok(connection)
+"""
+
+IMPORTED_RESULTS = """from files import query, DbError, connection
+
+@inject(c=connection)
+fn run(c: int32) -> Result[int32, DbError]:
+    return query('inner', connection=c)
+
+fn show(result: Result[int32, DbError]) -> None:
+    print(match result:
+        Ok(value) => f(value)
+        Err(e) => e.text)
+
+fn f(value: int32) -> string:
+    return `{value}`
+
+fn main() -> None:
+    show(run())
+    show(query('direct'))
+"""
+
+
+TRAPPING = """from storage import boom
+
+@inject(n=boom)
+fn use_it(n: int32) -> None:
+    print(n)
+
+fn main() -> None:
+    use_it()
+"""
+
+
+def test_imported_providers_resolve_names_where_they_are_declared(native_codegen: Path, tmp_path: Path) -> None:
+    (tmp_path / "storage.sl").write_text(STORAGE, encoding="utf-8")
+    result = run(native_codegen, tmp_path, IMPORTING)
+    opened = "config\nopen private by storage helper\n"
+    expected = f"{opened}1\nclose\n{opened}prefix\nrow main 5\nclose\n1\nprefix\nrow main 6\n1\n1\nmain helper\n"
+    assert (result.returncode, result.stdout, result.stderr) == (0, expected, "")
+
+
+def test_a_trap_in_an_imported_provider_names_its_own_line(native_codegen: Path, tmp_path: Path) -> None:
+    (tmp_path / "storage.sl").write_text(STORAGE, encoding="utf-8")
+    built = run(native_codegen, tmp_path, TRAPPING)
+    assert built.returncode != 0
+    assert "list.get: index 3 out of range for length 0" in built.stderr
+    assert "storage.sl:28:11" in built.stderr
+
+
+def test_imported_fallible_providers_and_private_dependencies(native_codegen: Path, tmp_path: Path) -> None:
+    (tmp_path / "files.sl").write_text(IMPORTED_FAILURES, encoding="utf-8")
+    result = run(native_codegen, tmp_path, IMPORTED_RESULTS, files=True)
+    opened = "pool open\nconnect\n"
+    closed = "disconnect\npool close\n2\n"
+    expected = f"{opened}inner\n{closed}{opened}direct\n{closed}"
+    assert (result.returncode, result.stdout, result.stderr) == (0, expected, "")

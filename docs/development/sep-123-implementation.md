@@ -7,7 +7,7 @@ refuses the missing forms with a diagnostic.
 
 ## Approach
 
-A pass over the syntax tree of one module (`driver/injection_*.sl`) runs
+A pass over the syntax tree of each module (`driver/injection_*.sl`) runs
 before analysis. It checks the graph and writes ordinary functions, so the
 analyzer and the code generator need no new node.
 
@@ -23,7 +23,7 @@ analyzer and the code generator need no new node.
 
 ## Status
 
-Done: phases 1 to 3, for functions of one module. Not done: phases 4 to 7.
+Done: phases 1 to 3, and providers across modules. Not done: phases 4 to 7.
 The SEP is not delivered, so the branch must not be merged as SEP-123.
 
 Also missing inside phases 1 to 3:
@@ -64,6 +64,26 @@ Also missing inside phases 1 to 3:
 - The reference compiler does not parse or run the new forms. The SEP
   examples stay out of `docs/examples/` until the reference is retired, or
   enter as strict xfails.
+
+## Providers across modules
+
+Each module is lowered after the modules that it imports, and publishes its
+providers (`ModuleInjection`). Provider code is compiled once, in its own
+module, so names resolve where the provider is written and trap positions are
+its own. No body is copied into a consumer.
+
+- A resource provider `p` becomes `.inject.<module>.p.with(deps, body)`: setup,
+  `body(value)` at the place of `yield`, then the release. A fallible one also
+  takes `succeeded(outcome)` and returns `Result[R, E]`.
+- The consumer passes the rest of its scope as a local function. The analyzer
+  counts the effects of such a function at the call that passes it, because
+  the provider calls it once before it returns.
+- A module exports, under hidden names, only the providers, bodies and value
+  types that its exported functions reach. Private providers stay unreachable
+  by name from source.
+- The identity of a provider is (module, function), so two import aliases are
+  one node of the graph.
+- Refused: overriding an imported function that has parameter defaults.
 
 ## Decisions
 

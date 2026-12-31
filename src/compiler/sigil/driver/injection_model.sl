@@ -1,13 +1,18 @@
 from lexer_core import Token
 from parser_ast import Node, ParseIssue
 
-# SEP-123: the module's providers, injected functions and their graph.
-# A provider is named by its function. Only functions of one module are
-# supported; the other forms are refused with a diagnostic.
+# SEP-123: providers, injected functions and their graph. A provider is one
+# function of one module: its declaration identity is that pair, so two
+# aliases of an import are one node.
 
 export class Routine:
     pub name: string
     pub node: Node
+    pub owner: string = ''
+    # The aliases of the module that declares it.
+    pub aliases: map[string, Node] = {}
+    # Parameter name to provider, resolved in the module that declares it.
+    pub links: map[string, Routine] = {}
     pub marker: Option[Token] = None
     pub exported: bool = false
     # Parameter name to provider name, in the order of the attribute.
@@ -34,6 +39,29 @@ export class Routine:
 
     pub fn resource(self) -> bool:
         return self.provided is Node
+
+    pub fn id(self) -> string:
+        return `{self.owner}::{self.name}`
+
+    # A name that no program can write, the same in every module.
+    pub fn hidden(self, part: string) -> string:
+        let owner = self.owner == '$entry' ? 'main' : self.owner
+        return `.inject.{owner}.{self.name}.{part}`
+
+    pub fn provided_type(self) -> Node:
+        let provided = self.provided
+        if provided is Node:
+            return provided
+        return self.returned() ?? Node('TypeAnnotation', 'NONE', self.node.token, [])
+
+# What a module offers to the injections of the modules that import it.
+export class ModuleInjection:
+    pub name: string
+    pub routines: map[string, Routine] = {}
+    pub exports: set[string] = {}
+
+    fn new(name: string):
+        self.name = name
 
 export fn issue(message: string, token: Token, help: string = '') -> ParseIssue:
     return ParseIssue { message: message, token: token, help: help }
@@ -92,9 +120,14 @@ export fn contains_kind(node: Node, kinds: list[string]) -> Option[Node]:
             return found
     return None
 
+# `db` of this module or of `from storage import db`, or `storage.db`.
 fn provider_name(expression: Node) -> Option[string]:
     if expression.kind == 'Identifier':
         return expression.value
+    if expression.kind == 'ClassMemberAccess' and expression.children.len() == 1:
+        let member = expression.children.get(0)
+        if member.kind == 'ClassMemberAccess' and member.children.len() == 0:
+            return `{expression.value}.{member.value}`
     return None
 
 # Reads `@inject(a, b=provider)` into the routine.
@@ -109,9 +142,7 @@ export fn read_bindings(routine: Routine, attribute: Node, marker: Token) -> Res
             let value = argument.children.get(0)
             let named = provider_name(value)
             if named is None:
-                if value.kind == 'ClassMemberAccess':
-                    return Err(issue('Providers of another module are not implemented yet', value.token))
-                return Err(issue(form, value.token, help='A provider is a function of a module, not a call or a value'))
+                    return Err(issue(form, value.token, help='A provider is a function of a module, not a call or a value'))
             provider := named ?? parameter
         else if argument.kind != 'Identifier':
             return Err(issue(form, argument.token))
@@ -122,51 +153,45 @@ export fn read_bindings(routine: Routine, attribute: Node, marker: Token) -> Res
     routine.marker := marker
     return Ok(None)
 
-fn provided_type(routine: Routine) -> Node:
-    let provided = routine.provided
-    if provided is Node:
-        return provided
-    return routine.returned() ?? Node('TypeAnnotation', 'NONE', routine.node.token, [])
-
-fn visit(routines: map[string, Routine], aliases: map[string, Node], name: string, path: list[string],
-         done: set[string], order: list[string], at: Token) -> Result[None, ParseIssue]:
-    if done.contains(name):
+fn visit(routine: Routine, path: list[string], seen: set[string], done: set[string], order: list[Routine],
+         at: Token) -> Result[None, ParseIssue]:
+    let id = routine.id()
+    if done.contains(id):
         return Ok(None)
-    if name in path:
-        path.append(name)
+    if seen.contains(id):
+        path.append(routine.name)
         let chain = ' -> '.join(path)
         return Err(issue(`Injection cycle: {chain}`, at))
-    let found = routines.get(name)
-    if found is not Routine:
-        return Err(issue(`'{name}' is not a function of this module`, at,
-                         help='Providers of another module are not implemented yet'))
-    path.append(name)
-    for parameter in found.parameters():
-        let bound = found.bindings.get(parameter.value)
-        if bound is not string:
-            return Err(issue(`Parameter '{parameter.value}' of provider '{name}' has no injection binding`, at))
-        try visit(routines, aliases, bound ?? '', path, done, order, found.marker ?? at)
+    seen.add(id)
+    path.append(routine.name)
+    for parameter in routine.parameters():
+        let found = routine.links.get(parameter.value)
+        if found is not Routine:
+            return Err(issue(`Parameter '{parameter.value}' of provider '{routine.name}' has no injection binding`, at))
+        try visit(found, path, seen, done, order, routine.marker ?? at)
     let _ = path.pop()
-    done.add(name)
-    order.append(name)
+    let _ = seen.remove(id)
+    done.add(id)
+    order.append(routine)
     return Ok(None)
 
 # The providers that a call needs, dependencies first, without the edges
 # of the parameters that the caller supplies.
-export fn plan(routines: map[string, Routine], aliases: map[string, Node], consumer: Routine,
-               supplied: set[string]) -> Result[list[string], ParseIssue]:
+export fn plan(consumer: Routine, supplied: set[string]) -> Result[list[Routine], ParseIssue]:
     let done: set[string] = {}
-    let order: list[string] = []
+    let order: list[Routine] = []
     let at = consumer.marker ?? consumer.node.token
     for parameter in consumer.roots:
-        if not supplied.contains(parameter):
+        let found = consumer.links.get(parameter)
+        if found is Routine and not supplied.contains(parameter):
             let path = [consumer.name]
-            try visit(routines, aliases, consumer.bindings.get(parameter) ?? '', path, done, order, at)
+            let seen: set[string] = {}
+            seen.add(consumer.id())
+            try visit(found, path, seen, done, order, at)
     return Ok(order)
 
 # Every edge is checked, also the ones that a caller overrides.
-export fn check_edges(routines: map[string, Routine], aliases: map[string, Node],
-                      consumer: Routine) -> Result[None, ParseIssue]:
+export fn check_edges(consumer: Routine) -> Result[None, ParseIssue]:
     let at = consumer.marker ?? consumer.node.token
     let injected: set[string] = {}
     for parameter in consumer.roots:
@@ -178,18 +203,16 @@ export fn check_edges(routines: map[string, Routine], aliases: map[string, Node]
         if injected.contains(parameter.value):
             if has_default:
                 return Err(issue(`Injected parameter '{parameter.value}' cannot have a default`, parameter.token))
-            let provider = consumer.bindings.get(parameter.value) ?? ''
-            let found = routines.get(provider)
+            let found = consumer.links.get(parameter.value)
             if found is not Routine:
-                return Err(issue(`'{provider}' is not a function of this module`, at,
-                                 help='Providers of another module are not implemented yet'))
-            let offered = provided_type(found)
+                return Err(issue(`'{parameter.value}' has no provider`, at))
+            let offered = found.provided_type()
             if offered.value == 'NONE' or offered.value == 'None':
-                return Err(issue(`Provider '{provider}' provides no value`, at))
+                return Err(issue(`Provider '{found.name}' provides no value`, at))
             let wanted = parameter.children.get(0)
-            if wanted.kind == 'Unannotated' or type_text(wanted, aliases) != type_text(offered, aliases):
-                let given = type_text(offered, aliases)
-                return Err(issue(`Provider '{provider}' provides {given}, not the type of '{parameter.value}'`, parameter.token))
+            let given = type_text(offered, found.aliases)
+            if wanted.kind == 'Unannotated' or type_text(wanted, consumer.aliases) != given:
+                return Err(issue(`Provider '{found.name}' provides {given}, not the type of '{parameter.value}'`, parameter.token))
         else if has_default:
             let used = mentions(parameter.children.get(1), injected)
             if used is Node:
@@ -197,7 +220,7 @@ export fn check_edges(routines: map[string, Routine], aliases: map[string, Node]
     for parameter in consumer.roots:
         if not declared.contains(parameter):
             return Err(issue(`'{consumer.name}' has no parameter '{parameter}'`, at))
-    let _ = try plan(routines, aliases, consumer, {})
+    let _ = try plan(consumer, {})
     return Ok(None)
 
 export fn check_resource(routine: Routine) -> Result[None, ParseIssue]:

@@ -14,7 +14,8 @@ from codegen_errors import CodegenError
 from source_unit import CompileUnit, analyze_source, parse_source
 from unused_std import SyntaxModule, without_unused_std
 from compiler_diagnostics import Diagnostic, SourceFailure
-from injection_lowering import lower_injection
+from injection_lowering import Lowered, lower_injection
+from injection_model import ModuleInjection
 from lexer_core import source_lines
 from parser_ast import Node, ParseIssue
 from parser_decorators import attribute_wrapper
@@ -28,6 +29,7 @@ const MAX_PROJECT_BYTES: int64 = 104857600
 const MAX_MODULES: int64 = 256
 const ENTRY = '$entry'
 const CORE = 'std.language.core'
+const FILES = 'std.files.io'
 const MATRIX = 'std.numbers.matrix'
 const REFINEMENT = 'std.language.refinement'
 
@@ -49,10 +51,10 @@ fn injection_failure(found: ParseIssue, filename: string, lines: list[string]) -
     let detail = `{filename}:{token.line}:{token.column}: {found.message}`
     return SourceFailure { message: detail, filename: filename, lines: lines, entries: [issue] }
 
-fn expanded_source(lines: list[string], filename: string) -> Result[list[Node], SourceFailure]:
-    let parsed = try parse_source(lines, filename)
-    return match lower_injection(parsed):
-        Ok(nodes) => Ok(nodes)
+fn expanded_source(nodes: list[Node], name: string, filename: string, lines: list[string],
+                   dependencies: map[string, ModuleInjection]) -> Result[Lowered, SourceFailure]:
+    return match lower_injection(nodes, name, dependencies):
+        Ok(lowered) => Ok(lowered)
         Err(found) => Err(injection_failure(found, filename, lines))
 
 fn uses_refinements(nodes: list[Node]) -> bool:
@@ -241,6 +243,7 @@ class SourceProject:
     active: set[string] = {}
     analyzed: map[string, ModuleExports] = {}
     loaded_names: set[string] = {}
+    injections: map[string, ModuleInjection] = {}
     loaded: list[LoadedModule] = []
     sources: map[string, string] = {}
     units: list[CompileUnit] = []
@@ -366,7 +369,7 @@ class SourceProject:
         self.active.add(name)
         self.sources.set(physical, name)
         let lines = source_lines(text)
-        let nodes = try expanded_source(lines, filename)
+        let nodes = try parse_source(lines, filename)
         if name == ENTRY and filename != '<stdin>':
             let folder = self.manifest is None ? path.parent(try path.absolute(filename)) : self.root
             let manifest = try source_manifest(folder, path.name(filename), lines, self.manifest)
@@ -378,6 +381,14 @@ class SourceProject:
         for node in nodes:
             if node.kind == 'ImportStatement':
                 try self.load_import(name, filename, lines, node)
+        # The injections of a module need those of the modules that it imports.
+        let lowered = try expanded_source(nodes, name, filename, lines, self.injections)
+        self.injections.set(name, lowered.injection)
+        for node in lowered.nodes:
+            # A hidden import of std is new; every other one is loaded.
+            if node.kind == 'ImportStatement' and node.value == FILES and not self.loaded_names.contains(FILES):
+                try self.load_import(name, filename, lines, node)
+        nodes := lowered.nodes
         if (name != MATRIX and not self.loaded_names.contains(MATRIX) and (text.contains('m![') or text.contains('Matrix')) and
             uses_matrices(nodes)):
             let dependency = Node('ImportStatement', MATRIX, nodes.get(0).token, [])
