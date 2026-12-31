@@ -17,18 +17,47 @@ static uint8_t *array_at(const sigil_array *array, uint64_t index) {
     return array->data + index * array->ops.size;
 }
 
-sigil_array *sigil_array_new(const sigil_type_ops *ops, const void *values, uint64_t length) {
-    if (ops == NULL || ops->size == 0 || ops->alignment == 0 || (length != 0 && values == NULL)) return NULL;
-    sigil_array *array = calloc(1, sizeof(*array));
+static uint64_t array_inline_offset(const sigil_type_ops *ops) {
+    uint64_t align = ops->alignment == 0 ? 1 : ops->alignment;
+    return (sizeof(sigil_array) + align - 1) / align * align;
+}
+
+static uint8_t *array_inline_data(const sigil_array *array) {
+    return (uint8_t *)array + array_inline_offset(&array->ops);
+}
+
+/* The elements follow the header in the same block when the platform alignment is enough. Arrays have no growth, so
+   the header and the elements are freed together. */
+static sigil_array *array_begin(const sigil_type_ops *ops, uint64_t length) {
+    if (ops == NULL || ops->size == 0 || ops->alignment == 0) return NULL;
+    if (!sigil_allocation_fits(length, (size_t)ops->size)) return NULL;
+    if (length != 0 && ops->alignment > _Alignof(max_align_t)) {
+        sigil_array *array = calloc(1, sizeof(*array));
+        if (array == NULL) return NULL;
+        array->ops = *ops;
+        array->refcount = 1;
+        array->length = length;
+        array->data = sigil_alloc_payload(length, (size_t)ops->size, ops->alignment);
+        if (array->data == NULL) { free(array); return NULL; }
+        return array;
+    }
+    uint64_t offset = array_inline_offset(ops);
+    uint64_t bytes = length * ops->size;
+    if (offset > SIZE_MAX - bytes) return NULL;
+    sigil_array *array = malloc((size_t)(offset + bytes));
     if (array == NULL) return NULL;
+    *array = (sigil_array){0};
     array->ops = *ops;
     array->refcount = 1;
     array->length = length;
-    array->data = sigil_alloc_payload(length, (size_t)ops->size, ops->alignment);
-    if (length != 0 && array->data == NULL) {
-        free(array);
-        return NULL;
-    }
+    array->data = length == 0 ? NULL : (uint8_t *)array + offset;
+    return array;
+}
+
+sigil_array *sigil_array_new(const sigil_type_ops *ops, const void *values, uint64_t length) {
+    if (ops == NULL || ops->size == 0 || ops->alignment == 0 || (length != 0 && values == NULL)) return NULL;
+    sigil_array *array = array_begin(ops, length);
+    if (array == NULL) return NULL;
     if (length != 0 && ops->copy == NULL && ops->retain == NULL) {
         memcpy(array->data, values, (size_t)(length * ops->size));
     } else {
@@ -40,13 +69,8 @@ sigil_array *sigil_array_new(const sigil_type_ops *ops, const void *values, uint
 }
 
 sigil_array *sigil_array_new_unset(const sigil_type_ops *ops, uint64_t length) {
-    sigil_array *array = calloc(1, sizeof(*array));
+    sigil_array *array = array_begin(ops, length);
     if (array == NULL) sigil_abort_oom();
-    array->ops = *ops;
-    array->refcount = 1;
-    array->length = length;
-    array->data = sigil_alloc_payload(length, (size_t)ops->size, ops->alignment);
-    if (length != 0 && array->data == NULL) sigil_abort_oom();
     return array;
 }
 
@@ -134,7 +158,7 @@ void sigil_array_release(sigil_array *array) {
     if (array->ops.release != NULL) {
         for (uint64_t index = 0; index < array->length; ++index) array->ops.release(array_at(array, index));
     }
-    free(array->data);
+    if (array->data != NULL && array->data != array_inline_data(array)) free(array->data);
     free(array);
 }
 
