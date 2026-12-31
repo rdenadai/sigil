@@ -84,7 +84,7 @@ export class Sharing:
                 return true
         if node.kind in ['ClassMemberAccess', 'ReceiverMember', 'SafeMemberExpression']:
             for member in node.children:
-                if member.kind == 'CallExpression' and self.method_shares(member.value, unit):
+                if member.kind == 'CallExpression' and self.method_shares(member.value):
                     return true
         for child in node.children:
             if self.shares(child, unit):
@@ -104,17 +104,16 @@ export class Sharing:
         let _ = self.seen.remove(callee.id())
         return found
 
-    # The type of the receiver is not known here, so any class can answer.
-    fn method_shares(self, name: string, unit: ModuleInjection) -> bool:
-        for kind, declared in unit.classes:
-            let owner = self.units.get(unit.class_owners.get(kind) ?? unit.name)
-            if owner is not ModuleInjection:
+    # The type of the receiver is not known here, so any class can answer. The
+    # classes of the standard modules hold no value of a program.
+    fn method_shares(self, name: string) -> bool:
+        for unit_name, owner in self.units:
+            if unit_name.starts_with('std.') or not self.seen.add(`{unit_name}..{name}`):
                 continue
-            for entry in declared.children:
-                if entry.kind != 'ClassMethod' or entry.value != name or not self.seen.add(`{owner.name}.{kind}.{name}`):
-                    continue
-                let found = self.shares(normalized(entry.children.get(1)), owner)
-                let _ = self.seen.remove(`{owner.name}.{kind}.{name}`)
-                if found:
-                    return true
+            let found = false
+            for method in owner.methods.get(name) ?? []:
+                found := found or self.shares(normalized(method), owner)
+            let _ = self.seen.remove(`{unit_name}..{name}`)
+            if found:
+                return true
         return false

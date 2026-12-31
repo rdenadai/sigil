@@ -1255,6 +1255,9 @@ class Repo:
     pub fn items(self) -> list[int32]:
         return shared
 
+class Derived(Repo):
+    pub extra: int32 = 0
+
 fn current() -> list[int32]:
     return shared
 
@@ -1275,6 +1278,7 @@ fn main() -> None:
     "setup",
     [
         "    let held = Repo().items()",
+        "    let held = Derived().items()",
         "    let get: Callable[list[int32]] = current\n    let held = get()",
     ],
 )

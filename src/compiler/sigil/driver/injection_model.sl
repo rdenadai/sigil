@@ -77,6 +77,8 @@ export class ModuleInjection:
     # that declares each.
     pub classes: map[string, Node] = {}
     pub class_owners: map[string, string] = {}
+    # The methods of every class of the module, by name.
+    pub methods: map[string, list[Node]] = {}
     # Module values that are not plain copies.
     pub globals: set[string] = {}
     # The names that the bodies of the module bind.

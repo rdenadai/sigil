@@ -139,6 +139,10 @@ export class Injection:
             if subject.kind != 'ClassDeclaration':
                 continue
             for entry in subject.children:
+                if entry.kind == 'ClassMethod':
+                    let named = self.unit.methods.get(entry.value) ?? []
+                    named.append(entry.children.get(1))
+                    self.unit.methods.set(entry.value, named)
                 if entry.kind == 'ClassAttribute' and held_by_class(entry, self.unit.aliases):
                     self.unit.globals.add(`{subject.value}.{entry.value}`)
             let parents = subject.children.get(1)
