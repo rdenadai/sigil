@@ -131,3 +131,31 @@ For pull requests targeting `main`, set the Forgejo repository variables
 approved release. Use a public HTTPS URL without credentials. A partial
 configuration fails. With no variables the job is skipped and cannot count
 as evidence for promoting the compiler. Keep the pin independent of PR files.
+
+### Publish a release
+
+The release of the compiler is published here, on the Forgejo, and it is the
+Linux x86-64 build of the compiler. A tag of the form `vX.Y.Z` asks the
+**Release** workflow (`.forgejo/workflows/release.yml`) to build the compiler,
+to package it with its runtime and to publish the release with its
+checksums.
+
+The workflow builds the compiler twice, as the nightly bundle of the CI does:
+the seed with the reference compiler, and the release with the seed itself,
+so the archive does not carry the reference. It installs the archive and runs
+a program with it before publishing it. The release carries
+`sigil-linux-x86_64.tar.gz`, `install-bundle.sh` and `SHA256SUMS`.
+
+The workflow publishes with the token of the repository. It reads
+`secrets.GITHUB_TOKEN`, which the runner provides, and falls back to
+`secrets.SIGIL_FORGEJO_TOKEN` when the repository has one.
+
+The job ends by printing the values that [release.txt](release.txt) carries,
+so the next build of the compiler installs the release just published:
+
+```
+version=vX.Y.Z
+url=https://git.rdenadai.dev/rdenadai/sigil/releases/download/vX.Y.Z/sigil-linux-x86_64.tar.gz
+sha256=<the digest of the archive>
+revision=<the commit of the tag>
+```

@@ -1,0 +1,240 @@
+# The release of the native compiler lives here, on the Forgejo, and it is the
+# Linux x86-64 build of the compiler. A tag of the form vX.Y.Z asks this
+# workflow to build the compiler, to package it with its runtime and to
+# publish the release with its checksums.
+#
+# The GitHub mirror keeps the CI of many systems, but it does not publish the
+# release: the source of truth of the project is this repository.
+name: Release
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Tag of the release, as vX.Y.Z"
+        required: true
+        type: string
+      prerelease:
+        description: "Publish the release as a pre-release"
+        type: boolean
+        default: true
+
+defaults:
+  run:
+    shell: bash --noprofile --norc -euo pipefail {0}
+
+jobs:
+  release:
+    runs-on: ubuntu
+    # The build of the compiler and of its runtime takes the better part of an hour.
+    timeout-minutes: 180
+
+    container:
+      image: ubuntu:24.04@sha256:c4a8d5503dfb2a3eb8ab5f807da5bc69a85730fb49b5cfca2330194ebcc41c7b
+
+    env:
+      LLVM_BIN: /usr/lib/llvm-20/bin
+
+    steps:
+      - name: Install CI toolchain
+        run: |
+          node_version=v22.24.0
+          case "$(dpkg --print-architecture)" in
+            amd64)
+              llvm_version=1:20.1.2-0ubuntu1~24.04.3
+              node_arch=x64
+              node_sha256=d97f6cf3dcda8aac8401ffc168b0e6b6debb387a10816752e40e4bc88de33fa2
+              ;;
+            arm64)
+              llvm_version=1:20.1.2-0ubuntu1~24.04.3
+              node_arch=arm64
+              node_sha256=2c80687029b236cb3db838be270e061391b6cee0bf32ac9aa303a3f15c405152
+              ;;
+            *)
+              echo "No pinned CI toolchain for $(dpkg --print-architecture)" >&2
+              exit 1
+              ;;
+          esac
+          apt-get -o APT::Update::Error-Mode=any update
+          DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
+            "llvm-20=$llvm_version" 7zip build-essential ca-certificates curl git libsqlite3-dev libssl-dev libuv1-dev \
+            openssl pkg-config procps tzdata xz-utils z3 zip zlib1g-dev
+          printf '%s\n' "$LLVM_BIN" >> "$GITHUB_PATH"
+
+          node_release="node-${node_version}-linux-${node_arch}"
+          archive=$(mktemp)
+          trap 'rm -f -- "$archive"' EXIT
+          curl --proto '=https' -fsSL --retry 3 \
+            "https://nodejs.org/dist/${node_version}/${node_release}.tar.xz" -o "$archive"
+          printf '%s  %s\n' "$node_sha256" "$archive" | sha256sum --check
+          tar -xJf "$archive" -C /usr/local/bin --strip-components=2 "${node_release}/bin/node"
+          test "$(node --version)" = "$node_version"
+
+      - name: Checkout repository
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0 (node20)
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+
+      - name: Set up Python
+        uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5.6.0 (node20)
+        with:
+          python-version: "3.13.18"
+
+      - name: Install uv
+        run: |
+          pip install uv==0.8.17
+
+      - name: Install the project
+        run: |
+          uv sync --locked --all-extras --dev
+
+      - name: Read the tag of the release
+        id: release
+        run: |
+          if [[ "${{ github.event_name }}" == "workflow_dispatch" ]]; then
+            tag="${{ inputs.tag }}"
+          else
+            tag="${{ github.ref_name }}"
+          fi
+          if [[ ! "$tag" =~ ^v[0-9]+\.[0-9]+\.[0-9]+([.-][0-9A-Za-z.-]+)?$ ]]; then
+            printf 'The tag of a release is vX.Y.Z; got %s\n' "$tag" >&2
+            exit 1
+          fi
+          git fetch --tags --force
+          git checkout --force "$tag"
+          revision=$(git rev-parse HEAD)
+          epoch=$(git show -s --format=%ct "$revision")
+          printf 'TAG=%s\nREVISION=%s\nEPOCH=%s\n' "$tag" "$revision" "$epoch" >> "$GITHUB_OUTPUT"
+
+      # The compiler is built twice: the seed by the reference compiler and the
+      # release by the seed itself, so the release does not carry the reference.
+      - name: Build the compiler and its runtime
+        run: |
+          if [[ "$(uname -m)" != x86_64 ]]; then
+            printf 'The release archive is built on a Linux x86-64 runner.\n' >&2
+            exit 1
+          fi
+          llvm=$(ldconfig -p | awk '$1 ~ /^libLLVM(-20|\.so\.20)/ && !found++ { print $NF }')
+          test -f "$llvm"
+          workspace=$(mktemp -d)
+          printf 'WORKSPACE=%s\nLLVM_LIBRARY=%s\n' "$workspace" "$llvm" >> "$GITHUB_ENV"
+          uv run python -m src.frontend.build --with-runtime --llvm-library "$llvm" "$workspace/seed"
+          bash .forgejo/ci/native-path.sh "$workspace/toolchain"
+          export PATH="$workspace/toolchain:$PATH"
+          bash src/compiler/bootstrap/build-runtime.sh "$PWD" "$workspace/runtime.a"
+          bash src/compiler/bootstrap/rebuild.sh "$PWD" "$workspace/seed" "$workspace/runtime.a" "$llvm" \
+            "$workspace/compiler" --portable
+
+      - name: Package the release
+        id: package
+        run: |
+          workspace=$WORKSPACE
+          revision=${{ steps.release.outputs.REVISION }}
+          epoch=${{ steps.release.outputs.EPOCH }}
+          archive="$workspace/sigil-linux-x86_64.tar.gz"
+          bash src/compiler/bootstrap/bundle.sh "$PWD" "$workspace/compiler" "$revision" "$epoch" "$archive"
+          cp src/compiler/bootstrap/install-bundle.sh "$workspace/install-bundle.sh"
+          chmod 755 "$workspace/install-bundle.sh"
+          ( cd "$workspace" && sha256sum sigil-linux-x86_64.tar.gz install-bundle.sh > SHA256SUMS )
+          digest=$(sha256sum < "$archive")
+          printf 'ARCHIVE=%s\nDIGEST=%s\n' "$archive" "${digest%% *}" >> "$GITHUB_OUTPUT"
+
+      # The archive is installed and used before it is published: a release that
+      # does not run is worse than no release.
+      - name: Check the archive
+        run: |
+          workspace=$WORKSPACE
+          digest=${{ steps.package.outputs.DIGEST }}
+          revision=${{ steps.release.outputs.REVISION }}
+          bash src/compiler/bootstrap/install-bundle.sh "$workspace/sigil-linux-x86_64.tar.gz" "$digest" \
+            "$revision" "$workspace/installed"
+          llvm_dir=$(dirname -- "$LLVM_LIBRARY")
+          export LD_LIBRARY_PATH="$llvm_dir${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
+          unset SIGIL_RUNTIME_ARCHIVE SIGIL_SANITIZED_RUNTIME_ARCHIVE PYTHONHOME PYTHONPATH VIRTUAL_ENV
+          "$workspace/installed/sigil" --version
+          "$workspace/installed/sigil" run --build-dir "$workspace/check" \
+            docs/examples/01-basics/04-operators.sl
+
+      - name: Publish the release
+        env:
+          FORGEJO_TOKEN: ${{ secrets.SIGIL_FORGEJO_TOKEN }}
+          GITHUB_TOKEN_VALUE: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ steps.release.outputs.TAG }}
+          REVISION: ${{ steps.release.outputs.REVISION }}
+          DIGEST: ${{ steps.package.outputs.DIGEST }}
+          ARCHIVE: ${{ steps.package.outputs.ARCHIVE }}
+          PRERELEASE: ${{ inputs.prerelease }}
+        run: |
+          token="${FORGEJO_TOKEN:-$GITHUB_TOKEN_VALUE}"
+          if [[ -z "$token" ]]; then
+            printf 'The workflow has no token to publish the release.\n' >&2
+            exit 1
+          fi
+          api="${{ github.server_url }}/api/v1"
+          repo="${{ github.repository }}"
+          workspace=$WORKSPACE
+          prerelease=true
+          if [[ "$PRERELEASE" == "false" ]]; then
+            prerelease=false
+          fi
+          notes="$workspace/notes.md"
+          {
+            printf 'Sigil %s is a pre-release. It is not stable and breaking changes are expected.\n\n' "$TAG"
+            printf 'This release carries the native compiler written in Sigil: one `sigil` executable, with no Python needed.\n\n'
+            printf '## Requirements\n\n'
+            printf 'Linux x86-64, glibc 2.38 or newer, libuv 1, OpenSSL 3, a C compiler and linker to build programs, and the LLVM 20 shared library.\n\n'
+            printf '## Install\n\n'
+            printf 'Download the archive, `install-bundle.sh` and `SHA256SUMS`, then:\n\n'
+            printf '```sh\n'
+            printf 'bash install-bundle.sh sigil-linux-x86_64.tar.gz %s %s <new-directory>\n' "$DIGEST" "$REVISION"
+            printf '<new-directory>/sigil --version\n'
+            printf '```\n\n'
+            printf 'The source of this release is the commit %s of the repository.\n' "$REVISION"
+          } > "$notes"
+          payload="$workspace/release.json"
+          python - "$TAG" "$REVISION" "$prerelease" "$notes" > "$payload" <<'PY'
+          import json, pathlib, sys
+          tag, revision, prerelease, notes = sys.argv[1:5]
+          body = pathlib.Path(notes).read_text(encoding="utf-8")
+          print(json.dumps({
+              "tag_name": tag,
+              "target_commitish": revision,
+              "name": f"Sigil {tag}",
+              "body": body,
+              "draft": False,
+              "prerelease": prerelease == "true",
+          }))
+          PY
+          # A release that is published twice keeps its identity: the tag is
+          # looked for first, and the release that carries it is updated.
+          existing=$(curl --proto '=https' -sS -w '\n%{http_code}' "$api/repos/$repo/releases/tags/$TAG" \
+            -H "Authorization: token $token")
+          code=$(printf '%s' "$existing" | tail -n 1)
+          if [[ "$code" == 200 ]]; then
+            id=$(printf '%s' "$existing" | head -n -1 | python -c 'import json,sys; print(json.load(sys.stdin)["id"])')
+            curl --proto '=https' -fsSL -X PATCH "$api/repos/$repo/releases/$id" \
+              -H "Authorization: token $token" -H "Content-Type: application/json" --data-binary "@$payload" > /dev/null
+          else
+            release=$(curl --proto '=https' -fsSL -X POST "$api/repos/$repo/releases" \
+              -H "Authorization: token $token" -H "Content-Type: application/json" --data-binary "@$payload")
+            id=$(printf '%s' "$release" | python -c 'import json,sys; print(json.load(sys.stdin)["id"])')
+          fi
+          printf 'The release %s has the id %s.\n' "$TAG" "$id"
+          for asset in sigil-linux-x86_64.tar.gz install-bundle.sh SHA256SUMS; do
+            # A release that is published twice keeps one asset of each name.
+            curl --proto '=https' -fsSL "$api/repos/$repo/releases/$id/assets" -H "Authorization: token $token" \
+              | python -c 'import json,sys; [print(a["id"], a["name"]) for a in json.load(sys.stdin)]' \
+              | while read -r asset_id name; do
+                if [[ "$name" == "$asset" ]]; then
+                  curl --proto '=https' -fsSL -X DELETE "$api/repos/$repo/releases/$id/assets/$asset_id" \
+                    -H "Authorization: token $token" > /dev/null
+                fi
+              done
+            curl --proto '=https' -fsSL -X POST "$api/repos/$repo/releases/$id/assets?name=$asset" \
+              -H "Authorization: token $token" -F "attachment=@$workspace/$asset" > /dev/null
+            printf 'Published %s.\n' "$asset"
+          done
+          printf 'TAG=%s\nURL=%s/releases/download/%s/sigil-linux-x86_64.tar.gz\nSHA256=%s\nREVISION=%s\n' \
+            "$TAG" "${{ github.server_url }}" "$TAG" "$DIGEST" "$REVISION" >> "${GITHUB_OUTPUT:-/dev/null}"
