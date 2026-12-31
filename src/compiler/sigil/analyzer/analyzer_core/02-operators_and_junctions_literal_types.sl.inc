@@ -7,6 +7,8 @@
             self.error(node.token, 'E0300', 'Range bounds must be integer types')
             return ''
         let element = lower == upper ? lower : lower == 'int64' or upper == 'int64' ? 'int64' : 'int32'
+        if not self.place_joined_literals([node.children.get(0), node.children.get(1)], [lower, upper], element):
+            return ''
         return self.records.apply_type('range', [element])
 
     fn junction_contains_union(self, kind: string) -> bool:
@@ -322,7 +324,8 @@
         if not spreads and (union_numbers and self.tagged_numbers(hint) == '' or family == 'list' and hint == '' and kinds.len() > 1):
             let candidate = numeric_list_member(kinds)
             if candidate != '' and (hint == '' or self.records.accepts(hint, candidate)):
-                if not self.widen_stored_floats(values, kinds, candidate):
+                if (not self.widen_stored_floats(values, kinds, candidate) or
+                    not spreads and not self.place_joined_literals(values, kinds, candidate)):
                     return ''
                 return self.checked_collection(self.records.apply_type(family, [candidate]), node.token)
         if union_numbers:
@@ -691,6 +694,10 @@
         if not self.widen_stored_floats(keys, key_types, key):
             return ''
         if family == 'map' and not self.widen_stored_floats(values, value_types, value):
+            return ''
+        if key_number != '' and not self.place_joined_literals(keys, key_types, key):
+            return ''
+        if value_number != '' and not self.place_joined_literals(values, value_types, value):
             return ''
         let kinds = family == 'map' ? [key, value] : [key]
         return self.checked_collection(self.records.apply_type(family, kinds), node.token)

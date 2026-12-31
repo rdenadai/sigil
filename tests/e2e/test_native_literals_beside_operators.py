@@ -328,3 +328,78 @@ def test_a_byte_takes_no_bit_literals(tmp_path: Path, statement: str) -> None:
     result = run_program(tmp_path, source)
     assert result.returncode != 0
     assert "E0300" in result.stderr
+
+
+def test_literal_expressions_join_as_the_other_values(tmp_path: Path) -> None:
+    source = """
+    fn main() -> None:
+        let n: int64 = 5
+        let yes = n > 0
+        print([n, -1 >> 1])
+        print([2147483647 + 1, n])
+        print([3000000000, 2147483647 + 1])
+        print([n, yes ? 2147483647 + 1 : 0])
+        print({'a': n, 'b': 2147483647 + 1})
+        print({n, 2147483647 + 1}.len())
+        print(yes ? 2147483647 + 1 : n)
+        print(yes ? n : -1 >> 1)
+        let chosen = match yes:
+            true => 2147483647 + 1
+            false => n
+        print(chosen)
+        let held: Option[int64] = None
+        print(held ?? 2147483647 + 1)
+        let small: int8 = 7
+        print([small, 130 - 3])
+        print([1.5, 2147483647 + 1])
+    """
+    expected = (
+        "[5, 9223372036854775807]\n[2147483648, 5]\n[3000000000, 2147483648]\n[5, 2147483648]\n"
+        "{a: 5, b: 2147483648}\n2\n2147483648\n5\n2147483648\n2147483648\n[7, 127]\n[1.5, 2.1474836e+09]\n"
+    )
+    run_with_asan(tmp_path, source, expected)
+
+
+def test_literal_expressions_take_the_expected_type(tmp_path: Path) -> None:
+    source = """
+    fn chosen(yes: bool) -> int64:
+        return yes ? 2147483647 + 1 : 0
+
+    fn matched(yes: bool) -> int64:
+        return match yes:
+            true => 2147483647 * 2
+            false => 0
+
+    fn wide(x: int64) -> int64:
+        let a: int64 = 2147483647 + 1
+        let xs = [x, -1 >> 1]
+        let b: int64 = x > 0 ? 2147483647 + 1 : 0
+        let o: Option[int64] = 2147483647 * 2
+        let top = xs.get(1) - 9223372036854775807
+        return a + b + top + (o ?? 0) + (x == 2147483647 + 1 ? 1 : 0)
+
+    fn main() -> None:
+        let narrow: Option[int8] = 130 - 3
+        let tagged: Union[int8, string] = 130 - 3
+        let either: Union[int64, string] = 2147483647 + 1
+        print(`{narrow} {tagged} {either}`)
+        print(`{chosen(true)} {matched(true)}`)
+        print(`{wide(1)} {comptime wide(1)}`)
+    """
+    expected = "127 127 2147483648\n2147483648 4294967294\n8589934590 8589934590\n"
+    run_with_asan(tmp_path, source, expected)
+
+
+@pytest.mark.parametrize(
+    "statement",
+    [
+        "let value: Option[int8] = 100 + 100",
+        "let value: Union[int8, string] = 100 + 100",
+        "let value = [wider, 2147483647 + 1]",
+    ],
+)
+def test_literal_expressions_keep_the_range_of_the_expected_type(tmp_path: Path, statement: str) -> None:
+    source = f"fn main() -> None:\n    let wider: int32 = 9\n    {statement}\n"
+    result = run_program(tmp_path, source)
+    assert result.returncode != 0
+    assert "E0380" in result.stderr, result.stderr

@@ -122,23 +122,29 @@
             self.error(node.token, 'E0380', problem)
         return problem == ''
 
-    # A declaration, an argument or a result gives a bit literal its type.
-    fn place_bit_literal(self, node: Node, expected: string, actual: string) -> string:
-        let single = bit_literal(node)
-        if not single and not bit_choice(node):
+    # A declaration, an argument or a result gives a literal expression its type.
+    fn place_literal_expression(self, node: Node, expected: string, actual: string) -> string:
+        let single = literal_expression(node)
+        if not single and not literal_choice(node):
             return actual
         let target = literal_target(self.records, self.refinement_storage_hint(expected))
         if target not in ['int8', 'int32', 'int64', 'float32', 'float64']:
             return actual
+        # Arithmetic alone already takes a float type where it is typed.
+        if floating_type(target) and not bit_literal(node) and single:
+            return actual
         if single:
+            # An int32 quotient that overflows traps: a wider place does not hide it.
+            if node.kind == 'BinaryExpression' and node.token.kind == '//' and self.integer_constant(node) is None:
+                return actual
             return self.place_computed_literal(node, actual, target)
         # Every arm of a choice between literals takes the type together.
         if target != actual:
             return self.is_numeric_choice(node, target) ? self.adapt_junction_operand(node, actual, target) : actual
         # Another arm already made the choice this wide.
-        return target == 'int64' ? self.place_bit_arms(node, target) : actual
+        return target == 'int64' ? self.place_literal_arms(node, target) : actual
 
-    fn place_bit_arms(self, node: Node, target: string) -> string:
+    fn place_literal_arms(self, node: Node, target: string) -> string:
         let arms: list[Node] = []
         if node.kind == 'Parenthesized':
             arms.append(node.children.get(0))
@@ -149,12 +155,37 @@
                 let arm = node.children.get(index)
                 arms.append(arm.children.get(arm.children.len() - 1))
         for arm in arms:
-            if bit_literal(arm):
+            if literal_expression(arm):
                 if self.place_computed_literal(arm, 'int32', target) == '':
                     return ''
-            else if bit_choice(arm) and self.place_bit_arms(arm, target) == '':
+            else if literal_choice(arm) and self.place_literal_arms(arm, target) == '':
                 return ''
         return target
+
+    # The values of a collection or of the arms of a choice join as `target`.
+    # A literal expression among them takes that type, as a single literal
+    # does. Values that are all written keep int32.
+    fn place_joined_literals(self, values: list[Node], kinds: list[string], target: string) -> bool:
+        if target not in ['int32', 'int64', 'float32', 'float64']:
+            return true
+        if target == 'int32':
+            let written = true
+            for value in values:
+                written := written and self.literal_arithmetic(value)
+            if written:
+                return true
+        for index in 0..values.len():
+            let value = values.get(index)
+            let kind = kinds.get(index)
+            if kind not in ['int32', 'int64']:
+                continue
+            if literal_expression(value):
+                if self.place_computed_literal(value, kind, target) == '':
+                    return false
+            else if kind != target and literal_choice(value) and self.is_numeric_choice(value, target):
+                if self.adapt_junction_operand(value, kind, target) == '':
+                    return false
+        return true
 
     # Before two numbers meet: computed literals take the type of the other
     # side. Between two sides of literals, the wider type decides.

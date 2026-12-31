@@ -1,5 +1,5 @@
-# Bit and shift operators over literals only. They take the type that the
-# expression is used as, and a shift runs in the width of that type.
+# Operators over integer literals only. The expression takes the type that
+# it is used as, and a shift runs in the width of that type.
 from parser_ast import Node
 from analyzer_comptime_math import ConstantValue, constant_binary
 from analyzer_records import RecordLayouts, signed_integer_literal
@@ -24,24 +24,33 @@ fn has_bit_operator(node: Node) -> bool:
             return true
     return false
 
-# Integer literals under arithmetic with at least one bit or shift operator.
-export fn bit_literal(node: Node) -> bool:
-    return node.kind in ['BinaryExpression', 'Parenthesized', 'UnaryExpression'] and literal_integers(node) and has_bit_operator(node)
+fn has_operator(node: Node) -> bool:
+    if node.kind == 'BinaryExpression':
+        return true
+    return node.kind in ['Parenthesized', 'UnaryExpression'] and has_operator(node.children.get(0))
 
-# A `? :` or `match` with such a value among its arms.
-export fn bit_choice(node: Node) -> bool:
+# Integer literals under at least one binary operator, such as `130 - 3`.
+export fn literal_expression(node: Node) -> bool:
+    return has_operator(node) and literal_integers(node)
+
+export fn bit_literal(node: Node) -> bool:
+    return literal_expression(node) and has_bit_operator(node)
+
+# A `? :` or `match` with such an expression among its arms.
+export fn literal_choice(node: Node) -> bool:
     if node.kind == 'Parenthesized':
-        return bit_choice(node.children.get(0))
+        return literal_choice(node.children.get(0))
     if node.kind == 'TernaryExpression':
         let left = node.children.get(1)
         let right = node.children.get(2)
-        return bit_literal(left) or bit_literal(right) or bit_choice(left) or bit_choice(right)
+        return (literal_expression(left) or literal_expression(right) or
+                literal_choice(left) or literal_choice(right))
     if node.kind != 'MatchExpression':
         return false
     for index in 1..node.children.len():
         let arm = node.children.get(index)
         let value = arm.children.get(arm.children.len() - 1)
-        if bit_literal(value) or bit_choice(value):
+        if literal_expression(value) or literal_choice(value):
             return true
     return false
 
@@ -85,7 +94,7 @@ export fn literal_integer(node: Node, kind: string) -> Result[int64, string]:
         Ok(value) => Ok(value.number)
         Err(problem) => Err(problem.message)
 
-# The integer type that a bit literal takes where `expected` is wanted,
+# The integer type that a literal expression takes where `expected` is wanted,
 # or '' when the expected type leaves it as it is.
 export fn literal_target(records: RecordLayouts, expected: string) -> string:
     let target = expected
