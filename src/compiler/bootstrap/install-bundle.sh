@@ -64,8 +64,8 @@ done
     header=$(readelf -h -- sigil)
     dynamic=$(readelf -d -- sigil)
     if [[ "$header" != *ELF64* || "$header" != *X86-64* ||
-          ! "$dynamic" =~ \[(libLLVM(-20\.so|\.so\.20)(\.[0-9]+)*)\] ]]; then
-        printf '%s\n' 'Expected an x86-64 compiler linked to LLVM 20.' >&2
+          ! "$dynamic" =~ \[(libLLVM(-2[01]\.so|\.so\.2[01])(\.[0-9]+)*)\] ]]; then
+        printf '%s\n' 'Expected an x86-64 compiler linked to LLVM 20 or 21.' >&2
         exit 2
     fi
     if [[ ${#metadata[@]} -gt 3 && ${metadata[3]} != "llvm_soname=${BASH_REMATCH[1]}" ]]; then

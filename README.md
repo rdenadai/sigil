@@ -110,7 +110,7 @@ sigil run sigil/docs/examples/01-basics/02-variables.sl
 
 On Linux x86-64, install a [verified native bundle](src/compiler/bootstrap/README.md)
 in the checkout. Use the archive path, SHA-256 and revision provided by a trusted
-build. The compiler requires LLVM 20, libuv 1 and OpenSSL 3 libcrypto.
+build. The compiler requires LLVM 20 or 21, libuv 1 and OpenSSL 3 libcrypto.
 The platform C compiler and linker build executables.
 
 ```sh
