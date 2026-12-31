@@ -310,29 +310,6 @@ uint8_t sigil_try_parse(const sigil_string *input, uint32_t kind, void *value, s
     return (uint8_t)valid;
 }
 
-static sigil_string *format_integer(int64_t value) {
-    uint8_t text[sizeof("-9223372036854775808") - 1];
-    uint8_t *const end = text + sizeof text;
-    uint8_t *start = end;
-    /* Unsigned subtraction also represents the magnitude of INT64_MIN. */
-    uint64_t magnitude = value < 0 ? UINT64_C(0) - (uint64_t)value : (uint64_t)value;
-    do {
-        *--start = (uint8_t)('0' + magnitude % 10);
-        magnitude /= 10;
-    } while (magnitude != 0);
-    if (value < 0) *--start = '-';
-    uint64_t length = (uint64_t)(end - start);
-    return sigil_string_new(start, length, length);
-}
-
-sigil_string *sigil_format_i32(int32_t value) {
-    return format_integer(value);
-}
-
-sigil_string *sigil_format_i64(int64_t value) {
-    return format_integer(value);
-}
-
 sigil_string *sigil_format_f32(float value) {
     char *text = format_value(2, &value);
     sigil_string *result = sigil_string_new((const uint8_t *)text, strlen(text), UINT64_MAX);

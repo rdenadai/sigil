@@ -112,7 +112,7 @@ Python does not finish optimizing these sources. The native object commands opti
 their output, so stage 2 is.
 
 A compatible native seed can rebuild the compiler and its C runtime using
-Linux tools and LLVM 20 or 21. The rebuild compiles the source preparer in Sigil and
+Linux tools and LLVM 21. The rebuild compiles the source preparer in Sigil and
 checks that both compilers emit identical objects. Follow the native bootstrap
 instructions for the runtime headers and exact commands.
 [Native bootstrap](../../src/compiler/bootstrap/README.md)
@@ -121,7 +121,7 @@ instructions for the runtime headers and exact commands.
 
 On Linux x86-64, bootstrap with `--with-runtime` to package the C runtime
 archive beside the compiler. The [compiler itself](../../src/compiler/bootstrap/README.md#host-requirements)
-loads LLVM 20 or 21, libuv 1 and OpenSSL 3 libcrypto at startup.
+loads LLVM 21, libuv 1 and OpenSSL 3 libcrypto at startup.
 The bootstrap needs the development packages for
 libuv, OpenSSL, SQLite and zlib to build the complete archive. For executables
 and shared libraries, the compiler reads the ELF object’s symbols through the
