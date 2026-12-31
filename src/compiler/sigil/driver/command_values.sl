@@ -1,10 +1,17 @@
 from codegen_errors import CodegenError
 
+const VALUE_OPTIONS = ['--build-dir', '--link-lib', '--link-search', '--link-arg', '--emit', '--format', '--filter', '--cases', '--seed', '--max-shrinks', '--sanitize', '--path', '--git', '--registry', '--tag', '--rev', '--version', '--folder', '--target', '--index', '--yank', '--unyank', '--verify']
+
 # A separate option cannot serve as another option's value. Use --flag=-value
-# to pass literal switches. Negative numbers and a lone dash are positional.
+# to pass literal switches. Negative numbers, a lone dash and text with a space are values.
 export fn separate_value(text: string) -> bool:
     if not text.starts_with('-') or text == '-':
         return true
+    if text.contains(' '):
+        # `--known=a b` is still the option.
+        let equals = text.find('=')
+        let flag = equals is int64 ? text.slice(0, equals) : ''
+        return flag not in VALUE_OPTIONS
     let point = false
     for letter in text.slice(1, text.len()):
         if letter == c'.' and not point and not text.ends_with('.'):

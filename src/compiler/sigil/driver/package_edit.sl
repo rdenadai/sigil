@@ -6,6 +6,7 @@ from package_fetch import ManifestEdit, sync_packages
 from project_lock import quote_toml
 from project_paths import canonical_path
 from project_manifest import ProjectManifest, find_manifest, manifest_failure, package_identifier, parse_package_manifest, read_metadata
+from command_values import separate_value
 
 const ADD_USAGE = 'usage: sigil add NAME [--path FOLDER | --git URL | --registry NAME] [--tag TAG | --rev REV | --version RANGE] [--folder FOLDER]'
 const REMOVE_USAGE = 'usage: sigil remove NAME'
@@ -48,7 +49,7 @@ fn parse_options(args: list[string], add: bool) -> Result[EditOptions, SourceFai
                     return Err(manifest_failure('sigil.toml', usage))
                 # Keep unrecognized Git values in the manifest validation path.
                 let next = args.get(index)
-                if next.starts_with('-') and (key != '--git' or next in flags or next in ['--', '-h', '--help']):
+                if not separate_value(next) and (key != '--git' or next in flags or next in ['--', '-h', '--help']):
                     return Err(manifest_failure('sigil.toml', usage))
                 value := args.get(index)
                 index += 1

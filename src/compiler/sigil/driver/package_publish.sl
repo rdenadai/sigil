@@ -13,6 +13,7 @@ from project_manifest import ProjectManifest, find_manifest, manifest_failure, r
 from project_packages import cache_folder
 from project_paths import canonical_path, xdg_directory
 from project_registry import RegistryVersion, parse_registry_index, read_default_index, render_registry_index
+from command_values import separate_value
 
 const USAGE = 'usage: sigil publish [PROJECT] [--index INDEX] [--git URL] [--test] [--yank VERSION | --unyank VERSION]'
 
@@ -63,7 +64,7 @@ fn read_options(args: list[string]) -> Result[PublishOptions, SourceFailure]:
             if equals is int64:
                 value := argument.slice(equals + 1, argument.len())
             else:
-                if index == args.len() or args.get(index).starts_with('-'):
+                if index == args.len() or not separate_value(args.get(index)):
                     return Err(failure(USAGE))
                 value := args.get(index)
                 index += 1

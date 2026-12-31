@@ -1,6 +1,7 @@
 # The usage errors of the `sigil` command in the words of the reference, which argparse writes (src/cli/command.py).
 # This looks only at the shape of the arguments: which are known, and which are missing. The command checks values.
 from cli_help import help_text
+from command_values import separate_value
 
 # Whether this is an option of the command, and whether it takes a value: 0 unknown, 1 alone, 2 with a value.
 fn option_kind(command: string, flag: string) -> int32:
@@ -59,9 +60,6 @@ fn failure(command: string, message: string) -> string:
 export fn value_problem(command: string, message: string) -> string:
     return failure(command, message)
 
-fn negative_number(value: string) -> bool:
-    return value.len() > 1 and value.slice(1, 2) >= '0' and value.slice(1, 2) <= '9'
-
 # The text for standard error when the arguments of a command have a wrong shape.
 export fn usage_problem(args: list[string], commands: list[string]) -> Option[string]:
     if args.len() == 0:
@@ -85,7 +83,7 @@ export fn usage_problem(args: list[string], commands: list[string]) -> Option[st
         if not literal_rest and argument == '--':
             literal_rest := true
             continue
-        if literal_rest or argument == '-' or not argument.starts_with('-'):
+        if literal_rest or separate_value(argument):
             found += 1
             if limit >= 0 and found > limit:
                 unknown.append(argument)
@@ -101,7 +99,7 @@ export fn usage_problem(args: list[string], commands: list[string]) -> Option[st
         if kind == 0 or (kind == 1 and flag != argument):
             unknown.append(argument)
         else if kind == 2 and parts.len() == 1:
-            if index >= args.len() or (args.get(index).starts_with('-') and not negative_number(args.get(index))):
+            if index >= args.len() or not separate_value(args.get(index)):
                 return failure(command, `argument {flag}: expected one argument`)
             index += 1
     if needed != '' and found == 0:

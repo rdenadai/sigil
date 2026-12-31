@@ -8,6 +8,7 @@ from package_fetch import PackageSync, fetch_command, package_target, sync_packa
 from package_publish import publish_command
 from project_lock import pinned_source
 from project_manifest import ProjectManifest, manifest_failure, package_identifier
+from command_values import separate_value
 
 const NEW_USAGE = 'usage: sigil new FOLDER'
 const TREE_USAGE = 'usage: sigil tree [project folder or script]'
@@ -143,7 +144,7 @@ fn update_command(args: list[string]) -> int32:
         if not positional and arg == '--':
             positional := true
         else if not positional and arg == '--target':
-            if index >= args.len() or args.get(index).starts_with('-'):
+            if index >= args.len() or not separate_value(args.get(index)):
                 return usage_error(UPDATE_USAGE)
             target := args.get(index)
             index += 1
