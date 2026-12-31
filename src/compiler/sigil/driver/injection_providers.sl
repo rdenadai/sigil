@@ -61,6 +61,14 @@ fn asked(native: string, at: Token) -> Node:
     return call_node(native, at, [name_node('.releasing', at)])
 
 
+# A body that had failed when the cancel arrived loses its error to it.
+fn lost_error(routine: Routine, at: Token) -> Node:
+    let message = `secondary error: a body under '{routine.name}' at line {routine.node.token.line} had failed when it was cancelled`
+    let report = call_node(REPORT, at, [Node('StringLiteral', message, at, [])])
+    let failed = when_node(call_node('.succeeded', at, [name_node('.last', at)]), [call_node('.cancel_requested', at, [])], [report])
+    let read = [let_node('.last', at, [waited('.pending', at)]), failed]
+    return when_node(call_node('.interrupted', at, [name_node('.pending', at)]), [], read)
+
 fn async_release(routine: Routine, body: list[Node], suffix: list[Node], at: Token) -> None:
     body.append(let_node('.pending', at, [call_node('.body', at, [name_node('.value', at)])]))
     body.append(call_node('.drain', at, [name_node('.pending', at)]))
@@ -88,6 +96,7 @@ fn async_release(routine: Routine, body: list[Node], suffix: list[Node], at: Tok
                  when_node(call_node('.cancel_requested', at, []), [cancelled])]
     body.append(when_node(call_node('.cancel_requested', at, []), [
         when_node(asked('.interrupted', at), [], early),
+        lost_error(routine, at),
         call_node('.shield_end', at, []),
         let_node('.first', at, [waited('.pending', at)]),
         return_node(call_node('Ok', at, [name_node('.first', at)])),

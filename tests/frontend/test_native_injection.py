@@ -801,6 +801,8 @@ async fn main() -> None:
     await stop(slow(), 10)
     print('-- cancel in release')
     await stop(ok(), 15)
+    print('-- cancel after a failed body')
+    await stop(bad(), 15)
     print('-- group')
     match await group(both()):
         Ok(_) => print('unexpected')
@@ -831,11 +833,13 @@ def test_async_release_failures(native_codegen: Path, tmp_path: Path) -> None:
     expected = (
         f"{scope}{closed}release failed\n--\n{scope}{closed}body failed\n"
         f"-- cancel in body\n{scope}{closed}done\n-- cancel in release\n{scope}{closed}done\n"
+        f"-- cancel after a failed body\n{scope}{closed}done\n"
         f"-- group\n{scope}{closed}sibling\n-- detached\nend of main\n{scope}{closed}"
     )
     assert (result.returncode, result.stdout) == (0, expected)
     secondary = "secondary error: release of 'broken' at line 22 failed with Failed\n"
-    assert result.stderr == secondary * 4
+    lost = "secondary error: a body under 'broken' at line 22 had failed when it was cancelled\n"
+    assert result.stderr == secondary * 3 + secondary + lost + secondary
 
 
 def test_a_synchronous_scope_refuses_an_async_provider(native_codegen: Path, tmp_path: Path) -> None:

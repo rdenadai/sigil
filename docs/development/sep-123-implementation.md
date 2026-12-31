@@ -40,7 +40,8 @@ Not covered:
 - An `await` in a provider setup whose Task had ended when the cancel arrived
   drops the value without a release action. It needs acquisition primitives
   that register the handoff.
-- A body or setup error that loses to a cancel is not reported as secondary.
+- A setup error that loses to a cancel, and a body error in a scope whose
+  providers cannot fail, are not reported as secondary.
 - A release that is cancelled from inside, with a failed body, is left as it
   is: the body error stays.
 
