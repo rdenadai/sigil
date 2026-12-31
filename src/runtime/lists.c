@@ -108,7 +108,7 @@ static uint8_t *sigil_payload_alloc(const sigil_type_ops *ops, uint64_t capacity
     return sigil_alloc_payload(capacity, (size_t)ops->size, ops->alignment);
 }
 
-static uint8_t sigil_list_reserve(sigil_list *list, uint64_t required) {
+uint8_t sigil_list_reserve(sigil_list *list, uint64_t required) {
     if (required <= list->capacity) return 1;
     uint64_t capacity = required;
     uint64_t grown;
@@ -376,6 +376,19 @@ uint8_t sigil_list_append(sigil_list *list, const void *value) {
     }
     if (!fits) free(temporary);
     if (!reserved) return 0;
+    ++list->length;
+    ++list->mutation_version;
+    return 1;
+}
+
+/* Put an element that is already owned into the list, without copy or retain. The runtime uses it when it builds
+   the elements itself and hands the list to the program. */
+uint8_t sigil_list_append_move(sigil_list *list, const void *value) {
+    if (list == NULL || value == NULL || list_refuses(list) || list->length == UINT64_MAX) {
+        return 0;
+    }
+    if (!sigil_list_reserve(list, list->length + 1)) return 0;
+    memcpy(sigil_list_at(list, list->length), value, (size_t)list->ops.size);
     ++list->length;
     ++list->mutation_version;
     return 1;
