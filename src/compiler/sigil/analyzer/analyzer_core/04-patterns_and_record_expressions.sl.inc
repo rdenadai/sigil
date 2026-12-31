@@ -608,6 +608,8 @@
             return ''
         self.close_open_arms(values, results)
         let result = numeric_list_member(results)
+        if not self.place_joined_literals(values, results, result):
+            return ''
         if result == '':
             result := (self.protocol_choice(expected, values, results) or self.joins_junction_arms(expected, results) ? expected :
                        self.close_result_choices(values, results, node.token) ?? self.join_match_types(results))
