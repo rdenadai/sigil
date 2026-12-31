@@ -181,8 +181,9 @@ reference available for repeatable comparisons.
 
 [PR #657](https://git.rdenadai.dev/rdenadai/sigil/pulls/657) adds the native compiler. On Linux x86-64 it
 builds itself to identical stage 2 and stage 3 objects, passes the frontend, end to end, example and performance
-tests, and rebuilds, bundles and installs without Python. Release v0.1.0 is published, with one archive for LLVM 21
-and one for LLVM 20, and the launchers of a checkout use the installed release. Refused shapes and diagnostic differences are tracked in
+tests, and rebuilds, bundles and installs without Python. Release v0.1.0 is published, and the launchers of a checkout use the installed release.
+The compiler supports LLVM 21 only. v0.1.0 is the last release with an LLVM 20 archive. Refused
+shapes and diagnostic differences are tracked in
 [#812](https://git.rdenadai.dev/rdenadai/sigil/issues/812) and
 [#813](https://git.rdenadai.dev/rdenadai/sigil/issues/813). Track the rollout in
 [issue #466](https://git.rdenadai.dev/rdenadai/sigil/issues/466).
@@ -236,3 +237,7 @@ and one for LLVM 20, and the launchers of a checkout use the installed release. 
   fall back to the Python reference, and a script installs the pinned release.
   A checkout without an installation now fails with instructions, and hosts
   other than Linux x86-64 have no default compiler.
+- Require LLVM 21 for the compiler, its bundles and CI, so that one version is
+  built and tested before v1.0.0. The scripts no longer select or accept
+  LLVM 20; the LLVM 20 archive of v0.1.0 stays published. Tracked in
+  [#694](https://git.rdenadai.dev/rdenadai/sigil/issues/694).
