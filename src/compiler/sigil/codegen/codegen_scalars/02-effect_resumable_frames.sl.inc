@@ -395,6 +395,7 @@
         let arguments = step.output('load ptr, ptr %cps.args')
         step.bind_suspension_values(arguments, step.effect_storage_type(routine.parameter_types),
                                     routine.parameter_types, routine.parameters)
+        step.install_bound_callables(label, frames)
         if step.has_precondition(routine):
             step.contract_caller := step.take_contract_caller()
             for clause in routine.body:
@@ -501,7 +502,10 @@
             return Err(unsupported(node))
         let receiver = node.kind == 'ClassMemberAccess' ? routine.parameter_types.get(0) : ''
         let encoded = encoding.hex(encoding.utf8(`{receiver}.{routine.name}`))
-        let label = `{frames.root}.fn.{encoded}`
+        let bound = self.bound_callables(node, routine)
+        let label = `{frames.root}.fn.{encoded}{self.bound_suffix(bound)}`
+        if bound.len() != 0:
+            frames.bound.set(label, bound)
         let start = self.managed_slots.len()
         let kinds = routine.parameter_types.clone()
         let request = EffectSuspension(routine, frames.operations.get(0), node, [], [], [], 0, [], kinds, None)

@@ -183,6 +183,14 @@
   "status": 0,
   "stdout": "124634\n"
  },
+ "function_parameter": {
+  "status": 0,
+  "stdout": "134835\n"
+ },
+ "function_parameters": {
+  "status": 0,
+  "stdout": "1443840\n"
+ },
  "heldstr": {
   "status": 0,
   "stdout": "2164834\n"

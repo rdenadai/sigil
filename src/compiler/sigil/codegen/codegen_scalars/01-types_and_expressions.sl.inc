@@ -373,7 +373,21 @@ class HeldOperand:
         self.slot = slot
         self.operand = operand
 
+# A local function that a parameter of a frame routine is known to hold.
+class BoundCallable:
+    pub declared: LocalCallable
+    pub captures: LocalCaptures
+    # The local functions among what it captured, by name.
+    pub inner: map[string, BoundCallable]
+
+    fn new(declared: LocalCallable, captures: LocalCaptures, inner: map[string, BoundCallable]):
+        self.declared = declared
+        self.captures = captures
+        self.inner = inner
+
 class ResumableFrames:
+    # By routine label and parameter name.
+    pub bound: map[string, map[string, BoundCallable]] = {}
     pub keys: list[string] = []
     pub effects: set[string] = {}
     pub unframed: bool = false
@@ -405,6 +419,7 @@ class ResumableFrames:
         other.targets := self.targets
         other.callables := self.callables
         other.closures := self.closures
+        other.bound := self.bound
         other.blocked := self.blocked
         other.decorated := self.decorated
         return other
@@ -479,6 +494,7 @@ class ScalarFunction:
     local_callables: map[string, LocalCallable] = {}
     # What each local function captured, by its label.
     closure_captures: map[string, LocalCaptures] = {}
+    closure_inner: map[string, map[string, BoundCallable]] = {}
     effect_lambdas: map[string, Signature] = {}
     effect_receivers: map[string, string] = {}
     effect_factory_bindings: set[string] = {}

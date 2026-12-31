@@ -99,7 +99,12 @@
 
     # Whether this call reads a value that may suspend.
     fn may_call_value(self, node: Node, frames: ResumableFrames) -> bool:
-        if node.kind != 'CallExpression' or self.signatures.contains(qualified(self.scope, node.value)):
+        if node.kind != 'CallExpression':
+            return false
+        let slot = self.local_or_global(node.value)
+        if slot is StorageSlot and self.local_callables.contains(slot.address) and self.suspending_kind(slot.kind, frames):
+            return true
+        if self.signatures.contains(qualified(self.scope, node.value)):
             return false
         return node.value in frames.closures or frames.targets.len() != 0 and node.value in frames.callables
 
@@ -186,7 +191,7 @@
     fn frame_closure_call(self, node: Node, slot: StorageSlot, closure_kind: string) -> Result[Option[Operand], CodegenError]:
         let frames = self.resumable
         let declared = self.local_callables.get(slot.address)
-        if frames is not ResumableFrames or frames.blocked or declared is not LocalCallable:
+        if frames is not ResumableFrames or declared is not LocalCallable:
             return Ok(None)
         let captures = self.closure_captures.get(declared.label)
         let written = declared.signature
@@ -208,6 +213,9 @@
             let address = self.output(`getelementptr inbounds {captures.shape}, ptr {environment}, i32 0, i32 {index}`)
             let alias = `@capture{self.next_label()}`
             self.values.set(alias, StorageSlot { kind: kind, address: address })
+            let inner = self.closure_inner.get(declared.label, {}).get(captures.names.get(index))
+            if inner is BoundCallable:
+                self.install_bound(address, inner)
             parameters.append(Node('Parameter', captures.names.get(index), node.token, []))
             kinds.append(kind)
             arguments.append(Node('EffectValueRead', alias, node.token, []))
@@ -222,6 +230,77 @@
         let result = try self.emit_resumable_call(call, routine)
         self.release_temporaries(start)
         return Ok(result)
+
+    # The parameters of a routine that this call fills with a local function,
+    # so the calls of them inside its frame are known.
+    fn bound_callables(self, node: Node, routine: Signature) -> map[string, BoundCallable]:
+        let found: map[string, BoundCallable] = {}
+        if node.kind != 'CallExpression':
+            return found
+        for index in 0..node.children.len():
+            let argument = node.children.get(index)
+            if index >= routine.parameters.len() or argument.kind not in ['Identifier', 'EffectValueRead']:
+                continue
+            let slot = self.local_or_global(argument.value)
+            if slot is not StorageSlot:
+                continue
+            let held = self.bound_value(slot.address)
+            let name = routine.parameters.get(index).value
+            if held is BoundCallable and not self.assigns(routine.body, name):
+                found.set(name, held)
+        return found
+
+    fn bound_value(self, address: string) -> Option[BoundCallable]:
+        let declared = self.local_callables.get(address)
+        if declared is not LocalCallable:
+            return None
+        let captures = self.closure_captures.get(declared.label)
+        if captures is not LocalCaptures:
+            return None
+        return BoundCallable(declared, captures, self.closure_inner.get(declared.label, {}))
+
+    fn install_bound(self, address: string, held: BoundCallable) -> None:
+        self.local_callables.set(address, held.declared)
+        self.closure_captures.set(held.declared.label, held.captures)
+        self.closure_inner.set(held.declared.label, held.inner)
+
+    fn record_closure(self, label: string, captures: LocalCaptures) -> None:
+        self.closure_captures.set(label, captures)
+        let inner: map[string, BoundCallable] = {}
+        for index in 0..captures.names.len():
+            let held = self.bound_value(captures.slots.get(index).address)
+            if held is BoundCallable:
+                inner.set(captures.names.get(index), held)
+        self.closure_inner.set(label, inner)
+
+    fn bound_suffix(self, bound: map[string, BoundCallable]) -> string:
+        let names = bound.keys()
+        names.sort()
+        let suffix = ''
+        for name in names:
+            let entry = bound.get(name)
+            if entry is BoundCallable:
+                let written = `{name}={entry.declared.label}`
+                suffix := `{suffix}.{encoding.hex(encoding.utf8(written))}`
+        return suffix
+
+    fn install_bound_callables(self, label: string, frames: ResumableFrames) -> None:
+        let bound = frames.bound.get(label, {})
+        for name in bound.keys():
+            let entry = bound.get(name)
+            let slot = self.values.get(name)
+            if entry is BoundCallable and slot is StorageSlot:
+                self.install_bound(slot.address, entry)
+
+    fn assigns(self, body: list[Node], name: string) -> bool:
+        for node in body:
+            # The target can also be a pattern that holds the name.
+            if node.kind == 'AssignmentExpression' and node.children.len() != 0:
+                if self.names_itself([node.children.get(0)], name):
+                    return true
+            if self.assigns(node.children, name):
+                return true
+        return false
 
     fn frame_value_call(self, node: Node, slot: StorageSlot, closure_kind: string) -> bool:
         let frames = self.resumable
