@@ -7,7 +7,7 @@ from tests.frontend.native_check import build_errors
 from tests.frontend.native_linker import invoke
 
 
-def test_comptime_counts_value_depth_and_each_shared_occurrence(native_check_binary: Path, tmp_path: Path) -> None:
+def test_comptime_counts_value_depth_and_each_shared_occurrence(native_codegen: Path, tmp_path: Path) -> None:
     source = (
         NESTED
         + """const FITS = comptime chain(64)
@@ -18,7 +18,7 @@ fn main() -> None:
 """
     )
     (tmp_path / "main.sl").write_text(source, encoding="utf-8")
-    errors = build_errors(native_check_binary, tmp_path)
+    errors = build_errors(native_codegen, tmp_path)
     first = NESTED.count("\n") + 1
     assert [(d["code"], d["line"], d["message"]) for d in errors] == [
         ("E0409", first + 1, "the value has more than 64 values inside each other"),
@@ -26,7 +26,7 @@ fn main() -> None:
     ]
 
 
-def test_comptime_counts_utf8_bytes_without_charging_a_root_pointer(native_check_binary: Path, tmp_path: Path) -> None:
+def test_comptime_counts_utf8_bytes_without_charging_a_root_pointer(native_codegen: Path, tmp_path: Path) -> None:
     source = """fn double_text(n: int32) -> string:
     let s = 'é'
     for _ in 0..n:
@@ -39,13 +39,13 @@ fn main() -> None:
     print(1)
 """
     (tmp_path / "main.sl").write_text(source, encoding="utf-8")
-    errors = build_errors(native_check_binary, tmp_path)
+    errors = build_errors(native_codegen, tmp_path)
     assert [(d["code"], d["line"], d["message"]) for d in errors] == [
         ("E0409", 8, "the value is larger than 1 MiB"),
     ]
 
 
-def test_comptime_counts_byte_elements_at_their_storage_width(native_check_binary: Path, tmp_path: Path) -> None:
+def test_comptime_counts_byte_elements_at_their_storage_width(native_codegen: Path, tmp_path: Path) -> None:
     source = (
         NESTED
         + """const FITS = comptime many(1048576)
@@ -55,13 +55,13 @@ fn main() -> None:
 """
     )
     (tmp_path / "main.sl").write_text(source, encoding="utf-8")
-    errors = build_errors(native_check_binary, tmp_path)
+    errors = build_errors(native_codegen, tmp_path)
     assert [(d["code"], d["line"], d["message"]) for d in errors] == [
         ("E0409", NESTED.count("\n") + 2, "the value is larger than 1 MiB"),
     ]
 
 
-def test_comptime_memory_failure_does_not_abort_the_next_expression(native_check_binary: Path, tmp_path: Path) -> None:
+def test_comptime_memory_failure_does_not_abort_the_next_expression(native_codegen: Path, tmp_path: Path) -> None:
     source = """fn hold() -> int64:
     let items: list[string] = []
     let block = 'x'.repeat(524288)
@@ -75,7 +75,7 @@ fn main() -> None:
     print(VALID)
 """
     (tmp_path / "main.sl").write_text(source, encoding="utf-8")
-    errors = build_errors(native_check_binary, tmp_path)
+    errors = build_errors(native_codegen, tmp_path)
     assert [(d["code"], d["line"], d["message"]) for d in errors] == [
         ("E0409", 7, "the evaluation needs more than 256 MiB of memory"),
         ("E0409", 9, "the value is larger than 1 MiB"),
@@ -102,7 +102,7 @@ fn main() -> None:
     assert result.stdout == "1048576\n1\n1\n"
 
 
-def test_comptime_stack_failure_is_reported_by_the_parent(native_check_binary: Path, tmp_path: Path) -> None:
+def test_comptime_stack_failure_is_reported_by_the_parent(native_codegen: Path, tmp_path: Path) -> None:
     source = """fn deep(x: int64) -> int64:
     return deep(x + 1) + 1
 const VALUE = comptime deep(1)
@@ -110,7 +110,7 @@ fn main() -> None:
     print(1)
 """
     (tmp_path / "main.sl").write_text(source, encoding="utf-8")
-    errors = build_errors(native_check_binary, tmp_path)
+    errors = build_errors(native_codegen, tmp_path)
     assert [(d["code"], d["line"], d["message"]) for d in errors] == [
         ("E0409", 3, "the calls are too deep for the 8 MiB of stack that an evaluation has"),
     ]

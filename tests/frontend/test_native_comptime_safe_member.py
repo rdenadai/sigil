@@ -75,7 +75,7 @@ fn main():
 
 
 def test_native_comptime_safe_member_evaluates_arguments_for_a_present_receiver(
-    native_check_binary: Path, tmp_path: Path
+    native_codegen: Path, tmp_path: Path
 ) -> None:
     (tmp_path / "main.sl").write_text(
         """fn risky(value: int64) -> int64:
@@ -89,7 +89,7 @@ fn main():
 """,
         encoding="utf-8",
     )
-    [diagnostic] = build_errors(native_check_binary, tmp_path)
+    [diagnostic] = build_errors(native_codegen, tmp_path)
     assert (diagnostic["code"], diagnostic["line"], diagnostic["column"]) == ("E0408", 8, 11)
     assert diagnostic["message"] == "the evaluation failed: division by zero"
     assert diagnostic["note"] == "in 'risky', called by 'lookup'"
