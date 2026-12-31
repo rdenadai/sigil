@@ -1,11 +1,22 @@
+#ifdef _WIN32
+#define _CRT_RAND_S
+#else
 #define _GNU_SOURCE
+#endif
 #include "../results.h"
 
 #include <errno.h>
+#include <string.h>
+#if defined(__linux__)
 #include <sys/random.h>
+#elif !defined(_WIN32)
+/* macOS and the BSDs answer with getentropy, which takes at most 256 bytes per call. */
+#include <sys/random.h>
+#include <unistd.h>
+#endif
 
-/* The natives of std.numbers.random and std.formats.uuid that ask the system. getrandom answers from memory, once the
-   system has started. */
+/* The natives of std.numbers.random and std.formats.uuid that ask the system. The system answers from memory,
+   once it has started: getrandom on Linux, getentropy on macOS and the BSDs, rand_s on Windows. */
 
 /* Result[list[byte], RandomError] */
 typedef struct {
@@ -16,6 +27,7 @@ typedef struct {
 
 /* 0, or the errno of the call. A signal can end a request of more than 256 bytes early. */
 static int fill(uint8_t *bytes, size_t size) {
+#if defined(__linux__)
     while (size > 0) {
         ssize_t written = getrandom(bytes, size, 0);
         if (written >= 0) {
@@ -26,6 +38,27 @@ static int fill(uint8_t *bytes, size_t size) {
         }
     }
     return 0;
+#elif defined(_WIN32)
+    for (size_t index = 0; index < size / sizeof(unsigned); ++index) {
+        if (rand_s((unsigned *)bytes + index) != 0) return errno;
+    }
+    size_t rest = size % sizeof(unsigned);
+    if (rest != 0) {
+        unsigned value = 0;
+        if (rand_s(&value) != 0) return errno;
+        memcpy(bytes + size - rest, &value, rest);
+    }
+    return 0;
+#else
+    /* getentropy fills at most 256 bytes per call. */
+    while (size > 0) {
+        size_t chunk = size < 256 ? size : 256;
+        if (getentropy(bytes, chunk) != 0) return errno;
+        bytes += chunk;
+        size -= chunk;
+    }
+    return 0;
+#endif
 }
 
 /* 64 random bits. The program ends without them, as `user` has no answer then. */
