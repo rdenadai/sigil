@@ -387,15 +387,30 @@
                 self.annotate(member, result, '@collection', receiver)
                 self.annotate(node, result, binding_index=binding)
                 return result
-        if receiver == 'string':
-            self.error(member.token, 'E0362', `Unknown string member '{member.value}'`)
+        if raw in ['string', 'char', 'float32', 'float64']:
+            # A method that is read without a call is a value, which is not an unknown member.
+            if member.kind != 'CallExpression' and receiver != 'string':
+                for count in 0..3:
+                    if text_method(raw, member.value, count, member.token) is Signature:
+                        self.skip(member.token)
+                        return ''
+            self.error(member.token, 'E0362', `Unknown {raw} member '{member.value}'`)
             return ''
         if family not in ['list', 'set', 'map', 'array']:
             let result = self.record_member(receiver, member, node.token, expected)
             self.annotate(node, result, binding_index=binding)
             return result
-        if member.kind != 'CallExpression' or member.value == 'to_string':
+        let noun = family in ['map', 'array'] ? family : 'collection'
+        if member.value == 'to_string':
             self.skip(member.token)
+            return ''
+        if member.kind != 'CallExpression':
+            let item = self.records.arguments(receiver).get(0)
+            for count in 0..3:
+                if collection_method(family, member.value, item, item, count, member.token) is Signature:
+                    self.skip(member.token)
+                    return ''
+            self.error(member.token, 'E0362', `Unknown {noun} member '{member.value}'`)
             return ''
         # The reference lets a clause change the contents of the values an operation gives it.
         if (binding >= 0 and not self.bindings.get(binding).mutable and
@@ -441,7 +456,6 @@
         let supplied = only_fallback ? 2 : arguments.len()
         let shape = collection_method(family, member.value, needle, value, supplied, member.token, by_value=map_contains and mode == 'value')
         if shape is not Signature:
-            let noun = family == 'map' ? 'map' : 'collection'
             if member.value == 'get_or':
                 self.skip(member.token)
                 return ''
