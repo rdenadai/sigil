@@ -169,11 +169,13 @@ reference available for repeatable comparisons.
 
 ## Status
 
-The draft migration in [PR #657](https://git.rdenadai.dev/rdenadai/sigil/pulls/657)
-builds the native compiler and executes the documentation corpus. Local Linux
-x86-64 runs have reproduced and installed a native release bundle. The full
-regression gates and hosted native release validation remain open. Track the
-latest evidence and rollout work in [issue #466](https://git.rdenadai.dev/rdenadai/sigil/issues/466).
+[PR #657](https://git.rdenadai.dev/rdenadai/sigil/pulls/657) adds the native compiler. On Linux x86-64 it
+builds itself to identical stage 2 and stage 3 objects, passes the frontend, end to end, example and performance
+tests, and rebuilds, bundles and installs without Python. No release is published yet, and the native compiler is not
+yet the default. Refused shapes and diagnostic differences are tracked in
+[#812](https://git.rdenadai.dev/rdenadai/sigil/issues/812) and
+[#813](https://git.rdenadai.dev/rdenadai/sigil/issues/813). Track the rollout in
+[issue #466](https://git.rdenadai.dev/rdenadai/sigil/issues/466).
 
 ## See also
 
@@ -212,3 +214,8 @@ latest evidence and rollout work in [issue #466](https://git.rdenadai.dev/rdenad
   Distinguish locked fetches in the trace, run downstream C clients and
   verify that a failed installation preserves both versions for rollback.
   The package format and the choice of rollback version are unchanged.
+
+### Update — 2026-12-31
+
+- Record the result of the final validation of #657 and the decision to publish v0.1.0 before the native
+  compiler becomes the default, because the default changes only after a published artifact passes.
