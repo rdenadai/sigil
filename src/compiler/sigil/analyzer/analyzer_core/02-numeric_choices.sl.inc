@@ -46,7 +46,7 @@
         return fallback
 
     fn is_numeric_choice(self, node: Node, target: string) -> bool:
-        if target not in ['int8', 'int32', 'int64', 'float32', 'float64']:
+        if target not in ['byte', 'int8', 'int32', 'int64', 'float32', 'float64']:
             return false
         if node.kind == 'Parenthesized':
             return self.is_numeric_choice(node.children.get(0), target)
@@ -90,7 +90,7 @@
     # the final value must fit: `130 - 3` is an int8.
     fn place_computed_literal(self, node: Node, source: string, target: string) -> string:
         let width = floating_type(target) ? 'int64' : target
-        if (width in ['int8', 'int32', 'int64'] and integer_type(source) and bit_literal(node) and
+        if (width in ['byte', 'int8', 'int32', 'int64'] and integer_type(source) and bit_literal(node) and
             not self.has_bit_value(node, width)):
             return ''
         if floating_type(target):
@@ -101,7 +101,7 @@
                 self.annotate(node, target, '@integer-real', string(whole))
                 return target
             return source
-        if target not in ['int8', 'int32', 'int64'] or not integer_type(source):
+        if target not in ['byte', 'int8', 'int32', 'int64'] or not integer_type(source):
             return source
         let fixed = self.wide_integer_result(node, width)
         if fixed is not int64:
@@ -131,17 +131,22 @@
             payload := self.records.arguments(payload).get(0)
         let members: list[string] = self.records.base(payload) == 'Union' ? self.records.arguments(payload) : []
         if not single and not literal_choice(node):
-            # A literal takes int8 where that is the one integer member of a
-            # union and no other member takes the literal.
-            if members.contains('int8') and not members.contains('byte') and not payload.contains('$'):
-                return self.narrow_choice_operand(payload, actual, node)
+            # A literal takes byte where one is expected, and byte or int8
+            # where that is the one integer member of a union and no other
+            # member takes the literal.
+            let sole = payload == 'byte' ? 'byte' : ''
+            if (members.contains('int8') != members.contains('byte') and not payload.contains('$') and
+                not self.records.accepts(payload, actual)):
+                sole := members.contains('byte') ? 'byte' : 'int8'
+            if sole != '' and self.is_number_operand(node, sole):
+                return self.adapt_junction_operand(node, actual, sole)
             return actual
         let target = literal_target(self.records, place)
         # Without a bit operator, a union keeps the member that it gives a single literal.
-        if (members.len() > 0 and target == 'int8' and not has_bit_operator(node) and
-            (members.contains('byte') or self.records.accepts(payload, actual))):
+        if (members.len() > 0 and target in ['byte', 'int8'] and not has_bit_operator(node) and
+            (target == 'int8' and members.contains('byte') or self.records.accepts(payload, actual))):
             return actual
-        if target not in ['int8', 'int32', 'int64', 'float32', 'float64']:
+        if target not in ['byte', 'int8', 'int32', 'int64', 'float32', 'float64']:
             return actual
         # Arithmetic alone already takes a float type where it is typed.
         if floating_type(target) and not bit_literal(node) and single:
@@ -199,6 +204,21 @@
                 if self.adapt_junction_operand(value, kind, target) == '':
                     return false
         return true
+
+    # The type that a literal takes beside `kind`.
+    fn operand_number(self, operator: string, kind: string) -> string:
+        let found = self.homogeneous_number(kind, 0)
+        return byte_arithmetic(operator, found, found) ? '' : found
+
+    # A literal compared with a byte takes byte.
+    fn place_byte_operands(self, lhs: Node, rhs: Node, operator: string, left: string, right: string) -> tuple[string, string]:
+        if byte_arithmetic(operator, left, right):
+            return (left, right)
+        if left == 'byte' and integer_type(right) and self.is_number_operand(rhs, left):
+            return (left, self.adapt_junction_operand(rhs, right, left))
+        if right == 'byte' and integer_type(left) and self.is_number_operand(lhs, right):
+            return (self.adapt_junction_operand(lhs, left, right), right)
+        return (left, right)
 
     # Before two numbers meet: computed literals take the type of the other
     # side. Between two sides of literals, the wider type decides.

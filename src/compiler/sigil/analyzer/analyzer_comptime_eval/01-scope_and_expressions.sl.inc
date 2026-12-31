@@ -246,7 +246,7 @@ export class ConstantEvaluator:
                 return constant_cast(expanded.value, value)
         let width = hint != '' and literal_expression(node) ? literal_target(self.records, hint) : ''
         # Arithmetic alone already runs in int32.
-        if width in ['int8', 'int64'] or width == 'int32' and bit_literal(node):
+        if width in ['byte', 'int8', 'int64'] or width == 'int32' and bit_literal(node):
             return match literal_integer(node, width):
                 Ok(number) => fits_integer(width, number) ? Ok(ConstantValue(width, number)) : Err(constant_failure(`Value {number} out of range for {width}`))
                 Err(problem) => Err(constant_failure(problem))

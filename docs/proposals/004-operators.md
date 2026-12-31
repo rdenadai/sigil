@@ -101,12 +101,15 @@ does at run time:
   `-128`, as `1 << 31` is the lowest `int32`;
 - `>>` zero-fills the width: `-1 >> 1` is `127` for an `int8` and `int64.highest()` for an `int64`.
 
-A `byte` still takes no integer literals, and beside one the literals keep their own type. A float
+A `byte` takes integer literals from `0` to `255` wherever one is expected, also in a comparison,
+`in` and a compound assignment (`b += 300` is `E0380`). In arithmetic with a `byte`, as in `b + 1`,
+the literal stays `int32`. A float
 type takes the value computed as an `int64`. A union that holds `int32` keeps the literals `int32`;
-one that holds `int64` or `int8` gives them that type.
+one that holds `int64`, `int8` or `byte` gives them that type.
 Where `int8` is the only integer member of a union, a single literal takes it too, as in
 `let u: Union[int8, string] = 127`, and a value outside `int8` is `E0380`. A literal that another
-member already takes keeps that member, and with `byte` beside `int8` the literal stays an error. Without a type to take, as in
+member already takes keeps that member. `byte` follows the same rule as the only integer member,
+and with `byte` beside `int8` a single literal stays an error. Without a type to take, as in
 `print(1 << 40)`, the literals keep their own type and a wrong count traps at run time.
 Postfix updates return the old value, then
 store the checked integer or floating-point increment/decrement.
@@ -270,3 +273,6 @@ total++
 - Stated that an integer literal takes `int8` where it is the only integer member of a union (#834).
   It was `E0300`. A literal or a literal arithmetic that a float or a wider integer member takes
   keeps that member.
+- Changed the rule for `byte`: integer literals and literal expressions from `0` to `255` take it,
+  where they were `E0300`. Compatibility: a literal outside that range in a compound assignment,
+  such as `b += -1`, is now `E0380`. Arithmetic with a `byte` is unchanged.

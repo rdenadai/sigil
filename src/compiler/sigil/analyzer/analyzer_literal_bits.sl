@@ -24,6 +24,10 @@ export fn has_bit_operator(node: Node) -> bool:
             return true
     return false
 
+# Arithmetic with a byte is computed in int32, so a literal there keeps its type.
+export fn byte_arithmetic(operator: string, left: string, right: string) -> bool:
+    return operator not in ['==', '!=', '<', '>', '<=', '>='] and (left == 'byte' or right == 'byte')
+
 fn has_operator(node: Node) -> bool:
     if node.kind == 'BinaryExpression':
         return true
@@ -80,7 +84,7 @@ export fn literal_integer(node: Node, kind: string) -> Result[int64, string]:
         return Ok(left ^ right)
     let shift = operator in ['<<', '>>']
     if shift:
-        let width: int64 = kind == 'int8' ? 8 : kind == 'int32' ? 32 : 64
+        let width: int64 = kind in ['byte', 'int8'] ? 8 : kind == 'int32' ? 32 : 64
         if right < 0 or right >= width:
             return Err(`Shift count {right} is out of range for {kind}`)
         if not fits_integer(kind, left):
@@ -105,4 +109,7 @@ export fn literal_target(records: RecordLayouts, expected: string) -> string:
     let members = records.arguments(target)
     if members.contains('int32'):
         return ''
-    return members.contains('int64') ? 'int64' : members.contains('int8') ? 'int8' : ''
+    for kind in ['int64', 'int8', 'byte']:
+        if members.contains(kind):
+            return kind
+    return ''

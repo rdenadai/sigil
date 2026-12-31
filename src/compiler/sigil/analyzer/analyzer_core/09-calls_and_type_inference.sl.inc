@@ -544,6 +544,8 @@
     fn fit_generic_argument(self, target: string, actual: string, value: Node) -> string:
         if integer_type(actual) and target != actual and (bit_literal(value) or integer_type(target) and literal_expression(value)):
             return self.place_literal_expression(value, target, actual)
+        if target == 'byte' and integer_type(actual) and target != actual and argument_rank(value) >= 2 and self.is_number_operand(value, target):
+            return self.adapt_junction_operand(value, actual, target)
         if target == 'int8' and integer_type(actual) and argument_rank(value) >= 2:
             let fits = self.fit_int8_expression(value, 1, value.token)
             if fits is bool:

@@ -89,9 +89,8 @@ for an `int8`. The same holds for a result, an argument, an arm of a choice and 
 others in a collection: `[count, 2147483647 + 1]` is a `list[int64]`. In a `Union[int8, string]`,
 `127` is an `int8`. A shift between literals runs in the width of that type: `let top: int8 = 1 << 7`
 is `-128`, and a count of `8` or more is an error. A float literal next to an integer still needs a cast. A `byte`
-does not take integer literals: `b + 1` works because byte arithmetic promotes
-to `int32` (see [casts](09-casts.md)), but a comparison needs a byte literal or a
-cast, as in `b == b'\x05'` or `int32(b) == 5`.
+takes integer literals from `0` to `255`, as in `b == 5`. Byte arithmetic such as
+`b + 1` still promotes to `int32` (see [casts](09-casts.md)).
 
 The same rule applies to a ternary or a `match` when every possible result is
 a numeric literal, including a signed one. For example, with `x: float64`,

@@ -563,7 +563,7 @@
                 self.place_protocol(node, concrete, requirement, layout, anchor, checked=true)
 
     fn fits_narrow_literal(self, kind: string, node: Node, anchor: Option[Token] = None) -> bool:
-        if kind != 'int8' and kind != 'int32':
+        if kind not in ['byte', 'int8', 'int32']:
             return true
         let value = signed_integer_literal(node)
         if value is None or fits_integer(kind, value ?? 0):
@@ -761,7 +761,7 @@
             let base = refinement_storage(element)
             if self.records.base(element) in ['Option', 'Union']:
                 return kind
-            if numeric_type(base) and base not in ['byte', 'complex']:
+            if numeric_type(base) and base != 'complex':
                 for value in operand.children:
                     if not self.is_number_operand(value, base):
                         return ''
@@ -794,7 +794,7 @@
     # A collection literal, nested or not, whose values are all written
     # numbers that the element type of `kind` can take.
     fn written_numbers(self, kind: string, operand: Node) -> bool:
-        if kind in ['int8', 'int32', 'int64', 'float32', 'float64']:
+        if kind in ['byte', 'int8', 'int32', 'int64', 'float32', 'float64']:
             return self.is_number_operand(operand, kind)
         let family = self.records.base(kind)
         let wanted = match family:

@@ -55,7 +55,9 @@ does a constant expression that fits; [SEP-004](004-operators.md) has the rules 
 bit and shift operators between literals. A type is declared by a binding, a
 parameter, a returned value, a default, a field, or a collection element. This
 also holds beside other values, as in `let sizes: list[int8] = [size(), 9]`, and
-in the branches of `? :` and `match`. A `byte` takes only byte literals. A variable keeps its own type: assigning
+in the branches of `? :` and `match`. A `byte` takes a byte
+literal, or an integer literal or constant expression from `0` to `255`; a value outside is
+`E0380`, and any other integer needs `byte(x)`. A variable keeps its own type: assigning
 an `int64` variable to an `int32` binding is an error, even when its current
 value would fit.
 
@@ -185,3 +187,6 @@ let bytes: byte = byte(255)
 
 - Linked the rules of SEP-004 for constant expressions with bit and shift operators, which now take
   the declared type as literal arithmetic does (#823).
+- Changed the rule that a `byte` takes only byte literals: it now also takes an integer literal or
+  constant expression from `0` to `255`, and a value outside is `E0380`. A variable still needs
+  `byte(x)`.
