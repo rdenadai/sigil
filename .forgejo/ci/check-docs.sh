@@ -19,6 +19,7 @@ if [[ -n ${1:-} ]]; then
                 catalog=true
                 diagnostics=true
                 async_example=true ;;
+            src/compiler/bootstrap/fetch-release.sh|src/compiler/bootstrap/release.txt) catalog=true ;;
             docs/proposals/034-structured-diagnostics.md) catalog=true; diagnostics=true ;;
             docs/proposals/*|tools/sep_index.sl|tests/sep_index.sh|tests/test_guide_status.py) catalog=true ;;
             docs/lang/04-expert/02-async.md) async_example=true ;;

@@ -8,6 +8,8 @@ on:
       - "docs/**/*.md"
       - "docs/proposals/**"
       - ".forgejo/ci/check-docs.sh"
+      - "src/compiler/bootstrap/fetch-release.sh"
+      - "src/compiler/bootstrap/release.txt"
       - "tools/sep_index.sl"
       - "tests/test_guide_status.py"
       - "tests/sep_index.sh"
@@ -79,6 +81,9 @@ jobs:
       - name: Install the project
         run: |
           uv sync --locked --all-extras --dev
+
+      - name: Install the published compiler
+        run: bash src/compiler/bootstrap/fetch-release.sh
 
       - name: Check the guide and affected documentation
         env:

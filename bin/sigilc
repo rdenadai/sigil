@@ -4,14 +4,9 @@ set -euo pipefail
 launcher=$(realpath -e -- "${BASH_SOURCE[0]}")
 root=$(dirname -- "$(dirname -- "$launcher")")
 install=${SIGIL_TOOLCHAIN-"$root/build/installed"}
-# Only a checkout with no selected installation uses the stage-zero reference.
-# Drop this branch when the release gate in SEP-099 passes.
-if [[ ! -v SIGIL_TOOLCHAIN && ! -e "$install" && ! -L "$install" ]]; then
-    exec uv run --project "$root" python -P -m src.main "$@"
-fi
 command="$install/sigilc"
 if [[ "$install" != /* || ! -f "$command" || ! -x "$command" || "$command" -ef "$launcher" ]]; then
-    printf '%s\n' 'sigilc: install the verified native bundle in build/installed or set SIGIL_TOOLCHAIN to its absolute directory.' >&2
+    printf '%s\n' 'sigilc: no compiler found. Run src/compiler/bootstrap/fetch-release.sh to fill build/installed, or set SIGIL_TOOLCHAIN to the absolute directory of an installation.' >&2
     exit 2
 fi
 exec "$command" "$@"

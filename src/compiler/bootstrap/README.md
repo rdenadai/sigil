@@ -2,6 +2,17 @@
 
 This Linux x86-64 bootstrap uses a previously built native Sigil compiler, its compatible C runtime archive, LLVM 20 and the platform C linker. Use a versioned seed obtained from a trusted build. The current seed can be produced using the stage-0 command in [native-frontend.md](../../../docs/development/native-frontend.md).
 
+### Install the published release
+
+```sh
+bash src/compiler/bootstrap/fetch-release.sh
+```
+
+The script reads the version, URL, SHA-256 and source revision from
+[release.txt](release.txt), downloads the archive over HTTPS and installs it in
+`build/installed` with `install-bundle.sh`. It never replaces an installation.
+`bin/sigil` and `bin/sigilc` run that directory or the one in `SIGIL_TOOLCHAIN`.
+
 ### Host requirements
 
 The Linux x86-64 compiler itself loads the LLVM 20 shared library, libuv 1

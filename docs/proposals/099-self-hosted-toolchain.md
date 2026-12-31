@@ -79,6 +79,11 @@ independent comparison. After promotion it remains available through the pinned
 reference revision. A rollback can publish the previous supported distribution
 and use its seed for the next reconstruction.
 
+The checkout launchers `bin/sigil` and `bin/sigilc` run the installation in
+`SIGIL_TOOLCHAIN` or `build/installed` and never fall back to the Python
+reference. `src/compiler/bootstrap/fetch-release.sh` installs the published
+release pinned in `release.txt` after checking its digest and revision.
+
 ## Release gates
 
 | Area | Required evidence |
@@ -212,3 +217,10 @@ latest evidence and rollout work in [issue #466](https://git.rdenadai.dev/rdenad
   Distinguish locked fetches in the trace, run downstream C clients and
   verify that a failed installation preserves both versions for rollback.
   The package format and the choice of rollback version are unchanged.
+
+### Update — 2026-12-31
+
+- Make the native compiler the default of a checkout: the launchers no longer
+  fall back to the Python reference, and a script installs the pinned release.
+  A checkout without an installation now fails with instructions, and hosts
+  other than Linux x86-64 have no default compiler.

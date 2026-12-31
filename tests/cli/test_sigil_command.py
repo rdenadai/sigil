@@ -7,7 +7,6 @@ import os
 import re
 import shutil
 import subprocess
-import sys
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -205,61 +204,21 @@ def test_sigilc_run_keeps_its_time_limit(tmp_path: Path, monkeypatch: pytest.Mon
     assert calls[-1] == ([str(tmp_path / "build" / "main")], {"timeout": 10, "check": False, "capture_output": False})
 
 
-@pytest.mark.parametrize(("script", "module"), [("sigil", "src.cli"), ("sigilc", "src.main")])
-def test_uninstalled_checkout_uses_the_reference(tmp_path: Path, script: str, module: str) -> None:
+@pytest.mark.parametrize("script", ["sigil", "sigilc"])
+def test_uninstalled_checkout_never_runs_python(tmp_path: Path, script: str) -> None:
     checkout = tmp_path / "checkout"
     (checkout / "bin").mkdir(parents=True)
     shutil.copy2(ROOT / "bin" / script, checkout / "bin" / script)
     fake_bin = tmp_path / "fake-bin"
     fake_bin.mkdir()
     fake_uv = fake_bin / "uv"
-    fake_uv.write_text('#!/bin/sh\npwd\nprintf "%s\\n" "$@"\n')
+    fake_uv.write_text("#!/bin/sh\nexit 0\n")
     fake_uv.chmod(0o755)
     environment = {**os.environ, "PATH": f"{fake_bin}{os.pathsep}{os.environ['PATH']}"}
-
     environment.pop("SIGIL_TOOLCHAIN", None)
+
     result = subprocess.run(
-        [str(checkout / "bin" / script), "x.sl", "--run"],
-        cwd=tmp_path,
-        env=environment,
-        capture_output=True,
-        text=True,
-        check=True,
-        timeout=30,
-    )
-
-    assert result.stdout.splitlines() == [
-        str(tmp_path),
-        "run",
-        "--project",
-        str(checkout),
-        "python",
-        "-P",
-        "-m",
-        module,
-        "x.sl",
-        "--run",
-    ]
-
-
-@pytest.mark.parametrize(("script", "usage"), [("sigil", "usage: sigil "), ("sigilc", "usage: sigilc ")])
-def test_bin_wrapper_ignores_a_src_package_in_the_working_directory(tmp_path: Path, script: str, usage: str) -> None:
-    (tmp_path / "src").mkdir()
-    (tmp_path / "src/__init__.py").write_text("")
-    fake_bin = tmp_path / "fake-bin"
-    fake_bin.mkdir()
-    fake_uv = fake_bin / "uv"
-    # Like `uv run --project <root>` with the project installed: <root> is on the path, after the script folder.
-    fake_uv.write_text('#!/bin/sh\nshift 2\nexport PYTHONPATH="$1"\nshift\nexec "$@"\n')
-    fake_uv.chmod(0o755)
-    environment = {
-        **os.environ,
-        "PATH": f"{fake_bin}{os.pathsep}{Path(sys.executable).parent}{os.pathsep}{os.environ['PATH']}",
-    }
-
-    environment.pop("SIGIL_TOOLCHAIN", None)
-    result = subprocess.run(
-        [str(ROOT / "bin" / script), "--help"],
+        [str(checkout / "bin" / script), "--help"],
         cwd=tmp_path,
         env=environment,
         capture_output=True,
@@ -268,8 +227,8 @@ def test_bin_wrapper_ignores_a_src_package_in_the_working_directory(tmp_path: Pa
         timeout=30,
     )
 
-    assert result.returncode == 0, result.stderr
-    assert result.stdout.startswith(usage)
+    assert result.returncode == 2
+    assert "fetch-release.sh" in result.stderr
 
 
 @pytest.mark.parametrize("script", ["sigil", "sigilc"])

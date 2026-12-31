@@ -1,0 +1,6 @@
+# The published release that fetch-release.sh installs.
+# Fill sha256 (of the archive) and revision (its source commit) after publishing.
+version=v0.1.0
+url=https://git.rdenadai.dev/rdenadai/sigil/releases/download/v0.1.0/sigil-linux-x86_64.tar.gz
+sha256=
+revision=

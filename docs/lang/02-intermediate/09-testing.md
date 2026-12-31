@@ -319,8 +319,7 @@ sigil test tests/ --format=json
 sigil test tests/ --sanitize=address
 ```
 
-`sigilc --test <file-or-directory>` and `python -m src.main --test` take the
-same options.
+`sigilc --test <file-or-directory>` takes the same options.
 
 `sigil test` takes a file or a directory. A directory runs every `*_test.sl`
 file and every `.sl` file with a top-level `test` line, in path order, and
