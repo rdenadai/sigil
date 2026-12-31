@@ -334,6 +334,10 @@
             return self.identity_type(node, left_kind, right_kind, distributed)
         let left = self.records.base(right_kind) in ['Option', 'Union'] ? left_kind : refinement_storage(left_kind)
         let right = self.records.base(left_kind) in ['Option', 'Union'] ? right_kind : refinement_storage(right_kind)
+        if not distributed:
+            (left, right) := self.place_computed_operands(lhs, rhs, left, right)
+            if left == '' or right == '':
+                return ''
         if operator == 'AND' or operator == 'OR':
             if left != 'bool' or right != 'bool':
                 let name = operator == 'AND' ? 'and' : 'or'
@@ -644,6 +648,8 @@
             return kind
         if self.is_numeric_choice(node, target):
             return self.place_number_operand(node, actual, target)
+        if self.computed_literal(node):
+            return self.place_computed_literal(node, actual, target)
         let chain: list[Node] = []
         let literal_node = node
         loop literal_node.kind == 'Parenthesized' or literal_node.kind == 'UnaryExpression' and literal_node.token.kind in ['-', '+', '~']:
@@ -696,12 +702,6 @@
                     return ''
                 results.append(result)
         return self.records.apply_type(mode, results)
-
-    fn comparison_literal(self, operand: Node) -> bool:
-        let item = operand
-        loop item.kind == 'Parenthesized' or item.kind == 'UnaryExpression' and item.token.kind in ['+', '-', '~']:
-            item := item.children.get(0)
-        return item.kind in ['IntegerLiteral', 'FloatLiteral'] or self.is_numeric_choice(item, 'float64')
 
     fn chained_comparison(self, node: Node) -> string:
         let operators = node.children.get(0).children
