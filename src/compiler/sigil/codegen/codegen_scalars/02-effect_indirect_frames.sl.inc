@@ -325,6 +325,9 @@
             if node.kind == 'AssignmentExpression' and node.children.len() != 0:
                 if self.names_itself([node.children.get(0)], name):
                     return true
+            if node.kind == 'DestructuringAssignment' and node.children.len() == 2:
+                if self.names_itself([node.children.get(1)], name):
+                    return true
             if self.assigns(node.children, name):
                 return true
         return false
