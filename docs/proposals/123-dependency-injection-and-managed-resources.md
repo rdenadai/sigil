@@ -1,6 +1,6 @@
 ---
 sep: 123
-status: accepted
+status: partial
 proposed: 2026-12-29
 approved: 2026-12-29
 implemented:
@@ -12,7 +12,9 @@ related: [014, 024, 028, 041, 046, 047, 082, 093, 120]
 
 # Dependency Injection and Managed Resources
 
-> **Status:** accepted on 2026-12-29. Implementation is pending.
+> **Status:** partial. Accepted on 2026-12-29; the native compiler implements it, see the revision history.
+
+**Guide:** [Dependency injection](../lang/02-intermediate/12-injection.md). **Example:** [`42-injection.sl`](../examples/02-intermediate/42-injection.sl).
 
 ## Motivation
 
@@ -590,3 +592,15 @@ or to user-written [SEP-047](047-design-by-contract.md) contracts is required.
 - Accepted the shared injection and resource lifetime design on 2026-12-29.
   Existing generators keep their behavior. Prototype validation and delivery
   remain open in [#770](https://git.rdenadai.dev/rdenadai/sigil/issues/770).
+
+### Update — 2026-12-31
+
+- The native compiler implements injection: synchronous and asynchronous
+  scopes, providers across modules, loan checks, secondary failures and the
+  cancellation barrier. Status changed from `accepted` to `partial`. The
+  Python reference compiler does not accept these programs.
+- Added the diagnostic codes `E0439` to `E0441`.
+- Open: tests as targets (SEP-122), handoff of an acquisition that ends while
+  a cancel arrives, and the cases that the
+  [implementation notes](../development/sep-123-implementation.md) list as
+  refused. Tracked in [#770](https://git.rdenadai.dev/rdenadai/sigil/issues/770).

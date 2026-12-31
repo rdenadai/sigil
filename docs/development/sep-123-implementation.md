@@ -13,33 +13,46 @@ analyzer and the code generator need no new node.
 
 - `f` with `@inject` becomes a private body and a wrapper `f` with the
   projected signature.
-- A resource provider becomes one function per place that acquires it: setup,
-  a direct call of the rest of the scope at the place of `yield`, then the
-  suffix. Release order is the reverse of the nesting. A failing suffix never
-  replaces an error of the body. No callable value is passed, because a
-  `Callable` type does not take the effects of its argument.
+- A resource provider becomes a function that takes the rest of the scope and
+  calls it at the place of `yield`, then runs the suffix. Release order is the
+  reverse of the nesting. A failing suffix never replaces an error of the
+  body.
 - A call that names an injected parameter goes to a second wrapper for that
   set of names, which skips the overridden edges.
 
 ## Status
 
-Done: phases 1 to 3, and providers across modules. Not done: phases 4 to 7.
-The SEP is not delivered, so the branch must not be merged as SEP-123.
+All phases are in the native compiler: the synchronous and asynchronous forms,
+providers across modules, loan checks, the secondary failure policy, the
+cancellation barrier and the diagnostic codes.
 
-Also missing inside phases 1 to 3:
+Refused, each with a diagnostic:
 
-- Diagnostics have no code and no path of the escaped value.
-- The loan check follows methods of a class of the module without parents,
-  children or type parameters. It does not follow other classes or calls of
-  other modules, and refuses a value kept by a record, a closure or a local.
-- A provider is not stopped from handing off a value that a global also
-  holds.
-- `return Err(e)` in a provider needs `e` to have the error type of the
-  consumer; only `try` converts.
-- The second and later copies of a provider shift the column of their
-  runtime errors by a multiple of 100000.
-- Release failures, ASan of failed setup, optimized builds and overrides in
-  pipes have no tests or only refusals.
+- an override of an imported function that has parameter defaults;
+- `try:` with `catch` directly in a `Resource[T]` provider, because Sigil
+  allows `catch` only in a function that returns `Result`;
+- every use of a resource that the loan check cannot prove, for example a
+  method of a class that has parents or type parameters.
+
+Not covered:
+
+- Tests as injection targets wait for SEP-122.
+- An `await` in a provider setup whose Task had ended when the cancel arrived
+  drops the value without a release action. It needs acquisition primitives
+  that register the handoff.
+- A body or setup error that loses to a cancel is not reported as secondary.
+- A release that is cancelled from inside, with a failed body, is left as it
+  is: the body error stays.
+
+## Cancellation
+
+The body of an asynchronous scope and its release are Tasks of their own.
+`sigil_task_drain` returns only when such a Task has ended and cancels it
+first when the scope is cancelled. The release runs in a shielded region,
+where a cancel is recorded but not delivered, and its Task joins no group.
+The await that follows the region delivers the cancel. A loan can go to an
+`async` function only in a direct `await`, and only if that function has no
+`finally`, so a cancelled Task runs no code that uses the loan.
 
 ## Phases
 
@@ -55,15 +68,10 @@ Also missing inside phases 1 to 3:
 
 ## Risks
 
-- Each acquisition place copies the statements of its provider, which grows
-  the code with the number of consumers.
-- The loan check accepts only uses it can prove. Programs that the SEP
-  allows are refused until the summaries of phase 5 exist.
-- Phase 6 needs runtime work: the executor has no cleanup phase that is
-  immune to cancellation.
-- The reference compiler does not parse or run the new forms. The SEP
-  examples stay out of `docs/examples/` until the reference is retired, or
-  enter as strict xfails.
+- A provider is compiled once, but each consumer has its own scope functions,
+  which grows the code with the number of consumers.
+- The loan check accepts only the uses that it can prove, so it refuses some
+  programs that the contract allows.
 
 ## Providers across modules
 
@@ -84,6 +92,8 @@ its own. No body is copied into a consumer.
 - The identity of a provider is (module, function), so two import aliases are
   one node of the graph.
 - Refused: overriding an imported function that has parameter defaults.
+
+
 
 ## Decisions
 

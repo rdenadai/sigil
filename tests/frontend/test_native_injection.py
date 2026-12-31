@@ -984,3 +984,68 @@ def test_diagnostics_have_codes_and_name_the_release_boundary(native_codegen: Pa
     assert checked.returncode != 0
     assert "error[E0441]" in output
     assert "Injected from 'held' at line 5 and released when 'use_it' ends" in output
+
+
+@pytest.mark.parametrize(
+    ("example", "expected"),
+    [
+        (
+            "02-intermediate/42-injection.sl",
+            "name\nopen sales\nclose sales\n1\n1\nflush\nthe ledger could not be closed\n",
+        ),
+        ("04-expert/21q-async-injection.sl", "take\ngive back\n42\ntake\ngive back\ndone\n"),
+    ],
+)
+def test_the_examples(native_codegen: Path, tmp_path: Path, example: str, expected: str) -> None:
+    source = (Path(__file__).resolve().parents[2] / "docs/examples" / example).read_text(encoding="utf-8")
+    result = run_async(native_codegen, tmp_path, source)
+    assert (result.returncode, result.stdout, result.stderr) == (0, expected, "")
+
+
+ASYNC_LOAN = """class Connection:
+    pub id: int32 = 7
+
+    pub async fn ping(self) -> int32:
+        return self.id
+
+async fn connection() -> Resource[Connection]:
+    yield Connection()
+    print('closed')
+
+async fn read(connection: Connection) -> int32:
+    return connection.id
+
+@inject(connection)
+async fn use_it(connection: Connection) -> int32:
+    BODY
+
+async fn main() -> None:
+    print(await use_it())
+"""
+
+
+def test_an_async_function_borrows_in_a_direct_await(native_codegen: Path, tmp_path: Path) -> None:
+    body = "let first = await read(connection)\n    return first + await connection.ping()"
+    result = run_async(native_codegen, tmp_path, ASYNC_LOAN.replace("BODY", body))
+    assert (result.returncode, result.stdout, result.stderr) == (0, "closed\n14\n", "")
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        "let task = read(connection)\n    return await task",
+        "let task = spawn(read(connection))\n    return await task",
+        "let task = spawn(connection.ping())\n    return await task",
+        "let task = connection.ping()\n    return await task",
+    ],
+)
+def test_a_task_cannot_keep_a_loan(native_codegen: Path, tmp_path: Path, body: str) -> None:
+    assert "outlive" in refusal(native_codegen, tmp_path, ASYNC_LOAN.replace("BODY", body))
+
+
+def test_a_borrowing_task_has_no_finally(native_codegen: Path, tmp_path: Path) -> None:
+    source = ASYNC_LOAN.replace("BODY", "return await read(connection)").replace(
+        "    return connection.id\n",
+        "    try:\n        return 1\n    finally:\n        print(connection.id)\n",
+    )
+    assert "outlive" in refusal(native_codegen, tmp_path, source)

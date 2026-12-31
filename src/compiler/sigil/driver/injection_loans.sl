@@ -10,9 +10,17 @@ export const SCALARS = ['bool', 'string', 'int8', 'int32', 'int64', 'byte', 'cha
 const FILE_METHODS = ['read_text', 'read_line', 'read_bytes', 'write', 'write_line', 'write_bytes', 'flush']
 const LIST_METHODS = ['len', 'append', 'get', 'contains', 'pop', 'set']
 
-fn plain(routine: Routine) -> bool:
-    let mode = routine.mode()
-    if routine.resource() or (mode != '++' and mode != '+pure+'):
+# A Task that holds a loan must have ended before the release. That holds for
+# an `await` of a function without `finally`: a cancelled one runs no code of
+# its own any more.
+fn finishes(declared: Node, awaited: bool) -> bool:
+    let mode = declared.children.get(0).value
+    if mode == '++' or mode == '+pure+':
+        return true
+    return awaited and contains_kind(declared.children.get(2), ['FinallyClause']) is not Node
+
+fn plain(routine: Routine, awaited: bool) -> bool:
+    if routine.resource() or not finishes(routine.node, awaited):
         return false
     for statement in routine.statements():
         if contains_kind(statement, ['YieldStatement', 'YieldFromStatement']) is Node:
@@ -26,6 +34,8 @@ export class Loans:
     checked: set[string] = {}
     # The local functions of the body being walked that can be trusted.
     closures: set[string] = {}
+    # The positions of the expressions that an `await` takes.
+    awaited: set[string] = {}
     # Where the loan being checked begins and ends.
     pub boundary: string = ''
 
@@ -89,6 +99,8 @@ export class Loans:
         return self.walk(node, routine, name, kind, views)
 
     fn walk(self, node: Node, routine: Routine, name: string, kind: string, views: bool) -> Result[None, ParseIssue]:
+        if node.kind == 'AwaitExpression':
+            self.awaited.add(self.place(node.children.get(0)))
         if node.kind == 'FunctionDeclaration':
             return self.closure(node, routine, name, kind)
         if node.kind == 'LambdaExpression':
@@ -108,6 +120,9 @@ export class Loans:
         for child in node.children:
             try self.statement(child, routine, name, kind, views)
         return Ok(None)
+
+    fn place(self, node: Node) -> string:
+        return `{self.unit.name}:{node.token.line}:{node.token.column}`
 
     fn names(self, node: Node, name: string) -> bool:
         if node.value == name and node.kind not in ['StringLiteral', 'NamedArgument', 'TypeAnnotation']:
@@ -172,6 +187,8 @@ export class Loans:
             if entry.value != member.value:
                 continue
             if entry.kind == 'ClassMethod' and member.kind == 'CallExpression':
+                if not finishes(normalized(entry.children.get(1)), self.awaited.contains(self.place(node))):
+                    return Err(self.escape(name, node))
                 let outer = self.unit
                 self.unit := owner
                 try self.check_method(entry.children.get(1), routine, kind, node)
@@ -216,7 +233,7 @@ export class Loans:
             if node.value == 'print' and self.copies(kind):
                 continue
             # A local value of the same name, a task or a generator is not this function.
-            if callee is not Routine or self.unit.locals.contains(node.value) or not plain(callee):
+            if callee is not Routine or self.unit.locals.contains(node.value) or not plain(callee, self.awaited.contains(self.place(node))):
                 return Err(self.escape(name, value))
             # Positional arguments skip the injected parameters.
             let open: list[string] = []
