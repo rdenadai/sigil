@@ -65,7 +65,7 @@
         if self.is_numeric_choice(node, target):
             return true
         let leaf = node
-        loop leaf.kind == 'Parenthesized' or leaf.kind == 'UnaryExpression' and leaf.token.kind in ['+', '-']:
+        loop leaf.kind == 'Parenthesized' or leaf.kind == 'UnaryExpression' and leaf.token.kind in ['+', '-', '~']:
             leaf := leaf.children.get(0)
         return leaf.kind == 'IntegerLiteral' or leaf.kind == 'FloatLiteral' and floating_type(target)
 
