@@ -209,3 +209,12 @@ def test_nested_direct_calls_still_check_arguments(native_check_binary: Path, tm
     assert result.returncode == 0, result.stderr
     [error] = json.loads(result.stdout)["diagnostics"]
     assert (error["code"], error["line"], error["column"]) == ("E0307", 3, 1209)
+
+
+@pytest.mark.e2e
+def test_hundreds_of_nested_parentheses_are_accepted(native_check_binary: Path, tmp_path: Path) -> None:
+    expression = "(" * 900 + "v" + " + v)" * 900
+    (tmp_path / "main.sl").write_text(f"fn main():\n    let v: int64 = 1\n    print({expression})\n")
+    result = run_check(native_check_binary, tmp_path, "--format=json", "main.sl")
+    assert result.returncode == 0, result.stderr
+    assert json.loads(result.stdout)["diagnostics"] == []
