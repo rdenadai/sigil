@@ -406,14 +406,30 @@
         let slot = `%pieces{self.next_label()}`
         self.allocations.append(`    {slot} = alloca [{count} x ptr]`)
         let start = self.managed_slots.len()
+        # An integer is formatted into the frame just before the concatenation, so it needs no text of its own.
+        let integers: map[int64, string] = {}
         for index in 0..count:
             let child = node.children.get(index)
-            let operand = (child.kind == 'TemplateText' ? self.literal_text(try decode_text(child.value)) :
-                           try self.format_text(try self.expression(child), child))
+            let written = child.kind == 'TemplateText'
+            let part = written ? self.literal_text(try decode_text(child.value)) : try self.expression(child)
+            if not written and part.kind in ['byte', 'int8', 'int32', 'int64']:
+                let wide = try self.coerce(part, 'int64', child)
+                let held = self.entry_slot('i64')
+                self.lines.append(`    store i64 {wide}, ptr {held}`)
+                integers.set(index, held)
+                continue
+            let operand = written ? part : try self.format_text(part, child)
             let value = self.retain(operand)
             let _ = self.hold_temporary(Operand { kind: 'string', value: value, owned: true })
             let item = self.output(`getelementptr [{count} x ptr], ptr {slot}, i64 0, i64 {index}`)
             self.lines.append(`    store ptr {value}, ptr {item}`)
+        for index, held in integers:
+            self.native_declarations.set('sigil_integer_piece', 'declare ptr @sigil_integer_piece(i64, ptr)')
+            let value = self.output(`load i64, ptr {held}`)
+            let storage = self.entry_slot('[8 x i64]')
+            let text = self.output(`call ptr @sigil_integer_piece(i64 {value}, ptr {storage})`)
+            let item = self.output(`getelementptr [{count} x ptr], ptr {slot}, i64 0, i64 {index}`)
+            self.lines.append(`    store ptr {text}, ptr {item}`)
         let result = self.output(`call ptr @sigil_string_concat(ptr {slot}, i64 {count})`)
         self.release_temporaries(start)
         return Ok(Operand { kind: 'string', value: result, owned: true })

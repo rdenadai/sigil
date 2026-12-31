@@ -186,6 +186,52 @@ sigil_string *sigil_string_from_scalar(uint32_t scalar) {
     return sigil_string_new(bytes, length, 1);
 }
 
+/* The decimal digits of `value`, written so that they end at `end`. Return where they start. */
+static uint8_t *integer_digits(int64_t value, uint8_t *end) {
+    uint8_t *start = end;
+    /* Unsigned subtraction also represents the magnitude of INT64_MIN. */
+    uint64_t magnitude = value < 0 ? UINT64_C(0) - (uint64_t)value : (uint64_t)value;
+    do {
+        *--start = (uint8_t)('0' + magnitude % 10);
+        magnitude /= 10;
+    } while (magnitude != 0);
+    if (value < 0) *--start = '-';
+    return start;
+}
+
+#define SIGIL_INTEGER_BYTES (sizeof("-9223372036854775808") - 1)
+
+static sigil_string *format_integer(int64_t value) {
+    uint8_t text[SIGIL_INTEGER_BYTES];
+    uint8_t *start = integer_digits(value, text + sizeof text);
+    uint64_t length = (uint64_t)(text + sizeof text - start);
+    return sigil_string_new(start, length, length);
+}
+
+sigil_string *sigil_format_i32(int32_t value) {
+    return format_integer(value);
+}
+
+sigil_string *sigil_format_i64(int64_t value) {
+    return format_integer(value);
+}
+
+/* The words that generated code reserves for one integer of an interpolation. */
+#define SIGIL_INTEGER_PIECE_WORDS 8
+
+/* An integer of an interpolation, as a text in storage of the caller that lives until the concatenation reads it. The
+ * count zero keeps it out of reference counting, as for a literal. */
+sigil_string *sigil_integer_piece(int64_t value, void *storage) {
+    _Static_assert(sizeof(sigil_string) + SIGIL_INTEGER_BYTES <= SIGIL_INTEGER_PIECE_WORDS * sizeof(uint64_t),
+                   "an integer piece must fit in the storage that generated code reserves");
+    sigil_string *piece = storage;
+    uint8_t *end = (uint8_t *)(piece + 1) + SIGIL_INTEGER_BYTES;
+    uint8_t *start = integer_digits(value, end);
+    uint64_t length = (uint64_t)(end - start);
+    *piece = (sigil_string){start, length, length, 0, SIGIL_BYTES_STATIC};
+    return piece;
+}
+
 uint8_t sigil_string_to_scalar(const sigil_string *value, uint32_t *scalar) {
     if (value == NULL || value->scalar_length != 1 || scalar == NULL) return 0;
     return sigil_string_scalar_at(value, 0, scalar);
