@@ -5,6 +5,7 @@ import std.system.env as env
 import std.system.process as process
 from cli_help import help_text
 from cli_usage import usage_problem
+from analyzer_comptime_worker import raise_stack_limit
 from analyzer_graph import analyze_graph
 from check_command import check_command, finish_verification, prepare_verification, wants_verification
 from codegen_driver import compile_object, emit_object
@@ -98,6 +99,8 @@ fn input_packet() -> Result[string, Error]:
         return Ok('')
     return Ok(try io.stdin().read_text())
 
+# First of the work of the compiler, which runs in these module constants.
+const stack_raised = raise_stack_limit()
 const packet = input_packet()
 fn known_command(name: string) -> bool:
     return name in ['build', 'run', 'check', 'test', 'fmt', 'lint', 'legacy', 'parse-wire',

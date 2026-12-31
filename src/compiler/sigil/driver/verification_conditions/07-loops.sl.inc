@@ -88,12 +88,10 @@
                 let holds = try self.read_check(node, part, at)
                 self.assume(holds)
             else:
-                let value = try self.read_measure(node, part, at)
                 let last = held.get(measured)
                 measured += 1
-                let unset = self.script.compare('<', last, constant(0, 'int64')).text
-                let smaller = self.script.compare('<', value, last).text
-                self.assume(self.script.either(unset, smaller))
+                let holds = try self.smaller_than(node, part, at, last, '#descent')
+                self.assume(holds)
         self.trusting := trusting
         let around = LoopFrame()
         self.frame.loops.append(around)
@@ -146,19 +144,43 @@
                     try self.loop_check(node, part, following, false, '')
                 else:
                     if at < now.len():
-                        let value = try self.read_measure(node, part, following)
-                        let tick = '`'
-                        let text = `the value of {tick}{self.clause_text(part)}{tick} gets smaller in each iteration`
-                        self.oblige(self.script.compare('<', value, now.get(at)).text, text, part)
+                        let site = arithmetic_proof_site(part.token, 'loop', 'descent')
+                        let watched = self.watch(self.is_own_check(), site, 'check', [part])
+                        try self.descent_check(node, part, following, now.get(at))
+                        self.unwatch(watched)
                     at += 1
         self.inside -= 1
         let _ = self.merge_ways(around.leaves)
         return Ok(None)
 
+    fn descent_check(self, node: Node, part: Node, following: Option[Term], before: Term) -> Result[None, Gap]:
+        let holds = try self.smaller_than(node, part, following, before, '#descent')
+        let tick = '`'
+        let text = `the value of {tick}{self.clause_text(part)}{tick} gets smaller in each iteration`
+        self.oblige(holds, text, part)
+        return Ok(None)
+
+    # The value at the next test is smaller, where the one before is not negative: only there it is computed.
+    fn smaller_than(self, node: Node, part: Node, at: Option[Term], before: Term, mark: string) -> Result[string, Gap]:
+        let unset = self.script.compare('<', before, constant(0, 'int64')).text
+        let made = self.fork(self.script.negated(unset))
+        let smaller = 'true'
+        if self.path != 'false':
+            self.copy_mark := mark
+            let again = self.read_measure(node, part, at)
+            self.copy_mark := ''
+            let value = try again
+            smaller := self.script.compare('<', value, before).text
+        self.other_way(made)
+        let _ = self.join_ways(made)
+        return Ok(self.script.either(unset, smaller))
+
+    # Whether a check of the loop has no proof. Of a `decreases`, only the one that compares the values is assumed.
     fn refused_at(self, part: Node) -> bool:
         let site = `{node_site(part)}|`
+        let end = part.value == 'decreases' ? ' gets smaller in each iteration' : ''
         for key in self.refused:
-            if key.starts_with(site):
+            if key.starts_with(site) and key.ends_with(end):
                 return true
         return false
 
@@ -170,11 +192,14 @@
         let now: list[Term] = []
         for part in block.children:
             if part.kind == 'ContractClause' and part.value == 'decreases':
+                let site = arithmetic_proof_site(part.token, 'loop', 'nonnegative')
+                let watched = self.watch(self.is_own_check(), site, 'check', [part])
                 let value = try self.measure_value(part)
                 now.append(value)
                 let tick = '`'
                 let text = `the value of {tick}{self.clause_text(part)}{tick} is at least 0 when an iteration starts`
                 self.oblige(self.script.compare('>=', value, constant(0, 'int64')).text, text, part)
+                self.unwatch(watched)
         try self.statements(block.children)
         self.pop_scope()
         return Ok(now)
@@ -216,10 +241,13 @@
         # Only a loop over a range has a value for its variable before the first iteration and after the last one.
         if variable is None and self.names_variable(node, part):
             return Ok(None)
+        let site = arithmetic_proof_site(part.token, 'loop', 'invariant')
+        let watched = self.watch(self.is_own_check(), site, 'check', [part])
         let holds = try self.read_check(node, part, variable)
         let tick = '`'
         let when = starts ? 'before the loop' : 'after each iteration'
         self.oblige(holds, `{tick}{self.clause_text(part)}{tick} holds {when}`, part, clause_message(part))
+        self.unwatch(watched)
         return Ok(None)
 
     fn open_check(self, node: Node, variable: Option[Term]) -> None:
@@ -456,6 +484,11 @@ class ChangedLists:
         self.settled = settled
         self.touched = touched
 
+# A clause that is written as `true` is no check of the program, so none is removed.
+fn written_true(clause: Node) -> bool:
+    let condition = clause.children.get(0)
+    return condition.kind == 'BooleanLiteral' and condition.value == 'true'
+
 export fn followed_conditions(program: Program, subject: Subject, proven: set[string],
                               refused: set[string] = {}) -> FollowResult:
     let follower = Follower(program, refused, proven)
@@ -464,6 +497,10 @@ export fn followed_conditions(program: Program, subject: Subject, proven: set[st
         Err(problem) => problem
     let found = Conditions(follower.script, follower.obligations, follower.parameters, follower.calls, follower.partial,
                            follower.has_loop, follower.uses, follower.rests, subject.unit)
+    found.checks := follower.checks
+    found.traps := follower.traps
+    if follower.too_deep:  # Whatever call it was in, the whole function is what has no translation.
+        return FollowResult(found, gap_at(subject.node, TOO_DEEP))
     return FollowResult(found, gap)
 
 # The conditions of a function, or why a part of it has no translation.

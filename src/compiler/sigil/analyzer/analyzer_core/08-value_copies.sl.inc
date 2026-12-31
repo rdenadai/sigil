@@ -6,6 +6,10 @@
         if value.kind == 'SpreadExpression':
             self.error(node.token, 'E0381', 'clone cannot spread its argument')
             return ''
+        if (value.kind == 'Identifier' and self.lookup(value.value) < 0 and self.functions.get(value.value) is None and
+            self.imported_values.get(value.value) is None and self.unresolved_name(value.value)):
+            self.error(node.token, 'E0361', `Undefined variable '{value.value}'`)
+            return ''
         let kind = self.expression_type(value)
         if kind == '':
             return ''

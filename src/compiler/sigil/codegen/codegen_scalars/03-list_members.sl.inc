@@ -205,7 +205,7 @@
         let arguments = `ptr {sequence}, i64 {index}, ptr {slot}`
         if (family == 'list' and name == 'get' and count == 1 and
             element in ['int8', 'int32', 'int64', 'byte', 'list[int8]', 'list[int32]', 'list[int64]', 'list[byte]'] and
-            self.unit.verified_arithmetic.contains(arithmetic_proof_site(member.token, receiver.kind, 'get'))):
+            self.proven_site(member.token, receiver.kind, 'get')):
             # Proven nonempty and in bounds. The receiver remains held
             # throughout the index evaluation, as in the checked accessor.
             let data_slot = self.output(`getelementptr inbounds %sigil.list, ptr {sequence}, i32 0, i32 7`)

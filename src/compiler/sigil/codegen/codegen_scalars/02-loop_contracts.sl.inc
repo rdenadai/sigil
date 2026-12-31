@@ -47,7 +47,10 @@
         let label = self.next_label()
         self.lines.append(`    br i1 {first}, label %descent_ready{label}, label %descent_check{label}`)
         self.lines.append(`descent_check{label}:`)
-        let measure = try self.loop_measure(check.clause)
+        self.trap_copy := '#descent'
+        let compared = self.loop_measure(check.clause)
+        self.trap_copy := ''
+        let measure = try compared
         let descends = self.output(`icmp slt i64 {measure}, {previous}`)
         try self.guard_contract(check.clause, descends, 'caller', 'loop', 'null', 'the value did not get smaller')
         self.lines.append(`    br label %descent_ready{label}`)

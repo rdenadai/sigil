@@ -4,7 +4,7 @@ from parser_ast import Node, ParseIssue, ParseReport, depth_issue
 from parser_operators import binding_power, collection_type, comparison, compound_assignment, expression_start, type_annotation
 
 from parser_expressions import ExpressionParser, reserved_message
-from parser_decorators import decorate
+from parser_decorators import decorate, attribute_wrapper
 
 fn binding_target(node: Node) -> bool:
     if node.kind == 'IdentifierPattern' or node.kind == 'WildcardPattern' or node.kind == 'RestPattern' or node.kind == 'TypePattern' or node.kind == 'ShorthandPattern':
@@ -131,9 +131,19 @@ export class Parser(ExpressionParser):
             let _ = try self.take('NEWLINE')
             return Ok(Node('ExportDeclaration', 'names', token, names))
         let declaration = try self.statement(false, depth + 1)
+        # `export @repr(C)` means the same as `@repr(C) export`: the attribute stays outside.
+        let wrappers: list[Node] = []
+        loop declaration.kind != 'Decorator' and attribute_wrapper(declaration.kind):
+            wrappers.append(declaration)
+            declaration := declaration.children.get(1)
         if declaration.kind != 'DestructuringDeclaration' and declaration.kind != 'FunctionDeclaration' and declaration.kind != 'VariableDeclaration' and declaration.kind != 'ConstantDeclaration' and declaration.kind != 'RecordDeclaration' and declaration.kind != 'EnumDeclaration' and declaration.kind != 'ClassDeclaration' and declaration.kind != 'ProtocolDeclaration' and declaration.kind != 'LiteralDeclaration' and declaration.kind != 'ExternWrapper' and declaration.kind != 'RefinementDeclaration' and declaration.kind != 'TypeAliasDeclaration':
             return Err(ParseIssue { message: 'export must wrap a declaration or list of names', token: token })
-        return Ok(Node('ExportDeclaration', 'declaration', token, [declaration]))
+        let exported = Node('ExportDeclaration', 'declaration', token, [declaration])
+        loop wrappers.len() > 0:
+            let wrapper = wrappers.get(wrappers.len() - 1)
+            let _ = wrappers.pop()
+            exported := Node(wrapper.kind, wrapper.value, wrapper.token, [wrapper.children.get(0), exported])
+        return Ok(exported)
 
     fn type_parameters(self) -> Result[list[Node], ParseIssue]:
         let parameters: list[Node] = []

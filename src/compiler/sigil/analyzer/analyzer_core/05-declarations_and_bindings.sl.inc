@@ -315,6 +315,8 @@
             return
         let required = self.declared_effects(effect_list, protocol_requirement=true)
         if required is not list[string]:
+            # The other declarations and the bodies are still checked.
+            self.invalid_overrides += 1
             return
         let blocking = false
         for item in effect_list.children:
@@ -374,14 +376,18 @@
         self.error(Token { ...token, end_column: 0 }, 'E0338', `{owner} of type {self.records.shown(kind, source_types=true)} stores a C pointer; ptr[T] and cstring cannot be stored in collections, Option, Result, tuples, unions, fields or type arguments`)
 
     fn declaration(self, node: Node) -> None:
-        if node.value == '_' and node.kind == 'VariableDeclaration' and node.children.len() == 1:
+        let discards = node.value == '_' and node.kind == 'VariableDeclaration' and node.children.len() == 1
+        # A parameter named `_` is a name of the scope, and a `let _` there declares it again.
+        if discards and (self.scope != '' or self.parent_scopes.len() > 0 ? self.local_names : self.module_names).get('_', -1) == -1:
             let result = self.expression_type(node.children.get(0))
             if result != '':
                 let hidden = `_.{node.token.line}.{node.token.column}`
                 self.bind_declaration(node, result, None, binding_name=hidden)
             return
         if node.children.len() == 0:
-            self.skip(node.token)
+            let name = node.value
+            let advice = ''.join(['Declare it, as in `', name, ': Option[int32] = None`, or assign it a value later'])
+            self.error(Token { ...node.token, end_column: 0 }, 'E0300', `Cannot infer the type of '{name}' from None`, help=advice)
             return
         let scoped = self.scope != '' or self.parent_scopes.len() > 0
         let names = scoped ? self.local_names : self.module_names
@@ -397,7 +403,7 @@
         if annotated and written == '':
             return
         if annotated and node.children.len() != 2:
-            if written in ['int8', 'int32', 'int64', 'float32', 'float64', 'bool', 'byte', 'string']:
+            if written in ['int8', 'int32', 'int64', 'float32', 'float64', 'bool', 'byte', 'char', 'complex', 'ellipsis', 'none', 'string']:
                 self.bind_declaration(node, written, integer_type(written) ? 0 : None)
                 return
             let shown = self.records.shown(written, source_types=true)

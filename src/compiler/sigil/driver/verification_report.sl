@@ -43,12 +43,8 @@ export class Checked:
     pub rests: set[string] = {}
     # The functions that it took for proven, of those that matter to it.
     pub believed: set[string] = {}
-    # The checks with a proof, and the ones of recursive calls, of which all of one site have to hold.
-    pub removable: list[string] = []
-    pub tails: set[string] = {}
-    pub kept_tails: set[string] = {}
-    pub guarded: bool = true
-    pub consistent: bool = true
+    # What has no proof.
+    pub refused: set[string] = {}
 
     fn new(subject: Subject, found: Option[Conditions]):
         self.subject = subject
@@ -174,7 +170,7 @@ fn counterexample(program: Program, found: Conditions, obligation: Obligation, a
     return verification_finding(obligation.token, 'E0425', `cannot prove that {holds_text(obligation)}`,
                                 note='; '.join(notes), help=help)
 
-async fn check_obligation(questions: Questions, program: Program, found: Conditions,
+export async fn check_obligation(questions: Questions, program: Program, found: Conditions,
                           obligation: Obligation) -> Result[Option[Diagnostic], SolverProblem]:
     let script = found.script
     if obligation.consistency:
@@ -191,6 +187,8 @@ async fn check_obligation(questions: Questions, program: Program, found: Conditi
             `{obligation.text} can never hold together, so everything would follow from them` :
             `{obligation.text} promises what no value can keep, so everything would follow from it`
         return Ok(verification_finding(obligation.token, 'E0428', message, help='Change the clauses that contradict each other'))
+    if obligation.goal == 'true':  # Kept only to say which checks at entry are proven: no question decides it.
+        return Ok(None)
     let names = asked_names(found, obligation)
     let answer = try await ask_facts(questions, script, obligation.facts, [obligation.path, `(not {obligation.goal})`], names)
     if answer.state == 'unsat':
@@ -243,19 +241,9 @@ export async fn check_subject(questions: Questions, program: Program, subject: S
             if unproven != '' and finding.code == 'E0425':
                 help := `There is no complete proof of {unproven}, so a call of a lemma gives no fact here`
             checked.findings.append(Diagnostic { ...finding, help: help })
-            if obligation.recursive_entry:
-                checked.kept_tails.add(obligation.removal)
-            if obligation.entry_guard:
-                checked.guarded := false
-            if obligation.consistency:
-                checked.consistent := false
+            checked.refused.add(obligation.key)
             if finding.code == 'E0428':
                 break  # Whatever comes after a contradiction would count as proven.
-        else if obligation.removal != '':
-            if obligation.recursive_entry:
-                checked.tails.add(obligation.removal)
-            else:
-                checked.removable.append(obligation.removal)
     return Ok(checked)
 
 # The arguments of each counterexample, as numbers in the order of the parameters.

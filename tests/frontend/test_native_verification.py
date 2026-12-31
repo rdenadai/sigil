@@ -189,7 +189,7 @@ fn main() -> None:
         check=False,
     )
     assert built.returncode == 0, built.stderr
-    assert "verified 2 function(s), 2 not proven, 0 not verified; removed 3 check(s)" in built.stdout + built.stderr
+    assert "verified 2 function(s), 2 not proven, 0 not verified; removed 6 check(s)" in built.stdout + built.stderr
     done = subprocess.run([tmp_path / "checked"], capture_output=True, text=True, timeout=15, check=False)
     assert done.returncode < 0
     assert done.stdout == "4\nfalse\n"
@@ -305,7 +305,8 @@ fn main() -> None:
         assert run.stdout == "8\n0\n0\n42\n5\n0\n"
         assert "list.get" in run.stderr
     access = "call i8 @.sigil.list.get.i32("
-    assert [module.count(access) for module in modules] == [5, 2]
+    # Only verified functions lose a check, as in the reference.
+    assert [module.count(access) for module in modules] == [5, 3]
 
 
 @pytest.mark.parametrize("caller_first", [True, False])

@@ -61,10 +61,10 @@
             self.entry_measure := value
             let holds = self.script.compare('>=', value, constant(0, 'int64')).text
             let tick = '`'
-            let before = self.obligations.len()
+            let site = arithmetic_proof_site(measure.token, 'function', 'nonnegative')
+            let watched = self.watch(self.is_own_check(), site, 'check', [measure])
             self.oblige(holds, `the value of {tick}{self.clause_text(measure)}{tick} is at least 0`, measure)
-            if self.obligations.len() > before:
-                self.obligations.get(before).entry_guard := true
+            self.unwatch(watched)
         if ensures.len() == 0:
             return self.statements(routine.body)
         let returned = try self.run_body(target)
@@ -76,7 +76,10 @@
             self.declare_name('result', returned, routine.return_type)
         self.path := after
         for node in ensures:
+            let site = arithmetic_proof_site(node.token, 'contract', 'ensures')
+            let watched = self.watch(self.is_own_check() and not written_true(node), site, 'check', [node])
             try self.check_clause(node, node)
+            self.unwatch(watched)
         return Ok(None)
 
     fn measure_value(self, clause: Node) -> Result[Term, Gap]:
@@ -171,11 +174,13 @@
                 parts.append(child)
         if parts.len() != 1:
             return Err(gap_at(node, node_name(node)))
+        let watched = self.watch(self.is_own_check(), arithmetic_proof_site(node.token, 'assert', 'holds'), 'assert', [])
         let holds = try self.truth(parts.get(0))
         let tick = '`'
         let end = clause_part(node, 'SourceEnd')
         let text = end is Node ? source_between(self.facts().unit.source, node.token, end.token) : 'assert'
-        self.oblige(holds, `{tick}{text}{tick}`, node, removal=arithmetic_proof_site(node.token, 'assert', 'holds'))
+        self.oblige(holds, `{tick}{text}{tick}`, node)
+        self.unwatch(watched)
         return Ok(None)
 
     fn conditional(self, branches: list[Node], index: int64) -> Result[None, Gap]:

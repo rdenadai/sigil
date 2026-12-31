@@ -82,7 +82,7 @@
             self.class_order.append(layout)
 
     fn resolve_class_order(self, layout: ClassLayout) -> None:
-        if layout.order.len() != 0 or self.errors.len() != 0 or self.unsupported is not None:
+        if layout.order.len() != 0 or self.errors.len() != self.invalid_overrides or self.unsupported is not None:
             return
         if layout.resolving:
             self.error(layout.node.token, 'E0377', `Inheritance cycle involving '{layout.node.value}'`)
@@ -344,6 +344,8 @@
             return
         let required = self.declared_effects(effects)
         if required is not list[string]:
+            # The other declarations and the bodies are still checked.
+            self.invalid_overrides += 1
             return
         let method_types = self.generic_names(header.get(3), member.token)
         if constructor and method_types.names.len() != 0:

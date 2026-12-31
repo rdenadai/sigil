@@ -3,9 +3,8 @@ from analyzer_symbols import Signature
 from parser_ast import Node
 from parser_decorators import attribute_wrapper
 from compiler_diagnostics import Diagnostic, SourceFailure, diagnostic_json, diagnostic_text, write_report
-from source_unit import CompileUnit, arithmetic_proof_site
-from verification_sequences import SequenceProofs, guarded_sequence_reads
-from verification_ranges import local_proofs
+from source_unit import CompileUnit
+from verification_removal import Removal
 from verification_cache import AnswerCache
 from verification_conditions import Subject
 from verification_program import Program, nodes_of, node_site
@@ -16,6 +15,7 @@ from verification_solver import find_verification_solver
 
 record VerificationReport:
     partial: int64 = 0
+    removed: int64 = 0
     proven: int64 = 0
     unproven: int64 = 0
     skipped: int64 = 0
@@ -77,6 +77,14 @@ fn apply_verification_severity(issue: Diagnostic, strict: bool) -> Diagnostic:
         return issue
     let help = issue.help == '' ? 'The code is strict, so it needs a proof of each check' : issue.help
     return Diagnostic { ...issue, severity: 'error', help: help }
+
+# Places name each file as its findings do.
+fn with_places(note: string, units: list[CompileUnit], entry: CompileUnit, filename: string, root: string) -> string:
+    let found = note
+    for unit in units:
+        let display = unit.filename == entry.filename ? filename : path.relative(unit.filename, root) ?? unit.filename
+        found := found.replace(`', at {unit.filename}:`, `', at {display}:`)
+    return found
 
 fn emit_verification_text(unit: CompileUnit, filename: string, entries: list[Diagnostic]) -> None:
     if entries.len() != 0:
@@ -164,31 +172,8 @@ fn planned_subjects(program: Program, index: int64, strict: bool) -> list[Planne
         found.append(Planned(subject, strict or attribute))
     return found
 
-# Leave out what is proven of one function, and what a local proof shows.
-fn remove_proven(unit: CompileUnit, checked: Checked) -> None:
-    let routine = checked.subject.routine
-    if routine is not Signature or routine.proof_only:
-        return
-    let conditions = checked.found
-    if conditions is None:
-        local_proofs(unit, routine)
-        return
-    let proved = checked.findings.len() == 0
-    if not proved or conditions.has_loop:
-        local_proofs(unit, routine)
-    if conditions.has_loop or routine.generics.names.len() != 0:
-        return
-    if proved:
-        for site in checked.removable:
-            unit.verified_arithmetic.add(site)
-    # A proven recursive call skips the checks at entry, so every one of them has a proof.
-    if checked.consistent and checked.guarded:
-        for site in checked.tails:
-            if not checked.kept_tails.contains(site):
-                unit.verified_tail_calls.add(site)
-
-fn report_unit(program: Program, index: int64, planned: list[Planned], proofs: Proofs, entries: list[Diagnostic],
-               strict: bool, only_strict: bool, removes: bool) -> VerificationReport:
+async fn report_unit(program: Program, index: int64, planned: list[Planned], proofs: Proofs, entries: list[Diagnostic],
+                     strict: bool, only_strict: bool, removal: Option[Removal]) -> Result[VerificationReport, SolverProblem]:
     let report = VerificationReport {}
     let unit = program.units.get(index).unit
     for item in planned:
@@ -216,8 +201,8 @@ fn report_unit(program: Program, index: int64, planned: list[Planned], proofs: P
         else:
             let ending: int64 = conditions.partial ? 1 : 0
             report := VerificationReport { ...report, proven: report.proven + 1, partial: report.partial + ending }
-        if removes:
-            remove_proven(unit, checked)
+        if removal is Removal and conditions is not None:
+            try await removal.add(subject, conditions, checked.refused)
         for finding in checked.findings:
             entries.append(apply_verification_severity(finding, item.strict))
     # Keep the findings in the order of the source.
@@ -228,21 +213,11 @@ fn report_unit(program: Program, index: int64, planned: list[Planned], proofs: P
         entries.insert(at_start, finding)
         at_start += 1
         report := VerificationReport { ...report, skipped: report.skipped + 1 }
-    return report
+    return Ok(report)
 
 async fn verify_program(units: list[CompileUnit], solver: VerificationSolver, strict: bool,
                         findings: map[string, list[Diagnostic]], only_strict: bool, resources: int64, removes: bool,
                         answers: string, saved: string, saves_answers: bool) -> VerificationReport:
-    if removes:
-        for unit in units:
-            if unit.is_dependency:
-                continue
-            let kinds: map[string, string] = {}
-            for annotation in unit.analysis.annotations:
-                kinds.set(arithmetic_proof_site(annotation.token, annotation.kind, annotation.value), annotation.inferred)
-            let sequences = SequenceProofs(unit, kinds, removes)
-            for routine in unit.analysis.signatures:
-                guarded_sequence_reads(unit, routine, kinds, sequences)
     let program = Program(units)
     let planned: list[list[Planned]] = []
     let chosen: list[Subject] = []
@@ -266,17 +241,27 @@ async fn verify_program(units: list[CompileUnit], solver: VerificationSolver, st
         Err(problem) => problem
     if failure is SolverProblem:
         return VerificationReport { error: failure }
+    let removal: Option[Removal] = None
+    if removes:
+        removal := Removal(program, questions, proofs)
     for index in 0..units.len():
         let unit = units.get(index)
         if unit.is_dependency:
             continue
         let entries: list[Diagnostic] = []
-        let report = report_unit(program, index, planned.get(index), proofs, entries, strict, only_strict, removes)
+        let answer = await report_unit(program, index, planned.get(index), proofs, entries, strict, only_strict, removal)
+        let report = match answer:
+            Ok(value) => value
+            Err(problem) => VerificationReport { error: problem }
+        if report.error is SolverProblem:
+            return report
         findings.set(unit.filename, entries)
         total := VerificationReport {
             partial: total.partial + report.partial, proven: total.proven + report.proven,
             unproven: total.unproven + report.unproven, skipped: total.skipped + report.skipped,
         }
+    if removal is Removal:
+        total := VerificationReport { ...total, removed: removal.apply() }
     await questions.cache.save()
     return total
 
@@ -324,22 +309,21 @@ export async fn verify_source_units(input: string, format: string, units: list[C
         else:
             diagnostics.append(problem)
     else if text and not only_strict:
-        let removed: int64 = 0
-        if removes:
-            for unit in units:
-                removed += unit.verified_arithmetic.len() + unit.verified_tail_calls.len()
-        let summary = removes ? `; removed {removed} check(s)` : ''
+        let summary = removes ? `; removed {report.removed} check(s)` : ''
         let ending = report.partial == 0 ? '' : ` ({report.partial} only if they end)`
         write_report(2, `verified {report.proven} function(s){ending}, {report.unproven} not proven, {report.skipped} not verified{summary}\n`)
     for unit in units:
         let entries = findings.get(unit.filename, [])
         let display = unit.filename == entry.filename ? filename : path.relative(unit.filename, root) ?? unit.filename
-        if text:
-            emit_verification_text(unit, display, entries)
+        let shown: list[Diagnostic] = []
         for issue in entries:
             failed := failed or issue.severity == 'error'
-            if not text:
-                diagnostics.append(Diagnostic { ...issue, filename: display })
+            shown.append(Diagnostic { ...issue, filename: display, note: with_places(issue.note, units, entry, filename, root) })
+        if text:
+            emit_verification_text(unit, display, shown)
+        else:
+            for issue in shown:
+                diagnostics.append(issue)
     if not text:
         print(diagnostic_json(filename, filename, diagnostics))
     return failed and text ? 1 : 0

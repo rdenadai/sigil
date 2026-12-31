@@ -100,7 +100,8 @@
             'int32' => '-2147483648'
             _ => '-9223372036854775808'
         let limited = self.output(`icmp eq {ty} {value}, {minimum}`)
-        self.guard(limited, '.abs_overflow', node.token)
+        if self.substitutions.len() != 0 or not self.proven_site(node.token, kind, 'abs'):
+            self.guard(limited, '.abs_overflow', node.token)
         let callee = `llvm.abs.{ty}`
         self.native_declarations.set(callee, `declare {ty} @{callee}({ty}, i1 immarg)`)
         return Ok(self.output(`call {ty} @{callee}({ty} {value}, i1 false)`))

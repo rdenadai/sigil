@@ -64,8 +64,14 @@
             self.errors.append(AnalysisIssue { token: location, code: 'E0383',
                                                message: 'Numeric literal conversion must contain \'$value\'' })
         else:
+            let known = self.errors.len()
             let declared = self.annotation(node.children.get(0), self.empty_generics)
             if declared == '':
+                if self.errors.len() > known and self.errors.get(known).message.starts_with('Unknown type '):
+                    let failure = self.errors.get(known)
+                    let _ = self.errors.pop()
+                    self.error(Token { ...node.token, end_column: 0 }, 'E0361', `Unknown result type for numeric literal suffix '{suffix}'`)
+                    self.errors.append(failure)
                 return
             let before = self.errors.len()
             let template = self.bind_numeric_names(node.children.get(1))

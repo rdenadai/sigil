@@ -263,7 +263,7 @@ jobs:
           export LD_LIBRARY_PATH="$llvm_dir${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
           unset SIGIL_RUNTIME_ARCHIVE SIGIL_SANITIZED_RUNTIME_ARCHIVE PYTHONHOME PYTHONPATH VIRTUAL_ENV
           export XDG_CACHE_HOME="$workspace/cache"
-          diagnostics=$("$workspace/installed/sigilc" --check --format=json docs/examples/03-advanced/16h-iterable.sl)
+          diagnostics=$("$workspace/installed/sigilc" --check --format=json docs/examples/03-advanced/16h-iterable.sl | sed -E 's/^ +//; s/": /":/' | tr -d '\n')
           [[ "$diagnostics" == *'"diagnostics":[]}' ]]
           "$workspace/installed/sigil" test --seed=42 --cases=20 --filter 'split then join' \
             --build-dir "$workspace/test" tests/properties/text_test.sl

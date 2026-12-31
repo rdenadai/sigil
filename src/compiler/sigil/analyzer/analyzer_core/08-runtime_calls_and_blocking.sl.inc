@@ -271,6 +271,16 @@
             if (self.errors.len() > previous_errors and stage.value == 'collect' and self.lookup('collect') < 0 and
                 self.functions.get('collect') is None and self.imported_functions.get('collect') is None):
                 self.error(node.token, 'E0361', `Unknown callable 'collect'`)
+            else if (self.errors.len() > previous_errors and stage.kind in ['Identifier', 'CallExpression'] and
+                     self.lookup(stage.value) < 0 and self.functions.get(stage.value) is None and
+                     self.imported_functions.get(stage.value) is None and not self.records.builtin_function(stage.value) and
+                     self.unresolved_name(stage.value)):
+                # The reference still reads the stage after a piped value that fails.
+                self.error(node.token, 'E0361', `Unknown callable '{stage.value}'`)
+            if self.errors.len() > previous_errors and stage.kind == 'CallExpression':
+                for argument in stage.children:
+                    if argument.kind == 'Identifier' and self.unresolved_name(argument.value) and not self.functions.contains(argument.value):
+                        let _ = self.expression_type(argument)
             return ''
         if stage.kind == 'AssertMatchesCall':
             self.error(stage.token, 'E0385', 'assert_matches cannot be a pipe stage')
@@ -395,6 +405,9 @@
             if self.records.junction(kind):
                 return self.junction_callable(node, kind, binding)
         let index = self.functions.get(node.value, -1)
+        if node.value == 'super' and self.current_class == '' and self.lookup('super') < 0:
+            self.error(node.token, 'E0371', 'super is only valid in a derived constructor')
+            return ''
         if node.value == 'super' and self.current_class != '':
             return self.super_constructor(node)
         if node.value == 'ptr' and self.builtin_pointer_name():

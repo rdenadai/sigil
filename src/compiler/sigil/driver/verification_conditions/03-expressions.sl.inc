@@ -52,6 +52,15 @@
         return Ok(constant(number, kind))
 
     fn expression(self, node: Node) -> Result[Option[Term], Gap]:
+        if self.depth >= MOST_NESTING:
+            self.too_deep := true
+            return Err(gap_at(node, TOO_DEEP))
+        self.depth += 1
+        let found = self.dispatch(node)
+        self.depth -= 1
+        return found
+
+    fn dispatch(self, node: Node) -> Result[Option[Term], Gap]:
         self.steps += 1
         if self.steps > MOST_STEPS:
             let around = self.site
@@ -161,7 +170,7 @@
         if operator == '~':
             return Ok(self.script.complement(value))
         let computed = self.script.negate(value)
-        self.require_checks(computed.checks, node, arithmetic_proof_site(node.token, kind, 'negate'))
+        self.require_checks(computed.checks, node, kind, 'negate')
         return Ok(computed.value)
 
     fn binary(self, node: Node) -> Result[Term, Gap]:
@@ -179,8 +188,7 @@
         let two = try self.widened(right, kind, node.children.get(1))
         let plain_two = try self.plain(two, node.children.get(1))
         let computed = self.script.binary(operator, plain_one, plain_two, most_shift=most)
-        let removal = operator == '+' or operator == '-' or operator == '*' ? arithmetic_proof_site(node.token, kind, operator) : ''
-        self.require_checks(computed.checks, node, removal)
+        self.require_checks(computed.checks, node, kind, operator)
         return Ok(computed.value)
 
     fn logical(self, node: Node) -> Result[Term, Gap]:
@@ -303,7 +311,7 @@
             return Err(gap_at(node, `{operator_text(operator)} here`))
         let base = operator.slice(0, operator.len() - 1)
         let computed = self.script.binary(base, old, right)
-        self.require_checks(computed.checks, node)
+        self.require_checks(computed.checks, node, old.kind, base)
         self.cells.set(cell, computed.value)
         return Ok(computed.value)
 

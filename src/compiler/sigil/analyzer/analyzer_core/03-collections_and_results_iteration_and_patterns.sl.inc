@@ -62,6 +62,10 @@
         let argument = arguments.get(0)
         let source = self.expression_type(argument)
         if source == '':
+            for index in 1..arguments.len():
+                let other = arguments.get(index)
+                if other.kind == 'Identifier' and self.unresolved_name(other.value) and not self.functions.contains(other.value):
+                    let _ = self.expression_type(other)
             return ''
         let detail = terminal ? '' : ' as its first argument'
         let layout = self.classes.get(self.records.base(source))
@@ -298,8 +302,10 @@
         if returns_result and expected != '' and self.records.base(expected) != 'Result':
             hint := self.records.apply_type('Result', [expected, self.records.arguments(result).get(1)])
         let operand = node.children.get(0)
+        let before = self.errors.len()
         let source = self.expression_type(operand, hint)
-        if source == '':
+        # Only a ternary goes on to report the try: other operands stop at their own error.
+        if source == '' and (self.errors.len() == before or operand.kind != 'TernaryExpression'):
             return ''
         if self.records.base(source) != 'Result':
             self.error(node.token, 'E0300', 'try expression requires Result value')
@@ -451,8 +457,13 @@
         return different and junction
 
     fn conditional_value(self, node: Node, expected: string) -> string:
+        let before_condition = self.errors.len()
         let condition = self.expression_type(node.children.get(0))
         if condition == '':
+            # The reference reads both branches after a condition that fails.
+            if self.errors.len() > before_condition:
+                let _ = self.expression_type(node.children.get(1))
+                let _ = self.expression_type(node.children.get(2))
             return ''
         if not self.records.accepts('bool', condition):
             self.error(node.token, 'E0300', 'Ternary condition requires bool')

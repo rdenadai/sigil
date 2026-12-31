@@ -28,7 +28,7 @@
         return self.check_refined_operand(node, kind, value)
 
     fn check_refined_operand(self, node: Node, kind: string, value: Operand) -> Result[Operand, CodegenError]:
-        if self.unit.verified_arithmetic.contains(arithmetic_proof_site(node.token, kind, 'refinement')):
+        if self.proven_site(node.token, kind, 'refinement'):
             return Ok(Operand { ...value, kind: kind })
         let layout = self.unit.analysis.records.refinements.get(kind)
         if layout is not RefinementLayout:

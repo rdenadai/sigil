@@ -120,6 +120,8 @@
         let assigned = self.assigned_fields
         if short_circuit and self.constructor:
             let _ = self.branch_fields()
+        if left == '' and not defer_left and not presence_test and self.errors.len() > 0 and self.needs_collection_context(rhs, direct=true):
+            return ''
         let right = presence_test ? self.option_storage_type(rhs) : self.comparison_operand(rhs, right_hint, compare)
         if defer_left and right != '':
             let json_hint = self.json_comparison_context(right, lhs)
@@ -234,11 +236,17 @@
         if not matrix_element(element):
             self.skip(node.token)
             return ''
+        let failed = false
         for index in 0..(node.children.len() - 1):
             let value = node.children.get(index)
             let actual = self.expression_type(value, element)
+            if actual == '' and self.errors.len() != 0:
+                failed := true
+                continue
             if self.place_matrix_value(value, actual, element) == '':
                 return ''
+        if failed:
+            return ''
         return self.records.apply_type('Matrix', [element])
 
     fn matrix_binary(self, node: Node, left_kind: string, right_kind: string) -> string:
@@ -710,6 +718,7 @@
         let outer = self.bindings.len()
         let deferred = false
         let fields = (self.initialized_fields, self.assigned_fields)
+        let failed = false
         for index in 0..operands.len():
             let operand = operands.get(index)
             if index == 2 and self.constructor:
@@ -731,7 +740,10 @@
             if index >= 2:
                 self.conditional_value_depth -= 1
             if kind == '':
-                return ''
+                if self.errors.len() == 0:
+                    return ''
+                failed := true
+                continue
             # A chained comparison reads a refinement as its underlying type.
             let storage = refinement_storage(kind)
             kinds.append(storage)
@@ -739,6 +751,8 @@
             literals.append(numeric_literal)
             if not numeric_literal and governing == '':
                 governing := storage
+        if failed:
+            return ''
         branches.append(self.narrowed)
         numbers.append(self.known_integers)
         self.narrowed := self.common_narrowing(branches)

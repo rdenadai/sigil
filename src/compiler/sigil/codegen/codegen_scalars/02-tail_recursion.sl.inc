@@ -40,11 +40,59 @@
         if self.tail_sites.len() > 0:
             self.tail_label := label
             for site in self.tail_sites:
-                if self.unit.verified_tail_calls.contains(arithmetic_proof_site(site.token, 'tail', signature.name)):
+                if self.unit.verified_calls.contains(arithmetic_proof_site(site.token, 'call', signature.name)):
                     self.tail_checks := true
                     self.allocations.append('    %tail.proved = alloca i1')
                     self.allocations.append('    store i1 false, ptr %tail.proved')
                     break
+
+    # A proven call runs the body without the checks at entry, as an edge of a proven tail call does.
+    fn prepare_proven_entry(self, signature: Signature) -> None:
+        if self.specialized_label != '' or not self.unit.proven_entries.contains(signature.name):
+            return
+        self.proven_entry := true
+        if not self.tail_checks:
+            self.tail_checks := true
+            self.allocations.append('    %tail.proved = alloca i1')
+        self.allocations.append('    store i1 %tail.start, ptr %tail.proved')
+
+    # One body, which the function and its proven entry start in different ways.
+    fn entry_functions(self, result: string, label: string, parameters: list[string]) -> list[string]:
+        let taken: list[string] = ['i1 %tail.start']
+        let passed: list[string] = []
+        for index in 0..parameters.len():
+            taken.append(parameters.get(index))
+            let parameter = parameters.get(index)
+            passed.append(`{parameter.slice(0, parameter.find_last(' ') ?? 0)} %a{index}`)
+        let lines = self.defined_function(`{result} {label}.body({', '.join(taken)})`, self.lines)
+        for suffix in ['', '.proven']:
+            let arguments: list[string] = [suffix == '' ? 'i1 false' : 'i1 true']
+            for argument in passed:
+                arguments.append(argument)
+            let call = `call {result} {label}.body({', '.join(arguments)})`
+            lines.append(`define {result} {label}{suffix}({', '.join(passed)}) \{`)
+            lines.append('entry:')
+            if result == 'void':
+                lines.append(`    {call}`)
+                lines.append('    ret void')
+            else:
+                lines.append(`    %result = {call}`)
+                lines.append(`    ret {result} %result`)
+            lines.append('}')
+        return lines
+
+    fn unproven_precondition(self, node: Node) -> Result[bool, CodegenError]:
+        let label = self.next_label()
+        let proved = self.output('load i1, ptr %tail.proved')
+        self.lines.append(`    br i1 {proved}, label %entry_proven{label}, label %entry_checked{label}`)
+        self.lines.append(`entry_checked{label}:`)
+        let done = try self.precondition(node)
+        self.lines.append(`    br label %entry_proven{label}`)
+        self.lines.append(`entry_proven{label}:`)
+        return Ok(done)
+
+    fn proven_site(self, token: Token, kind: string, operator: string) -> bool:
+        return self.unit.verified_arithmetic.contains(`{arithmetic_proof_site(token, kind, operator)}{self.trap_copy}`)
 
     fn tail_site(self, node: Node) -> bool:
         for site in self.tail_sites:

@@ -44,10 +44,10 @@ export fn module_initializer_kind(kind: string) -> bool:
     return kind in ['AssignmentExpression', 'CallExpression', 'ClassDeclaration', 'ClassMemberAccess',
                     'CoalesceExpression', 'ConstantDeclaration', 'Decorator', 'DestructuringAssignment',
                     'DestructuringDeclaration', 'EffectDeclaration', 'EnumDeclaration', 'ExportDeclaration',
-                    'ExternDeclaration', 'ExternWrapper', 'FunctionDeclaration', 'ImportStatement',
+                    'ExternDeclaration', 'ExternWrapper', 'FunctionDeclaration', 'ImportStatement', 'IndexedCall', 'ReceiverMember', 'AssertMatchesCall',
                     'LiteralDeclaration', 'MainDeclaration', 'ModuleDeclaration', 'OwnedDeclaration',
                     'ProtocolDeclaration', 'RecordDeclaration', 'RefinementDeclaration', 'SafeMemberExpression',
-                    'TernaryExpression', 'TestDeclaration', 'TypeAliasDeclaration', 'UnaryExpression',
+                    'TernaryExpression', 'TestDeclaration', 'TypeAliasDeclaration', 'UnaryExpression', 'UnsafeBlock',
                     'VariableDeclaration']
 
 class ContractProofRequest:
@@ -225,6 +225,7 @@ export class ScalarAnalysis:
     distributed_calls: set[string] = {}
     ownership_iterators: set[string] = {}
     annotated_classes: map[string, Token] = {}
+    failed_bounds: set[string] = {}
 
     fn skip(self, token: Token) -> None:
         if self.unsupported is None:
@@ -519,6 +520,9 @@ export class ScalarAnalysis:
                 self.error(node.token, 'E0380', `string literal has an {problem}`)
                 return ''
             return 'string'
+        if node.kind == 'EllipsisLiteral':
+            self.annotate(node, 'ellipsis')
+            return 'ellipsis'
         if node.kind == 'NoneLiteral':
             return 'none'
         if node.kind == 'Parenthesized' and node.children.len() == 1:
@@ -554,6 +558,9 @@ export class ScalarAnalysis:
                 let kind = self.gadt_kind(narrowed)
                 let layout = self.classes.get(self.records.base(kind))
                 let selected = node.children.get(0)
+                if kind == 'complex' and selected.kind != 'CallExpression':
+                    self.error(node.token, 'E0362', `Type 'complex' has no members`)
+                    return ''
                 let result = (layout is ClassLayout ? self.class_member(node, layout, selected, receiver, receiver_kind=kind, expected=expected) :
                               kind == '' ? '' : self.value_member(node, kind, selected, receiver, expected))
                 if narrowed != declared:
@@ -620,6 +627,14 @@ export class ScalarAnalysis:
             let primitive = type_name(node.token.kind)
             if primitive != '' and node.children.len() == 1:
                 return self.primitive_static_member(node, primitive, expected)
+            if (receiver < 0 and self.records.builtin_function(node.value) and self.functions.get(node.value, -1) < 0 and
+                    self.imported_functions.get(node.value) is None):
+                self.error(node.token, 'E0362', `Type '{node.value}' has no members`)
+                return ''
+            if (receiver < 0 and self.functions.get(node.value, -1) < 0 and self.imported_functions.get(node.value) is None and
+                    not self.records.builtin_function(node.value) and self.unresolved_name(node.value)):
+                self.error(node.token, 'E0361', `Undefined variable '{node.value}'`)
+                return ''
         if node.kind == 'ReceiverMember':
             let target = node.children.get(0)
             if target.kind == 'IndexExpression' and target.children.len() == 2:
@@ -660,6 +675,9 @@ export class ScalarAnalysis:
                     return ''
                 if candidate is Signature and candidate.c_import_name == '' and candidate.native_intrinsic == '':
                     return self.specialized_function_reference(node, candidate, node, expected=expected)
+                if candidate is None and self.unresolved_name(node.value):
+                    self.error(node.token, 'E0361', `Undefined variable '{node.value}'`)
+                    return ''
         if node.kind == 'Identifier' and node.children.len() == 0:
             if self.before_instance and node.value == 'self':
                 self.error(node.token, 'E0361', `Undefined variable 'self'`,
@@ -757,12 +775,17 @@ export class ScalarAnalysis:
                     let selected = self.module_specialization(receiver, arguments, node, expected)
                     if selected is string:
                         return selected
+            let before_receiver = self.errors.len()
             let source = self.expression_type(receiver)
+            if source == '' and self.errors.len() > before_receiver:
+                let _ = self.expression_type(node.children.get(1))
+                return ''
             if self.records.junction(source):
+                let before_index = self.errors.len()
                 let index = self.expression_type(node.children.get(1))
-                if index == '':
+                if index == '' and self.errors.len() == before_index:
                     return ''
-                if not integer_type(index):
+                if index == '' or not integer_type(index):
                     self.error(node.token, 'E0300', 'Junction index must be an integer')
                     return ''
                 return source

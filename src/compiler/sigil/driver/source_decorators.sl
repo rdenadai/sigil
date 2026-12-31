@@ -114,6 +114,45 @@ fn decorator_signature(expression: Node, routines: map[string, Node]) -> list[No
                 return [output.children.get(0), output.children.get(1)]
     return []
 
+fn holds_decorator(node: Node) -> bool:
+    if node.kind == 'DerivedAttribute':
+        return holds_decorator(node.children.get(1))
+    if node.kind == 'ExportDeclaration' and node.value == 'declaration':
+        return holds_decorator(node.children.get(0))
+    return node.kind == 'Decorator'
+
+# `@derive` writes methods into the class, so it stays on the class and the
+# decorators apply to the result, in either written order.
+fn lower_derived(node: Node, routines: map[string, Node], nested: bool) -> list[Node]:
+    let subject = node
+    let derived: Option[Node] = None
+    let public: Option[Node] = None
+    let decorators: list[Node] = []
+    loop subject.kind in ['Decorator', 'DerivedAttribute', 'ExportDeclaration']:
+        if subject.kind == 'ExportDeclaration':
+            public := subject
+            subject := subject.children.get(0)
+        else:
+            if subject.kind == 'DerivedAttribute':
+                derived := subject
+            else:
+                decorators.append(subject)
+            subject := subject.children.get(1)
+    loop decorators.len() > 0:
+        let decorator = decorators.get(decorators.len() - 1)
+        let _ = decorators.pop()
+        subject := Node('Decorator', '', decorator.token, [decorator.children.get(0), subject])
+    if public is Node:
+        subject := Node('ExportDeclaration', 'declaration', public.token, [subject])
+    let lowered = lower_decorated(subject, routines, nested)
+    if derived is Node:
+        for index in 0..lowered.len():
+            let item = lowered.get(index)
+            let target = item.kind == 'ExportDeclaration' and item.value == 'declaration' ? item.children.get(0) : item
+            if target.kind == 'ClassDeclaration':
+                lowered.set(index, Node('DerivedAttribute', '', derived.token, [derived.children.get(0), item]))
+    return lowered
+
 fn lower_decorated(node: Node, routines: map[string, Node], nested: bool) -> list[Node]:
     let exported = node.kind == 'ExportDeclaration' and node.value == 'declaration'
     let subject = exported ? node.children.get(0) : node
@@ -277,7 +316,8 @@ export fn lower_source_decorators(nodes: list[Node], inherited: map[string, Node
                 if visible.contains(alias.value):
                     visible.set(node.value, named)
     for node in nodes:
-        for prepared in lower_decorated(node, routines, nested):
+        let derived = node.kind in ['Decorator', 'DerivedAttribute', 'ExportDeclaration'] and holds_decorator(node)
+        for prepared in derived ? lower_derived(node, routines, nested) : lower_decorated(node, routines, nested):
             lowered.append(lower_nested_decorators(prepared, visible))
     return lowered
 

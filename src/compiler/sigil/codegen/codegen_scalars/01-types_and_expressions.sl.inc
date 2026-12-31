@@ -453,6 +453,10 @@ class ScalarFunction:
     tail_label: string = ''
     tail_proved: set[int64] = {}
     tail_checks: bool = false
+    # The function has a second entry for the calls of which the checks at entry are proven.
+    proven_entry: bool = false
+    # Set while a loop's measure is computed to compare it: the proofs of that place are its own.
+    trap_copy: string = ''
     tail_sites: list[Node] = []
     tail_arguments: map[int64, list[string]] = {}
     tail_returns: map[int64, string] = {}

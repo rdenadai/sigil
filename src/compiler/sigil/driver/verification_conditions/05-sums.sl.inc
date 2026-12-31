@@ -515,7 +515,15 @@
                 let made = try self.field_default(node, kind, variant, name, shape.kinds.get(place))
                 fields.append(made)
         try self.run_condition(node, node.value)
-        try self.check_invariant(node, kind, fields)
+        let checked = self.check_invariant(node, kind, fields)
+        let failed: Option[Gap] = match checked:
+            Ok(_) => None
+            Err(problem) => problem
+        if failed is Gap:
+            if self.site is not None or failed.site == node_site(node) or failed.no_fact:
+                return Err(failed)
+            let name = node.value
+            return Err(gap_at(node, failed.reason.contains(name) ? failed.reason : `{failed.reason}, in '{name}'`))
         return Ok(self.built(kind, index, fields))
 
     # A literal of a record with an `invariant` has to keep it.
@@ -526,14 +534,27 @@
         if layout.generics.names.len() != 0:
             return Err(gap_at(node, `the invariant of {self.shown(kind)}`))
         let frame = self.frame
+        let tested = false
+        for clause in layout.invariants:
+            let condition = clause.children.get(0)
+            tested := tested or condition.kind != 'BooleanLiteral' or condition.value != 'true'
+        let direct = tested and self.is_own_check() and not self.unrun
+        let site = arithmetic_proof_site(node.token, 'record', 'invariant')
+        let watched = self.watch(direct, site, 'check', layout.invariants)
+        self.foreign += 1
         let recurs = self.program.type_recurs(frame.unit, kind)
         for clause in layout.invariants:
             self.field_frame(layout, fields)
-            let holds = recurs ? try self.check_result(layout.source_name, self.built(kind, 0, fields)) : try self.clause_truth(clause.children.get(0))
+            let outer = self.enter_check(node, layout.source_name)
+            let found = recurs ? self.check_result(node, layout.source_name, self.built(kind, 0, fields)) : self.clause_truth(clause.children.get(0))
+            self.leave_check(outer)
+            let holds = try found
             let text = self.clause_text(clause)
             self.frame := frame
             let tick = '`'
-            self.oblige(holds, `{tick}{text}{tick}`, node, clause_message(clause))
+            self.oblige(holds, `{tick}{text}{tick}`, outer ?? node, clause_message(clause))
+        self.foreign -= 1
+        self.unwatch(watched)
         return Ok(None)
 
     # The value of a field that a literal leaves out: a number, a truth value, a string or `None`.

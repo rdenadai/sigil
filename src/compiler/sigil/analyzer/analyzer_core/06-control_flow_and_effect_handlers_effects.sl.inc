@@ -357,7 +357,9 @@
             proof_only := params.value == '+pure+lemma'
             pure := proof_only or params.value in ['+pure+', 'async+pure+'] or effects.value == 'explicit' and effects.children.len() == 0
             if asynchronous and body.get(4).children.len() != 0:
-                self.error(node.token, 'E0374', 'async functions cannot declare effects',
+                # The reference checks this after all signatures, and stops before it on an error there.
+                if self.errors.len() == 0:
+                    self.error(node.token, 'E0374', 'async functions cannot declare effects',
                            help='Handle the effects inside the async function body')
                 return
             if params.value not in ['++', '+pure+', '+pure+lemma', 'async++', 'async+pure+'] or pure and effects.children.len() != 0:
@@ -376,6 +378,7 @@
                 self.function_row_bounds(header, params, returns, generics)
                 self.set_generic_bounds(header, node.token, generics, routine=true)
             if returns.children.len() > 0:
+                let before = self.errors.len()
                 let written = self.rewrite_signature_row(returns.children.get(0), generics)
                 result := self.annotation(written, generics)
                 if result == '':
@@ -387,6 +390,12 @@
                             Err(issue) => issue
                             _ => None
                         if failure is AnalysisIssue and failure.code == 'E0361':
+                            # These two end the signature at the parameter, so the result is not read.
+                            if (self.errors.len() > before and (failure.message.starts_with('Unknown effect ') or
+                                                                failure.message.starts_with('Unknown generic type '))):
+                                let _ = self.errors.pop()
+                                let _ = self.annotation_issue(failure)
+                                return
                             self.rejected_parameters.append(failure)
                     return
             for param in params.children:

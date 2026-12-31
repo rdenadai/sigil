@@ -164,7 +164,21 @@
         if node.kind in ['VariableDeclaration', 'ConstantDeclaration'] and node.children.len() > 0:
             let first = node.children.get(0)
             if first.kind == 'TypeAnnotation' and node.children.len() < 2:
-                return Err(unsupported(node))
+                # A declaration without a value holds the zero of its type, as in the reference.
+                let declared = self.node_kind(node)
+                if declared == 'string':
+                    self.bind(node.value, self.literal_text(''))
+                else if declared == 'complex':
+                    self.bind(node.value, Operand { kind: declared, value: self.pack_complex('0.0', '0.0') })
+                else if declared in ['int8', 'int32', 'int64', 'byte', 'char', 'none']:
+                    self.bind(node.value, Operand { kind: declared, value: '0' })
+                else if declared == 'bool':
+                    self.bind(node.value, Operand { kind: declared, value: 'false' })
+                else if declared in ['float32', 'float64']:
+                    self.bind(node.value, Operand { kind: declared, value: '0.0' })
+                else:
+                    return Err(unsupported(node))
+                return Ok(false)
             let child = node.children.get(first.kind == 'TypeAnnotation' ? 1 : 0)
             if child.kind == 'LambdaExpression' and node.value != '_' and callable_parts(self.node_kind(node)).len() != 0:
                 let parameters = child.children.get(0).children
@@ -203,7 +217,7 @@
             if node.value == 'invariant':
                 try self.contract_check(node, 'literal', 'record literal', self.contract_caller)
                 return Ok(false)
-            return self.precondition(node)
+            return self.tail_checks ? self.unproven_precondition(node) : self.precondition(node)
         if node.kind == 'UnsafeBlock':
             return self.block(node.children, scoped=false)
         if node.kind == 'LoopStatement':
@@ -425,9 +439,12 @@
         for parameter in self.bind_parameters(signature):
             parameters.append(parameter)
         self.prepare_tail_sites(signature, label)
+        self.prepare_proven_entry(signature)
         try self.lower_body(signature)
         self.lower_tail_edges(parameters)
         let result = self.entry ? 'i32' : self.layouts.llvm_type(self.returns)
+        if self.proven_entry:
+            return Ok(self.entry_functions(result, label, parameters))
         let header = `{result} {label}({', '.join(parameters)})`
         return Ok(self.defined_function(header, self.lines))
 

@@ -391,7 +391,7 @@
                     return Ok(`${parameter}`)
                 if name == 'SELF_TYPE':
                     return Err(AnalysisIssue { token: node.token, code: 'E0371', message: `'Self' is only valid inside a class` })
-                let primitive = name == 'NONE' ? 'none' : type_name(name)
+                let primitive = name == 'NONE' ? 'none' : name == 'ELLIPSIS' ? 'ellipsis' : type_name(name)
                 if primitive != '':
                     return Ok(primitive)
             if self.named_type(name):
@@ -588,6 +588,9 @@
                     kinds.append(try self.annotation(argument, parameters, aliases, self_type, depth + 1))
                 return Ok(self.apply_type(layout.name, kinds))
             if node.token.kind == 'IDENTIFIER' or name in ['LIST', 'MAP', 'SET', 'UNION']:
+                if not node.value.contains('.'):
+                    for argument in node.children:
+                        let _ = try self.annotation(argument, parameters, aliases, self_type, depth + 1)
                 return Err(self.unresolved_type(node))
         return Err(AnalysisIssue { token: node.token, code: '', message: '' })
 

@@ -400,6 +400,17 @@
         self.annotate(left, target, binding_index=binding)
         return target
 
+    fn unknown_target(self, node: Node, target: Node) -> string:
+        # The reference reads the value first, so an error there hides the unknown target.
+        let before = self.errors.len()
+        if node.children.len() > 1 and not self.needs_collection_context(node.children.get(1), direct=true):
+            let _ = self.expression_type(node.children.get(1))
+        # A collection or a match reports its own parts and goes on to the target.
+        let recovered = node.children.len() > 1 and node.children.get(1).kind in ['ListLiteral', 'ArrayLiteral', 'TupleLiteral', 'SetLiteral', 'MapLiteral', 'MatchExpression']
+        if self.errors.len() == before or recovered:
+            self.error(target.token, 'E0361', `Undefined variable '{target.value}'`)
+        return ''
+
     fn assignment(self, node: Node) -> string:
         let left = node.children.get(0)
         if left.kind != 'Identifier':
@@ -459,6 +470,9 @@
                             else:
                                 let _ = self.record_member(self.bindings.get(origin).type_name, member, left.token)
                         return ''
+            if (left.kind == 'ClassMemberAccess' and self.lookup(left.value) < 0 and self.functions.get(left.value) is None and
+                self.imported_values.get(left.value) is None and self.unresolved_name(left.value)):
+                return self.unknown_target(node, left)
             self.skip(node.token)
             return ''
         let index = self.lookup(left.value)
@@ -473,7 +487,7 @@
                 self.records.enum_type(left.value) is not None or self.imported_name(left.value)):
                 self.error(left.token, 'E0365', `Cannot assign to non-variable '{left.value}'`)
             else:
-                self.error(left.token, 'E0361', `Undefined variable '{left.value}'`)
+                return self.unknown_target(node, left)
             return ''
         if self.captured_local(index):
             self.error(left.token, 'E0366', `Cannot assign to captured variable '{left.value}'`)

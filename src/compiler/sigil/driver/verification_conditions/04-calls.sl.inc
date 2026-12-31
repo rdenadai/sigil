@@ -66,7 +66,8 @@
             return Ok(first)
         let computed = self.script.negate(first)
         for check in computed.checks:
-            self.oblige(check.goal, `the absolute value fits {kind}`, node)
+            let trap = arithmetic_proof_site(node.token, kind, 'abs')
+            self.oblige(check.goal, `the absolute value fits {kind}`, node, trap=trap)
         let negative = self.script.compare('<', first, constant(0, kind)).text
         return Ok(self.script.choose(negative, computed.value, first))
 
@@ -77,11 +78,16 @@
         let wide = try self.modelled(kind, node)
         let value = try self.convert(node.children.get(0), wide)
         try self.run_condition(node, node.value)
+        let direct = self.is_own_check() and not self.unrun
+        let watched = self.watch(direct, arithmetic_proof_site(node.token, kind, 'refinement'), 'check', [])
+        self.foreign += 1
         let found: Option[Gap] = match self.check_conversion(node, kind, value):
             Ok(_) => None
             Err(problem) => problem
+        self.foreign -= 1
+        self.unwatch(watched)
         if found is Gap:
-            if self.site is not None or found.site == node_site(node):
+            if self.site is not None or found.site == node_site(node) or found.no_fact:
                 return Err(found)
             let reason = found.reason.contains(node.value) ? found.reason : `{found.reason}, in '{node.value}'`
             return Err(gap_at(node, reason))
@@ -97,10 +103,9 @@
         return Ok(None)
 
     # A condition that leads back to itself is a call of which only the result is known.
-    fn check_result(self, name: string, value: Term) -> Result[string, Gap]:
+    fn check_result(self, node: Node, name: string, value: Term) -> Result[string, Gap]:
         if self.unrun:  # The call of a lemma gets no fact from such a condition.
-            self.uses.add(`. {name}`)  # It never has a complete proof.
-            return Err(Gap(`'{name}' in a condition, which may not end`))
+            try self.rest_on(`. {name}`, node)  # It never has a complete proof.
         let result = try self.unknown('bool')
         self.calls.append(CallShown(name, [self.contents(value, self.cells)], result, self.path))
         return Ok(result.text)
@@ -115,7 +120,10 @@
             self.frame := Frame(unit, 'none')
             self.declare_name('value', value)
             let path = self.path
-            let holds = recurs ? try self.check_result(layout.source_name, value) : try self.truth(clause.children.get(0))
+            let outer = self.enter_check(node, layout.source_name)
+            let found = recurs ? self.check_result(node, layout.source_name, value) : self.truth(clause.children.get(0))
+            self.leave_check(outer)
+            let holds = try found
             if not self.unrun:
                 self.path := path
             let start = clause_part(clause, 'SourceStart')
@@ -125,8 +133,22 @@
                 text := source_between(self.facts().unit.source, start.token, end.token)
             self.frame := frame
             let tick = '`'
-            self.oblige(holds, `{tick}{layout.source_name} requires {text}{tick}`, node, clause_message(clause))
+            self.oblige(holds, `{tick}{layout.source_name} requires {text}{tick}`, outer ?? node, clause_message(clause))
         return Ok(None)
+
+    # The conditions of a type are code of their own, which the conversion calls: a check in them is reported there.
+    fn enter_check(self, node: Node, name: string) -> Option[Node]:
+        let outer = self.site
+        if outer is not Node:
+            self.site := node
+        self.open.append(`. {name}`)
+        self.open_names.append(name)
+        return outer
+
+    fn leave_check(self, outer: Option[Node]) -> None:
+        self.site := outer
+        let _ = self.open.pop()
+        let _ = self.open_names.pop()
 
     fn call_target(self, node: Node, target: Target) -> Result[Option[Term], Gap]:
         let routine = target.routine
@@ -184,7 +206,10 @@
         self.open.append(source)
         self.open_names.append(target.routine.name)
         self.enter(target, arguments)
-        let found = try self.run_body(target)
+        self.depth += CALL_DEPTH
+        let followed = self.run_body(target)
+        self.depth -= CALL_DEPTH
+        let found = try followed
         let _ = self.open.pop()
         let _ = self.open_names.pop()
         self.frame := frame
@@ -310,12 +335,17 @@
 
     # Whether a call starts another function of the recursion of the verified one.
     fn calls_again(self, target: Target) -> bool:
-        let subject = self.subject_target
-        if subject is not Target or self.entry_measure is None or not self.program.has_measure(target.routine):
+        if not self.program.has_measure(target.routine):
             return false
-        let source = self.program.source_of(subject)
-        return self.open.len() == 1 and (self.program.source_of(target) == source or
-                                         self.program.reaches(target, source))
+        let source = self.program.source_of(target)
+        if self.defining:
+            return self.defined_measure is Term and (source == self.defined_source or
+                                                     self.program.reaches(target, self.defined_source))
+        let subject = self.subject_target
+        if subject is not Target or self.entry_measure is None or self.open.len() != 1:
+            return false
+        let own = self.program.source_of(subject)
+        return source == own or self.program.reaches(target, own)
 
     # Use the contract of a function in place of its body: the caller keeps `requires`, and gets `ensures`.
     fn by_contract(self, node: Node, target: Target, arguments: list[Term]) -> Result[Option[Term], Gap]:
@@ -330,7 +360,12 @@
                 return Err(gap_at(node, `'{name}' in a condition, which may not end`))
             self.partial := true
         if not is_lemma:
+            for check in self.watching:
+                check.uses.add(called)
             self.uses.add(called)
+        let around_call = self.site
+        let direct = (around_call is Node and node_site(around_call) == node_site(node) and
+                      self.is_code_of_function() and not self.unrun)
         let again = self.calls_again(target)
         let around = self.site
         let site = around is Node ? around : node
@@ -343,13 +378,22 @@
         let asked = self.script.lines.len()
         let ensures: list[Node] = []
         let measure: Option[Node] = None
-        # A recursive call that is proven skips the checks at entry, so they are proven or kept together.
-        let tail = again ? arithmetic_proof_site(node.token, 'tail', name) : ''
+        let measured: Option[Term] = None
+        # A call that is proven runs the function without its `requires`, and a recursive one without the test
+        # that its measure got smaller.
+        let call_site = arithmetic_proof_site(node.token, 'call', name)
+        let tested: list[Node] = []
+        for part in routine.body:
+            if (part.kind == 'ContractClause' and not written_true(part) and
+                    (part.value == 'requires' or again and part.value == 'decreases')):
+                tested.append(part)
         for part in routine.body:
             if part.kind != 'ContractClause':
                 continue
             if part.value == 'requires':
-                try self.check_clause(part, site, tail)
+                let watched = self.watch_call(direct, call_site, tested, target)
+                try self.check_clause(part, site)
+                self.unwatch(watched)
                 asked := self.script.lines.len()
             else if part.value == 'ensures':
                 ensures.append(part)
@@ -363,6 +407,7 @@
             if is_lemma and (subject is not Target or self.program.source_of(subject) != called):
                 try self.rest_on(called, node)
             if measure is Node:
+                let watched = again and self.watch_call(direct, call_site, tested, target)
                 let trusting = self.trusting
                 self.trusting := true
                 let found = self.measure_value(measure)
@@ -370,23 +415,25 @@
                 let value = try found
                 if again:
                     # The function itself shows that its measure does not stop the program.
-                    let entry = self.entry_measure
+                    let entry = self.defining ? self.defined_measure : self.entry_measure
                     if entry is Term:
                         let smaller = self.script.compare('<', value, entry).text
                         let tick = '`'
                         let text = `the value of {tick}{self.clause_text(measure)}{tick} gets smaller in this call`
-                        self.oblige(smaller, text, site, tail=tail)
+                        self.oblige(smaller, text, site)
                         asked := self.script.lines.len()
+                self.unwatch(watched)
                 let assumed = value
                 if again:  # What is assumed reads the measure once more.
                     self.trusting := true
                     let read_again = self.measure_value(measure)
                     self.trusting := trusting
                     assumed := try read_again
+                measured := value
                 self.assume(self.script.compare('>=', assumed, constant(0, 'int64')).text)
             returned := try self.result_of(node, target, arguments)
             if returned is Term:
-                try self.define_result(node, target, returned, arguments)
+                try self.define_result(node, target, returned, arguments, measured)
                 self.declare_name('result', returned)
             for part in ensures:
                 let holds = try self.trusted_truth(part.children.get(0))
@@ -397,6 +444,15 @@
         if not is_lemma:  # A proven one contradicts nothing.
             self.check_consistency(`the contract of '{name}'`, site, asked)
         return Ok(returned)
+
+    fn watch_call(self, direct: bool, site: string, clauses: list[Node], target: Target) -> bool:
+        if clauses.len() == 0 or not self.watch(direct, site, 'call', clauses):
+            return false
+        let check = self.checks.get(`{site}{self.copy_mark}`)
+        if check is CheckSite:
+            check.unit := target.unit
+            check.name := target.routine.name
+        return true
 
     # A value of which only the contract is known. A pure function gives the same one for the same arguments.
     fn result_of(self, node: Node, target: Target, arguments: list[Term]) -> Result[Option[Term], Gap]:
@@ -468,7 +524,8 @@
         return Ok(None)
 
     # The definition of a function in a specification: what one call of it returns, besides what its contract says.
-    fn define_result(self, node: Node, target: Target, returned: Term, arguments: list[Term]) -> Result[None, Gap]:
+    fn define_result(self, node: Node, target: Target, returned: Term, arguments: list[Term],
+                     measured: Option[Term]) -> Result[None, Gap]:
         if (self.defining or not target.routine.pure or not (self.specifying or self.in_clause()) or
                 self.program.can_hold_list(target.unit, returned.kind)):
             return Ok(None)
@@ -483,6 +540,9 @@
             return Ok(None)
         self.defined.add(key)
         self.defining := true
+        # The calls of the recursion in the definition pass on a smaller measure than this one.
+        self.defined_measure := measured
+        self.defined_source := self.program.source_of(target)
         let path = self.path
         let cells = self.cells
         let site = self.site

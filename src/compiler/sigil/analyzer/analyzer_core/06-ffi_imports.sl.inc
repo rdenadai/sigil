@@ -28,6 +28,7 @@
         let kinds: list[string] = []
         let machine: list[string] = []
         let variadic = false
+        let unresolved = false
         for param in params.children:
             if param.kind == 'Variadic':
                 variadic := true
@@ -44,7 +45,8 @@
             let raw_pointer = annotation.value == 'ptr' and annotation.children.len() == 0 and not self.records.named_type('ptr')
             let kind = callback ? self.c_callback_type(annotation, param, node.token) : raw_pointer ? 'ptr' : self.annotation(annotation)
             if kind == '':
-                return
+                unresolved := true
+                continue
             if not is_c_scalar(kind) and not is_c_pointer(kind) and not is_c_callback(kind) and kind != 'string':
                 self.error(node.token, 'E0333', `Parameter '{param.value}' of type {self.records.shown(kind, source_types=true)} cannot cross the C boundary`,
                            help=self.records.base(kind) == 'Matrix' ?
@@ -56,7 +58,7 @@
             machine.append(c_llvm_type(kind))
         let returns = node.children.get(1).children
         let kind = returns.len() == 0 ? 'none' : self.annotation(returns.get(0))
-        if kind == '':
+        if kind == '' or unresolved:
             return
         if kind != 'none' and not is_c_scalar(kind) and not is_c_pointer(kind):
             self.error(node.token, 'E0333', `Return type {self.records.shown(kind, source_types=true)} cannot cross the C boundary`,
