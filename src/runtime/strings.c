@@ -48,6 +48,14 @@ static uint64_t count_scalars(const uint8_t *bytes, uint64_t length) {
     uint64_t offset = 0;
     uint64_t count = 0;
     uint32_t scalar;
+    /* A word without a byte of 0x80 or above has eight characters. */
+    while (offset + sizeof(uint64_t) <= length) {
+        uint64_t word;
+        memcpy(&word, bytes + offset, sizeof(word));
+        if (word & UINT64_C(0x8080808080808080)) break;
+        offset += sizeof(uint64_t);
+        count += sizeof(uint64_t);
+    }
     while (offset < length) {
         uint64_t start = offset;
         while (offset < length && bytes[offset] < 0x80) ++offset;
@@ -354,19 +362,32 @@ int64_t sigil_string_find(const sigil_string *value, const sigil_string *text) {
     return (int64_t)(value->byte_length == value->scalar_length ? at : count_scalars(value->bytes, at));
 }
 
+static const uint8_t *split_find(const uint8_t *bytes, uint64_t length, const sigil_string *separator) {
+    if (separator->byte_length == 1) return memchr(bytes, separator->bytes[0], (size_t)length);
+    return find_bytes(bytes, length, separator);
+}
+
 sigil_list *sigil_string_split(const sigil_string *value, const sigil_string *separator, const sigil_type_ops *ops) {
     if (separator->byte_length == 0) return NULL;
-    sigil_list *parts = sigil_list_new(ops, NULL, 0);
-    if (parts == NULL) sigil_abort_oom();
     const uint8_t *bytes = value->bytes;
     uint64_t length = value->byte_length;
+    /* Count the parts first: one reservation, so the list never grows while the parts are put in. */
+    uint64_t count = 1;
+    for (const uint8_t *scan = bytes, *limit = bytes + length; scan < limit;) {
+        const uint8_t *hit = split_find(scan, (uint64_t)(limit - scan), separator);
+        if (hit == NULL) break;
+        ++count;
+        scan = hit + separator->byte_length;
+    }
+    sigil_list *parts = sigil_list_new(ops, NULL, 0);
+    if (parts == NULL) sigil_abort_oom();
+    if (!sigil_list_reserve(parts, count)) sigil_abort_oom();
     const uint8_t *next;
     do {
-        next = find_bytes(bytes, length, separator);
+        next = split_find(bytes, length, separator);
         uint64_t size = next == NULL ? length : (uint64_t)(next - bytes);
         sigil_string *part = sigil_string_measured(bytes, size);
-        if (!sigil_list_append(parts, &part)) sigil_abort_oom();
-        sigil_string_release(part);
+        if (!sigil_list_append_move(parts, &part)) sigil_abort_oom();
         if (next != NULL) {
             bytes = next + separator->byte_length;
             length -= size + separator->byte_length;
@@ -392,14 +413,23 @@ sigil_list *sigil_string_lines(const sigil_string *value, const sigil_type_ops *
     if (lines == NULL) sigil_abort_oom();
     const uint8_t *start = value->bytes;
     uint64_t rest = value->byte_length;
+    if (rest != 0) {
+        uint64_t count = 1;
+        for (const uint8_t *scan = start, *limit = start + rest; scan < limit;) {
+            const uint8_t *hit = memchr(scan, '\n', (size_t)(limit - scan));
+            if (hit == NULL) break;
+            ++count;
+            scan = hit + 1;
+        }
+        if (!sigil_list_reserve(lines, count)) sigil_abort_oom();
+    }
     while (rest != 0) {
         const uint8_t *end = memchr(start, '\n', (size_t)rest);
         uint64_t size = end == NULL ? rest : (uint64_t)(end - start);
         uint64_t taken = end == NULL ? rest : size + 1;
         if (end != NULL && size != 0 && start[size - 1] == '\r') --size;
         sigil_string *line = sigil_string_measured(start, size);
-        if (!sigil_list_append(lines, &line)) sigil_abort_oom();
-        sigil_string_release(line);
+        if (!sigil_list_append_move(lines, &line)) sigil_abort_oom();
         start += taken;
         rest -= taken;
     }

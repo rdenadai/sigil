@@ -18,6 +18,12 @@ struct sigil_list {
     uint8_t *data;
 };
 
+/* Grow the storage to hold at least `required` elements; a runtime file that builds many elements in a row uses it
+   before appending them. */
+uint8_t sigil_list_reserve(sigil_list *list, uint64_t required);
+/* Append an element whose ownership the list takes over: no copy, retain or release callback runs. */
+uint8_t sigil_list_append_move(sigil_list *list, const void *value);
+
 /* Takes ownership of an already initialized, free-compatible payload. */
 sigil_list *sigil_list_adopt(const sigil_type_ops *ops, void *data, uint64_t length, uint64_t capacity);
 
