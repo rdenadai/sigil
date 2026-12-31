@@ -70,6 +70,9 @@ export fn decorate(expr: Node, target: Node, token: Token, layout: int64, unsafe
 
     if has_attribute(subject, 'FinishesAttribute'):
         return Err(ParseIssue { message: 'A function with @finishes takes no other decorator', token: token })
+    # `@inject` goes before an optional `export`.
+    if expr.value == 'inject' and target.kind == 'ExportDeclaration' and subject.kind == 'FunctionDeclaration':
+        return Ok(Node('Decorator', '', token, [expr, target]))
     let concrete = declaration_under(subject)
     if concrete.kind == 'RecordDeclaration' and (subject.kind == 'RecordDeclaration' or attribute_wrapper(subject.kind)):
         if expr.value != 'repr' or not literal_argument(expr, 'C'):

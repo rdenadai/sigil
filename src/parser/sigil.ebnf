@@ -19,7 +19,7 @@
 program = { source_item, statement_end }, eof;
 source_item = statement | effect_declaration | module_declaration | export_declaration
             | test_declaration | extern_declaration | c_record_declaration
-            | derived_declaration;
+            | derived_declaration | injected_function;
 
 (* `test` is a contextual keyword: a top-level `test` followed by a string
    literal starts a test declaration. Everywhere else `test` is an ordinary
@@ -145,7 +145,7 @@ effect_clause = ampersand, lbrace, [ effect_type, { comma, effect_type } ], rbra
    callable. `async fn ... & {E}` and `Task[T] & {E}` parse, but semantic
    analysis rejects a non-empty effect set on them (SEP-023). `async fn f() -> T`
    has the type of `fn f() -> Task[T]`. *)
-function_return_type = plain_type | lparen, type, rparen;
+function_return_type = plain_type | resource_return | lparen, type, rparen;
 
 class_declaration = [ "abstract" ], "class", identifier,
                      [ type_parameters ], [ parent_list ], colon, class_block;
@@ -256,6 +256,17 @@ strict_function = "@", "verify", lparen, "strict", rparen, newline,
    compiler attribute that gives it C struct layout (SEP-038). *)
 c_record_declaration = "@", "repr", lparen, "C", rparen, newline,
                        [ "export" ], record_declaration;
+(* `@inject` is a compiler attribute that binds parameters to provider
+   functions of the module (SEP-123), unless the module binds the name
+   `inject`. It is the only `@` of the function. A module function whose
+   direct return annotation is `Resource[T]` or `Resource[T, E]` is a resource
+   provider, unless the module declares or imports `Resource`. The native
+   compiler implements the synchronous forms. *)
+injected_function = injection_attribute, [ "export" ], function_declaration;
+injection_attribute = "@", "inject", lparen, injection_binding,
+                      { comma, injection_binding }, rparen, newline;
+injection_binding = identifier, [ equal, qualified_name ];
+resource_return = "Resource", lbracket, type, [ comma, type ], rbracket;
 decorated_declaration = decorated_function_declaration | class_declaration;
 decorated_function_declaration = [ "pure" ], [ "async" ], [ "reloadable" ], function_keyword,
                                  identifier, [ type_parameters ], lparen,
