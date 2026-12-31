@@ -343,6 +343,14 @@
   "status": 0,
   "stdout": "1 2\n1 4\n3 2\n3 4\n10201\n"
  },
+ "reassigned_function": {
+  "status": 0,
+  "stdout": "328\n"
+ },
+ "reassigned_parameter": {
+  "status": 0,
+  "stdout": "46960\n"
+ },
  "reclit": {
   "status": 0,
   "stdout": "124634\n"

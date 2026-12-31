@@ -385,6 +385,21 @@ class BoundCallable:
         self.captures = captures
         self.inner = inner
 
+# The functions that the writes of one value can give it.
+class WrittenCallables:
+    pub closures: list[LocalCallable]
+    pub named: list[Signature]
+
+    fn new(closures: list[LocalCallable], named: list[Signature]):
+        self.closures = closures
+        self.named = named
+
+    fn add_closure(self, declared: LocalCallable) -> None:
+        for known in self.closures:
+            if known.label == declared.label:
+                return
+        self.closures.append(declared)
+
 # A method value that was made in a frame: the local that keeps its receiver.
 record BoundMethod:
     receiver: string
@@ -497,6 +512,8 @@ class ScalarFunction:
     effect_catch_kind: string = ''
     values: map[string, StorageSlot] = {}
     local_callables: map[string, LocalCallable] = {}
+    # What a parameter that the routine writes held when it was called.
+    written_callables: map[string, BoundCallable] = {}
     # What each local function captured, by its label.
     closure_captures: map[string, LocalCaptures] = {}
     closure_inner: map[string, map[string, BoundCallable]] = {}
