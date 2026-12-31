@@ -228,6 +228,7 @@ static uint64_t *copy_index(const uint64_t *index, uint64_t capacity) {
 static sigil_list *copy_list(crossing *state, const sigil_shape *shape, const sigil_list *list) {
     sigil_list *copy = allocate(sizeof(*copy));
     *copy = *list;
+    copy->inside = 0; /* this block is the header alone; the elements get storage of their own */
     copy->refcount = 1;
     copy->capacity = list->length;
     if (list->refcount > 1) memo_add(state, list, copy);

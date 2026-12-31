@@ -7,6 +7,8 @@
 #include <intrin.h>
 #endif
 
+#include "portability.h"
+
 /* Each value has two hashes.
  *
  * The one that a program sees, as `hash(x)` and as the order of a persistent map, is the same in every run. Anybody
@@ -17,7 +19,7 @@
 
 /* Drawn once, before main. The first two are the key of the strings. */
 extern uint64_t sigil_hash_secret[6];
-extern _Thread_local uint8_t sigil_hash_secret_on;
+extern SIGIL_THREAD_LOCAL uint8_t sigil_hash_secret_on;
 
 /* SipHash-1-3 */
 uint64_t sigil_hash_bytes(const void *bytes, size_t length);

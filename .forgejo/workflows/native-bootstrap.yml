@@ -41,9 +41,21 @@ jobs:
             printf '%s\n' 'The native release archive currently targets Linux x86-64.' >&2
             exit 1
           fi
+          # Ubuntu 24.04 has no LLVM 21. Trust the apt.llvm.org key only with its published fingerprint.
           apt-get -o APT::Update::Error-Mode=any update
+          DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends ca-certificates curl gpg
+          llvm_key=/usr/share/keyrings/apt.llvm.org.asc
+          curl --proto '=https' --proto-redir '=https' -fsSL --retry 3 \
+            https://apt.llvm.org/llvm-snapshot.gpg.key -o "$llvm_key"
+          fingerprints=$(gpg --homedir "$(mktemp -d)" --batch --show-keys --with-colons "$llvm_key" |
+            awk -F: '$1 == "pub" || $1 == "sub" { primary = $1 == "pub" } $1 == "fpr" && primary { print $10 }')
+          test "$fingerprints" = 6084F3CF814B57C1CF12EFD515CF4D18AF4F7421
+          printf 'deb [signed-by=%s] https://apt.llvm.org/noble/ llvm-toolchain-noble-21 main\n' "$llvm_key" \
+            > /etc/apt/sources.list.d/llvm.list
+          apt-get -o APT::Update::Error-Mode=any update
+          llvm_version='1:21.1.8~++20251221032922+2078da43e25a-1~exp1~20251221153059.70'
           DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
-            'llvm-20=1:20.1.2-0ubuntu1~24.04.3' build-essential ca-certificates curl git \
+            "llvm-21=$llvm_version" "libllvm21=$llvm_version" build-essential ca-certificates curl git \
             libsqlite3-dev libssl-dev libuv1-dev openssl pkg-config procps xz-utils z3 zlib1g-dev
 
           node_release=node-v22.24.0-linux-x64
@@ -73,7 +85,7 @@ jobs:
           esac
           [[ "$SIGIL_SEED_SHA256" =~ ^[0-9a-f]{64}$ ]]
           [[ "$SIGIL_SEED_REVISION" =~ ^([0-9a-f]{40}|[0-9a-f]{64})$ ]]
-          llvm=$(ldconfig -p | awk '$1 ~ /^libLLVM(-20|\.so\.20)/ && !found++ { print $NF }')
+          llvm=$(ldconfig -p | awk '$1 ~ /^libLLVM(-21|\.so\.21)/ && !found++ { print $NF }')
           test -f "$llvm"
           workspace=$(mktemp -d)
           trap 'rm -rf -- "$workspace"' EXIT

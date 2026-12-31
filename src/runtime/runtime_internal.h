@@ -7,6 +7,8 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include "portability.h"
+
 static inline int sigil_allocation_fits(uint64_t count, size_t element_size) {
     return element_size == 0 || count <= SIZE_MAX / element_size;
 }
@@ -20,7 +22,7 @@ static inline int sigil_next_capacity(uint64_t capacity, uint64_t *next) {
 }
 
 /* End the process, also from a worker: no memory is left to report the end of one. */
-static inline _Noreturn void sigil_abort_oom(void) {
+static inline SIGIL_NORETURN void sigil_abort_oom(void) {
     fflush(stdout);
     fputs("Runtime error: out of memory\n", stderr);
     fflush(stderr);
@@ -54,14 +56,14 @@ static inline int sigil_in_worker(void) {
  * and `sigil_stop` ends the process with an exit status, or like abort. In a worker they end only the worker. */
 enum { SIGIL_ABORT = -1, SIGIL_TRAP = -2 };
 void sigil_report(const char *format, ...);
-_Noreturn void sigil_stop(int status);
+SIGIL_NORETURN void sigil_stop(int status);
 /* A position in the source: the name of the file, and the line and the column in the halves of a number. */
 typedef uint64_t sigil_place;
 void sigil_report_at(const char *file, sigil_place place, const char *format, ...);
 /* What is wrong with the arguments of the operation that sigil_runtime_error reports. */
 enum { SIGIL_EMPTY_SEPARATOR = 0, SIGIL_BAD_INDEX = 1, SIGIL_BAD_NUMBER = 2 };
 /* A change of a frozen or a held value on this thread has printed its reason. */
-extern _Thread_local uint8_t sigil_change_refused;
+extern SIGIL_THREAD_LOCAL uint8_t sigil_change_refused;
 /* The clause of a contract that runs on this thread, for the report of a stop inside of it. Safe in a signal handler. */
 void sigil_contract_report_clause(void);
 /* The report of a stack overflow (stack.c): `main` starts it, and so does each thread that runs a fiber. */
@@ -69,7 +71,7 @@ void sigil_stack_watch(void);
 void sigil_stack_watch_thread(void);
 void sigil_stack_leave_thread(void);
 /* Whether the fiber that runs overflowed its stack at an address; fiber.c sets it. */
-extern uint8_t (*_Atomic sigil_fiber_overflowed)(uintptr_t address);
+extern uint8_t (*SIGIL_ATOMIC sigil_fiber_overflowed)(uintptr_t address);
 /* End the report of a failed assertion of this thread, if it has one. */
 void sigil_assert_return_stdout(void);
 
@@ -80,7 +82,7 @@ static inline void *sigil_alloc_payload(uint64_t count, size_t size, uint64_t al
         return NULL;
     }
     size_t bytes = (size_t)(count * size);
-    if (alignment <= _Alignof(max_align_t)) {
+    if (alignment <= SIGIL_MAX_ALIGNMENT) {
         return malloc(bytes);
     }
     if (bytes > SIZE_MAX - (size_t)alignment + 1) {
@@ -112,6 +114,7 @@ int sigil_complex_text(char *out, double real, double imag);
 sigil_string *sigil_float_fixed(double value, int64_t decimals);
 sigil_string *sigil_format_i32(int32_t value);
 sigil_string *sigil_format_i64(int64_t value);
+sigil_string *sigil_integer_piece(int64_t value, void *storage);
 sigil_string *sigil_format_f32(float value);
 sigil_string *sigil_format_f64(double value);
 sigil_string *sigil_format_complex(double real, double imag);
