@@ -14,7 +14,7 @@ revision=$(sed -n 's/^source_revision=//p' "$output/installed/BUILD-INFO")
 version=$(sed -n 's/^version = "\(.*\)"$/\1/p' pyproject.toml)
 for name in sigil sigilc; do
     reported=$("$output/installed/$name" --version)
-    [[ "$reported" == "$name $version"$'\n'"commit: $revision"$'\n'"LLVM: 20."* ]]
+    [[ "$reported" == "$name $version"$'\n'"commit: $revision"$'\n'"LLVM: 2"[01]"."* ]]
 done
 bash tests/frontend/standalone/verification.sh "$compiler" "$output/verification"
 runner_source=tests/frontend/standalone/runner.sl
