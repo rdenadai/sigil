@@ -54,6 +54,7 @@ Designs without a guide page are in the
 | [Types of empty literals](02-intermediate/01-collections.md#empty-literals) | [009](../proposals/009-collections.md) | [`08h-empty-literals.sl`](../examples/02-intermediate/08h-empty-literals.sl) | implemented |
 | [Ranges](02-intermediate/02-ranges.md) | [010](../proposals/010-ranges.md) | [`09-ranges.sl`](../examples/02-intermediate/09-ranges.sl) | implemented |
 | [Records](03-advanced/01-records.md) | [016](../proposals/016-records.md) | [`15-records.sl`](../examples/03-advanced/15-records.sl) | implemented |
+| [`A \| B` union types](03-advanced/01-records.md#union-types) | [119](../proposals/119-union-type-syntax.md) | [`15j-union-syntax.sl`](../examples/03-advanced/15j-union-syntax.sl) | implemented |
 | [Enums](03-advanced/08-enums.md) | [049](../proposals/049-sum-types.md) | [`15g-enums.sl`](../examples/03-advanced/15g-enums.sl) | implemented |
 | [Variants with a result type](03-advanced/08-enums.md#variants-that-fix-the-type) | [050](../proposals/050-gadts.md) | [`15h-gadts.sl`](../examples/03-advanced/15h-gadts.sl) | implemented |
 | [Classes and inheritance](02-intermediate/04-classes.md) | [012](../proposals/012-classes.md) | [`11-classes.sl`](../examples/02-intermediate/11-classes.sl) | implemented |
