@@ -62,6 +62,9 @@
     fn scan_call(self, frame: Frame, node: Node, module_name: string, site: Option[Node] = None) -> int64:
         let values = self.arguments(frame, node, module_name)
         let info = self.info(site ?? node, module_name)
+        if info is Annotation and info.reference_module == '@refinement-cast' and values.len() == 1:
+            # The `where` clause is proven pure where it is declared, and the cast returns the value that it checks.
+            return values.get(0)
         if info is Annotation and info.reference_module == '@task-builtin' and node.value == 'spawn' and values.len() == 1:
             # The task is the same one whose body was scanned as the
             # argument. Its delayed writes still belong to this frame.
