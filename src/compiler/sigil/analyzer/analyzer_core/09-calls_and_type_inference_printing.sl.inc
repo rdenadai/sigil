@@ -187,7 +187,17 @@
             let shown = self.records.shown(kind, source_types=true)
             if not self.check_composite_text(kind, anchors.get(0), 'E0307', `print does not support argument type '{shown}'`, {}):
                 return ''
+        if kind == 'none' and not self.names_place(value):
+            self.error(anchors.get(0), 'E0307', `print does not support argument type 'none'`,
+                       note='A call that returns None gives no value', help=self.method_call_help(value))
+            return ''
         return kind == '' ? '' : 'none'
+
+    # Whether a value of type None is a variable, a field or `None`, and not what a call gives.
+    fn names_place(self, value: Node) -> bool:
+        if value.kind == 'ClassMemberAccess' and value.children.len() > 0:
+            return self.names_place(value.children.get(0))
+        return value.kind in ['Identifier', 'ClassMemberAccess', 'NoneLiteral']
 
     fn printable_junctions(self, kind: string) -> bool:
         if kind == JSON_TYPE:

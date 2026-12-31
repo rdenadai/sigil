@@ -1,5 +1,5 @@
     fn provided_hash(self, operand: Operand, node: Node) -> Result[Operand, CodegenError]:
-        if not self.layouts.hashable(operand.kind):
+        if not callable_kind(operand.kind) and not self.layouts.hashable(operand.kind):
             return Err(unsupported(node))
         let start = self.managed_slots.len()
         let held = self.hold_argument(operand)
@@ -48,6 +48,13 @@
         return self.hash_value(kind, field)
 
     fn hash_value(self, kind: string, value: string) -> string:
+        if callable_kind(kind):
+            # The two pointers that equality compares.
+            let target = self.output(`extractvalue {CALLABLE_VALUE} {value}, 0`)
+            let environment = self.output(`extractvalue {CALLABLE_VALUE} {value}, 1`)
+            let first = self.output(`ptrtoint ptr {target} to i64`)
+            let second = self.output(`ptrtoint ptr {environment} to i64`)
+            return self.output(`call i64 @sigil_hash_field(i64 {first}, i64 {second})`)
         if kind == 'complex':
             let real = self.hash_field(COMPLEX_VALUE, value, 'float64', 0)
             let imag = self.hash_field(COMPLEX_VALUE, value, 'float64', 1)

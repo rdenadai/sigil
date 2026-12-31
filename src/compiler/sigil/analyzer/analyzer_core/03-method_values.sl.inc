@@ -20,7 +20,15 @@
     fn provided_parameters(self, kind: string, name: string, token: Token) -> Option[list[string]]:
         if kind == '' or kind.starts_with('$') or self.records.junction(kind):
             return None
-        if self.records.protocol_layout(kind) is RecordLayout:
+        let interface_layout = self.records.protocol_layout(kind)
+        if interface_layout is RecordLayout:
+            # A protocol value has these without declaring them.
+            if interface_layout.field(name) is RecordField or interface_layout.methods.get(name) is ClassMethod:
+                return None
+            if name in ['to_string', 'hash']:
+                return []
+            if name == 'equals':
+                return [kind]
             return None
         let layout = self.classes.get(self.records.base(kind))
         if layout is ClassLayout and (layout.fields.contains(name) or layout.methods.contains(name)):
@@ -40,6 +48,15 @@
                     if name == 'to_string' and shape.parameter_types.len() == 0:
                         return None
                     return shape.parameter_types
+        # Their members have no other path that makes a value of them.
+        if name == 'equals' and (raw == 'complex' or self.records.is_callable_kind(kind)):
+            return [kind]
+        if name == 'to_string' and (raw == 'complex' or family == 'Matrix'):
+            return []
+        if family == 'Matrix':
+            let taken = self.matrix_value_parameters(kind, name)
+            if taken is list[string]:
+                return taken
         if family in ['list', 'array', 'set', 'map']:
             let types = self.records.arguments(kind)
             let element = types.get(0)
@@ -65,6 +82,33 @@
             if name == 'equals' and self.records.equatable_value(kind) and layout is not ClassLayout:
                 return None
             return [kind]
+        return None
+
+    # An optional parameter is not part of the value.
+    fn matrix_value_parameters(self, kind: string, name: string) -> Option[list[string]]:
+        let element = self.records.arguments(kind).get(0)
+        let indices = self.records.apply_type('list', ['int64'])
+        if name == 'get':
+            return [indices]
+        if name == 'set':
+            return [indices, element]
+        if name in ['reshape', 'permute_axes']:
+            return [indices]
+        if name in ['squeeze', 'expand_dims', 'flip', 'cumsum', 'cumprod', 'sort', 'argsort']:
+            return ['int64']
+        if name == 'repeat':
+            return ['int64', 'int64']
+        if name in ['matmul', 'both', 'either', 'searchsorted']:
+            return [kind]
+        if name == 'clip':
+            return [element, element]
+        if name == 'pow':
+            return [element]
+        if name == 'quantile':
+            return ['float64']
+        if (matrix_is_reduction(name) or matrix_is_elementwise(name) or name in ['rank', 'shape', 'size', 'dtype', 'copy', 'abs', 'transpose', 'negated', 'diagonal',
+                'unique', 'nonzero', 'median', 'var', 'std', 'to_list', 'to_flat_list', 'to_rows', 'to_array', 'to_nested']):
+            return []
         return None
 
     # A method that is read without a call is a function that calls it on the object, as in the reference:

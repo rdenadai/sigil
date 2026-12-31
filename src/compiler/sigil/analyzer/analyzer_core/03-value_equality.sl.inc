@@ -25,6 +25,9 @@
         return 'int64'
 
     fn check_hashed_value(self, kind: string, token: Token) -> bool:
+        # A function has a hash, though it cannot be a key of a map or an element of a set.
+        if self.records.is_callable_kind(kind):
+            return true
         let owner = self.records.root_method(kind, 'hash')
         if owner is ClassLayout:
             let method = owner.methods.get('hash')

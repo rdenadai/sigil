@@ -309,7 +309,7 @@
                 return ''
         if member.kind == 'CallExpression' and member.value in ['equals', 'hash'] and not receiver.starts_with('$'):
             let fields = self.records.get(receiver)
-            if (not self.records.is_callable_kind(receiver) and not receiver.starts_with('ptr[') and
+            if (not receiver.starts_with('ptr[') and
                 (fields is not RecordLayout or fields.field(member.value) is None)):
                 let inferred = self.equality_member(member, receiver)
                 self.annotate(node, inferred, binding_index=binding)
@@ -346,7 +346,8 @@
                     self.error(node.token, 'E0362', `Type '{raw}' has no members`)
                 return ''
 
-        if member.kind == 'CallExpression' and member.value == 'to_string' and self.composite_text_kind(receiver):
+        if (member.kind == 'CallExpression' and member.value == 'to_string' and
+            (self.composite_text_kind(receiver) or self.records.base(receiver) == 'Matrix')):
             let layout = self.records.get(receiver)
             if layout is not RecordLayout or layout.field(member.value) is None:
                 return self.provided_text_member(node, receiver, member, binding)
