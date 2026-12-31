@@ -84,7 +84,12 @@
             return Err(unsupported(node))
         self.element_types.add(element)
         let ops = element_operations(element)
-        let pointer = self.output(`call ptr @sigil_list_new(ptr @{ops}, ptr null, i64 0)`)
+        # Room for the elements of the literal; a spread has a length that only the program knows.
+        let room = node.children.len()
+        for item in node.children:
+            if item.kind == 'SpreadExpression':
+                room := 0
+        let pointer = self.output(`call ptr @sigil_list_new(ptr @{ops}, ptr null, i64 {room})`)
         let failed = self.output(`icmp eq ptr {pointer}, null`)
         self.guard(failed, '.out_of_memory', node.token)
         let list_value = Operand { kind: kind, value: pointer, owned: true }

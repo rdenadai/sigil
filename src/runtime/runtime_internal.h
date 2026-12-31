@@ -114,6 +114,7 @@ int sigil_complex_text(char *out, double real, double imag);
 sigil_string *sigil_float_fixed(double value, int64_t decimals);
 sigil_string *sigil_format_i32(int32_t value);
 sigil_string *sigil_format_i64(int64_t value);
+sigil_string *sigil_integer_piece(int64_t value, void *storage);
 sigil_string *sigil_format_f32(float value);
 sigil_string *sigil_format_f64(double value);
 sigil_string *sigil_format_complex(double real, double imag);
