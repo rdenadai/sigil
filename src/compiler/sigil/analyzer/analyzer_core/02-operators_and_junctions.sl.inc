@@ -171,10 +171,10 @@
             not self.records.junction(left) and not self.records.junction(right)):
             return self.matrix_binary(node, left, right)
         if self.records.junction(left) or self.records.junction(right):
-            let adapted_right = self.adapt_junction_operand(rhs, right, self.homogeneous_number(left, 0))
+            let adapted_right = self.adapt_junction_operand(rhs, right, self.operand_number(operator, left))
             if adapted_right == '':
                 return ''
-            let adapted_left = adapted_right == right ? self.adapt_junction_operand(lhs, left, self.homogeneous_number(right, 0)) : left
+            let adapted_left = adapted_right == right ? self.adapt_junction_operand(lhs, left, self.operand_number(operator, right)) : left
             if adapted_left == '':
                 return ''
             return self.junction_binary(node, adapted_left, adapted_right, 0)
@@ -334,7 +334,9 @@
             return self.identity_type(node, left_kind, right_kind, distributed)
         let left = self.records.base(right_kind) in ['Option', 'Union'] ? left_kind : refinement_storage(left_kind)
         let right = self.records.base(left_kind) in ['Option', 'Union'] ? right_kind : refinement_storage(right_kind)
-        if not distributed:
+        let widened = byte_arithmetic(operator, left, right)
+        (left, right) := self.place_byte_operands(lhs, rhs, operator, left, right)
+        if not distributed and not widened:
             (left, right) := self.place_computed_operands(lhs, rhs, left, right)
             if left == '' or right == '':
                 return ''
@@ -345,7 +347,7 @@
                 return ''
             return 'bool'
         let with_complex = (left == 'complex' or right == 'complex') and numeric_type(left) and numeric_type(right)
-        if not distributed and numeric_type(left) and numeric_type(right) and left != right and not with_complex:
+        if not (distributed or widened or with_complex) and numeric_type(left) and numeric_type(right) and left != right:
             let left_float = floating_type(left) and argument_rank(lhs) == 1
             let right_float = floating_type(right) and argument_rank(rhs) == 1
             let left_integer = signed_integer_literal(lhs) is not None
@@ -612,7 +614,7 @@
         if depth >= 32:
             return ''
         if not self.records.junction(kind):
-            return kind in ['int8', 'int32', 'int64', 'float32', 'float64', 'complex'] ? kind : ''
+            return kind in ['byte', 'int8', 'int32', 'int64', 'float32', 'float64', 'complex'] ? kind : ''
         let parts = self.records.arguments(kind)
         if parts.len() == 0:
             return ''
@@ -765,7 +767,7 @@
         if governing == '' and kinds.contains('float32'):
             governing := 'float32'
         # An operand is evaluated once, so a literal uses the same width on both sides.
-        if governing in ['int8', 'int32', 'int64', 'float32', 'float64']:
+        if governing in ['byte', 'int8', 'int32', 'int64', 'float32', 'float64']:
             for index in 0..operands.len():
                 if literals.get(index):
                     let placed = self.adapt_junction_operand(operands.get(index), kinds.get(index), governing)

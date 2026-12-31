@@ -586,6 +586,8 @@
                 if left == kind or right == kind:
                     if kind in ['float64', 'complex'] and not self.widen_stored_floats([left_arm, right_arm], [left, right], 'float64'):
                         return ''
+                    if not self.place_joined_literals([left_arm, right_arm], [left, right], kind):
+                        return ''
                     return kind
         if left == 'none' or right == 'none':
             let payload = left == 'none' ? right : left

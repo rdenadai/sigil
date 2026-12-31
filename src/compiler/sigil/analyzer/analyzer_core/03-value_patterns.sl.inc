@@ -14,7 +14,7 @@
         let integer = signed_integer_literal(node)
         let rank = argument_rank(node)
         let type_name = actual
-        if integer is not None and subject in ['int8', 'int32', 'int64', 'float32', 'float64']:
+        if integer is not None and subject in ['byte', 'int8', 'int32', 'int64', 'float32', 'float64']:
             if not self.fits_narrow_literal(subject, node):
                 return ''
             type_name := self.adapt_junction_operand(node, actual, subject)
