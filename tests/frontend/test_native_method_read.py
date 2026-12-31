@@ -6,6 +6,7 @@ import subprocess
 
 import pytest
 
+from src.runtime_sources import RuntimeParts
 from tests.frontend.test_native_objects import build_and_run
 
 
@@ -94,3 +95,65 @@ def test_print_of_a_read_method_says_to_call_it(
     ]
     message = "print does not support argument type '<lambda>'"
     assert found == [("E0307", 5, 11, message, f"Did you mean `{written}`?")]
+
+
+@pytest.mark.e2e
+def test_a_read_method_of_a_function_complex_matrix_or_protocol_value_runs(
+    native_codegen: Path, tmp_path: Path
+) -> None:
+    (tmp_path / "main.sl").write_text(
+        """protocol Named:
+    fn name(self) -> string
+class Q:
+    fn name(self) -> string:
+        return 'q'
+fn one() -> int64:
+    return 1
+fn make() -> Named:
+    return Q()
+fn main() -> None:
+    let call: Callable[int64] = one
+    let same = call.equals
+    print(same(one))
+    let code = call.hash
+    print(code() == call.hash())
+    let z = complex(1.0, 2.0)
+    let equal = z.equals
+    print(equal(z))
+    let shown = z.to_string
+    print(shown())
+    let m = m![[1.0]]
+    print(m.to_string())
+    let text = m.to_string
+    print(text())
+    let item = m.get
+    print(item([0, 0]))
+    let total = m.sum
+    print(total())
+    let named = make()
+    let title = named.to_string
+    print(title())
+""",
+        encoding="utf-8",
+    )
+    run = build_and_run(native_codegen, tmp_path, runtime=RuntimeParts(matrices=True))
+    expected = "true\ntrue\ntrue\n1+2i\n[[1]]\n[[1]]\n1\n1\nQ\n"
+    assert (run.returncode, run.stdout, run.stderr) == (0, expected, "")
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        "    print(nothing())\n",
+        "    let g = nothing\n    print(g())\n",
+        "    let x = [1]\n    let f = x.reverse\n    print(f())\n",
+    ],
+)
+def test_print_of_a_call_that_returns_none_is_rejected(native_codegen: Path, tmp_path: Path, body: str) -> None:
+    source = tmp_path / "main.sl"
+    source.write_text(f"fn nothing() -> None:\n    return\nfn main() -> None:\n{body}", encoding="utf-8")
+    check = subprocess.run(
+        [native_codegen, "check", "--format=json", source], text=True, capture_output=True, check=False
+    )
+    found = [(item["code"], item["message"]) for item in json.loads(check.stdout)["diagnostics"]]
+    assert found == [("E0307", "print does not support argument type 'none'")]
