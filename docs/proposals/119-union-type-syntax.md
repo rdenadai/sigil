@@ -1,9 +1,9 @@
 ---
 sep: 119
-status: accepted
+status: implemented
 proposed: 2026-12-28
 approved: 2026-12-29
-implemented:
+implemented: 2026-12-31
 superseded-by:
 categories: [type-system]
 depends-on: [009]
@@ -12,7 +12,10 @@ related: [043, 049]
 
 # Union Type Syntax
 
-> **Status:** accepted on 2026-12-29. Implementation is pending.
+> **Status:** implemented on 2026-12-31 in the compiler written in Sigil, the
+> default compiler. The Python compiler reads only `Union[...]`.
+
+**Guide:** [Union types](../lang/03-advanced/01-records.md#union-types). **Example:** [`15j-union-syntax.sl`](../examples/03-advanced/15j-union-syntax.sl).
 
 ## Motivation
 
@@ -62,7 +65,7 @@ precedence. No general parenthesized type syntax is added.
 
 ## Complete examples
 
-Proposed source, with output `7` followed by `offline` on separate lines.
+The output is `7` followed by `offline` on separate lines.
 
 ```sigil
 fn show(value: int32 | string) -> string:
@@ -145,8 +148,8 @@ change. Closed error sets can ship independently.
 
 See [SEP-009](009-collections.md), [SEP-043](043-union-type-patterns.md),
 and [SEP-049](049-sum-types.md).
-Publish the syntax in the language guide after parser, formatter and native
-execution coverage agree.
+The guide describes the syntax in [Records](../lang/03-advanced/01-records.md#union-types).
+[`15j-union-syntax.sl`](../examples/03-advanced/15j-union-syntax.sl) covers it.
 
 ## Revision history
 
@@ -158,3 +161,14 @@ execution coverage agree.
   [PR #756](https://git.rdenadai.dev/rdenadai/sigil/pulls/756). Existing
   programs keep their spelling and interpretation. Compiler support and
   formatter round-trip tests remain implementation work.
+
+### Update — 2026-12-31
+
+- Implemented in the compiler written in Sigil: grammar, parser, formatter and
+  diagnostics. Status changed to `implemented`. The Python compiler, which gets
+  no new syntax, rejects the bar. Existing programs keep their meaning.
+- Brackets after a bare name stay an index or a junction call unless the bar
+  union in them names a type of the language. This keeps the rule that a bar
+  alone cannot turn an index into a generic application.
+- A chain of bars parses into the node of `Union[...]`, so both spellings give
+  the same object file for chains of 2, 8 and 64 members.

@@ -68,7 +68,10 @@
         let candidates = match self.type_arguments():
             Ok(values) => values
             Err(_) => []
-        if candidates.len() > 0:
+        # A bar alone cannot turn an index into a generic application.
+        let is_index = (first.kind == 'IDENTIFIER' and candidates.len() == 1 and
+                     candidates.get(0).kind != 'TypeNamedArgument' and self.value_bar(saved))
+        if candidates.len() > 0 and not is_index:
             let next = self.peek().kind
             let explicit = first.kind != 'IDENTIFIER' or candidates.len() > 1 or candidates.get(0).kind == 'TypeNamedArgument'
             let nested = self.tokens.get(saved + 2).kind == '['
@@ -305,7 +308,9 @@
     # A type can have several nested arguments at each level. Keep unfinished
     # constructors on the heap and attach children in source order. Named
     # arguments are one-child frames, and array extents stay expressions.
-    pub fn annotation(self, depth: int64 = 0, effectful: bool = true) -> Result[Node, ParseIssue]:
+    # The members of `A | B` collect in one more frame, so a chain stays flat.
+    # `chain` is false where the grammar takes a single member.
+    pub fn annotation(self, depth: int64 = 0, effectful: bool = true, chain: bool = true) -> Result[Node, ParseIssue]:
         let parents: list[Node] = []
         loop:
             let owner = parents.len() > 0 ? parents.get(parents.len() - 1).kind : ''
@@ -321,7 +326,22 @@
             if part.kind in ['OpenType', 'OpenRow', 'TypeRowField']:
                 parents.append(part)
                 continue
-            loop parents.len() > 0:
+            loop:
+                if part.kind == 'TypeAnnotation':
+                    let joined = parents.len() > 0 and parents.get(parents.len() - 1).kind == 'OpenUnion'
+                    if joined:
+                        parents.get(parents.len() - 1).children.append(part)
+                    if self.peek().kind == '|' and (chain or parents.len() > 0):
+                        if not joined:
+                            parents.append(Node('OpenUnion', '', union_token(part.token), [part]))
+                        try self.union_bar()
+                        break
+                    if joined:
+                        let members = parents.get(parents.len() - 1)
+                        let _ = parents.pop()
+                        part := Node('TypeAnnotation', 'UNION', members.token, members.children)
+                if parents.len() == 0:
+                    return Ok(part)
                 let frame = parents.get(parents.len() - 1)
                 # Keep the first excessive level for depth_issue, but avoid
                 # retaining an arbitrarily deep tree during error recovery.
@@ -339,11 +359,34 @@
                     break
                 let _ = try self.take(frame.kind == 'OpenRow' ? '}' : ']')
                 let _ = parents.pop()
-                if (effectful or parents.len() > 0) and (frame.value == 'CALLABLE' or frame.value == 'Task'):
-                    frame.children.append(try self.effects(frame.token))
+                if frame.value == 'CALLABLE' or frame.value == 'Task':
+                    # In a return type, `&` after the members of a union belongs to the function.
+                    let outer = parents.len() == 1 and parents.get(0).kind == 'OpenUnion'
+                    if effectful or (parents.len() > 0 and not outer):
+                        frame.children.append(try self.effects(frame.token))
+                    else if outer or (chain and self.peek().kind == '|'):
+                        frame.children.append(Node('EffectList', '', frame.token, []))
                 part := Node('TypeAnnotation', frame.value, frame.token, frame.children)
-            if parents.len() == 0:
-                return Ok(part)
+
+    # A bar among names alone can also be a bitwise or. A type of the language
+    # in the tokens read since `start` settles that they are types.
+    fn value_bar(self, start: int64) -> bool:
+        let bar = false
+        for index in start..self.position:
+            let kind = self.tokens.get(index).kind
+            if kind == 'UNION' or type_annotation(kind) or collection_type(kind):
+                return false
+            bar := bar or kind == '|'
+        return bar
+
+    fn union_bar(self) -> Result[None, ParseIssue]:
+        let _ = self.advance()
+        let next = self.peek()
+        # Most members are names. `_` has its own message.
+        if (next.kind != 'IDENTIFIER' and not type_annotation(next.kind) and not collection_type(next.kind) and
+                next.kind != '{' and next.kind != 'UNION' and next.kind != 'ANY' and next.kind != 'ALL' and next.kind != '_'):
+            return Err(ParseIssue { message: 'Expected a type after \'|\'', token: next })
+        return Ok(None)
 
     fn annotation_head(self, depth: int64) -> Result[Node, ParseIssue]:
         let token = self.peek()
@@ -351,6 +394,8 @@
             let _ = self.advance()
             return Ok(Node('OpenRow', '<row>', token, []))
         let junction = token.kind == 'ANY' or token.kind == 'ALL'
+        if token.kind == '|':
+            return Err(ParseIssue { message: 'Expected a type before \'|\'', token: token })
         if token.kind == '_':
             return Err(ParseIssue { message: `Placeholder '_' is not a valid type annotation`, token: token })
         if token.value == '...' and depth > 0:

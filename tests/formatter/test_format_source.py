@@ -9,7 +9,7 @@ import pytest
 from src.formatter import FormatError, format_source, layout
 from src.lexer import Lexer, TokenIndentation
 from src.parser import ParserError
-from tests.test_examples import EXAMPLES_DIR, RESERVED_FEATURES
+from tests.test_examples import EXAMPLES_DIR, NATIVE_SYNTAX, RESERVED_FEATURES
 
 
 def tokens(source: str) -> list[tuple[str, str]]:
@@ -31,7 +31,7 @@ EXAMPLES = sorted(EXAMPLES_DIR.rglob("*.sl"))
 @pytest.mark.parametrize("path", EXAMPLES, ids=lambda path: path.relative_to(EXAMPLES_DIR).as_posix())
 def test_examples_keep_their_tokens_and_format_idempotently(path: Path) -> None:
     source = path.read_text(encoding="utf-8")
-    if path.relative_to(EXAMPLES_DIR).as_posix() in RESERVED_FEATURES:
+    if path.relative_to(EXAMPLES_DIR).as_posix() in RESERVED_FEATURES.keys() | NATIVE_SYNTAX:
         with pytest.raises(ExceptionGroup):
             fmt(source)
         return

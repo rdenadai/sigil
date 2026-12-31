@@ -1,6 +1,6 @@
 from lexer_core import Token
 
-from parser_ast import Node, ParseIssue, ParseReport, absent_location, MAX_TREE_DEPTH
+from parser_ast import Node, ParseIssue, ParseReport, absent_location, union_token, MAX_TREE_DEPTH
 from parser_operators import binding_power, collection_type, comparison, compound_assignment, expression_start, ordered_comparison, type_annotation
 
 fn bare_wildcard(node: Node) -> bool:
@@ -329,7 +329,7 @@ export class ExpressionParser:
             or (collection_type(token.kind) and following == '[')
         )
         if type_member:
-            let annotation = try self.annotation(0, false)
+            let annotation = try self.annotation(0, false, false)
             if self.peek().kind != '.':
                 return Err(ParseIssue { message: `Expected a member after the type '{token.value}'`, token: token })
             let types = annotation.children
@@ -525,8 +525,8 @@ export class ExpressionParser:
                 let annotation: Option[Node] = None
                 if starts_generic and not starts_type:
                     let start = self.position
-                    annotation := match self.annotation(0, false):
-                        Ok(parsed) => parsed
+                    annotation := match self.annotation(0, false, false):
+                        Ok(parsed) => self.value_bar(start) ? None : parsed
                         Err(_) => None
                     if annotation is None:
                         self.position := start
@@ -534,7 +534,7 @@ export class ExpressionParser:
                     if compared:
                         return Err(ParseIssue { message: 'A type test cannot be chained', token: op })
                     let target = annotation is Node ? annotation : (operand.value == '...' ?
-                        Node('TypeAnnotation', 'ELLIPSIS', self.advance(), []) : try self.annotation(0, false))
+                        Node('TypeAnnotation', 'ELLIPSIS', self.advance(), []) : try self.annotation(0, false, false))
                     left := Node('TypeTest', label, op, [left, target])
                     tested := true
                     continue

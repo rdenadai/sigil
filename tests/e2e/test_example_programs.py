@@ -10,7 +10,13 @@ import sys
 import pytest
 
 from tests.e2e.native_harness import E2E_SKIP, ROOT
-from tests.test_examples import CODEGEN_FAILURES, MODULE_SUPPORT_FILES, RESERVED_FEATURES, SEMANTIC_FAILURES
+from tests.test_examples import (
+    CODEGEN_FAILURES,
+    MODULE_SUPPORT_FILES,
+    NATIVE_SYNTAX,
+    RESERVED_FEATURES,
+    SEMANTIC_FAILURES,
+)
 
 
 EXAMPLES_DIR = ROOT / "docs/examples"
@@ -29,7 +35,9 @@ def _passing_examples() -> list[object]:
         if example in excluded:
             continue
         included.add(example)
-        cases.append(pytest.param(path, id=example))
+        python_only = not (os.environ.get("SIGIL_STANDALONE_EXAMPLES") or os.environ.get("SIGIL_STANDALONE_E2E"))
+        skip = pytest.mark.skipif(example in NATIVE_SYNTAX and python_only, reason="needs the Sigil compiler")
+        cases.append(pytest.param(path, id=example, marks=skip))
     expected = EXPECTED_OUTPUTS.keys() | EXPECTED_EXIT_CODES.keys()
     missing = expected - included
     assert not missing, f"Expected runnable examples missing or excluded: {sorted(missing)}"

@@ -74,6 +74,29 @@ options; construction freezes the active member, as
 For a list or map that changes often, use a
 [persistent collection](../std/data/collections.md#in-a-record-or-a-tuple): each new
 record then shares what did not change instead of copying it.
+
+## Union Types
+
+A value of `Union[int32, string]` is one of its members. The compiler written in
+Sigil, the default one, also reads `int32 | string`, which means exactly the same:
+a chain `A | B | C` is one union of three members. Both spellings stay valid, can
+meet in one type and across modules, and `sigilc fmt` keeps the one you wrote.
+
+```sigil
+fn show(value: int32 | string) -> string:
+    return match value:
+        n: int32 => `{n}`
+        s: string => s
+```
+
+The bar binds last: `map[string, list[A] | B]` has two arguments, and in
+`-> A | B & {Blocking}` the effect belongs to the function. A bar in a value is
+still the bitwise or. Write `Union[...]` in the two places where a bare name can
+be a value: after `is`, and in the type arguments of a call, as in
+`same[Union[Circle, Square]](shape)`. See
+[SEP-119](../../proposals/119-union-type-syntax.md) and
+[`15j-union-syntax.sl`](../../examples/03-advanced/15j-union-syntax.sl).
+
 A union field or class field also accepts a narrower union. A nested union such
 as `Union[int32, Union[string, bool]]` is the same type as
 `Union[bool, int32, string]`, and a union cannot include `None`; use `Option`
@@ -89,4 +112,4 @@ levels of several such fields become large and slow to compile.
 
 [Advanced](README.md) | Next: [Protocols](02-protocols.md)
 
-Designed in: [SEP-016: Records](../../proposals/016-records.md), [SEP-033: Surface Ergonomics](../../proposals/033-surface-ergonomics.md).
+Designed in: [SEP-016: Records](../../proposals/016-records.md), [SEP-033: Surface Ergonomics](../../proposals/033-surface-ergonomics.md), [SEP-119: Union Type Syntax](../../proposals/119-union-type-syntax.md).

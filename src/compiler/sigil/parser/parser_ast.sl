@@ -61,3 +61,7 @@ export fn depth_issue(nodes: list[Node]) -> Option[ParseIssue]:
             let in_descriptor = child.kind == 'TypeAnnotation' and (node.kind == 'Parameter' or node.kind == 'VariableDeclaration' or node.kind == 'ConstantDeclaration')
             depths.append(child_depth + int64(in_descriptor ? 1 : 0))
     return None
+
+# `A | B` gives the node of `Union[A, B]`, at the position of its first member.
+export fn union_token(first: Token) -> Token:
+    return Token { kind: 'UNION', value: 'Union', line: first.line, column: first.column, end_column: first.end_column }

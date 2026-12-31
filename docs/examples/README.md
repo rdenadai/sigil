@@ -14,6 +14,7 @@ sigil run docs/examples/01-basics/02-variables.sl
 A `passing` program compiles, runs, and gives the result that the tests expect. An
 `xfail reserved` program shows the syntax of a [planned
 feature](../lang/04-expert/planned.md), which the compiler refuses.
+A program with syntax that only the compiler written in Sigil reads has a status that says so.
 
 The numbers in the file names order the programs. They are not SEP numbers.
 
@@ -117,6 +118,7 @@ The numbers in the file names order the programs. They are not SEP numbers.
 | [`03-advanced/15f-union-patterns.sl`](03-advanced/15f-union-patterns.sl) | Match a union by member type, `is` type tests, and narrowing | passing |
 | [`03-advanced/15g-enums.sl`](03-advanced/15g-enums.sl) | Enums with fields, exhaustive matches, map keys, and recursive trees | passing |
 | [`03-advanced/15h-gadts.sl`](03-advanced/15h-gadts.sl) | Variants with a result type, and functions that return the type of the value they match | passing |
+| [`03-advanced/15j-union-syntax.sl`](03-advanced/15j-union-syntax.sl) | `A \| B` in a type, beside `Union[...]`; only the compiler written in Sigil reads it | xfail in the Python compiler, passing in the Sigil compiler |
 | [`03-advanced/15i-type-aliases.sl`](03-advanced/15i-type-aliases.sl) | Second names for a union, a record, a list, and a function type, and in a refinement | passing |
 | [`03-advanced/16-protocols.sl`](03-advanced/16-protocols.sl) | Protocols | passing |
 | [`03-advanced/16b-generic-protocol-specializations.sl`](03-advanced/16b-generic-protocol-specializations.sl) | Generic protocol with distinct witness specializations | passing |
@@ -130,6 +132,7 @@ The numbers in the file names order the programs. They are not SEP numbers.
 | [`03-advanced/16j-arithmetic-protocols.sl`](03-advanced/16j-arithmetic-protocols.sl) | `add`, `subtract`, and `negate` of a class in `+`, `-`, and `+=`; derived arithmetic of records; `Addable` bounds | passing |
 | [`03-advanced/16k-default-parse-bounds.sl`](03-advanced/16k-default-parse-bounds.sl) | `default`, `parse`, `lowest`, and `highest` on types and type parameters; derived `Default` | passing |
 | [`03-advanced/16l-errors-of-several-types.sl`](03-advanced/16l-errors-of-several-types.sl) | `Error` and `Closeable`; `try` to a protocol, type tests on a protocol value, `Self` before a static member | passing |
+| [`03-advanced/16m-closed-error-sets.sl`](03-advanced/16m-closed-error-sets.sl) | `Result[T, Union[...]]`: closed error sets, forwarding into a wider set, a match over every member | passing |
 | [`03-advanced/17-result-and-try.sl`](03-advanced/17-result-and-try.sl) | `Result`, `try`, `try expr` | passing |
 | [`03-advanced/18-junctions.sl`](03-advanced/18-junctions.sl) | Junction values, distribution, collapse, narrowing, and printing | passing |
 | [`03-advanced/19-custom-numeric-literals.sl`](03-advanced/19-custom-numeric-literals.sl) | Numeric suffix declarations, conversion, signed payloads, and arithmetic | passing |
