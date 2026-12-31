@@ -198,7 +198,7 @@
         let written = declared.signature
         if (captures is not LocalCaptures or self.substitutions.len() != 0 or written.asynchronous or
             written.generator_element != '' or self.has_precondition(written) or
-            node.children.len() != written.parameters.len() or self.names_itself(written.body, written.name)):
+            node.children.len() != written.parameters.len()):
             return Ok(None)
         for child in node.children:
             if child.kind in ['NamedArgument', 'SpreadExpression']:
@@ -219,6 +219,13 @@
                 self.install_bound(address, inner)
             parameters.append(Node('Parameter', captures.names.get(index), node.token, []))
             kinds.append(kind)
+            arguments.append(Node('EffectValueRead', alias, node.token, []))
+        # A function that calls itself takes its own value as well.
+        if self.names_itself(written.body, written.name):
+            let alias = `@self{self.next_label()}`
+            self.values.set(alias, slot)
+            parameters.append(Node('Parameter', written.name, node.token, []))
+            kinds.append(closure_kind)
             arguments.append(Node('EffectValueRead', alias, node.token, []))
         let name = `.closure{declared.label.slice(1, declared.label.len())}`
         let routine = Signature(name, written.token, parameters, kinds, written.return_type, written.body, written.generics)

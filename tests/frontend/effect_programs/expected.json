@@ -83,6 +83,10 @@
   "status": 0,
   "stdout": "155237\n"
  },
+ "closure_values": {
+  "status": 0,
+  "stdout": "14125\n"
+ },
  "cmpchain": {
   "status": 0,
   "stdout": "10301\n"
@@ -346,6 +350,10 @@
  "recp": {
   "status": 0,
   "stdout": "124634\n"
+ },
+ "recursive_closure": {
+  "status": 0,
+  "stdout": "155237\n"
  },
  "recv": {
   "status": 0,
