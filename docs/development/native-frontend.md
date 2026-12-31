@@ -91,7 +91,7 @@ without Python or llvmlite. The bootstrap remains reproducible.
 ### Verify the self-build
 
 ```sh
-uv run python -m src.frontend.build --self-host --unoptimized \
+uv run python -m src.frontend.build --self-host \
     --llvm-library /path/to/libLLVM.so build/sigil-stage-two
 SIGIL_NATIVE_FRONTEND="$PWD/build/sigil-stage-two" \
     SIGIL_NATIVE_CODEGEN="$PWD/build/sigil-stage-two" uv run pytest tests/frontend -q
@@ -101,8 +101,9 @@ The bootstrap prepares one source snapshot, builds stage 1 with Python, and
 asks stage 1 to emit the stage 2 object using LLVM in process. It links stage 2
 with the C runtime and asks it to compile the same snapshot again. Both native
 invocations use an empty `PATH`. The command installs stage 2 at the output path
-after the stage 2 and stage 3 objects match byte for byte. `--unoptimized` skips
-optimization of stage 1. The native object commands still optimize their output.
+after the stage 2 and stage 3 objects match byte for byte. Stage 1 is not optimized, because
+Python does not finish optimizing these sources. The native object commands optimize
+their output, so stage 2 is.
 
 A compatible native seed can rebuild the compiler and its C runtime using
 Linux tools and LLVM 20. The rebuild compiles the source preparer in Sigil and
@@ -129,7 +130,7 @@ published program in place. This timeout does not limit the program launched
 by `sigil run`.
 
 ```sh
-uv run python -m src.frontend.build --self-host --unoptimized --with-runtime \
+uv run python -m src.frontend.build --self-host --with-runtime \
     --llvm-library /path/to/libLLVM.so build/sigil-native
 build/sigil-native build --optimize example.sl
 build/sigil-native run example.sl -- 'example argument'

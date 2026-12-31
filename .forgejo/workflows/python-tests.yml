@@ -222,7 +222,7 @@ jobs:
           workspace=$(mktemp -d)
           trap 'rm -rf -- "$workspace"' EXIT
           # Skip optional stage-zero folding. Native object optimization is tested separately.
-          uv run python -m src.frontend.build --unoptimized --with-runtime --llvm-library "$llvm" "$workspace/seed"
+          uv run python -m src.frontend.build --with-runtime --llvm-library "$llvm" "$workspace/seed"
           # The fast selection has already checked both source variants with the Python reference.
           SIGIL_NATIVE_FRONTEND="$workspace/seed" SIGIL_NATIVE_CODEGEN="$workspace/seed" \
             SIGIL_RUNTIME_ARCHIVE="$workspace/seed.runtime.a" \

@@ -149,7 +149,6 @@ def _self_host(source: Path, stage_one: Path, llvm_args: tuple[str, ...], build_
 def main() -> int:
     parser = ArgumentParser(description=__doc__)
     parser.add_argument("output", type=Path, help="Destination for the native executable")
-    parser.add_argument("--unoptimized", action="store_true", help="Build stage 1 without the LLVM optimization pass")
     parser.add_argument("--llvm-library", type=Path, help="Link a shared LLVM library into the experimental backend")
     parser.add_argument("--self-host", action="store_true", help="Build and verify stage 2 with the Sigil compiler")
     parser.add_argument(
@@ -164,7 +163,9 @@ def main() -> int:
     output = args.output.absolute()
     build_env = os.environ.copy()
     build_env.pop("SIGIL_NATIVE_FRONTEND", None)
-    options = [] if args.unoptimized else ["--optimize"]
+    # Stage 1 is never optimized: it only builds the next stage, and the reference's compile-time evaluation does not
+    # finish on these sources.
+    options: list[str] = []
     llvm_args: tuple[str, ...] = ()
     if args.llvm_library is not None:
         if platform.machine().lower() not in {"x86_64", "amd64"}:
