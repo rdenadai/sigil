@@ -85,6 +85,8 @@ def diagnostic(error: BaseException) -> tuple:
         "enum E:\n    pass",
         "enum E:\n    A {}",
         "lemma fn foo() -> int32:\n    return 0",
+        pytest.param("fn f(x: int32):\n    requires x > 0\n    let = 1\n", id="only-clauses-function"),
+        pytest.param("loop true:\n    invariant true\n    let = 1\nprint(1)\n", id="only-clauses-loop"),
         "lemma fn foo[T]() -> None:\n    return",
         "fn main():\n    lemma fn foo() -> None:\n        return",
     ],

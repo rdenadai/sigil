@@ -2,8 +2,11 @@
 
 import hashlib
 import json
+import os
 from pathlib import Path
 import shlex
+import subprocess
+import sys
 
 import pytest
 
@@ -729,3 +732,32 @@ test 'wrong'(a: Option[int32] from value()):
     diagnostic = json.loads(result.stdout)["diagnostics"][0]
     assert diagnostic["code"] == "E0300"
     assert diagnostic["message"] == "The generator gives int32, not Option[int32]"
+
+
+@pytest.mark.e2e
+def test_standalone_json_matches_the_reference_bytes(
+    standalone_linker: tuple[Path, dict[str, str]], tmp_path: Path
+) -> None:
+    source = tmp_path / "r\u00e9_test.sl"
+    source.write_text(
+        "test 'ol\u00e1 \U0001f600 \"q\"':\n    print('\u00e7\\t\u2028\\\\')\ntest 'fails':\n    assert 1 == 2\n",
+        encoding="utf-8",
+    )
+    broken = tmp_path / "broken.sl"
+    broken.write_text("fn main():\n    let caf\u00e9: int64 = 'ol\u00e1'\n", encoding="utf-8")
+    compiler, environment = standalone_linker
+    root = Path(__file__).parents[2]
+    for args in (["test", "--format=json", source.name], ["check", "--format=json", broken.name]):
+        expected = subprocess.run(
+            [sys.executable, "-m", "src.cli", *args],
+            cwd=tmp_path,
+            env={name: value for name, value in os.environ.items() if not name.startswith("SIGIL_")}
+            | {"PYTHONPATH": str(root)},
+            capture_output=True,
+            timeout=120,
+            check=False,
+        )
+        actual = subprocess.run(
+            [compiler, *args], cwd=tmp_path, env=environment, capture_output=True, timeout=120, check=False
+        )
+        assert (actual.returncode, actual.stdout) == (expected.returncode, expected.stdout)

@@ -161,3 +161,94 @@ export fn record_argument_order(arguments: list[Node], count: int64) -> list[int
             if ranks.get(index) == rank:
                 order.append(index)
     return order
+
+fn ordered(operator: string, order: int64) -> Option[bool]:
+    return match operator:
+        '==' => order == 0
+        '!=' => order != 0
+        '<' => order < 0
+        '<=' => order <= 0
+        '>' => order > 0
+        '>=' => order >= 0
+        _ => None
+
+# The value of a contract condition that reads only literals and these names, as far as the reference folds it.
+export fn contract_integer(node: Node, known: map[string, int64]) -> Option[int64]:
+    if node.kind == 'Identifier':
+        return known.get(node.value)
+    if node.kind == 'Parenthesized':
+        return contract_integer(node.children.get(0), known)
+    if node.kind == 'BinaryExpression' and node.token.kind in ['%', '//']:
+        let lhs = contract_integer(node.children.get(0), known)
+        let rhs = contract_integer(node.children.get(1), known)
+        if lhs is int64 and rhs is int64 and lhs >= 0 and rhs > 0:
+            return node.token.kind == '%' ? lhs % rhs : lhs // rhs
+        return None
+    return signed_integer_literal(node)
+
+fn contract_comparison(operator: string, left: Node, right: Node, integers: map[string, int64],
+                       booleans: map[string, bool]) -> Option[bool]:
+    if left.kind == 'StringLiteral' and right.kind == 'StringLiteral':
+        return ordered(operator, left.value == right.value ? 0 : left.value < right.value ? -1 : 1)
+    if left.kind == 'FloatLiteral' and right.kind == 'FloatLiteral':
+        let first = float64.parse(left.value.replace('_', ''))
+        let second = float64.parse(right.value.replace('_', ''))
+        return match (first, second):
+            (Ok(x), Ok(y)) => ordered(operator, x < y ? -1 : x > y ? 1 : 0)
+            _ => None
+    let a = contract_integer(left, integers)
+    let b = contract_integer(right, integers)
+    if a is int64 and b is int64:
+        return match operator:
+            '==' => a == b
+            '!=' => a != b
+            '<' => a < b
+            '<=' => a <= b
+            '>' => a > b
+            '>=' => a >= b
+            _ => None
+    if operator in ['==', '!=']:
+        let first = contract_truth(left, integers, booleans)
+        let second = contract_truth(right, integers, booleans)
+        if first is bool and second is bool:
+            return (first == second) == (operator == '==')
+    return None
+
+export fn contract_truth(node: Node, integers: map[string, int64], booleans: map[string, bool]) -> Option[bool]:
+    if node.kind == 'Identifier':
+        return booleans.get(node.value)
+    if node.kind == 'BooleanLiteral':
+        return node.value == 'true'
+    if node.kind == 'Parenthesized':
+        return contract_truth(node.children.get(0), integers, booleans)
+    if node.kind == 'UnaryExpression' and node.token.kind == 'NOT':
+        let operand = contract_truth(node.children.get(0), integers, booleans)
+        return operand is bool ? not operand : None
+    if node.kind == 'ChainedComparisonExpression':
+        let operators = node.children.get(0).children
+        let operands = node.children.get(1).children
+        for index in 0..operators.len():
+            let result = contract_comparison(operators.get(index).token.kind, operands.get(index),
+                                                  operands.get(index + 1), integers, booleans)
+            if result is None or not (result ?? false):
+                return result
+        return true
+    if node.kind not in ['BinaryExpression', 'LogicalExpression']:
+        return None
+    let operator = node.token.kind
+    if operator in ['AND', 'OR']:
+        let lhs = contract_truth(node.children.get(0), integers, booleans)
+        if lhs is not bool:
+            return None
+        if lhs == (operator == 'OR'):
+            return lhs
+        return contract_truth(node.children.get(1), integers, booleans)
+    return contract_comparison(operator, node.children.get(0), node.children.get(1), integers, booleans)
+
+# A value of type None is a variable, a field or `None` itself, or else what a call gives.
+export fn gives_no_value(node: Node) -> bool:
+    let value = node
+    loop value.kind in ['ClassMemberAccess', 'Parenthesized'] and value.children.len() != 0:
+        value := value.children.get(0)
+    # A part of a spread tuple names a place, too.
+    return value.kind not in ['Identifier', 'ClassMemberAccess', 'NoneLiteral', 'TupleCallPart']

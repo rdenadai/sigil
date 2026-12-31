@@ -188,7 +188,7 @@
 
     fn has_contract(self, routine: Signature) -> bool:
         for part in routine.body:
-            if part.kind == 'ContractClause':
+            if part.kind == 'ContractClause' and not always_true(part):
                 return true
         return false
 
@@ -384,11 +384,11 @@
         let call_site = arithmetic_proof_site(node.token, 'call', name)
         let tested: list[Node] = []
         for part in routine.body:
-            if (part.kind == 'ContractClause' and not written_true(part) and
+            if (part.kind == 'ContractClause' and not always_true(part) and
                     (part.value == 'requires' or again and part.value == 'decreases')):
                 tested.append(part)
         for part in routine.body:
-            if part.kind != 'ContractClause':
+            if part.kind != 'ContractClause' or always_true(part):
                 continue
             if part.value == 'requires':
                 let watched = self.watch_call(direct, call_site, tested, target)

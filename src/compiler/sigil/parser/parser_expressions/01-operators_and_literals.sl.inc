@@ -268,7 +268,7 @@ export class ExpressionParser:
 
     fn primary(self, depth: int64) -> Result[Node, ParseIssue]:
         let token = self.peek()
-        if depth >= 512:
+        if depth >= MAX_TREE_DEPTH:
             return Err(self.expression_depth_issue(token))
         if token.kind == '(':
             return self.grouped(token, depth)

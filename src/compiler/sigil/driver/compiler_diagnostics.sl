@@ -36,6 +36,10 @@ export fn location_message(issue: Diagnostic, filename: string) -> string:
     let code = issue.code == '' ? '' : ` {issue.code}`
     return `{filename}:{issue.line}:{issue.column}{code}: {issue.message}`
 
+# One UTF-16 code unit. The reference writes only ASCII.
+fn json_unit(unit: int64) -> string:
+    return ''.join(['\\u', encoding.hex([byte(unit // 256), byte(unit % 256)])])
+
 export fn json_string(value: string) -> string:
     let parts = ['"']
     for scalar in value:
@@ -44,10 +48,23 @@ export fn json_string(value: string) -> string:
             parts.append('\\"')
         else if point == 92:
             parts.append('\\\\')
-        else if point < 32:
-            parts.append(''.join(['\\u00', encoding.hex([byte(point)])]))
-        else:
+        else if point >= 32 and point < 127:
             parts.append(`{scalar}`)
+        else if point == 8:
+            parts.append('\\b')
+        else if point == 9:
+            parts.append('\\t')
+        else if point == 10:
+            parts.append('\\n')
+        else if point == 12:
+            parts.append('\\f')
+        else if point == 13:
+            parts.append('\\r')
+        else if point < 65536:
+            parts.append(json_unit(point))
+        else:
+            parts.append(json_unit(55296 + (point - 65536) // 1024))
+            parts.append(json_unit(56320 + (point - 65536) % 1024))
     parts.append('"')
     return ''.join(parts)
 
@@ -76,28 +93,28 @@ fn diagnostic_fields(diagnostic_file: string, issue: Diagnostic) -> list[tuple[s
         fields.append(('rule', json_string(issue.rule)))
     return fields
 
-export fn diagnostic_rows(diagnostic_file: string, entries: list[Diagnostic]) -> string:
+# An object or array that starts after `indent`, with one item on each line as the reference writes it.
+export fn json_block(items: list[string], indent: string, opening: string = '{', closing: string = '}') -> string:
+    if items.len() == 0:
+        return ''.join([opening, closing])
+    let inner = `\n{indent}  `
+    return ''.join([opening, inner, `,{inner}`.join(items), `\n{indent}`, closing])
+
+export fn diagnostic_list(diagnostic_file: string, entries: list[Diagnostic], indent: string) -> string:
     let rows: list[string] = []
     for issue in entries:
         let fields: list[string] = []
         for field in diagnostic_fields(diagnostic_file, issue):
             let (name, value) = field
-            fields.append(`"{name}":{value}`)
-        rows.append(''.join(['{', ','.join(fields), '}']))
-    return ','.join(rows)
+            fields.append(`"{name}": {value}`)
+        rows.append(json_block(fields, `{indent}  `))
+    return json_block(rows, indent, '[', ']')
 
 # The envelope of one file, indented as the reference writes it.
 export fn diagnostic_json(filename: string, diagnostic_file: string, entries: list[Diagnostic]) -> string:
     let file = filename == '' ? 'null' : json_string(filename)
-    let rows: list[string] = []
-    for issue in entries:
-        let fields: list[string] = []
-        for field in diagnostic_fields(diagnostic_file, issue):
-            let (name, value) = field
-            fields.append(`      "{name}": {value}`)
-        rows.append(''.join(['    {\n', ',\n'.join(fields), '\n    }']))
-    let listed = rows.len() == 0 ? '[]' : ''.join(['[\n', ',\n'.join(rows), '\n  ]'])
-    return ''.join(['{\n  "schema": "sigilc.diagnostics/1",\n  "file": ', file, ',\n  "diagnostics": ', listed, '\n}'])
+    return json_block(['"schema": "sigilc.diagnostics/1"', ''.join(['"file": ', file]),
+                       ''.join(['"diagnostics": ', diagnostic_list(diagnostic_file, entries, '  ')])], '')
 
 export fn diagnostic_text(filename: string, failure: SourceFailure) -> string:
     let rows: list[string] = []

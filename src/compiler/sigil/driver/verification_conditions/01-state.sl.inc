@@ -6,7 +6,7 @@ from lexer_core import Token
 from parser_ast import Node
 from source_text import decode_source_text
 from source_unit import CompileUnit, arithmetic_proof_site
-from verification_program import CaseShape, ModuleConstant, Program, Target, UnitFacts, node_site, nodes_of, loop_has_measure
+from verification_program import CaseShape, ModuleConstant, Program, Target, UnitFacts, node_site, nodes_of, loop_has_measure, always_true
 from verification_script import Term, CaseValue, Law, Shape, Check, Computed, Script, MOST_LENGTH
 from verification_script import FORM_VALUE, FORM_SUM, FORM_HIDDEN, FORM_REF, FORM_SEQ
 from verification_script import SHAPE_UNKNOWN, SHAPE_ITEMS, SHAPE_CHANGED, SHAPE_CHOSEN, SHAPE_JOINED

@@ -1,9 +1,11 @@
 """The native verifier reports what the reference reports for the same program."""
 
 import json
+import os
 from pathlib import Path
 from shutil import which
 import subprocess
+import sys
 
 import pytest
 
@@ -139,3 +141,43 @@ def test_findings_match_the_reference(
         check=True,
     )
     assert findings(checked.stdout) == expected
+
+
+FOLDED = """pure fn one(x: int32) -> int32:
+    requires 1 < 2
+    requires not (2 % 2 == 1) and 'a' != 'b'
+    requires x > 0
+    ensures 1.5 < 2.0
+    ensures result > 0
+    return x
+
+pure fn use() -> int32:
+    return one(1)
+
+fn main():
+    print(use())
+"""
+
+
+@pytest.mark.skipif(which("z3") is None, reason="requires z3 on PATH")
+def test_removal_ignores_clauses_that_fold_to_true(standalone_linker: tuple[Path, dict[str, str]], tmp_path: Path) -> None:
+    compiler, environment = standalone_linker
+    source = tmp_path / "main.sl"
+    source.write_text(FOLDED, encoding="utf-8")
+    root = Path(__file__).parents[2]
+    # The reference must not hand its own stages to the native compiler.
+    plain = {name: value for name, value in os.environ.items() if not name.startswith("SIGIL_")}
+    plain["PYTHONPATH"] = str(root)
+    summaries = []
+    for command, variables in (([sys.executable, "-m", "src.cli"], plain), ([compiler], environment)):
+        built = subprocess.run(
+            [*command, "build", "--verify=remove", source.name],
+            cwd=tmp_path,
+            env=variables | {"PATH": os.environ["PATH"]},
+            capture_output=True,
+            text=True,
+            timeout=120,
+            check=True,
+        )
+        summaries.append([line for line in (built.stdout + built.stderr).splitlines() if line.startswith("verified ")])
+    assert summaries[0] == summaries[1] == ["verified 2 function(s), 0 not proven, 0 not verified; removed 2 check(s)"]

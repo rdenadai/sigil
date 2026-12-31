@@ -296,7 +296,7 @@
                              (raw == 'byte' and node.kind == 'ByteLiteral') or
                              (raw == 'bool' and node.kind == 'BooleanLiteral')):
             return self.refine_primitive_literal(node, layout, raw)
-        let number = self.contract_integer(node, {})
+        let number = contract_integer(node, {})
         if number is None and integer_type(raw) and integer_type(actual) and self.fixed_integer(node):
             number := self.integer_constant(node)
         if number is None and integer_type(raw) and integer_type(actual) and self.literal_arithmetic(node):
@@ -312,7 +312,7 @@
             let current: Option[RefinementLayout] = layout
             loop current is RefinementLayout:
                 let predicate = current.node.children.get(1).children.get(0)
-                let folded = self.contract_truth(predicate, known, {})
+                let folded = contract_truth(predicate, known, {})
                 let proof = folded is bool ? folded : self.refinement_constant_proof(current, given)
                 if proof is bool and not proof:
                     let actual_clause = current.clause == '' ? self.refinement_clause_text(current.node) : current.clause

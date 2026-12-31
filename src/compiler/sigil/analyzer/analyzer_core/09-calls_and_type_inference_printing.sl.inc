@@ -170,6 +170,10 @@
         if self.records.junction(kind) and not kind.contains('$') and not self.records.junction_printable(kind):
             self.error(node.token, 'E0382', `print does not support junction member type in '{self.records.shown(kind, source_types=true)}'`)
             return ''
+        if kind == 'none' and gives_no_value(value):
+            self.error(anchors.get(0), 'E0307', `print does not support argument type 'none'`,
+                       note='A call that returns None gives no value')
+            return ''
         if self.class_text_operand(value, kind):
             return 'none'
         if (not self.printable_junctions(kind) or kind == 'ellipsis' or
