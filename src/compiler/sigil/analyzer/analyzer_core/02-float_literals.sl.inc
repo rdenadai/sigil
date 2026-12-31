@@ -99,7 +99,12 @@
     # _wide_integer in src/analyzer/conversions.py computes integer
     # subexpressions exactly before converting them to a floating type.
     # Stop folding if a step would overflow int64 or divide by zero.
-    fn wide_integer_result(self, node: Node) -> Option[int64]:
+    # `width` is the type that a shift runs in. Without it, only arithmetic.
+    fn wide_integer_result(self, node: Node, width: string = '') -> Option[int64]:
+        if width != '' and bit_literal(node):
+            return match literal_integer(node, width):
+                Ok(number) => number
+                Err(_) => None
         if node.kind == 'Parenthesized':
             return self.wide_integer_result(node.children.get(0))
         let signed = signed_integer_literal(node)

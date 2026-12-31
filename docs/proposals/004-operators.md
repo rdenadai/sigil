@@ -86,7 +86,23 @@ arithmetic representation. Prefix `~` accepts `int8`, `int32`, and `int64`;
 other operand, as one behind `-` does: `a & ~1` works for an `int64`, and its value must fit
 that type. So does arithmetic made only of
 literals (`+ - * / // % **` under any signs): `a == -6 + 0` works for an `int64`, and only the final
-value must fit, or it is `E0380`. Bit and shift operators between literals keep their own type.
+value must fit, or it is `E0380`.
+
+Integer literals under `& | ^ << >>`, alone or mixed with that arithmetic, follow the same rule,
+beside an operand and where a type is declared: `a == 1 << 3`, `a & (6 | 1)`, `let x: int8 = 1 << 3`.
+`&`, `|`, `^` and `~` are computed exactly. A shift runs in the width of the type it takes, as it
+does at run time:
+
+- the count must be from `0` to one less than the width, and the left operand must fit the type, or
+  it is `E0380`: `let x: int8 = 1 << 8`, `(100 + 100) >> 1` for an `int8`;
+- `<<` drops the bits that leave the width and can set the sign bit: `let x: int8 = 1 << 7` is
+  `-128`, as `1 << 31` is the lowest `int32`;
+- `>>` zero-fills the width: `-1 >> 1` is `127` for an `int8` and `int64.highest()` for an `int64`.
+
+A `byte` still takes no integer literals, and beside one the literals keep their own type. A float
+type takes the value computed as an `int64`. A union that holds `int32` keeps the literals `int32`;
+one that holds `int64` or `int8` gives them that type. Without a type to take, as in
+`print(1 << 40)`, the literals keep their own type and a wrong count traps at run time.
 Postfix updates return the old value, then
 store the checked integer or floating-point increment/decrement.
 
@@ -236,3 +252,8 @@ total++
   literal does, which the native compiler did not do (#823). The arithmetic is then computed in
   that type: `i == 2147483647 + 1` with an `int32` `i` is `E0380`, where it compiled and failed at
   run time.
+- Extended the rule for literal arithmetic to `& | ^ << >>` between integer literals (#823):
+  `a == 1 << 3` and `let x: int8 = 1 << 3` were `E0300`. Compatibility: where such an expression is
+  declared or used as an `int64`, a shift now runs in 64 bits, so `let a: int64 = 1 << 40` no
+  longer traps and `let a: int64 = -1 >> 1` is `int64.highest()`, not `2147483647`. A wrong shift
+  count where an integer type is declared is `E0380`, where it trapped at run time.

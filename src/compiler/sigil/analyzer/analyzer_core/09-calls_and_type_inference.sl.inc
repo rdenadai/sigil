@@ -542,6 +542,8 @@
         return true
 
     fn fit_generic_argument(self, target: string, actual: string, value: Node) -> string:
+        if integer_type(actual) and target != actual and bit_literal(value):
+            return self.place_bit_literal(value, target, actual)
         if target == 'int8' and integer_type(actual) and argument_rank(value) >= 2:
             let fits = self.fit_int8_expression(value, 1, value.token)
             if fits is bool:

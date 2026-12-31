@@ -201,3 +201,130 @@ def test_computed_literals_keep_the_range_of_the_other_side(tmp_path: Path, expr
     result = run_program(tmp_path, source)
     assert result.returncode != 0
     assert "E0380" in result.stderr and "out of range for" in result.stderr
+
+
+def test_bit_literals_take_the_type_of_the_other_side(tmp_path: Path) -> None:
+    source = """
+    fn main() -> None:
+        let a: int64 = 8
+        print(`{a == 1 << 3} {1 << 3 == a} {a & (6 | 1)} {a | 1 << 40} {a ^ ~(1 | 2)} {a < 1 << 40} {(1 << 3) - a}`)
+        print(`{a in [1 << 3]} {[a] == [1 << 3]} {0 < a < 1 << 40} {(a, 1) == (1 << 3, 1)} {a + (1 << 40)}`)
+        let small: int8 = 8
+        print(`{small == 1 << 3} {small + (1 << 2)} {small & (6 | 1)} {max(a, 1 << 40)}`)
+        let h: int32 = 1
+        let k: byte = b'a'
+        print(`{h << 4} {k & (1 << 3)} {k | (2 ^ 3)} {a << (1 << 1)}`)
+    """
+    expected = (
+        "true true 0 1099511627784 -12 true 0\ntrue true true true 1099511627784\ntrue 12 0 1099511627776\n16 0 97 32\n"
+    )
+    run_with_asan(tmp_path, source, expected)
+
+
+def test_a_declared_type_is_the_width_of_a_bit_literal(tmp_path: Path) -> None:
+    source = """
+    record Held:
+        v: int8
+
+    const WIDE: int64 = 1 << 40
+    type Small = int8 where value > 0
+
+    fn narrow(y: int8 = 1 << 2) -> int8:
+        return y
+
+    fn inverted() -> int8:
+        return ~(1 << 3)
+
+    fn same[T](a: T, b: T) -> T:
+        return b
+
+    fn built() -> int64:
+        let a: int64 = 1 << 40
+        let b: int64 = -1 >> 1
+        let c: int8 = 1 << 7
+        let two: int64 = 2
+        assert a == 1 << 40 and b == -1 >> 1 and two & (6 | 1) == 2
+        return a + int64(c) + b % 1000
+
+    fn main() -> None:
+        let top: int8 = 1 << 7
+        let top32: int32 = 1 << 31
+        let top64: int64 = 1 << 63
+        let shifted: int8 = -1 >> 1
+        let wide: int64 = -1 >> 1
+        let lost: int8 = 100 << 4
+        let mix: int8 = (1 << 6) + (1 << 6) - 1
+        let cut: int8 = 300 & 255
+        let inverse: int8 = ~(1 | 2)
+        print(`{top} {top32} {top64} {shifted} {wide} {lost} {mix} {cut} {inverse}`)
+        let n: int64 = 0
+        let list8: list[int8] = [1 << 3, 1 | 2]
+        let pair: tuple[int8, int64] = (1 << 3, 1 << 40)
+        let table: map[int8, int64] = {1 << 1: 1 << 40}
+        let held = Held { v: 1 << 3 }
+        let maybe: Option[int8] = 1 << 3
+        let either: Union[int8, string] = 1 << 3
+        let flag = n == 0
+        let chosen: int64 = flag ? 1 << 40 : 1 << 41
+        let other: int64 = flag ? -1 >> 1 : 0
+        let matched: int8 = match n:
+            0 => 1 << 3
+            _ => 2 ^ 7
+        let proven: Small = 1 << 3
+        let real: float64 = 1 << 40
+        print(`{list8} {pair} {table} {held} {maybe} {either} {chosen} {other} {matched} {proven} {real}`)
+        let w: int64 = 0
+        w := 1 << 40
+        w += 1 << 40
+        let grown: list[int64] = []
+        grown.append(1 << 40)
+        print(`{w} {grown} {same(n, 1 << 40)} {narrow()} {inverted()} {WIDE} {real == 1 << 40}`)
+        print(`{comptime built()} {built()} {comptime (1 << 3)}`)
+        let beside: int64 = flag ? -1 >> 1 : n
+        let arm: int64 = match n:
+            0 => 1 << 40
+            _ => n
+        print(`{beside} {arm}`)
+    """
+    expected = (
+        "-128 -2147483648 -9223372036854775808 127 9223372036854775807 64 127 44 -4\n"
+        "[8, 3] (8, 1099511627776) {2: 1099511627776} Held { v: 8 } 8 8 1099511627776 9223372036854775807 8 8 "
+        "1099511627776\n"
+        "2199023255552 [1099511627776] 1099511627776 4 -9 1099511627776 true\n"
+        "1099511628455 1099511628455 8\n"
+        "9223372036854775807 1099511627776\n"
+    )
+    run_with_asan(tmp_path, source, expected)
+
+
+@pytest.mark.parametrize(
+    ("statement", "message"),
+    [
+        ("let v: int8 = 1 << 8", "Shift count 8 is out of range for int8"),
+        ("let v: int8 = 1 << -1", "Shift count -1 is out of range for int8"),
+        ("let v: int32 = 1 << 32", "Shift count 32 is out of range for int32"),
+        ("let v: int64 = 1 >> 64", "Shift count 64 is out of range for int64"),
+        ("print(narrow == 1 << 8)", "Shift count 8 is out of range for int8"),
+        ("print(1 << 40 == wider)", "Shift count 40 is out of range for int32"),
+        ("let v: list[int8] = [1 << 9]", "Shift count 9 is out of range for int8"),
+        ("let v: int8 = narrow > 0 ? 1 << 8 : 0", "Shift count 8 is out of range for int8"),
+        ("let v: int8 = (100 + 100) >> 1", "Value 200 out of range for int8"),
+        ("let v: int8 = 200 & 255", "Value 200 out of range for int8"),
+        ("let v: int8 = -(1 << 7)", "Value 128 out of range for int8"),
+        ("let v: int32 = (1 << 31) - 1", "Value -2147483649 out of range for int32"),
+        ("let v: int64 = (1 << 63) - 1", "integer overflow"),
+    ],
+)
+def test_a_bit_literal_without_a_value_in_its_type_is_an_error(tmp_path: Path, statement: str, message: str) -> None:
+    source = f"fn main() -> None:\n    let narrow: int8 = 7\n    let wider: int32 = 9\n    {statement}\n"
+    result = run_program(tmp_path, source)
+    assert result.returncode != 0
+    assert "E0380" in result.stderr and message in result.stderr
+
+
+@pytest.mark.parametrize("statement", ["print(k == 1 << 3)", "let v: byte = 1 | 2"])
+def test_a_byte_takes_no_bit_literals(tmp_path: Path, statement: str) -> None:
+    source = f"fn main() -> None:\n    let k: byte = b'a'\n    {statement}\n"
+    result = run_program(tmp_path, source)
+    assert result.returncode != 0
+    assert "E0300" in result.stderr

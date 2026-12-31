@@ -83,8 +83,10 @@ A numeric literal operand takes the type of the other operand, as it would in
 a declaration: with `count: int64`, `count + 1`, `count == 0` and `count += 1`
 all use `int64`. An integer literal takes any integer or float type, and a
 float literal any float type. Arithmetic made only of
-literals does the same: `count == -6 + 0` works. The value must fit, so `small + 300` is an error
-for an `int8`. A float literal next to an integer still needs a cast. A `byte`
+literals does the same, with bit and shift operators too: `count == -6 + 0`, `count & (6 | 1)`
+and `let big: int64 = 1 << 40` work. The value must fit, so `small + 300` is an error
+for an `int8`. A shift between literals runs in the width of that type: `let top: int8 = 1 << 7`
+is `-128`, and a count of `8` or more is an error. A float literal next to an integer still needs a cast. A `byte`
 does not take integer literals: `b + 1` works because byte arithmetic promotes
 to `int32` (see [casts](09-casts.md)), but a comparison needs a byte literal or a
 cast, as in `b == b'\x05'` or `int32(b) == 5`.
