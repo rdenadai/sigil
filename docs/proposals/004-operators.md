@@ -82,7 +82,9 @@ Prefix `not` accepts `bool`. Prefix `-` accepts signed numeric values; `byte`
 is intentionally rejected because it is unsigned. Integer negation traps on
 signed overflow, while floating-point and complex values use their LLVM
 arithmetic representation. Prefix `~` accepts `int8`, `int32`, and `int64`;
-`byte` is intentionally rejected. Postfix updates return the old value, then
+`byte` is intentionally rejected. A literal behind `~` takes the type of the
+other operand, as one behind `-` does: `a & ~1` works for an `int64`, and its value must fit
+that type. Postfix updates return the old value, then
 store the checked integer or floating-point increment/decrement.
 
 `in` and `∈` search strings for a substring, lists, sets, arrays, and `tuple[T, ...]` for an
@@ -222,3 +224,8 @@ total++
 ### Update — 2026-12-30
 
 - Linked the accepted complex division and power changes of SEP-095.
+
+### Update — 2026-12-31
+
+- Stated that a literal behind `~` takes the type of the other operand, which the native
+  compiler did not do (#783). A value that does not fit that type is `E0380`.

@@ -242,7 +242,7 @@ def test_native_refined_parts_still_require_the_right_shape(
     assert checked(native_check_binary, tmp_path, source) == ["E0300"]
 
 
-def test_native_refinement_runs_the_condition_during_a_build(native_check_binary: Path, tmp_path: Path) -> None:
+def test_native_check_runs_the_condition_as_a_build_does(native_check_binary: Path, tmp_path: Path) -> None:
     source = """type Even = int32 where even(value)
 
 pure fn even(value: int32) -> bool:
@@ -255,7 +255,7 @@ fn main():
     let bad: Even = 5
     print(bad)
 """
-    assert checked(native_check_binary, tmp_path, source) == []
+    assert checked(native_check_binary, tmp_path, source) == ["E0401"]
     (error,) = build_errors(native_check_binary, tmp_path)
     assert (error["code"], error["line"], error["column"]) == ("E0401", 10, 21)
     assert error["message"] == "5 is not a valid Even: requires even(value)"
@@ -274,10 +274,30 @@ fn main():
     print(bad)
     print(NAMES)
 """
-    assert checked(native_check_binary, tmp_path, source) == []
+    assert checked(native_check_binary, tmp_path, source) == ["E0401"]
     (error,) = build_errors(native_check_binary, tmp_path)
     assert (error["code"], error["line"], error["column"]) == ("E0401", 7, 23)
     assert error["message"] == f"'x' is not a valid Letter: requires value in {choices}"
+
+
+@pytest.mark.parametrize(
+    ("source", "name"),
+    [
+        ("import std.chrono.date as date\nfn main():\n    let p: date.Pattern = 'MMMMM'\n    print(p)\n", "Pattern"),
+        ("import std.formats.uuid as uuid\nfn main():\n    let u: uuid.Uuid = 'no'\n    print(u)\n", "Uuid"),
+        (
+            "type Short = string where ok(value)\npure fn ok(text: string) -> bool:\n    let long = ['abc']\n"
+            "    return not long.contains(text)\nfn main():\n    let s: Short = 'abc'\n    print(s)\n",
+            "Short",
+        ),
+    ],
+)
+def test_native_check_reports_a_constant_that_breaks_a_refinement(
+    native_check_binary: Path, tmp_path: Path, source: str, name: str
+) -> None:
+    assert checked(native_check_binary, tmp_path, source) == ["E0401"]
+    (error,) = build_errors(native_check_binary, tmp_path)
+    assert error["code"] == "E0401" and f"is not a valid {name}" in error["message"]
 
 
 @pytest.mark.e2e

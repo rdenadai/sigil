@@ -318,7 +318,7 @@ computes, or has any other part that the constant folder does not know. The cond
 run together after the analysis, each
 with `value` as a constant and a limit of 10,000,000 steps. `false` is `E0401`; after
 `true`, the program has no check. When an evaluation fails, the check stays in the
-program. `--check` does this only with the library of a build.
+program. `--check` does the same, see [below](#--check-and-the-editor).
 
 Because the code is the code that codegen would emit, numeric semantics
 match the target: checked integer overflow, `//` and `%` rounding, float
@@ -348,7 +348,9 @@ three rules:
 
 - It reads the shared library and the values that a build left in the build
   folder, and writes nothing. A known value needs no child process.
-- Without the library, it does not evaluate.
+- Without the library, it does not evaluate. The condition of a refinement type is the
+  exception: `sigil` has its evaluator built in, so a check without a build runs it, and a
+  constant that breaks it is `E0401`, as in a build.
 - All evaluations of one check have 2 seconds together, by the clock. More is no
   error: the values are unknown.
 
@@ -475,3 +477,9 @@ optimized build evaluates no call.
 
 - Recorded purity as a prerequisite for compile-time evaluation and linked macros and
   static verification.
+
+### Update — 2026-12-31
+
+- A check of the native compiler now evaluates the condition of a refinement type without
+  a build, so it reports the `E0401` that a build reports (#788). It writes nothing, and the
+  time budget of a check still applies.

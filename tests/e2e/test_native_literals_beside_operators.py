@@ -7,6 +7,8 @@ from __future__ import annotations
 
 from pathlib import Path
 
+import pytest
+
 from tests.e2e.native_harness import run_program, run_with_asan
 
 
@@ -129,3 +131,27 @@ def test_a_junction_places_each_fresh_container_independently(tmp_path: Path) ->
 """
     expected = "any(true, false)\n" * 4 + "all(true, false)\nany(true, false)\ntrue\n"
     run_with_asan(tmp_path, source, expected)
+
+
+def test_a_literal_under_complement_takes_the_type_of_the_other_side(tmp_path: Path) -> None:
+    source = """
+    fn main() -> None:
+        let a: int64 = 5
+        print(`{a & ~1} {~1 & a} {a | ~1} {a ^ ~1} {a + ~1} {a == ~(-6)} {a < ~1}`)
+        let narrow: int8 = 7
+        let wider: int32 = 9
+        let wide: int8 = narrow & ~1
+        print(`{wide} {narrow & ~ ~3} {wider & -(~1)} {a & (~1)} {[a] == [~(-6)]} {a in [~(-6)]}`)
+        let changed = a
+        changed &= ~4
+        print(changed)
+    """
+    run_with_asan(tmp_path, source, "4 4 -1 -5 3 true false\n6 3 0 4 true true\n1\n")
+
+
+@pytest.mark.parametrize("expression", ["narrow & ~200", "narrow & ~(-200)", "narrow == ~128"])
+def test_a_literal_under_complement_keeps_the_range_of_the_other_side(tmp_path: Path, expression: str) -> None:
+    source = f"fn main() -> None:\n    let narrow: int8 = 7\n    print({expression})\n"
+    result = run_program(tmp_path, source)
+    assert result.returncode != 0
+    assert "E0380" in result.stderr and "out of range for int8" in result.stderr

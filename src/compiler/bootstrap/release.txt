@@ -1,0 +1,6 @@
+# The published release that fetch-release.sh installs: one archive for each LLVM version.
+version=v0.1.0
+url=https://git.rdenadai.dev/rdenadai/sigil/releases/download/v0.1.0/sigil-linux-x86_64.tar.gz
+sha256=a1e3915154a84843ec9651c20c7c32826d66e50110cbe60fe785b7755c4afa00
+sha256_llvm20=b7944b22e0091cb6e41769efd7562488f87b0901dd8df3fe05b76051806f8ec2
+revision=9313063cce1504b7b65910ba39e51bdbceabff1b

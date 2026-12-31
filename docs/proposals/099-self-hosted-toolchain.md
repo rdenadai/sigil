@@ -84,6 +84,11 @@ independent comparison. After promotion it remains available through the pinned
 reference revision. A rollback can publish the previous supported distribution
 and use its seed for the next reconstruction.
 
+The checkout launchers `bin/sigil` and `bin/sigilc` run the installation in
+`SIGIL_TOOLCHAIN` or `build/installed` and never fall back to the Python
+reference. `src/compiler/bootstrap/fetch-release.sh` installs the published
+release pinned in `release.txt` after checking its digest and revision.
+
 ## Release gates
 
 | Area | Required evidence |
@@ -176,8 +181,8 @@ reference available for repeatable comparisons.
 
 [PR #657](https://git.rdenadai.dev/rdenadai/sigil/pulls/657) adds the native compiler. On Linux x86-64 it
 builds itself to identical stage 2 and stage 3 objects, passes the frontend, end to end, example and performance
-tests, and rebuilds, bundles and installs without Python. No release is published yet, and the native compiler is not
-yet the default. Refused shapes and diagnostic differences are tracked in
+tests, and rebuilds, bundles and installs without Python. Release v0.1.0 is published, with one archive for LLVM 21
+and one for LLVM 20, and the launchers of a checkout use the installed release. Refused shapes and diagnostic differences are tracked in
 [#812](https://git.rdenadai.dev/rdenadai/sigil/issues/812) and
 [#813](https://git.rdenadai.dev/rdenadai/sigil/issues/813). Track the rollout in
 [issue #466](https://git.rdenadai.dev/rdenadai/sigil/issues/466).
@@ -227,3 +232,7 @@ yet the default. Refused shapes and diagnostic differences are tracked in
 - Add `--version` to the native commands, so that a release and a bug report
   can name the compiler and its source commit. Existing commands and the
   bundle format are unchanged.
+- Make the native compiler the default of a checkout: the launchers no longer
+  fall back to the Python reference, and a script installs the pinned release.
+  A checkout without an installation now fails with instructions, and hosts
+  other than Linux x86-64 have no default compiler.
