@@ -14,6 +14,8 @@ export class Routine:
     # Parameter name to provider, resolved in the module that declares it.
     pub links: map[string, Routine] = {}
     pub marker: Option[Token] = None
+    # A `test` declaration: the runner handles what its providers raise.
+    pub test: bool = false
     pub exported: bool = false
     # Parameter name to provider name, in the order of the attribute.
     pub bindings: map[string, string] = {}

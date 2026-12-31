@@ -2,8 +2,7 @@
 
 Notes on how the native compiler implements
 [SEP-123](../proposals/123-dependency-injection-and-managed-resources.md).
-The SEP ships in one pull request. Until every phase is done, the compiler
-refuses the missing forms with a diagnostic.
+The SEP ships in one pull request.
 
 ## Approach
 
@@ -34,7 +33,25 @@ These stay refused, each with a diagnostic:
   method of a class that has parents or type parameters. The SEP requires the
   rejection.
 
-Tests as injection targets wait for SEP-122, so the SEP stays `partial`.
+## Tests as targets
+
+A decorated `test` becomes a test whose parameters are the generated ones. Its
+body is a local function, so only a test binary has it, and the providers are
+acquired around it. An error of a provider goes to the runtime of the test
+binary (`runtime/testing/scopes.c`) instead of a `Result`.
+
+A failed assertion does not unwind. Each scope gives the runtime a closure of
+its release, and `assert` runs them, newest first, from inside the failing
+call, while every frame below it is alive. In a Task, the release Task runs on
+the executor, and the Tasks that the test body started are not resumed. They
+cannot use a released value, but they are not joined. The process then aborts
+as before. Outside a test binary these hooks compile to nothing.
+
+The child writes what happened to the file that `SIGIL_TEST_RECORD` names.
+A record that was opened and not closed means that a release did not happen.
+
+Left to SEP-122: `conftest.sl`, and table rows and explicit cases, which get a
+graph per run when they exist.
 
 ## Cancellation
 

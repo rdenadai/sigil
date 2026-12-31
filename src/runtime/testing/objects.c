@@ -79,6 +79,7 @@ void sigil_test_allow_cycles(void) {
 #ifdef _WIN32
 
 void sigil_test_finish(void) {
+    sigil_test_scope_finish();
 }
 
 #else
@@ -253,8 +254,12 @@ static void give_up(int status) {
     fprintf(stderr, "note: the search for objects that nothing can reach gave up: %s\n", reason);
 }
 
+/* In scopes.c. */
+void sigil_test_scope_finish(void);
+
 /* The test, or a case of it, passed. End the program with a report when it left unreachable objects behind. */
 void sigil_test_finish(void) {
+    sigil_test_scope_finish();
     static uint8_t gave_up;
     uint8_t allowed = cycles_allowed;
     cycles_allowed = 0;

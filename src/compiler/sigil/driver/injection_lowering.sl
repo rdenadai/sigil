@@ -1,12 +1,13 @@
-from injection_loans import Loans, SCALARS
-from injection_sharing import Sharing
+from injection_checks import Checks
+from injection_loans import SCALARS
 from injection_model import Routine, ModuleInjection, issue, normalized, type_text, contains_kind
 from injection_model import read_bindings, check_edges, check_resource, plan
 from injection_nodes import name_node, type_node, call_node, return_node, let_node, fresh_token, success_test
+from injection_nodes import unexported, inject_attribute, local_names
 from injection_nodes import COPY_COLUMNS, WAITING, await_node, drained
-from injection_nodes import routine_node, parameter_node
+from injection_nodes import routine_node, parameter_node, result_match, discard_none
 from injection_providers import with_function, forwarder, exported, type_export
-from injection_providers import barrier_import, lost_check
+from injection_providers import barrier_import, lost_check, entering
 from lexer_core import Token
 from parser_ast import Node, ParseIssue
 
@@ -17,18 +18,6 @@ export class Lowered:
     fn new(nodes: list[Node], injection: ModuleInjection):
         self.nodes = nodes
         self.injection = injection
-
-fn unexported(node: Node) -> Node:
-    if node.kind == 'ExportDeclaration' and node.value == 'declaration':
-        return node.children.get(0)
-    return node
-
-# `@inject` of the compiler, unless the module binds the name itself.
-fn inject_attribute(node: Node) -> bool:
-    if node.kind != 'Decorator':
-        return false
-    let attribute = node.children.get(0)
-    return (attribute.kind == 'Identifier' or attribute.kind == 'CallExpression') and attribute.value == 'inject'
 
 fn imported_as(item: Node) -> string:
     return item.children.len() == 0 ? item.value : item.children.get(0).value
@@ -43,13 +32,6 @@ fn binds(nodes: list[Node], name: string) -> bool:
         else if subject.value == name and subject.kind != 'Decorator':
             return true
     return false
-
-fn local_names(node: Node, names: set[string], nested: bool):
-    if nested and node.kind in ['Parameter', 'VariableDeclaration', 'ConstantDeclaration', 'FunctionDeclaration',
-                                'IdentifierPattern']:
-        names.add(node.value)
-    for child in node.children:
-        local_names(child, names, nested or node.kind == 'FunctionDeclaration' or node.kind == 'MainDeclaration')
 
 # A static attribute that is not a plain copy lives as long as the program.
 fn held_by_class(attribute: Node, aliases: map[string, Node]) -> bool:
@@ -171,13 +153,19 @@ export class Injection:
                     self.unit.exports.add(item.value)
             let subject = unexported(node)
             let marker: Option[Node] = None
-            if not own_inject and inject_attribute(subject):
+            # A test knows only the attributes of the compiler.
+            if inject_attribute(subject) and (not own_inject or subject.children.get(1).kind == 'TestDeclaration'):
                 marker := subject
                 subject := unexported(subject.children.get(1))
                 self.found := true
+                if subject.kind == 'TestDeclaration':
+                    try self.collect_test(subject, marker ?? subject)
+                    continue
                 if subject.kind != 'FunctionDeclaration':
                     let at = marker ?? node
                     return Err(issue('@inject goes only before a function, with no other decorator', at.token))
+            if subject.kind == 'Decorator' and subject.children.get(1).kind == 'TestDeclaration':
+                return Err(issue('A test takes only the attribute @inject(...)', subject.token))
             if subject.kind != 'FunctionDeclaration':
                 continue
             let routine = Routine(subject.value, normalized(subject))
@@ -194,7 +182,41 @@ export class Injection:
             self.unit.visible.set(name, routine)
         for node in nodes:
             local_names(node, self.unit.locals, false)
-        return self.link()
+        try self.link()
+        for _, routine in self.unit.routines:
+            if routine.test:
+                try self.set_mode(routine)
+        return Ok(None)
+
+    fn collect_test(self, declaration: Node, marker: Node) -> Result[None, ParseIssue]:
+        let written = declaration.children.get(0)
+        if self.unit.routines.contains(written.value):
+            return Err(issue(`Duplicate test name '{declaration.value}'`, declaration.token))
+        let routine = Routine(written.value, written)
+        routine.test := true
+        routine.owner := self.unit.name
+        routine.aliases := self.unit.aliases
+        try read_bindings(routine, marker.children.get(0), marker.token)
+        for index in 1..declaration.children.len():
+            let generator = declaration.children.get(index)
+            if routine.bindings.contains(generator.value):
+                return Err(issue(`parameter '{generator.value}' has two sources, @inject and from`, generator.token))
+        self.unit.routines.set(routine.name, routine)
+        return Ok(None)
+
+    # A test is asynchronous when its body awaits or a provider of its graph does.
+    fn set_mode(self, routine: Routine) -> Result[None, ParseIssue]:
+        let waits = contains_kind(routine.node.children.get(2), ['AwaitExpression']) is Node
+        for provider in try plan(routine, {}):
+            waits := waits or provider.waits()
+        if not waits:
+            return Ok(None)
+        let header = routine.node.children.get(0)
+        let parts = [Node('Parameters', WAITING, header.token, header.children)]
+        for index in 1..routine.node.children.len():
+            parts.append(routine.node.children.get(index))
+        routine.node := Node('FunctionDeclaration', routine.node.value, routine.node.token, parts)
+        return Ok(None)
 
     fn classify(self, routine: Routine) -> Result[None, ParseIssue]:
         let returned = routine.returned()
@@ -218,131 +240,6 @@ export class Injection:
                     let at = routine.marker ?? routine.node.token
                     return Err(issue(`'{provider}' is not a function of this module or an import`, at))
                 routine.links.set(parameter, target)
-        return Ok(None)
-
-    fn check_signature(self, routine: Routine) -> Result[None, ParseIssue]:
-        let at = routine.marker ?? routine.node.token
-        let name = routine.name
-        if routine.node.children.get(3).children.len() != 0:
-            return Err(issue(`'{name}' cannot be generic: injection needs concrete types`, at))
-        for parameter in routine.parameters():
-            if parameter.children.get(0).kind == 'Unannotated':
-                return Err(issue(`Parameter '{parameter.value}' needs a type`, parameter.token))
-        if not routine.resource():
-            let body = routine.node.children.get(2)
-            let generator = contains_kind(body, ['YieldStatement', 'YieldFromStatement'])
-            if generator is Node:
-                return Err(issue(`A generator cannot use injection: '{name}'`, generator.token))
-        return Ok(None)
-
-    # A user effect in the signature of a function of a resource scope could
-    # leave the scope while a resource is open, and resume it twice or never.
-    # Effects handled inside the function do not appear there.
-    fn check_crossing(self, consumer: Routine, order: list[Routine]) -> Result[None, ParseIssue]:
-        let members = [consumer, ...order]
-        let resources = false
-        for routine in members:
-            resources := resources or routine.resource()
-        if not resources:
-            return Ok(None)
-        for routine in members:
-            for requirement in routine.node.children.get(4).children:
-                if requirement.value != 'Blocking':
-                    let text = `The effect '{requirement.value}' of '{routine.name}' cannot cross a resource scope`
-                    let at = routine.owner == self.unit.name ? requirement.token : consumer.marker ?? consumer.node.token
-                    return Err(issue(text, at, help='Handle the effect inside the function'))
-        return Ok(None)
-
-    fn check_reference(self, node: Node, hidden: set[string]) -> Result[None, ParseIssue]:
-        if node.kind == 'TypeAnnotation' and node.value == 'Resource' and self.managed_type:
-            return Err(issue('Resource[T] is only the return type of a function of a module', node.token))
-        if node.kind in ['Identifier', 'CallExpression', 'ClassMemberAccess']:
-            let written = node.value
-            if node.kind == 'ClassMemberAccess' and node.children.len() == 1:
-                written := `{node.value}.{node.children.get(0).value}`
-            let target = self.named(written)
-            if target is Routine and target.resource() and not hidden.contains(node.value):
-                return Err(issue(`'{node.value}' provides a resource; only @inject can acquire it`, node.token))
-        for child in node.children:
-            try self.check_reference(child, hidden)
-        return Ok(None)
-
-    fn check_references(self, nodes: list[Node]) -> Result[None, ParseIssue]:
-        for node in nodes:
-            if node.kind == 'ImportStatement' or node.kind == 'ExportDeclaration' and node.value == 'names':
-                continue
-            let subject = unexported(node)
-            if inject_attribute(subject):
-                subject := unexported(subject.children.get(1))
-            let hidden: set[string] = {}
-            local_names(node, hidden, false)
-            let routine = subject.kind == 'FunctionDeclaration' ? self.unit.routines.get(subject.value) : None
-            if routine is not Routine:
-                try self.check_reference(node, hidden)
-                continue
-            for parameter in routine.parameters():
-                hidden.add(parameter.value)
-                for part in parameter.children:
-                    try self.check_reference(part, hidden)
-            let returned = routine.returned()
-            if returned is Node and not routine.resource():
-                try self.check_reference(returned, hidden)
-            for statement in routine.statements():
-                local_names(statement, hidden, true)
-            for statement in routine.statements():
-                try self.check_reference(statement, hidden)
-        return Ok(None)
-
-    # The consumer's error type, checked against what the graph can raise.
-    fn consumer_error(self, consumer: Routine) -> Result[None, ParseIssue]:
-        let order = try plan(consumer, {})
-        let failing: Option[Routine] = None
-        for routine in order:
-            if failing is None and routine.error is Node:
-                failing := routine
-        if failing is not Routine:
-            return Ok(None)
-        let at = consumer.marker ?? consumer.node.token
-        let raised = failing.error ?? consumer.node
-        let returned = consumer.returned()
-        if returned is not Node or returned.value != 'Result' or returned.children.len() != 2:
-            let text = type_text(raised, failing.aliases)
-            return Err(issue(`provider '{failing.name}' can fail with {text} during setup or release`, at,
-                             help=`'{consumer.name}' must return a Result whose error type accepts {text}`, code='E0440'))
-        for statement in consumer.statements():
-            if statement.kind == 'ContractClause':
-                return Err(issue('A function with a fallible injection cannot have contracts yet', statement.token))
-        return Ok(None)
-
-    fn check_injected(self, consumer: Routine) -> Result[None, ParseIssue]:
-        try check_edges(consumer)
-        if not consumer.resource():
-            try self.consumer_error(consumer)
-        let order = try plan(consumer, {})
-        for provider in order:
-            try self.check_signature(provider)
-            if provider.waits() and not consumer.waits():
-                let at = consumer.marker ?? consumer.node.token
-                return Err(issue(`Synchronous '{consumer.name}' cannot inject the async provider '{provider.name}'`, at,
-                                 help='Declare it async, or use a synchronous provider'))
-        return self.check_crossing(consumer, order)
-
-    fn check_loans(self) -> Result[None, ParseIssue]:
-        let units: map[string, ModuleInjection] = {}
-        for name, unit in self.units:
-            units.set(name, unit)
-        units.set(self.unit.name, self.unit)
-        let loans = Loans(units, self.unit)
-        let sharing = Sharing(units)
-        for _, routine in self.unit.routines:
-            if routine.resource():
-                try sharing.check(routine)
-            for parameter in routine.roots:
-                let provider = routine.links.get(parameter)
-                if provider is Routine and provider.resource():
-                    let at = routine.marker ?? routine.node.token
-                    loans.boundary := `Injected from '{provider.name}' at line {at.line} and released when '{routine.name}' ends. `
-                    try loans.check(routine, parameter, routine.resource())
         return Ok(None)
 
     # A hidden name of another module needs an import.
@@ -408,6 +305,8 @@ export class Injection:
     fn scope(self, consumer: Routine, prefix: string, order: list[Routine], index: int64, at: Token) -> list[Node]:
         if index == order.len():
             let ran = self.body_call(consumer, prefix, at)
+            if consumer.test:
+                return self.tested(consumer, `{prefix}.body`, ran, at)
             return self.ran(consumer, `{prefix}.body`, ran, at)
         let found = order.get(index)
         let value = `{prefix}.v.{found.id()}`
@@ -421,11 +320,16 @@ export class Injection:
             let steps = found.waits() ? drained(`{prefix}.t{index}`, produced) : []
             let acquired = found.waits() ? await_node(name_node(`{prefix}.t{index}`, at)) : produced
             steps.append(let_node(value, at, [acquired]))
+            if consumer.test:
+                # A failed assertion in this setup names its provider.
+                steps := [entering(found.name, at), ...steps, call_node('.test_leave', at, [])]
             return [...steps, ...self.scope(consumer, prefix, order, index + 1, at)]
         let inside = self.fresh(at)
         let rest = `{prefix}.s{index}`
         let parameters = [parameter_node(value, inside, self.carried_type(found, inside))]
         let waits = consumer.waits()
+        if consumer.test and found.error is Node:
+            return self.tested_scope(consumer, prefix, order, index, at, inside, dependencies, parameters)
         let inner = routine_node(rest, inside, parameters, consumer.returned(),
                                  self.scope(consumer, prefix, order, index + 1, at), mode=waits ? WAITING : '++')
         let acquire = self.reach(found, waits ? 'awith' : 'with')
@@ -449,6 +353,58 @@ export class Injection:
         let acquired = let_node(carried, inside, [produced])
         let opened = let_node(result, inside, [Node('TryExpression', '', inside, [name_node(carried, inside)])])
         return [inner, test, ...steps, acquired, opened, return_node(name_node(result, inside))]
+
+    # The body of a test, which owns the Tasks that it starts: they end before
+    # the releases.
+    fn tested(self, consumer: Routine, task: string, call: Node, at: Token) -> list[Node]:
+        if not consumer.waits():
+            return [call_node('.test_body', at, []), call]
+        let tasks = `{task}.tasks`
+        let steps = [call_node('.test_own', at, []), call_node('.test_body', at, []),
+                     let_node(tasks, at, [call_node('.test_tasks_open', at, [])])]
+        for step in drained(task, call):
+            steps.append(step)
+        steps.append(call_node('.test_tasks_close', at, [name_node(tasks, at)]))
+        steps.append(await_node(name_node(task, at)))
+        return steps
+
+    # A fallible provider of a test: its error is a failure of the fixture,
+    # which the runtime reports. Nothing that depends on it runs.
+    fn tested_scope(self, consumer: Routine, prefix: string, order: list[Routine], index: int64, at: Token,
+                    inside: Token, dependencies: list[Node], parameters: list[Node]) -> list[Node]:
+        let found = order.get(index)
+        let waits = consumer.waits()
+        let rest = `{prefix}.s{index}`
+        let entered = `{prefix}.entered{index}`
+        let flag = Node('BooleanLiteral', 'true', inside, [])
+        let mark = Node('ClassMemberAccess', entered, inside, [call_node('append', inside, [flag])])
+        let body = [mark, ...self.scope(consumer, prefix, order, index + 1, at),
+                    return_node(Node('BooleanLiteral', 'true', inside, []))]
+        let done = type_node('BOOL', inside)
+        let inner = routine_node(rest, inside, parameters, done, body, mode=waits ? WAITING : '++')
+        let succeeded = `{prefix}.ok{index}`
+        let answer = routine_node(succeeded, inside, [parameter_node('.outcome', inside, done)], done,
+                                  [return_node(Node('BooleanLiteral', 'true', inside, []))])
+        dependencies.append(name_node(rest, inside))
+        dependencies.append(name_node(succeeded, inside))
+        let scoped = call_node(self.reach(found, waits ? 'awith' : 'with'), inside, dependencies)
+        let carried = `{prefix}.c{index}`
+        let steps: list[Node] = [let_node(entered, inside, [type_node('LIST', inside, [type_node('BOOL', inside)]),
+                                                            Node('ListLiteral', '', inside, [])]), inner, answer]
+        if waits:
+            for step in drained(`{prefix}.t{index}`, scoped):
+                steps.append(step)
+            steps.append(let_node(carried, inside, [await_node(name_node(`{prefix}.t{index}`, inside))]))
+        else:
+            steps.append(let_node(carried, inside, [scoped]))
+        let raised = found.error ?? consumer.node
+        let fields = [Node('StringLiteral', found.name, inside, []),
+                      Node('StringLiteral', type_text(raised, found.aliases), inside, []),
+                      Node('ClassMemberAccess', entered, inside, [call_node('len', inside, [])]),
+                      Node('IntegerLiteral', `{found.node.token.line}`, inside, [])]
+        steps.append(result_match(name_node(carried, inside), discard_none(inside),
+                                  call_node('.test_fixture', inside, fields)))
+        return steps
 
     # The call of the rest of a scope, awaited in an asynchronous one.
     fn ran(self, consumer: Routine, task: string, call: Node, at: Token) -> list[Node]:
@@ -484,6 +440,15 @@ export class Injection:
                 self.emitted.add(`{name}!{parameter.value}`)
             parameters.append(Node('Parameter', parameter.value, at, parameter.children))
         let body = self.scope(consumer, name, order, 0, at)
+        if consumer.test:
+            self.barrier := at
+            # The body is local to the test, so that only a test binary has it.
+            let written = consumer.node
+            let parts = [Node('Parameters', consumer.waits() ? WAITING : '++', written.token, written.children.get(0).children)]
+            for index in 1..written.children.len():
+                parts.append(written.children.get(index))
+            let private = Node('FunctionDeclaration', consumer.hidden('body'), written.token, parts)
+            body := [private, call_node('.test_begin', at, []), ...body]
         let spelled = name == consumer.hidden('entry') ? consumer.name : name
         let header = Node('Parameters', consumer.node.children.get(0).value, at, parameters)
         return Ok(Node('FunctionDeclaration', spelled, at, [
@@ -630,6 +595,9 @@ export class Injection:
             let marked = inject_attribute(subject)
             if marked:
                 subject := unexported(subject.children.get(1))
+            if marked and subject.kind == 'TestDeclaration':
+                lowered.append(try self.test_declaration(subject))
+                continue
             let routine = subject.kind == 'FunctionDeclaration' ? self.unit.routines.get(subject.value) : None
             if routine is not Routine or (not marked and not routine.resource()):
                 lowered.append(node)
@@ -658,6 +626,17 @@ export class Injection:
                 lowered.append(exported(forwarder(routine, routine.hidden('forward'), routine.name)))
                 lowered.append(type_export(routine))
         return self.complete(lowered)
+
+    # An injected test keeps the parameters that are generated.
+    fn test_declaration(self, declaration: Node) -> Result[Node, ParseIssue]:
+        let written = declaration.children.get(0)
+        let routine = self.unit.routines.get(written.value) ?? Routine(written.value, written)
+        let at = routine.marker ?? written.token
+        let wrapper = self.placed(try self.wrapper(routine, {}, routine.hidden('entry'), at), at)
+        let parts = [wrapper]
+        for index in 1..declaration.children.len():
+            parts.append(declaration.children.get(index))
+        return Ok(Node('TestDeclaration', declaration.value, declaration.token, parts))
 
     fn complete(self, lowered: list[Node]) -> Result[list[Node], ParseIssue]:
         let shadowed: set[string] = {}
@@ -697,18 +676,19 @@ export fn lower_injection(nodes: list[Node], name: string, dependencies: map[str
     if not pass_.found:
         return Ok(Lowered(nodes, pass_.unit))
     passes.set(name, pass_)
+    let checks = Checks(pass_.unit, pass_.units, pass_.managed_type)
     for name, routine in pass_.unit.routines:
         if routine.resource():
-            try pass_.check_signature(routine)
+            try checks.check_signature(routine)
             try check_resource(routine)
-            try pass_.check_crossing(routine, [])
+            try checks.check_crossing(routine, [])
             if routine.roots.len() != routine.parameters().len():
                 return Err(issue(`Every parameter of provider '{name}' needs an injection binding`, routine.node.token))
         if routine.roots.len() != 0:
-            try pass_.check_signature(routine)
+            try checks.check_signature(routine)
     for _, routine in pass_.unit.routines:
         if routine.roots.len() != 0:
-            try pass_.check_injected(routine)
-    try pass_.check_references(nodes)
-    try pass_.check_loans()
+            try checks.check_injected(routine)
+    try checks.check_references(nodes)
+    try checks.check_loans()
     return Ok(Lowered(try pass_.rewrite(nodes), pass_.unit))

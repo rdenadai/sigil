@@ -22,6 +22,8 @@ struct sigil_task {
     uint8_t settling;
     /* Open cleanup regions (SEP-123). A cancel is recorded, but not delivered, while one is open. */
     uint32_t shield;
+    /* Started by the body of an injected test, or by a Task that was. */
+    uint8_t body_owned;
     sigil_task_body body;
     sigil_task_native_start start;
     sigil_task_native_cancel stop;
@@ -72,6 +74,8 @@ static _Thread_local struct {
     uint64_t cancelled_ready;
     void (*poll)(uint8_t block);
     void (*shutdown)(void);
+    /* The Task in which a failed assertion releases the scopes of a test. */
+    sigil_task *unwinder;
 } executor;
 
 /* A mistake of the compiler or the runtime: it ends the process, also in a worker. */
@@ -185,6 +189,7 @@ static void start(sigil_task *task) {
         scope = &executor.detached;
     }
     task->owner = scope;
+    task->body_owned = executor.unwinder == NULL && executor.current != NULL && executor.current->body_owned;
     task->member_next = scope->members;
     if (scope->members != NULL) scope->members->member_prev = task;
     scope->members = task;
@@ -263,6 +268,8 @@ static void task_entry(void *argument) {
 
 static void run(sigil_task *task) {
     if (task->cancel_requested) --executor.cancelled_ready;
+    /* After a failed assertion, the body of the test does not run on: its resources are being released. */
+    if (executor.unwinder != NULL && task->body_owned && task != executor.unwinder) return;
     if (task->start != NULL) {
         if (task->cancel_requested) {
             finish(task, SIGIL_TASK_CANCELLED);
@@ -597,6 +604,31 @@ uint8_t sigil_task_scope_close(sigil_task_scope *scope, uint8_t cancel_children)
     self->scope = scope->parent;
     free(scope);
     return suspended && cancel_due(self) ? deliver_cancel(self) : 0;
+}
+
+/* The scopes of a test (SEP-122). The body owns the Tasks that it starts, which are cancelled and drained before
+ * the releases. */
+void sigil_test_scope_own(void) {
+    running_task("test body outside a running task")->body_owned = 1;
+}
+
+int64_t sigil_test_scope_tasks_open(void) {
+    return (int64_t)(intptr_t)sigil_task_scope_open();
+}
+
+void sigil_test_scope_tasks_close(int64_t scope) {
+    sigil_task_scope_close((sigil_task_scope *)(intptr_t)scope, 1);
+}
+
+/* The asynchronous release of a scope, run from a failed assertion. */
+void sigil_test_scope_release_task(void *target, void *environment) {
+    sigil_task *self = running_task("release outside a running task");
+    executor.unwinder = self;
+    ++self->shield;
+    sigil_task *work = ((sigil_task * (*)(void *, void *, void *)) target)(environment, NULL, NULL);
+    sigil_task_drain(work);
+    sigil_task_release(work);
+    --self->shield;
 }
 
 void sigil_task_run_group(sigil_task *work, uint8_t fallible) {

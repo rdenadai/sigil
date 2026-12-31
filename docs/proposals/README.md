@@ -142,10 +142,10 @@ markers, then run the generator with all merged proposal files present.
 | Status | Count |
 | --- | ---: |
 | proposed | 3 |
-| accepted | 24 |
+| accepted | 23 |
 | in-progress | 0 |
 | partial | 1 |
-| implemented | 93 |
+| implemented | 94 |
 | reserved | 2 |
 | deferred | 0 |
 | rejected | 0 |
@@ -300,8 +300,8 @@ markers, then run the generator with all merged proposal files present.
 | [118](118-unicode-word-token-spans.md) | Unicode Word and Sentence Spans | accepted | 2026-12-27 | 2026-12-29 |  |  |
 | [119](119-union-type-syntax.md) | Union Type Syntax | implemented | 2026-12-28 | 2026-12-29 | 2026-12-31 |  |
 | [120](120-closed-error-sets.md) | Closed Error Sets | implemented | 2026-12-28 | 2026-12-29 | 2026-12-31 |  |
-| [122](122-unified-test-api.md) | A Unified Test API | accepted | 2026-12-29 | 2026-12-29 |  |  |
-| [123](123-dependency-injection-and-managed-resources.md) | Dependency Injection and Managed Resources | partial | 2026-12-29 | 2026-12-29 |  |  |
+| [122](122-unified-test-api.md) | A Unified Test API | partial | 2026-12-29 | 2026-12-29 |  |  |
+| [123](123-dependency-injection-and-managed-resources.md) | Dependency Injection and Managed Resources | implemented | 2026-12-29 | 2026-12-29 | 2026-12-31 |  |
 | [124](124-automatic-tail-recursion-elimination.md) | Automatic Tail Recursion Elimination | implemented | 2026-12-29 | 2026-12-29 | 2026-12-29 |  |
 
 ## Dependencies and related proposals

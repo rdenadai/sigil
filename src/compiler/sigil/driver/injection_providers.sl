@@ -11,7 +11,9 @@ from parser_ast import Node
 
 export const REPORT = '.secondary'
 export const TASKS = 'std.concurrent.tasks'
-const BARRIER = ['.drain', '.shield_begin', '.shield_end', '.cancel_requested', '.interrupted', REPORT]
+const BARRIER = ['.drain', '.shield_begin', '.shield_end', '.cancel_requested', '.interrupted', REPORT,
+                 '.test_hold', '.test_hold_task', '.test_drop', '.test_released', '.test_begin', '.test_body',
+                 '.test_own', '.test_fixture', '.test_tasks_open', '.test_tasks_close', '.test_enter', '.test_leave']
 
 fn release_report(routine: Routine, failed: Node, at: Token) -> Node:
     let text = type_text(failed, routine.aliases)
@@ -33,22 +35,64 @@ fn release_function(routine: Routine, suffix: list[Node], at: Token, mode: strin
     let returned = type_node('Result', at, [type_node('NONE', at), failure])
     return routine_node(name, at, [], returned, suffix, mode=mode)
 
+# What a failed assertion of a test runs: the release, whose error is secondary.
+fn held_release(routine: Routine, at: Token, waits: bool) -> Node:
+    let release = routine.hidden(waits ? 'arelease' : 'release')
+    let called = call_node(release, at, [])
+    let produced = waits ? await_node(called) : called
+    let body: list[Node] = []
+    let failure = routine.error
+    if failure is not Node:
+        body.append(produced)
+    else:
+        let fields = [Node('StringLiteral', routine.name, at, []),
+                      Node('StringLiteral', type_text(failure, routine.aliases), at, []),
+                      Node('IntegerLiteral', '1', at, []), Node('IntegerLiteral', `{routine.node.token.line}`, at, [])]
+        body.append(let_node('.failed', at, [produced]))
+        body.append(result_match(name_node('.failed', at), discard_none(at), call_node('.test_fixture', at, fields)))
+    let name = routine.hidden(waits ? 'acleanup' : 'cleanup')
+    return routine_node(name, at, [], type_node('NONE', at), body, mode=waits ? WAITING : '++')
+
+fn hold(routine: Routine, at: Token, waits: bool) -> list[Node]:
+    let cleanup = name_node(routine.hidden(waits ? 'acleanup' : 'cleanup'), at)
+    let native = waits ? '.test_hold_task' : '.test_hold'
+    return [held_release(routine, at, waits), let_node('.held', at, [call_node(native, at, [cleanup])])]
+
+export fn entering(name: string, at: Token) -> Node:
+    return call_node('.test_enter', at, [Node('StringLiteral', name, at, [])])
+
+fn dropped(at: Token) -> Node:
+    return call_node('.test_drop', at, [name_node('.held', at)])
+
+fn released(at: Token) -> Node:
+    return call_node('.test_released', at, [])
+
 fn succeeded_call(at: Token) -> Node:
     return call_node('.succeeded', at, [name_node('.outcome', at)])
 
 # The end of a synchronous scope: the release follows the body.
 fn sync_release(routine: Routine, body: list[Node], suffix: list[Node], at: Token) -> None:
-    body.append(let_node('.outcome', at, [call_node('.body', at, [name_node('.value', at)])]))
+    let owes = suffix.len() != 0
     let failure = routine.error
-    let outcome = return_node(failure is Node ? call_node('Ok', at, [name_node('.outcome', at)]) : name_node('.outcome', at))
-    if failure is not Node:
-        for statement in suffix:
-            body.append(statement)
-    else if suffix.len() != 0:
+    if owes:
         body.append(release_function(routine, suffix, at, '++'))
-        body.append(let_node('.released', at, [call_node(routine.hidden('release'), at, [])]))
-        let report = release_report(routine, failure, at)
-        body.append(settle_release(name_node('.released', at), report, succeeded_call(at), at))
+        for statement in hold(routine, at, false):
+            body.append(statement)
+    else:
+        body.append(call_node('.test_leave', at, []))
+    body.append(let_node('.outcome', at, [call_node('.body', at, [name_node('.value', at)])]))
+    let outcome = return_node(failure is Node ? call_node('Ok', at, [name_node('.outcome', at)]) : name_node('.outcome', at))
+    if owes:
+        body.append(dropped(at))
+        let called = call_node(routine.hidden('release'), at, [])
+        if failure is not Node:
+            body.append(called)
+            body.append(released(at))
+        else:
+            body.append(let_node('.released', at, [called]))
+            body.append(released(at))
+            let report = release_report(routine, failure, at)
+            body.append(settle_release(name_node('.released', at), report, succeeded_call(at), at))
     body.append(outcome)
 
 # The end of an asynchronous scope. The body is a Task of its own, so that
@@ -67,16 +111,25 @@ fn pass_up(routine: Routine, at: Token) -> Node:
     return return_node(routine.error is Node ? call_node('Ok', at, [finished]) : finished)
 
 fn async_release(routine: Routine, body: list[Node], suffix: list[Node], at: Token) -> None:
+    let owes = suffix.len() != 0
+    if owes:
+        body.append(release_function(routine, suffix, at, WAITING))
+        for statement in hold(routine, at, true):
+            body.append(statement)
+    else:
+        body.append(call_node('.test_leave', at, []))
     body.append(let_node('.pending', at, [call_node('.body', at, [name_node('.value', at)])]))
     body.append(call_node('.drain', at, [name_node('.pending', at)]))
+    if owes:
+        body.append(dropped(at))
     body.append(call_node('.shield_begin', at, []))
-    if suffix.len() == 0:
+    if not owes:
         body.append(pass_up(routine, at))
         return
     let failure = routine.error
-    body.append(release_function(routine, suffix, at, WAITING))
     body.append(let_node('.releasing', at, [call_node(routine.hidden('arelease'), at, [])]))
     body.append(call_node('.drain', at, [name_node('.releasing', at)]))
+    body.append(released(at))
     if failure is not Node:
         # An interrupted release cancels the scope.
         body.append(when_node(asked('.interrupted', at), [call_node('.shield_end', at, []), waited('.releasing', at)]))
@@ -118,7 +171,7 @@ export fn with_function(routine: Routine, waits: bool) -> Node:
         parameters.append(parameter)
     let produced = waits ? type_node('Task', at, [result]) : result
     parameters.append(parameter_node('.body', at, type_node('CALLABLE', at, [provided, produced])))
-    let body: list[Node] = []
+    let body: list[Node] = [entering(routine.name, at)]
     let suffix: list[Node] = []
     let handed = false
     for statement in routine.statements():

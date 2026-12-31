@@ -1,7 +1,7 @@
 # Dependency injection
 
-**Status: partial.** The native compiler implements it. The Python reference
-compiler does not accept these programs. See
+**Status: implemented.** Only the native compiler builds these programs: the
+Python reference compiler does not accept them. See
 [SEP-123](../../proposals/123-dependency-injection-and-managed-resources.md)
 and the [implementation notes](../../development/sep-123-implementation.md),
 which list what is refused.
@@ -52,6 +52,50 @@ value that an `await` acquired and an `await` releases must reach `yield`
 before another `await`, `try` or `return`; split such a setup into two
 providers. An error that the cancel replaces writes one line to standard error.
 
+## Tests
+
+`@inject` goes before a `test` declaration as before a function: parameters
+bind by name, or with `name=provider`. An injected parameter is not generated.
+The other parameters form a property as usual, and a test with only injected
+parameters runs once. Each run, also each generated case, replay and shrink
+attempt, builds the graph again and releases it.
+
+```sigil
+fn basket() -> Resource[list[int32]]:
+    let items: list[int32] = []
+    print('open')
+    yield items
+    print('close')
+
+@inject(cart=basket)
+test 'fresh basket'(cart: list[int32]):
+    assert cart.len() == 0
+```
+
+A test returns no `Result`, so the runner handles the errors of its providers.
+A provider that fails in setup skips the body. The report and, with
+`--format=json`, the `failures` of the result name the provider, its error
+type, the phase (`setup`, `body` or `release`) and whether the failure is
+secondary.
+
+A failed assertion in the body, in a function that it calls or in a Task that
+it started releases the live scopes in reverse order, and then the case stops.
+The Tasks of the test do not run again: they are stopped where they are, so
+their `finally` blocks do not run.
+
+A property stops at a failure of a provider, with no shrinking and no saved
+counterexample. A failed assertion in the body is shrunk when the releases
+finish. A trap, a broken contract or a timeout while a scope is live leaves
+its release undone: the report says `cleanup did not complete` (in JSON,
+`"cleanup": "incomplete"`) and the case is not run again.
+
+The executor runs the test when its body or a provider is asynchronous, and
+then no provider may block.
+
+The other parts of [SEP-122](../../proposals/122-unified-test-api.md) are not
+available: a test takes no `@parametrize`, `@given` or `@case`, and no
+provider is found in `conftest.sl`. Both are compile errors.
+
 ## Loans
 
 The compiler borrows a resource to the call. It refuses a use that it cannot
@@ -66,4 +110,4 @@ The runnable examples are
 
 [Previous: Matrices](11-matrices.md) | [Intermediate](README.md) | Next: [Advanced](../03-advanced/README.md)
 
-Designed in: [SEP-123: Dependency Injection and Managed Resources](../../proposals/123-dependency-injection-and-managed-resources.md).
+Designed in: [SEP-123: Dependency Injection and Managed Resources](../../proposals/123-dependency-injection-and-managed-resources.md). [SEP-122: A Unified Test API](../../proposals/122-unified-test-api.md).

@@ -97,12 +97,16 @@ void sigil_print_string(const sigil_string *value) {
     funlockfile(stdout);
 }
 
+void (*sigil_assert_hook)(const char *message);
+static _Thread_local const char *reported_assertion;
+
 static void sigil_assert_header(const char *message) {
     sigil_report("assertion failed: %s", message == NULL ? "condition is false" : message);
 }
 
 void sigil_assert_fail(const char *message) {
     sigil_assert_header(message);
+    if (sigil_assert_hook != NULL) sigil_assert_hook(message);
     sigil_stop(SIGIL_ABORT);
 }
 
@@ -113,6 +117,7 @@ static _Thread_local int borrowed_stdout = -1;
    lowering, which writes to stdout, so stdout goes to stderr until sigil_assert_abort ends the process. */
 void sigil_assert_report(const char *message) {
     sigil_assert_header(message);
+    reported_assertion = message;
     /* A second failure, in the text of an operand of the first, is a part of the same report. */
     if (sigil_in_worker() && borrowed_stdout < 0) {
         flockfile(stdout);
@@ -146,6 +151,7 @@ void sigil_assert_return_stdout(void) {
 void sigil_assert_abort(void) {
     fflush(stdout);
     sigil_assert_return_stdout();
+    if (sigil_assert_hook != NULL) sigil_assert_hook(reported_assertion);
     sigil_stop(SIGIL_ABORT);
 }
 

@@ -57,7 +57,7 @@ export class ProtocolPlacement:
 # The functions that the injection pass writes for asynchronous scopes.
 export fn cleanup_variant(name: string) -> bool:
     return name.starts_with('.inject.') and (name.ends_with('.awith') or name.ends_with('.arun') or
-                                            name.ends_with('.arelease'))
+                                            name.ends_with('.arelease') or name.ends_with('.acleanup'))
 
 export fn infer_blocking(edges: list[BlockingEdge]) -> None:
     let changed = true

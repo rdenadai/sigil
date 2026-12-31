@@ -54,11 +54,14 @@ void sigil_report_at(const char *file, sigil_place place, const char *format, ..
     va_end(arguments);
 }
 
+void (*sigil_secondary_hook)(const char *message, int length);
+
 /* A failure that lost to another one in a resource scope (SEP-123). Bounded, and runs no code of the program. */
 void sigil_report_secondary(const sigil_string *message) {
     enum { LARGEST = 480 };
     int length = message->byte_length > LARGEST ? LARGEST : (int)message->byte_length;
     sigil_report("%.*s", length, (const char *)message->bytes);
+    if (sigil_secondary_hook != NULL) sigil_secondary_hook((const char *)message->bytes, length);
 }
 
 /* Explain the trap that generated code runs next. The trap of a worker is an `invalid operation` for `join`. */

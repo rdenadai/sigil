@@ -97,6 +97,9 @@ uint64_t sigil_class_field_offset(const void *object, uint64_t entry, uint64_t b
 
 typedef struct sigil_string sigil_string;
 void sigil_report_secondary(const sigil_string *message);
+/* A test binary releases its resource scopes when an assertion fails (testing/scopes.c). */
+extern void (*sigil_assert_hook)(const char *message);
+extern void (*sigil_secondary_hook)(const char *message, int length);
 /* The record PipelineError of src/std/language/core.sl. */
 typedef struct {
     sigil_string *code;

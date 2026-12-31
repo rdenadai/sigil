@@ -77,3 +77,22 @@ export fn when_node(condition: Node, then: list[Node], otherwise: list[Node] = [
 export fn drained(name: string, started: Node) -> list[Node]:
     let at = started.token
     return [let_node(name, at, [started]), call_node('.drain', at, [name_node(name, at)])]
+
+export fn unexported(node: Node) -> Node:
+    if node.kind == 'ExportDeclaration' and node.value == 'declaration':
+        return node.children.get(0)
+    return node
+
+# `@inject` of the compiler, unless the module binds the name itself.
+export fn inject_attribute(node: Node) -> bool:
+    if node.kind != 'Decorator':
+        return false
+    let attribute = node.children.get(0)
+    return (attribute.kind == 'Identifier' or attribute.kind == 'CallExpression') and attribute.value == 'inject'
+
+export fn local_names(node: Node, names: set[string], nested: bool):
+    if nested and node.kind in ['Parameter', 'VariableDeclaration', 'ConstantDeclaration', 'FunctionDeclaration',
+                                'IdentifierPattern']:
+        names.add(node.value)
+    for child in node.children:
+        local_names(child, names, nested or node.kind == 'FunctionDeclaration' or node.kind == 'MainDeclaration')

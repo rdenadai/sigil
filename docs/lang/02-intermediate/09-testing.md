@@ -49,6 +49,9 @@ test 'square awaits':
     assert_eq(await task, 16)
 ```
 
+A test can take the values of providers with `@inject`, with setup and release
+around each run. See [injection in tests](12-injection.md#tests).
+
 ## Assertions
 
 `assert_eq(actual, expected)` and `assert_ne(actual, expected)` are builtins
