@@ -82,7 +82,7 @@ static inline void *sigil_alloc_payload(uint64_t count, size_t size, uint64_t al
         return NULL;
     }
     size_t bytes = (size_t)(count * size);
-    if (alignment <= _Alignof(max_align_t)) {
+    if (alignment <= SIGIL_MAX_ALIGNMENT) {
         return malloc(bytes);
     }
     if (bytes > SIZE_MAX - (size_t)alignment + 1) {
