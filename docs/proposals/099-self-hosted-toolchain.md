@@ -44,7 +44,12 @@ sigil build --optimize --build-dir build path/to/project
 sigil check --format=json path/to/project/src/main.sl
 sigil test --seed 466 --cases 100 tests/properties
 sigilc --check --format=json path/to/project/src/main.sl
+sigil --version
 ```
+
+`--version`, on both commands, prints the version from the project metadata,
+the source commit and the version of the loaded LLVM library. The first two
+are fixed at build time.
 
 Support the existing registry, Git and local sources, script and workspace
 dependencies, offline resolution and publish commands. Read previously written
@@ -174,11 +179,13 @@ reference available for repeatable comparisons.
 
 ## Status
 
-The draft migration in [PR #657](https://git.rdenadai.dev/rdenadai/sigil/pulls/657)
-builds the native compiler and executes the documentation corpus. Local Linux
-x86-64 runs have reproduced and installed a native release bundle. The full
-regression gates and hosted native release validation remain open. Track the
-latest evidence and rollout work in [issue #466](https://git.rdenadai.dev/rdenadai/sigil/issues/466).
+[PR #657](https://git.rdenadai.dev/rdenadai/sigil/pulls/657) adds the native compiler. On Linux x86-64 it
+builds itself to identical stage 2 and stage 3 objects, passes the frontend, end to end, example and performance
+tests, and rebuilds, bundles and installs without Python. Release v0.1.0 is published, with one archive for LLVM 21
+and one for LLVM 20, and the launchers of a checkout use the installed release. Refused shapes and diagnostic differences are tracked in
+[#812](https://git.rdenadai.dev/rdenadai/sigil/issues/812) and
+[#813](https://git.rdenadai.dev/rdenadai/sigil/issues/813). Track the rollout in
+[issue #466](https://git.rdenadai.dev/rdenadai/sigil/issues/466).
 
 ## See also
 
@@ -220,6 +227,11 @@ latest evidence and rollout work in [issue #466](https://git.rdenadai.dev/rdenad
 
 ### Update — 2026-12-31
 
+- Record the result of the final validation of #657 and the decision to publish v0.1.0 before the native
+  compiler becomes the default, because the default changes only after a published artifact passes.
+- Add `--version` to the native commands, so that a release and a bug report
+  can name the compiler and its source commit. Existing commands and the
+  bundle format are unchanged.
 - Make the native compiler the default of a checkout: the launchers no longer
   fall back to the Python reference, and a script installs the pinned release.
   A checkout without an installation now fails with instructions, and hosts

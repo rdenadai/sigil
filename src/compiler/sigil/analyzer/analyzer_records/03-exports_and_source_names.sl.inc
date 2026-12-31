@@ -91,6 +91,10 @@ export fn signed_integer_literal(node: Node) -> Option[int64]:
             return None
         if operand is not None:
             return node.token.kind == '-' ? -(operand ?? 0) : operand
+    if node.kind == 'UnaryExpression' and node.token.kind == '~':
+        let operand = signed_integer_literal(node.children.get(0))
+        if operand is not None:
+            return ~(operand ?? 0)
     return None
 
 fn numeric_literal_kind(node: Node) -> int32:

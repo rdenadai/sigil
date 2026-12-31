@@ -8,7 +8,7 @@ on:
       - "**/*.md"
       - ".forgejo/ci/check-docs.sh"
       - ".forgejo/workflows/sep-index.yml"
-  # Full E2E runs nightly and on demand. Pull requests also run compiler parity.
+  # The E2E tests run nightly and on demand. Pull requests run the native command and package tests.
   schedule:
     - cron: "0 5 * * *"
   workflow_dispatch:
@@ -20,8 +20,7 @@ defaults:
 jobs:
   test:
     runs-on: ubuntu
-    # A hung native test must not hold the only runner. The whole suite takes about 90 minutes on 4 CPUs
-    # when another run shares them.
+    # A hung native test must not hold the only runner.
     timeout-minutes: 180
     strategy:
       fail-fast: false
@@ -123,21 +122,57 @@ jobs:
             printf 'sanitizer runtime: %s\n' "$path"
           done
 
-      # Fast, native, and the two performance selections cover the whole suite.
+      # The runner shares its machine with the Forgejo server: two CPUs stay free.
+      - name: Limit the parallel jobs
+        run: |
+          jobs=$(( $(nproc) - 2 ))
+          jobs=$(( jobs < 1 ? 1 : jobs > 8 ? 8 : jobs ))
+          printf 'TEST_JOBS=%s\nSIGIL_RUNTIME_JOBS=%s\n' "$jobs" "$jobs" >> "$GITHUB_ENV"
+
+      # Fast, native, parity and the two performance selections cover the whole suite.
+      # The native step runs the tests that are left out here, so none of them runs twice.
       - name: Run fast tests
         id: fast
         run: |
-          COVERAGE_FILE=.coverage.fast uv run pytest tests -m "not e2e and not performance" -n auto --maxprocesses=8 \
+          COVERAGE_FILE=.coverage.fast uv run pytest tests -m "not e2e and not performance" -n "$TEST_JOBS" \
+            --ignore=tests/packages --ignore=tests/cli --ignore=tests/formatter --ignore=tests/linter \
+            --ignore=tests/test_examples.py \
             --cov-config=.forgejo/ci/coverage.ini --cov-report= --cov
 
-      # One run shows all failures, so a failed test does not hide the native and the performance ones.
-      - name: Run native tests
-        if: ${{ !cancelled() && env.NATIVE == 'true' && steps.fast.outcome != 'skipped' }}
+      - name: Report Python coverage
         run: |
-          echo "CPUs: $(nproc)"
-          COVERAGE_FILE=.coverage.native SIGIL_ASAN_LOG=asan-runs.log \
-            uv run pytest tests -m "e2e and not performance" -n auto --maxprocesses=8 -rs --durations=20 --junitxml=effects.xml \
-            --cov-config=.forgejo/ci/coverage.ini --cov-report= --cov
+          uv run coverage report --rcfile=.forgejo/ci/coverage.ini --data-file=.coverage.fast
+
+      - name: Build the native compiler
+        id: seed
+        if: ${{ !cancelled() && steps.fast.outcome != 'skipped' }}
+        run: |
+          if [[ "$(uname -m)" != x86_64 ]]; then
+            printf '%s\n' 'Native parity requires a Linux x86-64 runner.' >&2
+            exit 1
+          fi
+          llvm=$(ldconfig -p | awk '$1 ~ /^libLLVM(-20|\.so\.20)/ && !found++ { print $NF }')
+          test -f "$llvm"
+          workspace=$(mktemp -d)
+          # Skip optional stage-zero folding. Native object optimization is tested separately.
+          uv run python -m src.frontend.build --with-runtime --llvm-library "$llvm" "$workspace/seed"
+          /bin/bash src/compiler/bootstrap/build-runtime.sh "$PWD" "$workspace/seed.runtime.asan.a" --sanitize=address
+          printf 'WORKSPACE=%s\nSEED=%s\nLLVM_LIBRARY=%s\n' "$workspace" "$workspace/seed" "$llvm" >> "$GITHUB_ENV"
+
+      # The native compiler builds every program. The trace records which compiler each test launches.
+      # One run shows all failures, and a failed fast test does not hide them.
+      - name: Run native tests
+        if: ${{ !cancelled() && steps.seed.outcome == 'success' }}
+        run: |
+          targets=(tests/packages tests/cli tests/formatter tests/linter tests/test_examples.py)
+          if [[ "$NATIVE" == true ]]; then
+            targets+=(tests/e2e)
+          fi
+          echo "CPUs: $(nproc), test processes: $TEST_JOBS"
+          SIGIL_STANDALONE_E2E="$SEED" SIGIL_STANDALONE_PACKAGES="$SEED" \
+            SIGIL_RUNTIME_ARCHIVE="$SEED.runtime.a" SIGIL_ASAN_LOG=asan-runs.log \
+            uv run python -m pytest -p tests.benchmarks.native.trace_compiler "${targets[@]}" -m "not performance" \
+            -n "$TEST_JOBS" -q -rs --durations=20 --junitxml=effects.xml
 
       - name: Verify effects test execution
         if: env.NATIVE == 'true'
@@ -180,75 +215,24 @@ jobs:
           assert not unknown, f"AddressSanitizer runs are not collected effects tests: {unknown[:5]}"
           PY
 
-      - name: Verify native Python subprocess coverage
-        if: env.NATIVE == 'true'
-        run: |
-          uv run python - <<'PY'
-          import ast
-          from pathlib import Path
-
-          from coverage import CoverageData
-
-          cli = Path("src/main.py")
-          entry = next(
-              (
-                  node
-                  for node in ast.parse(cli.read_text(encoding="utf-8")).body
-                  if isinstance(node, ast.If) and ast.unparse(node.test) == "__name__ == '__main__'"
-              ),
-              None,
-          )
-          data = CoverageData(basename=".coverage.native")
-          data.read()
-          if entry is None or entry.body[0].lineno not in (data.lines(cli.as_posix()) or []):
-              raise SystemExit("Native coverage did not record the python -m src.main subprocess entry point")
-          PY
-
-      - name: Report combined Python coverage
-        run: |
-          data=(.coverage.fast)
-          if [[ -f .coverage.native ]]; then data+=(.coverage.native); fi
-          uv run coverage combine --rcfile=.forgejo/ci/coverage.ini "${data[@]}"
-          uv run coverage report --rcfile=.forgejo/ci/coverage.ini
-
       - name: Check native compiler parity and rebuild the nightly bundle
         run: |
-          if [[ "$(uname -m)" != x86_64 ]]; then
-            printf '%s\n' 'Native parity requires a Linux x86-64 runner.' >&2
-            exit 1
-          fi
-          llvm=$(ldconfig -p | awk '$1 ~ /^libLLVM(-20|\.so\.20)/ && !found++ { print $NF }')
-          test -f "$llvm"
-          workspace=$(mktemp -d)
-          trap 'rm -rf -- "$workspace"' EXIT
-          # Skip optional stage-zero folding. Native object optimization is tested separately.
-          uv run python -m src.frontend.build --with-runtime --llvm-library "$llvm" "$workspace/seed"
+          workspace=$WORKSPACE
+          llvm=$LLVM_LIBRARY
           # The fast selection has already checked both source variants with the Python reference.
-          SIGIL_NATIVE_FRONTEND="$workspace/seed" SIGIL_NATIVE_CODEGEN="$workspace/seed" \
-            SIGIL_RUNTIME_ARCHIVE="$workspace/seed.runtime.a" \
-            uv run pytest tests/frontend -q -rs -n auto --maxprocesses=4 \
+          SIGIL_NATIVE_FRONTEND="$SEED" SIGIL_NATIVE_CODEGEN="$SEED" \
+            SIGIL_RUNTIME_ARCHIVE="$SEED.runtime.a" \
+            uv run pytest tests/frontend -q -rs -n "$TEST_JOBS" --maxprocesses=4 \
               -k "not test_the_stage_zero_reference_accepts_the_native_sources" \
               --junitxml="$workspace/parity.xml"
-          # Trace the public CLI tests without enabling the Python frontend adapters.
-          SIGIL_STANDALONE_E2E="$workspace/seed" SIGIL_STANDALONE_PACKAGES="$workspace/seed" \
-            SIGIL_RUNTIME_ARCHIVE="$workspace/seed.runtime.a" \
-            uv run python -m pytest -p tests.benchmarks.native.trace_compiler -q \
-              tests/cli/test_emit.py tests/cli/test_entry.py tests/cli/test_verify.py tests/cli/test_sigil_command.py tests/cli/test_test_runner.py \
-              tests/formatter/test_fmt_command.py tests/linter/test_lint_command.py tests/linter/test_lint_fix.py \
-              --junitxml="$workspace/commands.xml"
-          SIGIL_STANDALONE_E2E="$workspace/seed" SIGIL_STANDALONE_PACKAGES="$workspace/seed" \
-            SIGIL_RUNTIME_ARCHIVE="$workspace/seed.runtime.a" \
-            uv run python -m pytest -p tests.benchmarks.native.trace_compiler -q -rs tests/packages \
-              --junitxml="$workspace/packages.xml"
-          uv run python .forgejo/ci/check-native-parity.py \
-            "$workspace/parity.xml" "$workspace/commands.xml" "$workspace/packages.xml"
+          uv run python .forgejo/ci/check-native-parity.py "$workspace/parity.xml" effects.xml effects.xml
           if [[ "$NATIVE" != true ]]; then
             exit 0
           fi
           bash .forgejo/ci/native-path.sh "$workspace/toolchain"
           export PATH="$workspace/toolchain"
           /bin/bash src/compiler/bootstrap/build-runtime.sh "$PWD" "$workspace/runtime.a"
-          /bin/bash src/compiler/bootstrap/rebuild.sh "$PWD" "$workspace/seed" "$workspace/runtime.a" "$llvm" "$workspace/compiler" --portable
+          /bin/bash src/compiler/bootstrap/rebuild.sh "$PWD" "$SEED" "$workspace/runtime.a" "$llvm" "$workspace/compiler" --portable
           /bin/bash src/compiler/bootstrap/build-runtime.sh "$PWD" "$workspace/compiler/sigil.runtime.asan.a" --sanitize=address
           revision=$(git rev-parse HEAD)
           epoch=$(git show -s --format=%ct "$revision")

@@ -368,14 +368,14 @@
                 return None
             let constant = self.bindings.get(index).integer_value
             return constant is not None ? constant : self.known_integers.get(index)
-        if node.kind == 'UnaryExpression' and (node.token.kind == '-' or node.token.kind == '+'):
+        if node.kind == 'UnaryExpression' and node.token.kind in ['-', '+', '~']:
             let operand = node.children.get(0)
             if node.token.kind == '-' and operand.kind == 'IntegerLiteral' and minimum_integer_magnitude(operand.value):
                 return int64.lowest()
             let inner = self.integer_constant(operand)
             if node.token.kind == '-' and inner is int64 and inner == int64.lowest():
                 return None
-            return node.token.kind == '+' or inner is None ? inner : -(inner ?? 0)
+            return node.token.kind == '+' or inner is None ? inner : node.token.kind == '~' ? ~(inner ?? 0) : -(inner ?? 0)
         if node.kind == 'BinaryExpression':
             let lhs = self.integer_constant(node.children.get(0))
             let rhs = self.integer_constant(node.children.get(1))

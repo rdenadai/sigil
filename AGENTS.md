@@ -109,8 +109,8 @@ docs/
 conftest.py    shared fixtures: lex, parse, find_first, find_all
 pyproject.toml requires-python >=3.13; deps: llvmlite
                dev: ruff, mypy, pytest, pytest-cov, pytest-xdist
-.forgejo/workflows/python-tests.yml  CI: ruff format-check + lint + pytest
-                                     (fast, then native in parallel, then performance)
+.forgejo/workflows/python-tests.yml  CI: ruff, mypy, fast pytest, native compiler build,
+                                     native tests in parallel (e2e nightly), performance
 ```
 
 The lexer, parser, analyzer, codegen and `main.py` entries above are the Python
@@ -370,6 +370,10 @@ programs there with `run_program`, `compile_program` or `run_with_asan` from
 program, and one prebuilt copy of the C runtime. Both otherwise take most of
 each test. `test_example_programs.py` keeps the shipped `python -m src.main`
 path covered.
+
+CI runs these tests against the native compiler, not the Python one, so they
+must pass with `SIGIL_STANDALONE_E2E` set. See
+[Python CI](.forgejo/ci/README.md) for the commands.
 
 `run_with_asan` runs the program a second time, with AddressSanitizer for the
 program and the C runtime, and UndefinedBehaviorSanitizer for the C runtime.

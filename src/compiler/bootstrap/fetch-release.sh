@@ -13,9 +13,21 @@ metadata="$bootstrap/release.txt"
 field() { sed -n "s/^$1=//p" "$metadata"; }
 version=$(field version)
 url=$(field url)
-digest=$(field sha256)
 revision=$(field revision)
-for name in version url sha256 revision; do
+digest_field=sha256
+case ${SIGIL_RELEASE_LLVM:-21} in
+21) ;;
+20)
+    url=${url%.tar.gz}-llvm20.tar.gz
+    digest_field=sha256_llvm20
+    ;;
+*)
+    printf '%s\n' 'SIGIL_RELEASE_LLVM is 21 or 20.' >&2
+    exit 2
+    ;;
+esac
+digest=$(field "$digest_field")
+for name in version url "$digest_field" revision; do
     if [[ -z $(field "$name") ]]; then
         printf '%s has no %s. Fill it from the published release.\n' "$metadata" "$name" >&2
         exit 2

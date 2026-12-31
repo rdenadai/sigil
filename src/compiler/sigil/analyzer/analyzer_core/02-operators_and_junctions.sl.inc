@@ -12,7 +12,7 @@
     fn literal_arithmetic(self, node: Node) -> bool:
         if node.kind in ['FloatLiteral', 'IntegerLiteral']:
             return true
-        if node.kind == 'Parenthesized' or node.kind == 'UnaryExpression' and node.token.kind in ['+', '-']:
+        if node.kind == 'Parenthesized' or node.kind == 'UnaryExpression' and node.token.kind in ['+', '-', '~']:
             return self.literal_arithmetic(node.children.get(0))
         return (node.kind == 'BinaryExpression' and node.token.kind in ['+', '-', '*', '/', '//', '%', '**'] and
                 self.literal_arithmetic(node.children.get(0)) and self.literal_arithmetic(node.children.get(1)))
@@ -646,7 +646,7 @@
             return self.place_number_operand(node, actual, target)
         let chain: list[Node] = []
         let literal_node = node
-        loop literal_node.kind == 'Parenthesized' or literal_node.kind == 'UnaryExpression' and literal_node.token.kind in ['-', '+']:
+        loop literal_node.kind == 'Parenthesized' or literal_node.kind == 'UnaryExpression' and literal_node.token.kind in ['-', '+', '~']:
             chain.append(literal_node)
             literal_node := literal_node.children.get(0)
         let integer = literal_node.kind == 'IntegerLiteral'
@@ -699,7 +699,7 @@
 
     fn comparison_literal(self, operand: Node) -> bool:
         let item = operand
-        loop item.kind == 'Parenthesized' or item.kind == 'UnaryExpression' and item.token.kind in ['+', '-']:
+        loop item.kind == 'Parenthesized' or item.kind == 'UnaryExpression' and item.token.kind in ['+', '-', '~']:
             item := item.children.get(0)
         return item.kind in ['IntegerLiteral', 'FloatLiteral'] or self.is_numeric_choice(item, 'float64')
 

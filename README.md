@@ -95,7 +95,7 @@ There is more: [protocols](docs/lang/03-advanced/02-protocols.md),
 ## Install
 
 The compiler runs on Linux x86-64. You need Git, curl, binutils, a C compiler
-(`cc`), and the shared libraries of [LLVM](https://releases.llvm.org/) 20, libuv 1
+(`cc`), and the shared libraries of [LLVM](https://releases.llvm.org/) 21 or 20, libuv 1
 and OpenSSL 3. Programs with `std.files.gzip` or `std.files.archive` also need
 zlib, and those with `std.data.sqlite` need SQLite.
 
@@ -108,7 +108,8 @@ sigil run sigil/docs/examples/01-basics/02-variables.sl
 
 The script downloads the release pinned in
 [`release.txt`](src/compiler/bootstrap/release.txt), checks its SHA-256 and
-source revision, and installs it in `build/installed`. To use another
+source revision, and installs it in `build/installed`. It downloads the build for
+LLVM 21; set `SIGIL_RELEASE_LLVM=20` for the one for LLVM 20. To use another
 installation, set `SIGIL_TOOLCHAIN` to its absolute directory. To install a
 bundle that you built, see the [bootstrap guide](src/compiler/bootstrap/README.md).
 

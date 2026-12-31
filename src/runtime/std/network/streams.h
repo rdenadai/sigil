@@ -31,7 +31,9 @@ typedef struct {
 
 static inline failure failed(cause why, const char *operation, const char *reason) {
     failure result = {.happened = 1, .why = why};
-    snprintf(result.message, sizeof(result.message), "%s: %s", operation, reason);
+    /* A long reason is cut at the size of the message, which is enough to report it. */
+    if (snprintf(result.message, sizeof(result.message), "%s: %s", operation, reason) < 0)
+        result.message[0] = '\0';
     return result;
 }
 

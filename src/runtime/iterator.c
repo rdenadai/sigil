@@ -179,7 +179,7 @@ static void *sigil_iterator_new(
     void (*release_source)(void *),
     uint64_t (*version)(const void *)
 ) {
-    struct SigilIterator *iterator = malloc(sizeof(*iterator));
+    struct SigilIterator *iterator = calloc(1, sizeof(*iterator));
     if (iterator == NULL) sigil_abort_oom();
     retain_source(source);
     iterator->source = source;
@@ -208,7 +208,7 @@ static void *sigil_iterator_new(
 
 void *sigil_range_iterator_new(int32_t start, int32_t stop, int32_t step, uint8_t inclusive) {
     if (step == 0) stop_at_zero_step();
-    struct SigilIterator *iterator = malloc(sizeof(*iterator));
+    struct SigilIterator *iterator = calloc(1, sizeof(*iterator));
     if (iterator == NULL) sigil_abort_oom();
     iterator->source = NULL;
     iterator->ops = NULL;
@@ -455,7 +455,7 @@ static void *sigil_adapter_new(void *source, const sigil_type_ops *ops, int64_t 
     adapter->environment = NULL;
     adapter->output_ops = ops;
     sigil_iterator_retain(source);
-    struct SigilIterator *iterator = malloc(sizeof(*iterator));
+    struct SigilIterator *iterator = calloc(1, sizeof(*iterator));
     if (iterator == NULL) {
         sigil_iterator_release(source);
         free(adapter);

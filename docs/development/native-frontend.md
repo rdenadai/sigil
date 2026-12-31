@@ -50,6 +50,11 @@ The Sigil compiler sources live under `src/compiler/sigil`, with separate direct
 for the lexer, parser, analyzer, code generator and driver. The bootstrap joins each module's
 numbered `.sl.inc` fragments in order in a temporary build workspace.
 
+Both preparers also generate `version_info.sl` for `sigil --version` from the
+version in `pyproject.toml` and the `SIGIL_SOURCE_REVISION` environment
+variable. See the [bootstrap README](../../src/compiler/bootstrap/README.md)
+for how the build scripts set it. The Python reference has no `--version`.
+
 Stage 0 joins the fragments in `src/frontend/build.py`. A native rebuild
 uses `src/compiler/bootstrap/prepare_sources.sl` for the same job. The test
 `test_the_stage_zero_reference_accepts_the_native_sources` checks whether
@@ -107,7 +112,7 @@ Python does not finish optimizing these sources. The native object commands opti
 their output, so stage 2 is.
 
 A compatible native seed can rebuild the compiler and its C runtime using
-Linux tools and LLVM 20. The rebuild compiles the source preparer in Sigil and
+Linux tools and LLVM 20 or 21. The rebuild compiles the source preparer in Sigil and
 checks that both compilers emit identical objects. Follow the native bootstrap
 instructions for the runtime headers and exact commands.
 [Native bootstrap](../../src/compiler/bootstrap/README.md)
@@ -116,7 +121,7 @@ instructions for the runtime headers and exact commands.
 
 On Linux x86-64, bootstrap with `--with-runtime` to package the C runtime
 archive beside the compiler. The [compiler itself](../../src/compiler/bootstrap/README.md#host-requirements)
-loads LLVM 20, libuv 1 and OpenSSL 3 libcrypto at startup.
+loads LLVM 20 or 21, libuv 1 and OpenSSL 3 libcrypto at startup.
 The bootstrap needs the development packages for
 libuv, OpenSSL, SQLite and zlib to build the complete archive. For executables
 and shared libraries, the compiler reads the ELF object’s symbols through the
