@@ -1,4 +1,5 @@
 #define _GNU_SOURCE
+#include "../portability.h"
 #include "channel.h"
 #include "port.h"
 #include "reply.h"
@@ -239,7 +240,7 @@ static void when_trapped(void (*close)(void)) {
 static const sigil_worker_hooks hooks = {in_worker, report, trap, cancel_own, leave, cancel_waits, when_trapped};
 
 /* A failure that generated code finds. A program without workers has the trap instruction here. */
-_Noreturn void sigil_worker_trap(void) {
+SIGIL_NORETURN void sigil_worker_trap(void) {
     if (in_worker()) trap();
     __builtin_trap();
 }

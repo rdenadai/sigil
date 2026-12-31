@@ -6,6 +6,7 @@
    its count has another owner, such as a variable of a module or a waiting Task; this one and all that it leads to
    are in use. The rest is unreachable. Anything the search does not understand counts as an owner. */
 
+#include "../portability.h"
 #include "../runtime_internal.h"
 
 typedef struct {
@@ -220,7 +221,7 @@ static int close_files(void) {
     return output;
 }
 
-static _Noreturn void search(void) {
+static SIGIL_NORETURN void search(void) {
     signal(SIGALRM, SIG_DFL);
     sigset_t alarms;
     sigemptyset(&alarms);

@@ -22,7 +22,7 @@ static inline int sigil_next_capacity(uint64_t capacity, uint64_t *next) {
 }
 
 /* End the process, also from a worker: no memory is left to report the end of one. */
-static inline _Noreturn void sigil_abort_oom(void) {
+static inline SIGIL_NORETURN void sigil_abort_oom(void) {
     fflush(stdout);
     fputs("Runtime error: out of memory\n", stderr);
     fflush(stderr);
@@ -56,7 +56,7 @@ static inline int sigil_in_worker(void) {
  * and `sigil_stop` ends the process with an exit status, or like abort. In a worker they end only the worker. */
 enum { SIGIL_ABORT = -1, SIGIL_TRAP = -2 };
 void sigil_report(const char *format, ...);
-_Noreturn void sigil_stop(int status);
+SIGIL_NORETURN void sigil_stop(int status);
 /* A position in the source: the name of the file, and the line and the column in the halves of a number. */
 typedef uint64_t sigil_place;
 void sigil_report_at(const char *file, sigil_place place, const char *format, ...);

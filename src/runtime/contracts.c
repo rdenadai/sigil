@@ -71,7 +71,7 @@ void sigil_contract_leave(const char *outer) {
 }
 
 /* `place` names the call of a `requires`, or the literal that an `invariant` rejects. */
-_Noreturn void sigil_contract_fail(const char *message, const char *place_name, const char *place, const char *blame) {
+SIGIL_NORETURN void sigil_contract_fail(const char *message, const char *place_name, const char *place, const char *blame) {
     if (place == NULL) {
         sigil_report("contract violated: %s\n  blame: %s", message, blame);
     } else {

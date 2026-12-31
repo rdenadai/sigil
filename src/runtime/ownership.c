@@ -65,7 +65,7 @@ void sigil_trap_report(const char *reason, const char *file, sigil_place place) 
 }
 
 /* An allocation of generated code failed. */
-_Noreturn void sigil_out_of_memory(void) {
+SIGIL_NORETURN void sigil_out_of_memory(void) {
     sigil_abort_oom();
 }
 

@@ -1,4 +1,5 @@
 #define _DEFAULT_SOURCE
+#include "../../portability.h"
 #include "stop.h"
 
 #include "../../tasks/tasks.h"
@@ -14,7 +15,7 @@
 
 /* Natives of std.system.process that end a service (SEP-069). */
 
-_Noreturn void sigil_process_exit(int32_t code);
+SIGIL_NORETURN void sigil_process_exit(int32_t code);
 
 /* wait_for_stop */
 
