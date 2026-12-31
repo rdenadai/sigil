@@ -157,3 +157,57 @@ def test_print_of_a_call_that_returns_none_is_rejected(native_codegen: Path, tmp
     )
     found = [(item["code"], item["message"]) for item in json.loads(check.stdout)["diagnostics"]]
     assert found == [("E0307", "print does not support argument type 'none'")]
+
+
+@pytest.mark.e2e
+def test_a_method_read_from_any_receiver_evaluates_it_once(native_codegen: Path, tmp_path: Path) -> None:
+    (tmp_path / "main.sl").write_text(
+        """record R:
+    items: list[int64]
+class K:
+    items: list[string] = [`a{1}b`]
+    name: string = `x{1}y`
+    fn run(self) -> None:
+        let a = self.items.len
+        let b = self.name.upper
+        print(a())
+        print(b())
+fn make() -> list[string]:
+    print('make')
+    return [`q{1}r`, `s{1}t`]
+fn text() -> string:
+    print('text')
+    return `he{1}llo`
+fn taker() -> Callable[int64]:
+    let h = R { items: [1, 2, 3] }
+    return h.items.len
+fn main() -> None:
+    let h = R { items: [1] }
+    let a = h.items.len
+    let b = make().len
+    let c = [1, 2].len
+    let d = 'ab'.upper
+    let e = (1.5).to_string
+    let f = text().upper
+    print('after')
+    print(a())
+    print(b())
+    print(b())
+    print(c())
+    print(d())
+    print(e(2))
+    print(f())
+    let t = taker()
+    print(t())
+    K().run()
+    for i in 0..3:
+        let m = make().contains
+        print(m('qr'))
+        let n = [`z{1}w`].len
+        print(n())
+""",
+        encoding="utf-8",
+    )
+    run = build_and_run(native_codegen, tmp_path)
+    expected = 'make\ntext\nafter\n1\n2\n2\n2\nAB\n1.50\nHE1LLO\n3\n1\nX1Y\nmake\nfalse\n1\nmake\nfalse\n1\nmake\nfalse\n1\n'
+    assert (run.returncode, run.stdout, run.stderr) == (0, expected, "")

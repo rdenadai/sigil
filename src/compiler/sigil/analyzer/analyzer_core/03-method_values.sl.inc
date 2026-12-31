@@ -113,8 +113,9 @@
 
     # A method that is read without a call is a function that calls it on the object, as in the reference:
     # `x.len` is `match x:` with one arm, `object => lambda => object.len()`.
-    fn bind_provided_method(self, node: Node, types: list[string], expected: string) -> string:
-        let member = node.children.get(0)
+    # `subject` is the object the method is read on. The match evaluates it once, where it is read.
+    fn bind_provided_method(self, node: Node, subject: Node, member: Node, written: string, types: list[string],
+                            expected: string) -> string:
         let token = member.token
         let parameters: list[Node] = []
         let arguments: list[Node] = []
@@ -128,15 +129,86 @@
             Node('Parameters', '', token, parameters), Node('ReturnType', '', token, []), Node('Block', '', token, [body]),
             Node('TypeParameters', '', token, []), Node('EffectList', '', token, []),
         ])
-        let owner = Node('Identifier', node.value, node.token, [])
-        let plain = `{node.value}.{member.value}`
-        let written = types.len() == 0 ? plain : `{plain}(...)`
+        let label = types.len() == 0 ? written : `{written}(...)`
         node.kind := 'MatchExpression'
         node.value := ''
-        node.children := [owner, Node('MatchArm', '', token, [Node('IdentifierPattern', '$object', token, []), taken])]
+        node.children := [subject, Node('MatchArm', '', token, [Node('IdentifierPattern', '$object', token, []), taken])]
         let result = self.expression_type(node, expected)
-        self.method_value_reads.set(purity_site(node), written)
+        self.method_value_reads.set(purity_site(node), label)
         return result
+
+    # Whether the compiler provides a method with this name for some kind of value.
+    fn provided_method_name(self, name: string, token: Token) -> bool:
+        let known = self.provided_names.get(name)
+        if known is bool:
+            return known
+        let element = 'int64'
+        let kinds = ['string', 'bytes', element, 'float64', 'complex',
+                     self.records.apply_type('list', [element]), self.records.apply_type('array', [element]),
+                     self.records.apply_type('set', [element]), self.records.apply_type('map', ['string', element]),
+                     self.records.apply_type('Matrix', ['float64'])]
+        let found = false
+        for kind in kinds:
+            if self.provided_parameters(kind, name, token) is list[string]:
+                found := true
+                break
+        self.provided_names.set(name, found)
+        return found
+
+    # A method of a value that was analyzed as `kind`, read without a call: `make().len`.
+    fn bind_receiver_method(self, node: Node, subject: Node, member: Node, written: string, kind: string,
+                            expected: string) -> Option[string]:
+        if member.kind != 'ClassMemberAccess' or member.children.len() != 0:
+            return None
+        let types = self.provided_parameters(kind, member.value, member.token)
+        if types is not list[string]:
+            return None
+        if self.current_class != '' and self.lambda_capture_problem(subject, []) != '' and self.can_hold_receiver(kind):
+            self.error(node.token, 'E0381',
+                       `The method '{member.value}' cannot be a value here: it would remember self, and an object that keeps it would never be freed`,
+                       help='Make the value outside of the class, from a variable that has the object')
+            return ''
+        self.analyzed_subject := subject
+        self.analyzed_kind := kind
+        return self.bind_provided_method(node, subject, member, written, types, expected)
+
+    # `h.items.len`: the object is all of the chain before the method. It is analyzed first, to find
+    # its type. When the name is not a provided method of that type, the analysis leaves no trace.
+    fn chain_method_value(self, node: Node, expected: string) -> Option[string]:
+        let links: list[Node] = []
+        let current = node
+        loop current.children.len() == 1 and current.children.get(0).kind == 'ClassMemberAccess':
+            current := current.children.get(0)
+            links.append(current)
+        if links.len() < 2 or current.children.len() != 0:
+            return None
+        let member = links.remove(links.len() - 1)
+        if not self.provided_method_name(member.value, member.token):
+            return None
+        let names = [node.value]
+        for link in links:
+            names.append(link.value)
+        names.append(member.value)
+        let children: list[Node] = []
+        for index in 0..links.len():
+            let link = links.get(links.len() - 1 - index)
+            let copy = Node(link.kind, link.value, link.token, children)
+            children := [copy]
+        let subject = Node(node.kind, node.value, node.token, children)
+        let errors = self.errors.len()
+        let annotations = self.annotations.len()
+        let unsupported = self.unsupported
+        let kind = self.expression_type(subject)
+        if kind != '' and self.errors.len() == errors:
+            let bound = self.bind_receiver_method(node, subject, member, '.'.join(names), kind, expected)
+            if bound is string:
+                return bound
+        self.unsupported := unsupported
+        loop self.errors.len() > errors:
+            self.errors.remove(self.errors.len() - 1)
+        loop self.annotations.len() > annotations:
+            self.annotations.remove(self.annotations.len() - 1)
+        return None
 
     fn class_method_value(self, node: Node, receiver: string, member: Node, binding: int64, owner: ClassLayout,
                           method: ClassMethod, on_class: bool, expected: string = '') -> string:
