@@ -1,10 +1,10 @@
 # Rebuild the native compiler
 
-This Linux x86-64 bootstrap uses a previously built native Sigil compiler, its compatible C runtime archive, LLVM 20 and the platform C linker. Use a versioned seed obtained from a trusted build. The current seed can be produced using the stage-0 command in [native-frontend.md](../../../docs/development/native-frontend.md).
+This Linux x86-64 bootstrap uses a previously built native Sigil compiler, its compatible C runtime archive, LLVM 20 or 21 and the platform C linker. Use a versioned seed obtained from a trusted build. The current seed can be produced using the stage-0 command in [native-frontend.md](../../../docs/development/native-frontend.md).
 
 ### Host requirements
 
-The Linux x86-64 compiler itself loads the LLVM 20 shared library, libuv 1
+The Linux x86-64 compiler itself loads the LLVM 20 or 21 shared library, libuv 1
 and OpenSSL 3 libcrypto in addition to the system C and math libraries.
 These shared libraries must be available even for `sigil check`. The
 package manager uses libcrypto for checksums. To inspect the exact shared
@@ -39,6 +39,24 @@ The seed must be able to compile the current source and use the selected runtime
 
 Append `--portable` to omit the build machine's LLVM directory from the installed executable. The two bootstrap stages find the selected LLVM library during the build. The installed compiler uses the system library search path, so the target machine must supply the same LLVM shared-library ABI. If LLVM is installed in a private directory, include that directory in `LD_LIBRARY_PATH` when running the installed compiler.
 
+The installed compiler reports what it was built from.
+
+```sh
+$ sigil --version
+sigil 0.1.0
+commit: 0123456789abcdef0123456789abcdef01234567
+LLVM: 20.1.2
+```
+
+The version comes from `pyproject.toml`, the only place that states it. The
+source preparer embeds it with the commit named by `SIGIL_SOURCE_REVISION`.
+`rebuild.sh` and the stage-0 bootstrap read the commit of the checkout when
+the variable is unset, and add `-dirty` when `src` or `pyproject.toml` differ
+from it. A source tree without `.git` reports `unknown` unless the caller
+sets the variable, as `validate.sh` does. The LLVM line is the version of
+the shared library that the running compiler loaded. `sigilc --version`
+prints the same with its own name.
+
 A portable install can be packaged with GNU tar, gzip, and binutils. Pass the source commit and timestamp followed by the output file. For a release, include the source revision and archive digest of the verified seed. The five-argument form remains available for a local build without a seed archive.
 
 ```sh
@@ -52,7 +70,7 @@ The checksummed `BUILD-INFO` file records the target, LLVM shared library name
 and source revision. The isolated validation always includes `seed_revision` and
 `seed_sha256` and checks them after installation. Older seeds without these
 fields remain usable. The installer checks the compiler's ELF architecture
-and LLVM 20 dependency even for those archives.
+and LLVM 20 or 21 dependency even for those archives.
 
 Install a versioned seed from a new archive using the SHA-256 and source commit pinned by the trusted build or release metadata.
 

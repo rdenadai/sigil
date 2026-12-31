@@ -66,7 +66,7 @@ export fn usage_problem(args: list[string], commands: list[string]) -> Option[st
         return failure('sigil', 'the following arguments are required: <command>')
     let command = args.get(0)
     if command.starts_with('-'):
-        if command in ['-h', '--help']:
+        if command in ['-h', '--help'] or (command == '--version' and args.len() == 1):
             return None
         return failure('sigil', 'the following arguments are required: <command>')
     if command not in commands:

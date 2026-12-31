@@ -9,6 +9,7 @@ import shutil
 import subprocess
 import sys
 from tempfile import TemporaryDirectory
+import tomllib
 
 from src.analyzer.c_symbols import C_HEADER_WORDS, RESERVED_C_SYMBOLS
 from src.cli.toolchain import LinkOptions, archive_command
@@ -16,7 +17,8 @@ from src.main import c_compiler, link_program, run_command
 from src.module_graph import STD_MODULE_ROOT
 from src.runtime_sources import RuntimeParts
 
-SOURCES = Path(__file__).resolve().parents[1] / "compiler" / "sigil"
+ROOT = Path(__file__).resolve().parents[2]
+SOURCES = ROOT / "src" / "compiler" / "sigil"
 
 _SOURCE_ESCAPE = str.maketrans({"\\": r"\\", "'": r"\'", "\n": r"\n", "\r": r"\r", "\t": r"\t", "\0": r"\0"})
 
@@ -31,6 +33,35 @@ def bundle_standard_sources(destination: Path) -> None:
         lines.append(f"        '{name}' => '{source}'")
     lines.append("        _ => None")
     (destination / "codegen_stdlib.sl").write_text("\n".join(lines) + "\n", encoding="utf-8")
+
+
+def bundle_version(destination: Path) -> None:
+    """Embed the version of pyproject.toml and the source commit that the build script names."""
+    version = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))["project"]["version"]
+    revision = os.environ.get("SIGIL_SOURCE_REVISION", "unknown")
+    (destination / "version_info.sl").write_text(
+        f"export fn compiler_version() -> string:\n    return '{version.translate(_SOURCE_ESCAPE)}'\n\n"
+        f"export fn source_revision() -> string:\n    return '{revision.translate(_SOURCE_ESCAPE)}'\n",
+        encoding="utf-8",
+    )
+
+
+def checkout_revision() -> str:
+    """The commit of the checkout, marked when the compiler sources differ from it."""
+    git = shutil.which("git")
+    if git is None or not (ROOT / ".git").exists():
+        return "unknown"
+    head = subprocess.run([git, "rev-parse", "HEAD"], cwd=ROOT, capture_output=True, text=True, check=False)
+    changed = subprocess.run(
+        [git, "status", "--porcelain", "--", "src", "pyproject.toml"],
+        cwd=ROOT,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    if head.returncode or changed.returncode:
+        return "unknown"
+    return head.stdout.strip() + ("-dirty" if changed.stdout else "")
 
 
 def prepare_sources(destination: Path, *, llvm: bool = False) -> None:
@@ -54,6 +85,7 @@ def prepare_sources(destination: Path, *, llvm: bool = False) -> None:
                         b"\n".join(fragment.read_bytes() for fragment in fragments)
                     )
     bundle_standard_sources(destination)
+    bundle_version(destination)
     runtime_names = " ".join(sorted(set(RESERVED_C_SYMBOLS) | {"sched_yield"}))
     header_words = " ".join(sorted(C_HEADER_WORDS))
     (destination / "analyzer_c_names.sl").write_text(
@@ -160,6 +192,8 @@ def main() -> int:
     if args.with_runtime and (args.llvm_library is None or not sys.platform.startswith("linux")):
         parser.error("--with-runtime requires --llvm-library on Linux")
 
+    if "SIGIL_SOURCE_REVISION" not in os.environ:
+        os.environ["SIGIL_SOURCE_REVISION"] = checkout_revision()
     output = args.output.absolute()
     build_env = os.environ.copy()
     build_env.pop("SIGIL_NATIVE_FRONTEND", None)
