@@ -79,8 +79,9 @@ export fn multiply[T](a: Matrix[T], b: Matrix[T]) -> Result[Matrix[T], MatrixErr
 export fn divide[T, Q](a: Matrix[T], b: Matrix[T]) -> Result[Matrix[Q], MatrixError]:
     return combine[Q, T]('matrix.divide', 3, a, b)
 
-export fn matmul[T](a: Matrix[T], b: Matrix[T]) -> Result[Matrix[T], MatrixError]:
-    return product[T]('matrix.matmul', a, b)
+# Q is int32 for bytes, and T for the rest. The compiler fills it in.
+export fn matmul[T, Q](a: Matrix[T], b: Matrix[T]) -> Result[Matrix[Q], MatrixError]:
+    return product[Q, T]('matrix.matmul', a, b)
 
 # In these functions a number stands for a matrix without an axis, so it goes with every element.
 export fn minimum[T](a: Matrix[T], b: Matrix[T]) -> Matrix[T]:

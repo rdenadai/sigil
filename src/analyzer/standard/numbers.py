@@ -76,7 +76,7 @@ FUNCTIONS: Natives = {
             "sigil_matrix_combine",
         ),
         "product": (
-            {"operation": STRING, "left": MatrixType(T), "right": MatrixType(T)},
+            {"operation": STRING, "left": MatrixType(_V), "right": MatrixType(_V)},
             _MATRIX_RESULT,
             "sigil_matrix_product",
         ),

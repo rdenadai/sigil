@@ -32,7 +32,7 @@
             if result.len() != 2:
                 return Err(unsupported(member))
             let dtype = self.matrix_dtype(matrix_element_kind(result.get(0)))
-            if dtype < 0 or dtype > 5:
+            if dtype < 0 or dtype > 6:
                 return Err(unsupported(member))
             let ty = self.layouts.llvm_type(kind)
             let slot = self.matrix_result_slot(ty)

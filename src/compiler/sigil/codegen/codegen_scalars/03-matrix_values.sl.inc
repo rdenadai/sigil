@@ -17,7 +17,7 @@
     fn matrix_literal(self, node: Node, kind: string) -> Result[Operand, CodegenError]:
         let element = matrix_element_kind(kind)
         let dtype = self.matrix_dtype(element)
-        if dtype < 0 or dtype > 5:
+        if dtype < 0 or dtype > 6:
             return Err(unsupported(node))
         let count = node.children.len() - 1
         let shape = node.children.get(count).value
@@ -100,7 +100,7 @@
     fn matrix_from_scalar(self, operand: Operand, kind: string, node: Node) -> Result[Operand, CodegenError]:
         let element = matrix_element_kind(kind)
         let dtype = self.matrix_dtype(element)
-        if dtype < 0 or dtype > 5:
+        if dtype < 0 or dtype > 6:
             return Err(unsupported(node))
         let place = self.entry_slot(self.layouts.element_storage_type(element))
         self.store_element(place, element, try self.coerce(operand, element, node))
