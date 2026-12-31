@@ -44,7 +44,12 @@ sigil build --optimize --build-dir build path/to/project
 sigil check --format=json path/to/project/src/main.sl
 sigil test --seed 466 --cases 100 tests/properties
 sigilc --check --format=json path/to/project/src/main.sl
+sigil --version
 ```
+
+`--version`, on both commands, prints the version from the project metadata,
+the source commit and the version of the loaded LLVM library. The first two
+are fixed at build time.
 
 Support the existing registry, Git and local sources, script and workspace
 dependencies, offline resolution and publish commands. Read previously written
@@ -212,3 +217,9 @@ latest evidence and rollout work in [issue #466](https://git.rdenadai.dev/rdenad
   Distinguish locked fetches in the trace, run downstream C clients and
   verify that a failed installation preserves both versions for rollback.
   The package format and the choice of rollback version are unchanged.
+
+### Update — 2026-12-31
+
+- Add `--version` to the native commands, so that a release and a bug report
+  can name the compiler and its source commit. Existing commands and the
+  bundle format are unchanged.

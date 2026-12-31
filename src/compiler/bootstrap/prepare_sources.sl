@@ -42,6 +42,20 @@ fn copy_stage(stage: string, destination: string) -> Result[None, IoError]:
                 try fs.write_text(path.join(destination, `{name}.sl`), '\n'.join(pieces))
     return Ok(None)
 
+fn project_version(manifest: string) -> string:
+    for line in manifest.split('\n'):
+        if line.starts_with('version = "'):
+            return line.split('"').get(1)
+    return 'unknown'
+
+# The version has one source, pyproject.toml. The build script names the source commit.
+fn bundle_version(root: string, destination: string) -> Result[None, IoError]:
+    let version = project_version(try fs.read_text(path.join(root, 'pyproject.toml')))
+    let revision = env.get('SIGIL_SOURCE_REVISION') ?? 'unknown'
+    let lines = ['export fn compiler_version() -> string:', `    return '{escaped_source(version)}'`, '',
+                 'export fn source_revision() -> string:', `    return '{escaped_source(revision)}'`, '']
+    return fs.write_text(destination, '\n'.join(lines))
+
 fn prepare(root: string, destination: string) -> Result[None, IoError]:
     try fs.make_dir(destination)
     let source = path.join(root, 'src/compiler/sigil')
@@ -49,6 +63,7 @@ fn prepare(root: string, destination: string) -> Result[None, IoError]:
         if fs.is_dir(stage):
             try copy_stage(stage, destination)
     try bundle_standard_sources(path.join(root, 'src/std'), path.join(destination, 'codegen_stdlib.sl'))
+    try bundle_version(root, path.join(destination, 'version_info.sl'))
     return copy_bytes(path.join(root, 'src/compiler/bootstrap/analyzer_c_names.sl'), path.join(destination, 'analyzer_c_names.sl'))
 
 fn main() -> int32:
