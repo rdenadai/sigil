@@ -27,6 +27,7 @@ repo="$output/source"
 bootstrap="$repo/src/compiler/bootstrap"
 export LD_LIBRARY_PATH="$llvm_directory${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
 export XDG_CACHE_HOME="$output/cache"
+export SIGIL_SOURCE_REVISION="$revision"
 unset SIGIL_RUNTIME_ARCHIVE SIGIL_SANITIZED_RUNTIME_ARCHIVE PYTHONHOME PYTHONPATH VIRTUAL_ENV
 
 bash "$bootstrap/install-bundle.sh" "$seed_archive" "$3" "$4" "$output/seed"

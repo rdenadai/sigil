@@ -18,6 +18,18 @@ output=$(realpath -e -- "$5")
 workspace=$(mktemp -d -- "$output/.bootstrap.XXXXXXXX")
 trap 'rm -rf -- "$workspace"' EXIT
 export SIGIL_RUNTIME_ARCHIVE="$runtime"
+# The compiler reports this commit with --version. An exported source tree has no .git, so its caller names it.
+if [[ -z ${SIGIL_SOURCE_REVISION:-} ]]; then
+    SIGIL_SOURCE_REVISION=unknown
+    if [[ -e "$repo/.git" ]]; then
+        SIGIL_SOURCE_REVISION=$(git -C "$repo" rev-parse HEAD)
+        changes=$(git -C "$repo" status --porcelain -- src pyproject.toml)
+        if [[ -n "$changes" ]]; then
+            SIGIL_SOURCE_REVISION+=-dirty
+        fi
+    fi
+fi
+export SIGIL_SOURCE_REVISION
 llvm_directory=$(dirname -- "$llvm")
 llvm_link=("--link-arg=$llvm" --link-arg=-Xlinker --link-arg=-rpath
     --link-arg=-Xlinker "--link-arg=$llvm_directory")

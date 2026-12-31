@@ -18,6 +18,7 @@ from native_build import finish_build, finish_tests, prepare_build, prepare_test
 from package_commands import is_package_command, package_command
 from parser_ast import Node
 from parser_core import Parser
+from version_command import version_text
 
 const COMMANDS = ['run', 'build', 'check', 'test', 'fmt', 'lint', 'new', 'fetch', 'add', 'remove', 'update', 'tree', 'publish']
 # The other programs of the compiler call these.
@@ -104,7 +105,7 @@ const stack_raised = raise_stack_limit()
 const packet = input_packet()
 fn known_command(name: string) -> bool:
     return name in ['build', 'run', 'check', 'test', 'fmt', 'lint', 'legacy', 'parse-wire',
-                    'semantic-wire', 'emit-object', 'compile-object', '-h', '--help'] or is_package_command(name)
+                    'semantic-wire', 'emit-object', 'compile-object', '-h', '--help', '--version'] or is_package_command(name)
 
 fn driver_arguments(args: list[string]) -> list[string]:
     if args.len() == 0:
@@ -145,6 +146,9 @@ fn compile_before_executor() -> int32:
     if args.len() == 1 and args.get(0) in ['-h', '--help']:
         print(help_text('sigil'))
         return 0
+    if args.len() == 1 and args.get(0) == '--version':
+        print(version_text('sigil'))
+        return 0
     if not known_command(args.get(0)):
         return 2
     if args.len() > 0 and args.get(0) == 'fmt':
@@ -180,7 +184,7 @@ const verification_plan = prepare_verification(command_args)
 
 async fn main() -> Result[None, Error]:
     let args = command_args
-    if args.len() == 0 or (args.len() == 1 and args.get(0) in ['-h', '--help']):
+    if args.len() == 0 or (args.len() == 1 and args.get(0) in ['-h', '--help', '--version']):
         process.exit(project_status)
     if args.get(0) == 'check' and wants_verification(args):
         process.exit(await finish_verification(verification_plan))

@@ -44,7 +44,12 @@ sigil build --optimize --build-dir build path/to/project
 sigil check --format=json path/to/project/src/main.sl
 sigil test --seed 466 --cases 100 tests/properties
 sigilc --check --format=json path/to/project/src/main.sl
+sigil --version
 ```
+
+`--version`, on both commands, prints the version from the project metadata,
+the source commit and the version of the loaded LLVM library. The first two
+are fixed at build time.
 
 Support the existing registry, Git and local sources, script and workspace
 dependencies, offline resolution and publish commands. Read previously written
@@ -219,3 +224,6 @@ yet the default. Refused shapes and diagnostic differences are tracked in
 
 - Record the result of the final validation of #657 and the decision to publish v0.1.0 before the native
   compiler becomes the default, because the default changes only after a published artifact passes.
+- Add `--version` to the native commands, so that a release and a bug report
+  can name the compiler and its source commit. Existing commands and the
+  bundle format are unchanged.
