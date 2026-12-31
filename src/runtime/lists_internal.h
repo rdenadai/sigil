@@ -13,6 +13,7 @@ struct sigil_list {
     uint64_t capacity;
     uint64_t mutation_version;
     uint8_t frozen;
+    uint8_t inside; /* the block of the list also holds its first storage */
     uint32_t held;
     sigil_type_ops ops;
     uint8_t *data;
@@ -39,6 +40,31 @@ static inline void sigil_list_drop(const sigil_list *list) {
     sigil_list *held = (sigil_list *)list;
     --held->held;
     sigil_list_release(held);
+}
+
+/* A short list keeps the elements that it is made with in its own block, so that a literal or a copy is one allocation.
+ * That storage is never freed or reallocated alone: a list that outgrows it moves to storage of its own. */
+#define SIGIL_LIST_INSIDE_BYTES 128
+#define SIGIL_LIST_INSIDE_OFFSET \
+    ((sizeof(sigil_list) + _Alignof(max_align_t) - 1) / _Alignof(max_align_t) * _Alignof(max_align_t))
+
+static inline int sigil_list_data_inside(const sigil_list *list) {
+    return list->inside && list->data == (const uint8_t *)list + SIGIL_LIST_INSIDE_OFFSET;
+}
+
+static inline void sigil_list_free_data(sigil_list *list) {
+    if (!sigil_list_data_inside(list)) free(list->data);
+}
+
+/* An empty list block, with room in it for `length` elements when they are few; `data` points there, or is null. */
+static inline sigil_list *sigil_list_block(const sigil_type_ops *ops, uint64_t length) {
+    uint8_t inside = length != 0 && ops->alignment <= _Alignof(max_align_t) &&
+                     length <= SIGIL_LIST_INSIDE_BYTES / ops->size;
+    sigil_list *list = calloc(1, inside ? SIGIL_LIST_INSIDE_OFFSET + (size_t)(length * ops->size) : sizeof(*list));
+    if (list == NULL) return NULL;
+    list->inside = inside;
+    if (inside) list->data = (uint8_t *)list + SIGIL_LIST_INSIDE_OFFSET;
+    return list;
 }
 
 static inline uint8_t *sigil_list_at(const sigil_list *list, uint64_t index) {
