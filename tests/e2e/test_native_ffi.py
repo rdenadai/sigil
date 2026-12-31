@@ -29,6 +29,7 @@ from src.runtime_sources import (
     property_runtime_inputs,
     regex_runtime_inputs,
     matrix_runtime_inputs,
+    platform_runtime_inputs,
     shared_memory_inputs,
     sqlite_runtime_inputs,
     tls_runtime_inputs,
@@ -370,6 +371,7 @@ def test_reserved_runtime_symbols_match_the_runtime(tmp_path: Path) -> None:
         *password_runtime_inputs(),
         *gzip_runtime_inputs(),
         *sqlite_runtime_inputs(),
+        *platform_runtime_inputs(),
     ]
     compiled = subprocess.run(["cc", "-c", *sources], cwd=tmp_path, capture_output=True, text=True, timeout=120)
     if compiled.returncode != 0:
