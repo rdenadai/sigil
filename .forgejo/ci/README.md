@@ -7,34 +7,52 @@ When updating Node.js, take the per-architecture archive hashes from its
 official release's `SHASUMS256.txt`. For action updates, resolve the public
 release tag to a commit and check that Forgejo's action mirror has it.
 
-Pull requests run the compiler parity suite and skip the full E2E selection (`-m "e2e and not performance"`), the
-slowest step, and the checks that read their results. A merge into `main` starts
-no run. The nightly schedule and manual runs take the native tests, so a native
-regression can stay on `main` until the next of them. Run the native tests a
-change touches locally before opening its pull request, and start a run by hand
-after a group of merges.
+Every compiler CI run checks Ruff and mypy, runs the fast Python tests and
+builds the stage-zero compiler, unoptimized, with its runtime and its
+AddressSanitizer archive. The native tests then run against that compiler:
+`tests/packages`, `tests/cli`, `tests/formatter`, `tests/linter` and
+`tests/test_examples.py` on pull requests, and `tests/e2e` as well on the
+nightly schedule and on manual runs. The fast selection leaves those
+directories out. Python is the test harness there, not the compiler under
+test; only the tests that mock the Python toolchain still run it. A merge into
+`main` starts no run, so a native regression in `tests/e2e` can stay on `main`
+until the next scheduled or manual run. Run the native tests a change touches
+locally before opening its pull request, and start a run by hand after a group
+of merges. Only Linux x86-64 is supported.
+
+To run the same selection locally, with `<out>` a new path:
+
+```sh
+uv run python -m src.frontend.build --with-runtime --llvm-library <libLLVM 20> <out>
+bash src/compiler/bootstrap/build-runtime.sh "$PWD" <out>.runtime.asan.a --sanitize=address
+SIGIL_STANDALONE_E2E=<out> SIGIL_STANDALONE_PACKAGES=<out> SIGIL_RUNTIME_ARCHIVE=<out>.runtime.a \
+  uv run pytest tests/e2e tests/packages tests/cli tests/formatter tests/linter tests/test_examples.py \
+  -m "not performance" -n 8
+```
+
+The runner shares its machine with the Forgejo server. Test processes and
+runtime compile jobs are two less than the CPUs of the container, at most 8.
 
 The fast tests check the compiler sources with and without LLVM using the
-Python reference. On Linux x86-64 every compiler CI run then builds the
-stage-zero compiler, unoptimized, and its runtime. It runs the remaining tests under
-`tests/frontend` with the native adapters selected. The [report check](check-native-parity.py)
-requires representative parser, analyzer, linker and bootstrap cases. Only
-the unwritable-lock test may skip, and only if the runner can write to a
-read-only directory. Unsupported architectures fail this step explicitly.
+Python reference. After the native tests, the job runs the remaining tests
+under `tests/frontend` with the native adapters selected. The
+[report check](check-native-parity.py) requires representative parser,
+analyzer, linker and bootstrap cases. Only the unwritable-lock test may skip,
+and only if the runner can write to a read-only directory. Unsupported
+architectures fail the build step explicitly.
 
-The CLI selection runs separately with the Python frontend adapters unset.
 The [pytest tracer](../../tests/benchmarks/native/trace_compiler.py) records
-which executable each test launches. CI requires direct native calls for
+which executable each native test launches. CI requires direct native calls for
 selected legacy and modern commands, C headers and library errors, verification,
 project creation, test discovery, formatting and lint diagnostics. Tests
 that mock the Python toolchain exercise the reference only and cannot
 satisfy these requirements.
 
-The package suite runs with the same tracer and records a separate report.
-CI checks for native launches when editing dependencies, reading or refreshing
-locks, rejecting a changed cache, resolving workspace members and publishing
-to a local test index. A regular fetch cannot satisfy a required locked
-fetch. The fixtures use temporary repositories and caches.
+The same report covers packages. CI checks for native launches when editing
+dependencies, reading or refreshing locks, rejecting a changed cache, resolving
+workspace members and publishing to a local test index. A regular fetch cannot
+satisfy a required locked fetch. The fixtures use temporary repositories and
+caches.
 
 On Linux x86-64 the scheduled and manual builds also exercise the installed
 bundle. Python produces the initial compiler. From that point the job uses
@@ -49,13 +67,16 @@ from a trusted archive instead. It uses the same restricted toolchain and
 downstream checks and verifies the seed digest and revision. Only this path
 validates rebuilding without Python from the start.
 
-Fast and native tests write separate Python coverage data files. Coverage.py
-instruments spawned Python compiler processes, including those launched and
-forked by native-test workers. Before combining the data, CI checks that native coverage
-recorded the `python -m src.main` entry point, which importing `src.main` does
-not execute. CI reports combined Python coverage in the job log. Compiler
+Only the fast tests measure Python coverage, and CI reports it in the job log.
+Coverage.py also instruments the Python compiler processes they spawn. The
+native tests collect none, because the compiler they test is not Python. The
+report therefore misses the lines of `src/` that only the end-to-end programs
+and the package, CLI, formatter, linter and example tests reached, and no step
+checks any more that a `python -m src.main` subprocess was traced. No CI run
+executes the end-to-end programs with the Python compiler. Compiler
 and native execution performance tests run in separate steps without
-instrumentation. ASan execution has its own check.
+instrumentation, still with the Python compiler. ASan execution has its own
+check.
 
 Run the mypy gate locally with `uv run python .forgejo/ci/check-mypy.py`.
 The initial baseline records 5,728 errors from mypy 1.18.2 at `baab3d2`.
