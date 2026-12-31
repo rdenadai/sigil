@@ -45,7 +45,7 @@
             try self.define_local_callable(routine, kind, captures)
         let name = routine.label.slice(1, routine.label.len())
         let environment = self.capture_environment(name, captures.shape, captures.values)
-        self.closure_captures.set(routine.label, captures)
+        self.record_closure(routine.label, captures)
         self.bind_local_callable(node.value, self.packed_callable(kind, routine.label, environment), routine)
         self.track_local_suspension(node, kind, parameters, body, captures)
         return Ok(None)

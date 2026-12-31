@@ -196,6 +196,7 @@
                 self.effect_lambda_signature(node, child, kind)
             self.bind(node.value, try self.convert(operand, kind, child), effect_lambda=lambda_signature,
                       effect_factory=factory_signature is Signature)
+            self.alias_frame_value(node.value, child)
             if operand.kind != kind and self.layouts.protocol_layout(kind) is LoweredProtocol:
                 let slot = self.values.get(node.value)
                 if slot is StorageSlot and self.layouts.object_layout(operand.kind) is LoweredClass:

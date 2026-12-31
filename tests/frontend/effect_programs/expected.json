@@ -83,6 +83,10 @@
   "status": 0,
   "stdout": "155237\n"
  },
+ "closure_values": {
+  "status": 0,
+  "stdout": "14125\n"
+ },
  "cmpchain": {
   "status": 0,
   "stdout": "10301\n"
@@ -183,6 +187,18 @@
   "status": 0,
   "stdout": "124634\n"
  },
+ "function_parameter": {
+  "status": 0,
+  "stdout": "134835\n"
+ },
+ "function_parameters": {
+  "status": 0,
+  "stdout": "1443840\n"
+ },
+ "function_value": {
+  "status": 0,
+  "stdout": "134835\n"
+ },
  "heldstr": {
   "status": 0,
   "stdout": "2164834\n"
@@ -267,6 +283,14 @@
   "status": 0,
   "stdout": "2164834\n"
  },
+ "method_value": {
+  "status": 0,
+  "stdout": "11443704\n"
+ },
+ "method_value_mutated": {
+  "status": 0,
+  "stdout": "99136\n"
+ },
  "minus_const": {
   "status": 0,
   "stdout": "40928634\n"
@@ -326,6 +350,10 @@
  "recp": {
   "status": 0,
   "stdout": "124634\n"
+ },
+ "recursive_closure": {
+  "status": 0,
+  "stdout": "155237\n"
  },
  "recv": {
   "status": 0,
