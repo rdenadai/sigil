@@ -343,13 +343,37 @@
   "status": 0,
   "stdout": "1 2\n1 4\n3 2\n3 4\n10201\n"
  },
+ "reassigned_argument": {
+  "status": 0,
+  "stdout": "1562624\n"
+ },
+ "reassigned_destructured": {
+  "status": 0,
+  "stdout": "4264\n"
+ },
  "reassigned_function": {
   "status": 0,
   "stdout": "328\n"
  },
+ "reassigned_handled": {
+  "status": 0,
+  "stdout": "46\n"
+ },
+ "reassigned_method": {
+  "status": 0,
+  "stdout": "12812\n"
+ },
+ "reassigned_nested": {
+  "status": 0,
+  "stdout": "1496\n"
+ },
  "reassigned_parameter": {
   "status": 0,
   "stdout": "46960\n"
+ },
+ "reassigned_recursive": {
+  "status": 0,
+  "stdout": "18790242\n"
  },
  "reclit": {
   "status": 0,

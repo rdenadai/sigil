@@ -385,20 +385,42 @@ class BoundCallable:
         self.captures = captures
         self.inner = inner
 
+# A method value that a write can give: the thunk of its value, the method
+# that the thunk calls, and the receiver type.
+class WrittenMethod:
+    pub receiver: string
+    pub method: string
+    pub thunk: string
+    pub target: string
+
+    fn new(receiver: string, method: string, thunk: string, target: string):
+        self.receiver = receiver
+        self.method = method
+        self.thunk = thunk
+        self.target = target
+
 # The functions that the writes of one value can give it.
 class WrittenCallables:
-    pub closures: list[LocalCallable]
+    pub closures: list[BoundCallable]
     pub named: list[Signature]
+    pub methods: list[WrittenMethod]
 
-    fn new(closures: list[LocalCallable], named: list[Signature]):
+    fn new(closures: list[BoundCallable], named: list[Signature], methods: list[WrittenMethod]):
         self.closures = closures
         self.named = named
+        self.methods = methods
 
-    fn add_closure(self, declared: LocalCallable) -> None:
+    fn add_closure(self, held: BoundCallable) -> None:
         for known in self.closures:
-            if known.label == declared.label:
+            if known.declared.label == held.declared.label:
                 return
-        self.closures.append(declared)
+        self.closures.append(held)
+
+    fn add_method(self, method: WrittenMethod) -> None:
+        for known in self.methods:
+            if known.thunk == method.thunk and known.target == method.target:
+                return
+        self.methods.append(method)
 
 # A method value that was made in a frame: the local that keeps its receiver.
 record BoundMethod:
@@ -407,7 +429,7 @@ record BoundMethod:
 
 class ResumableFrames:
     # By routine label and parameter name.
-    pub bound: map[string, map[string, BoundCallable]] = {}
+    pub bound: map[string, map[string, WrittenCallables]] = {}
     pub keys: list[string] = []
     pub effects: set[string] = {}
     pub unframed: bool = false
@@ -512,8 +534,10 @@ class ScalarFunction:
     effect_catch_kind: string = ''
     values: map[string, StorageSlot] = {}
     local_callables: map[string, LocalCallable] = {}
-    # What a parameter that the routine writes held when it was called.
-    written_callables: map[string, BoundCallable] = {}
+    # What a parameter of a frame routine can hold, when it is not one known function.
+    written_callables: map[string, WrittenCallables] = {}
+    # The slot of each local function by name, also after its block ended.
+    declared_closures: map[string, StorageSlot] = {}
     # What each local function captured, by its label.
     closure_captures: map[string, LocalCaptures] = {}
     closure_inner: map[string, map[string, BoundCallable]] = {}

@@ -108,7 +108,8 @@
         if self.signatures.contains(qualified(self.scope, node.value)):
             return false
         return (node.value in frames.closures or
-                (frames.targets.len() != 0 or frames.closures.len() != 0) and node.value in frames.callables)
+                (frames.targets.len() != 0 or frames.closures.len() != 0 or frames.blocked) and
+                node.value in frames.callables)
 
     # `handle f()`, where f is a value: the computation is a function that only
     # returns the call, with the value and the arguments as its parameters.
@@ -236,7 +237,14 @@
         # A function that calls itself takes its own value as well.
         if self.names_itself(written.body, written.name):
             let alias = `@self{self.next_label()}`
-            self.values.set(alias, slot)
+            if self.local_callables.contains(slot.address):
+                self.values.set(alias, slot)
+            else:
+                # The value was picked at run time: keep it where it is known.
+                let own = self.entry_slot(CALLABLE_VALUE)
+                self.lines.append(`    store {CALLABLE_VALUE} {closure.value}, ptr {own}`)
+                self.local_callables.set(own, declared)
+                self.values.set(alias, StorageSlot { kind: closure_kind, address: own })
             parameters.append(Node('Parameter', written.name, node.token, []))
             kinds.append(closure_kind)
             arguments.append(Node('EffectValueRead', alias, node.token, []))
@@ -254,8 +262,8 @@
 
     # The parameters of a routine that this call fills with a local function,
     # so the calls of them inside its frame are known.
-    fn bound_callables(self, node: Node, routine: Signature) -> map[string, BoundCallable]:
-        let found: map[string, BoundCallable] = {}
+    fn bound_callables(self, node: Node, routine: Signature) -> map[string, WrittenCallables]:
+        let found: map[string, WrittenCallables] = {}
         if node.kind != 'CallExpression':
             return found
         for index in 0..node.children.len():
@@ -268,7 +276,12 @@
             let held = self.bound_value(slot.address)
             let name = routine.parameters.get(index).value
             if held is BoundCallable:
-                found.set(name, held)
+                found.set(name, WrittenCallables([held], [], []))
+            else if callable_kind(slot.kind) and has_callable_user_effects(slot.kind):
+                let written = WrittenCallables([], [], [])
+                if (self.written_values(argument.value, slot.kind, written, {}) and
+                    (written.closures.len() != 0 or written.methods.len() != 0)):
+                    found.set(name, written)
         return found
 
     fn bound_value(self, address: string) -> Option[BoundCallable]:
@@ -294,14 +307,20 @@
                 inner.set(captures.names.get(index), held)
         self.closure_inner.set(label, inner)
 
-    fn bound_suffix(self, bound: map[string, BoundCallable]) -> string:
+    fn bound_suffix(self, bound: map[string, WrittenCallables]) -> string:
         let names = bound.keys()
         names.sort()
         let suffix = ''
         for name in names:
             let entry = bound.get(name)
-            if entry is BoundCallable:
-                let written = `{name}={entry.declared.label}`
+            if entry is WrittenCallables:
+                let written = `{name}=`
+                for held in entry.closures:
+                    written := `{written},{held.declared.label}`
+                for candidate in entry.named:
+                    written := `{written},{candidate.name}`
+                for method in entry.methods:
+                    written := `{written},{method.thunk}{method.target}`
                 suffix := `{suffix}.{encoding.hex(encoding.utf8(written))}`
         return suffix
 
@@ -310,14 +329,16 @@
         for name in bound.keys():
             let entry = bound.get(name)
             let slot = self.values.get(name)
-            if entry is BoundCallable and slot is StorageSlot:
-                let body = self.source_body
-                if body is list[Node] and self.assigns(body, name):
-                    self.written_callables.set(slot.address, entry)
-                    self.closure_captures.set(entry.declared.label, entry.captures)
-                    self.closure_inner.set(entry.declared.label, entry.inner)
+            let body = self.source_body
+            if entry is WrittenCallables and slot is StorageSlot and body is list[Node]:
+                if (entry.closures.len() == 1 and entry.named.len() == 0 and entry.methods.len() == 0 and
+                    not self.assigns(body, name)):
+                    self.install_bound(slot.address, entry.closures.get(0))
                 else:
-                    self.install_bound(slot.address, entry)
+                    self.written_callables.set(slot.address, entry)
+                    for held in entry.closures:
+                        self.closure_captures.set(held.declared.label, held.captures)
+                        self.closure_inner.set(held.declared.label, held.inner)
 
     fn assigns(self, body: list[Node], name: string) -> bool:
         for node in body:
@@ -343,9 +364,15 @@
     # when the name is used in a way that could bind it to something else.
     fn name_writes(self, body: list[Node], name: string, declared: list[Node], written: list[Node]) -> bool:
         for node in body:
-            if node.kind in ['DestructuringDeclaration', 'DestructuringAssignment']:
-                if self.names_itself([node], name):
+            if node.kind == 'DestructuringAssignment' and node.children.len() == 2:
+                let source = node.children.get(0)
+                if not self.destructured_writes(source, node.children.get(1), name, written):
                     return false
+                if not self.name_writes([source], name, declared, written):
+                    return false
+                continue
+            if node.kind == 'DestructuringDeclaration' and self.names_itself([node], name):
+                return false
             if node.kind == 'AssignmentExpression' and node.children.len() != 0:
                 let target = node.children.get(0)
                 if target.kind == 'Identifier' and target.value == name:
@@ -360,6 +387,21 @@
                 else if node.kind not in ['Identifier', 'CallExpression']:
                     return false
             if not self.name_writes(node.children, name, declared, written):
+                return false
+        return true
+
+    # `(f, g) := (a, b)` writes by position. Any other source is not known.
+    fn destructured_writes(self, source: Node, pattern: Node, name: string, written: list[Node]) -> bool:
+        if not self.names_itself([pattern], name):
+            return true
+        if (pattern.kind != 'TuplePattern' or source.kind != 'TupleLiteral' or
+            pattern.children.len() != source.children.len()):
+            return false
+        for index in 0..pattern.children.len():
+            let part = pattern.children.get(index)
+            if part.kind == 'IdentifierPattern' and part.value == name:
+                written.append(source.children.get(index))
+            else if self.names_itself([part], name):
                 return false
         return true
 
@@ -378,10 +420,15 @@
         if not self.name_writes(body, name, declared, written):
             return false
         let initial = self.written_callables.get(slot.address)
-        if initial is BoundCallable:
+        if initial is WrittenCallables:
             if declared.len() != 0:
                 return false
-            found.add_closure(initial.declared)
+            for held in initial.closures:
+                found.add_closure(held)
+            for candidate in initial.named:
+                found.named.append(candidate)
+            for method in initial.methods:
+                found.add_method(method)
         else:
             if declared.len() != 1:
                 return false
@@ -390,7 +437,10 @@
                 return false
             written.append(declaration.children.get(declaration.children.len() - 1))
         for value in written:
-            if value.kind != 'Identifier' or not self.written_value(value.value, kind, found, seen):
+            if value.kind == 'ClassMemberAccess':
+                if not self.written_method(value, kind, found):
+                    return false
+            else if value.kind != 'Identifier' or not self.written_value(value.value, kind, found, seen):
                 return false
         return true
 
@@ -398,19 +448,64 @@
         let body = self.source_body
         if body is not list[Node]:
             return false
-        let slot = self.values.get(name)
-        if slot is not StorageSlot:
-            return self.written_named(name, kind, found)
-        let held = self.local_callables.get(slot.address)
-        if held is not LocalCallable:
-            return self.written_values(name, kind, found, seen)
         let declared: list[Node] = []
         let written: list[Node] = []
-        if (slot.kind != kind or not self.name_writes(body, name, declared, written) or written.len() != 0 or
-            declared.len() > 1):
+        if not self.name_writes(body, name, declared, written) or declared.len() > 1:
+            return false
+        let slot = self.values.get(name)
+        # A local function can be out of scope here, as one declared in a block.
+        if declared.len() == 1 and declared.get(0).kind == 'FunctionDeclaration':
+            let made = self.declared_closures.get(name)
+            if made is not StorageSlot or slot is StorageSlot and slot.address != made.address:
+                return false
+            slot := made
+        if slot is not StorageSlot:
+            return declared.len() == 0 and written.len() == 0 and self.written_named(name, kind, found)
+        if not self.local_callables.contains(slot.address):
+            return self.written_values(name, kind, found, seen)
+        let held = self.bound_value(slot.address)
+        if held is not BoundCallable or slot.kind != kind or written.len() != 0:
             return false
         found.add_closure(held)
         return true
+
+    # `object.method` written to a value: the thunk of the value and the method
+    # that it holds tell this write from the others.
+    fn written_method(self, value: Node, kind: string, found: WrittenCallables) -> bool:
+        let body = self.source_body
+        if (body is not list[Node] or value.children.len() != 1 or value.children.get(0).children.len() != 0 or
+            value.children.get(0).kind not in ['Identifier', 'ClassMemberAccess'] or
+            self.declarations(body, value.value) > 1):
+            return false
+        let receiver = self.values.get(value.value)
+        if receiver is not StorageSlot:
+            return false
+        let layout = self.layouts.object_layout(receiver.kind)
+        if layout is not LoweredClass:
+            return false
+        let member = value.children.get(0)
+        let method = layout.method(member.value)
+        if (method is not ClassMethod or method.signature.generics.names.len() != 0 or
+            not user_effects(method.signature)):
+            return false
+        let target = self.method_dispatch_label(layout.source.name, method.signature, [], from_super=false)
+        let shape = `\{ {self.layouts.payload_type(receiver.kind)}, ptr \}`
+        let thunk = self.method_value_thunk(kind, receiver.kind, shape, '', member)
+        let name = match thunk:
+            Ok(label) => label
+            Err(_) => ''
+        if name == '':
+            return false
+        found.add_method(WrittenMethod(receiver.kind, member.value, `@{name}`, target))
+        return true
+
+    fn declarations(self, body: list[Node], name: string) -> int64:
+        let count: int64 = 0
+        for node in body:
+            if node.value == name and node.kind in ['VariableDeclaration', 'FunctionDeclaration', 'IdentifierPattern']:
+                count := count + 1
+            count := count + self.declarations(node.children, name)
+        return count
 
     fn written_named(self, name: string, kind: string, found: WrittenCallables) -> bool:
         let target = self.signatures.get(qualified(self.scope, name))
@@ -442,13 +537,12 @@
         for child in node.children:
             if child.kind in ['NamedArgument', 'SpreadExpression']:
                 return Ok(None)
-        let found = WrittenCallables([], [])
-        if not self.written_values(node.value, closure_kind, found, {}) or found.closures.len() == 0:
+        let found = WrittenCallables([], [], [])
+        if (not self.written_values(node.value, closure_kind, found, {}) or
+            found.closures.len() == 0 and found.methods.len() == 0):
             return Ok(None)
-        # A function that calls itself needs a value that is known to be its own.
-        for declared in found.closures:
-            if (not self.frames_closure(node, declared) or
-                self.refers_to(declared.signature.body, declared.signature.name)):
+        for held in found.closures:
+            if not self.frames_closure(node, held.declared):
                 return Ok(None)
         let start = self.managed_slots.len()
         let closure = self.hold_argument(self.load_slot(slot, closure_kind))
@@ -458,7 +552,7 @@
         let id = self.next_label()
         let done = `written_done{id}`
         for index in 0..found.closures.len():
-            let declared = found.closures.get(index)
+            let declared = found.closures.get(index).declared
             let matched = self.output(`icmp eq ptr {target}, {declared.label}`)
             self.lines.append(`    br i1 {matched}, label %written_hit{id}_{index}, label %written_miss{id}_{index}`)
             self.lines.append(`written_hit{id}_{index}:`)
@@ -479,6 +573,22 @@
             self.keep_answer(answer, result)
             self.lines.append(`    br label %{done}`)
             self.lines.append(`named_miss{id}_{index}:`)
+        for index in 0..found.methods.len():
+            let method = found.methods.get(index)
+            let matched = self.output(`icmp eq ptr {target}, {method.thunk}`)
+            self.lines.append(`    br i1 {matched}, label %thunk_hit{id}_{index}, label %method_miss{id}_{index}`)
+            self.lines.append(`thunk_hit{id}_{index}:`)
+            let environment = self.output(`extractvalue {CALLABLE_VALUE} {closure.value}, 1`)
+            let shape = `\{ {self.layouts.payload_type(method.receiver)}, ptr \}`
+            let stored = self.output(`getelementptr inbounds {shape}, ptr {environment}, i32 0, i32 1`)
+            let called = self.output(`load ptr, ptr {stored}`)
+            let same = self.output(`icmp eq ptr {called}, {method.target}`)
+            self.lines.append(`    br i1 {same}, label %method_hit{id}_{index}, label %method_miss{id}_{index}`)
+            self.lines.append(`method_hit{id}_{index}:`)
+            let result = try self.run_method_frame(node, method, environment, closure_kind)
+            self.keep_answer(answer, result)
+            self.lines.append(`    br label %{done}`)
+            self.lines.append(`method_miss{id}_{index}:`)
         # Every write of the value is one of the functions above.
         self.lines.append('    call void @llvm.trap()')
         self.lines.append('    unreachable')
@@ -486,6 +596,28 @@
         let value = kind == 'none' ? '' : self.output(`load {self.layouts.llvm_type(kind)}, ptr {answer}`)
         self.release_temporaries(start)
         return Ok(Operand { kind: kind, value: value, owned: self.needs_storage(kind) })
+
+    # The receiver of a method value is in its environment, which the caller holds.
+    fn run_method_frame(self, node: Node, method: WrittenMethod, environment: string,
+                        closure_kind: string) -> Result[Operand, CodegenError]:
+        let frames = self.resumable
+        if frames is not ResumableFrames:
+            return Err(unsupported(node))
+        let received = self.load_element(environment, method.receiver)
+        let own = self.entry_slot(self.layouts.payload_type(method.receiver))
+        self.lines.append(`    store {self.layouts.payload_type(method.receiver)} {received}, ptr {own}`)
+        let hidden = `@method{self.next_label()}`
+        self.values.set(hidden, StorageSlot { kind: method.receiver, address: own })
+        let parts = callable_parts(closure_kind)
+        let call = Node('CallExpression', method.method, node.token, node.children)
+        let subject = Node('ClassMemberAccess', hidden, node.token, [call])
+        let routine = self.suspension_method(subject, parts.get(parts.len() - 1))
+        if routine is not Signature or node.children.len() + 1 != routine.parameter_types.len():
+            return Err(unsupported(node))
+        for statement in routine.body:
+            if not self.resumable_clause(statement, frames):
+                return Err(unsupported(node))
+        return self.emit_resumable_call(subject, routine)
 
     # `let f = local` and `let f = object.method` in a frame: a binding that is
     # never written again keeps what its value calls.
