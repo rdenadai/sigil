@@ -73,7 +73,10 @@ export fn decorate(expr: Node, target: Node, token: Token, layout: int64, unsafe
     # `@inject` goes before an optional `export`.
     if expr.value == 'inject' and target.kind == 'ExportDeclaration' and subject.kind == 'FunctionDeclaration':
         return Ok(Node('Decorator', '', token, [expr, target]))
-    if target.kind == 'TestDeclaration':
+    let inner = target
+    loop inner.kind == 'Decorator':
+        inner := inner.children.get(1)
+    if target.kind == 'TestDeclaration' or (inner.kind == 'TestDeclaration' and expr.value != 'inject'):
         # SEP-122: a test takes injection, and no decorator of the program.
         if expr.value != 'inject' or expr.kind != 'CallExpression':
             return Err(ParseIssue { message: 'A test takes only the attribute @inject(...)', token: token })

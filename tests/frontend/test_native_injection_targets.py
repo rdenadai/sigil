@@ -297,6 +297,9 @@ def test_async_providers_use_the_executor(
         ("@inject(missing)\ntest 'a'(missing: int32):\n    assert true\n", "'missing' is not a function"),
         ("@inject(one)\n@inject(one)\ntest 'a'(one: int32):\n    assert true\n", "no other decorator"),
         ("@one\ntest 'a':\n    assert true\n", "A test takes only the attribute @inject"),
+        ("@parametrize(one)\n@inject(one)\ntest 'a'(one: int32):\n    assert true\n", "A test takes only the attribute @inject"),
+        ("@inject(one)\n@given(one)\ntest 'a'(one: int32):\n    assert true\n", "A test takes only the attribute @inject"),
+        ("@one\n@inject(one)\ntest 'a'(one: int32):\n    assert true\n", "A test takes only the attribute @inject"),
         ("@inject(one)\ntest 'a'(one: string):\n    assert true\n", "not the type of 'one'"),
     ],
 )
