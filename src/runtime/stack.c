@@ -26,7 +26,7 @@ void sigil_stack_watch(void) {}
 #define BELOW_POINTER ((uintptr_t)1 << 16)
 #define LARGEST_FRAME ((uintptr_t)16 << 20)
 
-uint8_t (*_Atomic sigil_fiber_overflowed)(uintptr_t address);
+uint8_t (*SIGIL_ATOMIC sigil_fiber_overflowed)(uintptr_t address);
 
 static uintptr_t main_stack_top;
 static SIGIL_THREAD_LOCAL uint8_t is_main_thread;

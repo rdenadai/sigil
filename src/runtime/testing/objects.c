@@ -7,7 +7,6 @@
    are in use. The rest is unreachable. Anything the search does not understand counts as an owner. */
 
 #include "../portability.h"
-#include "../portability.h"
 #include "../runtime_internal.h"
 
 typedef struct {

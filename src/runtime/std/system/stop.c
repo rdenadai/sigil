@@ -1,6 +1,5 @@
 #define _DEFAULT_SOURCE
 #include "../../portability.h"
-#include "../../portability.h"
 #include "stop.h"
 
 #include "../../tasks/tasks.h"

@@ -8,9 +8,11 @@
 #ifdef _MSC_VER
 #define SIGIL_THREAD_LOCAL __declspec(thread)
 #define SIGIL_NORETURN __declspec(noreturn)
-#define SIGIL_ATOMIC
-/* The compiler of Windows has no max_align_t in C. The largest type of the platform is the long double, and it
-   asks for 16 bytes on x86-64, the same as the max_align_t of the other platforms. */
+/* A volatile access of an aligned pointer is atomic on x86-64 and, by default, orders the memory around it.
+   It is not enough for a read and a write in one step: that still needs stdatomic.h. */
+#define SIGIL_ATOMIC volatile
+/* The compiler of Windows has no max_align_t in C. Its malloc aligns to 16 bytes on x86-64, the same as the
+   max_align_t of the other platforms. */
 #define SIGIL_MAX_ALIGNMENT 16
 #else
 #define SIGIL_THREAD_LOCAL _Thread_local
