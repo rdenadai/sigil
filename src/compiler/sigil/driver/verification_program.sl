@@ -1,7 +1,7 @@
 # What verification reads of an analyzed program: types, constants, and the
 # functions that it can follow. Port of src/verification/program.py.
 from analyzer_comptime_eval import constant_site
-from analyzer_records import RecordLayouts, RecordLayout, EnumLayout, RefinementLayout
+from analyzer_records import RecordLayouts, RecordLayout, EnumLayout, RefinementLayout, contract_truth
 from analyzer_scalars import integer_literal, integer_type, refinement_storage
 from analyzer_symbols import Signature
 from lexer_core import Token
@@ -513,7 +513,11 @@ export class Program:
                     let callee = self.find(unit, node.value)
                     if callee is Target and (self.source_of(callee) == source or self.reaches(callee, source)):
                         return true
-        for node in nodes_of(target.routine.body):
+        let body: list[Node] = []
+        for part in target.routine.body:
+            if part.kind != 'ContractClause' or not always_true(part):
+                body.append(part)
+        for node in nodes_of(body):
             if node.kind not in ENDING:
                 return true
             if node.kind == 'LoopStatement' and not loop_has_measure(node):
@@ -554,6 +558,10 @@ export class Program:
                     return true
         return false
 
+
+# A clause that folds to true is no check of the program, so the reference drops it.
+export fn always_true(clause: Node) -> bool:
+    return contract_truth(clause.children.get(0), {}, {}) ?? false
 
 export fn loop_has_measure(node: Node) -> bool:
     for block in node.children:

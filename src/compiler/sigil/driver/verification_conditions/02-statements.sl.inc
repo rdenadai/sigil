@@ -39,7 +39,8 @@
         let ensures: list[Node] = []
         let measure: Option[Node] = None
         for node in routine.body:
-            if node.kind != 'ContractClause':
+            # A clause that folds to true is no check of the program, so the reference drops it.
+            if node.kind != 'ContractClause' or always_true(node):
                 continue
             if node.value == 'requires':
                 if waiting.len() == 0:
@@ -77,7 +78,7 @@
         self.path := after
         for node in ensures:
             let site = arithmetic_proof_site(node.token, 'contract', 'ensures')
-            let watched = self.watch(self.is_own_check() and not written_true(node), site, 'check', [node])
+            let watched = self.watch(self.is_own_check(), site, 'check', [node])
             try self.check_clause(node, node)
             self.unwatch(watched)
         return Ok(None)
