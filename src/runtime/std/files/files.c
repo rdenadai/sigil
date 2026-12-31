@@ -1,4 +1,5 @@
 #define _DEFAULT_SOURCE
+#include "../../portability.h"
 #include "../../lists_internal.h"
 #include "files.h"
 
@@ -185,7 +186,7 @@ struct sigil_file {
 };
 
 /* The files of a worker, which closes them when it traps. */
-static _Thread_local sigil_file *own_files;
+static SIGIL_THREAD_LOCAL sigil_file *own_files;
 
 /* Result[Option[string], IoError], Result[Option[list[byte]], IoError] */
 typedef struct {

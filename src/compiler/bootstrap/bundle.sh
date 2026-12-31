@@ -38,8 +38,8 @@ if [[ "$header" != *ELF64* || "$header" != *X86-64* || "$dynamic" == *'(RPATH)'*
     exit 2
 fi
 
-if [[ ! "$dynamic" =~ \[(libLLVM(-2[01]\.so|\.so\.2[01])(\.[0-9]+)*)\] ]]; then
-    printf '%s\n' 'The compiler must link to the LLVM 20 or 21 shared library.' >&2
+if [[ ! "$dynamic" =~ \[(libLLVM(-21\.so|\.so\.21)(\.[0-9]+)*)\] ]]; then
+    printf '%s\n' 'The compiler must link to the LLVM 21 shared library.' >&2
     exit 2
 fi
 llvm_soname=${BASH_REMATCH[1]}

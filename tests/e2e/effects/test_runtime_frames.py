@@ -140,7 +140,7 @@ def _preflight_script() -> str:
         ("pinned", None),
         ("missing-opt", "expected opt at"),
         ("shadowed-llc", "expected llc at"),
-        ("wrong-version", "expected opt from LLVM 20"),
+        ("wrong-version", "expected opt from LLVM 21"),
         ("missing-libasan.so", "sanitizer runtime is unavailable"),
         ("missing-libubsan.so", "sanitizer runtime is unavailable"),
         ("missing-libtsan.so", "sanitizer runtime is unavailable"),
@@ -148,16 +148,16 @@ def _preflight_script() -> str:
 )
 def test_asan_ci_preflight_requires_pinned_llvm_and_runtime(tmp_path: Path, scenario: str, error: str | None) -> None:
     # docs/examples/04-expert/20-effects.sl: CI requires the pinned LLVM toolchain and the sanitizers.
-    pinned = tmp_path / "llvm-20" / "bin"
+    pinned = tmp_path / "llvm-21" / "bin"
     pinned.mkdir(parents=True)
     tools = tmp_path / "tools"
     tools.mkdir()
     if scenario != "missing-opt":
-        opt_version = 21 if scenario == "wrong-version" else 20
+        opt_version = 20 if scenario == "wrong-version" else 21
         _write_fake_tool(pinned / "opt", f"printf 'Ubuntu LLVM version {opt_version}.0.0\\n'")
-    _write_fake_tool(pinned / "llc", "printf 'Ubuntu LLVM version 20.0.0\\n'")
+    _write_fake_tool(pinned / "llc", "printf 'Ubuntu LLVM version 21.0.0\\n'")
     if scenario == "shadowed-llc":
-        _write_fake_tool(tools / "llc", "printf 'LLVM version 20.0.0\\n'")
+        _write_fake_tool(tools / "llc", "printf 'LLVM version 21.0.0\\n'")
     for library in ("libasan.so", "libubsan.so", "libtsan.so"):
         if scenario != f"missing-{library}":
             (tmp_path / library).touch()
@@ -171,7 +171,7 @@ def test_asan_ci_preflight_requires_pinned_llvm_and_runtime(tmp_path: Path, scen
     )
     if error is None:
         assert result.returncode == 0, result.stderr
-        assert result.stdout.count("LLVM version 20.0.0") == 2
+        assert result.stdout.count("LLVM version 21.0.0") == 2
         assert f"sanitizer runtime: {tmp_path}/libasan.so" in result.stdout
         assert f"sanitizer runtime: {tmp_path}/libubsan.so" in result.stdout
     else:

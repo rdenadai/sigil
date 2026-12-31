@@ -1,8 +1,13 @@
 # Python CI
 
 The workflow keeps Ubuntu 24.04 for setup-python's Ubuntu binaries and
-the existing LLVM 20 ASan toolchain. The image digest and LLVM package
+the LLVM 21 ASan toolchain. The image digest and LLVM package
 version are pinned; other Ubuntu packages follow the signed Noble archives.
+LLVM comes from the `llvm-toolchain-noble-21` repository of apt.llvm.org.
+Each workflow downloads its key over HTTPS, compares the fingerprint with the
+one published on that site and limits the key to that source with `signed-by`.
+The repository keeps only its latest build, so a new upload there fails the
+install until the version is updated in all three workflows.
 When updating Node.js, take the per-architecture archive hashes from its
 official release's `SHASUMS256.txt`. For action updates, resolve the public
 release tag to a commit and check that Forgejo's action mirror has it.
@@ -23,7 +28,7 @@ of merges. Only Linux x86-64 is supported.
 To run the same selection locally, with `<out>` a new path:
 
 ```sh
-uv run python -m src.frontend.build --with-runtime --llvm-library <libLLVM 20> <out>
+uv run python -m src.frontend.build --with-runtime --llvm-library <libLLVM 21> <out>
 bash src/compiler/bootstrap/build-runtime.sh "$PWD" <out>.runtime.asan.a --sanitize=address
 SIGIL_STANDALONE_E2E=<out> SIGIL_STANDALONE_PACKAGES=<out> SIGIL_RUNTIME_ARCHIVE=<out>.runtime.a \
   uv run pytest tests/e2e tests/packages tests/cli tests/formatter tests/linter tests/test_examples.py \

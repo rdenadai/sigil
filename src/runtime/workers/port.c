@@ -1,4 +1,5 @@
 #define _DEFAULT_SOURCE
+#include "../portability.h"
 #include "port.h"
 
 #include "../runtime_internal.h"
@@ -18,7 +19,7 @@ struct sigil_port {
     uv_async_t async;
 };
 
-static _Thread_local sigil_port *here;
+static SIGIL_THREAD_LOCAL sigil_port *here;
 
 void sigil_port_retain(sigil_port *port) {
     atomic_fetch_add(&port->references, 1);

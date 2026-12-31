@@ -1,3 +1,4 @@
+#include "../portability.h"
 #include "property.h"
 
 #include <errno.h>
@@ -147,7 +148,7 @@ uint8_t sigil_refused_too_long(void) {
     return now.tv_sec - first_refusal > MOST_REFUSING_SECONDS;
 }
 
-_Noreturn void sigil_no_valid_value(const char *type, const char *condition, uint64_t attempts) {
+SIGIL_NORETURN void sigil_no_valid_value(const char *type, const char *condition, uint64_t attempts) {
     const uint64_t status[] = {UINT64_MAX - 1, current_case};
     if (status_file >= 0) write_status(status, sizeof(status), 0);
     if (attempts == 0) fprintf(stderr, "Runtime error: %s has no valid value: requires %s\n", type, condition);

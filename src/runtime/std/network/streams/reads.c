@@ -1,3 +1,4 @@
+#include "../../../portability.h"
 #include "internal.h"
 
 #include <errno.h>
@@ -75,7 +76,7 @@ void sigil_stream_end_reads(sigil_stream *stream, const failure *error) {
 }
 
 /* The buffer of every read, of the socket and of TLS. Its bytes are copied out at once. */
-static _Thread_local char chunk_buffer[CHUNK];
+static SIGIL_THREAD_LOCAL char chunk_buffer[CHUNK];
 
 static void offer_buffer(uv_handle_t *handle, size_t suggested, uv_buf_t *buffer) {
     (void)suggested;

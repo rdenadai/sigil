@@ -1,3 +1,4 @@
+#include "../portability.h"
 #include "channel.h"
 #include "port.h"
 #include "reply.h"
@@ -94,7 +95,7 @@ typedef struct received_header {
     _Alignas(max_align_t) uint8_t result[];
 } received_header;
 
-static _Thread_local received_header *held_results;
+static SIGIL_THREAD_LOCAL received_header *held_results;
 
 typedef struct {
     uint8_t ok;
@@ -104,7 +105,7 @@ typedef struct {
 } channel_result;
 
 /* The ends that this worker has. */
-static _Thread_local channel_end *own_ends;
+static SIGIL_THREAD_LOCAL channel_end *own_ends;
 
 /* Messages. The functions that take a channel need its lock, unless they say otherwise. */
 
