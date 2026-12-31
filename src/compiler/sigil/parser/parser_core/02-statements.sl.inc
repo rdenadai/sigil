@@ -1,7 +1,8 @@
     fn statement(self, function_body: bool, depth: int64) -> Result[Node, ParseIssue]:
         let token = self.peek()
-        if depth >= 128:
-            return Err(ParseIssue { message: 'block nesting limit exceeded', token: token })
+        # Bounds the recursion of the parser; depth_issue applies the limit of the tree.
+        if depth >= MAX_TREE_DEPTH:
+            return Err(self.expression_depth_issue(token))
         if token.kind == '@':
             return self.decorated(function_body, depth)
         if token.kind == 'IDENTIFIER' and token.value == 'unsafe' and self.tokens.get(self.position + 1).kind == ':':

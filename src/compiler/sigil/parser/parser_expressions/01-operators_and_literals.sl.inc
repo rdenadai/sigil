@@ -262,7 +262,7 @@ export class ExpressionParser:
             operand := Node('UnaryExpression', op.kind, op, [operand])
         return Ok(operand)
 
-    fn expression_depth_issue(self, token: Token) -> ParseIssue:
+    pub fn expression_depth_issue(self, token: Token) -> ParseIssue:
         return ParseIssue { message: 'Source nests too deeply', token: token, code: 'E0415',
             help: 'Give a part of the expression a name, or move a part of the code to a function' }
 
