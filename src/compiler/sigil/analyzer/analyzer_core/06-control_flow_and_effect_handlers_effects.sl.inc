@@ -476,10 +476,12 @@
     fn check_discarded_value(self, node: Node, result: string, match_arm: bool = false) -> None:
         let read = self.method_value_reads.get(purity_site(node))
         if read is string:
-            let name = node.kind == 'ClassMemberAccess' ? `{node.value}.{read}` : read
+            let plain = read.replace('(...)', '')
+            let parts = plain.split('.')
+            let name = node.kind == 'ClassMemberAccess' ? `{node.value}.{plain}` : plain
             let call = self.records.arguments(result).len() == 1 ? `{name}()` : `{name}(...)`
             let member = node.children.get(node.kind == 'ClassMemberAccess' ? 0 : node.children.len() - 1)
-            self.error(member.token, 'E0371', `The method '{read}' is not called`, help=''.join(['Did you mean `', call, '`?']))
+            self.error(member.token, 'E0371', `The method '{parts.get(parts.len() - 1)}' is not called`, help=''.join(['Did you mean `', call, '`?']))
             return
         let task = self.records.base(result) == 'Task'
         let spawned = task and self.already_spawned(node)
