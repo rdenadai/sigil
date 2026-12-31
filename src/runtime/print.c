@@ -1,4 +1,5 @@
 #define _DEFAULT_SOURCE
+#include "portability.h"
 #include "containers_internal.h"
 
 #include <inttypes.h>
@@ -107,7 +108,7 @@ void sigil_assert_fail(const char *message) {
 }
 
 /* A worker borrows stdout for its report, and gives it back: the other workers go on. */
-static _Thread_local int borrowed_stdout = -1;
+static SIGIL_THREAD_LOCAL int borrowed_stdout = -1;
 
 /* Start the report of a failed assert_eq/assert_ne. The operands are printed next with the print
    lowering, which writes to stdout, so stdout goes to stderr until sigil_assert_abort ends the process. */

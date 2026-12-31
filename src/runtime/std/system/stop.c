@@ -1,5 +1,6 @@
 #define _DEFAULT_SOURCE
 #include "../../portability.h"
+#include "../../portability.h"
 #include "stop.h"
 
 #include "../../tasks/tasks.h"
@@ -34,11 +35,11 @@ typedef struct stop_wait {
     struct stop_wait *next;
 } stop_wait;
 
-static _Thread_local stop_wait *waits;
+static SIGIL_THREAD_LOCAL stop_wait *waits;
 /* Watches the pipe while a Task of this thread waits. */
-static _Thread_local uv_poll_t *watch;
+static SIGIL_THREAD_LOCAL uv_poll_t *watch;
 /* Ends the time of finish_within. */
-static _Thread_local uv_timer_t *timer;
+static SIGIL_THREAD_LOCAL uv_timer_t *timer;
 
 static void free_handle(uv_handle_t *handle) {
     free(handle);
@@ -145,8 +146,8 @@ sigil_task *sigil_process_wait_for_stop(void) {
 enum { SECOND = 1000000000, MILLISECOND = 1000000 };
 
 /* When this thread has to end, on the clock of uv_hrtime. */
-static _Thread_local uint64_t limit = UINT64_MAX;
-static _Thread_local uint8_t is_over;
+static SIGIL_THREAD_LOCAL uint64_t limit = UINT64_MAX;
+static SIGIL_THREAD_LOCAL uint8_t is_over;
 
 uint64_t sigil_stop_time_left(void) {
     if (limit == UINT64_MAX || is_over) return UINT64_MAX;

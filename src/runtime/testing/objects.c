@@ -7,6 +7,7 @@
    are in use. The rest is unreachable. Anything the search does not understand counts as an owner. */
 
 #include "../portability.h"
+#include "../portability.h"
 #include "../runtime_internal.h"
 
 typedef struct {
@@ -20,10 +21,10 @@ typedef struct {
 
    The leak checker of `sigil test --sanitize` reaches every object from this table. So only the search speaks about
    objects of classes, with their names, and a cycle that a test allows is no leak. */
-static _Thread_local living_object *living;
-static _Thread_local size_t living_capacity;
-static _Thread_local size_t living_count;
-static _Thread_local uint8_t cycles_allowed;
+static SIGIL_THREAD_LOCAL living_object *living;
+static SIGIL_THREAD_LOCAL size_t living_capacity;
+static SIGIL_THREAD_LOCAL size_t living_count;
+static SIGIL_THREAD_LOCAL uint8_t cycles_allowed;
 
 static size_t wanted_slot(const void *object) {
     /* The low bits of an address are always zero. */

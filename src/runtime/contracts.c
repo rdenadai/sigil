@@ -15,9 +15,9 @@
 
 /* The place of the call that starts now. A direct call sets it after its arguments, and the function that checks a
    `requires` takes it first, so it never names another call. */
-static _Thread_local const char *calling_place;
+static SIGIL_THREAD_LOCAL const char *calling_place;
 /* The clause that runs now, for the report of a stop inside of it. */
-static _Thread_local const char *running_clause;
+static SIGIL_THREAD_LOCAL const char *running_clause;
 
 void sigil_contract_call(const char *place) {
     calling_place = place;

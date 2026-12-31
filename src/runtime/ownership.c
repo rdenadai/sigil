@@ -17,7 +17,7 @@ static _Atomic uint64_t next_class_id = 1;
 const uint8_t sigil_vtable_marker = 0;
 const sigil_worker_hooks *sigil_workers;
 
-_Thread_local uint8_t sigil_change_refused;
+SIGIL_THREAD_LOCAL uint8_t sigil_change_refused;
 uint8_t (*sigil_release_tracer)(void *object);
 
 static void print_place(const char *file, sigil_place place) {
@@ -100,7 +100,7 @@ typedef struct sigil_snapshot_frame {
     struct sigil_snapshot_frame *previous;
 } sigil_snapshot_frame;
 
-static _Thread_local sigil_snapshot_frame *active_snapshots;
+static SIGIL_THREAD_LOCAL sigil_snapshot_frame *active_snapshots;
 
 void *sigil_snapshot_enter(const void *source) {
     for (sigil_snapshot_frame *frame = active_snapshots; frame != NULL; frame = frame->previous) {
@@ -124,7 +124,7 @@ void sigil_snapshot_leave(void *token) {
 }
 
 uint64_t sigil_class_new_id(void) {
-    static _Thread_local uint64_t next, end;
+    static SIGIL_THREAD_LOCAL uint64_t next, end;
     if (next == end) {
         next = atomic_fetch_add_explicit(&next_class_id, CLASS_ID_BLOCK, memory_order_relaxed);
         end = next + CLASS_ID_BLOCK;
@@ -159,8 +159,8 @@ uint8_t sigil_object_held_once(const void *object) {
 
 /* Objects that lost their last owner while another one was being destroyed. Each
  * waits here, linked through its count, so that a long chain does not recurse. */
-static _Thread_local void *pending_objects;
-static _Thread_local uint8_t destroying_object;
+static SIGIL_THREAD_LOCAL void *pending_objects;
+static SIGIL_THREAD_LOCAL uint8_t destroying_object;
 
 static void sigil_class_destroy(void *object) {
     void **vtable = ((void **)object)[1];
@@ -252,8 +252,8 @@ typedef struct {
 } sigil_closure_header;
 
 #ifndef SIGIL_CLOSURE_POOL_OFF
-static _Thread_local void *closure_pool[SIGIL_CLOSURE_POOL_CLASSES + 1];
-static _Thread_local uint32_t closure_pool_count[SIGIL_CLOSURE_POOL_CLASSES + 1];
+static SIGIL_THREAD_LOCAL void *closure_pool[SIGIL_CLOSURE_POOL_CLASSES + 1];
+static SIGIL_THREAD_LOCAL uint32_t closure_pool_count[SIGIL_CLOSURE_POOL_CLASSES + 1];
 #endif
 
 void *sigil_closure_alloc(uint64_t payload_size, sigil_closure_destructor destructor) {

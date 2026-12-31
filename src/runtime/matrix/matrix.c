@@ -1,4 +1,5 @@
 /* The storage of Matrix[T]: creation, element access, copies, and equality. */
+#include "../portability.h"
 #include "matrix.h"
 
 #include "../hash.h"
@@ -33,8 +34,8 @@ void sigil_matrix_write_shape(sigil_matrix_note *note, int64_t rank, const int64
 /* The position of the call that runs, for its report. A method and an operator say theirs. A function of
  * std.numbers.matrix is Sigil code around one native, so the program says the position of the call, and the native
  * takes it: a call through a function value has none. */
-static _Thread_local const char *running_file, *called_file;
-static _Thread_local sigil_place running_place, called_place;
+static SIGIL_THREAD_LOCAL const char *running_file, *called_file;
+static SIGIL_THREAD_LOCAL sigil_place running_place, called_place;
 
 void sigil_matrix_at(const char *file, sigil_place place) {
     running_file = file;

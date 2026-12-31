@@ -1,3 +1,4 @@
+#include "../../../portability.h"
 #include "sqlite.h"
 
 #include <string.h>
@@ -17,7 +18,7 @@ static char *copied_text(const sigil_string *value) {
 }
 
 /* The connections of a worker. An open transaction would keep the file locked after a trap. */
-static _Thread_local connection *own_connections;
+static SIGIL_THREAD_LOCAL connection *own_connections;
 
 static void close_own_connections(void) {
     for (connection *one = own_connections; one != NULL; one = one->next_own) {

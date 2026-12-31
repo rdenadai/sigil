@@ -1,3 +1,4 @@
+#include "../portability.h"
 #include "tasks.h"
 
 #include "../fiber/fiber.h"
@@ -55,7 +56,7 @@ struct sigil_task_scope {
 };
 
 /* One for each worker, and one for the main thread. */
-static _Thread_local struct {
+static SIGIL_THREAD_LOCAL struct {
     uint8_t active;
     sigil_task *main;
     sigil_task *current;

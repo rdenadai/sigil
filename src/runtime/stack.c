@@ -29,8 +29,8 @@ void sigil_stack_watch(void) {}
 uint8_t (*_Atomic sigil_fiber_overflowed)(uintptr_t address);
 
 static uintptr_t main_stack_top;
-static _Thread_local uint8_t is_main_thread;
-static _Thread_local void *mapped_stack;
+static SIGIL_THREAD_LOCAL uint8_t is_main_thread;
+static SIGIL_THREAD_LOCAL void *mapped_stack;
 
 static uintptr_t stack_pointer_of(const void *context) {
 #if defined(__linux__) && defined(__x86_64__)
@@ -138,7 +138,7 @@ void sigil_stack_watch(void) {
 }
 
 void sigil_stack_watch_thread(void) {
-    static _Thread_local uint8_t watched;
+    static SIGIL_THREAD_LOCAL uint8_t watched;
     if (watched) return;
     watched = 1;
     watch(NULL);
