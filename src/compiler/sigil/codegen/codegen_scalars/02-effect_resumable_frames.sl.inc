@@ -381,6 +381,7 @@
         step.effect_handlers := '%handlers'
         step.effect_signal := '%signal'
         step.resumable := frames
+        step.source_body := routine.body
         step.allocations.append('    %cps.state = alloca i32')
         step.allocations.append('    %cps.op = alloca i32')
         step.allocations.append('    %cps.discard = alloca i1')

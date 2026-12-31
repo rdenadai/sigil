@@ -302,6 +302,22 @@
                 return true
         return false
 
+    # `let f = local` in a frame: a binding that is
+    # never written again keeps what its value calls.
+    fn alias_frame_value(self, name: string, value: Node) -> None:
+        let body = self.source_body
+        let slot = self.values.get(name)
+        if self.resumable is not ResumableFrames or body is not list[Node] or slot is not StorageSlot:
+            return
+        if not callable_kind(slot.kind) or not has_callable_user_effects(slot.kind) or self.assigns(body, name):
+            return
+        if value.kind == 'Identifier':
+            let source = self.values.get(value.value)
+            if source is StorageSlot:
+                let declared = self.local_callables.get(source.address)
+                if declared is LocalCallable:
+                    self.local_callables.set(slot.address, declared)
+
     fn frame_value_call(self, node: Node, slot: StorageSlot, closure_kind: string) -> bool:
         let frames = self.resumable
         if frames is not ResumableFrames or frames.direct or frames.blocked or node.kind != 'CallExpression':
