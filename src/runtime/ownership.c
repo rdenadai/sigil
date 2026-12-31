@@ -2,6 +2,7 @@
 /* A program without --optimize has a runtime without optimizations, and these paths are short and called often. */
 #pragma GCC optimize("O2", "no-strict-aliasing", "wrapv")
 #endif
+#include "containers_internal.h"
 #include "runtime_internal.h"
 
 #include <stdarg.h>
@@ -51,6 +52,13 @@ void sigil_report_at(const char *file, sigil_place place, const char *format, ..
     va_start(arguments, format);
     report(file, place, format, arguments);
     va_end(arguments);
+}
+
+/* A failure that lost to another one in a resource scope (SEP-123). Bounded, and runs no code of the program. */
+void sigil_report_secondary(const sigil_string *message) {
+    enum { LARGEST = 480 };
+    int length = message->byte_length > LARGEST ? LARGEST : (int)message->byte_length;
+    sigil_report("%.*s", length, (const char *)message->bytes);
 }
 
 /* Explain the trap that generated code runs next. The trap of a worker is an `invalid operation` for `join`. */

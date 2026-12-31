@@ -22,12 +22,12 @@ export fn discard_none(at: Token) -> Node:
     return Node('NoneLiteral', 'None', at, [])
 
 export fn routine_node(name: string, at: Token, parameters: list[Node], returned: Option[Node],
-                       body: list[Node], generics: list[Node] = []) -> Node:
+                       body: list[Node], generics: list[Node] = [], mode: string = '++') -> Node:
     let result: list[Node] = []
     if returned is Node:
         result.append(returned)
     return Node('FunctionDeclaration', name, at, [
-        Node('Parameters', '++', at, parameters),
+        Node('Parameters', mode, at, parameters),
         Node('ReturnType', '', at, result),
         Node('Block', '', at, body),
         Node('TypeParameters', '', at, generics),
@@ -59,3 +59,21 @@ export fn success_test(name: string, at: Token, outcome: Node) -> Node:
     let answered = result_match(name_node('.outcome', at), yes, no)
     answered.kind := 'MatchExpression'
     return routine_node(name, at, [parameter_node('.outcome', at, outcome)], type_node('BOOL', at), [return_node(answered)])
+
+export const WAITING = 'async++'
+
+export fn await_node(value: Node) -> Node:
+    return Node('AwaitExpression', '', value.token, [value])
+
+export fn when_node(condition: Node, then: list[Node], otherwise: list[Node] = []) -> Node:
+    let at = condition.token
+    let branches = [Node('IfStatement', '', at, [condition, Node('Block', '', at, then)])]
+    if otherwise.len() != 0:
+        branches.append(Node('ElseStatement', '', at, otherwise))
+    return Node('ConditionalStatement', '', at, branches)
+
+# The statements that start a Task of an asynchronous scope and hold this one
+# until it has ended, also when this one is cancelled. `name` then awaits it.
+export fn drained(name: string, started: Node) -> list[Node]:
+    let at = started.token
+    return [let_node(name, at, [started]), call_node('.drain', at, [name_node(name, at)])]

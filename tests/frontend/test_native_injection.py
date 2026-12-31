@@ -5,6 +5,8 @@ import subprocess
 
 import pytest
 
+from src.runtime_sources import RuntimeParts
+
 from tests.frontend.test_native_objects import build_and_run
 
 pytestmark = pytest.mark.e2e
@@ -220,7 +222,6 @@ fn main() -> None:
             "    holder.append(value)\n\n@inject"), "outlive"),
         (BASKET.replace("print(count(7))", "let direct = basket()"), "only @inject can acquire"),
         (BASKET.replace("yield items", "yield items\n    yield items"), "exactly one"),
-        (BASKET.replace("fn count(", "async fn count("), "not implemented yet"),
         (BASKET.replace("cart: list[int32], item", "cart: list[string], item"), "not the type"),
         (BASKET.replace("cart=basket", "cart=basket, other=basket"), "has no parameter"),
         (PROVIDERS.replace("fn base() -> int32:", "@inject(base=doubled)\nfn base(base: int32) -> int32:"),
@@ -352,7 +353,7 @@ def test_views_diamonds_and_override_copies(native_codegen: Path, tmp_path: Path
     "body",
     [
         "return cart",
-        "fn later() -> int64:\n        return cart.len()\n    return []",
+        "fn later() -> int64:\n        return cart.len()\n    let kept = later\n    return []",
         "let holder: list[list[int32]] = []\n    holder.append(cart)\n    return []",
         "return cart.slice(0, 1)",
         "keep(cart)\n    return []",
@@ -642,3 +643,344 @@ def test_imported_fallible_providers_and_private_dependencies(native_codegen: Pa
     closed = "disconnect\npool close\n2\n"
     expected = f"{opened}inner\n{closed}{opened}direct\n{closed}"
     assert (result.returncode, result.stdout, result.stderr) == (0, expected, "")
+
+
+def run_async(native_codegen: Path, root: Path, source: str) -> subprocess.CompletedProcess[str]:
+    (root / "main.sl").write_text(source, encoding="utf-8")
+    runtime = RuntimeParts(async_runtime=True, event_loop=True)
+    return build_and_run(native_codegen, root, runtime=runtime)
+
+
+ASYNC_SCOPE = """async fn acquire() -> int32:
+    return 21
+
+async fn release(value: int32) -> None:
+    print(value)
+
+async fn ticket() -> Resource[int32]:
+    let value = await acquire()
+    yield value
+    await release(value)
+
+@inject(ticket)
+async fn twice(ticket: int32) -> int32:
+    return ticket * 2
+
+async fn main() -> None:
+    print(await twice())
+"""
+
+CANCELLED_SCOPES = """from std.chrono.time import sleep, Duration
+
+async fn pause(ms: int64) -> None:
+    let _ = await sleep(Duration(ms * 1000000))
+
+async fn outer() -> Resource[int32]:
+    print('open outer')
+    yield 1
+    await pause(20)
+    print('close outer')
+
+@inject(outer)
+async fn inner(outer: int32) -> Resource[int32]:
+    print('open inner')
+    yield outer + 1
+    await pause(20)
+    print('close inner')
+
+async fn slow() -> Resource[int32]:
+    print('open slow')
+    await pause(50)
+    print('slow ready')
+    yield 3
+    print('close slow')
+
+@inject(inner)
+async fn worker(inner: int32) -> None:
+    print('body start')
+    await pause(100)
+    print('body end')
+
+@inject(outer, slow)
+async fn pending(outer: int32, slow: int32) -> None:
+    print('never')
+
+@inject(inner)
+async fn quick(inner: int32) -> None:
+    print('quick')
+
+async fn after(ms: int64, task: Task[None]) -> None:
+    await pause(ms)
+    print('cancelling')
+    cancel(task)
+    cancel(task)
+
+async fn run(task: Task[None], ms: int64) -> None:
+    let running = spawn(task)
+    await after(ms, running)
+    await pause(200)
+    print('done')
+
+async fn main() -> None:
+    await run(worker(), 30)
+    print('--')
+    await run(pending(), 10)
+    print('--')
+    await run(quick(), 10)
+"""
+
+ASYNC_FAILURES = """from std.chrono.time import sleep, Duration
+from std.concurrent.tasks import group
+
+record Failed:
+    text: string
+
+async fn pause(ms: int64) -> None:
+    let _ = await sleep(Duration(ms * 1000000))
+
+fn check(fail: bool) -> Result[None, Failed]:
+    if fail:
+        return Err(Failed { text: 'release failed' })
+    return Ok(None)
+
+async fn base() -> Resource[int32, Failed]:
+    print('open base')
+    yield 1
+    await pause(5)
+    print('close base')
+
+@inject(base)
+async fn broken(base: int32) -> Resource[int32, Failed]:
+    print('open broken')
+    yield base + 1
+    await pause(30)
+    print('close broken')
+    try check(true)
+
+@inject(broken)
+async fn ok(broken: int32) -> Result[int32, Failed]:
+    return Ok(broken)
+
+@inject(broken)
+async fn slow(broken: int32) -> Result[int32, Failed]:
+    await pause(100)
+    return Ok(broken)
+
+@inject(broken)
+async fn bad(broken: int32) -> Result[int32, Failed]:
+    return Err(Failed { text: 'body failed' })
+
+fn show(result: Result[int32, Failed]) -> None:
+    match result:
+        Ok(value) => print(value)
+        Err(e) => print(e.text)
+
+async fn failing() -> Result[None, Failed]:
+    await pause(10)
+    return Err(Failed { text: 'sibling' })
+
+async fn both() -> Result[None, Failed]:
+    let sibling = spawn(failing())
+    let work = spawn(slow())
+    let _ = try await sibling
+    let _second = try await work
+    return Ok(None)
+
+async fn stop(task: Task[Result[int32, Failed]], ms: int64) -> None:
+    let running = spawn(task)
+    await pause(ms)
+    cancel(running)
+    await pause(100)
+    print('done')
+
+async fn main() -> None:
+    show(await ok())
+    print('--')
+    show(await bad())
+    print('-- cancel in body')
+    await stop(slow(), 10)
+    print('-- cancel in release')
+    await stop(ok(), 15)
+    print('-- group')
+    match await group(both()):
+        Ok(_) => print('unexpected')
+        Err(e) => print(e.text)
+    print('-- detached')
+    let left = spawn(ok())
+    print('end of main')
+"""
+
+
+def test_async_resource(native_codegen: Path, tmp_path: Path) -> None:
+    result = run_async(native_codegen, tmp_path, ASYNC_SCOPE)
+    assert (result.returncode, result.stdout, result.stderr) == (0, "21\n42\n", "")
+
+
+def test_a_cancelled_scope_releases_in_reverse_order(native_codegen: Path, tmp_path: Path) -> None:
+    result = run_async(native_codegen, tmp_path, CANCELLED_SCOPES)
+    body = "open outer\nopen inner\nbody start\ncancelling\nclose inner\nclose outer\ndone\n"
+    setup = "open outer\nopen slow\ncancelling\nclose outer\ndone\n"
+    release = "open outer\nopen inner\nquick\ncancelling\nclose inner\nclose outer\ndone\n"
+    assert (result.returncode, result.stdout, result.stderr) == (0, f"{body}--\n{setup}--\n{release}", "")
+
+
+def test_async_release_failures(native_codegen: Path, tmp_path: Path) -> None:
+    result = run_async(native_codegen, tmp_path, ASYNC_FAILURES)
+    scope = "open base\nopen broken\nclose broken\n"
+    closed = "close base\n"
+    expected = (
+        f"{scope}{closed}release failed\n--\n{scope}{closed}body failed\n"
+        f"-- cancel in body\n{scope}{closed}done\n-- cancel in release\n{scope}{closed}done\n"
+        f"-- group\n{scope}{closed}sibling\n-- detached\nend of main\n{scope}{closed}"
+    )
+    assert (result.returncode, result.stdout) == (0, expected)
+    secondary = "secondary error: release of 'broken' at line 22 failed with Failed\n"
+    assert result.stderr == secondary * 4
+
+
+def test_a_synchronous_scope_refuses_an_async_provider(native_codegen: Path, tmp_path: Path) -> None:
+    output = refusal(
+        native_codegen,
+        tmp_path,
+        """async fn value() -> int32:
+    return 1
+
+@inject(value)
+fn use_it(value: int32) -> None:
+    print(value)
+
+fn main() -> None:
+    use_it()
+""",
+    )
+    assert "cannot inject the async provider 'value'" in output
+
+
+def test_an_async_scope_refuses_a_blocking_provider(native_codegen: Path, tmp_path: Path) -> None:
+    output = refusal(
+        native_codegen,
+        tmp_path,
+        """import std.files.fs as fs
+
+fn settings() -> Resource[bool]:
+    yield fs.exists('settings')
+
+@inject(settings)
+async fn use_it(settings: bool) -> None:
+    print(settings)
+
+async fn main() -> None:
+    await use_it()
+""",
+    )
+    assert "Blocking call in async fn" in output
+
+
+BORROWING = """from storage import db as database, Db
+
+class Holder:
+    pub rows: list[int32] = []
+
+    pub fn size(self) -> int32:
+        return int32(self.rows.len())
+
+record Info:
+    name: string
+
+fn peek(db: Db) -> string:
+    return db.name
+
+fn info() -> Resource[Info]:
+    let item = Info { name: 'record' }
+    yield item
+
+@inject(one=database, info=info)
+fn use_all(one: Db, info: Info) -> None:
+    one.rows.append(3)
+    print(one.rows.len())
+    print(peek(one))
+    fn count() -> int64:
+        return one.rows.len()
+    print(count())
+    print(info.name)
+
+fn main() -> None:
+    use_all()
+"""
+
+GLOBAL_HANDOFF = """let shared: list[int32] = []
+
+fn held() -> Resource[list[int32]]:
+    yield shared
+
+@inject(held)
+fn use_it(held: list[int32]) -> None:
+    held.append(1)
+
+fn main() -> None:
+    use_it()
+"""
+
+STORED_HANDOFF = """let registry: list[list[int32]] = []
+
+fn keep(items: list[int32]) -> None:
+    registry.append(items)
+
+fn held() -> Resource[list[int32]]:
+    let items: list[int32] = []
+    keep(items)
+    yield items
+
+@inject(held)
+fn use_it(held: list[int32]) -> None:
+    held.append(1)
+
+fn main() -> None:
+    use_it()
+"""
+
+RETURNING_CLOSURE = """fn held() -> Resource[list[int32]]:
+    let items: list[int32] = []
+    yield items
+
+@inject(held)
+fn use_it(held: list[int32]) -> None:
+    fn get() -> list[int32]:
+        return held
+    print(get().len())
+
+fn main() -> None:
+    use_it()
+"""
+
+
+def test_loans_cross_modules_records_and_local_functions(native_codegen: Path, tmp_path: Path) -> None:
+    (tmp_path / "storage.sl").write_text(STORAGE, encoding="utf-8")
+    result = run(native_codegen, tmp_path, BORROWING)
+    assert (result.returncode, result.stdout, result.stderr) == (
+        0, "config\nopen private by storage helper\n1\nmain\n1\nrecord\nclose\n", "")
+
+
+@pytest.mark.parametrize(
+    ("source", "message"),
+    [
+        (GLOBAL_HANDOFF, "a value that a module also holds"),
+        (STORED_HANDOFF, "a value that a module also holds"),
+        (RETURNING_CLOSURE, "Borrowed resource 'held' may outlive"),
+    ],
+)
+def test_values_that_would_outlive_their_release(
+    native_codegen: Path, tmp_path: Path, source: str, message: str
+) -> None:
+    assert message in refusal(native_codegen, tmp_path, source)
+
+
+def test_diagnostics_have_codes_and_name_the_release_boundary(native_codegen: Path, tmp_path: Path) -> None:
+    (tmp_path / "main.sl").write_text(RETURNING_CLOSURE, encoding="utf-8")
+    checked = subprocess.run(
+        [native_codegen, "check", tmp_path / "main.sl"], text=True, capture_output=True, timeout=30
+    )
+    output = checked.stdout + checked.stderr
+    assert checked.returncode != 0
+    assert "error[E0441]" in output
+    assert "Injected from 'held' at line 5 and released when 'use_it' ends" in output

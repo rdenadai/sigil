@@ -217,6 +217,25 @@
                     message: `Cannot assign {described} to callable`, note: 'The declaration requires callable',
                     help: 'Provide a value of type callable' })
 
+    # The variant of a provider for asynchronous scopes (SEP-123) is refused
+    # at the scope that uses it, not where it is written.
+    fn blocking_scopes(self) -> set[string]:
+        let blocked: set[string] = {}
+        let changed = true
+        loop changed:
+            changed := false
+            for call in self.blocking_calls:
+                if not cleanup_variant(call.caller.name):
+                    continue
+                if call.callee.blocking or blocked.contains(`{call.callee.module_name}:{call.callee.name}`):
+                    changed := blocked.add(`{call.caller.module_name}:{call.caller.name}`) or changed
+        return blocked
+
+    fn blocking_scope_call(self, call: BlockingEdge) -> None:
+        if not cleanup_variant(call.caller.name):
+            self.error(call.token, 'E0374', 'Blocking call in async fn would stop every Task',
+                       help='A provider of this scope reads input or uses files: an asynchronous scope cannot inject it')
+
     fn validate_blocking_calls(self) -> None:
         infer_blocking(self.blocking_calls)
         self.validate_blocking_overrides()
@@ -238,8 +257,12 @@
         for layout in self.class_order:
             for method in layout.methods.values():
                 self.check_generator_blocking(method.signature)
+        let managed = self.blocking_scopes()
         for call in self.blocking_calls:
-            if not call.callee.blocking:
+            if managed.contains(`{call.callee.module_name}:{call.callee.name}`):
+                self.blocking_scope_call(call)
+                continue
+            if not call.callee.blocking or cleanup_variant(call.caller.name):
                 continue
             if not call.precise:
                 self.skip(call.token)

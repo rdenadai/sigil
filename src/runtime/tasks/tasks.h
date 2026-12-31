@@ -93,6 +93,12 @@ uint8_t sigil_task_scope_close(sigil_task_scope *scope, uint8_t cancel_children)
  * of `work` tells the rest. */
 void sigil_task_run_group(sigil_task *work, uint8_t fallible);
 
+void sigil_task_drain(sigil_task *work);
+void sigil_task_shield_begin(void);
+void sigil_task_shield_end(void);
+uint8_t sigil_task_cancel_requested(void);
+uint8_t sigil_task_interrupted(const sigil_task *task);
+
 /* Run a cold Task as async main: start the executor, run until every Task started under
  * it has finished, then shut the wait backend down. Returns 0 with the borrowed main
  * result, or prints `cancelled` to stderr and returns 1. Aborts with

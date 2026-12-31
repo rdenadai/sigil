@@ -194,6 +194,9 @@ are reserved for SEP-044 and E0355-E0359 for SEP-038. The codes are:
 | `E0436` | Lemma, or use of one, that is not allowed ([SEP-055](055-static-verification.md)) |
 | `E0437` | Discarded `Result` ([SEP-018](018-result-and-try.md#discarded-results)) |
 | `E0438` | A dotted name where a record literal takes a plain name ([SEP-013](013-modules.md)) |
+| `E0439` | Injection graph or provider that is not allowed ([SEP-123](123-dependency-injection-and-managed-resources.md)) |
+| `E0440` | Provider failure that a consumer cannot return ([SEP-123](123-dependency-injection-and-managed-resources.md)) |
+| `E0441` | Borrowed resource that may outlive its release ([SEP-123](123-dependency-injection-and-managed-resources.md)) |
 
 The first mention of a type is fully printed. Repeated long types may be
 abbreviated. Human-readable notes point to declaration sites when available,
@@ -325,3 +328,7 @@ Deferred by design: structured fix edits wait for `sigilc.diagnostics/2`.
 - Renamed the open question about fix edits to deferred work.
 - Gave a dotted name in a record literal its own code, `E0438`. It used `E0388`, which means text after the end
   of a statement. Tools that match the old code for this error have to match the new one.
+
+### Update — 2026-12-31
+
+- Added `E0439`, `E0440` and `E0441` for dependency injection (SEP-123). No existing code changed.

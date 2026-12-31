@@ -40,6 +40,17 @@ export class Routine:
     pub fn resource(self) -> bool:
         return self.provided is Node
 
+    pub fn mode(self) -> string:
+        return self.node.children.get(0).value
+
+    # Whether it is `async`.
+    pub fn waits(self) -> bool:
+        return self.mode().starts_with('async')
+
+    pub fn provided_scalar(self) -> bool:
+        let text = type_text(self.provided_type(), self.aliases)
+        return text in ['bool', 'string', 'int8', 'int32', 'int64', 'byte', 'char', 'float32', 'float64', 'complex']
+
     pub fn id(self) -> string:
         return `{self.owner}::{self.name}`
 
@@ -59,12 +70,27 @@ export class ModuleInjection:
     pub name: string
     pub routines: map[string, Routine] = {}
     pub exports: set[string] = {}
+    # What its bodies can name: its own functions and the imported ones.
+    pub visible: map[string, Routine] = {}
+    pub aliases: map[string, Node] = {}
+    # Classes and records whose methods and fields are known, with the module
+    # that declares each.
+    pub classes: map[string, Node] = {}
+    pub class_owners: map[string, string] = {}
+    # Module values that are not plain copies.
+    pub globals: set[string] = {}
+    # The names that the bodies of the module bind.
+    pub locals: set[string] = {}
+    # Only the `File` of the standard module has known methods.
+    pub standard_file: bool = false
 
     fn new(name: string):
         self.name = name
 
-export fn issue(message: string, token: Token, help: string = '') -> ParseIssue:
-    return ParseIssue { message: message, token: token, help: help }
+# E0439 is the injection graph and its declarations, E0440 a failure that a
+# consumer cannot return, E0441 a loan that may outlive its release.
+export fn issue(message: string, token: Token, help: string = '', code: string = 'E0439') -> ParseIssue:
+    return ParseIssue { message: message, token: token, help: help, code: code }
 
 export fn normalized(node: Node) -> Node:
     if node.children.len() != 0 and node.children.get(0).kind == 'Parameters':

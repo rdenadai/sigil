@@ -1,6 +1,6 @@
 from injection_model import Routine, type_text
 from injection_nodes import name_node, type_node, call_node, return_node, let_node, discard_none
-from injection_nodes import routine_node, parameter_node, result_match
+from injection_nodes import routine_node, parameter_node, result_match, WAITING, await_node, when_node
 from lexer_core import Token
 from parser_ast import Node
 
@@ -9,37 +9,109 @@ from parser_ast import Node
 # its own. It takes the rest of the scope as `body` and calls it at the place
 # of `yield`.
 
-export const REPORT = '.inject.report'
-export const INJECT_STDERR = 'sigil_inject_stderr'
+export const REPORT = '.secondary'
+export const TASKS = 'std.concurrent.tasks'
+const BARRIER = ['.drain', '.shield_begin', '.shield_end', '.cancel_requested', '.interrupted', REPORT]
 
-fn release(routine: Routine, body: list[Node], suffix: list[Node], at: Token, failed: Node) -> None:
-    let closing = routine.hidden('release')
-    let unit = type_node('NONE', at)
-    suffix.append(return_node(call_node('Ok', at, [discard_none(at)])))
-    body.append(routine_node(closing, at, [], type_node('Result', at, [unit, failed]), suffix))
-    body.append(let_node('.released', at, [call_node(closing, at, [])]))
+fn release_report(routine: Routine, failed: Node, at: Token) -> Node:
     let text = type_text(failed, routine.aliases)
     let message = `secondary error: release of '{routine.name}' at line {routine.node.token.line} failed with {text}`
-    let report = call_node(REPORT, at, [Node('StringLiteral', message, at, [])])
-    let released = name_node('.released', at)
-    # The body error wins; a release error replaces only a success.
+    return call_node(REPORT, at, [Node('StringLiteral', message, at, [])])
+
+# The body error wins; a release error replaces only a success.
+fn settle_release(released: Node, report: Node, succeeded: Node, at: Token) -> Node:
     let secondary = result_match(released, discard_none(at), report)
-    let succeeded = call_node('.succeeded', at, [name_node('.outcome', at)])
-    let passed = Node('Block', '', at, [Node('TryExpression', '', at, [released])])
-    let checked = Node('IfStatement', '', at, [succeeded, passed])
-    let otherwise = Node('ElseStatement', '', at, [secondary])
-    body.append(Node('ConditionalStatement', '', at, [checked, otherwise]))
+    let passed = [Node('TryExpression', '', at, [released])]
+    return when_node(succeeded, passed, [secondary])
+
+fn release_function(routine: Routine, suffix: list[Node], at: Token, mode: string) -> Node:
+    let name = routine.hidden(mode == WAITING ? 'arelease' : 'release')
+    let failure = routine.error
+    if failure is not Node:
+        return routine_node(name, at, [], type_node('NONE', at), suffix, mode=mode)
+    suffix.append(return_node(call_node('Ok', at, [discard_none(at)])))
+    let returned = type_node('Result', at, [type_node('NONE', at), failure])
+    return routine_node(name, at, [], returned, suffix, mode=mode)
+
+fn succeeded_call(at: Token) -> Node:
+    return call_node('.succeeded', at, [name_node('.outcome', at)])
+
+# The end of a synchronous scope: the release follows the body.
+fn sync_release(routine: Routine, body: list[Node], suffix: list[Node], at: Token) -> None:
+    body.append(let_node('.outcome', at, [call_node('.body', at, [name_node('.value', at)])]))
+    let failure = routine.error
+    let outcome = return_node(failure is Node ? call_node('Ok', at, [name_node('.outcome', at)]) : name_node('.outcome', at))
+    if failure is not Node:
+        for statement in suffix:
+            body.append(statement)
+    else if suffix.len() != 0:
+        body.append(release_function(routine, suffix, at, '++'))
+        body.append(let_node('.released', at, [call_node(routine.hidden('release'), at, [])]))
+        let report = release_report(routine, failure, at)
+        body.append(settle_release(name_node('.released', at), report, succeeded_call(at), at))
+    body.append(outcome)
+
+# The end of an asynchronous scope. The body is a Task of its own, so that
+# the release can wait until it has ended, whatever cancels the scope. The
+# release is a Task too, which no cancel reaches.
+fn waited(name: string, at: Token) -> Node:
+    return await_node(name_node(name, at))
+
+fn asked(native: string, at: Token) -> Node:
+    return call_node(native, at, [name_node('.releasing', at)])
+
+
+fn async_release(routine: Routine, body: list[Node], suffix: list[Node], at: Token) -> None:
+    body.append(let_node('.pending', at, [call_node('.body', at, [name_node('.value', at)])]))
+    body.append(call_node('.drain', at, [name_node('.pending', at)]))
+    let failure = routine.error
+    let release = routine.hidden('arelease')
+    if suffix.len() == 0:
+        let finished = waited('.pending', at)
+        body.append(return_node(failure is Node ? call_node('Ok', at, [finished]) : finished))
+        return
+    body.append(release_function(routine, suffix, at, WAITING))
+    body.append(call_node('.shield_begin', at, []))
+    body.append(let_node('.releasing', at, [call_node(release, at, [])]))
+    body.append(call_node('.drain', at, [name_node('.releasing', at)]))
+    if failure is not Node:
+        body.append(call_node('.shield_end', at, []))
+        body.append(let_node('.outcome', at, [waited('.pending', at)]))
+        # An interrupted release cancels a scope that would else succeed.
+        body.append(waited('.releasing', at))
+        body.append(return_node(name_node('.outcome', at)))
+        return
+    # Read the outcome of the release before a pending cancel is delivered.
+    let report = release_report(routine, failure, at)
+    let cancelled = result_match(name_node('.released', at), discard_none(at), report)
+    let early = [let_node('.released', at, [waited('.releasing', at)]),
+                 when_node(call_node('.cancel_requested', at, []), [cancelled])]
+    body.append(when_node(call_node('.cancel_requested', at, []), [
+        when_node(asked('.interrupted', at), [], early),
+        call_node('.shield_end', at, []),
+        let_node('.first', at, [waited('.pending', at)]),
+        return_node(call_node('Ok', at, [name_node('.first', at)])),
+    ]))
+    body.append(call_node('.shield_end', at, []))
+    body.append(let_node('.outcome', at, [waited('.pending', at)]))
+    let kept = [let_node('.kept', at, [waited('.releasing', at)]),
+                settle_release(name_node('.kept', at), release_report(routine, failure, at), succeeded_call(at), at)]
+    let cut = [when_node(succeeded_call(at), [let_node('.cut', at, [waited('.releasing', at)])])]
+    body.append(when_node(asked('.interrupted', at), cut, kept))
+    body.append(return_node(call_node('Ok', at, [name_node('.outcome', at)])))
 
 # `with(dependencies, body)`, and for a fallible provider also `succeeded`,
-# which tells whether the outcome of the body is a success.
-export fn with_function(routine: Routine) -> Node:
+# which tells whether the outcome of the body is a success. An asynchronous
+# scope uses the variant `awith`, whose body returns a Task.
+export fn with_function(routine: Routine, waits: bool) -> Node:
     let at = routine.node.token
     let result = type_node('.R', at)
     let provided = routine.provided_type()
     let parameters: list[Node] = []
     for parameter in routine.parameters():
         parameters.append(parameter)
-    parameters.append(parameter_node('.body', at, type_node('CALLABLE', at, [provided, result])))
+    let produced = waits ? type_node('Task', at, [result]) : result
+    parameters.append(parameter_node('.body', at, type_node('CALLABLE', at, [provided, produced])))
     let body: list[Node] = []
     let suffix: list[Node] = []
     let handed = false
@@ -47,42 +119,40 @@ export fn with_function(routine: Routine) -> Node:
         if statement.kind == 'YieldStatement':
             handed := true
             body.append(let_node('.value', statement.token, [provided, statement.children.get(0)]))
-            body.append(let_node('.outcome', statement.token, [call_node('.body', at, [name_node('.value', at)])]))
         else if handed:
             suffix.append(statement)
         else:
             body.append(statement)
+    if waits:
+        async_release(routine, body, suffix, at)
+    else:
+        sync_release(routine, body, suffix, at)
     let generics = [Node('TypeParameter', '.R', at, [])]
-    let outcome = name_node('.outcome', at)
+    let mode = waits ? WAITING : '++'
+    let name = routine.hidden(waits ? 'awith' : 'with')
     let failure = routine.error
     if failure is not Node:
-        for statement in suffix:
-            body.append(statement)
-        body.append(return_node(outcome))
-        return routine_node(routine.hidden('with'), at, parameters, result, body, generics)
+        return routine_node(name, at, parameters, result, body, generics, mode)
     parameters.append(parameter_node('.succeeded', at, type_node('CALLABLE', at, [result, type_node('BOOL', at)])))
-    if suffix.len() != 0:
-        release(routine, body, suffix, at, failure)
-    body.append(return_node(call_node('Ok', at, [outcome])))
     let returned = type_node('Result', at, [result, failure])
+    if waits:
+        return routine_node(name, at, parameters, returned, body, generics, mode)
     let run = routine.hidden('run')
     let scoped = [routine_node(run, at, [], returned, body), return_node(call_node(run, at, []))]
-    return routine_node(routine.hidden('with'), at, parameters, returned, scoped, generics)
+    return routine_node(name, at, parameters, returned, scoped, generics)
 
-export fn report_function(at: Token) -> Node:
-    let opened = let_node('stream', at, [call_node(INJECT_STDERR, at, [])])
-    let write = Node('ClassMemberAccess', 'stream', at, [call_node('write_line', at, [name_node('message', at)])])
-    let parameters = [parameter_node('message', at, type_node('STRING', at))]
-    return routine_node(REPORT, at, parameters, type_node('NONE', at), [opened, let_node('_', at, [write])])
-
-export fn report_import(at: Token) -> Node:
-    let alias = Node('ModuleAlias', INJECT_STDERR, at, [])
-    return Node('ImportStatement', 'std.files.io', at, [Node('ImportedName', 'stderr', at, [alias])])
+export fn barrier_import(at: Token) -> Node:
+    let items: list[Node] = []
+    for name in BARRIER:
+        items.append(Node('ImportedName', name, at, []))
+    return Node('ImportStatement', TASKS, at, items)
 
 # A provider with no dependencies can be hidden by a parameter of its name.
 export fn forwarder(routine: Routine, name: string, callee: string) -> Node:
     let at = routine.node.token
-    return routine_node(name, at, [], routine.returned(), [return_node(call_node(callee, at, []))])
+    let call = call_node(callee, at, [])
+    let produced = routine.waits() ? await_node(call) : call
+    return routine_node(name, at, [], routine.returned(), [return_node(produced)], mode=routine.mode())
 
 export fn exported(declaration: Node) -> Node:
     return Node('ExportDeclaration', 'declaration', declaration.token, [declaration])

@@ -669,6 +669,7 @@
             generics.names.append('T')
             let work = self.records.apply_type('Task', ['$T'])
             self.register_std_native(anchor, 'run_group', 'sigil_task_run_group', ['work'], [work], 'none', generics=generics)
+            self.register_cleanup(anchor, work, generics)
             return
         if self.module_name == 'std.formats.document':
             let generics = GenericParameters()
@@ -691,6 +692,20 @@
             # The scalar math registry contains only pure float64 operations.
             signature.pure := true
             self.register_intrinsic(signature, entry.implementation)
+
+    # The barrier of an asynchronous resource scope (SEP-123). Only the
+    # injection pass can write these names.
+    fn register_cleanup(self, anchor: Token, work: string, generics: GenericParameters) -> None:
+        self.register_std_native(anchor, '.drain', 'sigil_task_drain', ['work'], [work], 'none', exported=true,
+                                 generics=generics)
+        self.register_std_native(anchor, '.shield_begin', 'sigil_task_shield_begin', [], [], 'none', exported=true)
+        self.register_std_native(anchor, '.shield_end', 'sigil_task_shield_end', [], [], 'none', exported=true)
+        self.register_std_native(anchor, '.cancel_requested', 'sigil_task_cancel_requested', [], [], 'bool',
+                                 exported=true)
+        self.register_std_native(anchor, '.interrupted', 'sigil_task_interrupted', ['work'], [work], 'bool',
+                                 exported=true, generics=generics)
+        self.register_std_native(anchor, '.secondary', 'sigil_report_secondary', ['message'], ['string'], 'none',
+                                 exported=true)
 
     fn register_encoders(self, anchor: Token) -> None:
         let bytes = self.records.apply_type('list', ['byte'])

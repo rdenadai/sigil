@@ -29,7 +29,7 @@ const MAX_PROJECT_BYTES: int64 = 104857600
 const MAX_MODULES: int64 = 256
 const ENTRY = '$entry'
 const CORE = 'std.language.core'
-const FILES = 'std.files.io'
+const TASKS = 'std.concurrent.tasks'
 const MATRIX = 'std.numbers.matrix'
 const REFINEMENT = 'std.language.refinement'
 
@@ -45,8 +45,8 @@ fn uses_matrices(nodes: list[Node]) -> bool:
 fn injection_failure(found: ParseIssue, filename: string, lines: list[string]) -> SourceFailure:
     let token = found.token
     let issue = Diagnostic {
-        stage: 'analyzer', message: found.message, help: found.help, line: token.line, column: token.column,
-        end_column: token.end_column,
+        stage: 'analyzer', message: found.message, code: found.code, help: found.help, line: token.line,
+        column: token.column, end_column: token.end_column,
     }
     let detail = `{filename}:{token.line}:{token.column}: {found.message}`
     return SourceFailure { message: detail, filename: filename, lines: lines, entries: [issue] }
@@ -385,8 +385,8 @@ class SourceProject:
         let lowered = try expanded_source(nodes, name, filename, lines, self.injections)
         self.injections.set(name, lowered.injection)
         for node in lowered.nodes:
-            # A hidden import of std is new; every other one is loaded.
-            if node.kind == 'ImportStatement' and node.value == FILES and not self.loaded_names.contains(FILES):
+            # The hidden import of std is new; every other one is loaded.
+            if node.kind == 'ImportStatement' and node.value == TASKS and not self.loaded_names.contains(node.value):
                 try self.load_import(name, filename, lines, node)
         nodes := lowered.nodes
         if (name != MATRIX and not self.loaded_names.contains(MATRIX) and (text.contains('m![') or text.contains('Matrix')) and

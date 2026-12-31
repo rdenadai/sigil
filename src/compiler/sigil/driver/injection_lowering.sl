@@ -1,10 +1,12 @@
-from injection_loans import Loans
+from injection_loans import Loans, SCALARS
+from injection_sharing import Sharing
 from injection_model import Routine, ModuleInjection, issue, normalized, type_text, contains_kind
 from injection_model import read_bindings, check_edges, check_resource, plan
 from injection_nodes import name_node, type_node, call_node, return_node, let_node, fresh_token, success_test
-from injection_nodes import COPY_COLUMNS
+from injection_nodes import COPY_COLUMNS, WAITING, await_node, drained
 from injection_nodes import routine_node, parameter_node
-from injection_providers import with_function, report_function, report_import, forwarder, exported, type_export
+from injection_providers import with_function, forwarder, exported, type_export
+from injection_providers import barrier_import
 from lexer_core import Token
 from parser_ast import Node, ParseIssue
 
@@ -51,14 +53,14 @@ fn local_names(node: Node, names: set[string], nested: bool):
 
 class Injection:
     unit: ModuleInjection
-    # The imported functions that this module can name.
-    visible: map[string, Routine] = {}
-    aliases: map[string, Node] = {}
+    # The modules loaded before this one.
+    units: map[string, ModuleInjection] = {}
     emitted: set[string] = {}
     functions: list[Node] = []
     # The names that the module imports from each module, beyond its own.
     needed: map[string, set[string]] = {}
     managed_type: bool = true
+    barrier: Option[Token] = None
     found: bool = false
     serial: int64 = 0
 
@@ -69,7 +71,7 @@ class Injection:
         let own = self.unit.routines.get(name)
         if own is Routine:
             return own
-        return self.visible.get(name)
+        return self.unit.visible.get(name)
 
     fn import_names(self, node: Node, dependency: ModuleInjection):
         let qualified = node.children.len() == 0 ? node.value : ''
@@ -79,24 +81,67 @@ class Injection:
                 continue
             let routine = dependency.routines.get(item.value)
             if routine is Routine and dependency.exports.contains(item.value):
-                self.visible.set(imported_as(item), routine)
+                self.unit.visible.set(imported_as(item), routine)
                 self.found := self.found or routine.resource()
         if qualified != '':
             for name in dependency.exports:
                 let routine = dependency.routines.get(name)
                 if routine is Routine:
-                    self.visible.set(`{qualified}.{name}`, routine)
+                    self.unit.visible.set(`{qualified}.{name}`, routine)
+
+    fn import_values(self, node: Node, dependency: ModuleInjection):
+        for item in node.children:
+            if item.kind == 'ModuleAlias':
+                continue
+            let name = imported_as(item)
+            let declared = dependency.classes.get(item.value)
+            # The standard classes are known by their listed methods only.
+            if declared is Node and not dependency.name.starts_with('std.'):
+                self.unit.classes.set(name, declared)
+                self.unit.class_owners.set(name, dependency.class_owners.get(item.value) ?? dependency.name)
+            if dependency.globals.contains(item.value):
+                self.unit.globals.add(name)
+
+    # The classes, records and module values that the loan checks need.
+    fn collect_values(self, nodes: list[Node]):
+        let derived: set[string] = {}
+        for node in nodes:
+            let subject = unexported(node)
+            if subject.kind == 'ImportStatement' and subject.value == 'std.files.io':
+                for item in subject.children:
+                    if item.value == 'File' and item.children.len() == 0:
+                        self.unit.standard_file := true
+            if subject.kind in ['VariableDeclaration', 'ConstantDeclaration']:
+                let first = subject.children.get(0)
+                let copied = first.kind == 'TypeAnnotation' and type_text(first, self.unit.aliases) in SCALARS
+                if not copied and first.kind not in ['IntegerLiteral', 'FloatLiteral', 'BooleanLiteral', 'StringLiteral']:
+                    self.unit.globals.add(subject.value)
+            if subject.kind == 'RecordDeclaration':
+                self.unit.classes.set(subject.value, subject)
+                self.unit.class_owners.set(subject.value, self.unit.name)
+            if subject.kind != 'ClassDeclaration':
+                continue
+            let parents = subject.children.get(1)
+            for parent in parents.children:
+                derived.add(parent.value)
+            if subject.children.get(0).children.len() == 0 and parents.children.len() == 0 and parents.value == '':
+                self.unit.classes.set(subject.value, subject)
+                self.unit.class_owners.set(subject.value, self.unit.name)
+        for name in derived:
+            let _ = self.unit.classes.remove(name)
 
     fn collect(self, nodes: list[Node], dependencies: map[string, ModuleInjection]) -> Result[None, ParseIssue]:
+        self.units := dependencies
         let own_inject = binds(nodes, 'inject')
         self.managed_type := not binds(nodes, 'Resource')
         for node in nodes:
             if node.kind == 'TypeAliasDeclaration':
-                self.aliases.set(node.value, node.children.get(0))
+                self.unit.aliases.set(node.value, node.children.get(0))
             if node.kind == 'ImportStatement':
                 let dependency = dependencies.get(node.value)
                 if dependency is ModuleInjection:
                     self.import_names(node, dependency)
+                    self.import_values(node, dependency)
             if node.kind == 'ExportDeclaration' and node.value == 'names':
                 for item in node.children:
                     self.unit.exports.add(item.value)
@@ -113,13 +158,18 @@ class Injection:
                 continue
             let routine = Routine(subject.value, normalized(subject))
             routine.owner := self.unit.name
-            routine.aliases := self.aliases
+            routine.aliases := self.unit.aliases
             if node.kind == 'ExportDeclaration' or node.kind == 'Decorator' and node.children.get(1).kind == 'ExportDeclaration':
                 self.unit.exports.add(routine.name)
             try self.classify(routine)
             if marker is Node:
                 try read_bindings(routine, marker.children.get(0), marker.token)
             self.unit.routines.set(routine.name, routine)
+        self.collect_values(nodes)
+        for name, routine in self.unit.routines:
+            self.unit.visible.set(name, routine)
+        for node in nodes:
+            local_names(node, self.unit.locals, false)
         return self.link()
 
     fn classify(self, routine: Routine) -> Result[None, ParseIssue]:
@@ -148,10 +198,7 @@ class Injection:
 
     fn check_signature(self, routine: Routine) -> Result[None, ParseIssue]:
         let at = routine.marker ?? routine.node.token
-        let header = routine.node.children.get(0)
         let name = routine.name
-        if header.value != '++' and header.value != '+pure+':
-            return Err(issue('Asynchronous injection is not implemented yet', at))
         if routine.node.children.get(3).children.len() != 0:
             return Err(issue(`'{name}' cannot be generic: injection needs concrete types`, at))
         for parameter in routine.parameters():
@@ -237,7 +284,7 @@ class Injection:
         if returned is not Node or returned.value != 'Result' or returned.children.len() != 2:
             let text = type_text(raised, failing.aliases)
             return Err(issue(`provider '{failing.name}' can fail with {text} during setup or release`, at,
-                             help=`'{consumer.name}' must return a Result whose error type accepts {text}`))
+                             help=`'{consumer.name}' must return a Result whose error type accepts {text}`, code='E0440'))
         for statement in consumer.statements():
             if statement.kind == 'ContractClause':
                 return Err(issue('A function with a fallible injection cannot have contracts yet', statement.token))
@@ -250,17 +297,27 @@ class Injection:
         let order = try plan(consumer, {})
         for provider in order:
             try self.check_signature(provider)
+            if provider.waits() and not consumer.waits():
+                let at = consumer.marker ?? consumer.node.token
+                return Err(issue(`Synchronous '{consumer.name}' cannot inject the async provider '{provider.name}'`, at,
+                                 help='Declare it async, or use a synchronous provider'))
         return self.check_crossing(consumer, order)
 
-    fn check_loans(self, nodes: list[Node]) -> Result[None, ParseIssue]:
-        let loans = Loans(self.unit.routines, self.aliases)
-        loans.collect_classes(nodes)
-        for node in nodes:
-            local_names(node, loans.locals, false)
+    fn check_loans(self) -> Result[None, ParseIssue]:
+        let units: map[string, ModuleInjection] = {}
+        for name, unit in self.units:
+            units.set(name, unit)
+        units.set(self.unit.name, self.unit)
+        let loans = Loans(units, self.unit)
+        let sharing = Sharing(units)
         for _, routine in self.unit.routines:
+            if routine.resource():
+                try sharing.check(routine)
             for parameter in routine.roots:
                 let provider = routine.links.get(parameter)
                 if provider is Routine and provider.resource():
+                    let at = routine.marker ?? routine.node.token
+                    loans.boundary := `Injected from '{provider.name}' at line {at.line} and released when '{routine.name}' ends. `
                     try loans.check(routine, parameter, routine.resource())
         return Ok(None)
 
@@ -277,7 +334,7 @@ class Injection:
     fn spelled(self, routine: Routine) -> Option[string]:
         if routine.owner == self.unit.name:
             return routine.name
-        for name, seen in self.visible:
+        for name, seen in self.unit.visible:
             if seen.id() == routine.id() and not name.contains('.'):
                 return name
         return None
@@ -326,7 +383,8 @@ class Injection:
     # resource's scope is a local function, which its provider calls.
     fn scope(self, consumer: Routine, prefix: string, order: list[Routine], index: int64, at: Token) -> list[Node]:
         if index == order.len():
-            return [self.finish(consumer, self.body_call(consumer, prefix, at))]
+            let ran = self.body_call(consumer, prefix, at)
+            return self.ran(consumer, `{prefix}.body`, ran, at)
         let found = order.get(index)
         let value = `{prefix}.v.{found.id()}`
         let dependencies: list[Node] = []
@@ -335,25 +393,42 @@ class Injection:
             if link is Routine:
                 dependencies.append(name_node(`{prefix}.v.{link.id()}`, at))
         if not found.resource():
-            let acquired = let_node(value, at, [call_node(self.provider_call(found), at, dependencies)])
-            return [acquired, ...self.scope(consumer, prefix, order, index + 1, at)]
+            let produced = call_node(self.provider_call(found), at, dependencies)
+            let steps = found.waits() ? drained(`{prefix}.t{index}`, produced) : []
+            let acquired = found.waits() ? await_node(name_node(`{prefix}.t{index}`, at)) : produced
+            steps.append(let_node(value, at, [acquired]))
+            return [...steps, ...self.scope(consumer, prefix, order, index + 1, at)]
         let inside = self.fresh(at)
         let rest = `{prefix}.s{index}`
         let parameters = [parameter_node(value, inside, self.carried_type(found, inside))]
-        let inner = routine_node(rest, inside, parameters, consumer.returned(), self.scope(consumer, prefix, order, index + 1, at))
-        let acquire = self.reach(found, 'with')
+        let waits = consumer.waits()
+        let inner = routine_node(rest, inside, parameters, consumer.returned(),
+                                 self.scope(consumer, prefix, order, index + 1, at), mode=waits ? WAITING : '++')
+        let acquire = self.reach(found, waits ? 'awith' : 'with')
         dependencies.append(name_node(rest, inside))
         let returned = consumer.returned()
         if found.error is not Node or returned is not Node:
-            return [inner, self.finish(consumer, call_node(acquire, inside, dependencies))]
+            let scoped = call_node(acquire, inside, dependencies)
+            return [inner, ...self.ran(consumer, `{prefix}.t{index}`, scoped, inside)]
         let succeeded = `{prefix}.ok{index}`
         dependencies.append(name_node(succeeded, inside))
         let carried = `{prefix}.c{index}`
         let result = `{prefix}.r{index}`
         let test = success_test(succeeded, self.fresh(at), returned)
-        let acquired = let_node(carried, inside, [call_node(acquire, inside, dependencies)])
+        let scoped = call_node(acquire, inside, dependencies)
+        let steps = waits ? drained(`{prefix}.t{index}`, scoped) : []
+        let produced = waits ? await_node(name_node(`{prefix}.t{index}`, inside)) : scoped
+        let acquired = let_node(carried, inside, [produced])
         let opened = let_node(result, inside, [Node('TryExpression', '', inside, [name_node(carried, inside)])])
-        return [inner, test, acquired, opened, return_node(name_node(result, inside))]
+        return [inner, test, ...steps, acquired, opened, return_node(name_node(result, inside))]
+
+    # The call of the rest of a scope, awaited in an asynchronous one.
+    fn ran(self, consumer: Routine, task: string, call: Node, at: Token) -> list[Node]:
+        if not consumer.waits():
+            return [self.finish(consumer, call)]
+        let steps = drained(task, call)
+        steps.append(self.finish(consumer, await_node(name_node(task, at))))
+        return steps
 
     fn body_call(self, consumer: Routine, prefix: string, at: Token) -> Node:
         let arguments: list[Node] = []
@@ -368,6 +443,8 @@ class Injection:
     # One wrapper for each set of parameters that callers supply.
     fn wrapper(self, consumer: Routine, supplied: set[string], name: string, at: Token) -> Result[Node, ParseIssue]:
         let order = try plan(consumer, supplied)
+        if consumer.waits():
+            self.barrier := at
         let parameters: list[Node] = []
         for parameter in consumer.parameters():
             if consumer.links.contains(parameter.value):
@@ -452,7 +529,8 @@ class Injection:
     fn publish(self, routine: Routine, declaration: Node, output: list[Node], reached: set[string]):
         if reached.contains(routine.name):
             output.append(exported(declaration))
-            output.append(type_export(routine))
+            if self.emitted.add(routine.hidden('type')):
+                output.append(type_export(routine))
         else:
             output.append(declaration)
 
@@ -472,7 +550,6 @@ class Injection:
     fn rewrite(self, nodes: list[Node]) -> Result[list[Node], ParseIssue]:
         let lowered: list[Node] = []
         let reached = self.published()
-        let reports: Option[Token] = None
         for node in nodes:
             if node.kind == 'ImportStatement' or node.kind == 'ExportDeclaration' and node.value == 'names':
                 let kept = self.without_resources(node)
@@ -488,10 +565,13 @@ class Injection:
                 lowered.append(node)
                 continue
             if routine.resource():
-                let provider = self.placed(with_function(routine), routine.node.token)
-                self.publish(routine, provider, lowered, reached)
-                if routine.error is Node and routine.statements().get(routine.statements().len() - 1).kind != 'YieldStatement':
-                    reports := routine.node.token
+                if not routine.waits():
+                    let provider = self.placed(with_function(routine, false), routine.node.token)
+                    self.publish(routine, provider, lowered, reached)
+                let asynchronous = self.placed(with_function(routine, true), routine.node.token)
+                self.publish(routine, asynchronous, lowered, reached)
+                self.barrier := routine.node.token
+                self.barrier := routine.node.token
                 continue
             let body = routine.node
             let private = Node(body.kind, routine.hidden('body'), body.token, body.children)
@@ -507,9 +587,9 @@ class Injection:
             if routine is Routine and not routine.resource() and routine.roots.len() == 0:
                 lowered.append(exported(forwarder(routine, routine.hidden('forward'), routine.name)))
                 lowered.append(type_export(routine))
-        return self.complete(lowered, reports)
+        return self.complete(lowered)
 
-    fn complete(self, lowered: list[Node], reports: Option[Token]) -> Result[list[Node], ParseIssue]:
+    fn complete(self, lowered: list[Node]) -> Result[list[Node], ParseIssue]:
         let shadowed: set[string] = {}
         for node in lowered:
             local_names(node, shadowed, false)
@@ -526,9 +606,9 @@ class Injection:
         let start: int64 = 0
         if lowered.len() != 0 and lowered.get(0).kind == 'ModuleDeclaration':
             start := 1
-        if reports is Token:
-            lowered.append(report_function(reports))
-            lowered.insert(start, report_import(reports))
+        let managed = self.barrier
+        if managed is Token:
+            lowered.insert(start, barrier_import(managed))
         for source, names in self.needed:
             let items: list[Node] = []
             let at = lowered.get(0).token
@@ -557,5 +637,5 @@ export fn lower_injection(nodes: list[Node], name: string,
         if routine.roots.len() != 0:
             try pass_.check_injected(routine)
     try pass_.check_references(nodes)
-    try pass_.check_loans(nodes)
+    try pass_.check_loans()
     return Ok(Lowered(try pass_.rewrite(nodes), pass_.unit))
