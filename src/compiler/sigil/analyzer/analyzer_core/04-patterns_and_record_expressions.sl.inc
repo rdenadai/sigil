@@ -680,12 +680,15 @@
                     self.error(member.token, 'E0366', `Cannot mutate constant {family} '{member.value}'`)
                     return ''
                 return self.projected_member(member, kind, next, expected)
-        let enumeration = self.records.enum_type(receiver)
-        if enumeration is EnumLayout:
-            let shown = self.records.shown(receiver, source_types=true)
-            self.error(member.token, 'E0362', `Type '{shown}' has no members`, help='Use `match` to read the fields of a variant')
+        if layout is RecordLayout:
+            self.unknown_record_field(layout, member, `Unknown member '{member.value}' on '{layout.source_name}'`)
             return ''
-        self.skip(member.token)
+        if member.kind != 'CallExpression' and member.value in ['to_string', 'equals', 'hash', 'compare', 'clone', 'to_json']:
+            self.skip(member.token)
+            return ''
+        let shown = self.records.shown(receiver, source_types=true)
+        let help = self.records.enum_type(receiver) is EnumLayout ? 'Use `match` to read the fields of a variant' : ''
+        self.error(anchor, 'E0362', `Type '{shown}' has no members`, help=help)
         return ''
 
     fn bound_method_signature(self, layout: RecordLayout, bound: string, method: ClassMethod, receiver: string) -> Signature:
