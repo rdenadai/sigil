@@ -13,7 +13,7 @@ typedef struct sigil_text {
     size_t capacity;
 } sigil_text;
 
-static _Thread_local sigil_text *current;
+static SIGIL_THREAD_LOCAL sigil_text *current;
 
 void sigil_put_bytes(const void *bytes, uint64_t length) {
     if (length == 0) return;
