@@ -49,3 +49,18 @@ def test_a_member_of_a_method_that_is_not_called_is_rejected(
     assert [(code, line, message) for code, line, _, message in found] == [
         ("E0371", 7, f"The method '{name}' is not called")
     ]
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "fn f() -> int64:\n    requires true\nlet z = (\nfn main():\n    print(1)\n",
+        "fn main():\n    mut i = 0\n    loop i < 3:\n        invariant i >= 0\n    ) 3\n",
+    ],
+)
+def test_the_line_after_a_contract_without_statements_is_skipped(
+    native_codegen: Path, tmp_path: Path, text: str
+) -> None:
+    found = diagnostics(native_codegen, tmp_path, text)
+    assert [code for code, _, _, _ in found if code != "E0388"] == ["E0400"]
+    assert len(found) == ("loop" in text) + 1
