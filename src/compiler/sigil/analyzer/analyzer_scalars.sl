@@ -22,6 +22,8 @@ export fn fits_int32(value: int64) -> bool:
 export fn fits_integer(kind: string, value: int64) -> bool:
     if kind == 'int8':
         return value >= -128 and value <= 127
+    if kind == 'byte':
+        return value >= 0 and value <= 255
     return kind != 'int32' or fits_int32(value)
 
 export fn integer_literal(text: string) -> Option[int64]:

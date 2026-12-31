@@ -13,7 +13,7 @@ from analyzer_collections import SortArguments, collection_argument, map_needle_
 from analyzer_comptime_eval import CheckBudget, EvaluationTime, ConstantEvaluator, constant_site
 from analyzer_comptime_worker import begin_evaluation, evaluation_stream, evaluation_timer, receive_evaluation, send_evaluation, trace_descriptor
 from analyzer_comptime_math import ConstantProblem, ConstantValue, constant_binary, constant_cast, constant_text
-from analyzer_literal_bits import bit_choice, bit_literal, literal_integer, literal_target
+from analyzer_literal_bits import bit_literal, byte_arithmetic, has_bit_operator, literal_choice, literal_expression, literal_integer, literal_target
 from analyzer_blocking import BlockingEdge, BoundUse, CheckedMethodUse, ClassTextUse, FunctionReference, ProtocolPlacement, infer_blocking, cleanup_variant
 from analyzer_effects import EffectOperations, HandlerCoverage, callable_effect_family, callable_effects, single_shot_clause
 from analyzer_ffi import c_llvm_type, compiler_c_signature, is_c_callback, is_c_identifier, is_c_pointer, is_c_scalar, reserved_c_name, runtime_c_name
@@ -396,7 +396,7 @@ export class ScalarAnalysis:
         if self.deferred_comptime and integer_type(inferred) and integer_type(expected) and self.pending_integer(node):
             inferred := expected
         if expected != '' and inferred in ['int32', 'int64']:
-            inferred := self.place_bit_literal(node, expected, inferred)
+            inferred := self.place_literal_expression(node, expected, inferred)
         if expected != '' and self.records.refinements.len() != 0:
             inferred := self.refinement_literal(node, expected, inferred)
         if conditional:

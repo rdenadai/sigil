@@ -85,11 +85,12 @@ all use `int64`. An integer literal takes any integer or float type, and a
 float literal any float type. Arithmetic made only of
 literals does the same, with bit and shift operators too: `count == -6 + 0`, `count & (6 | 1)`
 and `let big: int64 = 1 << 40` work. The value must fit, so `small + 300` is an error
-for an `int8`. A shift between literals runs in the width of that type: `let top: int8 = 1 << 7`
+for an `int8`. The same holds for a result, an argument, an arm of a choice and a value beside
+others in a collection: `[count, 2147483647 + 1]` is a `list[int64]`. In a `Union[int8, string]`,
+`127` is an `int8`. A shift between literals runs in the width of that type: `let top: int8 = 1 << 7`
 is `-128`, and a count of `8` or more is an error. A float literal next to an integer still needs a cast. A `byte`
-does not take integer literals: `b + 1` works because byte arithmetic promotes
-to `int32` (see [casts](09-casts.md)), but a comparison needs a byte literal or a
-cast, as in `b == b'\x05'` or `int32(b) == 5`.
+takes integer literals from `0` to `255`, as in `b == 5`. Byte arithmetic such as
+`b + 1` still promotes to `int32` (see [casts](09-casts.md)).
 
 The same rule applies to a ternary or a `match` when every possible result is
 a numeric literal, including a signed one. For example, with `x: float64`,

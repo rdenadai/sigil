@@ -322,9 +322,235 @@ def test_a_bit_literal_without_a_value_in_its_type_is_an_error(tmp_path: Path, s
     assert "E0380" in result.stderr and message in result.stderr
 
 
-@pytest.mark.parametrize("statement", ["print(k == 1 << 3)", "let v: byte = 1 | 2"])
-def test_a_byte_takes_no_bit_literals(tmp_path: Path, statement: str) -> None:
-    source = f"fn main() -> None:\n    let k: byte = b'a'\n    {statement}\n"
+def test_literal_expressions_join_as_the_other_values(tmp_path: Path) -> None:
+    source = """
+    fn main() -> None:
+        let n: int64 = 5
+        let yes = n > 0
+        print([n, -1 >> 1])
+        print([2147483647 + 1, n])
+        print([3000000000, 2147483647 + 1])
+        print([n, yes ? 2147483647 + 1 : 0])
+        print({'a': n, 'b': 2147483647 + 1})
+        print({n, 2147483647 + 1}.len())
+        print(yes ? 2147483647 + 1 : n)
+        print(yes ? n : -1 >> 1)
+        let chosen = match yes:
+            true => 2147483647 + 1
+            false => n
+        print(chosen)
+        let held: Option[int64] = None
+        print(held ?? 2147483647 + 1)
+        let small: int8 = 7
+        print([small, 130 - 3])
+        print([1.5, 2147483647 + 1])
+    """
+    expected = (
+        "[5, 9223372036854775807]\n[2147483648, 5]\n[3000000000, 2147483648]\n[5, 2147483648]\n"
+        "{a: 5, b: 2147483648}\n2\n2147483648\n5\n2147483648\n2147483648\n[7, 127]\n[1.5, 2.1474836e+09]\n"
+    )
+    run_with_asan(tmp_path, source, expected)
+
+
+def test_literal_expressions_take_the_expected_type(tmp_path: Path) -> None:
+    source = """
+    fn chosen(yes: bool) -> int64:
+        return yes ? 2147483647 + 1 : 0
+
+    fn matched(yes: bool) -> int64:
+        return match yes:
+            true => 2147483647 * 2
+            false => 0
+
+    fn wide(x: int64) -> int64:
+        let a: int64 = 2147483647 + 1
+        let xs = [x, -1 >> 1]
+        let b: int64 = x > 0 ? 2147483647 + 1 : 0
+        let o: Option[int64] = 2147483647 * 2
+        let top = xs.get(1) - 9223372036854775807
+        return a + b + top + (o ?? 0) + (x == 2147483647 + 1 ? 1 : 0)
+
+    fn main() -> None:
+        let narrow: Option[int8] = 130 - 3
+        let tagged: Union[int8, string] = 130 - 3
+        let either: Union[int64, string] = 2147483647 + 1
+        print(`{narrow} {tagged} {either}`)
+        print(`{chosen(true)} {matched(true)}`)
+        print(`{wide(1)} {comptime wide(1)}`)
+    """
+    expected = "127 127 2147483648\n2147483648 4294967294\n8589934590 8589934590\n"
+    run_with_asan(tmp_path, source, expected)
+
+
+@pytest.mark.parametrize(
+    "statement",
+    [
+        "let value: Option[int8] = 100 + 100",
+        "let value: Union[int8, string] = 100 + 100",
+        "let value = [wider, 2147483647 + 1]",
+    ],
+)
+def test_literal_expressions_keep_the_range_of_the_expected_type(tmp_path: Path, statement: str) -> None:
+    source = f"fn main() -> None:\n    let wider: int32 = 9\n    {statement}\n"
     result = run_program(tmp_path, source)
     assert result.returncode != 0
-    assert "E0300" in result.stderr
+    assert "E0380" in result.stderr, result.stderr
+
+
+def test_a_written_collection_takes_the_type_of_the_other_side(tmp_path: Path) -> None:
+    source = """
+    fn main() -> None:
+        let seen: set[int64] = {1}
+        print(seen == {1})
+        print({1} != seen)
+        let rows: list[list[int64]] = [[1]]
+        print(`{rows == [[1]]} {[[2]] != rows} {rows == [[1 + 0]]}`)
+    """
+    run_with_asan(tmp_path, source, "true\nfalse\ntrue true true\n")
+
+
+def test_a_written_collection_keeps_the_range_of_the_other_side(tmp_path: Path) -> None:
+    source = "fn main() -> None:\n    let rows: list[list[int8]] = [[1]]\n    print(rows == [[300]])\n"
+    result = run_program(tmp_path, source)
+    assert result.returncode != 0
+    assert "E0380" in result.stderr, result.stderr
+
+
+def test_a_literal_takes_the_one_integer_member_of_a_union(tmp_path: Path) -> None:
+    source = """
+    record Held:
+        v: Union[int8, string]
+
+    fn show(x: Union[int8, string]) -> None:
+        match x:
+            n: int8 => print(n)
+            s: string => print(s)
+
+    fn back() -> Union[int8, string]:
+        return -128
+
+    fn main() -> None:
+        let a: Union[int8, string] = 127
+        show(a)
+        show(127)
+        show(back())
+        show(Held { v: 5 }.v)
+        show(true ? 6 : 'a')
+        let xs: list[Union[int8, string]] = [7, 'a', 8 + 1]
+        for x in xs:
+            show(x)
+        let held: Option[Union[int8, string]] = 9
+        show(held ?? 'none')
+    """
+    run_with_asan(tmp_path, source, "127\n127\n-128\n5\n6\n7\na\n9\n9\n")
+
+
+@pytest.mark.parametrize(
+    "union, member, value",
+    [
+        ("Union[int8, float64]", "float64", "5"),
+        ("Union[int8, float64]", "float64", "1 + 2"),
+        ("Union[int8, float64]", "int8", "1 << 3"),
+        ("Union[int8, int64]", "int64", "5"),
+        ("Union[int8, int32]", "int32", "5"),
+        ("Union[float32, string]", "float32", "1.5"),
+    ],
+)
+def test_a_union_keeps_the_member_that_it_gave_a_literal(tmp_path: Path, union: str, member: str, value: str) -> None:
+    source = f"fn main() -> None:\n    let u: {union} = {value}\n    match u:\n"
+    source += f"        a: {member} => print('yes')\n        _ => print('no')\n"
+    assert run_program(tmp_path, source).stdout == "yes\n"
+
+
+@pytest.mark.parametrize(
+    "union, value, code",
+    [
+        ("Union[int8, string]", "128", "E0380"),
+        ("Union[int8, string]", "-129", "E0380"),
+        ("Union[int8, string]", "3000000000", "E0380"),
+        ("Union[int8, byte]", "5", "E0300"),
+        ("Union[int8, byte]", "2 + 3", "E0300"),
+        ("Union[byte, string]", "300", "E0380"),
+    ],
+)
+def test_a_union_member_bounds_its_literal(tmp_path: Path, union: str, value: str, code: str) -> None:
+    result = run_program(tmp_path, f"fn main() -> None:\n    let u: {union} = {value}\n    print(u)\n")
+    assert result.returncode != 0
+    assert code in result.stderr, result.stderr
+
+
+def test_a_byte_takes_integer_literals(tmp_path: Path) -> None:
+    source = """
+    record Held:
+        v: byte = 7
+
+    fn take(b: byte) -> byte:
+        return b
+
+    fn back() -> byte:
+        return 255
+
+    fn pick[T](a: T, b: T) -> T:
+        return b
+
+    fn built() -> list[byte]:
+        let c: byte = 200 + 55
+        return [c, 1, 1 << 7]
+
+    fn main() -> None:
+        let first = Held {}
+        let second = Held { v: 200 + 55 }
+        print(`{take(65)} {back()} {first.v} {second.v}`)
+        print(built())
+        print(comptime built())
+        let xs: list[byte] = [1, 2, 100 + 1]
+        print(`{xs == [1, 2, 101]} {2 in xs} {101 not in xs}`)
+        let c: byte = 65
+        print(`{c == 65} {65 != c} {c < 100} {c == 60 + 5} {0 < c < 90} {c in [65, 66]}`)
+        print(`{c + 1} {c + (200 + 100)}`)
+        c := 66
+        c += 1
+        c -= 2
+        c <<= 1
+        print(c)
+        let u: Union[byte, string] = 4
+        let chosen: byte = c > 0 ? 200 + 1 : 0
+        let pair: tuple[byte, int32] = (5, 6)
+        print(`{u} {chosen} {pair}`)
+        match c:
+            130 => print('matched')
+            _ => print('missed')
+        print(pick(c, 5))
+        print(c == any(1, 130))
+    """
+    expected = (
+        "65 255 7 255\n[255, 1, 128]\n[255, 1, 128]\ntrue true false\ntrue false true true true true\n"
+        "66 365\n130\n4 201 (5, 6)\nmatched\n5\nany(false, true)\n"
+    )
+    run_with_asan(tmp_path, source, expected)
+
+
+@pytest.mark.parametrize(
+    "statement",
+    [
+        "let c: byte = 256",
+        "let c: byte = -1",
+        "let c: byte = 200 + 100",
+        "let c: byte = 1 << 8",
+        "let c: list[byte] = [1, 300]",
+        "print(k == 300)",
+        "k += 300",
+        "k += -1",
+    ],
+)
+def test_a_byte_keeps_its_range(tmp_path: Path, statement: str) -> None:
+    source = f"fn main() -> None:\n    let k: byte = 1\n    {statement}\n"
+    result = run_program(tmp_path, source)
+    assert result.returncode != 0
+    assert "E0380" in result.stderr, result.stderr
+
+
+def test_a_byte_takes_no_integer_variable(tmp_path: Path) -> None:
+    result = run_program(tmp_path, "fn main() -> None:\n    let n = 5\n    let c: byte = n\n")
+    assert result.returncode != 0
+    assert "E0300" in result.stderr, result.stderr
