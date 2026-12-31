@@ -528,6 +528,10 @@
             receiver.items.append(try self.collection_value(try self.coerce_constant(element, value, depth), depth))
             receiver.revision += 1
             return Ok(ConstantValue('none'))
+        if family in ['list', 'array'] and member.value == 'contains' and count == 1:
+            let element = self.records.arguments(receiver.kind).get(0)
+            let value = try self.evaluate(member.children.get(0), locals, depth, element)
+            return Ok(boolean_value(try self.constant_membership(value, receiver, depth)))
         if family in ['map', 'set']:
             return self.hashed_method(receiver, member, locals, depth, family == 'map', writable)
         return Err(unsupported(member))

@@ -1,14 +1,12 @@
     fn refinement_constant_proof(self, layout: RefinementLayout, value: ConstantValue, for_default: bool = false) -> Option[bool]:
         let predicate = layout.node.children.get(1).children.get(0)
-        # SEP-051 permits literal folding in a cold check. Only a warm
-        # check or a build may execute a condition that needs evaluation.
-        if (not for_default and self.check_budget.checking and (self.deferred_comptime or self.check_budget.expired()) and
+        # SEP-051: a check evaluates a condition as a build does, within its time budget.
+        if (not for_default and self.check_budget.checking and self.check_budget.expired() and
             (value.kind in ['char', 'byte'] or self.requires_condition_evaluation(predicate))):
             return None
         let folded = self.fold_refinement_condition(layout, value, predicate)
         let owner = layout.predicate
-        if (folded is bool or for_default or owner is not Signature or
-            self.check_budget.checking and (self.deferred_comptime or self.check_budget.expired())):
+        if folded is bool or for_default or owner is not Signature or self.check_budget.expired():
             return folded
         # Evaluate in the declaring module. A timeout or a failed evaluation
         # leaves the conversion check in the program, as required by SEP-051.
