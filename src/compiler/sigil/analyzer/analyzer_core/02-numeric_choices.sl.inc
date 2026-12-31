@@ -65,7 +65,8 @@
         if self.is_numeric_choice(node, target):
             return true
         if self.computed_literal(node):
-            return floating_type(target) or self.wide_integer_result(node) is int64
+            # A bit literal with no value is reported where it is placed.
+            return floating_type(target) or bit_literal(node) or self.wide_integer_result(node) is int64
         let leaf = node
         loop leaf.kind == 'Parenthesized' or leaf.kind == 'UnaryExpression' and leaf.token.kind in ['+', '-', '~']:
             leaf := leaf.children.get(0)
@@ -83,28 +84,76 @@
         let item = node
         loop item.kind == 'Parenthesized' or item.kind == 'UnaryExpression' and item.token.kind in ['+', '-', '~']:
             item := item.children.get(0)
-        return item.kind == 'BinaryExpression' and self.literal_arithmetic(item)
+        return item.kind == 'BinaryExpression' and (self.literal_arithmetic(item) or bit_literal(item))
 
     # The whole expression takes the type, as a single literal does. Only
     # the final value must fit: `130 - 3` is an int8.
     fn place_computed_literal(self, node: Node, source: string, target: string) -> string:
+        let width = floating_type(target) ? 'int64' : target
+        if (width in ['int8', 'int32', 'int64'] and integer_type(source) and bit_literal(node) and
+            not self.has_bit_value(node, width)):
+            return ''
         if floating_type(target):
             if source == 'float32' and target == 'float64':
                 return self.widen_float_arithmetic(node) ? target : ''
-            let whole = integer_type(source) ? self.wide_integer_result(node) : None
+            let whole = integer_type(source) ? self.wide_integer_result(node, width) : None
             if whole is int64:
                 self.annotate(node, target, '@integer-real', string(whole))
                 return target
             return source
         if target not in ['int8', 'int32', 'int64'] or not integer_type(source):
             return source
-        let fixed = self.wide_integer_result(node)
+        let fixed = self.wide_integer_result(node, width)
         if fixed is not int64:
             return source
         if not fits_integer(target, fixed):
             self.error(node.token, 'E0380', `Value {fixed} out of range for {target}`)
             return ''
         self.annotate(node, target, '@junction-number', string(fixed))
+        return target
+
+    # A shift count or an operand that the width cannot take is an error
+    # here, not a different value at run time.
+    fn has_bit_value(self, node: Node, kind: string) -> bool:
+        let problem = match literal_integer(node, kind):
+            Ok(_) => ''
+            Err(reason) => reason
+        if problem != '':
+            self.error(node.token, 'E0380', problem)
+        return problem == ''
+
+    # A declaration, an argument or a result gives a bit literal its type.
+    fn place_bit_literal(self, node: Node, expected: string, actual: string) -> string:
+        let single = bit_literal(node)
+        if not single and not bit_choice(node):
+            return actual
+        let target = literal_target(self.records, self.refinement_storage_hint(expected))
+        if target not in ['int8', 'int32', 'int64', 'float32', 'float64']:
+            return actual
+        if single:
+            return self.place_computed_literal(node, actual, target)
+        # Every arm of a choice between literals takes the type together.
+        if target != actual:
+            return self.is_numeric_choice(node, target) ? self.adapt_junction_operand(node, actual, target) : actual
+        # Another arm already made the choice this wide.
+        return target == 'int64' ? self.place_bit_arms(node, target) : actual
+
+    fn place_bit_arms(self, node: Node, target: string) -> string:
+        let arms: list[Node] = []
+        if node.kind == 'Parenthesized':
+            arms.append(node.children.get(0))
+        else if node.kind == 'TernaryExpression':
+            arms := [node.children.get(1), node.children.get(2)]
+        else:
+            for index in 1..node.children.len():
+                let arm = node.children.get(index)
+                arms.append(arm.children.get(arm.children.len() - 1))
+        for arm in arms:
+            if bit_literal(arm):
+                if self.place_computed_literal(arm, 'int32', target) == '':
+                    return ''
+            else if bit_choice(arm) and self.place_bit_arms(arm, target) == '':
+                return ''
         return target
 
     # Before two numbers meet: computed literals take the type of the other
