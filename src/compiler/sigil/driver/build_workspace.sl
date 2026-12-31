@@ -9,7 +9,7 @@ from parser_ast import Node
 extern 'C' fn calloc(count: int64, size: int64) -> ptr[byte]
 extern 'C' fn free(memory: ptr[byte]) -> None
 extern 'C' fn snprintf(buffer: ptr[byte], size: int64, format: string, ...) -> int32
-extern 'C' fn __errno_location() -> ptr[int32]
+extern 'C' fn platform_errno_value() -> int32
 extern 'C' fn strerror(number: int32) -> cstring
 extern 'C' fn mkdtemp(pattern: ptr[byte]) -> cstring
 
@@ -23,7 +23,7 @@ export fn temporary_directory(parent: string) -> Result[string, CodegenError]:
         let _ = snprintf(memory, size, '%s', pattern)
         let created = mkdtemp(memory)
         if created.is_null():
-            let reason = string(strerror(__errno_location().read()))
+            let reason = string(strerror(platform_errno_value()))
             free(memory)
             return Err(CodegenError { message: `cannot write to build dir '{parent}': {reason}` })
         let directory = string(created)
