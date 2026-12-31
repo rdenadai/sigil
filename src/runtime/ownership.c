@@ -54,6 +54,11 @@ void sigil_report_at(const char *file, sigil_place place, const char *format, ..
     va_end(arguments);
 }
 
+SIGIL_THREAD_LOCAL void *sigil_test_root;
+SIGIL_THREAD_LOCAL void **sigil_test_slot;
+void *(*sigil_test_context_clone)(const void *parent);
+void (*sigil_test_context_free)(void *context);
+
 void (*sigil_secondary_hook)(const char *message, int length);
 
 /* A failure that lost to another one in a resource scope (SEP-123). Bounded, and runs no code of the program. */

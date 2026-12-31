@@ -13,7 +13,8 @@ export const REPORT = '.secondary'
 export const TASKS = 'std.concurrent.tasks'
 const BARRIER = ['.drain', '.shield_begin', '.shield_end', '.cancel_requested', '.interrupted', REPORT,
                  '.test_hold', '.test_hold_task', '.test_drop', '.test_released', '.test_begin', '.test_body',
-                 '.test_own', '.test_fixture', '.test_tasks_open', '.test_tasks_close', '.test_enter', '.test_leave']
+                 '.test_own', '.test_fixture', '.test_tasks_open', '.test_tasks_close', '.test_enter', '.test_leave',
+                 '.test_mark', '.test_reset']
 
 fn release_report(routine: Routine, failed: Node, at: Token) -> Node:
     let text = type_text(failed, routine.aliases)

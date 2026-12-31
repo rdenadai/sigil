@@ -641,3 +641,28 @@ def test_imported_fallible_providers_and_private_dependencies(native_codegen: Pa
     closed = "disconnect\npool close\n2\n"
     expected = f"{opened}inner\n{closed}{opened}direct\n{closed}"
     assert (result.returncode, result.stdout, result.stderr) == (0, expected, "")
+
+
+def test_a_method_named_like_an_injected_function_is_not_overridden(native_codegen: Path, tmp_path: Path) -> None:
+    source = """class Board:
+    fn new():
+        let _ = 0
+
+    pub fn score(self, base: int32) -> int32:
+        return base
+
+fn base() -> int32:
+    return 1
+
+@inject(base)
+fn score(base: int32) -> int32:
+    return base
+
+fn main() -> None:
+    let b = Board()
+    print(b.score(base=7))
+    print(score(base=5))
+    print(score())
+"""
+    result = run(native_codegen, tmp_path, source)
+    assert (result.returncode, result.stdout) == (0, "7\n5\n1\n"), result.stderr

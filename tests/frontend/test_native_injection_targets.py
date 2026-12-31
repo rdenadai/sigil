@@ -347,3 +347,108 @@ def test_a_test_knows_only_the_compiler_attribute(
     # A trap with no managed provider leaves no release behind, so the property shrinks.
     assert results["nothing to release"]["property"]["counterexample"] == {"n": "11"}
     assert "cleanup" not in results["nothing to release"]
+
+
+GENERATOR = """async fn nothing() -> None:
+    return
+
+async fn connection() -> Resource[int32]:
+    print('open')
+    yield 1
+    await nothing()
+    print('close')
+
+fn numbers() -> Iterator[int32]:
+    yield 1
+    assert false
+
+fn consume() -> Result[None, Error]:
+    for n in numbers():
+        print(n)
+    return Ok(None)
+
+@inject(connection)
+test 'in a generator'(connection: int32):
+    let _ = consume()
+    await nothing()
+"""
+
+
+@pytest.mark.parametrize("arguments", [[], ["--sanitize=address"]])
+def test_an_assertion_in_a_generator_releases_an_async_scope(
+    standalone_linker: tuple[Path, dict[str, str]], tmp_path: Path, arguments: list[str]
+) -> None:
+    result = cases(standalone_linker, tmp_path, GENERATOR, *arguments)["in a generator"]
+    assert result["stdout"] == "open\n1\nclose\n", result["stderr"]
+    assert failures(result) == [(False, "assertion", "body", "", "")]
+    assert "cleanup" not in result
+
+
+PER_TASK = """from std.chrono.time import sleep, Duration
+
+record Failed:
+    text: string
+
+async fn pause(ms: int64) -> None:
+    let _ = await sleep(Duration(ms * 1000000))
+
+async fn slow() -> Resource[int32]:
+    yield 1
+    await pause(300)
+
+@inject(slow)
+async fn app(slow: int32) -> None:
+    return
+
+@inject(slow)
+test 'body while another task releases'(slow: int32):
+    let running = spawn(app())
+    await pause(30)
+    assert false
+
+fn yes() -> bool:
+    return true
+
+fn broken() -> Resource[int32, Failed]:
+    if yes():
+        return Err(Failed { text: 'no' })
+    yield 1
+
+@inject(broken)
+fn handled(broken: int32) -> Result[None, Failed]:
+    return Ok(None)
+
+fn outer() -> Resource[int32]:
+    let _ = handled()
+    assert false
+    yield 1
+
+@inject(outer)
+test 'setup after a handled failure'(outer: int32):
+    print('not reached')
+
+let pending: list[Task[None]] = []
+
+async fn waits() -> Resource[int32]:
+    yield 1
+    await pending.get(0)
+    print('not reached')
+
+@inject(waits)
+test 'release needs a task of the test'(waits: int32):
+    let running = spawn(pause(100))
+    pending.append(running)
+    assert false
+"""
+
+
+def test_tasks_keep_their_own_phase(standalone_linker: tuple[Path, dict[str, str]], tmp_path: Path) -> None:
+    results = cases(standalone_linker, tmp_path, PER_TASK)
+    body = results["body while another task releases"]
+    assert failures(body) == [(False, "assertion", "body", "", "")], body["stderr"]
+    setup = results["setup after a handled failure"]
+    assert failures(setup) == [(False, "assertion", "setup", "outer", "")], setup["stderr"]
+    stuck = results["release needs a task of the test"]
+    assert stuck["cleanup"] == "incomplete", stuck["stderr"]
+    assert "the release waits for a Task of the test" in stuck["stderr"]
+    assert "not reached" not in stuck["stdout"]

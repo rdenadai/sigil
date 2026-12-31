@@ -616,3 +616,11 @@ or to user-written [SEP-047](047-design-by-contract.md) contracts is required.
   are not resumed; they are not joined either. SEP-122 supplies `conftest.sl`
   lookup, `@parametrize`, `@given` and `@case`: until then a provider that is
   only in `conftest.sl` is unknown, and these attributes on a test are errors.
+- Fixed what a review found before delivery. A borrowed resource is no longer
+  accepted as an argument of a method or at the wrong parameter of a pipe, a
+  local name of one function no longer hides a module value from the handoff
+  of another, and a method named like an injected function is not rewritten.
+  In a provider whose release awaits, every first `await` of the setup now
+  counts as an acquisition, also one that assigns or discards its value, so
+  some setups that were accepted must be split. A Task spawned by a release
+  runs.

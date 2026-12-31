@@ -655,3 +655,140 @@ def test_a_module_value_cannot_come_through_a_method_or_function_value(
 ) -> None:
     output = refusal(native_codegen, tmp_path, HELD_ELSEWHERE.replace("SETUP", setup))
     assert "cannot hand off a value that a module also holds" in output
+
+
+BASKET_LOAN = """let stash: list[list[int32]] = []
+
+fn append(x: list[int32]) -> None:
+    let _ = x.len()
+
+fn pick(a: int32, b: list[int32]) -> None:
+    let _ = a
+
+class Stash:
+    pub items: list[list[int32]] = []
+
+    fn new():
+        self.items := []
+
+    pub fn append(self, value: list[int32]) -> None:
+        self.items.append(value)
+
+fn basket() -> Resource[list[int32]]:
+    let items: list[int32] = [1]
+    yield items
+    print('close')
+
+"""
+
+
+@pytest.mark.parametrize(
+    "consumer",
+    [
+        # A method of the same name as a harmless function of the module.
+        "@inject(cart=basket)\nfn leak(cart: list[int32]) -> None:\n    stash.append(cart)\n",
+        "@inject(cart=basket)\nfn leak(cart: list[int32], into: Stash = Stash()) -> None:\n    into.append(cart)\n",
+        # The piped value is the first argument, so `cart` is the second.
+        "fn keep(a: int32, b: list[int32]) -> None:\n    stash.append(b)\n\n"
+        "@inject(cart=basket)\nfn leak(cart: list[int32]) -> None:\n    let n: int32 = 3\n    n |> keep(cart)\n",
+    ],
+    ids=["method", "method of a parameter", "pipe"],
+)
+def test_a_call_cannot_hide_where_a_loan_goes(native_codegen: Path, tmp_path: Path, consumer: str) -> None:
+    source = f"{BASKET_LOAN}{consumer}\nfn main() -> None:\n    leak()\n"
+    assert "may outlive its release" in refusal(native_codegen, tmp_path, source)
+
+
+def test_a_piped_borrow_is_checked_at_its_own_parameter(native_codegen: Path, tmp_path: Path) -> None:
+    consumer = "@inject(cart=basket)\nfn use(cart: list[int32]) -> None:\n    let n: int32 = 3\n    n |> pick(cart)\n"
+    result = run(native_codegen, tmp_path, f"{BASKET_LOAN}{consumer}\nfn main() -> None:\n    use()\n")
+    assert (result.returncode, result.stdout) == (0, "close\n"), result.stderr
+
+
+@pytest.mark.parametrize(
+    "setup",
+    ["    yield cache\n", "    let items = cache\n    yield items\n"],
+    ids=["value", "alias"],
+)
+def test_a_local_of_another_function_hides_no_module_value(native_codegen: Path, tmp_path: Path, setup: str) -> None:
+    source = f"""let cache: list[int32] = [1]
+
+fn other(cache: int32) -> int32:
+    let items = cache
+    return items
+
+fn basket() -> Resource[list[int32]]:
+{setup}    print('close')
+
+@inject(cart=basket)
+fn use(cart: list[int32]) -> None:
+    print(cart.len())
+
+fn main() -> None:
+    use()
+"""
+    assert "cannot hand off a value that a module also holds" in refusal(native_codegen, tmp_path, source)
+
+
+@pytest.mark.parametrize(
+    "setup",
+    [
+        "    let held: int64 = 0\n    held := await take()\n    await slow()\n",
+        "    let held: int64 = 1\n    await take()\n    await slow()\n",
+        "    let held: int64 = 1\n    let _ = await take()\n    try check()\n",
+    ],
+    ids=["assignment", "statement", "discard"],
+)
+def test_every_acquiring_await_must_reach_the_handoff(native_codegen: Path, tmp_path: Path, setup: str) -> None:
+    source = f"""record Failed:
+    text: string
+
+async fn take() -> int64:
+    return 1
+
+async fn give(n: int64) -> None:
+    print(n)
+
+async fn slow() -> None:
+    return
+
+fn check() -> Result[None, Failed]:
+    return Ok(None)
+
+async fn res() -> Resource[int64, Failed]:
+{setup}    yield held
+    await give(held)
+
+@inject(res)
+async fn use(res: int64) -> Result[None, Failed]:
+    print(res)
+    return Ok(None)
+
+async fn main() -> None:
+    let _ = await use()
+"""
+    assert "must reach 'yield'" in refusal(native_codegen, tmp_path, source)
+
+
+def test_a_task_spawned_by_a_release_runs(native_codegen: Path, tmp_path: Path) -> None:
+    source = """import std.chrono.time as time
+
+async fn note() -> None:
+    await time.sleep(time.milliseconds(1))
+    print('spawned by release ran')
+
+async fn res() -> Resource[int32]:
+    yield 1
+    let _ = spawn(note())
+    print('release')
+
+@inject(res)
+async fn use(res: int32) -> None:
+    print(res)
+
+async fn main() -> None:
+    await use()
+    print('end')
+"""
+    result = run_async(native_codegen, tmp_path, source)
+    assert (result.returncode, result.stdout) == (0, "1\nrelease\nend\nspawned by release ran\n"), result.stderr

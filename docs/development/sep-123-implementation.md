@@ -40,6 +40,13 @@ body is a local function, so only a test binary has it, and the providers are
 acquired around it. An error of a provider goes to the runtime of the test
 binary (`runtime/testing/scopes.c`) instead of a `Result`.
 
+Each Task keeps the providers that it is inside, so a failure names the phase
+of its own Task. The release Task of a failed assertion runs from where the
+assertion is, which can be the fiber of a generator, so the executor is run
+there instead of suspending. A release that waits for a stopped Task is
+reported as incomplete when nothing else can run; if it waits on a timer or on
+input, the limit of the runner ends it.
+
 A failed assertion does not unwind. Each scope gives the runtime a closure of
 its release, and `assert` runs them, newest first, from inside the failing
 call, while every frame below it is alive. In a Task, the release Task runs on
@@ -65,7 +72,8 @@ An `await` in a provider setup uses `sigil_task_acquire`. A cancel cancels the
 acquisition and waits for it to end. An acquisition that ends with a value
 hands it over, the body does not start and the release runs. So a value that
 an `await` acquired and an `await` releases must reach `yield` before another
-`await`, `try` or `return`.
+`await`, `try` or `return`. The check does not follow the value: when the
+release awaits, the first `await` of the setup counts as the acquisition.
 
 The scope returns its outcome from the shielded region. The caller reports a
 body, setup or release error that the pending cancel is about to drop, and

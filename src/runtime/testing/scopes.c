@@ -38,18 +38,39 @@ typedef struct {
     char provider[NAME_SIZE];
 } held_scope;
 
+/* What one Task is inside. A Task starts with what its parent is inside. */
+typedef struct {
+    provider_names setting;  /* in their setup */
+    provider_names released; /* in their release */
+} task_context;
+
 static _Thread_local struct {
     held_scope *items;
     size_t count;
     size_t capacity;
     int64_t next;
-    provider_names setting;  /* in their setup */
-    provider_names released; /* in their release */
-    int releasing;
+    int releasing; /* the releases that run, of all Tasks */
     int body;
     int injected; /* a case of a test with injected parameters runs */
     int failed;
 } scopes;
+
+static task_context *context(void) {
+    void **slot = sigil_test_slot != NULL ? sigil_test_slot : &sigil_test_root;
+    if (*slot == NULL) {
+        *slot = calloc(1, sizeof(task_context));
+        if (*slot == NULL) sigil_abort_oom();
+    }
+    return *slot;
+}
+
+static void *clone_context(const void *parent) {
+    if (parent == NULL) return NULL;
+    task_context *copy = malloc(sizeof(*copy));
+    if (copy == NULL) sigil_abort_oom();
+    *copy = *(const task_context *)parent;
+    return copy;
+}
 
 static void record(const char *format, ...) {
     const char *path = getenv("SIGIL_TEST_RECORD");
@@ -75,7 +96,7 @@ static const char *field(char *buffer, size_t size, const char *text, size_t len
 }
 
 static const char *phase(void) {
-    return scopes.releasing > 0 ? "release" : scopes.body ? "body" : "setup";
+    return context()->released.count > 0 ? "release" : scopes.body ? "body" : "setup";
 }
 
 static void failure(const char *kind, const char *at, const char *provider, const char *type, const char *message) {
@@ -87,15 +108,18 @@ static void failure(const char *kind, const char *at, const char *provider, cons
 static void on_assertion(const char *message) {
     char text[400];
     const char *shown = message == NULL ? "condition is false" : message;
-    const char *provider = scopes.releasing > 0 ? top_name(&scopes.released) : scopes.body ? "" : top_name(&scopes.setting);
+    task_context *inside = context();
+    const char *provider = inside->released.count > 0 ? top_name(&inside->released)
+                           : scopes.body              ? ""
+                                                      : top_name(&inside->setting);
     failure("assertion", phase(), provider, "", field(text, sizeof(text), shown, strlen(shown)));
     /* A release that fails an assertion comes back here, which releases the rest. */
     while (scopes.count > 0) {
         held_scope scope = scopes.items[--scopes.count];
         ++scopes.releasing;
-        push_name(&scopes.released, scope.provider);
+        push_name(&context()->released, scope.provider);
         scope.run(scope.target, scope.environment);
-        pop_name(&scopes.released);
+        pop_name(&context()->released);
         --scopes.releasing;
     }
     record("closed\n");
@@ -105,11 +129,13 @@ static void on_assertion(const char *message) {
 static void on_secondary(const char *message, int length) {
     char text[400];
     record("failure\tsecondary\tcleanup\t%s\t%s\t\t%s\n", phase(),
-           scopes.releasing > 0 ? top_name(&scopes.released) : "",
+           top_name(&context()->released),
            field(text, sizeof(text), message, (size_t)length));
 }
 
 static void watch(void) {
+    sigil_test_context_clone = clone_context;
+    sigil_test_context_free = free;
     sigil_assert_hook = on_assertion;
     sigil_secondary_hook = on_secondary;
 }
@@ -126,8 +152,8 @@ int64_t sigil_test_scope_hold_with(sigil_test_runner run, void *target, void *en
     if (scopes.count == 0) record("open\n");
     held_scope *held = &scopes.items[scopes.count++];
     *held = (held_scope){.id = ++scopes.next, .run = run, .target = target, .environment = environment};
-    snprintf(held->provider, NAME_SIZE, "%s", top_name(&scopes.setting));
-    pop_name(&scopes.setting);
+    snprintf(held->provider, NAME_SIZE, "%s", top_name(&context()->setting));
+    pop_name(&context()->setting);
     return scopes.next;
 }
 
@@ -135,7 +161,7 @@ int64_t sigil_test_scope_hold_with(sigil_test_runner run, void *target, void *en
 void sigil_test_scope_drop(int64_t id) {
     for (size_t index = scopes.count; index > 0; --index) {
         if (scopes.items[index - 1].id != id) continue;
-        push_name(&scopes.released, scopes.items[index - 1].provider);
+        push_name(&context()->released, scopes.items[index - 1].provider);
         memmove(&scopes.items[index - 1], &scopes.items[index], (scopes.count - index) * sizeof(*scopes.items));
         --scopes.count;
         break;
@@ -150,19 +176,28 @@ void sigil_test_scope_drop(int64_t id) {
 
 void sigil_test_scope_released(void) {
     if (scopes.releasing > 0) --scopes.releasing;
-    pop_name(&scopes.released);
+    pop_name(&context()->released);
     if (scopes.count == 0 && scopes.releasing == 0) record("closed\n");
 }
 
 void sigil_test_scope_enter(const sigil_string *name) {
     char provider[NAME_SIZE];
     field(provider, sizeof(provider), (const char *)sigil_string_bytes(name), (size_t)sigil_string_byte_length(name));
-    push_name(&scopes.setting, provider);
+    push_name(&context()->setting, provider);
+}
+
+/* A setup that returned an error left its name behind: its caller removes it. */
+int64_t sigil_test_scope_mark(void) {
+    return context()->setting.count;
+}
+
+void sigil_test_scope_reset(int64_t mark) {
+    context()->setting.count = (int)mark;
 }
 
 /* The setup of a provider that holds nothing has ended. */
 void sigil_test_scope_leave(void) {
-    pop_name(&scopes.setting);
+    pop_name(&context()->setting);
 }
 
 void sigil_test_scope_release(void *target, void *environment) {
@@ -172,8 +207,8 @@ void sigil_test_scope_release(void *target, void *environment) {
 void sigil_test_scope_begin(void) {
     watch();
     scopes.releasing = 0;
-    scopes.setting.count = 0;
-    scopes.released.count = 0;
+    context()->setting.count = 0;
+    context()->released.count = 0;
     scopes.body = 0;
     scopes.failed = 0;
     scopes.injected = 1;

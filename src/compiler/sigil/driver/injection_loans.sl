@@ -1,4 +1,5 @@
 from injection_model import Routine, ModuleInjection, contains_kind, issue, normalized, type_text
+from injection_nodes import MEMBERS, selector_index
 from parser_ast import Node, ParseIssue
 
 # SEP-123 loan checks. A value of a resource is borrowed by the functions
@@ -109,8 +110,12 @@ export class Loans:
             return Ok(None)
         if node.kind == 'ClassMemberAccess' and node.value == name:
             return self.method(node, routine, name, kind, views)
+        if node.kind in MEMBERS:
+            return self.member(node, routine, name, kind, views, 0)
+        if node.kind == 'PipeExpression':
+            return self.piped(node, routine, name, kind, views)
         if node.kind == 'CallExpression' and node.value != name:
-            return self.call(node, routine, name, kind, views)
+            return self.call(node, node.value, routine, name, kind, views, 0)
         if node.kind == 'IndexExpression' and self.copies(kind):
             let target = node.children.get(0)
             if target.kind == 'Identifier' and target.value == name:
@@ -219,9 +224,46 @@ export class Loans:
             try self.statement(statement, routine, 'self', kind, false)
         return Ok(None)
 
-    # A function borrows its argument if its own body does.
-    fn call(self, node: Node, routine: Routine, name: string, kind: string, views: bool) -> Result[None, ParseIssue]:
-        let callee = self.unit.visible.get(node.value)
+    # `x |> f(a)` is `f(x, a)`. With a placeholder the place of `x` is not known.
+    fn piped(self, node: Node, routine: Routine, name: string, kind: string,
+             views: bool) -> Result[None, ParseIssue]:
+        try self.statement(node.children.get(0), routine, name, kind, views)
+        let stage = node.children.get(1)
+        if stage.kind == 'CallExpression' and stage.value != name:
+            let shift = self.names(stage, '_') ? -1 : 1
+            return self.call(stage, stage.value, routine, name, kind, views, shift)
+        if stage.kind in MEMBERS and stage.value != name:
+            return self.member(stage, routine, name, kind, views, self.names(stage, '_') ? -1 : 1)
+        return self.statement(stage, routine, name, kind, views)
+
+    # A method or a qualified function. A method can keep its arguments, and
+    # which method runs is not known here, so it takes no loan.
+    fn member(self, node: Node, routine: Routine, name: string, kind: string, views: bool,
+              shift: int64) -> Result[None, ParseIssue]:
+        let index = selector_index(node)
+        for position in 0..node.children.len():
+            if position != index:
+                try self.statement(node.children.get(position), routine, name, kind, views)
+        if index >= node.children.len():
+            return Ok(None)
+        let selected = node.children.get(index)
+        if selected.kind == 'CallExpression':
+            let written = `{node.value}.{selected.value}`
+            if node.kind == 'ClassMemberAccess' and self.unit.visible.get(written) is Routine and not self.unit.locals.contains(node.value):
+                return self.call(selected, written, routine, name, kind, views, shift)
+            for argument in selected.children:
+                let value = argument.kind == 'NamedArgument' ? argument.children.get(0) : argument
+                if value.kind == 'Identifier' and value.value == name:
+                    return Err(self.escape(name, value))
+                try self.walk(argument, routine, name, kind, views)
+            return Ok(None)
+        return self.statement(selected, routine, name, kind, views)
+
+    # A function borrows its argument if its own body does. `shift` counts the
+    # piped value that comes before the written arguments, -1 if not known.
+    fn call(self, node: Node, target_name: string, routine: Routine, name: string, kind: string, views: bool,
+            shift: int64) -> Result[None, ParseIssue]:
+        let callee = self.unit.visible.get(target_name)
         for index in 0..node.children.len():
             let argument = node.children.get(index)
             let named = argument.kind == 'NamedArgument'
@@ -230,10 +272,10 @@ export class Loans:
                 try self.walk(argument, routine, name, kind, views)
                 continue
             # Printing an object can run one of its methods, so only copies.
-            if node.value == 'print' and self.copies(kind):
+            if target_name == 'print' and self.copies(kind):
                 continue
             # A local value of the same name, a task or a generator is not this function.
-            if callee is not Routine or self.unit.locals.contains(node.value) or not plain(callee, self.awaited.contains(self.place(node))):
+            if callee is not Routine or self.unit.locals.contains(target_name) or not plain(callee, self.awaited.contains(self.place(node))):
                 return Err(self.escape(name, value))
             # Positional arguments skip the injected parameters.
             let open: list[string] = []
@@ -243,8 +285,8 @@ export class Loans:
             let target = ''
             if named:
                 target := argument.value
-            else if index < open.len():
-                target := open.get(index)
+            else if shift >= 0 and index + shift < open.len():
+                target := open.get(index + shift)
             if target == '':
                 return Err(self.escape(name, value))
             try self.check(callee, target, false)

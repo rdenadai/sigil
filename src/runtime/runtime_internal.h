@@ -102,6 +102,12 @@ void sigil_report_secondary(const sigil_string *message);
 /* A test binary releases its resource scopes when an assertion fails (testing/scopes.c). */
 extern void (*sigil_assert_hook)(const char *message);
 extern void (*sigil_secondary_hook)(const char *message, int length);
+/* What the running Task of a test is inside (testing/scopes.c). The executor names the slot of the Task and copies it
+ * to the Tasks that it starts. */
+extern SIGIL_THREAD_LOCAL void *sigil_test_root;
+extern SIGIL_THREAD_LOCAL void **sigil_test_slot;
+extern void *(*sigil_test_context_clone)(const void *parent);
+extern void (*sigil_test_context_free)(void *context);
 /* The record PipelineError of src/std/language/core.sl. */
 typedef struct {
     sigil_string *code;

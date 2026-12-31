@@ -25,6 +25,7 @@ struct sigil_task {
     uint32_t shield;
     /* Started by the body of an injected test, or by a Task that was. */
     uint8_t body_owned;
+    void *test; /* sigil_test_slot */
     sigil_task_body body;
     sigil_task_native_start start;
     sigil_task_native_cancel stop;
@@ -145,6 +146,7 @@ void sigil_task_release(sigil_task *task) {
         return;
     }
     /* Started Tasks hold a reference until they finish, so this one is cold or finished. */
+    if (task->test != NULL) sigil_test_context_free(task->test);
     release_env(task);
     if (task->result != NULL && task->release_result != NULL) task->release_result(task->result);
     free(task);
@@ -188,6 +190,11 @@ static void start(sigil_task *task) {
     /* Cleanup belongs to no group: cancelling one must not reach it. */
     if (executor.current != NULL && executor.current->shield > 0 && executor.current->scope == NULL) {
         scope = &executor.detached;
+    }
+    /* A Task that the program spawns from a cleanup runs like any other: the executor waits for it. */
+    if (task->spawned && scope == &executor.detached) scope = &executor.root;
+    if (sigil_test_context_clone != NULL && task->test == NULL) {
+        task->test = sigil_test_context_clone(sigil_test_slot != NULL ? *sigil_test_slot : sigil_test_root);
     }
     task->owner = scope;
     task->body_owned = executor.unwinder == NULL && executor.current != NULL && executor.current->body_owned;
@@ -290,7 +297,10 @@ static void run(sigil_task *task) {
     }
     task->state = SIGIL_TASK_RUNNING;
     executor.current = task;
+    void **slot = sigil_test_slot;
+    sigil_test_slot = &task->test;
     sigil_fiber_resume(task->fiber);
+    sigil_test_slot = slot;
     executor.current = NULL;
     if (sigil_fiber_is_finished(task->fiber)) {
         finish(task, task->cancel_delivered ? SIGIL_TASK_CANCELLED : SIGIL_TASK_DONE);
@@ -621,17 +631,6 @@ void sigil_test_scope_tasks_close(int64_t scope) {
     sigil_task_scope_close((sigil_task_scope *)(intptr_t)scope, 1);
 }
 
-/* The asynchronous release of a scope, run from a failed assertion. */
-void sigil_test_scope_release_task(void *target, void *environment) {
-    sigil_task *self = running_task("release outside a running task");
-    executor.unwinder = self;
-    ++self->shield;
-    sigil_task *work = ((sigil_task * (*)(void *, void *, void *)) target)(environment, NULL, NULL);
-    sigil_task_drain(work);
-    sigil_task_release(work);
-    --self->shield;
-}
-
 void sigil_task_run_group(sigil_task *work, uint8_t fallible) {
     sigil_task *self = running_task("group outside a running task");
     sigil_task_scope *scope = sigil_task_scope_open();
@@ -668,6 +667,34 @@ static void run_ready_round(void) {
         run(task);
         if (final) break;
     }
+}
+
+/* The asynchronous release of a scope, run from a failed assertion. The failing code can be in a generator, on a
+ * fiber of its own, so this does not suspend: it runs the executor from where it is until the release has ended. */
+void sigil_test_scope_release_task(void *target, void *environment) {
+    sigil_task *self = executor.current;
+    if (self == NULL) die("release outside a running task");
+    executor.unwinder = self;
+    sigil_task *work = ((sigil_task * (*)(void *, void *, void *)) target)(environment, NULL, NULL);
+    /* The release belongs to no group, whose cancel would reach it. */
+    sigil_task_scope *group = self->scope;
+    self->scope = NULL;
+    ++self->shield;
+    if (work->state == SIGIL_TASK_COLD) start(work);
+    --self->shield;
+    self->scope = group;
+    while (!has_ended(work)) {
+        if (executor.ready_head != NULL) {
+            run_ready_round();
+            executor.current = self;
+        } else if (executor.native_pending > 0 && executor.poll != NULL) {
+            executor.poll(1);
+        } else {
+            sigil_report("cleanup did not complete: the release waits for a Task of the test");
+            sigil_stop(SIGIL_ABORT);
+        }
+    }
+    sigil_task_release(work);
 }
 
 uint8_t sigil_task_root_runs(void) {

@@ -725,6 +725,9 @@
         self.register_std_native(anchor, '.test_enter', 'sigil_test_scope_enter', ['name'], ['string'], 'none',
                                  exported=true)
         self.register_std_native(anchor, '.test_leave', 'sigil_test_scope_leave', [], [], 'none', exported=true)
+        self.register_std_native(anchor, '.test_mark', 'sigil_test_scope_mark', [], [], 'int64', exported=true)
+        self.register_std_native(anchor, '.test_reset', 'sigil_test_scope_reset', ['mark'], ['int64'], 'none',
+                                 exported=true)
         self.register_std_native(anchor, '.test_fixture', 'sigil_test_scope_fixture', ['name', 'kind', 'entered', 'line'],
                                  ['string', 'string', 'int64', 'int64'], 'none', exported=true)
         self.register_std_native(anchor, '.test_tasks_open', 'sigil_test_scope_tasks_open', [], [], 'int64',

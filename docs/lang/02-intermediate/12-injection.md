@@ -47,10 +47,11 @@ and a cancel does not interrupt it. A synchronous function cannot inject an
 `async` provider.
 
 A cancel that arrives while a provider setup awaits cancels that work. If the
-work still ends with a value, the provider takes it and its release runs. So a
-value that an `await` acquired and an `await` releases must reach `yield`
-before another `await`, `try` or `return`; split such a setup into two
-providers. An error that the cancel replaces writes one line to standard error.
+work still ends with a value, the provider takes it and its release runs. So
+in a provider whose release awaits, nothing that can leave, another `await`,
+`try` or `return`, may follow the first `await` of the setup before `yield`,
+however its value is kept; split such a setup into two providers. An error
+that the cancel replaces writes one line to standard error.
 
 ## Tests
 
@@ -100,7 +101,9 @@ provider is found in `conftest.sl`. Both are compile errors.
 
 The compiler borrows a resource to the call. It refuses a use that it cannot
 prove harmless, such as returning the value, storing it or capturing it in a
-function that escapes. An `async` function can borrow it in a direct `await`,
+function that escapes. It cannot be an argument of a method of another value,
+as in `items.append(resource)`: which method runs is not checked. An `async`
+function can borrow it in a direct `await`,
 if it has no `finally`. A provider cannot hand off a value that a module also
 holds.
 

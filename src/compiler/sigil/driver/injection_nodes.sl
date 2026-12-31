@@ -92,7 +92,15 @@ export fn inject_attribute(node: Node) -> bool:
 
 export fn local_names(node: Node, names: set[string], nested: bool):
     if nested and node.kind in ['Parameter', 'VariableDeclaration', 'ConstantDeclaration', 'FunctionDeclaration',
-                                'IdentifierPattern']:
+                                'IdentifierPattern', 'BindingPattern', 'HandlerBinding']:
         names.add(node.value)
     for child in node.children:
         local_names(child, names, nested or node.kind == 'FunctionDeclaration' or node.kind == 'MainDeclaration')
+
+# `value.member`, `call().member` and `value?.member`: a CallExpression under
+# one of these calls a method or a qualified function, never the function of
+# this module that has its name.
+export const MEMBERS = ['ClassMemberAccess', 'ReceiverMember', 'SafeMemberExpression']
+
+export fn selector_index(node: Node) -> int64:
+    return node.kind == 'ClassMemberAccess' ? 0 : 1

@@ -3,7 +3,7 @@ from injection_loans import SCALARS
 from injection_model import Routine, ModuleInjection, issue, normalized, type_text, contains_kind
 from injection_model import read_bindings, check_edges, check_resource, plan
 from injection_nodes import name_node, type_node, call_node, return_node, let_node, fresh_token, success_test
-from injection_nodes import unexported, inject_attribute, local_names
+from injection_nodes import unexported, inject_attribute, local_names, MEMBERS, selector_index
 from injection_nodes import COPY_COLUMNS, WAITING, await_node, drained
 from injection_nodes import routine_node, parameter_node, result_match, discard_none
 from injection_providers import with_function, forwarder, exported, type_export
@@ -352,7 +352,11 @@ export class Injection:
         let produced = waits ? await_node(name_node(`{prefix}.t{index}`, inside)) : scoped
         let acquired = let_node(carried, inside, [produced])
         let opened = let_node(result, inside, [Node('TryExpression', '', inside, [name_node(carried, inside)])])
-        return [inner, test, ...steps, acquired, opened, return_node(name_node(result, inside))]
+        self.barrier := at
+        let mark = `{prefix}.m{index}`
+        let marked = let_node(mark, inside, [call_node('.test_mark', inside, [])])
+        let reset = call_node('.test_reset', inside, [name_node(mark, inside)])
+        return [inner, test, marked, ...steps, acquired, reset, opened, return_node(name_node(result, inside))]
 
     # The body of a test, which owns the Tasks that it starts: they end before
     # the releases.
@@ -389,14 +393,17 @@ export class Injection:
         dependencies.append(name_node(succeeded, inside))
         let scoped = call_node(self.reach(found, waits ? 'awith' : 'with'), inside, dependencies)
         let carried = `{prefix}.c{index}`
+        let depth = `{prefix}.m{index}`
         let steps: list[Node] = [let_node(entered, inside, [type_node('LIST', inside, [type_node('BOOL', inside)]),
-                                                            Node('ListLiteral', '', inside, [])]), inner, answer]
+                                                            Node('ListLiteral', '', inside, [])]), inner, answer,
+                                 let_node(depth, inside, [call_node('.test_mark', inside, [])])]
         if waits:
             for step in drained(`{prefix}.t{index}`, scoped):
                 steps.append(step)
             steps.append(let_node(carried, inside, [await_node(name_node(`{prefix}.t{index}`, inside))]))
         else:
             steps.append(let_node(carried, inside, [scoped]))
+        steps.append(call_node('.test_reset', inside, [name_node(depth, inside)]))
         let raised = found.error ?? consumer.node
         let fields = [Node('StringLiteral', found.name, inside, []),
                       Node('StringLiteral', type_text(raised, found.aliases), inside, []),
@@ -463,6 +470,9 @@ export class Injection:
     fn overrides(self, node: Node, shadowed: set[string], piped: bool) -> Result[None, ParseIssue]:
         for index in 0..node.children.len():
             let child = node.children.get(index)
+            if node.kind in MEMBERS and index == selector_index(node):
+                try self.selected(child, shadowed)
+                continue
             try self.overrides(child, shadowed, node.kind == 'PipeExpression' and index == 1)
         self.qualified_override(node, shadowed)
         if node.kind != 'CallExpression':
@@ -512,6 +522,19 @@ export class Injection:
             names.add(name)
             self.needed.set(found.owner, names)
         node.value := name
+        return Ok(None)
+
+    # The member of a value or module: only its arguments are calls by name.
+    fn selected(self, node: Node, shadowed: set[string]) -> Result[None, ParseIssue]:
+        if node.kind in MEMBERS:
+            for index in 0..node.children.len():
+                if node.kind == 'ClassMemberAccess' or index == selector_index(node):
+                    try self.selected(node.children.get(index), shadowed)
+                else:
+                    try self.overrides(node.children.get(index), shadowed, false)
+            return Ok(None)
+        for child in node.children:
+            try self.overrides(child, shadowed, false)
         return Ok(None)
 
     fn variant(self, consumer: Routine, mask: set[string], name: string) -> Result[None, ParseIssue]:

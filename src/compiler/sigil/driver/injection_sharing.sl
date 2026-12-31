@@ -23,15 +23,40 @@ export class Sharing:
         let unit = self.units.get(routine.owner)
         if value is not Node or unit is not ModuleInjection or routine.provided_scalar():
             return Ok(None)
-        if self.shares(value, unit):
+        # A name of the module is hidden only by a parameter or an earlier
+        # declaration of this body.
+        let locals: set[string] = {}
+        for parameter in routine.parameters():
+            locals.add(parameter.value)
+        for statement in routine.statements():
+            if statement.kind == 'YieldStatement':
+                break
+            self.declare(statement, locals)
+        if self.shares(value, unit, locals):
             return Err(self.shared(routine.name, value))
         if value.kind != 'Identifier':
             return Ok(None)
         let related = self.contributors(routine, value.value)
-        for statement in routine.statements():
-            if self.mentions_any(statement, related) and self.shares(statement, unit):
-                return Err(self.shared(routine.name, statement))
+        let found = self.first_shared(routine, unit, related)
+        if found is Node:
+            return Err(self.shared(routine.name, found))
         return Ok(None)
+
+    fn declare(self, statement: Node, locals: set[string]):
+        if statement.kind in ['VariableDeclaration', 'ConstantDeclaration']:
+            locals.add(statement.value)
+
+    # The first statement of a body that reads a module value, among those
+    # that mention `related` if it is not empty.
+    fn first_shared(self, routine: Routine, unit: ModuleInjection, related: set[string]) -> Option[Node]:
+        let locals: set[string] = {}
+        for parameter in routine.parameters():
+            locals.add(parameter.value)
+        for statement in routine.statements():
+            if (related.len() == 0 or self.mentions_any(statement, related)) and self.shares(statement, unit, locals):
+                return statement
+            self.declare(statement, locals)
+        return None
 
     # The value and the local values that take part in making it.
     fn contributors(self, routine: Routine, value: string) -> set[string]:
@@ -67,11 +92,15 @@ export class Sharing:
                      help='Create the value in the provider, or borrow it from a dependency', code='E0441')
 
     # Whether it reads a module value, itself or in a function that it calls.
-    fn shares(self, node: Node, unit: ModuleInjection) -> bool:
+    fn shares(self, node: Node, unit: ModuleInjection, locals: set[string]) -> bool:
         if node.kind in ['Identifier', 'ClassMemberAccess'] and unit.globals.contains(node.value):
-            return not unit.locals.contains(node.value)
+            return not locals.contains(node.value)
         if node.kind == 'ClassMemberAccess' and node.children.len() == 1:
             if unit.globals.contains(`{node.value}.{node.children.get(0).value}`):
+                return true
+        if node.kind == 'ClassMemberAccess' and node.children.len() != 0 and node.children.get(0).kind == 'CallExpression':
+            let qualified = unit.visible.get(`{node.value}.{node.children.get(0).value}`)
+            if qualified is Routine and self.routine_shares(qualified):
                 return true
         if node.kind == 'CallExpression':
             let callee = unit.visible.get(node.value)
@@ -87,7 +116,7 @@ export class Sharing:
                 if member.kind == 'CallExpression' and self.method_shares(member.value):
                     return true
         for child in node.children:
-            if self.shares(child, unit):
+            if self.shares(child, unit, locals):
                 return true
         return false
 
@@ -98,9 +127,7 @@ export class Sharing:
         let owner = self.units.get(callee.owner)
         if owner is not ModuleInjection or not self.seen.add(callee.id()):
             return false
-        let found = false
-        for statement in callee.statements():
-            found := found or self.shares(statement, owner)
+        let found = self.first_shared(callee, owner, {}) is Node
         let _ = self.seen.remove(callee.id())
         return found
 
@@ -112,7 +139,7 @@ export class Sharing:
                 continue
             let found = false
             for method in owner.methods.get(name) ?? []:
-                found := found or self.shares(normalized(method), owner)
+                found := found or self.first_shared(Routine(name, normalized(method)), owner, {}) is Node
             let _ = self.seen.remove(`{unit_name}..{name}`)
             if found:
                 return true

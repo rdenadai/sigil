@@ -253,32 +253,51 @@ export fn check_edges(consumer: Routine) -> Result[None, ParseIssue]:
     let _ = try plan(consumer, {})
     return Ok(None)
 
-# A value that an `await` acquired and that an `await` releases must reach the
-# handoff at once: a cancel at a later suspension, or an early exit, would
-# lose it.
+# When the release awaits, what the first await of the setup acquired can owe
+# it, however it is kept: by a declaration, an assignment or not at all. A
+# cancel at a later suspension, or an early exit, would lose it, so none can
+# follow before the handoff.
 fn check_handoff(routine: Routine, handoff: int64) -> Result[None, ParseIssue]:
     let statements = routine.statements()
     let released: list[Node] = []
     for index in (handoff + 1)..statements.len():
         collect_kind(statements.get(index), 'AwaitExpression', released)
+    if released.len() == 0:
+        return Ok(None)
+    let acquired = false
+    let kept = 'The value of an await'
     for index in 0..handoff:
         let statement = statements.get(index)
-        if statement.kind != 'VariableDeclaration' and statement.kind != 'ConstantDeclaration':
-            continue
-        if contains_kind(statement, ['AwaitExpression']) is not Node:
-            continue
-        let owed = false
-        for awaited in released:
-            owed := owed or mentions(awaited, {statement.value}) is Node
-        if not owed:
-            continue
-        for later in (index + 1)..handoff:
-            let next = statements.get(later)
-            let leaving = contains_kind(next, ['AwaitExpression', 'TryExpression', 'ReturnStatement'])
-            if leaving is Node:
-                let text = `'{statement.value}' must reach 'yield' before another await or early exit`
-                return Err(issue(text, leaving.token, help='Split the setup into two providers'))
+        let awaits: list[Node] = []
+        collect_kind(statement, 'AwaitExpression', awaits)
+        let leaving: Option[Node] = None
+        if acquired:
+            leaving := contains_kind(statement, ['AwaitExpression', 'TryExpression', 'ReturnStatement'])
+        else if awaits.len() > 1:
+            leaving := awaits.get(1)
+        else if awaits.len() == 1:
+            leaving := leaving_beside(statement)
+        if leaving is Node:
+            let text = `{kept} must reach 'yield' before another await or early exit`
+            return Err(issue(text, leaving.token, help='Split the setup into two providers'))
+        if not acquired and awaits.len() != 0:
+            acquired := true
+            if statement.kind in ['VariableDeclaration', 'ConstantDeclaration'] and statement.value != '_':
+                kept := `'{statement.value}'`
     return Ok(None)
+
+# A `try` or `return` of the statement that acquires, other than the `try` of
+# the await itself.
+fn leaving_beside(node: Node) -> Option[Node]:
+    if node.kind == 'ReturnStatement':
+        return node
+    if node.kind == 'TryExpression' and node.children.get(0).kind != 'AwaitExpression':
+        return node
+    for child in node.children:
+        let found = leaving_beside(child)
+        if found is Node:
+            return found
+    return None
 
 fn collect_kind(node: Node, kind: string, found: list[Node]) -> None:
     if node.kind == kind:
