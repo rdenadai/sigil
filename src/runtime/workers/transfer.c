@@ -200,15 +200,21 @@ void sigil_message_adopt(const sigil_message_type *type, void *slot) {
 
 static void copy_value(crossing *state, const sigil_shape *shape, uint8_t *slot);
 
+static void copy_items_into(crossing *state, const sigil_shape *shape, const uint8_t *data, uint64_t count,
+                             const sigil_type_ops *ops, uint8_t *items) {
+    if (count == 0) return;
+    memcpy(items, data, (size_t)(count * ops->size));
+    if (shape != NULL) {
+        for (uint64_t index = 0; index < count; ++index) copy_value(state, shape, items + index * ops->size);
+    }
+}
+
 static uint8_t *copy_items(crossing *state, const sigil_shape *shape, const uint8_t *data, uint64_t count,
                            const sigil_type_ops *ops) {
     if (count == 0) return NULL;
     uint8_t *items = sigil_alloc_payload(count, (size_t)ops->size, ops->alignment);
     if (items == NULL) sigil_abort_oom();
-    memcpy(items, data, (size_t)(count * ops->size));
-    if (shape != NULL) {
-        for (uint64_t index = 0; index < count; ++index) copy_value(state, shape, items + index * ops->size);
-    }
+    copy_items_into(state, shape, data, count, ops, items);
     return items;
 }
 
@@ -243,11 +249,13 @@ static sigil_set *copy_set(crossing *state, const sigil_shape *shape, const sigi
 }
 
 static sigil_array *copy_array(crossing *state, const sigil_shape *shape, const sigil_array *array) {
-    sigil_array *copy = allocate(sizeof(*copy));
-    *copy = *array;
-    copy->refcount = 1;
+    /* The array constructor puts the elements in the header's block, as every other array has them. */
+    sigil_array *copy = sigil_array_new_unset(&array->ops, array->length);
+    copy->frozen = array->frozen;
+    copy->held = array->held;
+    copy->mutation_version = array->mutation_version;
     if (array->refcount > 1) memo_add(state, array, copy);
-    copy->data = copy_items(state, shape->parts[0].shape, array->data, array->length, &array->ops);
+    copy_items_into(state, shape->parts[0].shape, array->data, array->length, &array->ops, copy->data);
     return copy;
 }
 
