@@ -16,12 +16,32 @@
                 let id = key(info.kind, info.token, info.value)
                 if info.reference_module != '' or written.get(id) is None:
                     written.set(id, info)
+            # A method call reads a value. Its creation is checked where it is made.
+            let calls: set[string] = {}
+            for node in unit.nodes:
+                self.collect_member_calls(node, calls)
             for info in written.values():
+                if key(info.kind, info.token, info.value) in calls:
+                    continue
                 if info.kind in ['Identifier', 'ClassMemberAccess', 'ReceiverMember', 'DecoratorValue']:
                     self.collect_frame_target(info, frames, others)
         for name in frames.callables:
             if self.signatures.contains(qualified(self.scope, name)):
                 frames.blocked := true
+
+    fn collect_member_calls(self, node: Node, calls: set[string]) -> None:
+        if (node.kind == 'ClassMemberAccess' and node.children.len() != 0 and
+            node.children.get(node.children.len() - 1).kind == 'CallExpression'):
+            calls.add(key(node.kind, node.token, node.value))
+        for child in node.children:
+            self.collect_member_calls(child, calls)
+
+    # Whether a local function names itself, which its frame routine cannot resolve.
+    fn names_itself(self, body: list[Node], name: string) -> bool:
+        for node in body:
+            if node.value == name or self.names_itself(node.children, name):
+                return true
+        return false
 
     fn collect_frame_target(self, info: Annotation, frames: ResumableFrames, others: set[string]) -> None:
         if not self.suspending_kind(info.inferred, frames):
@@ -65,6 +85,10 @@
             let initial = node.children.get(node.children.len() - 1)
             if self.suspending_kind(self.node_kind(initial), frames):
                 frames.callables.add(node.value)
+        if node.kind == 'ForStatement' and node.children.len() == 3:
+            for binding in node.children.get(0).children:
+                if binding.kind == 'IdentifierPattern':
+                    frames.callables.add(binding.value)
         let declares = node.kind == 'FunctionDeclaration'
         if declares and nested:
             others.add(node.value)
@@ -168,7 +192,7 @@
         let written = declared.signature
         if (captures is not LocalCaptures or self.substitutions.len() != 0 or written.asynchronous or
             written.generator_element != '' or self.has_precondition(written) or
-            node.children.len() != written.parameters.len()):
+            node.children.len() != written.parameters.len() or self.names_itself(written.body, written.name)):
             return Ok(None)
         for child in node.children:
             if child.kind in ['NamedArgument', 'SpreadExpression']:

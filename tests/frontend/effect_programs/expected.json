@@ -1,450 +1,470 @@
 {
-  "add": {
-    "status": 0,
-    "stdout": "31007\n"
-  },
-  "addcp": {
-    "status": 0,
-    "stdout": "124634\n"
-  },
-  "addpc": {
-    "status": 0,
-    "stdout": "124634\n"
-  },
-  "addpp": {
-    "status": 0,
-    "stdout": "124634\n"
-  },
-  "append": {
-    "status": 0,
-    "stdout": "122412\n"
-  },
-  "appendsum": {
-    "status": 0,
-    "stdout": "30603\n"
-  },
-  "argcp": {
-    "status": 0,
-    "stdout": "124634\n"
-  },
-  "argexpr": {
-    "status": 0,
-    "stdout": "247046\n"
-  },
-  "args": {
-    "status": 0,
-    "stdout": "124634\n"
-  },
-  "argsp": {
-    "status": 0,
-    "stdout": "124634\n"
-  },
-  "assign": {
-    "status": 0,
-    "stdout": "124634\n"
-  },
-  "aug": {
-    "status": 0,
-    "stdout": "82012\n"
-  },
-  "aug2": {
-    "status": 0,
-    "stdout": "82012\n"
-  },
-  "boolret": {
-    "status": 0,
-    "stdout": "10101\n"
-  },
-  "builtin": {
-    "status": 252,
-    "stdout": ""
-  },
-  "call_only_stmts": {
-    "status": 0,
-    "stdout": "1\n2\n4\n3\n2\n4\n10201\n"
-  },
-  "callpre": {
-    "status": 0,
-    "stdout": "4205034\n"
-  },
-  "cast": {
-    "status": 0,
-    "stdout": "124634\n"
-  },
-  "chain": {
-    "status": 0,
-    "stdout": "1071105\n"
-  },
-  "cmpchain": {
-    "status": 0,
-    "stdout": "10301\n"
-  },
-  "cp_args": {
-    "status": 0,
-    "stdout": "124634\n"
-  },
-  "cp_method": {
-    "status": 0,
-    "stdout": "1060904\n"
-  },
-  "cp_stmts": {
-    "status": 0,
-    "stdout": "124634\n"
-  },
-  "ctor": {
-    "status": 0,
-    "stdout": "1060904\n"
-  },
-  "dbl": {
-    "status": 0,
-    "stdout": "127961344\n"
-  },
-  "deep": {
-    "status": 0,
-    "stdout": "134835\n"
-  },
-  "discard": {
-    "status": 0,
-    "stdout": "10403\n"
-  },
-  "div": {
-    "status": 0,
-    "stdout": "517575\n"
-  },
-  "elif": {
-    "status": 0,
-    "stdout": "30603\n"
-  },
-  "expr": {
-    "status": 0,
-    "stdout": "124634\n"
-  },
-  "field": {
-    "status": 0,
-    "stdout": "31007\n"
-  },
-  "fieldaug": {
-    "status": 0,
-    "stdout": "145036\n"
-  },
-  "float": {
-    "status": 0,
-    "stdout": "-1.5\n-5.5\n-2.5\n-6.5\n10201\n"
-  },
-  "floatargs": {
-    "status": 0,
-    "stdout": "4\n8\n4\n8\n41208\n"
-  },
-  "floatc": {
-    "status": 0,
-    "stdout": "0\n12978.5\n"
-  },
-  "floatcmp": {
-    "status": 0,
-    "stdout": "10201\n"
-  },
-  "floatmul": {
-    "status": 0,
-    "stdout": "10\n20\n6\n12\n102612\n"
-  },
-  "floatparam": {
-    "status": 0,
-    "stdout": "2.5\n4\n2.5\n8\n1.5\n4\n1.5\n8\n10201\n"
-  },
-  "floatsub": {
-    "status": 0,
-    "stdout": "-1.5\n-5.5\n-2.5\n-6.5\n-158065\n"
-  },
-  "forloop": {
-    "status": 0,
-    "stdout": "127961344\n"
-  },
-  "forrange": {
-    "status": 0,
-    "stdout": "102818\n"
-  },
-  "heldstr": {
-    "status": 0,
-    "stdout": "2164834\n"
-  },
-  "if": {
-    "status": 0,
-    "stdout": "10301\n"
-  },
-  "ifand": {
-    "status": 0,
-    "stdout": "10201\n"
-  },
-  "ifbody": {
-    "status": 0,
-    "stdout": "124634\n"
-  },
-  "ifcmp": {
-    "status": 0,
-    "stdout": "10301\n"
-  },
-  "ifeq": {
-    "status": 0,
-    "stdout": "20402\n"
-  },
-  "ifor": {
-    "status": 0,
-    "stdout": "10201\n"
-  },
-  "index": {
-    "status": 0,
-    "stdout": "573478\n"
-  },
-  "list": {
-    "status": 0,
-    "stdout": "124634\n"
-  },
-  "listget": {
-    "status": 0,
-    "stdout": "136956\n"
-  },
-  "listget2": {
-    "status": 0,
-    "stdout": "116453\n"
-  },
-  "listlen": {
-    "status": 0,
-    "stdout": "213413\n"
-  },
-  "listp": {
-    "status": 0,
-    "stdout": "124634\n"
-  },
-  "listparam": {
-    "status": 0,
-    "stdout": "213413\n"
-  },
-  "listspread": {
-    "status": 0,
-    "stdout": "3081005\n"
-  },
-  "listv": {
-    "status": 0,
-    "stdout": "213413\n"
-  },
-  "loopbody": {
-    "status": 0,
-    "stdout": "632604814\n"
-  },
-  "loopcond": {
-    "status": 252,
-    "stdout": ""
-  },
-  "map": {
-    "status": 0,
-    "stdout": "{x: 1, y: 2}\n{x: 1, y: 4}\n{x: 3, y: 2}\n{x: 3, y: 4}\n10201\n"
-  },
-  "matchexp": {
-    "status": 0,
-    "stdout": "1030407\n"
-  },
-  "method": {
-    "status": 0,
-    "stdout": "2164834\n"
-  },
-  "minus_const": {
-    "status": 0,
-    "stdout": "40928634\n"
-  },
-  "mod": {
-    "status": 0,
-    "stdout": "10203\n"
-  },
-  "mul": {
-    "status": 0,
-    "stdout": "21012\n"
-  },
-  "nest": {
-    "status": 0,
-    "stdout": "226644\n"
-  },
-  "nest2": {
-    "status": 0,
-    "stdout": "134835\n"
-  },
-  "nested": {
-    "status": 0,
-    "stdout": "226644\n"
-  },
-  "nested_handle": {
-    "status": 0,
-    "stdout": "a\n17\n"
-  },
-  "nested_handle2": {
-    "status": 0,
-    "stdout": "a\n18\n"
-  },
-  "nested_helper": {
-    "status": 0,
-    "stdout": "a\nb\n-1\n"
-  },
-  "paren": {
-    "status": 0,
-    "stdout": "82824\n"
-  },
-  "pipe": {
-    "status": 0,
-    "stdout": "124634\n"
-  },
-  "pipefn": {
-    "status": 0,
-    "stdout": "226644\n"
-  },
-  "print": {
-    "status": 0,
-    "stdout": "1 2\n1 4\n3 2\n3 4\n10201\n"
-  },
-  "reclit": {
-    "status": 0,
-    "stdout": "124634\n"
-  },
-  "recp": {
-    "status": 0,
-    "stdout": "124634\n"
-  },
-  "recv": {
-    "status": 0,
-    "stdout": "1060904\n"
-  },
-  "retcall": {
-    "status": 0,
-    "stdout": "23941747\n"
-  },
-  "sadd": {
-    "status": 0,
-    "stdout": "31007\n"
-  },
-  "saddp": {
-    "status": 0,
-    "stdout": "124634\n"
-  },
-  "sargp": {
-    "status": 0,
-    "stdout": "124634\n"
-  },
-  "sargs": {
-    "status": 0,
-    "stdout": "124634\n"
-  },
-  "set": {
-    "status": 0,
-    "stdout": "{1, 2}\n{1, 4}\n{3, 2}\n{3, 4}\n10201\n"
-  },
-  "setidx": {
-    "status": 0,
-    "stdout": "31007\n"
-  },
-  "setidx2": {
-    "status": 0,
-    "stdout": "2111003\n"
-  },
-  "slist": {
-    "status": 0,
-    "stdout": "20604\n"
-  },
-  "smeth": {
-    "status": 0,
-    "stdout": "2164834\n"
-  },
-  "smix": {
-    "status": 0,
-    "stdout": "124634\n"
-  },
-  "snest": {
-    "status": 0,
-    "stdout": "226644\n"
-  },
-  "srecv": {
-    "status": 0,
-    "stdout": "1060904\n"
-  },
-  "ssingle": {
-    "status": 0,
-    "stdout": "1333\n"
-  },
-  "stmpl": {
-    "status": 0,
-    "stdout": "30603\n"
-  },
-  "stmts": {
-    "status": 0,
-    "stdout": "124634\n"
-  },
-  "str": {
-    "status": 0,
-    "stdout": "xx\nyyy\nxx\nr\nqqqq\nyyy\nqqqq\nr\n10201\n"
-  },
-  "streq": {
-    "status": 0,
-    "stdout": "20402\n"
-  },
-  "strlen": {
-    "status": 0,
-    "stdout": "236441\n"
-  },
-  "strparam": {
-    "status": 0,
-    "stdout": "xxyyy\nxxr\nqqqqyyy\nqqqqr\n10201\n"
-  },
-  "strtmpl": {
-    "status": 0,
-    "stdout": "<xx|yyy>\n<xx|r>\n<qqqq|yyy>\n<qqqq|r>\n81608\n"
-  },
-  "strvar": {
-    "status": 0,
-    "stdout": "xx\nyyy\nxx\nr\nqqqq\nyyy\nqqqq\nr\n20604\n"
-  },
-  "sub": {
-    "status": 0,
-    "stdout": "-10201\n"
-  },
-  "tern": {
-    "status": 0,
-    "stdout": "20604\n"
-  },
-  "tern2": {
-    "status": 0,
-    "stdout": "124634\n"
-  },
-  "three": {
-    "status": 0,
-    "stdout": "126931043\n"
-  },
-  "tmpl": {
-    "status": 0,
-    "stdout": "1-2\n1-4\n3-2\n3-4\n30603\n"
-  },
-  "tmplp": {
-    "status": 0,
-    "stdout": "1-2\n1-4\n3-2\n3-4\n30603\n"
-  },
-  "tuple": {
-    "status": 0,
-    "stdout": "124634\n"
-  },
-  "two_stmt": {
-    "status": 0,
-    "stdout": "124634\n"
-  },
-  "two_stmtp": {
-    "status": 0,
-    "stdout": "124634\n"
-  },
-  "unary": {
-    "status": 0,
-    "stdout": "30805\n"
-  },
-  "void_method": {
-    "status": 0,
-    "stdout": "3\n3\n"
-  },
-  "whileinexpr": {
-    "status": 252,
-    "stdout": ""
-  }
+ "add": {
+  "status": 0,
+  "stdout": "31007\n"
+ },
+ "addcp": {
+  "status": 0,
+  "stdout": "124634\n"
+ },
+ "addpc": {
+  "status": 0,
+  "stdout": "124634\n"
+ },
+ "addpp": {
+  "status": 0,
+  "stdout": "124634\n"
+ },
+ "append": {
+  "status": 0,
+  "stdout": "122412\n"
+ },
+ "appendsum": {
+  "status": 0,
+  "stdout": "30603\n"
+ },
+ "argcp": {
+  "status": 0,
+  "stdout": "124634\n"
+ },
+ "argexpr": {
+  "status": 0,
+  "stdout": "247046\n"
+ },
+ "args": {
+  "status": 0,
+  "stdout": "124634\n"
+ },
+ "argsp": {
+  "status": 0,
+  "stdout": "124634\n"
+ },
+ "assign": {
+  "status": 0,
+  "stdout": "124634\n"
+ },
+ "aug": {
+  "status": 0,
+  "stdout": "82012\n"
+ },
+ "aug2": {
+  "status": 0,
+  "stdout": "82012\n"
+ },
+ "boolret": {
+  "status": 0,
+  "stdout": "10101\n"
+ },
+ "builtin": {
+  "status": 252,
+  "stdout": ""
+ },
+ "call_only_stmts": {
+  "status": 0,
+  "stdout": "1\n2\n4\n3\n2\n4\n10201\n"
+ },
+ "callpre": {
+  "status": 0,
+  "stdout": "4205034\n"
+ },
+ "cast": {
+  "status": 0,
+  "stdout": "124634\n"
+ },
+ "chain": {
+  "status": 0,
+  "stdout": "1071105\n"
+ },
+ "closure_captures": {
+  "status": 0,
+  "stdout": "x31\nx39\nx39\nx33\nx39\nx39\n76670716\n"
+ },
+ "closure_request": {
+  "status": 0,
+  "stdout": "155237\n"
+ },
+ "cmpchain": {
+  "status": 0,
+  "stdout": "10301\n"
+ },
+ "cp_args": {
+  "status": 0,
+  "stdout": "124634\n"
+ },
+ "cp_method": {
+  "status": 0,
+  "stdout": "1060904\n"
+ },
+ "cp_stmts": {
+  "status": 0,
+  "stdout": "124634\n"
+ },
+ "ctor": {
+  "status": 0,
+  "stdout": "1060904\n"
+ },
+ "dbl": {
+  "status": 0,
+  "stdout": "127961344\n"
+ },
+ "deep": {
+  "status": 0,
+  "stdout": "134835\n"
+ },
+ "discard": {
+  "status": 0,
+  "stdout": "10403\n"
+ },
+ "discarded_finally": {
+  "status": 0,
+  "stdout": "F\nF\nvd\n"
+ },
+ "div": {
+  "status": 0,
+  "stdout": "517575\n"
+ },
+ "elif": {
+  "status": 0,
+  "stdout": "30603\n"
+ },
+ "expr": {
+  "status": 0,
+  "stdout": "124634\n"
+ },
+ "field": {
+  "status": 0,
+  "stdout": "31007\n"
+ },
+ "fieldaug": {
+  "status": 0,
+  "stdout": "145036\n"
+ },
+ "float": {
+  "status": 0,
+  "stdout": "-1.5\n-5.5\n-2.5\n-6.5\n10201\n"
+ },
+ "floatargs": {
+  "status": 0,
+  "stdout": "4\n8\n4\n8\n41208\n"
+ },
+ "floatc": {
+  "status": 0,
+  "stdout": "0\n12978.5\n"
+ },
+ "floatcmp": {
+  "status": 0,
+  "stdout": "10201\n"
+ },
+ "floatmul": {
+  "status": 0,
+  "stdout": "10\n20\n6\n12\n102612\n"
+ },
+ "floatparam": {
+  "status": 0,
+  "stdout": "2.5\n4\n2.5\n8\n1.5\n4\n1.5\n8\n10201\n"
+ },
+ "floatsub": {
+  "status": 0,
+  "stdout": "-1.5\n-5.5\n-2.5\n-6.5\n-158065\n"
+ },
+ "forloop": {
+  "status": 0,
+  "stdout": "127961344\n"
+ },
+ "forrange": {
+  "status": 0,
+  "stdout": "102818\n"
+ },
+ "function_list": {
+  "status": 0,
+  "stdout": "124634\n"
+ },
+ "function_loop": {
+  "status": 0,
+  "stdout": "124634\n"
+ },
+ "heldstr": {
+  "status": 0,
+  "stdout": "2164834\n"
+ },
+ "if": {
+  "status": 0,
+  "stdout": "10301\n"
+ },
+ "ifand": {
+  "status": 0,
+  "stdout": "10201\n"
+ },
+ "ifbody": {
+  "status": 0,
+  "stdout": "124634\n"
+ },
+ "ifcmp": {
+  "status": 0,
+  "stdout": "10301\n"
+ },
+ "ifeq": {
+  "status": 0,
+  "stdout": "20402\n"
+ },
+ "ifor": {
+  "status": 0,
+  "stdout": "10201\n"
+ },
+ "index": {
+  "status": 0,
+  "stdout": "573478\n"
+ },
+ "list": {
+  "status": 0,
+  "stdout": "124634\n"
+ },
+ "listget": {
+  "status": 0,
+  "stdout": "136956\n"
+ },
+ "listget2": {
+  "status": 0,
+  "stdout": "116453\n"
+ },
+ "listlen": {
+  "status": 0,
+  "stdout": "213413\n"
+ },
+ "listp": {
+  "status": 0,
+  "stdout": "124634\n"
+ },
+ "listparam": {
+  "status": 0,
+  "stdout": "213413\n"
+ },
+ "listspread": {
+  "status": 0,
+  "stdout": "3081005\n"
+ },
+ "listv": {
+  "status": 0,
+  "stdout": "213413\n"
+ },
+ "loopbody": {
+  "status": 0,
+  "stdout": "632604814\n"
+ },
+ "loopcond": {
+  "status": 252,
+  "stdout": ""
+ },
+ "map": {
+  "status": 0,
+  "stdout": "{x: 1, y: 2}\n{x: 1, y: 4}\n{x: 3, y: 2}\n{x: 3, y: 4}\n10201\n"
+ },
+ "matchexp": {
+  "status": 0,
+  "stdout": "1030407\n"
+ },
+ "method": {
+  "status": 0,
+  "stdout": "2164834\n"
+ },
+ "minus_const": {
+  "status": 0,
+  "stdout": "40928634\n"
+ },
+ "mod": {
+  "status": 0,
+  "stdout": "10203\n"
+ },
+ "mul": {
+  "status": 0,
+  "stdout": "21012\n"
+ },
+ "nest": {
+  "status": 0,
+  "stdout": "226644\n"
+ },
+ "nest2": {
+  "status": 0,
+  "stdout": "134835\n"
+ },
+ "nested": {
+  "status": 0,
+  "stdout": "226644\n"
+ },
+ "nested_handle": {
+  "status": 0,
+  "stdout": "a\n17\n"
+ },
+ "nested_handle2": {
+  "status": 0,
+  "stdout": "a\n18\n"
+ },
+ "nested_helper": {
+  "status": 0,
+  "stdout": "a\nb\n-1\n"
+ },
+ "paren": {
+  "status": 0,
+  "stdout": "82824\n"
+ },
+ "pipe": {
+  "status": 0,
+  "stdout": "124634\n"
+ },
+ "pipefn": {
+  "status": 0,
+  "stdout": "226644\n"
+ },
+ "print": {
+  "status": 0,
+  "stdout": "1 2\n1 4\n3 2\n3 4\n10201\n"
+ },
+ "reclit": {
+  "status": 0,
+  "stdout": "124634\n"
+ },
+ "recp": {
+  "status": 0,
+  "stdout": "124634\n"
+ },
+ "recv": {
+  "status": 0,
+  "stdout": "1060904\n"
+ },
+ "retcall": {
+  "status": 0,
+  "stdout": "23941747\n"
+ },
+ "sadd": {
+  "status": 0,
+  "stdout": "31007\n"
+ },
+ "saddp": {
+  "status": 0,
+  "stdout": "124634\n"
+ },
+ "sargp": {
+  "status": 0,
+  "stdout": "124634\n"
+ },
+ "sargs": {
+  "status": 0,
+  "stdout": "124634\n"
+ },
+ "set": {
+  "status": 0,
+  "stdout": "{1, 2}\n{1, 4}\n{3, 2}\n{3, 4}\n10201\n"
+ },
+ "setidx": {
+  "status": 0,
+  "stdout": "31007\n"
+ },
+ "setidx2": {
+  "status": 0,
+  "stdout": "2111003\n"
+ },
+ "slist": {
+  "status": 0,
+  "stdout": "20604\n"
+ },
+ "smeth": {
+  "status": 0,
+  "stdout": "2164834\n"
+ },
+ "smix": {
+  "status": 0,
+  "stdout": "124634\n"
+ },
+ "snest": {
+  "status": 0,
+  "stdout": "226644\n"
+ },
+ "srecv": {
+  "status": 0,
+  "stdout": "1060904\n"
+ },
+ "ssingle": {
+  "status": 0,
+  "stdout": "1333\n"
+ },
+ "stmpl": {
+  "status": 0,
+  "stdout": "30603\n"
+ },
+ "stmts": {
+  "status": 0,
+  "stdout": "124634\n"
+ },
+ "str": {
+  "status": 0,
+  "stdout": "xx\nyyy\nxx\nr\nqqqq\nyyy\nqqqq\nr\n10201\n"
+ },
+ "streq": {
+  "status": 0,
+  "stdout": "20402\n"
+ },
+ "strlen": {
+  "status": 0,
+  "stdout": "236441\n"
+ },
+ "strparam": {
+  "status": 0,
+  "stdout": "xxyyy\nxxr\nqqqqyyy\nqqqqr\n10201\n"
+ },
+ "strtmpl": {
+  "status": 0,
+  "stdout": "<xx|yyy>\n<xx|r>\n<qqqq|yyy>\n<qqqq|r>\n81608\n"
+ },
+ "strvar": {
+  "status": 0,
+  "stdout": "xx\nyyy\nxx\nr\nqqqq\nyyy\nqqqq\nr\n20604\n"
+ },
+ "sub": {
+  "status": 0,
+  "stdout": "-10201\n"
+ },
+ "tern": {
+  "status": 0,
+  "stdout": "20604\n"
+ },
+ "tern2": {
+  "status": 0,
+  "stdout": "124634\n"
+ },
+ "three": {
+  "status": 0,
+  "stdout": "126931043\n"
+ },
+ "tmpl": {
+  "status": 0,
+  "stdout": "1-2\n1-4\n3-2\n3-4\n30603\n"
+ },
+ "tmplp": {
+  "status": 0,
+  "stdout": "1-2\n1-4\n3-2\n3-4\n30603\n"
+ },
+ "tuple": {
+  "status": 0,
+  "stdout": "124634\n"
+ },
+ "two_stmt": {
+  "status": 0,
+  "stdout": "124634\n"
+ },
+ "two_stmtp": {
+  "status": 0,
+  "stdout": "124634\n"
+ },
+ "unary": {
+  "status": 0,
+  "stdout": "30805\n"
+ },
+ "void_method": {
+  "status": 0,
+  "stdout": "3\n3\n"
+ },
+ "whileinexpr": {
+  "status": 252,
+  "stdout": ""
+ }
 }
