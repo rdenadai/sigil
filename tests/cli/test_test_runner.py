@@ -40,7 +40,7 @@ def test_public_discovery_checks_declarations_outside_test_suffix(tmp_path, monk
     (tmp_path / ".hidden").mkdir()
     (tmp_path / ".hidden/broken_test.sl").write_text("fn (")
     (tmp_path / "broken.sl").write_text("fn (\n# test 'only a comment'\n")
-    (tmp_path / "nested/sample.sl").write_text("test 'wrong':\n    assert_eq(1, 'one')\n")
+    (tmp_path / "nested/sample.sl").write_text("test 'wrong':\n    assert 1 == 'one'\n")
     assert public_command(["test", ".", "--format=json"]) == 1
     captured = capsys.readouterr()
     assert captured.err == ""
@@ -143,7 +143,7 @@ def test_file_in_place_of_the_build_folder_is_reported(tmp_path, capsys) -> None
 
 def test_check_reports_errors_inside_tests(tmp_path, capsys) -> None:
     program = tmp_path / "a_test.sl"
-    program.write_text("test 'wrong':\n    assert_eq(1, 'one')\n")
+    program.write_text("test 'wrong':\n    assert 1 == 'one'\n")
     assert legacy_command([str(program), "--check", "--format=json"]) == 0
     assert "Cannot compare int32 with string" in capsys.readouterr().out
 
@@ -169,7 +169,7 @@ def test_sources_are_named_from_the_working_directory(tmp_path, monkeypatch) -> 
 
 def test_compile_errors_name_the_file_by_its_path(tmp_path, monkeypatch, capsys) -> None:
     (tmp_path / "tests").mkdir()
-    (tmp_path / "tests/bad_test.sl").write_text("test 'wrong':\n    assert_eq(1, 'one')\n")
+    (tmp_path / "tests/bad_test.sl").write_text("test 'wrong':\n    assert 1 == 'one'\n")
     monkeypatch.chdir(tmp_path)
     assert legacy_command(["tests", "--test"]) == 1
     assert "--> tests/bad_test.sl:2:5" in capsys.readouterr().err
@@ -255,7 +255,7 @@ def test_json_with_fail_fast_and_filter(tmp_path, monkeypatch, capsys) -> None:
 
 def test_json_puts_compile_errors_in_diagnostics(tmp_path, monkeypatch, capsys) -> None:
     (tmp_path / "tests").mkdir()
-    (tmp_path / "tests/bad_test.sl").write_text("test 'wrong':\n    assert_eq(1, 'one')\n")
+    (tmp_path / "tests/bad_test.sl").write_text("test 'wrong':\n    assert 1 == 'one'\n")
     monkeypatch.chdir(tmp_path)
     assert public_command(["test", "tests", "--format=json", "--build-dir", str(tmp_path / "build")]) == 1
     captured = capsys.readouterr()

@@ -180,7 +180,7 @@ static void put_part(const char *bytes, size_t length, size_t limit) {
     for (size_t index = 0; index < used; ++index) {
         if (bytes[index] == '\n') fputs("\\n", stdout);
         else if (bytes[index] == '\r') fputs("\\r", stdout);
-        else putchar(bytes[index]);
+        else fputc(bytes[index], stdout);
     }
     if (used < length) fputs("...", stdout);
 }
