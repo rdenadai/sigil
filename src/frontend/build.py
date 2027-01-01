@@ -1,6 +1,7 @@
 """Bootstrap the Sigil compiler with the Python compiler and LLVM."""
 
 from argparse import ArgumentParser
+from collections.abc import Iterator
 from filecmp import cmp
 from pathlib import Path
 import os
@@ -19,6 +20,7 @@ from src.runtime_sources import RuntimeParts
 
 ROOT = Path(__file__).resolve().parents[2]
 SOURCES = ROOT / "src" / "compiler" / "sigil"
+FRAGMENTS = "[0-9]*.sl.inc"
 
 _SOURCE_ESCAPE = str.maketrans({"\\": r"\\", "'": r"\'", "\n": r"\n", "\r": r"\r", "\t": r"\t", "\0": r"\0"})
 
@@ -64,26 +66,35 @@ def checkout_revision() -> str:
     return head.stdout.strip() + ("-dirty" if changed.stdout else "")
 
 
+def module_sources(folder: Path) -> Iterator[tuple[Path, list[Path]]]:
+    """Each module below a stage: a `.sl` file, or a folder that holds numbered fragments.
+
+    Other folders only group modules by domain. A module folder can group its fragments in the same way:
+    their file names give the order.
+    """
+    for path in sorted(folder.iterdir()):
+        if path.is_file():
+            if path.suffix == ".sl":
+                yield path, [path]
+        elif any(path.glob(FRAGMENTS)):
+            yield path, sorted(path.rglob(FRAGMENTS), key=lambda fragment: fragment.name)
+        else:
+            yield from module_sources(path)
+
+
 def prepare_sources(destination: Path, *, llvm: bool = False) -> None:
     for stage in sorted(SOURCES.iterdir()):
         if stage.name == "codegen" and not llvm:
             shutil.copyfile(stage / "codegen_errors.sl", destination / "codegen_errors.sl")
-            shutil.copyfile(SOURCES / "driver" / "codegen_driver.sl.inc", destination / "codegen_driver.sl")
+            shutil.copyfile(SOURCES / "driver" / "native" / "codegen_driver.sl.inc", destination / "codegen_driver.sl")
             continue
-        for path in sorted(stage.iterdir()):
-            if path.is_file() and path.suffix == ".sl":
-                source = path
-                if path.name in {"native_build.sl", "package_git_tree.sl", "package_git_fetch.sl"} and (
-                    not llvm or not sys.platform.startswith("linux")
-                ):
-                    source = path.with_suffix(".sl.inc")
-                shutil.copyfile(source, destination / path.name)
-            elif path.is_dir():
-                fragments = sorted(path.glob("*.sl.inc"))
-                if fragments:
-                    (destination / f"{path.name}.sl").write_bytes(
-                        b"\n".join(fragment.read_bytes() for fragment in fragments)
-                    )
+        for module, sources in module_sources(stage):
+            # These modules have a stub next to them for the builds that cannot link them.
+            if module.stem in {"native_build", "package_git_tree", "package_git_fetch"} and (
+                not llvm or not sys.platform.startswith("linux")
+            ):
+                sources = [module.with_name(f"{module.stem}.sl.inc")]
+            (destination / f"{module.stem}.sl").write_bytes(b"\n".join(source.read_bytes() for source in sources))
     bundle_standard_sources(destination)
     bundle_version(destination)
     runtime_names = " ".join(sorted(set(RESERVED_C_SYMBOLS) | {"sched_yield"}))

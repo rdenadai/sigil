@@ -6,7 +6,7 @@ The SEP ships in one pull request.
 
 ## Approach
 
-A pass over the syntax tree of each module (`driver/injection_*.sl`) runs
+A pass over the syntax tree of each module (`driver/injection/`) runs
 before analysis. It checks the graph and writes ordinary functions, so the
 analyzer and the code generator need no new node.
 
