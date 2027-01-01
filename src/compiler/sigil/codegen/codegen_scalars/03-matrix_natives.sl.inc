@@ -13,7 +13,7 @@
         let parts = sum_parts(kind)
         let wraps_result = parts.len() == 2
         let dtype = self.matrix_dtype(matrix_element_kind(wraps_result ? parts.get(0) : kind))
-        if dtype < 0 or dtype > 5:
+        if dtype < 0 or dtype > 6:
             return Err(unsupported(node))
         let parameters: list[string] = []
         let arguments: list[string] = []

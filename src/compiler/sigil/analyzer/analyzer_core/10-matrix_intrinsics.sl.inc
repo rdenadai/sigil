@@ -28,7 +28,7 @@
         self.register_std_native(anchor, 'combine', 'sigil_matrix_combine', ['operation', 'kind', 'left', 'right'],
                                  ['string', 'int32', other, other], result, is_pure=true, generics=two)
         self.register_std_native(anchor, 'product', 'sigil_matrix_product', ['operation', 'left', 'right'],
-                                 ['string', matrix, matrix], result, is_pure=true, generics=one)
+                                 ['string', other, other], result, is_pure=true, generics=two)
         self.register_std_native(anchor, 'pair', 'sigil_matrix_pair', ['operation', 'kind', 'left', 'right'],
                                  ['string', 'int32', matrix, matrix], matrix, is_pure=true, generics=one)
         self.register_std_native(anchor, 'compare', 'sigil_matrix_pair', ['operation', 'kind', 'left', 'right'],

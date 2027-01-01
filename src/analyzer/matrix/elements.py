@@ -27,8 +27,13 @@ from src.analyzer.types import (
 _ROUNDING = {(FLOAT32, INT32), (FLOAT32, INT64), (FLOAT64, INT64)}
 
 
-def matrix_element_problem(element: SemanticType) -> str | None:
-    """Say why a matrix cannot hold a type, or return None. A type parameter is checked once it is known."""
+def matrix_element_problem(element: SemanticType, module: str = "") -> str | None:
+    """Say why a matrix cannot hold a type, or return None. A type parameter is checked once it is known.
+
+    Byte matrices exist only in the compiler written in Sigil. The standard modules name them, so they may here.
+    """
+    if element == BYTE and module.startswith("std."):
+        return None
     if element in MATRIX_ELEMENTS or isinstance(element, (TypeParameterType, AssociatedType, UnknownType)):
         return None
     return f"A matrix holds {', '.join(map(str, MATRIX_ELEMENTS[:-1]))} or {MATRIX_ELEMENTS[-1]}, not {element}"

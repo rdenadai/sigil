@@ -28,7 +28,8 @@ the same length. `m` alone is still an ordinary name, as in the program above.
 
 ## Element types
 
-`Matrix[T]` holds `int8`, `int32`, `int64`, `float32`, `float64`, or `bool`. `Matrix`
+`Matrix[T]` holds `byte`, `int8`, `int32`, `int64`, `float32`, `float64`, or `bool`.
+For `byte`, see [Byte matrices](#byte-matrices). `Matrix`
 alone means `Matrix[float64]`, and so does a literal without a declared type:
 
 ```sigil
@@ -41,6 +42,38 @@ fn main() -> None:
 
 An element must fit its type exactly. An `int64` variable needs `float64(value)` to
 go into a `Matrix[float64]`, because a large one would be rounded.
+
+## Byte matrices
+
+`Matrix[byte]` uses one byte for each element, for images, audio, and large matrices. Only the
+compiler written in Sigil has it. Write the type, or name it in a constructor such as
+`matrix.zeros[byte]([2, 2])`; it is never inferred, not even from a `list[byte]`. The program is
+[`24f-byte-matrices.sl`](../../examples/02-intermediate/24f-byte-matrices.sl).
+
+```sigil
+fn main() -> Result[None, Error]:
+    let image: Matrix[byte] = m![[10, 200], [30, 40]]
+    print(image - 10)        # [[0, 190], [20, 30]]
+    print(image.sum())       # 280, an int64
+    let wide = try image.convert[int32]()
+    print(wide + wide)       # [[20, 400], [60, 80]]
+    return Ok(None)
+```
+
+| Operation | With bytes |
+| --- | --- |
+| `+`, `-`, `*` | `Matrix[byte]`; a result below 0 or above 255 stops the program, or is an `Err` from `matrix.add` and the others |
+| `/` | `Matrix[float64]` |
+| `sum`, `prod`, `cumsum`, `cumprod` | `int64` |
+| `mean`, `var`, `std`, `median`, `quantile` | `float64` |
+| `matmul` | `Matrix[int32]`; an inner length up to 33025 cannot overflow |
+| `negate`, and the mathematical functions | an error: `convert` first |
+
+The other side of an operator is a byte matrix, a `byte`, or a number written in the program
+from 0 to 255. Every other type needs `convert`. `convert[byte]()` is checked and neither rounds
+nor saturates: write `m.round().clip(0.0, 255.0).convert[byte]()` to do both.
+[`std.numbers.stats`](../std/numbers/stats.md) reads byte matrices, and
+[`std.numbers.linalg`](../std/numbers/linalg.md) computes them in `float64`.
 
 ## Methods
 
@@ -184,7 +217,8 @@ This prints:
  [6]]
 ```
 
-- The sum of an integer matrix keeps the element type, and an overflow stops the program.
+- The sum of an integer matrix keeps the element type, and an overflow stops the program. A
+  [byte matrix](#byte-matrices) is the exception.
 - A NaN in the elements makes the result NaN, and `argmin` and `argmax` give its position.
 - The sum of nothing is 0 and the product 1. The smallest element or the mean of nothing
   stops the program, so check `m.size()` first.

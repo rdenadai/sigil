@@ -61,27 +61,35 @@ typedef int64_t (*kernel)(void *out, const void *in, int64_t length, int64_t wid
     KERNEL(argmin_##SUFFIX, int64_t, TYPE, 0, FIRST_LEAST)      \
     KERNEL(argmax_##SUFFIX, int64_t, TYPE, 0, FIRST_GREATEST)
 
+/* A total of bytes is an int64. */
+KERNEL(sum_byte, int64_t, uint8_t, 0, CHECKED_ADD)
+KERNEL(prod_byte, int64_t, uint8_t, 1, CHECKED_TIMES)
+KERNEL(min_byte, uint8_t, uint8_t, value[j], LEAST)
+KERNEL(max_byte, uint8_t, uint8_t, value[j], GREATEST)
+KERNEL(argmin_byte, int64_t, uint8_t, 0, FIRST_LEAST)
+KERNEL(argmax_byte, int64_t, uint8_t, 0, FIRST_GREATEST)
 NUMBER_KERNELS(int8, int8_t, CHECKED_ADD, CHECKED_TIMES)
 NUMBER_KERNELS(int32, int32_t, CHECKED_ADD, CHECKED_TIMES)
 NUMBER_KERNELS(int64, int64_t, CHECKED_ADD, CHECKED_TIMES)
 NUMBER_KERNELS(float32, float, ADD, TIMES)
 NUMBER_KERNELS(float64, double, ADD, TIMES)
 /* The mean of integers adds them as float64. The division comes after the kernel. */
+KERNEL(total_byte, double, uint8_t, 0, ADD)
 KERNEL(total_int8, double, int8_t, 0, ADD)
 KERNEL(total_int32, double, int32_t, 0, ADD)
 KERNEL(total_int64, double, int64_t, 0, EXACT_ADD)
 KERNEL(all_bool, uint8_t, uint8_t, 1, AND)
 KERNEL(any_bool, uint8_t, uint8_t, 0, OR)
 
-#define FOR_NUMBERS(NAME) {NULL, NAME##_int8, NAME##_int32, NAME##_int64, NAME##_float32, NAME##_float64}
+#define FOR_NUMBERS(NAME) {NULL, NAME##_int8, NAME##_int32, NAME##_int64, NAME##_float32, NAME##_float64, NAME##_byte}
 
 /* By reduction and element type. The compiler rejects the others. */
-static const kernel KERNELS[][6] = {
+static const kernel KERNELS[][7] = {
     FOR_NUMBERS(sum),
     FOR_NUMBERS(prod),
     FOR_NUMBERS(min),
     FOR_NUMBERS(max),
-    {NULL, total_int8, total_int32, total_int64, sum_float32, sum_float64},
+    {NULL, total_int8, total_int32, total_int64, sum_float32, sum_float64, total_byte},
     FOR_NUMBERS(argmin),
     FOR_NUMBERS(argmax),
     {all_bool},
@@ -90,6 +98,7 @@ static const kernel KERNELS[][6] = {
 
 static uint8_t result_dtype(reduction kind, uint8_t dtype) {
     if (kind == ARGMIN || kind == ARGMAX) return SIGIL_MATRIX_INT64;
+    if (dtype == SIGIL_MATRIX_BYTE && (kind == SUM || kind == PROD)) return SIGIL_MATRIX_INT64;
     return kind == MEAN && dtype != SIGIL_MATRIX_FLOAT32 ? SIGIL_MATRIX_FLOAT64 : dtype;
 }
 
@@ -111,7 +120,7 @@ static void stop(const char *operation, reduction kind, const sigil_matrix *sour
         sigil_matrix_write(&note, "integer overflow at ");
         sigil_matrix_write_position(&note, source, position);
         sigil_matrix_write(&note, ": the %s does not fit in %s", kind == SUM ? "sum" : "product",
-                           sigil_matrix_dtype_names[source->dtype]);
+                           sigil_matrix_dtype_names[result_dtype(kind, source->dtype)]);
     }
     sigil_matrix_stop(operation, &note);
 }
@@ -228,15 +237,15 @@ sigil_matrix *sigil_matrix_spread(const sigil_matrix *source, uint8_t whole, int
 
 /* running totals */
 
-#define RUN(NAME, TYPE, BODY)                                                                          \
+#define RUN(NAME, TOTAL, TYPE, BODY)                                                                   \
     static int64_t NAME(void *out, const void *in, int64_t length, int64_t width) {                    \
-        TYPE *total = out;                                                                             \
+        TOTAL *total = out;                                                                            \
         const TYPE *value = in;                                                                        \
         for (int64_t at = 0; at < length * width; ++at) {                                              \
             if (at < width) {                                                                          \
                 total[at] = value[at];                                                                 \
             } else {                                                                                   \
-                TYPE next = total[at - width];                                                         \
+                TOTAL next = total[at - width];                                                        \
                 BODY(next, value[at], 0, at, 0)                                                        \
                 total[at] = next;                                                                      \
             }                                                                                          \
@@ -245,8 +254,11 @@ sigil_matrix *sigil_matrix_spread(const sigil_matrix *source, uint8_t whole, int
     }
 
 #define RUN_KERNELS(SUFFIX, TYPE, PLUS, MULTIPLIED) \
-    RUN(running_sum_##SUFFIX, TYPE, PLUS)           \
-    RUN(running_prod_##SUFFIX, TYPE, MULTIPLIED)
+    RUN(running_sum_##SUFFIX, TYPE, TYPE, PLUS)     \
+    RUN(running_prod_##SUFFIX, TYPE, TYPE, MULTIPLIED)
+
+RUN(running_sum_byte, int64_t, uint8_t, CHECKED_ADD)
+RUN(running_prod_byte, int64_t, uint8_t, CHECKED_TIMES)
 
 RUN_KERNELS(int8, int8_t, CHECKED_ADD, CHECKED_TIMES)
 RUN_KERNELS(int32, int32_t, CHECKED_ADD, CHECKED_TIMES)
@@ -255,16 +267,16 @@ RUN_KERNELS(float32, float, ADD, TIMES)
 RUN_KERNELS(float64, double, ADD, TIMES)
 
 static sigil_matrix *accumulate(const char *operation, reduction kind, const sigil_matrix *source, int64_t axis) {
-    static const kernel runs[][6] = {FOR_NUMBERS(running_sum), FOR_NUMBERS(running_prod)};
+    static const kernel runs[][7] = {FOR_NUMBERS(running_sum), FOR_NUMBERS(running_prod)};
     sigil_matrix_check_axis(operation, source, axis);
-    sigil_matrix *result =
-        sigil_matrix_allocate(operation, (sigil_matrix_dtype)source->dtype, source->rank, source->shape);
+    uint8_t dtype = result_dtype(kind, source->dtype);
+    sigil_matrix *result = sigil_matrix_allocate(operation, (sigil_matrix_dtype)dtype, source->rank, source->shape);
     if (source->size == 0) return result;
     int64_t length = source->shape[axis], width = 1;
     for (int64_t after = axis + 1; after < source->rank; ++after) width *= source->shape[after];
-    size_t bytes = sigil_matrix_element_sizes[source->dtype];
+    size_t bytes = sigil_matrix_element_sizes[source->dtype], out = sigil_matrix_element_sizes[dtype];
     for (int64_t start = 0; start < source->size; start += length * width) {
-        int64_t wrong = runs[kind][source->dtype](result->data + (size_t)start * bytes,
+        int64_t wrong = runs[kind][source->dtype](result->data + (size_t)start * out,
                                                   source->data + (size_t)start * bytes, length, width);
         if (wrong >= 0) stop(operation, kind, source, start + wrong);
     }

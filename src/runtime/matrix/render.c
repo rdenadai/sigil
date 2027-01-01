@@ -32,6 +32,7 @@ static void put_element(const sigil_matrix *matrix, int64_t index) {
             sigil_float_text(text, ((const double *)data)[index], 0);
             sigil_put(text);
             break;
+        case SIGIL_MATRIX_BYTE: sigil_put_format("%" PRIu8, ((const uint8_t *)data)[index]); break;
         default: sigil_put(((const uint8_t *)data)[index] ? "true" : "false");
     }
 }

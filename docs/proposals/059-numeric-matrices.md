@@ -15,7 +15,7 @@ related: [052, 087, 089]
 > **Status:** implemented. [Left out](#left-out) names the functions that this proposal
 > does not add, and what to write instead. Solvers and decompositions are not part of it.
 
-**Guide:** [Matrices](../lang/02-intermediate/11-matrices.md), [`std.numbers.matrix`](../lang/std/numbers/matrix.md). **Example:** [`24-matrices.sl`](../examples/02-intermediate/24-matrices.sl), [`24b-matrix-arithmetic.sl`](../examples/02-intermediate/24b-matrix-arithmetic.sl), [`24c-matrix-products.sl`](../examples/02-intermediate/24c-matrix-products.sl), [`24d-matrix-masks.sl`](../examples/02-intermediate/24d-matrix-masks.sl), [`24e-matrix-shapes.sl`](../examples/02-intermediate/24e-matrix-shapes.sl).
+**Guide:** [Matrices](../lang/02-intermediate/11-matrices.md), [`std.numbers.matrix`](../lang/std/numbers/matrix.md). **Example:** [`24-matrices.sl`](../examples/02-intermediate/24-matrices.sl), [`24b-matrix-arithmetic.sl`](../examples/02-intermediate/24b-matrix-arithmetic.sl), [`24c-matrix-products.sl`](../examples/02-intermediate/24c-matrix-products.sl), [`24d-matrix-masks.sl`](../examples/02-intermediate/24d-matrix-masks.sl), [`24e-matrix-shapes.sl`](../examples/02-intermediate/24e-matrix-shapes.sl), [`24f-byte-matrices.sl`](../examples/02-intermediate/24f-byte-matrices.sl).
 
 ## Motivation
 
@@ -70,10 +70,7 @@ let z: Matrix[float32] = m![[1.0, 2.0], [3.0, 4.0]]
 
 Supported v1 numeric element types are `int8`, `int32`, `int64`, `float32`, and `float64`.
 `bool` is supported for boolean masks with logical operations, not numeric
-arithmetic. `byte`, `complex`, and other types are future decisions.
-
-> **Accepted change, not implemented:** [byte matrices](#accepted-extension-byte-matrices) add the element
-> type `byte`.
+arithmetic. [Byte matrices](#byte-matrices) add `byte`. Other types are future decisions.
 
 > **Accepted change, not implemented:** [SEP-095](095-complex-numbers-as-elements.md) adds `complex`
 > elements, with their results and errors, and lets a `float64` value or matrix stand beside complex
@@ -763,9 +760,12 @@ specified arithmetic, error, and ownership behavior.
 - Automatically converting every numeric operand to `float64` is convenient
   but can silently lose integer precision and ignores an explicit element type.
 
-## Accepted extension: byte matrices
+## Byte matrices
 
-> Accepted on 2026-12-31, **not implemented**. The rest of this page describes what the compiler does.
+> Accepted on 2026-12-31 and implemented in the compiler written in Sigil. The Python reference compiler does not
+> have it. [SEP-105](105-matrix-scalar-mapping.md) and
+> [SEP-106](106-matrix-axis-statistics-and-histograms.md) are not implemented; their functions take `byte` when
+> they are added.
 
 `Matrix[byte]` stores one unsigned byte per element, for images, audio, and large matrices. A
 4096 x 4096 RGBA image takes 64 MiB, and 256 MiB as `Matrix[int32]`.
@@ -791,8 +791,7 @@ fn main() -> Result[None, Error]:
   from collections work when the element type is `byte`. It is never inferred: `matrix.from_list` of a
   `list[byte]` with no expected type still gives a `Matrix[float64]`.
 - **Literals.** An integer literal from 0 to 255 takes the type `byte`, as in `let c: byte = 255`. Any
-  other is `E0380`. This relies on the same rule for scalars, a separate change to
-  [SEP-003](003-primitive-types.md), which today gives a `byte` only byte literals.
+  other is `E0380`. This relies on the same rule for scalars in [SEP-003](003-primitive-types.md).
 - **Indexing.** `get` returns a `byte` and `set` takes one.
 - **Element-wise.** `+`, `-`, and `*` of two byte matrices give a `Matrix[byte]`. A result below 0 or
   above 255 stops the program, or is an `Err` from `matrix.add`, `subtract`, and `multiply`. `/` gives
@@ -818,12 +817,11 @@ fn main() -> Result[None, Error]:
 
 ### Implementation and performance
 
-The runtime already has a byte code for lists that a matrix is built from. It becomes an element type:
-add `byte` to `MATRIX_ELEMENTS`, and `uint8_t` kernels to `src/runtime/matrix/`. Storage is one byte per
+The runtime's byte code for lists is an element type, with `uint8_t` kernels in `src/runtime/matrix/`. Storage is one byte per
 element, a quarter of `int32` and an eighth of `float64`. Checked loops need not use vector
-instructions, so no speed gain is promised. Before the status changes, record in `tests/benchmarks/`
-the time and peak memory of `+`, `sum`, and `matmul` for `byte` and `int32` on the same shapes, in
-normal and optimized builds. Element-wise `byte` must not be slower than `int32`.
+instructions, so no speed gain is promised. [`tests/benchmarks/byte_matrix/`](../../tests/benchmarks/byte_matrix/README.md)
+records the time and peak memory of `+`, `sum`, and `matmul` for `byte` and `int32`. Element-wise `byte` is not
+slower than `int32`.
 
 ### Validation
 
@@ -840,8 +838,7 @@ Saturating or wrapping operations, bit operators on matrices, byte lanes of
 
 ### Decisions for review
 
-All recommendations were accepted on 2026-12-31 as the contract above. Each can still change before
-implementation.
+All recommendations were accepted on 2026-12-31 as the contract above.
 
 | Question | Decision and trade-off | Other choices |
 | --- | --- | --- |
@@ -890,6 +887,10 @@ implementation.
 
 ### Update — 2026-12-31
 
-- Accepted [byte matrices](#accepted-extension-byte-matrices) for images, audio and large matrices: the
+- Accepted [byte matrices](#byte-matrices) for images, audio and large matrices: the
   element type `byte` with checked element-wise results, `int64` totals and `int32` products. Not
   implemented. Existing programs do not change.
+- Implemented [byte matrices](#byte-matrices) in the compiler written in Sigil, with the guide,
+  [`24f-byte-matrices.sl`](../examples/02-intermediate/24f-byte-matrices.sl) and a benchmark. `matmul` of the
+  matrix module now has a second type parameter for the result, which the compiler fills in, so calls do not
+  change. The Python compiler still rejects `Matrix[byte]` outside the standard modules.

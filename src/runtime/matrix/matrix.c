@@ -10,7 +10,7 @@
 #include <stdio.h>
 
 const uint8_t sigil_matrix_element_sizes[] = {1, 1, 4, 8, 4, 8, 1};
-const char *const sigil_matrix_dtype_names[] = {"bool", "int8", "int32", "int64", "float32", "float64"};
+const char *const sigil_matrix_dtype_names[] = {"bool", "int8", "int32", "int64", "float32", "float64", "byte"};
 
 /* errors */
 
@@ -116,6 +116,9 @@ int sigil_matrix_store_integer(uint8_t *place, sigil_matrix_dtype kind, int64_t 
         case SIGIL_MATRIX_INT32:
             *(int32_t *)place = (int32_t)value;
             return value >= INT32_MIN && value <= INT32_MAX;
+        case SIGIL_MATRIX_BYTE:
+            *place = (uint8_t)value;
+            return value >= 0 && value <= UINT8_MAX;
         case SIGIL_MATRIX_FLOAT32:
             *(float *)place = (float)value;
             return sigil_matrix_is_exact(value, 24);
@@ -227,7 +230,7 @@ sigil_matrix *sigil_matrix_create(const sigil_string *operation, const sigil_lis
     const int32_t small = 1;
     const float single = 1;
     const double wide = 1;
-    const void *values[] = {&byte, &byte, &small, &integer, &single, &wide};
+    const void *values[] = {&byte, &byte, &small, &integer, &single, &wide, &byte};
     return sigil_matrix_fill(operation, shape, values[dtype], dtype);
 }
 

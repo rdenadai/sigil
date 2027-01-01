@@ -106,7 +106,7 @@
                     return ''
             if not self.validate_print_uses(signature, signature.class_bindings, obligation_anchor ?? node.token):
                 return ''
-        let surface_types = self.matrix_public(signature) and (self.matrix_source_call(signature.name) or signature.name == 'divide') ? 1 : type_count
+        let surface_types = self.matrix_public(signature) and (self.matrix_source_call(signature.name) or signature.name in ['divide', 'matmul']) ? 1 : type_count
         if written_types is Node and written_types.children.len() != surface_types:
             let noun = signature.class_constructor ? 'Class' : 'Function'
             let message = signature.class_constructor and type_count == 0 ? `Class '{node.value}' is not generic` : `{noun} '{node.value}' expects {surface_types} type argument(s), got {written_types.children.len()}`

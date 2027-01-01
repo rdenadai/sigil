@@ -458,7 +458,7 @@ class TypeResolutionMixin:
         if str(value) == "Matrix" and self.current_scope.lookup("Matrix") is None:
             if len(args) != 1:
                 self._raise_error("Matrix expects one element type: Matrix[T]", node, code="E0372")
-            if problem := matrix_element_problem(args[0]):
+            if problem := matrix_element_problem(args[0], self.module_name):
                 self._raise_error(problem, node, code="E0372")
             return MatrixType(args[0])
         if str(value) == "ptr" and self.current_scope.lookup("ptr") is None:

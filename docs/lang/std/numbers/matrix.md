@@ -85,11 +85,12 @@ fn add[T](a: Matrix[T], b: Matrix[T]) -> Result[Matrix[T], MatrixError]
 fn subtract[T](a: Matrix[T], b: Matrix[T]) -> Result[Matrix[T], MatrixError]
 fn multiply[T](a: Matrix[T], b: Matrix[T]) -> Result[Matrix[T], MatrixError]
 fn divide[T, Q](a: Matrix[T], b: Matrix[T]) -> Result[Matrix[Q], MatrixError]
-fn matmul[T](a: Matrix[T], b: Matrix[T]) -> Result[Matrix[T], MatrixError]
+fn matmul[T, Q](a: Matrix[T], b: Matrix[T]) -> Result[Matrix[Q], MatrixError]
 ```
 
-`T` is the element type of `a` and `b`. `Q` is `T` for floats and `float64` for integers;
-the compiler fills it in, so `matrix.divide[int32](a, b)` names only `T`. All but `matmul`
+`T` is the element type of `a` and `b`. `Q` is the element type of the result, which the compiler
+fills in: for `divide`, `T` for floats and `float64` for integers; for `matmul`, `int32` for
+[byte matrices](../../02-intermediate/11-matrices.md#byte-matrices) and `T` for the rest. So so `matrix.divide[int32](a, b)` names only `T`. All but `matmul`
 take a number in place of a matrix, as in `matrix.add(m, 1)`.
 
 ## Comparisons and choices
@@ -133,7 +134,7 @@ fn from_flat[T, V](values: V, shape: list[int64]) -> Result[Matrix[T], MatrixErr
 - `from_rows` reads two levels of lists or arrays, and `from_nested` any number.
 - `from_flat` reads a list or an array row by row into a shape.
 
-Integers go into any numeric element type when they fit exactly, and `float32` goes
+Integers go into any numeric element type, also `byte`, when they fit exactly, and `float32` goes
 into `float64`. Other types are an error of the compiler: convert them first.
 
 A matrix has the methods for the other direction:

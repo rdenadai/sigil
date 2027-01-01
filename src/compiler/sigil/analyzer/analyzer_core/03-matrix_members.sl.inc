@@ -3,6 +3,10 @@
         let element = self.records.arguments(receiver).get(0)
         if not self.matrix_elements_valid(name, element, matrix_method_requirement(name), member.token):
             return ''
+        if name == 'negate' and element == 'byte':
+            self.error(member.token, 'E0300', 'matrix.negate needs signed numbers, not Matrix[byte]',
+                       help='Convert the matrix first, as in `try m.convert[int32]()`')
+            return ''
         let indices = self.records.apply_type('list', ['int64'])
         let names: list[string] = []
         let types: list[string] = []
@@ -37,6 +41,8 @@
         else if name in ['matmul', 'both', 'either']:
             names := ['other']
             types := [receiver]
+            if name == 'matmul':
+                returns := self.records.apply_type('Matrix', [matrix_product_element(element)])
         else if name == 'searchsorted':
             names := ['values']
             types := [receiver]
@@ -52,6 +58,8 @@
             types := ['int64']
             if name == 'argsort':
                 returns := self.records.apply_type('Matrix', ['int64'])
+            else if name != 'sort':
+                returns := self.records.apply_type('Matrix', [matrix_reduction_element(name, element)])
         else if matrix_is_reduction(name):
             let scalar = matrix_reduction_element(name, element)
             returns := scalar
@@ -85,7 +93,7 @@
                 return ''
             if not matrix_element(target) or target == 'bool' and element != 'bool':
                 let help = target == 'bool' ? 'Use `matrix.not_equal(m, 0)` for a mask of numbers' :
-                           'The element types of a matrix are bool, int8, int32, int64, float32, float64'
+                           'The element types of a matrix are bool, byte, int8, int32, int64, float32, float64'
                 self.error(member.token, 'E0307', `matrix.convert cannot turn {element} into {target}`, help=help)
                 return ''
             returns := self.matrix_result(member, self.records.apply_type('Matrix', [target]))

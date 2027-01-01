@@ -46,15 +46,16 @@ static void copy_line(uint8_t *to, int64_t to_step, const uint8_t *from, int64_t
     SORT(sort_##SUFFIX, TYPE, TYPE, ITSELF)        \
     SORT(argsort_##SUFFIX, int64_t, TYPE, AT_POSITION)
 
+SORTS(byte, uint8_t)
 SORTS(int8, int8_t)
 SORTS(int32, int32_t)
 SORTS(int64, int64_t)
 SORTS(float32, float)
 SORTS(float64, double)
 
-static void (*const KERNELS[][6])(const void *, void *, void *, int64_t) = {
-    {NULL, sort_int8, sort_int32, sort_int64, sort_float32, sort_float64},
-    {NULL, argsort_int8, argsort_int32, argsort_int64, argsort_float32, argsort_float64}};
+static void (*const KERNELS[][7])(const void *, void *, void *, int64_t) = {
+    {NULL, sort_int8, sort_int32, sort_int64, sort_float32, sort_float64, sort_byte},
+    {NULL, argsort_int8, argsort_int32, argsort_int64, argsort_float32, argsort_float64, argsort_byte}};
 
 static sigil_matrix *arrange(const char *operation, const sigil_matrix *source, int64_t axis, int positions) {
     sigil_matrix_check_axis(operation, source, axis);
@@ -208,16 +209,17 @@ sigil_matrix *sigil_matrix_quantile(const sigil_matrix *source, uint8_t whole, i
         }                                                                                                    \
     }
 
+SEARCH(byte, uint8_t)
 SEARCH(int8, int8_t)
 SEARCH(int32, int32_t)
 SEARCH(int64, int64_t)
 SEARCH(float32, float)
 SEARCH(float64, double)
 
-static int64_t (*const DISTINCT[])(void *, int64_t) = {NULL,           distinct_int8,    distinct_int32,
-                                                       distinct_int64, distinct_float32, distinct_float64};
+static int64_t (*const DISTINCT[])(void *, int64_t) = {
+    NULL, distinct_int8, distinct_int32, distinct_int64, distinct_float32, distinct_float64, distinct_byte};
 static void (*const SEARCHES[])(const void *, int64_t, const void *, int64_t *, int64_t) = {
-    NULL, search_int8, search_int32, search_int64, search_float32, search_float64};
+    NULL, search_int8, search_int32, search_int64, search_float32, search_float64, search_byte};
 
 /* The distinct values from the smallest to the largest, in one dimension. */
 sigil_matrix *sigil_matrix_unique(const sigil_matrix *source) {

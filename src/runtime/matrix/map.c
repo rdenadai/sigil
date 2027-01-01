@@ -27,6 +27,8 @@ static sigil_matrix *negate(const char *operation, const sigil_matrix *source, i
     sigil_matrix *output = like(operation, source, source->dtype);
     int64_t i = 0;
     switch (source->dtype) {
+        /* Only `abs` gets here with bytes, which are their own. */
+        case SIGIL_MATRIX_BYTE: FOR_EACH(uint8_t, result[i] = a[i];)
         case SIGIL_MATRIX_INT8: FOR_EACH(int8_t, NEGATE_INTEGER)
         case SIGIL_MATRIX_INT32: FOR_EACH(int32_t, NEGATE_INTEGER)
         case SIGIL_MATRIX_INT64: FOR_EACH(int64_t, NEGATE_INTEGER)
@@ -71,6 +73,7 @@ sigil_matrix *sigil_matrix_clip(const sigil_matrix *source, const void *lower, c
     sigil_matrix *output = like("matrix.clip", source, source->dtype);
     int valid;
     switch (source->dtype) {
+        case SIGIL_MATRIX_BYTE: CLIP(uint8_t)
         case SIGIL_MATRIX_INT8: CLIP(int8_t)
         case SIGIL_MATRIX_INT32: CLIP(int32_t)
         case SIGIL_MATRIX_INT64: CLIP(int64_t)
