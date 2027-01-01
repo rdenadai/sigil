@@ -394,7 +394,7 @@ static uint8_t sigil_map_replace(sigil_map *map, uint8_t *destination, const voi
         /* A plain value needs no ownership transfer, and the source can be the slot itself. */
         memmove(destination, value, (size_t)ops->size);
     } else {
-        _Alignas(max_align_t) uint8_t scratch[64];
+        SIGIL_ALIGNAS(SIGIL_MAX_ALIGNMENT) uint8_t scratch[64];
         uint8_t *replacement = sigil_map_scratch(ops, scratch, sizeof scratch);
         if (replacement == NULL) return 0;
         sigil_value_copy(ops, replacement, value);
@@ -428,13 +428,13 @@ static uint8_t sigil_map_room(sigil_map *map) {
 }
 
 static uint8_t *sigil_map_scratch(const sigil_type_ops *ops, uint8_t *bytes, size_t size) {
-    if (ops->size <= size && ops->alignment <= _Alignof(max_align_t)) return bytes;
+    if (ops->size <= size && ops->alignment <= SIGIL_MAX_ALIGNMENT) return bytes;
     return sigil_alloc_payload(1, (size_t)ops->size, ops->alignment);
 }
 
 static uint8_t sigil_map_add(sigil_map *map, uint64_t hash, uint64_t slot, const void *key, const void *value) {
     /* The key or the value can be in the storage that changes, so copy both first. */
-    _Alignas(max_align_t) uint8_t key_scratch[64], value_scratch[64];
+    SIGIL_ALIGNAS(SIGIL_MAX_ALIGNMENT) uint8_t key_scratch[64], value_scratch[64];
     uint8_t *stored_key = sigil_map_scratch(&map->key_ops, key_scratch, sizeof key_scratch);
     uint8_t *stored_value = sigil_map_scratch(&map->value_ops, value_scratch, sizeof value_scratch);
     uint8_t copied = stored_key != NULL && stored_value != NULL;
@@ -528,8 +528,8 @@ uint8_t sigil_map_take(sigil_map *map, const void *key, void *value_destination)
     if (map == NULL) return SIGIL_MEMBER_FAILED;
     /* The removed key can own the map, so nothing reads the map after its release. */
     const sigil_type_ops ops = map->key_ops;
-    _Alignas(max_align_t) uint8_t scratch[64];
-    void *removed = ops.size <= sizeof scratch && ops.alignment <= _Alignof(max_align_t)
+    SIGIL_ALIGNAS(SIGIL_MAX_ALIGNMENT) uint8_t scratch[64];
+    void *removed = ops.size <= sizeof scratch && ops.alignment <= SIGIL_MAX_ALIGNMENT
         ? scratch
         : sigil_alloc_payload(1, (size_t)ops.size, ops.alignment);
     if (removed == NULL) return SIGIL_MEMBER_FAILED;

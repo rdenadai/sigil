@@ -40,7 +40,7 @@ typedef union {
         size_t release_base;
         int release_phase;
     } fields;
-    max_align_t alignment;
+    sigil_max_alignment alignment;
 } sigil_effect_frame_header;
 
 static sigil_effect_frame_header *header_for(const void *payload) {

@@ -4,7 +4,6 @@
    instead of failing to link. */
 
 #define _GNU_SOURCE
-#include <dlfcn.h>
 #include <string.h>
 
 #if defined(_MSC_VER)
@@ -16,6 +15,8 @@ int sigilc_llvm_initialize_target(const char *family) {
 }
 
 #else
+
+#include <dlfcn.h>
 
 typedef void (*sigilc_llvm_initializer)(void);
 

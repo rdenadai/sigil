@@ -31,7 +31,7 @@ const char *sigil_contract_take_call(void) {
 
 static void put_error(const char *text) {
     size_t length = strlen(text);
-    if (write(STDERR_FILENO, text, (unsigned)length) < 0) return;
+    if (SIGIL_WRITE(STDERR_FILENO, text, length) < 0) return;
 }
 
 void sigil_contract_report_clause(void) {
