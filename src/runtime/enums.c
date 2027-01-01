@@ -41,7 +41,7 @@ static uint64_t number_hash(const void *value) {
 void *sigil_enum_with_number(uint64_t tag, int32_t number) {
     static const sigil_type_ops ops = {
         .size = sizeof(int32_t),
-        .alignment = _Alignof(int32_t),
+        .alignment = SIGIL_ALIGNOF(int32_t),
         .equals = numbers_equal,
         .hash = number_hash,
         .content_equals = numbers_equal,

@@ -14,11 +14,47 @@
 /* The compiler of Windows has no max_align_t in C. Its malloc aligns to 16 bytes on x86-64, the same as the
    max_align_t of the other platforms. */
 #define SIGIL_MAX_ALIGNMENT 16
+/* The compiler of Windows has no _Alignas in C either. */
+#define SIGIL_ALIGNAS(value) __declspec(align(value))
+/* It has no _Alignof either, but it answers with __alignof. */
+#define SIGIL_ALIGNOF(type) __alignof(type)
+/* It has no __builtin_trap either: it traps with the instruction of the debugger. */
+#include <intrin.h>
+#define SIGIL_TRAP_NOW() __debugbreak()
+/* It has no write, dup or flockfile in C: the names it has are the same with an underscore in front. */
+#include <io.h>
+#define SIGIL_WRITE(fd, bytes, count) _write((fd), (bytes), (unsigned)(count))
+#define SIGIL_DUP(fd) _dup(fd)
+#define SIGIL_DUP2(from, to) _dup2((from), (to))
+#define SIGIL_CLOSE(fd) _close(fd)
+#define SIGIL_LOCK_FILE(stream) _lock_file(stream)
+#define SIGIL_UNLOCK_FILE(stream) _unlock_file(stream)
+#define SIGIL_GETC_UNLOCKED(stream) _getc_nolock(stream)
+/* It has no __attribute__((always_inline)) either: it has __forceinline. */
+#define SIGIL_FORCEINLINE static inline __forceinline
+/* The type that carries the alignment of the largest type of the platform. It stands in a union with the
+   header of a block, so that the block starts where the largest type of the platform would start. */
+typedef struct {
+    __declspec(align(16)) unsigned char bytes[16];
+} sigil_max_alignment;
 #else
+#include <stddef.h>
 #define SIGIL_THREAD_LOCAL _Thread_local
 #define SIGIL_NORETURN _Noreturn
 #define SIGIL_ATOMIC _Atomic
 #define SIGIL_MAX_ALIGNMENT _Alignof(max_align_t)
+#define SIGIL_ALIGNAS(value) _Alignas(value)
+#define SIGIL_ALIGNOF(type) _Alignof(type)
+#define SIGIL_TRAP_NOW() __builtin_trap()
+#define SIGIL_WRITE(fd, bytes, count) write((fd), (bytes), (count))
+#define SIGIL_DUP(fd) dup(fd)
+#define SIGIL_DUP2(from, to) dup2((from), (to))
+#define SIGIL_CLOSE(fd) close(fd)
+#define SIGIL_LOCK_FILE(stream) flockfile(stream)
+#define SIGIL_UNLOCK_FILE(stream) funlockfile(stream)
+#define SIGIL_GETC_UNLOCKED(stream) getc_unlocked(stream)
+#define SIGIL_FORCEINLINE static inline __attribute__((always_inline))
+typedef max_align_t sigil_max_alignment;
 #endif
 
 #endif

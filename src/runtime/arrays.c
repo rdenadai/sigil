@@ -31,7 +31,7 @@ static sigil_array *array_begin(const sigil_type_ops *ops, uint64_t length) {
     uint64_t bytes = length * ops->size;
     if (offset > SIZE_MAX - bytes) return NULL;
     size_t total = (size_t)(offset + bytes);
-    sigil_array *array = ops->alignment <= _Alignof(max_align_t) ? malloc(total)
+    sigil_array *array = ops->alignment <= SIGIL_MAX_ALIGNMENT ? malloc(total)
                                                                  : sigil_alloc_payload(1, total, ops->alignment);
     if (array == NULL) return NULL;
     *array = (sigil_array){0};

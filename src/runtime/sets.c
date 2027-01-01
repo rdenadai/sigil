@@ -337,8 +337,8 @@ uint8_t sigil_set_discard(sigil_set *set, const void *value) {
     if (set == NULL) return SIGIL_MEMBER_FAILED;
     /* The removed value can own the set, so nothing reads the set after its release. */
     const sigil_type_ops ops = set->list->ops;
-    _Alignas(max_align_t) uint8_t scratch[64];
-    void *removed = ops.size <= sizeof scratch && ops.alignment <= _Alignof(max_align_t)
+    SIGIL_ALIGNAS(SIGIL_MAX_ALIGNMENT) uint8_t scratch[64];
+    void *removed = ops.size <= sizeof scratch && ops.alignment <= SIGIL_MAX_ALIGNMENT
         ? scratch
         : sigil_alloc_payload(1, (size_t)ops.size, ops.alignment);
     if (removed == NULL) return SIGIL_MEMBER_FAILED;

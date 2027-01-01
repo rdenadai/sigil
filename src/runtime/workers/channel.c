@@ -20,7 +20,7 @@ typedef struct message {
     struct message *next;
     /* Its place among all messages of the channel, for one that comes back. */
     uint64_t number;
-    max_align_t value[];
+    sigil_max_alignment value[];
 } message;
 
 /* A send or a recv that waits. The channel has a list of each, oldest first. */
@@ -92,7 +92,7 @@ typedef struct received_header {
     /* The other results with a message that this worker holds. */
     struct received_header *previous;
     struct received_header *next;
-    _Alignas(max_align_t) uint8_t result[];
+    SIGIL_ALIGNAS(SIGIL_MAX_ALIGNMENT) uint8_t result[];
 } received_header;
 
 static SIGIL_THREAD_LOCAL received_header *held_results;

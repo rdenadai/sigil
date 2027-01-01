@@ -1,0 +1,60 @@
+name: Runtime on Windows
+
+# The core of the C runtime has to compile with the compiler of every platform that the project builds for. This
+# workflow compiles it with the compiler of Windows, which is the one that has no max_align_t, no _Alignas, no
+# aligned_alloc and no write in C.
+#
+# The parts of the standard library (the network, the files) still ask for the sockets and the files of POSIX, so
+# the frontend of Windows stops before it produces a program: the job of the workflow of the mirror keeps the log of
+# that port. This one asks only that the core of the runtime compiles.
+
+on:
+  push:
+    branches: ["main"]
+  pull_request:
+    branches: ["main"]
+  workflow_dispatch:
+
+defaults:
+  run:
+    shell: bash --noprofile --norc -euo pipefail {0}
+
+jobs:
+  runtime:
+    name: Runtime (windows-latest)
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+
+      - name: Install the project
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -e .
+
+      - name: Set up the tools of Visual Studio (Windows)
+        uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: x64
+
+      - name: Compile the core of the runtime
+        shell: bash
+        run: |
+          # The core of the runtime is the list of the sources that every program links.
+          mkdir -p build/runtime
+          python -c "from src.runtime_sources import RUNTIME_SOURCES; print('\n'.join(RUNTIME_SOURCES))" > build/runtime/sources.txt
+          while read -r source; do
+            name=$(basename "$source" .c)
+            # The shell of the runner turns an option that starts with a slash into a path, so the compiler takes
+            # the same options with a dash and keeps them as they are.
+            MSYS2_ARG_CONV_EXCL='*' cl.exe -nologo -c -O2 "-I$(cygpath -w src/runtime)" \
+              "$(cygpath -w "src/runtime/$source")" "-Fo$(cygpath -w "build/runtime/$name.obj")"
+          done < build/runtime/sources.txt
