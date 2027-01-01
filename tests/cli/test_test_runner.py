@@ -172,7 +172,7 @@ def test_compile_errors_name_the_file_by_its_path(tmp_path, monkeypatch, capsys)
     (tmp_path / "tests/bad_test.sl").write_text("test 'wrong':\n    assert 1 == 'one'\n")
     monkeypatch.chdir(tmp_path)
     assert legacy_command(["tests", "--test"]) == 1
-    assert "--> tests/bad_test.sl:2:5" in capsys.readouterr().err
+    assert "--> tests/bad_test.sl:2:14" in capsys.readouterr().err
 
 
 def fake_binaries(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, *files: tuple[str, list[str]]) -> list[Path]:
@@ -264,7 +264,7 @@ def test_json_puts_compile_errors_in_diagnostics(tmp_path, monkeypatch, capsys) 
     assert envelope["results"] == []
     [diagnostic] = envelope["diagnostics"]
     assert diagnostic["file"] == "tests/bad_test.sl"
-    assert (diagnostic["stage"], diagnostic["line"], diagnostic["column"]) == ("analyzer", 2, 5)
+    assert (diagnostic["stage"], diagnostic["line"], diagnostic["column"]) == ("analyzer", 2, 14)
     assert "Cannot compare int32 with string" in diagnostic["message"]
     assert captured.err == ""
     assert not (tmp_path / "build").exists()
