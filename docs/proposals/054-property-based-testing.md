@@ -28,7 +28,7 @@ hold for every input and lets the runner search for a counterexample:
 
 ```sigil
 test 'reverse twice is the identity'(items: list[int64]):
-    assert_eq(reverse(reverse(items)), items)
+    assert reverse(reverse(items)) == items
 ```
 
 ```text
@@ -66,7 +66,7 @@ test 'sorted output is ordered'(items: list[int32]):
         assert items.get(i - 1) <= items.get(i)
 
 test 'parse inverts format'(n: int64, width: int32 from widths):
-    assert_eq(parse(format(n, width)), Ok(n))
+    assert parse(format(n, width)) == Ok(n)
 ```
 
 The grammar extends SEP-037's contextual `test` declaration:
@@ -128,7 +128,7 @@ fn points() -> Point & {Draw}:
     }
 
 test 'distance is symmetric'(a: Point from points(), b: Point from points()):
-    assert_eq(distance(a, b), distance(b, a))
+    assert distance(a, b) == distance(b, a)
 ```
 
 `Draw` is an ordinary effect ([SEP-022](022-effects.md)) with monomorphic
@@ -219,7 +219,7 @@ arguments are only candidates, because of a function with a contract the solver 
 more than that contract. So the runner tries each one as a case, before the made-up
 cases. A case that fails is shrunk, reported, and saved like any other. A case that passes
 changes nothing. This finds what random values almost never hit, as in
-`assert_ne(id, 987654321012345)`.
+`assert id != 987654321012345`.
 
 ### Reporting
 
@@ -228,7 +228,7 @@ test reverse twice is the identity ... FAILED
   property failed after 37 cases, shrunk 12 times
   counterexample: items = [0, 1]
   reproduce: sigil test lists_test.sl --filter='reverse twice is the identity' --seed 42
-  assertion failed: assert_eq(reverse(reverse(items)), items)
+  assertion failed: assert reverse(reverse(items)) == items
     --> lists_test.sl:2:5
 ```
 
@@ -387,3 +387,8 @@ decided above; a test names its own.
 
 - Connected property tests to the test runner, deterministic randomness and
   verification.
+
+### Update — 2027-01-01
+
+- Wrote the examples with `assert`, as
+  [SEP-122](122-unified-test-api.md) removed `assert_eq` and `assert_ne`.

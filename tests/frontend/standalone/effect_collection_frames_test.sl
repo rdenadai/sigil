@@ -22,6 +22,6 @@ test 'resumed folds keep independent cursors and share mutated collection items'
             let first = resume limit
             let second = resume 1
             return first + second
-    assert_eq(result, 316)
-    assert_eq(values.get(0), 9)
-    assert_eq(fixed.get(1), 10)
+    assert result == 316
+    assert values.get(0) == 9
+    assert fixed.get(1) == 10

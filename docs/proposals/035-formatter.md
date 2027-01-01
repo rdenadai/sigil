@@ -141,7 +141,7 @@ cat file.sl | sigil fmt --stdin
 - `--stdin` does not read or write project files.
 - An opted-out region keeps its source text except for its indentation.
 - Windows line endings become `\n`.
-- `assert` and `assert_eq` failure messages quote the source text, so a
+- `assert` failure messages quote the source text, so a
   reformatted condition is quoted with the new spacing.
 - The safety check compares comments by text and order, not by the line or
   level they sit on. A comment-only line can move to another indentation
@@ -188,3 +188,8 @@ aligned with extra spaces; they are left for a separate change.
 ### Update — 2026-12-30
 
 - Renamed the section of settled questions.
+
+### Update — 2027-01-01
+
+- Removed the mention of `assert_eq`, which
+  [SEP-122](122-unified-test-api.md) removed.

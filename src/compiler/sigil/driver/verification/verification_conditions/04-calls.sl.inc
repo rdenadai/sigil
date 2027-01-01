@@ -2,9 +2,6 @@
 
     fn call(self, node: Node) -> Result[Option[Term], Gap]:
         let name = node.value
-        if self.facts().comparisons.contains(node_site(node)):
-            try self.comparison_assert(node)
-            return Ok(None)
         for child in node.children:
             if child.kind == 'NamedArgument' or child.kind == 'SpreadExpression':
                 return Err(gap_at(node, 'a call with a named or a spread argument'))
@@ -18,16 +15,6 @@
             let value = try self.converted(node, kind)
             return Ok(value)
         return self.builtin(node)
-
-    fn comparison_assert(self, node: Node) -> Result[None, Gap]:
-        let left = try self.any_value(node.children.get(0))
-        let right = try self.any_value(node.children.get(1))
-        let holds = try self.compare_values(node.value == 'assert_eq' ? '==' : '!=', left, right, node)
-        let tick = '`'
-        let end = clause_part(node, 'SourceEnd')
-        let text = end is Node ? source_between(self.facts().unit.source, node.token, end.token) : node.value
-        self.oblige(holds.text, `{tick}{text}{tick}`, node)
-        return Ok(None)
 
     fn builtin(self, node: Node) -> Result[Option[Term], Gap]:
         let name = node.value

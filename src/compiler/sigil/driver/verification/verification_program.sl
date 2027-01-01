@@ -54,7 +54,6 @@ export class UnitFacts:
     pub unit: CompileUnit
     pub records: RecordLayouts = RecordLayouts()
     pub kinds: map[string, string] = {}
-    pub comparisons: set[string] = {}
     pub lengths: set[string] = {}
     pub routines: map[string, Signature] = {}
     pub constants: map[string, ModuleConstant] = {}
@@ -72,8 +71,6 @@ export class UnitFacts:
             self.kinds.set(site, annotation.inferred)
             if annotation.kind == 'CallExpression' and annotation.value == 'len' and annotation.reference_module == '':
                 self.lengths.add(site)
-            if annotation.reference_module == '@assert-comparison':
-                self.comparisons.add(site)
         for item in unit.nodes:
             let node = unwrapped(item)
             if node.kind == 'RecordDeclaration' or node.kind == 'RefinementDeclaration':

@@ -50,17 +50,17 @@ fn spaces() -> int32 & {Draw}:
 test 'a value that was written reads back to an equal one'(value: Json from any_value(5), indent: int32 from spaces()):
     let text = json.dump(value, indent) |> text_of()
     let again = json.parse_value(text) |> value_of()
-    assert_eq(again, value)
+    assert again == value
     # `==` takes 1 and 1.0, and 0.0 and -0.0, for the same number. The text does not.
-    assert_eq(json.dump(again, indent) |> text_of(), text)
+    assert (json.dump(again, indent) |> text_of()) == text
 
 test 'an object reads back as a map'(value: map[string, Json] from map_value(3)):
-    assert_eq(json.parse(json.dump(value) |> text_of()) |> map_of(), value)
+    assert (json.parse(json.dump(value) |> text_of()) |> map_of()) == value
 
 test 'generated JSON values can be copied recursively'(value: Json, fields: map[string, Json], items: list[Json]):
-    assert_eq(value.clone(), value)
-    assert_eq(fields.clone(), fields)
-    assert_eq(string(items.clone()), string(items))
+    assert value.clone() == value
+    assert fields.clone() == fields
+    assert string(items.clone()) == string(items)
 
 fn tokens() -> string & {Draw}:
     let parts = ['{', '}', '[', ']', ',', ':', '"a"', '"', '\\', '\\u00e9', '\\ud83d', '1', '-', '.', 'e', '0', 'null', ' ', 'é', '\u{0}']
@@ -70,7 +70,7 @@ fn tokens() -> string & {Draw}:
     return text
 
 test 'no text stops the program'(text: string from tokens()):
-    assert_eq(json.parse_value(text) |> place_is_right(), true)
+    assert json.parse_value(text) |> place_is_right()
 
 fn place_is_right(found: Result[Json, JsonError]) -> bool:
     return match found:

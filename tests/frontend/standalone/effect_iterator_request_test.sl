@@ -11,7 +11,7 @@ test 'resuming reduce copies the accumulator but leaves the iterator advanced':
         effect Take.pick(value):
             let first = resume value
             return resume value + 10
-    assert_eq(result, Ok(11))
+    assert result == Ok(11)
 
 effect Read:
     fn vector(n: int32) -> Matrix[int32]:
@@ -28,4 +28,4 @@ test 'returning an immediate matrix binding preserves arithmetic evaluation':
         effect Read.vector(n):
             let copy = resume m![n, n * 10]
             return copy
-    assert_eq(value, m![5, 50])
+    assert value == m![5, 50]

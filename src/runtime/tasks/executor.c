@@ -23,6 +23,8 @@ struct sigil_task {
     uint8_t settling;
     /* Open cleanup regions (SEP-123). A cancel is recorded, but not delivered, while one is open. */
     uint32_t shield;
+    /* The failing Task of a test, or one that waits for it: it does not run again. */
+    uint8_t held;
     /* Started by the body of an injected test, or by a Task that was. */
     uint8_t body_owned;
     void *test; /* sigil_test_slot */
@@ -76,6 +78,8 @@ static SIGIL_THREAD_LOCAL struct {
     uint64_t cancelled_ready;
     void (*poll)(uint8_t block);
     void (*shutdown)(void);
+    /* A failed assertion of a test has cancelled the other Tasks: a second one does not do it again. */
+    uint8_t draining;
     /* The Task in which a failed assertion releases the scopes of a test. */
     sigil_task *unwinder;
 } executor;
@@ -276,6 +280,7 @@ static void task_entry(void *argument) {
 
 static void run(sigil_task *task) {
     if (task->cancel_requested) --executor.cancelled_ready;
+    if (task->held) return;
     /* After a failed assertion, the body of the test does not run on: its resources are being released. */
     if (executor.unwinder != NULL && task->body_owned && task != executor.unwinder) return;
     if (task->start != NULL) {
@@ -669,6 +674,70 @@ static void run_ready_round(void) {
     }
 }
 
+/* Whether `task` can only go on after a held one: it awaits it, or it has a scope to join that holds one. */
+static int waits_for_held(const sigil_task *task) {
+    if (task->awaited != NULL && task->awaited->held) return 1;
+    for (const sigil_task_scope *scope = task->scope; scope != NULL; scope = scope->parent) {
+        for (const sigil_task *member = scope->members; member != NULL; member = member->member_next) {
+            if (member->held) return 1;
+        }
+    }
+    return 0;
+}
+
+/* The first started Task of a scope, or of one inside it, that `wanted` accepts. */
+static sigil_task *find_task(const sigil_task_scope *scope, int (*wanted)(const sigil_task *task)) {
+    for (sigil_task *member = scope->members; member != NULL; member = member->member_next) {
+        if (wanted(member)) return member;
+        for (const sigil_task_scope *inner = member->scope; inner != NULL; inner = inner->parent) {
+            sigil_task *found = find_task(inner, wanted);
+            if (found != NULL) return found;
+        }
+    }
+    return NULL;
+}
+
+static int newly_held(const sigil_task *task) {
+    return !task->held && waits_for_held(task);
+}
+
+static int to_cancel(const sigil_task *task) {
+    return !task->held && !task->cancel_requested;
+}
+
+static int unfinished(const sigil_task *task) {
+    return !task->held;
+}
+
+/* A failed assertion of a test (SEP-122): cancel the Tasks of the test, except the failing one and those that wait
+ * for it, and run them until they end, so that their cleanups run. The failing code can be in a generator, on a fiber
+ * of its own, so this runs the executor from where it is. A cleanup that fails an assertion comes back here: its Task
+ * is held too, and the others still end. `stuck` records that they cannot end. */
+void sigil_test_tasks_drain(void (*stuck)(void)) {
+    sigil_task *self = executor.current;
+    if (self == NULL) return;
+    self->held = 1;
+    sigil_task *found;
+    while ((found = find_task(&executor.root, newly_held)) != NULL) found->held = 1;
+    /* A cancel can end Tasks and change the lists, so each search starts again. */
+    if (!executor.draining) {
+        executor.draining = 1;
+        while ((found = find_task(&executor.root, to_cancel)) != NULL) sigil_task_cancel(found);
+    }
+    while (find_task(&executor.root, unfinished) != NULL || find_task(&executor.detached, unfinished) != NULL) {
+        if (executor.ready_head != NULL) {
+            run_ready_round();
+            executor.current = self;
+        } else if (executor.native_pending > 0 && executor.poll != NULL) {
+            executor.poll(1);
+        } else {
+            stuck();
+            break;
+        }
+    }
+    executor.unwinder = self;
+}
+
 /* The asynchronous release of a scope, run from a failed assertion. The failing code can be in a generator, on a
  * fiber of its own, so this does not suspend: it runs the executor from where it is until the release has ended. */
 void sigil_test_scope_release_task(void *target, void *environment) {
@@ -690,9 +759,13 @@ void sigil_test_scope_release_task(void *target, void *environment) {
         } else if (executor.native_pending > 0 && executor.poll != NULL) {
             executor.poll(1);
         } else {
-            sigil_report("cleanup did not complete: the release waits for a Task of the test");
-            sigil_stop(SIGIL_ABORT);
+            break;
         }
+    }
+    /* A release that waits for a Task of the test cannot end, or ends with that Task, which was cancelled. */
+    if (!has_ended(work) || work->state == SIGIL_TASK_CANCELLED) {
+        sigil_report("cleanup did not complete: the release waits for a Task of the test");
+        sigil_stop(SIGIL_ABORT);
     }
     sigil_task_release(work);
 }

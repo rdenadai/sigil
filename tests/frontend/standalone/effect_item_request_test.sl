@@ -24,4 +24,4 @@ test 'each outer resume visits the remaining collection with the same payload':
             let first: int32 = resume value
             let second: int32 = resume value
             return first + second
-    assert_eq(result, 36)
+    assert result == 36

@@ -4,7 +4,7 @@ from pathlib import Path
 
 import pytest
 
-from tests.e2e.native_harness import E2E_SKIP, run_program
+from tests.e2e.native_harness import NATIVE_ONLY, E2E_SKIP, run_program
 
 pytestmark = [pytest.mark.e2e, E2E_SKIP]
 
@@ -54,7 +54,8 @@ fn main() -> None:
     assert "changes the module variable 'seen'" in result.stderr
 
 
-@pytest.mark.parametrize("check", ["assert_eq(first, second)", "assert_matches(maybe, None)"])
+@NATIVE_ONLY
+@pytest.mark.parametrize("check", ["assert first == second", "assert maybe matches None"])
 def test_failed_assertion_would_run_the_text_method(tmp_path: Path, check: str) -> None:
     source = f"""let seen: list[int32] = []
 class Item:

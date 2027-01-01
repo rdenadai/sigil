@@ -17,7 +17,7 @@ test 'tuple rest is still available to every resumption':
             let a = resume 1
             let b = resume 2
             return a + b
-    assert_eq(result, 37)
+    assert result == 37
 
 fn choose(values: list[string]) -> int32 & {Keep}:
     return match values:
@@ -32,8 +32,8 @@ test 'the match subject survives mutation of the original sequence':
             let a = resume true
             let b = resume false
             return a + b
-    assert_eq(result, 8)
-    assert_eq(values.len(), 3)
+    assert result == 8
+    assert values.len() == 3
 
 test 'a failed pattern never runs a guarded operation':
     let calls: int32 = 0
@@ -42,8 +42,8 @@ test 'a failed pattern never runs a guarded operation':
         effect Keep.enabled():
             calls += 1
             return resume true
-    assert_eq(calls, 0)
-    assert_eq(result, 0)
+    assert calls == 0
+    assert result == 0
 
 class Offset:
     pub fn plus(self, value: int32) -> int32:
@@ -60,5 +60,5 @@ test 'a short-circuited guard skips the optional method argument':
         effect Ask.pick():
             calls += 1
             return resume 2
-    assert_eq(calls, 0)
-    assert_eq(result, 9)
+    assert calls == 0
+    assert result == 9

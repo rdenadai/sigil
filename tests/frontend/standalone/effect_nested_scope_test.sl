@@ -16,8 +16,8 @@ test 'an unentered cleanup runs once per completed copy':
             let first = resume 3
             let second = resume 4
             return first + second
-    assert_eq(result, 7)
-    assert_eq(log, ['end', 'end'])
+    assert result == 7
+    assert log == ['end', 'end']
 
 fn nested(label: string) -> int32 & {Ask}:
     try:
@@ -35,4 +35,4 @@ test 'nested cleanup can own its own local in every copy':
             let first = resume 2
             let second = resume 3
             return first + second
-    assert_eq(result, 5)
+    assert result == 5

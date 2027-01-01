@@ -388,8 +388,8 @@ holds a mutable collection or object, and for static fields.
   enough, since a type that fits all of them has a pure method. A child can
   add `pure` to what it inherits, and cannot remove it. A static requirement and a
   static method of a class take `pure` as well: `static pure fn make() -> Self`.
-- **Text of a value.** `string(x)`, a template, `x.to_string()` and the message of
-  `assert_eq`, `assert_ne` or `assert_matches` run the `to_string` of the real
+- **Text of a value.** `string(x)`, a template, `x.to_string()` and the report of a
+  failed `assert` run the `to_string` of the real
   class of each object in the value, also of an object in a collection, an
   `Option`, a `Result` or a union. Every class that such an object can have needs
   a `to_string` without effects: the class and its subclasses for a class
@@ -398,8 +398,8 @@ holds a mutable collection or object, and for static fields.
   type parameter is decided by the call that gives the type. A class without
   `to_string` shows its name, which is pure. A record cannot hold an object, so its
   text is pure.
-- **Comparing and hashing.** `==`, `!=`, `in`, `contains`, `hash(x)`, `assert_eq`
-  and the keys of a set or a map run the `equals` and `hash` of the objects in the
+- **Comparing and hashing.** `==`, `!=`, `in`, `contains`, `hash(x)`, an
+  asserted comparison and the keys of a set or a map run the `equals` and `hash` of the objects in the
   values ([SEP-058](058-core-protocols.md#rules-for-a-class)). The rule is the one of
   a text: each class that an object can have needs methods without effects, and a
   class without them compares identity, which is pure. A tuple keeps a copy of a set
@@ -415,8 +415,8 @@ holds a mutable collection or object, and for static fields.
   Task carries none (SEP-023 already forbids user effects on Tasks).
 - **Generators.** A `pure` generator ([SEP-041](041-generators-and-yield.md))
   yields values without side effects; `yield` itself is not an effect.
-- **Tests.** `assert`, `assert_eq`, `assert_ne`, and `assert_matches` are
-  not effects. They may appear in pure functions.
+- **Tests.** `assert`, with or without `matches`, is
+  not an effect. They may appear in pure functions.
 
 ## Implementation
 
@@ -527,3 +527,9 @@ change generated code.
 
 - Recorded effect checking as the basis for purity and linked contracts, compile-time
   execution and verification.
+
+### Update — 2027-01-01
+
+- [SEP-122](122-unified-test-api.md) replaced the assertion builtins with forms
+  of `assert`. The report of a failed comparison formats both operands, so a
+  plain `assert a == b` of objects now counts their `to_string`. Compatibility: a call of `assert_eq`, `assert_ne` or `assert_matches` no longer compiles.

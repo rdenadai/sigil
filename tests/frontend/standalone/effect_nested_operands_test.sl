@@ -8,4 +8,4 @@ test 'nested operation operands suspend inside out':
             let one: string = resume `{k}1`
             let two: string = resume `{k}2`
             return `{one}|{two}`
-    assert_eq(r, 'x11|x12|x21|x22')
+    assert r == 'x11|x12|x21|x22'

@@ -305,9 +305,6 @@
                     if argument.kind == 'Identifier' and self.unresolved_name(argument.value) and not self.functions.contains(argument.value):
                         let _ = self.expression_type(argument)
             return ''
-        if stage.kind == 'AssertMatchesCall':
-            self.error(stage.token, 'E0385', 'assert_matches cannot be a pipe stage')
-            return ''
         if (stage.kind == 'ClassMemberAccess' or stage.kind == 'IndexedCall' and stage.children.len() == 1 or
             stage.kind == 'ReceiverMember' and stage.children.get(0).kind == 'IndexExpression' and
             stage.children.get(1).kind == 'ClassMemberAccess' and stage.children.get(1).children.len() == 0):
@@ -317,9 +314,6 @@
         let local_index = self.lookup(stage.value)
         let function_index = self.functions.get(stage.value, -1)
         let imported = self.imported_functions.get(stage.value)
-        if stage.value == 'assert_matches' and local_index < 0 and function_index < 0 and imported is None:
-            self.error(stage.token, 'E0385', 'assert_matches cannot be a pipe stage')
-            return ''
         if self.records.base(kind) in ['list', 'set']:
             if stage.kind == 'Identifier' and stage.value == 'collect':
                 self.error(stage.token, 'E0385', 'collection pipes must use to_list() instead of collect')
@@ -510,8 +504,6 @@
             return self.clone_call(node)
         if index < 0 and binding < 0 and node.value == 'hash':
             return self.hash_call(node)
-        if index < 0 and binding < 0 and node.value in ['assert_eq', 'assert_ne']:
-            return self.assert_comparison(node)
         if index < 0 and node.value == 'len' and self.lookup(node.value) < 0:
             return self.length_type(node)
         if index < 0 and binding < 0 and (self.unresolved_name(node.value) or self.records.get(node.value) is RecordLayout):

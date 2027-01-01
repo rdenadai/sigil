@@ -24,5 +24,5 @@ test 'a template keeps arguments and cleanup visible across nested request copie
             let one: string = resume value
             let two: string = resume `{value}{value}`
             return `{one}|{two}`
-    assert_eq(result, 'before!|before!!/before!|before!!')
-    assert_eq(name, 'after')
+    assert result == 'before!|before!!/before!|before!!'
+    assert name == 'after'

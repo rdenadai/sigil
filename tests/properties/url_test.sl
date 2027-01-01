@@ -42,13 +42,13 @@ test 'a query that was written reads back equal'(made: Url from some_url()):
 
 test 'what to_string wrote is a URL with the same text'(made: Url from some_url()):
     let found = found_in(url.parse(made.to_string()))
-    assert_eq(found.to_string(), made.to_string())
-    assert_eq(found.host, made.host)
-    assert_eq(found.fragment, made.fragment)
+    assert found.to_string() == made.to_string()
+    assert found.host == made.host
+    assert found.fragment == made.fragment
     assert found.query == made.query
 
 test 'a link to the same page is the page without its fragment'(made: Url from some_url()):
     let found = found_in(made.join(''))
-    assert_eq(found.path, made.path)
-    assert_eq(found.fragment, '')
+    assert found.path == made.path
+    assert found.fragment == ''
     assert found.query == made.query and found.host == made.host

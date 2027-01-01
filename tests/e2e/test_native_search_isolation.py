@@ -17,7 +17,7 @@ from src import test_runner
 from src.build_files import BuildFiles
 from src.properties import PropertySettings
 from src.runtime_sources import TEST_OBJECT_SOURCES
-from tests.e2e.native_harness import E2E_SKIP, ROOT, compile_program, require_libuv
+from tests.e2e.native_harness import NATIVE_ONLY, E2E_SKIP, ROOT, compile_program, require_libuv
 
 pytestmark = [pytest.mark.e2e, E2E_SKIP]
 
@@ -57,24 +57,24 @@ fn use_all() -> Result[None, Error]:
     shared.set_i64(held.memory.get(0), 0, cases)
     # Another handle finds the memory by its name, so nothing removed it.
     let again = try shared.open('NAME')
-    assert_eq(shared.get_i64(again, 0), cases)
+    assert shared.get_i64(again, 0) == cases
     return Ok(None)
 
 fn finish() -> Result[None, Error]:
     try held.open_work.get(0).commit()
     let rows = try held.databases.get(0).query('SELECT count(*) AS n FROM seen')
-    assert_matches(rows.get(0).get('n'), 8)
+    assert rows.get(0).get('n') matches 8
     try held.files.get(0).close()
     try shared.unlink('NAME')
     return Ok(None)
 
 test 'handles in a module variable stay open'(value: int32):
     if cases == 0:
-        assert_matches(start(), Ok(_))
+        assert start() matches Ok(_)
     cases += 1
-    assert_matches(use_all(), Ok(_))
+    assert use_all() matches Ok(_)
     if cases == 8:
-        assert_matches(finish(), Ok(_))
+        assert finish() matches Ok(_)
 """
 
 STREAMS = """import std.network.net as net
@@ -105,17 +105,17 @@ async fn start() -> Result[None, Error]:
 
 async fn use_all() -> Result[None, Error]:
     try await net.write(held.streams.get(0), [byte(65)])
-    assert_eq(try await net.read_exact(held.streams.get(1), 1), [byte(65)])
+    assert (try await net.read_exact(held.streams.get(1), 1)) == [byte(65)]
     try await process.write(held.pipes.get(0), [byte(66)])
-    assert_eq(try await process.read(held.pipes.get(1), 1), [byte(66)])
+    assert (try await process.read(held.pipes.get(1), 1)) == [byte(66)]
     return Ok(None)
 
 test 'a child and sockets in a module variable'(value: int32):
     # The end of the test case closes what waits for the system, but the module variable still holds it.
     held.pipes.clear()
     held.streams.clear()
-    assert_matches(await start(), Ok(_))
-    assert_matches(await use_all(), Ok(_))
+    assert (await start()) matches Ok(_)
+    assert (await use_all()) matches Ok(_)
 """
 
 
@@ -125,6 +125,7 @@ def run_tests(tmp_path: Path, source: str, *options: str) -> subprocess.Complete
     return compile_program(program, tmp_path / "build", "--test", *options)
 
 
+@NATIVE_ONLY
 def test_files_databases_and_shared_memory_stay_as_they_are(tmp_path: Path) -> None:
     source = FILES.replace("FOLDER", str(tmp_path)).replace("NAME", f"sigil-search-{os.getpid()}")
     result = run_tests(tmp_path, source, "--cases", "8")
@@ -133,6 +134,7 @@ def test_files_databases_and_shared_memory_stay_as_they_are(tmp_path: Path) -> N
     assert (tmp_path / "log.txt").read_text() == "".join(f"case {case}\n" for case in range(1, 9))
 
 
+@NATIVE_ONLY
 def test_child_processes_and_sockets_work_in_each_case(tmp_path: Path) -> None:
     require_libuv()
     result = run_tests(tmp_path, STREAMS, "--cases", "4")

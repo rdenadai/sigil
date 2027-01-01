@@ -32,7 +32,7 @@ escapes and paths through symbolic links. A path names exactly one fixture file.
 import std.language.testing as testing
 
 test 'renders a greeting':
-    assert_matches(testing.golden('snapshots/greeting.txt', 'Hello!\n'), Ok(_))
+    assert testing.golden('snapshots/greeting.txt', 'Hello!\n') matches Ok(_)
 ```
 
 ## Comparison
@@ -198,3 +198,8 @@ release of all locks after a failed replacement.
 ### Update — 2026-12-29
 
 - Accepted opt-in snapshots. Existing test runs never update fixtures.
+
+### Update — 2027-01-01
+
+- Wrote the example with `assert matches`, as
+  [SEP-122](122-unified-test-api.md) removed `assert_matches`.

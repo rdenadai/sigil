@@ -445,13 +445,6 @@ fn ask(text: string = input()) -> string:
         ),
         (
             """fn main() -> None:
-    let value: Result[int32, string] = Ok(1)
-    value |> assert_matches(_, Ok(_))
-""",
-            ("E0385", "assert_matches cannot be a pipe stage"),
-        ),
-        (
-            """fn main() -> None:
     fn f(n: int32) -> int32:
         decreases n
         return n < 1 ? 0 : f(n - 1)

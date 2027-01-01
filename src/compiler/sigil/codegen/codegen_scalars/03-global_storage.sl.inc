@@ -68,32 +68,6 @@
             lines.append(content.slice(start, stop).trim())
         return ' '.join(lines)
 
-    fn assertion_message(self, token: Token, end: Token) -> string:
-        let filename = self.diagnostic_filename(self.unit.filename)
-        if self.layouts.testing:
-            let directory = match path.absolute('.'):
-                Ok(cwd) => cwd
-                Err(_) => ''
-            let relative = path.relative(self.unit.filename, directory)
-            filename := relative is string and relative != '..' and not relative.starts_with('../') ? relative : self.unit.filename
-        let text = `{self.source_text(token, end)}\n  --> {filename}:{token.line}:{token.column}`
-        let message = `.assert.{encoding.hex(encoding.utf8(text))}`
-        self.constants.set(message, text)
-        return message
-
-    fn assertion(self, node: Node) -> Result[bool, CodegenError]:
-        let message = self.assertion_message(node.token, node.children.get(1).token)
-        let condition = try self.condition(node.children.get(0))
-        if self.unit.verified_arithmetic.contains(arithmetic_proof_site(node.token, 'assert', 'holds')):
-            return Ok(false)
-        let label = self.next_label()
-        self.lines.append(`    br i1 {condition}, label %assert_ready{label}, label %assert_failed{label}`)
-        self.lines.append(`assert_failed{label}:`)
-        self.lines.append(`    call void @sigil_assert_fail(ptr @{message})`)
-        self.lines.append('    unreachable')
-        self.lines.append(`assert_ready{label}:`)
-        return Ok(false)
-
     fn defined_function(self, header: string, body: list[string]) -> list[string]:
         let instructions = [`define {header} \{`, 'entry:']
         for allocation in self.allocations:

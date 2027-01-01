@@ -99,9 +99,10 @@ type, the phase (`setup`, `body` or `release`) and whether the failure is
 secondary.
 
 A failed assertion in the body, in a function that it calls or in a Task that
-it started releases the live scopes in reverse order, and then the case stops.
-The Tasks of the test do not run again: they are stopped where they are, so
-their `finally` blocks do not run.
+it started first cancels the other Tasks of the test and runs them to their
+end, so that their `finally` blocks and releases run. Then it releases the
+live scopes in reverse order, and the case stops. The Task that failed, and
+those that wait for it, do not run again.
 
 A property stops at a failure of a provider, with no shrinking and no saved
 counterexample. A failed assertion in the body is shrunk when the releases

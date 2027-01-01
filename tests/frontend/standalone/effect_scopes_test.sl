@@ -14,7 +14,7 @@ test 'the inner request suspends before a surrounding operation is dispatched':
             let b = resume 2
             return `{a}/{b}`
         effect Request.label(value) => resume `label{value}`
-    assert_eq(text, 'label1/label2')
+    assert text == 'label1/label2'
 
 effect Pause:
     fn now() -> int32:
@@ -36,8 +36,8 @@ test 'discarding a resumed result releases each copy of the managed error':
             let first = resume 1
             let second = resume 2
             return first + second
-    assert_eq(result, 14)
-    assert_eq(text, 'managed')
+    assert result == 14
+    assert text == 'managed'
 
 effect PairRequest:
     fn first() -> int32:
@@ -63,4 +63,4 @@ test 'each copied callback sees its own mutable scalar':
             let b = resume 2
             return a + b
         effect PairRequest.second() => resume 99
-    assert_eq(result, 7)
+    assert result == 7

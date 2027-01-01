@@ -26,7 +26,7 @@ test 'mirroring keeps the count'(found: list[Point] from list_of(points)):
     let other: list[Point] = []
     for point in found:
         other.append(mirrored(point))
-    assert_eq(other.len(), found.len())
+    assert other.len() == found.len()
 ```
 
 Run [`20b-property-tests.sl`](../../../examples/02-intermediate/20b-property-tests.sl)

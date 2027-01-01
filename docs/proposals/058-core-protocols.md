@@ -111,8 +111,8 @@ of intent: having the methods is enough.
 
 | Protocol | Method | Used by |
 |---|---|---|
-| `Stringable` | `to_string(self) -> string` | `string(x)`, `print(x)`, `` `{x}` ``, printing a collection, `assert_eq` messages |
-| `Equatable` | `equals(self, other: Self) -> bool` | `==`, `!=`, `list.contains`, `x in list`, `assert_eq` |
+| `Stringable` | `to_string(self) -> string` | `string(x)`, `print(x)`, `` `{x}` ``, printing a collection, `assert` reports |
+| `Equatable` | `equals(self, other: Self) -> bool` | `==`, `!=`, `list.contains`, `x in list`, `assert a == b` |
 | `Hashable` | `hash(self) -> int64`, and `Equatable` | `hash(x)`, set elements, map keys |
 | `Comparable` | `compare(self, other: Self) -> int32` | `<`, `<=`, `>`, `>=`, `min`, `max`, `list.sort` |
 | `Cloneable` | `clone(self) -> Self` | `clone(x)` |
@@ -712,7 +712,7 @@ and [SEP-021](021-generics.md#bounds) have the rules of phase 1. Of phase 2:
 - Each type has one function that writes its text (`src/codegen/expressions/text.py`).
   They write to a sink (`src/runtime/text.c`): standard output for `print` of a
   collection, one string for the rest. The parts of a value allocate nothing.
-- `assert_eq` and `assert_matches` show every value that has a text.
+- The report of a failed `assert` shows every value that has a text.
 
 Of phase 3:
 
@@ -1111,3 +1111,8 @@ Implemented. See [Current state](#current-state).
 ### Update — 2026-12-30
 
 - Linked the accepted parsing and hashing changes of SEP-095.
+
+### Update — 2027-01-01
+
+- [SEP-122](122-unified-test-api.md) replaced `assert_eq` and `assert_matches`
+  with forms of `assert`. A value without text now shows as its type.

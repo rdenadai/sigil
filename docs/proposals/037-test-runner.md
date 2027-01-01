@@ -11,8 +11,7 @@ related: [039, 054]
 ---
 # Built-in Test Runner
 
-> **Status:** implemented. Test declarations, `assert_eq`, `assert_ne`,
-> `assert_matches`, located `assert` failures, and the `sigil test` runner
+> **Status:** implemented. Test declarations, the forms of `assert`, located `assert` failures, and the `sigil test` runner
 > with `--filter`, `--no-capture`, `--fail-fast`, `--sanitize=address`, and JSON results work end to
 > end, including async test bodies. Fixtures, snapshot tests, documentation
 > tests, and coverage are follow-ups for new SEPs.
@@ -45,18 +44,18 @@ builtins:
 
 ```sigil
 assert condition
-assert_eq(actual, expected)
-assert_ne(actual, expected)
-assert_matches(value, pattern)
+assert actual == expected
+assert actual != expected
+assert value matches pattern
 ```
 
-`assert_matches` reads its second argument as a `match` pattern, not as an
+The text after `matches` is a `match` pattern, not an
 expression:
 
 ```sigil
 test 'parse returns a number':
-    assert_matches(parse('7'), Ok(7))
-    assert_matches(parse('x'), Err(_))
+    assert parse('7') matches Ok(7)
+    assert parse('x') matches Err(_)
 ```
 
 Runner commands are:
@@ -97,26 +96,21 @@ A test that passed fails when it leaves objects that nothing can reach
 ([SEP-092](092-weak-references.md#finding-cycles)).
 
 A failed `assert` prints `assertion failed:`, its source text, and its
-location to stderr, then aborts. `assert_eq` and `assert_ne` accept exactly
-what `==` and `!=` accept, literal adoption included. Each argument is
-evaluated once. On failure they also print both values in their `print` form.
-They are builtins available in every function, and a program can declare its
-own function with either name.
+location to stderr, then aborts. The report of a comparison shows both
+operands. The operands, the optional message and the first difference of
+strings and lists are specified in
+[SEP-122](122-unified-test-api.md#assertions-and-diagnostics).
 
-`assert_matches(value, pattern)` evaluates the value once and tests it
-against the pattern like one arm of a `match`. Every pattern form is
-accepted. There is no guard, and the pattern's bindings end with the call.
-A pattern cannot perform an effect, because effect lowering rewrites only the
-value; bind an effectful result with `let` first. `assert_matches` cannot be a
-pipe stage, since a pipe supplies only the first argument.
-The pattern must fit the value's type, as in a `match`. Because the parser
-reads the second argument as a pattern, a call to `assert_matches` always
-means the builtin; calling a program function of that name is an error. On
-failure it prints the call and its location, the value in its `print` form
-when `print` accepts its type, and the pattern's source text, then aborts:
+`assert value matches pattern` evaluates the value once and tests it against
+the pattern like one arm of a `match`. Every pattern form is accepted. There is
+no guard, and the pattern's bindings end with the statement. A pattern cannot
+perform an effect, because effect lowering rewrites only the value; bind an
+effectful result with `let` first. The pattern must fit the value's type, as in
+a `match`. On failure it prints the statement and its location, the value in its
+`print` form, when `print` accepts the type, and the pattern as written:
 
 ```text
-assertion failed: assert_matches(tokens, [_])
+assertion failed: assert tokens matches [_]
   --> lexer_test.sl:4:5
   value:   [a1, b]
   pattern: [_]
@@ -201,7 +195,7 @@ fn elapsed(start: int32) -> int32 & {Clock}:
 test 'a handler mocks the clock':
     let seconds: int32 = handle elapsed(10):
         effect Clock.now() => resume 25
-    assert_eq(seconds, 15)
+    assert seconds == 15
 ```
 
 ### Follow-ups
@@ -240,7 +234,7 @@ coverage program.
 - `--test` with `--format=json` writes `sigilc.tests/1`, a schema of its own
   next to `sigilc.diagnostics/1`, which does not change.
 - `--fail-fast` with `--filter` stops at the first failing selected test.
-- `assert_matches(value, _)` and other irrefutable patterns always pass.
+- `assert value matches _` and other irrefutable patterns always pass.
 - A trap such as an integer division by zero loses output the test buffered
   before it. A failed assertion flushes that output first.
 
@@ -263,7 +257,7 @@ coverage program.
 ## Status
 
 Implemented: the `test` declaration through parser, analyzer, and codegen,
-`assert_eq`, `assert_ne`, `assert_matches`, located `assert` failures, and the
+the forms of `assert`, located `assert` failures, and the
 `sigil test` runner with discovery, isolation, `--filter`, `--no-capture`,
 `--fail-fast`, `--sanitize=address`, `sigilc.tests/1` JSON results, and exit status. In a project,
 the folder that holds `sigil.toml` is the module root of test files.
@@ -290,3 +284,9 @@ tests, and coverage.
 ### Update — 2026-12-30
 
 - Renamed the section of settled questions.
+
+### Update — 2027-01-01
+
+- [SEP-122](122-unified-test-api.md) replaced the builtins `assert_eq`,
+  `assert_ne` and `assert_matches` with `assert a == b`, `assert a != b` and
+  `assert value matches pattern`. Compatibility: a call of `assert_eq`, `assert_ne` or `assert_matches` no longer compiles.

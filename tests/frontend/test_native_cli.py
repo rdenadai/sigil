@@ -426,7 +426,7 @@ def test_native_check_handles_static_fields_and_spawn_methods_in_tests(
 test 'job':
     let name = input()
     assert Job.name == 'job'
-    assert_eq(Job().spawn(), 1)
+    assert Job().spawn() == 1
 """
     )
 

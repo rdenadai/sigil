@@ -42,4 +42,4 @@ test 'nested handlers keep distinct shared counter slots':
             let first: int32 = resume 3
             let second: int32 = resume 4
             return first + second
-    assert_eq(result, 13)
+    assert result == 13

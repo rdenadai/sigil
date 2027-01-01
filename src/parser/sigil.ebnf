@@ -299,7 +299,10 @@ binding = declaration_pattern;
 match_statement = "match", expression, colon, match_block;
 match_expression = "match", expression, colon, match_block;
 match_block = newline, indent, match_arm, { match_arm }, dedent;
-match_arm = pattern, [ "if", expression ], double_arrow, expression, statement_end;
+(* The arm of a match statement can be an assertion (SEP-122); the arm of a
+   match expression is a value. *)
+match_arm = pattern, [ "if", expression ], double_arrow,
+            ( expression | assert_statement ), statement_end;
 pattern = or_pattern;
 or_pattern = pattern_atom, { "or", pattern_atom };
 pattern_atom = wildcard_pattern
@@ -347,7 +350,10 @@ type_pattern_head = identifier | placeholder | tuple_pattern
                   | list_pattern | struct_pattern;
 
 return_statement = "return", [ expression ];
-assert_statement = "assert", expression;
+(* `matches` is a keyword only here. The message is a plain string literal:
+   an interpolated template is an error. *)
+assert_statement = "assert", expression, [ "matches", pattern ],
+                   [ comma, string_literal ];
 break_statement = "break";
 continue_statement = "continue";
 defer_statement = "defer", expression;
@@ -419,7 +425,6 @@ factor = junction_literal
         | explicit_generic_function_value
         | self_expression
         | complex_constructor
-        | assert_matches_call
         | call_expression
         | record_literal
         | member_access
@@ -467,10 +472,6 @@ call_expression = ( explicit_generic_application | identifier | "super" | member
   record_contribution = field_initializer | ellipsis, expression;
   field_initializer = field_name, colon, expression;
 call_argument = expression | ellipsis, expression | identifier, equal, expression;
-(* `assert_matches` reads its second argument as a match pattern, so a call
-   to it always means the builtin. A pattern has no guard here, and its
-   bindings do not escape the call. *)
-assert_matches_call = "assert_matches", lparen, expression, comma, pattern, rparen;
 (* `Box[int32].make(3)` calls a static method of one specialization. The parser
    reads a single type name, as in `Box[Item].make(3)`, as an index; the
    analyzer takes it as a type argument when the name before it is a class or an enum.

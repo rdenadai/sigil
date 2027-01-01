@@ -1,7 +1,6 @@
 # Testing
 
-**Status: implemented.** Test declarations, `assert_eq`, `assert_ne`,
-`assert_matches`, and the `sigil test` runner with `--fail-fast` and JSON
+**Status: implemented.** Test declarations, the forms of `assert`, and the `sigil test` runner with `--fail-fast` and JSON
 results work, including test bodies that use `await` or `spawn`, and so do
 [property tests](#property-tests) and
 [checks of C memory](#memory-errors-of-c-code). Fixtures,
@@ -17,8 +16,8 @@ fn add(a: int32, b: int32) -> int32:
 
 test 'add sums two numbers':
     assert add(2, 3) == 5
-    assert_eq(add(-1, 1), 0)
-    assert_ne(add(1, 1), 3)
+    assert add(-1, 1) == 0
+    assert add(1, 1) != 3
 ```
 
 Run [`20-tests.sl`](../../examples/02-intermediate/20-tests.sl) with
@@ -44,61 +43,103 @@ async fn square(value: int32) -> int32:
     return value * value
 
 test 'square awaits':
-    assert_eq(await square(3), 9)
+    assert (await square(3)) == 9
     let task = spawn(square(4))
-    assert_eq(await task, 16)
+    assert (await task) == 16
 ```
 
 A test can take the values of providers with `@inject`, with setup and release
 around each run. See [injection in tests](12-injection.md#tests).
 
+## Failed async tests
+
+A failed assertion in a test cancels the other Tasks of the test and runs them
+to their end, so that their `finally` blocks and asynchronous releases run. The
+Task that failed, and those that wait for it, do not run again: their own
+`finally` blocks do not run. A cleanup that cannot end is reported as `cleanup
+did not complete`, and the time limit of the runner covers one that hangs.
+
 ## Assertions
 
-`assert_eq(actual, expected)` and `assert_ne(actual, expected)` are builtins
-available in every function, not only in tests. Their two arguments must be
-comparable with `==`, under the same rules: a literal adopts the type of the
-other side, so `assert_eq(total, 7)` works when `total` is `int64`.
-
-A failed assertion prints its source text and location to stderr, then aborts
-the program. `assert_eq` and `assert_ne` also print both values in their
-`print` form:
+`assert` is a statement, available in every function and not only in tests.
 
 ```text
-assertion failed: assert_eq(label(1), 'n2')
-  --> program.sl:6:5
-  left:  n1
-  right: n2
+assert condition
+assert actual matches pattern
+assert condition, 'message'
 ```
 
-Each argument is evaluated once. A program can declare its own `assert_eq`
-or `assert_ne`, which then replaces the builtin.
+A condition is a `bool`. A failed assertion prints its source text and its
+location to stderr, then aborts the program. The message is printed under
+them. It is a plain string literal: an interpolated template is an error.
 
-`assert_matches(value, pattern)` checks a value against a `match` pattern.
-The second argument is a pattern, not an expression, so any arm pattern
-works:
+### Comparisons
+
+When the condition is a comparison (`==`, `!=`, `<`, `<=`, `>` or `>=`), the
+report shows both operands:
+
+```text
+assertion failed: assert label(1) == 'n2', 'second label'
+  --> program.sl:6:5
+  message: second label
+  left:  n1
+  right: n2
+  first difference at index 1: left 'n1', right 'n2'
+```
+
+A failed `==` of two strings or of two lists also shows the first index where
+they differ, with a short excerpt of each side. For a list with no item at
+that index the report says `no item`.
+
+A chain such as `0 <= index < items.len()` stops at the first pair that fails,
+reports that pair and does not evaluate the operands after it. A condition
+joined with `and`, `or` or `not` reports no operands: write one `assert` for
+each part to see them.
+
+A value is shown in its `print` form, cut after 200 characters. A value that
+`print` does not accept shows as its type. Each operand is evaluated once, and
+the text of a value is built only when the assertion fails.
+
+`await` and `try` take everything after them, so an awaited operand of a
+comparison needs parentheses: `assert (await square(3)) == 9`.
+
+### Patterns
+
+`assert value matches pattern` checks a value against a `match` pattern, so
+any arm pattern works:
 
 ```sigil
 test 'parse_digit returns a Result':
-    assert_matches(parse_digit('7'), Ok(7))
-    assert_matches(parse_digit('x'), Err(_))
-    assert_matches(tokens, ['let', ...rest])
+    assert parse_digit('7') matches Ok(7)
+    assert parse_digit('x') matches Err(_)
+    assert tokens matches ['let', ...rest]
 ```
 
-The pattern takes no guard, and its bindings end with the call. It cannot
-perform an effect: bind an effectful result with `let` first. A pipe cannot
-end in `assert_matches`, because the pattern must be written in the call. On failure it
-prints the value in its `print` form, when `print` accepts the type, and the
-pattern as written:
+The pattern takes no guard, and its bindings end with the statement. It cannot
+perform an effect: bind an effectful result with `let` first. `matches` is a
+keyword only after the condition of an `assert`.
 
 ```text
-assertion failed: assert_matches(tokens, [_])
+assertion failed: assert tokens matches [_]
   --> lexer_test.sl:4:5
   value:   [a1, b]
   pattern: [_]
 ```
 
-Because its second argument is a pattern, `assert_matches` always means the
-builtin. Calling a program function with that name is an error.
+### In a match arm
+
+An arm of a `match` statement can be an assertion. An arm of a `match` that
+gives a value, and the body of a lambda, cannot.
+
+```sigil
+match parse_digit('7'):
+    Ok(digit) => assert digit == 7, 'seven'
+    Err(_) => assert false, 'a digit was expected'
+```
+
+The builtins `assert_eq`, `assert_ne` and `assert_matches` were removed: write
+`assert a == b`, `assert a != b` and `assert value matches pattern`. The three
+names are free for a program to declare.
 
 ## Mocking with handlers
 
@@ -116,7 +157,7 @@ fn elapsed(start: int32) -> int32 & {Clock}:
 test 'a handler mocks the clock':
     let seconds: int32 = handle elapsed(10):
         effect Clock.now() => resume 25
-    assert_eq(seconds, 15)
+    assert seconds == 15
 ```
 
 See [Effects](../04-expert/01-effects.md) for handlers.
@@ -137,7 +178,7 @@ fn sorted_copy(items: list[int32]) -> list[int32]:
     return out
 
 test 'sorting keeps every number'(items: list[int32]):
-    assert_eq(sorted_copy(items).len(), items.len())
+    assert sorted_copy(items).len() == items.len()
 ```
 
 `sorted_copy` loses repeated numbers. The runner finds a list that shows it, then
@@ -149,7 +190,7 @@ property failed after 11 cases, shrunk 5 times
 counterexample: items = [0, 0]
 reproduce: sigil test sort_test.sl --filter='sorting keeps every number' --seed 42
 --- stderr ---
-assertion failed: assert_eq(sorted_copy(items).len(), items.len())
+assertion failed: assert sorted_copy(items).len() == items.len()
   --> sort_test.sl:11:5
   left:  1
   right: 2
@@ -339,7 +380,7 @@ failures:
 
 ---- divides (math_test.sl) ----
 --- stderr ---
-assertion failed: assert_eq(divide(6, 3), 3)
+assertion failed: assert divide(6, 3) == 3
   --> math_test.sl:9:5
   left:  2
   right: 3
@@ -401,4 +442,4 @@ are checked but not run; run those files themselves, or their folder.
 
 [Previous: Files](08-files.md) | [Intermediate](README.md) | Next: [Packages](10-packages.md)
 
-Designed in: [SEP-037: Built-in Test Runner](../../proposals/037-test-runner.md), [SEP-054: Property-Based Testing](../../proposals/054-property-based-testing.md), [SEP-092: Weak References](../../proposals/092-weak-references.md).
+Designed in: [SEP-037: Built-in Test Runner](../../proposals/037-test-runner.md), [SEP-054: Property-Based Testing](../../proposals/054-property-based-testing.md), [SEP-092: Weak References](../../proposals/092-weak-references.md), [SEP-122: A Unified Test API](../../proposals/122-unified-test-api.md).

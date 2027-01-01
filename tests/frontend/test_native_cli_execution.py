@@ -11,7 +11,7 @@ from src.cli.command import main
 @pytest.mark.e2e
 def test_native_test_runner(native_frontend: None, capfd: pytest.CaptureFixture[str], tmp_path: Path) -> None:
     source = tmp_path / "value_test.sl"
-    source.write_text("from helper import value\ntest 'computes answer':\n    assert_eq(value(), 42)\n")
+    source.write_text("from helper import value\ntest 'computes answer':\n    assert value() == 42\n")
     (tmp_path / "helper.sl").write_text("export fn value() -> int32:\n    return 42\n")
 
     assert main(["test", "--format=json", str(source)]) == 0
@@ -41,7 +41,7 @@ def test_native_async_test_runs_the_task(
 ) -> None:
     source = tmp_path / "async_test.sl"
     source.write_text(
-        "async fn answer() -> int32:\n    return 42\ntest 'awaits answer':\n    assert_eq(await answer(), 42)\n"
+        "async fn answer() -> int32:\n    return 42\ntest 'awaits answer':\n    assert (await answer()) == 42\n"
     )
     assert main(["test", "--format=json", str(source)]) == 0
     report = json.loads(capfd.readouterr().out)
@@ -54,7 +54,7 @@ def test_native_property_uses_the_builtin_generator(
     native_frontend: None, capfd: pytest.CaptureFixture[str], tmp_path: Path
 ) -> None:
     source = tmp_path / "same_test.sl"
-    source.write_text("test 'same'(number: int32):\n    assert_eq(number, number)\n")
+    source.write_text("test 'same'(number: int32):\n    assert number == number\n")
 
     assert main(["test", "--cases", "5", "--seed", "42", "--format=json", str(source)]) == 0
     report = json.loads(capfd.readouterr().out)

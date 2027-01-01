@@ -22,4 +22,4 @@ test 'destructured locals survive each suspended iteration':
             let a = resume true
             let b = resume false
             return a + b
-    assert_eq(result, 4)
+    assert result == 4

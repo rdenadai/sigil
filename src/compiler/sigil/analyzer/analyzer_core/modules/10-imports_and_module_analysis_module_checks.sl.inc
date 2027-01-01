@@ -468,32 +468,7 @@
                 self.error(method.node.token, 'E0377', `Override '{name}' has @finishes, and the method that it replaces does not`,
                            help=`Mark '{name}' in the base class; every override then ends the object`)
 
-    fn assert_comparison(self, node: Node) -> string:
-        let name = node.value
-        let operands: list[Node] = []
-        for part in node.children:
-            if part.kind != 'SourceEnd':
-                operands.append(part)
-        if (operands.len() != 2 or operands.get(0).kind in ['NamedArgument', 'SpreadExpression', 'TypeArguments'] or
-            operands.get(1).kind in ['NamedArgument', 'SpreadExpression', 'TypeArguments']):
-            self.error(node.token, 'E0306', `{name} expects two positional arguments: actual and expected`)
-            return ''
-        let operator = name == 'assert_eq' ? '==' : '!='
-        let token = Token { ...node.token, kind: operator, value: operator }
-        let comparison = Node('LogicalExpression', operator, token, operands)
-        let result = self.binary_type(comparison)
-        if result == '':
-            return ''
-        if result != 'bool':
-            self.error(node.token, 'E0300', `{name} requires operands that compare to bool, got {self.records.shown(result)}`)
-            return ''
-        self.annotate(node, 'none', '@assert-comparison', operator)
-        return 'none'
-
     fn assertion_pattern(self, node: Node) -> string:
-        if self.lookup(node.value) >= 0 or self.functions.contains(node.value) or self.imported_functions.contains(node.value):
-            self.error(node.token, 'E0360', 'assert_matches is a builtin that takes a pattern; rename the program\'s function')
-            return ''
         let before = self.errors.len()
         let kind = self.expression_type(node.children.get(0))
         if kind == '':

@@ -15,5 +15,5 @@ fn protected_work(events: list[string]) -> Result[int32, string]:
 test 'an exhaustive nested catch contains propagation during cleanup':
     let events: list[string] = []
     let value = protected_work(events)
-    assert_eq(value, Ok(4))
-    assert_eq(events, ['caught:0', 'cleanup:0', 'caught:1', 'cleanup:1'])
+    assert value == Ok(4)
+    assert events == ['caught:0', 'cleanup:0', 'caught:1', 'cleanup:1']

@@ -13,7 +13,7 @@ test 'ternary arms can resume directly at the end of a handler':
     let total = handle two_choices():
         effect Choice.pick(value):
             return value == 1 ? (resume 7) : resume 9
-    assert_eq(total, 16)
+    assert total == 16
 
 test 'a guarded match arm can resume with its bound value':
     let total = handle two_choices():
@@ -21,7 +21,7 @@ test 'a guarded match arm can resume with its bound value':
             return match (value, value * 10):
                 (1, selected) if selected > 0 => resume selected
                 (_, selected) => resume selected + 1
-    assert_eq(total, 31)
+    assert total == 31
 
 class Root:
     root: int32 = 0
@@ -46,9 +46,9 @@ class Both(Left, Right):
 test 'only the first matching constructor in C3 order takes a super argument':
     let result: Both = handle Both():
         effect Choice.pick(value) => resume 7
-    assert_eq(result.other, 4)
-    assert_eq(result.value, 7)
-    assert_eq(result.root, 1)
+    assert result.other == 4
+    assert result.value == 7
+    assert result.root == 1
 
 async fn append_after_sleep(items: list[int32]) -> None:
     await sleep(milliseconds(1))
@@ -62,12 +62,12 @@ async fn count_when_handle_finishes(abort_effect: bool) -> int64:
             if abort_effect:
                 return abort value
             return resume value
-    assert_eq(result, 7)
+    assert result == 7
     return items.len()
 
 test 'tasks spawned by a handler join after resume and abort':
-    assert_eq(await count_when_handle_finishes(false), int64(1))
-    assert_eq(await count_when_handle_finishes(true), int64(1))
+    assert (await count_when_handle_finishes(false)) == int64(1)
+    assert (await count_when_handle_finishes(true)) == int64(1)
 
 effect Read:
     fn value(number: int32) -> int32:
@@ -85,14 +85,14 @@ fn recover_in_handler(number: int32) -> Result[int32, string]:
             try:
                 return resume (try checked(value))
             catch error:
-                assert_eq(error, 'missing')
+                assert error == 'missing'
                 return resume 5
 
 test 'a local catch uses the result of its handled computation':
     let restored: Result[int32, string] = Ok(5)
     let unchanged: Result[int32, string] = Ok(3)
-    assert_eq(recover_in_handler(1), restored)
-    assert_eq(recover_in_handler(2), unchanged)
+    assert recover_in_handler(1) == restored
+    assert recover_in_handler(2) == unchanged
 
 fn read_next_valid() -> Result[int32, string]:
     return handle read(1):
@@ -101,13 +101,13 @@ fn read_next_valid() -> Result[int32, string]:
                 try:
                     return resume (try checked(value + int32(i)))
                 catch error:
-                    assert_eq(error, 'missing')
+                    assert error == 'missing'
                     continue
             return abort Err('exhausted')
 
 test 'a tail resume in a loop can retry a failed argument':
     let expected: Result[int32, string] = Ok(3)
-    assert_eq(read_next_valid(), expected)
+    assert read_next_valid() == expected
 
 effect PairChoice:
     fn pick() -> tuple[Option[string], int32]:
@@ -126,7 +126,7 @@ test 'a cloned continuation destructures a managed tuple on each resume':
             let first = resume (present, 1)
             let second = resume (absent, 2)
             return `{first}{second}`
-    assert_eq(answer, 'item1missing2')
+    assert answer == 'item1missing2'
 
 fn note_prefix(events: list[string]) -> string:
     events.append('prefix')
@@ -146,8 +146,8 @@ test 'arguments before a suspension run once and survive both resumes':
             let first = resume 1
             let second = resume 2
             return first + second
-    assert_eq(total, 2)
-    assert_eq(events, ['prefix', 'prefix1', 'prefix2'])
+    assert total == 2
+    assert events == ['prefix', 'prefix1', 'prefix2']
 
 fn routed_choice() -> int32 & {Choice}:
     return perform Choice.pick(2) + 1
@@ -162,7 +162,7 @@ fn via_callback(callback: Callable[int32] & {Choice}) -> int32 & {Choice}:
 test 'a private parameter can resume the same named computation twice':
     let answer = handle via_callback(routed_choice):
         effect Choice.pick(value) => resume 0
-    assert_eq(answer, 4)
+    assert answer == 4
 
 effect MissingName:
     fn ask() -> string:
@@ -182,10 +182,10 @@ fn pick_name(value: Option[string], requests: list[string]) -> string:
 test 'a present option skips a fallback which resumes twice':
     let requests: list[string] = []
     let present: Option[string] = 'already'
-    assert_eq(pick_name(present, requests), 'already')
-    assert_eq(requests.len(), int64(0))
-    assert_eq(pick_name(None, requests), 'one/two')
-    assert_eq(requests.len(), int64(1))
+    assert pick_name(present, requests) == 'already'
+    assert requests.len() == int64(0)
+    assert pick_name(None, requests) == 'one/two'
+    assert requests.len() == int64(1)
 
 test 'an optional Result supplies both branches to Ok and Err':
     let present: Option[Result[complex, string]] = Ok(complex(1.0, 2.0))
@@ -193,8 +193,8 @@ test 'an optional Result supplies both branches to Ok and Err':
     let fallback: Result[complex, string] = Err('empty')
     let expected: Result[complex, string] = Ok(complex(1.0, 2.0))
     let error: Result[complex, string] = Err('missing')
-    assert_eq(present ?? fallback, expected)
-    assert_eq(failed ?? fallback, error)
+    assert (present ?? fallback) == expected
+    assert (failed ?? fallback) == error
 
 record Greeting:
     prefix: string
@@ -214,7 +214,7 @@ test 'a forwarded request retains a record and wraps the resumed value':
             let first = resume 'Ada'
             let second = resume 'Bob'
             return `{first}, {second}`
-    assert_eq(result, 'hello Ada, hello Bob')
+    assert result == 'hello Ada, hello Bob'
 
 effect Prompt:
     fn size(text: string) -> int32:
@@ -238,7 +238,7 @@ test 'an outer clause resumes a conditional request in the inner clause':
             let first = resume 'Bob'
             let second = resume 'Carol'
             return `{first}/{second}`
-    assert_eq(result, '3/5')
+    assert result == '3/5'
 
 fn known_name(enabled: bool) -> Option[string]:
     return enabled ? 'Bob' : None
@@ -257,7 +257,7 @@ test 'an earlier optional operand can skip a nested request':
             let first = resume 'Alice'
             let second = resume 'Carol'
             return `{first}/{second}`
-    assert_eq(result, '3')
+    assert result == '3'
 
 fn ask_twice() -> string & {MissingName}:
     return handle describe_prompt():
@@ -272,7 +272,7 @@ test 'each outer answer starts a fresh cursor for the next request':
             let first = resume 'a'
             let second = resume 'b'
             return `{first}/{second}`
-    assert_eq(result, 'aa/ab/ba/bb')
+    assert result == 'aa/ab/ba/bb'
 
 fn ask_until_full() -> string & {MissingName}:
     return handle describe_prompt():
@@ -289,7 +289,7 @@ test 'a loop continues from the complete sequence of earlier answers':
             let first = resume 'a'
             let second = resume 'b'
             return `{first}/{second}`
-    assert_eq(result, 'aaa/aab/aba/abb/baa/bab/bba/bbb')
+    assert result == 'aaa/aab/aba/abb/baa/bab/bba/bbb'
 
 fn forward_choice(amount: int32) -> int32 & {Choice}:
     let picked = perform Choice.pick(1)
@@ -307,7 +307,7 @@ test 'a factory can replace its callback before the caller resumes it twice':
             let first = resume value
             let second = resume 2
             return first + second
-    assert_eq(result, 9)
+    assert result == 9
 
 class OptionalLabel:
     pub fn label(self, prefix: string, name: string) -> string:
@@ -326,10 +326,10 @@ fn run_optional(target: Option[OptionalLabel], events: list[string]) -> string:
 
 test 'an optional receiver guards both captured arguments and the request':
     let events: list[string] = []
-    assert_eq(run_optional(None, events), 'absent')
-    assert_eq(events.len(), 0)
-    assert_eq(run_optional(OptionalLabel(), events), 'prefix-Alice/prefix-Carol')
-    assert_eq(events, ['prefix', 'request'])
+    assert run_optional(None, events) == 'absent'
+    assert events.len() == 0
+    assert run_optional(OptionalLabel(), events) == 'prefix-Alice/prefix-Carol'
+    assert events == ['prefix', 'request']
 
 fn fallback_label() -> string & {MissingName}:
     return perform MissingName.ask()
@@ -348,13 +348,13 @@ test 'a coalescing assignment restores the original slot for each resumed value'
             let first = resume 'one'
             let second = resume 'two'
             return `{first}/{second}`
-    assert_eq(result, 'one/two')
+    assert result == 'one/two'
     let present = handle forwarded_label('kept'):
         effect MissingName.ask():
             let first = resume 'wrong'
             let second = resume 'wrong'
             return `{first}/{second}`
-    assert_eq(present, 'kept')
+    assert present == 'kept'
 
 test 'direct construction produces a retained receiver in the suspended frame':
     let events: list[string] = []
@@ -363,8 +363,8 @@ test 'direct construction produces a retained receiver in the suspended frame':
             let first = resume 'A'
             let second = resume 'B'
             return `{first}/{second}`
-    assert_eq(result, 'prefix-A/prefix-B')
-    assert_eq(events, ['prefix'])
+    assert result == 'prefix-A/prefix-B'
+    assert events == ['prefix']
 
 fn carry_choice[T](value: T, prompt: int32) -> T & {Choice}:
     perform Choice.pick(prompt)
@@ -381,8 +381,8 @@ test 'generic resumptions keep concrete result types and operation inputs':
             let first = resume value
             let second = resume 4
             return first + second
-    assert_eq(text, '7:owned/owned')
-    assert_eq(number, 42)
+    assert text == '7:owned/owned'
+    assert number == 42
 
 effect RepeatedChoice:
     fn pick() -> int32:
@@ -401,10 +401,10 @@ fn pair_sum(left: Option[int32], right: Option[int32]) -> int32:
             return a + b
 
 test 'each optional binding checks its own tag after earlier resumes':
-    assert_eq(pair_sum(5, None), 15)
-    assert_eq(pair_sum(None, 5), 15)
-    assert_eq(pair_sum(None, None), 20)
-    assert_eq(pair_sum(5, 5), 10)
+    assert pair_sum(5, None) == 15
+    assert pair_sum(None, 5) == 15
+    assert pair_sum(None, None) == 20
+    assert pair_sum(5, 5) == 10
 
 fn next_choice() -> int32 & {RepeatedChoice}:
     return perform RepeatedChoice.pick()
@@ -421,7 +421,7 @@ test 'a resumed binding cannot overwrite earlier branches of the same operation'
             let a = resume 1
             let b = resume 2
             return a + b
-    assert_eq(total, 1332)
+    assert total == 1332
 
 fn saved_value[T](value: T) -> T & {Choice}:
     let copy: T = value
@@ -442,15 +442,15 @@ test 'generic local bindings and cleanup keep the owning specialization':
             let left = resume value
             let right = resume 1
             return `{left}/{right}`
-    assert_eq(total, 'item/item')
+    assert total == 'item/item'
     let events: list[string] = []
     let result = handle finally_value[string]('copy', events):
         effect Choice.pick(value):
             let left = resume 2
             let right = resume 3
             return left
-    assert_eq(result, 'copy')
-    assert_eq(events, ['copy', 'copy', 'copy'])
+    assert result == 'copy'
+    assert events == ['copy', 'copy', 'copy']
 
 fn discard_name(events: list[string]) -> None:
     events.append('discarded')
@@ -464,7 +464,7 @@ test 'discarded optional expressions skip fallbacks and release their payloads':
     label ?? note_prefix(events)
     absent ?? note_prefix(events)
     empty ?? discard_name(events)
-    assert_eq(events, ['prefix', 'discarded'])
+    assert events == ['prefix', 'discarded']
 
 class OptionalAnswer:
     pub fn add(self, number: int32) -> int32:
@@ -489,7 +489,7 @@ test 'the receiver is obtained once and shared across resumed arguments':
             let first = resume 2
             let second = resume 3
             return first + second
-    assert_eq(result, 7)
+    assert result == 7
 
 test 'a short circuit skips both the optional call and its argument':
     let events: list[string] = []
@@ -500,8 +500,8 @@ test 'a short circuit skips both the optional call and its argument':
             let first = resume 1
             let second = resume 2
             return first or second
-    assert_eq(result, false)
-    assert_eq(events.len(), 0)
+    assert result == false
+    assert events.len() == 0
 
 fn fixed_choice(callback: Callable[int32] & {RepeatedChoice}) -> (Callable[int32] & {RepeatedChoice}):
     let selected: Callable[int32] & {RepeatedChoice} = callback
@@ -520,7 +520,7 @@ test 'a fixed callback can perform independently at two call sites':
             let a = resume 1
             let b = resume 2
             return a + b
-    assert_eq(total, 12)
+    assert total == 12
 
 fn append_answer(label: string, answer: int32, suffix: string) -> string:
     return `{label}{answer}{suffix}`
@@ -539,8 +539,8 @@ test 'only arguments after a suspended operand are evaluated on every resume':
             let first = resume 1
             let second = resume 2
             return `{first}/{second}`
-    assert_eq(text, 'prefix1!/prefix2!')
-    assert_eq(events, ['prefix', 'suffix', 'suffix'])
+    assert text == 'prefix1!/prefix2!'
+    assert events == ['prefix', 'suffix', 'suffix']
 
 fn mark_offset(events: list[string]) -> int32:
     events.append('before')
@@ -559,8 +559,8 @@ test 'a suspended operand stays inside the cleanup scope after replacement':
             let first = resume 1
             let second = resume 2
             return first + second
-    assert_eq(total, 46)
-    assert_eq(events, ['before', 'closed', 'closed', 'closed'])
+    assert total == 46
+    assert events == ['before', 'closed', 'closed', 'closed']
 
 fn forwarded_value[T](value: T) -> T & {Choice}:
     let result: T = saved_value[T](value)
@@ -573,7 +573,7 @@ test 'generic wrappers preserve optional managed results on every resume':
             let first = resume 1
             let second = resume value
             return first
-    assert_eq(result ?? 'missing', 'hello')
+    assert (result ?? 'missing') == 'hello'
 
 fn repeated_sum(count: int32) -> int32 & {RepeatedChoice}:
     let total: int32 = 0
@@ -590,9 +590,9 @@ fn finish_sum(count: int32, seen: list[int32]) -> int32:
 
 test 'each pending loop suffix sees the result returned by the preceding suffix':
     let seen: list[int32] = []
-    assert_eq(finish_sum(0, seen), 0)
-    assert_eq(finish_sum(4, seen), 8)
-    assert_eq(seen, [4, 5, 6, 7])
+    assert finish_sum(0, seen) == 0
+    assert finish_sum(4, seen) == 8
+    assert seen == [4, 5, 6, 7]
 
 fn combine_answers(a: int32, b: int32, c: int32) -> int32:
     return a * 100 + b * 10 + c
@@ -606,7 +606,7 @@ test 'each suspended argument sees only the answers from its own branch':
             let first = resume 1
             let second = resume 2
             return first + second
-    assert_eq(result, 1332)
+    assert result == 1332
 
 fn repeat_offsets(events: list[string]) -> int32 & {RepeatedChoice}:
     let a = mark_offset(events) + perform RepeatedChoice.pick()
@@ -620,8 +620,8 @@ test 'an operand prefix is evaluated once before its own stage':
             let first = resume 1
             let second = resume 2
             return first + second
-    assert_eq(result, 92)
-    assert_eq(events, ['before', 'before', 'before'])
+    assert result == 92
+    assert events == ['before', 'before', 'before']
 
 effect Exchange:
     fn change(previous: string) -> string:
@@ -638,7 +638,7 @@ test 'managed operation arguments are distinct on each continuation':
             let left = resume `{previous}b`
             let right = resume previous
             return `[{left}|{right}]`
-    assert_eq(result, '[[a1ba1bb|a1ba1b]|[a1a1b|a1a1]]')
+    assert result == '[[a1ba1bb|a1ba1b]|[a1a1b|a1a1]]'
 
 fn feed_word(value: string) -> string & {Exchange}:
     let word = value
@@ -652,7 +652,7 @@ test 'a feedback loop continues from the branch answer without mutating the orig
             let left = resume `{previous}b`
             let right = resume previous
             return `[{left}|{right}]`
-    assert_eq(result, '[[[a1bbb|a1bb]|[a1bb|a1b]]|[[a1bb|a1b]|[a1b|a1]]]')
+    assert result == '[[[a1bbb|a1bb]|[a1bb|a1b]]|[[a1bb|a1b]|[a1b|a1]]]'
 
 fn nested_choice() -> int32 & {RepeatedChoice}:
     return perform RepeatedChoice.pick() == 1 ? perform RepeatedChoice.pick() : 5
@@ -663,13 +663,13 @@ test 'the unselected arm does not resume a nested request':
             let left = resume 1
             let right = resume 2
             return left + right
-    assert_eq(result, 8)
+    assert result == 8
 
 fn both_words() -> None & {RepeatedChoice}:
     let first = perform RepeatedChoice.pick()
     let second = perform RepeatedChoice.pick()
-    assert_eq(first, 1)
-    assert_eq(second, 2)
+    assert first == 1
+    assert second == 2
     return None
 
 test 'each stage reads the same lexical slot when the computation returns None':
@@ -680,7 +680,7 @@ test 'each stage reads the same lexical slot when the computation returns None':
             resume visits
             visits := visits + 10
             return
-    assert_eq(visits, 22)
+    assert visits == 22
 
 test 'repeated handlers capture a string by reference across managed stages':
     let trace: string = 'start'
@@ -689,8 +689,8 @@ test 'repeated handlers capture a string by reference across managed stages':
             trace := `{trace}/{previous}`
             let answer = resume `{previous}x`
             return answer
-    assert_eq(trace, 'start/a1/a1x')
-    assert_eq(result, 'a1xa1xx')
+    assert trace == 'start/a1/a1x'
+    assert result == 'a1xa1xx'
 
 fn offset_default(left: int32, right: int32 = perform RepeatedChoice.pick()) -> int32:
     return left + right
@@ -702,8 +702,8 @@ test 'a default suspends after the explicit arguments have been saved':
             let left = resume 1
             let right = resume 2
             return left + right
-    assert_eq(result, 23)
-    assert_eq(events, ['before'])
+    assert result == 23
+    assert events == ['before']
 
 fn exchange_factory(word: string) -> (Callable[string] & {Exchange}):
     let callback: Callable[string] & {Exchange} = lambda -> string & {Exchange} => perform Exchange.change(word)
@@ -718,8 +718,8 @@ test 'a returned closure keeps its creation time string during both resumptions'
             let left = resume `{previous}x`
             let right = resume previous
             return `{left}|{right}`
-    assert_eq(result, 'a1x|a1')
-    assert_eq(word, 'later')
+    assert result == 'a1x|a1'
+    assert word == 'later'
 
 fn sum_choices(values: list[int32]) -> int32 & {RepeatedChoice}:
     let total: int32 = 0
@@ -734,7 +734,7 @@ test 'resuming a list loop restores the cursor and the partial sum independently
             let a = resume 1
             let b = resume 2
             return a + b
-    assert_eq(result, 28)
+    assert result == 28
 
 class SharedReceiver[T]:
     item: T
@@ -749,10 +749,10 @@ test 'constructor continuations share the allocated object and its managed field
         effect RepeatedChoice.pick():
             let a = resume 3
             let b = resume 4
-            assert_eq(a.item, b.item)
+            assert a.item == b.item
             return a
-    assert_eq(instance.item, 'note1')
-    assert_eq(instance.choice, 4)
+    assert instance.item == 'note1'
+    assert instance.choice == 4
 
 test 'every arm of a terminal handler match aborts':
     let result = handle two_choices():
@@ -760,7 +760,7 @@ test 'every arm of a terminal handler match aborts':
             match value:
                 1 => abort 41
                 _ => abort 42
-    assert_eq(result, 41)
+    assert result == 41
 
 fn count_choices() -> int32 & {RepeatedChoice}:
     let total: int32 = 0
@@ -779,8 +779,8 @@ test 'singleton clause loops defer their suffix without consuming the native sta
                 if value > best:
                     best := value
             return best
-    assert_eq(result, 20000)
-    assert_eq(calls, 10000)
+    assert result == 20000
+    assert calls == 10000
 
 fn staged_cleanup(events: list[int32]) -> int32 & {RepeatedChoice}:
     try:
@@ -795,5 +795,5 @@ test 'completed and abandoned stages each release the original cleanup':
     let total = handle staged_cleanup(events):
         effect RepeatedChoice.pick():
             return (resume 1) + (resume 2)
-    assert_eq(total, 12)
-    assert_eq(events.len(), 7)
+    assert total == 12
+    assert events.len() == 7

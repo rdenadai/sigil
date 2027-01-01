@@ -29,4 +29,4 @@ test 'each outer answer closes the range and returns its independent managed suf
             let b = resume 2
             return `{a}{b}`
         effect Delay.read() => resume 0
-    assert_eq(result, '<8:1><8:2>')
+    assert result == '<8:1><8:2>'

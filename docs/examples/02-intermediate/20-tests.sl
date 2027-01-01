@@ -1,4 +1,4 @@
-# Tests: top-level `test` blocks, assert_eq, assert_ne, assert_matches, and handlers as mocks.
+# Tests: top-level `test` blocks, the forms of `assert`, and handlers as mocks.
 # Run the tests with `sigil test <this file>`.
 # A normal build leaves the tests out and runs main.
 
@@ -25,20 +25,30 @@ fn main() -> None:
 
 test 'add sums two numbers':
     assert add(2, 3) == 5
-    assert_eq(add(-1, 1), 0)
-    assert_ne(add(1, 1), 3)
+    assert add(-1, 1) == 0
+    assert add(1, 1) != 3
 
 test 'a wide value adopts the literal type':
     let total: int64 = 7
-    assert_eq(total, 7)
+    assert total == 7
 
 # A handler installed inside the test replaces the effect, like a mock.
 test 'a handler mocks the clock':
     let seconds: int32 = handle elapsed(10):
         effect Clock.now() => resume 25
-    assert_eq(seconds, 15)
+    assert seconds == 15
 
-# The second argument of assert_matches is a match pattern.
+# A message is a plain string, and a chain stops at the first pair that fails.
+test 'a message and a chain':
+    assert 0 <= add(2, 3) < 10, 'a small sum'
+
+# An arm of a match statement can be an assertion.
+test 'an arm asserts':
+    match parse_digit('7'):
+        Ok(digit) => assert digit == 7
+        Err(_) => assert false, 'a digit was expected'
+
+# `matches` takes a match pattern.
 test 'parse_digit returns a Result':
-    assert_matches(parse_digit('7'), Ok(7))
-    assert_matches(parse_digit('x'), Err(_))
+    assert parse_digit('7') matches Ok(7)
+    assert parse_digit('x') matches Err(_)

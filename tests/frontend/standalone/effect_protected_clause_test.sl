@@ -30,4 +30,4 @@ test 'discarded try clauses run cleanup independently':
         effect Choice.second():
             resume 3
             return resume 4
-    assert_eq(result, 1)
+    assert result == 1

@@ -50,6 +50,13 @@ export fn test_dispatch(cases: list[Signature], initialize_environment: bool, in
         lines.append('    call void @sigil_env_start(i32 1, ptr %argv)')
     for initializer in initializers:
         lines.append(`    call void {initializer}()`)
+    # A failed assertion of an async test cancels its Tasks and runs their cleanups.
+    for entry in cases:
+        if entry.asynchronous:
+            native_declarations.set('sigil_test_scope_watch_tasks', 'declare void @sigil_test_scope_watch_tasks(ptr)')
+            native_declarations.set('sigil_test_tasks_drain', 'declare void @sigil_test_tasks_drain(ptr)')
+            lines.append('    call void @sigil_test_scope_watch_tasks(ptr @sigil_test_tasks_drain)')
+            break
     lines.append('    switch i64 %case_number, label %invalid [')
     for index in 0..cases.len():
         lines.append(`        i64 {index}, label %case{index}`)

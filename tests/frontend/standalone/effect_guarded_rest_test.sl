@@ -19,8 +19,8 @@ fn route(callback: Callable[int32] & {Choice}, a: string, b: string) -> int32 & 
                 const (head, ...tail) = (a, b, value)
                 perform Choice.next()
                 const (word, count) = tail
-                assert_eq(head, 'hello')
-                assert_eq(word, 'world')
+                assert head == 'hello'
+                assert word == 'world'
             return resume 1
 
 test 'rest bindings keep the original tuple on repeated resumption':
@@ -33,4 +33,4 @@ test 'rest bindings keep the original tuple on repeated resumption':
             let a = resume 0
             let b = resume 0
             return a + b
-    assert_eq(result, 2)
+    assert result == 2

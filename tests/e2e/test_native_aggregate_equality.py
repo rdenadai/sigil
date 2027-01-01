@@ -129,8 +129,8 @@ fn main() -> None:
     print(fixed == copy)
     print(fixed is copy)
     print(same([`s{1}`], ['s1']))
-    assert_eq([[1], [2]], [[1], [2]])
-    assert_ne({'a': [1]}, {'a': [2]})
+    assert [[1], [2]] == [[1], [2]]
+    assert {'a': [1]} != {'a': [2]}
 """,
         "true\ntrue\nfalse\nfalse\nfalse\nfalse\ntrue\ntrue\ntrue\ntrue\nfalse\nfalse\n"
         "true\ntrue\ntrue\nfalse\nfalse\ntrue\ntrue\nfalse\ntrue\n",

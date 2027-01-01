@@ -114,25 +114,9 @@
                     kind := self.peek().kind
             if kind == '(' and node.kind == 'Identifier':
                 let _ = self.advance()
-                if node.value == 'assert_matches' and types is None:
-                    let value = try self.expression(1, depth + 1)
-                    if self.peek().kind == ')':
-                        return Err(ParseIssue { message: 'assert_matches expects a value and a pattern', token: self.peek() })
-                    let _ = try self.take(',')
-                    let start = self.peek()
-                    let asserted = try self.pattern(depth + 1)
-                    let stop = self.tokens.get(self.position - 1)
-                    if self.peek().kind == 'IF':
-                        return Err(ParseIssue { message: 'assert_matches takes no match guard', token: self.peek() })
-                    let end = try self.take(')')
-                    node := Node('AssertMatchesCall', 'assert_matches', node.token, [value, asserted,
-                        Node('SourceStart', '', start, []), Node('SourceEnd', '', stop, []), Node('SourceEnd', '', end, [])])
-                    continue
                 let args = try self.call_arguments(depth)
                 if types is Node:
                     args.append(types)
-                if node.value == 'assert_eq' or node.value == 'assert_ne':
-                    args.append(Node('SourceEnd', '', self.tokens.get(self.position - 1), []))
                 node := Node('CallExpression', node.value, node.token, args)
                 if self.peek().kind == '(':
                     return Err(ParseIssue { message: 'Callable expression chaining is not supported', token: self.peek() })
@@ -209,8 +193,6 @@
         let parents: list[Token] = []
         loop self.peek().kind == 'IDENTIFIER' and self.tokens.get(self.position + 1).kind == '(':
             let name = self.peek()
-            if name.value in ['assert_matches', 'assert_eq', 'assert_ne']:
-                break
             if parents.len() >= MAX_TREE_DEPTH:
                 return Err(self.expression_depth_issue(name))
             parents.append(name)
@@ -587,6 +569,37 @@
         return Err(ParseIssue { message: `Expected a new line after the statement but got {actual_name(token)}`, token: token, code: 'E0388',
             help: self.statement_help(token, statement) })
 
+    # `assert actual matches pattern` is an AssertMatchesCall. The message hangs
+    # under the last SourceEnd, which marks the end of the assertion.
+    pub fn assertion(self, depth: int64 = 0) -> Result[Node, ParseIssue]:
+        let token = try self.take('ASSERT')
+        if not expression_start(self.peek().kind):
+            return Err(ParseIssue { message: 'assert requires a condition', token: token })
+        let checked = try self.expression(1, depth)
+        let asserted: list[Node] = []
+        if self.peek().kind == 'IDENTIFIER' and self.peek().value == 'matches':
+            let _ = self.advance()
+            let start = self.peek()
+            asserted.append(try self.pattern(depth))
+            asserted.append(Node('SourceStart', '', start, []))
+            asserted.append(Node('SourceEnd', '', self.tokens.get(self.position - 1), []))
+            if self.peek().kind == 'IF':
+                return Err(ParseIssue { message: 'assert matches takes no match guard', token: self.peek() })
+        let message: list[Node] = []
+        if self.peek().kind == ',':
+            let _ = self.advance()
+            let text = self.peek()
+            if text.kind == '`' or text.kind == 'STRING_TEMPLATE':
+                return Err(ParseIssue { message: 'The assert message must be a plain string literal, not a template', token: text })
+            if text.kind != 'STRING':
+                return Err(ParseIssue { message: 'The assert message must be a string literal', token: text })
+            let _ = self.advance()
+            message.append(Node('StringLiteral', text.value, text, []))
+        let end = Node('SourceEnd', '', self.tokens.get(self.position - 1), message)
+        if asserted.len() == 0:
+            return Ok(Node('AssertStatement', token.kind, token, [checked, end]))
+        return Ok(Node('AssertMatchesCall', 'assert', token, [checked, ...asserted, end]))
+
     pub fn match_body(self, statement: bool, depth: int64) -> Result[Node, ParseIssue]:
         let token = try self.take('MATCH')
         let subject = try self.expression(1, depth)
@@ -613,7 +626,10 @@
                 let _ = self.advance()
                 arm.append(try self.expression(1, depth))
             let _ = try self.take('=>')
-            arm.append(try self.expression(1, depth))
+            let asserts = self.peek().kind == 'ASSERT'
+            if asserts and not statement:
+                return Err(ParseIssue { message: 'assert is a statement: it cannot be the value of a match arm', token: self.peek() })
+            arm.append(asserts ? try self.assertion(depth) : try self.expression(1, depth))
             parts.append(Node('MatchArm', '', anchor, arm))
             try self.line_end()
             self.skip_blank_lines()

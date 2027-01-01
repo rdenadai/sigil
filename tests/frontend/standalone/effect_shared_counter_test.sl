@@ -27,4 +27,4 @@ test 'resume updates the shared counter before exposing the result':
             let first: int32 = resume 1
             let second: int32 = resume 2
             return first + second
-    assert_eq(result, 4)
+    assert result == 4

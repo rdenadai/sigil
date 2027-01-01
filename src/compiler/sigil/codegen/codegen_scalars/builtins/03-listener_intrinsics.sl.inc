@@ -7,7 +7,7 @@
         let first_tls: int64 = connect ? 2 : 3
         let names = connect ? ['tls', 'trust'] : ['certificate', 'key']
         for part in invocation.children:
-            if part.kind in ['TypeArguments', 'SourceEnd']:
+            if part.kind == 'TypeArguments':
                 continue
             if part.kind == 'NamedArgument':
                 if names.contains(part.value):

@@ -81,7 +81,7 @@ fn main() -> None:
     print(i8 == (int8(0)..int8(3)))
     let by = byte(0)..byte(200)
     print(by == (byte(0)..byte(200)))
-    assert_eq(0..3, 0..3)
+    assert (0..3) == (0..3)
 """,
         "true\nfalse\nfalse\nfalse\nfalse\ntrue\n2\ntrue\nfalse\ntrue\ntrue\nfalse\ntrue\na\ntrue\ntrue\ntrue\nfalse\ntrue\ntrue\nfalse\ntrue\ntrue\ntrue\ntrue\n",
     )

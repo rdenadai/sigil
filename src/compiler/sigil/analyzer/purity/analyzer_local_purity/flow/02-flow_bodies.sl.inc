@@ -287,8 +287,10 @@
             self.scan_statements(frame, node.children, module_name, false)
             self.flow.step := previous
             return -1
+        if node.kind == 'AssertStatement':
+            return self.scan_assertion(frame, node.children.get(0), module_name)
         if node.kind in ['Block', 'IfStatement', 'ElseIfStatement', 'ElseStatement', 'ConditionalStatement',
-                         'Condition', 'LoopCondition', 'AssertStatement', 'UnsafeBlock', 'RangeExpression']:
+                         'Condition', 'LoopCondition', 'UnsafeBlock', 'RangeExpression']:
             self.scan_statements(frame, node.children, module_name, false)
             return -1
         if node.kind == 'PipeExpression' and node.children.len() == 2:

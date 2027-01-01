@@ -252,6 +252,32 @@
             let part = value >= 0 ? self.flow.arena.collapse(value) : -1
             self.copy_keys(frame, site, module_name, member, part, bound)
 
+    # A failed assertion of a comparison formats its operands, after comparing them.
+    fn scan_assertion(self, frame: Frame, condition: Node, module_name: string) -> int64:
+        if condition.kind == 'Parenthesized':
+            return self.scan_assertion(frame, condition.children.get(0), module_name)
+        let operators: list[Node] = []
+        let operands: list[Node] = []
+        if condition.kind == 'ChainedComparisonExpression':
+            operators := condition.children.get(0).children
+            operands := condition.children.get(1).children
+        else if condition.token.kind in ['==', '!=', '<', '<=', '>', '>='] and condition.children.len() == 2:
+            operators := [condition]
+            operands := condition.children
+        else:
+            return self.scan_value(frame, condition, module_name)
+        let cells: list[int64] = []
+        let kinds: list[string] = []
+        for operand in operands:
+            cells.append(self.scan_value(frame, operand, module_name))
+            kinds.append(self.kind(operand, module_name))
+        for index in 0..operators.len():
+            self.compare_operands(frame, condition, module_name, operators.get(index).token.kind,
+                                  kinds.get(index), kinds.get(index + 1), cells.get(index), cells.get(index + 1))
+        for index in 0..operands.len():
+            let _ = self.operate(frame, operands.get(index), module_name, kinds.get(index), 'to_string', [cells.get(index)])
+        return -1
+
     # Comparing with None reads only the presence tag. With different
     # operand types either value can supply an equality or ordering method.
     fn compare_operands(self, frame: Frame, node: Node, module_name: string, operator: string, left_kind: string,

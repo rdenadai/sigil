@@ -325,7 +325,7 @@ class Counter:
 
 @pytest.mark.e2e
 @pytest.mark.parametrize("operation", ["perform Log.write('a')", "tag()"])
-def test_assert_matches_reports_interpolated_effect_at_assertion(
+def test_assert_reports_interpolated_effect_of_its_pattern_at_the_assertion(
     native_codegen: Path, tmp_path: Path, operation: str
 ) -> None:
     (tmp_path / "main.sl").write_text(
@@ -337,7 +337,7 @@ fn tag() -> string & {{Log}}:
     return perform Log.write('t')
 
 fn logged() -> int32 & {{Log}}:
-    assert_matches('a!', `{{{operation}}}`)
+    assert 'a!' matches `{{{operation}}}`
     return 1
 """,
         encoding="utf-8",

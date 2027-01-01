@@ -444,7 +444,7 @@ The rules are stricter than those of a warning:
   whoever can change it could then take a check out of the program.
 - Such a build is not cached, so no other build uses its result.
 
-These stay, proven or not: the conversion to `byte`, `assert_eq` and `assert_ne`, the checks of
+These stay, proven or not: the conversion to `byte`, the checks of
 methods, which are not verified yet, and the index of `set`, because the same call of the
 runtime also refuses the change of a list that something else is reading.
 
@@ -669,3 +669,8 @@ defined by SEP-047 and SEP-048.
 
 - Recorded purity and contracts as prerequisites and linked refinements and
   property-based tests.
+
+### Update — 2027-01-01
+
+- [SEP-122](122-unified-test-api.md) removed `assert_eq` and `assert_ne`. A
+  proven `assert a == b` drops its check like any `assert`.

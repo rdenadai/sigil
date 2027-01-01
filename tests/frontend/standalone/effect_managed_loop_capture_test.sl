@@ -28,5 +28,5 @@ test 'a captured string stays live during repeated continuation calls':
             let first: int32 = resume 1
             let second: int32 = resume 2
             return first + second
-    assert_eq(result, 36)
+    assert result == 36
     print(label)

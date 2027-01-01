@@ -109,10 +109,10 @@ export fn greet(name: string) -> string:
     return `Hello, {name.trim()}!`
 
 test 'greet names the person':
-    assert_eq(greet(' Ana '), 'Hello, Ana!')
+    assert greet(' Ana ') == 'Hello, Ana!'
 
 test 'greet accepts an empty name':
-    assert_eq(greet(''), 'Hello!')
+    assert greet('') == 'Hello!'
 ```
 
 Other modules see only what a module marks with `export`. Now use it in

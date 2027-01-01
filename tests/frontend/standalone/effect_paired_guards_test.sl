@@ -20,4 +20,4 @@ test 'short circuit across two requests shares the selected list snapshot':
             let first = resume true
             let second = resume false
             return first + second
-    assert_eq(result, 3)
+    assert result == 3

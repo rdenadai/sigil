@@ -28,7 +28,7 @@ TRAPS = {
         "print(any(1, 2)[value])\n    return 1",
         "Runtime error: junction index 5 out of range for length 2",
     ),
-    "assertion": ("assert(value == 6)\n    return 1", "assertion failed: assert(value == 6)\n  --> program.sl:10:5"),
+    "assertion": ("assert(value in [6])\n    return 1", "assertion failed: assert(value in [6])\n  --> program.sl:10:5"),
     "parse": ("return int32(`x{value}`)", "cannot parse 'x5' as int32"),
     "frozen": (
         "let rows = ([value],)\n    let (row,) = rows\n    row.append(1)\n    return 1",
@@ -101,7 +101,7 @@ async fn main() -> Result[None, WorkerError]:
 def test_a_trap_in_the_initializer_of_a_module(tmp_path: Path) -> None:
     source = """fn first_line() -> string:
     let line = input()
-    assert(line != 'second')
+    assert(line not in ['second'])
     return line
 
 let line = first_line()
@@ -115,7 +115,7 @@ async fn main() -> Result[None, WorkerError]:
     print(try await worker.join(try worker.spawn(entry, None)))
     return Ok(None)
 """
-    message = "assertion failed: assert(line != 'second')\n  --> program.sl:6:5"
+    message = "assertion failed: assert(line not in ['second'])\n  --> program.sl:6:5"
     result = run(build(tmp_path, source), stdin="first\nsecond\nthird\n")
     assert result.stderr == f"worker trapped: {message}\n"
     trapped = f"Err(WorkerError {{ reason: Trapped, message: {message} }})"
@@ -124,7 +124,7 @@ async fn main() -> Result[None, WorkerError]:
 
 def test_an_assertion_shows_its_values_and_gives_stdout_back(tmp_path: Path) -> None:
     source = """fn entry(value: int32) -> int32:
-    assert_eq(value, 6)
+    assert value == 6
     return 1
 
 async fn main() -> Result[None, WorkerError]:
@@ -152,7 +152,7 @@ def test_a_trap_inside_the_report_of_an_assertion_gives_stdout_back(tmp_path: Pa
         return `{[1].get(self.n)}`
 
 fn entry(value: int32) -> int32:
-    assert_eq(Broken(value), Broken(value))
+    assert Broken(value) == Broken(value)
     return 1
 
 async fn main() -> Result[None, WorkerError]:
@@ -160,7 +160,7 @@ async fn main() -> Result[None, WorkerError]:
     print('after')
     return Ok(None)
 """
-    for line in ("let n = self.n", "assert_eq(self.n, 6)"):
+    for line in ("let n = self.n", "assert self.n == 6"):
         result = run(build(tmp_path, source.replace("LINE", line)))
         assert (result.returncode, result.stdout) == (0, "after\n"), result.stderr
         assert result.stderr.count("worker trapped: ") == 1
