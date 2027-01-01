@@ -226,7 +226,7 @@ jobs:
             fi
             printf 'This release carries the native compiler written in Sigil: one native `sigil` executable, with no Python needed.\n\n'
             printf '## Requirements\n\n'
-            printf 'Linux x86-64, glibc 2.38 or newer, libuv 1, OpenSSL 3, a C compiler and linker to build programs, and the LLVM 21 shared library. Some standard modules need their own libraries (SQLite, zlib). Z3 proves the contracts of `--verify`; without it the compiler warns instead.\n\n'
+            printf 'Linux x86-64, glibc 2.38 or newer, libuv 1, OpenSSL 3, a C compiler and linker to build programs, and the LLVM 21 shared library. Some standard modules need their own libraries (SQLite, zlib). `--verify` and strict code need z3.\n\n'
             printf '| Archive | LLVM |\n|---|---|\n| `sigil-linux-x86_64.tar.gz` | 21.1 (`libLLVM.so.21.1`) |\n\n'
             printf 'The archive carries the compiler, its C runtime, the runtime built with AddressSanitizer, `sigilc` and the license.\n\n'
             printf '## Install\n\n'
