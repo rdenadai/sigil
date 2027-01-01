@@ -47,8 +47,10 @@ it alongside `SIGIL_NATIVE_FRONTEND` enables both kinds of tests in one pytest
 run. The Python CLI still uses its own backend in that run.
 
 The Sigil compiler sources live under `src/compiler/sigil`, with separate directories
-for the lexer, parser, analyzer, code generator and driver. The bootstrap joins each module's
-numbered `.sl.inc` fragments in order in a temporary build workspace.
+for the lexer, parser, analyzer, code generator and driver. Folders below them group the
+modules by domain. A folder with numbered `.sl.inc` fragments is one module: the bootstrap
+joins the fragments, in the order of their file names, in a temporary build workspace. Every
+module goes into that one folder, so module names are unique and imports name no folder.
 
 Both preparers also generate `version_info.sl` for `sigil --version` from the
 version in `pyproject.toml` and the `SIGIL_SOURCE_REVISION` environment
@@ -211,7 +213,7 @@ when the triple cannot say which one to use: `SIGIL_TARGET_CC` and
 `SIGIL_TARGET_AR`.
 
 Every platform the compiler knows lives in one place.
-`src/compiler/sigil/driver/target_platform.sl` answers the family of a triple,
+`src/compiler/sigil/driver/native/target_platform.sl` answers the family of a triple,
 the C compiler and the archiver of the target. The LLVM side keeps one branch
 per family of processors in `codegen_llvm.sl`, and the runtime keeps the code
 of each platform in `src/runtime/platform`. A new platform is a new family in

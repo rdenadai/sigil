@@ -11,7 +11,7 @@ from tests.frontend.native_linker import invoke
 @pytest.mark.e2e
 def test_linker_timeout_and_missing_tool(standalone_linker: tuple[Path, dict[str, str]], tmp_path: Path) -> None:
     source = tmp_path / "probe.sl"
-    driver = Path(__file__).resolve().parents[2] / "src/compiler/sigil/driver"
+    driver = Path(__file__).resolve().parents[2] / "src/compiler/sigil/driver/native"
     shutil.copyfile(driver / "native_linker.sl", tmp_path / "native_linker.sl")
     source.write_text(
         """from native_linker import invoke_linker

@@ -28,18 +28,39 @@ fn bundle_standard_sources(root: string, destination: string) -> Result[None, Io
     lines.append('')
     return fs.write_text(destination, '\n'.join(lines))
 
-fn copy_stage(stage: string, destination: string) -> Result[None, IoError]:
-    for entry in try fs.glob(path.join(stage, '*')):
+# A numbered fragment is a part of a module. Other `.sl.inc` files are stubs of the stage-zero build.
+fn is_fragment(filename: string) -> bool:
+    let name = path.name(filename)
+    return name.ends_with('.sl.inc') and name.slice(0, 1) in '0123456789'
+
+fn holds_fragments(folder: string) -> Result[bool, IoError]:
+    for entry in try fs.glob(path.join(folder, '*')):
+        if fs.is_file(entry) and is_fragment(entry):
+            return Ok(true)
+    return Ok(false)
+
+# The folder of a module can group its fragments in folders: their file names give the order.
+fn join_fragments(folder: string, destination: string) -> Result[None, IoError]:
+    let keys: list[string] = []
+    for filename in try fs.walk(folder):
+        if is_fragment(filename) and fs.is_file(filename):
+            keys.append(`{path.name(filename)}\0{filename}`)
+    keys.sort()
+    let pieces: list[string] = []
+    for key in keys:
+        pieces.append(try fs.read_text(key.split('\0').get(1)))
+    return fs.write_text(destination, '\n'.join(pieces))
+
+# A folder with numbered fragments is one module. Other folders only group modules by domain.
+fn copy_modules(folder: string, destination: string) -> Result[None, IoError]:
+    for entry in try fs.glob(path.join(folder, '*')):
         if fs.is_file(entry) and entry.ends_with('.sl'):
             try copy_bytes(entry, path.join(destination, path.name(entry)))
         else if fs.is_dir(entry):
-            let fragments = try fs.glob(path.join(entry, '*.sl.inc'))
-            if fragments.len() > 0:
-                let pieces: list[string] = []
-                for fragment in fragments:
-                    pieces.append(try fs.read_text(fragment))
-                let name = path.name(entry)
-                try fs.write_text(path.join(destination, `{name}.sl`), '\n'.join(pieces))
+            if try holds_fragments(entry):
+                try join_fragments(entry, path.join(destination, `{path.name(entry)}.sl`))
+            else:
+                try copy_modules(entry, destination)
     return Ok(None)
 
 fn project_version(manifest: string) -> string:
@@ -61,7 +82,7 @@ fn prepare(root: string, destination: string) -> Result[None, IoError]:
     let source = path.join(root, 'src/compiler/sigil')
     for stage in try fs.glob(path.join(source, '*')):
         if fs.is_dir(stage):
-            try copy_stage(stage, destination)
+            try copy_modules(stage, destination)
     try bundle_standard_sources(path.join(root, 'src/std'), path.join(destination, 'codegen_stdlib.sl'))
     try bundle_version(root, path.join(destination, 'version_info.sl'))
     return copy_bytes(path.join(root, 'src/compiler/bootstrap/analyzer_c_names.sl'), path.join(destination, 'analyzer_c_names.sl'))

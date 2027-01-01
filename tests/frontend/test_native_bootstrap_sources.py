@@ -8,7 +8,7 @@ import sys
 
 import pytest
 
-from src.frontend.build import prepare_sources
+from src.frontend.build import SOURCES, module_sources, prepare_sources
 from src import runtime_sources
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -32,6 +32,12 @@ def test_the_stage_zero_reference_accepts_the_native_sources(tmp_path: Path, llv
         timeout=900,
     )
     assert checked.returncode == 0, checked.stdout + checked.stderr
+
+
+def test_module_names_are_unique_across_the_source_folders() -> None:
+    """The preparers put every module in one folder, so a second module of a name would replace the first."""
+    names = [module.stem for stage in SOURCES.iterdir() for module, _ in module_sources(stage)]
+    assert sorted(names) == sorted(set(names))
 
 
 def test_c_names_bootstrap_snapshot_matches_reference(tmp_path: Path) -> None:
