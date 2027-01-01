@@ -41,7 +41,8 @@ ends it, as a shell does.
 A file that starts with `#!/usr/bin/env sigil` is a script. Make it executable and
 start it by its name, which needs no `.sl`.
 
-It takes the [build options](#build-options).
+It takes the [build options](#build-options). With `--target TRIPLE` it builds
+for another target, as `sigil build` does.
 
 ## `sigil build`
 
@@ -60,6 +61,10 @@ sigil build main.sl          # writes build/main
 
 See [Export a function to C](../04-expert/09-c-ffi.md#export-a-function-to-c). It
 also takes the [build options](#build-options), and `--verify` as `sigil check` does.
+
+`--target TRIPLE` builds for another target, such as `aarch64-linux-gnu`. The
+compiler emits the object of that target and links it with the C compiler of
+that target; the runtime of that target comes from `SIGIL_RUNTIME_ARCHIVE`.
 `--verify=remove` also leaves out the checks that are proven;
 see [Remove proven checks](../04-expert/17-static-verification.md#remove-proven-checks).
 
