@@ -59,9 +59,9 @@ jobs:
             # The shell of the runner turns an option that starts with a slash into a path, so the compiler takes
             # the same options with a dash and keeps them as they are.
             # The runtime uses the atomics of C11, and the compiler of Windows only takes them with the option that
-            # names the standard. The shell of the runner turns an option that starts with a slash into a path, so
-            # the option goes with a dash.
-            MSYS2_ARG_CONV_EXCL='*' cl.exe -nologo -std:c11 -c -O2 "-I$(cygpath -w src/runtime)" \
+            # names the standard and the experimental one that turns them on. The shell of the runner turns an
+            # option that starts with a slash into a path, so the options go with a dash.
+            MSYS2_ARG_CONV_EXCL='*' cl.exe -nologo -std:c11 -experimental:c11atomics -c -O2 "-I$(cygpath -w src/runtime)" \
               "$(cygpath -w "src/runtime/$source")" "-Fo$(cygpath -w "build/runtime/$name.obj")"
           done < build/runtime/sources-clean.txt
           # The compiler of Windows only warns when it ignores a source, so the count of the objects is what
