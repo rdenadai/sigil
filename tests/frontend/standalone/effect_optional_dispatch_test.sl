@@ -28,7 +28,7 @@ test 'the present branch dispatches only its argument handler':
             let a = resume 1
             let b = resume 0
             return a + b + 10
-    assert_eq(result, 2)
+    assert result == 2
 test 'the absent branch dispatches only its fallback handler':
     let result: int32 = handle route(choose, None):
         effect Choice.first() => resume 0
@@ -40,4 +40,4 @@ test 'the absent branch dispatches only its fallback handler':
             let a = resume 11
             let b = resume 0
             return a + b
-    assert_eq(result, 2)
+    assert result == 2

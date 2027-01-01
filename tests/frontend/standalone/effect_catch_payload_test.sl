@@ -16,7 +16,7 @@ test 'resume returning a scalar bypasses the catch':
                 return resume 3
             catch _:
                 return 9
-    assert_eq(result, 5)
+    assert result == 5
 
 test 'Err wraps each alternative of a catch payload':
     let result = handle maybe():
@@ -28,4 +28,4 @@ test 'Err wraps each alternative of a catch payload':
                 return Ok(7)
             catch _:
                 return Ok(0)
-    assert_eq(result, Ok(7))
+    assert result == Ok(7)

@@ -17,10 +17,10 @@ fn branch_sum(count: int32) -> int32:
     return result
 
 test 'runtime ranges suspend only when they contain elements':
-    assert_eq(branch_sum(0), 0)
-    assert_eq(branch_sum(1), 3)
-    assert_eq(branch_sum(3), 36)
-    assert_eq(branch_sum(-2), 12)
+    assert branch_sum(0) == 0
+    assert branch_sum(1) == 3
+    assert branch_sum(3) == 36
+    assert branch_sum(-2) == 12
 
 fn work(tag: string) -> Result[int32, string] & {Collect}:
     try:
@@ -38,4 +38,4 @@ test 'a final result expression resumes with earlier answers and nested cleanup'
         effect Collect.next():
             resume 1
             return resume 2
-    assert_eq(result, Ok(4))
+    assert result == Ok(4)

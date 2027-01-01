@@ -46,13 +46,13 @@ test 'the first and second answer each advance a private loop counter':
             let a = resume 1
             let b = resume 2
             return a + b
-    assert_eq(before, 36)
+    assert before == 36
     let after = handle stepped():
         effect Ask.next():
             let a = resume 1
             let b = resume 2
             return a + b
-    assert_eq(after, 12)
+    assert after == 12
 
 test 'a nested loop keeps every remaining inner and outer iteration':
     let total = handle nested():
@@ -60,7 +60,7 @@ test 'a nested loop keeps every remaining inner and outer iteration':
             let a = resume 1
             let b = resume 2
             return a + b
-    assert_eq(total, 576)
+    assert total == 576
 
 test 'a managed literal inside the loop stays available to every answer':
     let total = handle labeled():
@@ -68,7 +68,7 @@ test 'a managed literal inside the loop stays available to every answer':
             let a = resume 1
             let b = resume 2
             return a + b
-    assert_eq(total, 28)
+    assert total == 28
 
 effect Pick:
     fn take() -> int32:
@@ -101,8 +101,8 @@ test 'a resumed partial loop exits on break before reading a second active item'
             let a = resume 1
             let b = resume 2
             return a + b
-    assert_eq(calls, 1)
-    assert_eq(result, 18)
+    assert calls == 1
+    assert result == 18
 
 fn collect_many() -> int32 & {Pick}:
     let total: int32 = 0
@@ -117,7 +117,7 @@ test 'a sibling operation can answer directly while a fold defers its suffix':
             let result = resume 1
             return result + 2
         effect Pick.outer() => resume 1
-    assert_eq(total, 80000)
+    assert total == 80000
 
 fn stop_after_loop() -> int32 & {Pick}:
     try:
@@ -136,5 +136,5 @@ test 'an abort from a sibling operation discards pending suffixes':
             seen += 1
             return result + 1
         effect Pick.outer() => abort 17
-    assert_eq(total, 17)
-    assert_eq(seen, 0)
+    assert total == 17
+    assert seen == 0

@@ -25,7 +25,7 @@ test 'a suspended field assignment saves its left operand before entering the he
             cell.value += 1
             let result: int32 = resume 'ok'
             return result
-    assert_eq(value, 11)
+    assert value == 11
 
 fn read_result(key: string) -> Result[string, string] & {Read}:
     let marks: list[string] = []
@@ -52,5 +52,5 @@ test 'a suspended catch keeps its local function and cleans up every abandoned o
             resume `{key}a`
             return resume `{key}b`
     match value:
-        Ok(text) => assert_eq(text, '7')
-        Err(reason) => assert_eq(reason, '')
+        Ok(text) => assert text == '7'
+        Err(reason) => assert reason == ''

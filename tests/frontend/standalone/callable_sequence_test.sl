@@ -7,4 +7,4 @@ test 'a function and a capturing lambda share their declared collection type':
     let output: string = ''
     for action in actions:
         output := `{output}{action(7)}`
-    assert_eq(output, '7captured')
+    assert output == '7captured'

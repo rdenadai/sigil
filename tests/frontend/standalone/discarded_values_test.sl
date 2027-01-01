@@ -10,4 +10,4 @@ fn cleanup() -> Result[int32, string]:
     return Ok(1)
 
 test 'discarded temporary expressions in a catch release all their values':
-    assert_eq(cleanup(), Ok(1))
+    assert cleanup() == Ok(1)

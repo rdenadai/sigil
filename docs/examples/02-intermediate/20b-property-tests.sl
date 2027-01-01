@@ -30,7 +30,7 @@ test 'reverse twice gives the list back'(items: list[string]):
         other.append(item)
     other.reverse()
     other.reverse()
-    assert_eq(other, items)
+    assert other == items
 
 # A record has no generator of its own. A function that performs Draw makes one.
 fn item_name() -> string & {Draw}:
@@ -48,7 +48,7 @@ fn orders() -> Order & {Draw}:
     return Order { item: item_name(), count: frequency([9, 1], [few, many]) }
 
 test 'merge keeps the total'(found: list[Order] from list_of(orders)):
-    assert_eq(total(merge(found)), total(found))
+    assert total(merge(found)) == total(found)
 
 test 'merge leaves one order per item'(found: list[Order] from list_of(orders)):
     let seen: set[string] = {}

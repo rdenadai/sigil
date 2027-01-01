@@ -17,4 +17,4 @@ test 'a persistent vector advances separately in each branch':
             let second = resume 2
             return [...first, ...second]
     let expected: list[int64] = [9, 1, 1, 9, 1, 2, 9, 2, 1, 9, 2, 2]
-    assert_eq(paths, expected)
+    assert paths == expected

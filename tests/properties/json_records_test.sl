@@ -47,7 +47,7 @@ test 'a record with every type of number reads back'(
     let one = single - single == 0.0 ? single : float32(0.0)
     let two = double - double == 0.0 ? double : float64(0.0)
     let value = Numbers { flag: flag, small: small, tiny: tiny, big: big, single: one, double: two, port: port }
-    assert_eq(problem(value), '')
+    assert problem(value) == ''
 
 test 'records inside a record read back'(
     city: string, number: Option[int32], cities: list[string], named: map[string, list[Option[int64]]]
@@ -59,6 +59,6 @@ test 'records inside a record read back'(
     let numbers: Pair[int64] = Pair { first: 7, others: named }
     let pair = Pair { first: address, others: {city: [address, None]} }
     let person = Person { homes: homes, maybe: number is None ? None : address, pair: pair, numbers: numbers }
-    assert_eq(problem(person), '')
-    assert_eq(problem(homes), '')
-    assert_eq(problem(numbers), '')
+    assert problem(person) == ''
+    assert problem(homes) == ''
+    assert problem(numbers) == ''

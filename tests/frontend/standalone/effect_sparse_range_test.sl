@@ -18,4 +18,4 @@ test 'sparse ranges keep the prefix once per resume':
             let first: int32 = resume 1
             let second: int32 = resume 2
             return first + second
-    assert_eq(result, 800008)
+    assert result == 800008

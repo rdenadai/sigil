@@ -17,11 +17,11 @@ fn run(ok: bool) -> Result[int32, string]:
 test 'a failed handler argument returns Err to the handled expression':
     let result = run(false)
     match result:
-        Ok(_) => assert_eq(true, false)
-        Err(reason) => assert_eq(reason, 'no value')
+        Ok(_) => assert true == false
+        Err(reason) => assert reason == 'no value'
 
 test 'a successful handler argument resumes the operation':
     let result = run(true)
     match result:
-        Ok(value) => assert_eq(value, 7)
-        Err(_) => assert_eq(true, false)
+        Ok(value) => assert value == 7
+        Err(_) => assert true == false

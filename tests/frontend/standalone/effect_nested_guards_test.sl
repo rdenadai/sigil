@@ -26,4 +26,4 @@ test 'each resumed guard dispatches the following guard independently':
             let first = resume true
             let second = resume false
             return first + second
-    assert_eq(result, 4)
+    assert result == 4

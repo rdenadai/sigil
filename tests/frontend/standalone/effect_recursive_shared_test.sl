@@ -18,5 +18,5 @@ test 'recursive branches read shared list state at each resumed leaf':
             print(first)
             print(second)
             return first + second
-    assert_eq(result, 12)
-    assert_eq(len(shared), 2)
+    assert result == 12
+    assert len(shared) == 2

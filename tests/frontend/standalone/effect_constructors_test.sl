@@ -44,29 +44,29 @@ test 'a suspended field default initializes the same object on each resume':
         effect LabelSource.read():
             let a = resume 'old'
             let b = resume 'new'
-            assert_eq(a.text, 'new')
+            assert a.text == 'new'
             return b
-    assert_eq(label.text, 'new')
+    assert label.text == 'new'
 
 test 'a parent default keeps earlier arguments across copies':
     let child = handle Child():
         effect Configure.number():
             let a = resume 10
             let b = resume 20
-            assert_eq(a.value, 25)
+            assert a.value == 25
             return b
-    assert_eq(child.label, 'hello')
-    assert_eq(child.value, 25)
+    assert child.label == 'hello'
+    assert child.value == 25
 
 test 'cooperative parent calls share the concrete child':
     let both = handle Combined():
         effect Configure.number():
             let a = resume 2
             let b = resume 4
-            assert_eq(a.answer, 4)
+            assert a.answer == 4
             return b
-    assert_eq(both.mark, 5)
-    assert_eq(both.answer, 4)
+    assert both.mark == 5
+    assert both.answer == 4
 
 effect Guard:
     fn start() -> int32:
@@ -103,5 +103,5 @@ test 'branch locals and the cursor stay independent across repeated answers':
             calls += 1
             resume 'a'
             return resume 'b'
-    assert_eq(result, 9)
-    assert_eq(calls, 3)
+    assert result == 9
+    assert calls == 3

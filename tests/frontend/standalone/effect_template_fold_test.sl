@@ -19,4 +19,4 @@ test 'each answer owns its template accumulator and record projection':
             let first = resume 1
             let second = resume 2
             return `{first}|{second}`
-    assert_eq(output, 'a1b2|a1b4|a2b2|a2b4')
+    assert output == 'a1b2|a1b4|a2b2|a2b4'

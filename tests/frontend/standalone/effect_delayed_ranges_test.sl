@@ -20,7 +20,7 @@ fn route(count: int32) -> int32 & {Choice}:
                 return b + 1
             finally:
                 runs := runs + 1
-    assert_eq(runs, count)
+    assert runs == count
     return result
 
 test 'each resumed counter observes completed suffixes only':
@@ -30,4 +30,4 @@ test 'each resumed counter observes completed suffixes only':
             let right: int32 = resume value + 1
             return left + right
         effect Choice.pick() => resume 1
-    assert_eq(result, 60)
+    assert result == 60
