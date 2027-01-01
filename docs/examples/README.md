@@ -83,6 +83,7 @@ The numbers in the file names order the programs. They are not SEP numbers.
 | [`02-intermediate/24c-matrix-products.sl`](02-intermediate/24c-matrix-products.sl) | `matmul`, `transpose`, and reductions such as `sum` and `mean` | passing |
 | [`02-intermediate/24d-matrix-masks.sl`](02-intermediate/24d-matrix-masks.sl) | comparisons, `where`, `convert`, `sort`, and `reshape` | passing |
 | [`02-intermediate/24e-matrix-shapes.sl`](02-intermediate/24e-matrix-shapes.sl) | `arange`, `concatenate`, `stack`, `diagonal`, `unique`, and `isclose` | passing |
+| [`02-intermediate/24f-byte-matrices.sl`](02-intermediate/24f-byte-matrices.sl) | `Matrix[byte]`: checked arithmetic, `int64` totals, `int32` products, and conversions | Sigil compiler only |
 | [`02-intermediate/25-time.sl`](02-intermediate/25-time.sl) | `std.chrono.time`: durations, measuring, the date, and waiting | passing |
 | [`02-intermediate/26-random.sl`](02-intermediate/26-random.sl) | `std.numbers.random`: numbers that a seed repeats, and secure bytes | passing |
 | [`02-intermediate/27-encodings.sl`](02-intermediate/27-encodings.sl) | `std.formats.encoding`: UTF-8, hex and base64, and errors with a position | passing |

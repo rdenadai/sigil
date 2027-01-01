@@ -13,8 +13,8 @@ from analyzer_collections import SortArguments, collection_argument, map_needle_
 from analyzer_comptime_eval import CheckBudget, EvaluationTime, ConstantEvaluator, constant_site
 from analyzer_comptime_worker import begin_evaluation, evaluation_stream, evaluation_timer, receive_evaluation, send_evaluation, trace_descriptor
 from analyzer_comptime_math import ConstantProblem, ConstantValue, constant_binary, constant_cast, constant_text
-from analyzer_literal_bits import bit_choice, bit_literal, literal_integer, literal_target
-from analyzer_blocking import BlockingEdge, BoundUse, CheckedMethodUse, ClassTextUse, FunctionReference, ProtocolPlacement, infer_blocking
+from analyzer_literal_bits import bit_literal, byte_arithmetic, has_bit_operator, literal_choice, literal_expression, literal_integer, literal_target
+from analyzer_blocking import BlockingEdge, BoundUse, CheckedMethodUse, ClassTextUse, FunctionReference, ProtocolPlacement, infer_blocking, cleanup_variant
 from analyzer_effects import EffectOperations, HandlerCoverage, callable_effect_family, callable_effects, single_shot_clause
 from analyzer_ffi import c_llvm_type, compiler_c_signature, is_c_callback, is_c_identifier, is_c_pointer, is_c_scalar, reserved_c_name, runtime_c_name
 from analyzer_iterators import PIPELINE_ERROR_KIND, first_yield
@@ -23,7 +23,7 @@ from analyzer_purity import PurityFailure, prove_pure, purity_site
 from analyzer_local_purity import PendingRead, changed_constants, contract_write, prove_contract_conditions, prove_method_callback, prove_local_purity, prove_operation_purity, resolve_module_reads
 from analyzer_ownership import analyze_owned_body
 from analyzer_pipes import lower_pipe_stage, replace_pipe_placeholder
-from analyzer_matrix import MATRIX_ERROR_KIND, broadcast_shapes, literal_matrix_shape, matrix_context, matrix_conversion, matrix_element, matrix_integer_exact, matrix_is_elementwise, matrix_is_reduction, matrix_method_requirement, matrix_reduction_element
+from analyzer_matrix import MATRIX_ERROR_KIND, broadcast_shapes, literal_matrix_shape, matrix_context, matrix_conversion, matrix_element, matrix_integer_exact, matrix_is_elementwise, matrix_is_reduction, matrix_method_requirement, matrix_product_element, matrix_reduction_element
 from analyzer_patterns import DestructuredLeaf, PatternBinding, PatternBindings, bare_wildcard, catch_payload_pattern, missing_patterns, covers_fixed_tuple, covers_match, irrefutable, names_missing_cases, rest_only, unreachable_variant, var_pattern, variant_name
 from analyzer_records import CORE_COMPARABLE, CORE_CONTAINER, CORE_DEFAULT, CORE_EQUATABLE, CORE_HASHABLE, CORE_REVERSIBLE, CORE_ITERABLE, CORE_SIZED, CORE_STRINGABLE, FROM_JSON, JSON_MODULE, JSON_TYPE, TO_JSON, CloneProblem, EnumLayout, ModuleExports, OrderProblem, RecordField, RecordLayout, RecordLayouts, argument_rank, describe_record_type, record_argument_order, signed_integer_literal, contract_integer, contract_truth, gives_no_value, type_source
 from analyzer_scalars import multiple_numeric_members, numeric_list_member, prefixed_component_bits, arithmetic_method, castable, compatible, finite_decimal, fitting_decimal, fits_int32, fits_integer, floating_type, integer_literal, integer_type, minimum_integer_magnitude, numeric_type, refinement_storage, type_name
@@ -396,7 +396,7 @@ export class ScalarAnalysis:
         if self.deferred_comptime and integer_type(inferred) and integer_type(expected) and self.pending_integer(node):
             inferred := expected
         if expected != '' and inferred in ['int32', 'int64']:
-            inferred := self.place_bit_literal(node, expected, inferred)
+            inferred := self.place_literal_expression(node, expected, inferred)
         if expected != '' and self.records.refinements.len() != 0:
             inferred := self.refinement_literal(node, expected, inferred)
         if conditional:

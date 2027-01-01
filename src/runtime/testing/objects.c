@@ -6,6 +6,7 @@
    its count has another owner, such as a variable of a module or a waiting Task; this one and all that it leads to
    are in use. The rest is unreachable. Anything the search does not understand counts as an owner. */
 
+#include "../portability.h"
 #include "../runtime_internal.h"
 
 typedef struct {
@@ -19,10 +20,10 @@ typedef struct {
 
    The leak checker of `sigil test --sanitize` reaches every object from this table. So only the search speaks about
    objects of classes, with their names, and a cycle that a test allows is no leak. */
-static _Thread_local living_object *living;
-static _Thread_local size_t living_capacity;
-static _Thread_local size_t living_count;
-static _Thread_local uint8_t cycles_allowed;
+static SIGIL_THREAD_LOCAL living_object *living;
+static SIGIL_THREAD_LOCAL size_t living_capacity;
+static SIGIL_THREAD_LOCAL size_t living_count;
+static SIGIL_THREAD_LOCAL uint8_t cycles_allowed;
 
 static size_t wanted_slot(const void *object) {
     /* The low bits of an address are always zero. */
@@ -79,6 +80,7 @@ void sigil_test_allow_cycles(void) {
 #ifdef _WIN32
 
 void sigil_test_finish(void) {
+    sigil_test_scope_finish();
 }
 
 #else
@@ -220,7 +222,7 @@ static int close_files(void) {
     return output;
 }
 
-static _Noreturn void search(void) {
+static SIGIL_NORETURN void search(void) {
     signal(SIGALRM, SIG_DFL);
     sigset_t alarms;
     sigemptyset(&alarms);
@@ -253,8 +255,12 @@ static void give_up(int status) {
     fprintf(stderr, "note: the search for objects that nothing can reach gave up: %s\n", reason);
 }
 
+/* In scopes.c. */
+void sigil_test_scope_finish(void);
+
 /* The test, or a case of it, passed. End the program with a report when it left unreachable objects behind. */
 void sigil_test_finish(void) {
+    sigil_test_scope_finish();
     static uint8_t gave_up;
     uint8_t allowed = cycles_allowed;
     cycles_allowed = 0;

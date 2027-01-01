@@ -106,7 +106,7 @@
                     return ''
             if not self.validate_print_uses(signature, signature.class_bindings, obligation_anchor ?? node.token):
                 return ''
-        let surface_types = self.matrix_public(signature) and (self.matrix_source_call(signature.name) or signature.name == 'divide') ? 1 : type_count
+        let surface_types = self.matrix_public(signature) and (self.matrix_source_call(signature.name) or signature.name in ['divide', 'matmul']) ? 1 : type_count
         if written_types is Node and written_types.children.len() != surface_types:
             let noun = signature.class_constructor ? 'Class' : 'Function'
             let message = signature.class_constructor and type_count == 0 ? `Class '{node.value}' is not generic` : `{noun} '{node.value}' expects {surface_types} type argument(s), got {written_types.children.len()}`
@@ -542,8 +542,10 @@
         return true
 
     fn fit_generic_argument(self, target: string, actual: string, value: Node) -> string:
-        if integer_type(actual) and target != actual and bit_literal(value):
-            return self.place_bit_literal(value, target, actual)
+        if integer_type(actual) and target != actual and (bit_literal(value) or integer_type(target) and literal_expression(value)):
+            return self.place_literal_expression(value, target, actual)
+        if target == 'byte' and integer_type(actual) and target != actual and argument_rank(value) >= 2 and self.is_number_operand(value, target):
+            return self.adapt_junction_operand(value, actual, target)
         if target == 'int8' and integer_type(actual) and argument_rank(value) >= 2:
             let fits = self.fit_int8_expression(value, 1, value.token)
             if fits is bool:

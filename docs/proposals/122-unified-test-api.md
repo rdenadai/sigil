@@ -1,6 +1,6 @@
 ---
 sep: 122
-status: accepted
+status: partial
 proposed: 2026-12-29
 approved: 2026-12-29
 implemented:
@@ -12,7 +12,10 @@ related: [013, 014, 022, 024, 025, 039, 041, 047, 055, 110]
 
 # A Unified Test API
 
-> **Status:** accepted on 2026-12-29. Implementation is pending.
+> **Status:** partial. Accepted on 2026-12-29. The native compiler has
+> [test dependencies](#test-dependencies); the rest is pending.
+
+**Guide:** [Injection in tests](../lang/02-intermediate/12-injection.md#tests).
 
 ## Motivation
 
@@ -798,3 +801,17 @@ the migration, failure handling, coverage and runner checks pass.
   Keep fresh discovery cursors and preserve observable map order in replay.
   Require safe publication of coverage artifacts under concurrent changes.
 - Accepted the design. [#771](https://git.rdenadai.dev/rdenadai/sigil/issues/771) tracks implementation.
+
+### Update — 2026-12-31
+
+- Delivered with [SEP-123](123-dependency-injection-and-managed-resources.md)
+  in the native compiler: `@inject` on tests, setup and teardown, provider
+  failures with name, type and phase, recovery of a failed assertion through
+  helpers and awaited Tasks, and the failure record of the runner. Status
+  changed from `accepted` to `partial`. After a failed assertion the Tasks of
+  the test are not resumed; they are not joined.
+- Pending: `matches` and the other assertion forms and diagnostics,
+  `@parametrize`, `@given`, `@case`, project settings and profiles,
+  `conftest.sl` with shared providers and generators, and coverage. Until then
+  these attributes are compile errors, and a provider that is only in
+  `conftest.sl` is unknown.

@@ -22,7 +22,8 @@ SEPS = {path.name[:3]: path for path in sorted(PROPOSALS.glob("[0-9][0-9][0-9]-*
 UNSPECIFIED = {GUIDE / "getting-started.md", GUIDE / "features.md"}
 GUIDE_PAGES = sorted(path for path in GUIDE.rglob("*.md") if path.name != "README.md" and path not in UNSPECIFIED)
 # These SEPs describe commands, which no example program shows.
-WITHOUT_EXAMPLE = {"034", "035", "036"}
+# 122: its delivered part is `test` syntax that only the compiler written in Sigil reads.
+WITHOUT_EXAMPLE = {"034", "035", "036", "122"}
 
 
 def link_targets(text: str) -> list[str]:

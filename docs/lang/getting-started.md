@@ -10,7 +10,7 @@ You need:
 
 - **Python 3.13 or later** and [uv](https://docs.astral.sh/uv/), which run the
   compiler;
-- **[LLVM](https://releases.llvm.org/) 20 or later**, with `llc` and `opt` on your
+- **[LLVM](https://releases.llvm.org/) 21**, with `llc` and `opt` on your
   `PATH`; `llc --version` shows what you have;
 - **a C compiler**: `cc` on Linux, `clang` on macOS;
 - **libuv** and `pkg-config`, only for programs with `async` code;
@@ -19,15 +19,26 @@ You need:
 - **SQLite** 3.37 or later, and libuv, only for programs with [`std.data.sqlite`](std/data/sqlite.md).
 - **OpenSSL 3** and `pkg-config`, only for programs with [TLS](std/network/net.md#tls) or [passwords](std/files/digest.md#passwords).
 
-On Ubuntu 24.04:
+Ubuntu 24.04 has no LLVM 21 of its own. Add the repository of
+[LLVM packages for Debian and Ubuntu](https://apt.llvm.org/):
 
 ```sh
-sudo apt install git build-essential llvm-20 libuv1-dev libsqlite3-dev libssl-dev pkg-config zlib1g-dev
-export PATH="/usr/lib/llvm-20/bin:$PATH"
+sudo apt install ca-certificates curl gpg
+sudo curl -fsSL https://apt.llvm.org/llvm-snapshot.gpg.key -o /usr/share/keyrings/apt.llvm.org.asc
+gpg --show-keys --with-fingerprint /usr/share/keyrings/apt.llvm.org.asc
 ```
 
-On another system, check the version of its `llvm` package first: many are older.
-The [LLVM packages for Debian and Ubuntu](https://apt.llvm.org/) have the new ones.
+Continue only if the fingerprint is `6084 F3CF 814B 57C1 CF12  EFD5 15CF 4D18 AF4F 7421`.
+
+```sh
+echo 'deb [signed-by=/usr/share/keyrings/apt.llvm.org.asc] https://apt.llvm.org/noble/ llvm-toolchain-noble-21 main' \
+    | sudo tee /etc/apt/sources.list.d/llvm.list
+sudo apt update
+sudo apt install git build-essential llvm-21 libuv1-dev libsqlite3-dev libssl-dev pkg-config zlib1g-dev
+export PATH="/usr/lib/llvm-21/bin:$PATH"
+```
+
+On another system, check the version of its `llvm` package first.
 
 Then get the compiler, and put its `sigil` command on your `PATH`:
 

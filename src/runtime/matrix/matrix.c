@@ -1,4 +1,5 @@
 /* The storage of Matrix[T]: creation, element access, copies, and equality. */
+#include "../portability.h"
 #include "matrix.h"
 
 #include "../hash.h"
@@ -9,7 +10,7 @@
 #include <stdio.h>
 
 const uint8_t sigil_matrix_element_sizes[] = {1, 1, 4, 8, 4, 8, 1};
-const char *const sigil_matrix_dtype_names[] = {"bool", "int8", "int32", "int64", "float32", "float64"};
+const char *const sigil_matrix_dtype_names[] = {"bool", "int8", "int32", "int64", "float32", "float64", "byte"};
 
 /* errors */
 
@@ -33,8 +34,8 @@ void sigil_matrix_write_shape(sigil_matrix_note *note, int64_t rank, const int64
 /* The position of the call that runs, for its report. A method and an operator say theirs. A function of
  * std.numbers.matrix is Sigil code around one native, so the program says the position of the call, and the native
  * takes it: a call through a function value has none. */
-static _Thread_local const char *running_file, *called_file;
-static _Thread_local sigil_place running_place, called_place;
+static SIGIL_THREAD_LOCAL const char *running_file, *called_file;
+static SIGIL_THREAD_LOCAL sigil_place running_place, called_place;
 
 void sigil_matrix_at(const char *file, sigil_place place) {
     running_file = file;
@@ -115,6 +116,9 @@ int sigil_matrix_store_integer(uint8_t *place, sigil_matrix_dtype kind, int64_t 
         case SIGIL_MATRIX_INT32:
             *(int32_t *)place = (int32_t)value;
             return value >= INT32_MIN && value <= INT32_MAX;
+        case SIGIL_MATRIX_BYTE:
+            *place = (uint8_t)value;
+            return value >= 0 && value <= UINT8_MAX;
         case SIGIL_MATRIX_FLOAT32:
             *(float *)place = (float)value;
             return sigil_matrix_is_exact(value, 24);
@@ -226,7 +230,7 @@ sigil_matrix *sigil_matrix_create(const sigil_string *operation, const sigil_lis
     const int32_t small = 1;
     const float single = 1;
     const double wide = 1;
-    const void *values[] = {&byte, &byte, &small, &integer, &single, &wide};
+    const void *values[] = {&byte, &byte, &small, &integer, &single, &wide, &byte};
     return sigil_matrix_fill(operation, shape, values[dtype], dtype);
 }
 

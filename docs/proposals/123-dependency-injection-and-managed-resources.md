@@ -1,9 +1,9 @@
 ---
 sep: 123
-status: accepted
+status: implemented
 proposed: 2026-12-29
 approved: 2026-12-29
-implemented:
+implemented: 2026-12-31
 superseded-by:
 categories: [fundamentals, type-system, errors, concurrency]
 depends-on: [007, 013, 018, 022, 023, 025, 040]
@@ -12,7 +12,11 @@ related: [014, 024, 028, 041, 046, 047, 082, 093, 120]
 
 # Dependency Injection and Managed Resources
 
-> **Status:** accepted on 2026-12-29. Implementation is pending.
+> **Status:** implemented on 2026-12-31 in the native compiler, tests included.
+> Shared fixtures of `conftest.sl`, table rows and explicit cases belong to
+> [SEP-122](122-unified-test-api.md) and are refused until it delivers them.
+
+**Guide:** [Dependency injection](../lang/02-intermediate/12-injection.md). **Example:** [`42-injection.sl`](../examples/02-intermediate/42-injection.sl).
 
 ## Motivation
 
@@ -590,3 +594,33 @@ or to user-written [SEP-047](047-design-by-contract.md) contracts is required.
 - Accepted the shared injection and resource lifetime design on 2026-12-29.
   Existing generators keep their behavior. Prototype validation and delivery
   remain open in [#770](https://git.rdenadai.dev/rdenadai/sigil/issues/770).
+
+### Update — 2026-12-31
+
+- The native compiler implements injection: synchronous and asynchronous
+  scopes, providers across modules, loan checks, secondary failures and the
+  cancellation barrier. Status changed from `accepted` to `partial`. The
+  Python reference compiler does not accept these programs.
+- Added the diagnostic codes `E0439` to `E0441`.
+- Open: tests as targets (SEP-122). Tracked in
+  [#770](https://git.rdenadai.dev/rdenadai/sigil/issues/770).
+- A cancel that races an acquisition now hands its value to the scope, setup
+  and body errors that a cancel replaces are reported as secondary, and an
+  imported function with parameter defaults can be overridden. The cases that
+  the language or the loan check refuse are in the
+  [implementation notes](../development/sep-123-implementation.md).
+- `@inject` goes before a `test` declaration and the native runner builds a
+  graph for each run, replay and shrink attempt, with provider failures and
+  failed assertions reported apart from standard error. Status changed from
+  `partial` to `implemented`. After a failed assertion the Tasks of the test
+  are not resumed; they are not joined either. SEP-122 supplies `conftest.sl`
+  lookup, `@parametrize`, `@given` and `@case`: until then a provider that is
+  only in `conftest.sl` is unknown, and these attributes on a test are errors.
+- Fixed what a review found before delivery. A borrowed resource is no longer
+  accepted as an argument of a method or at the wrong parameter of a pipe, a
+  local name of one function no longer hides a module value from the handoff
+  of another, and a method named like an injected function is not rewritten.
+  In a provider whose release awaits, every first `await` of the setup now
+  counts as an acquisition, also one that assigns or discards its value, so
+  some setups that were accepted must be split. A Task spawned by a release
+  runs.

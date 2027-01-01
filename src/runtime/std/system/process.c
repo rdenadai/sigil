@@ -1,4 +1,5 @@
 #define _DEFAULT_SOURCE
+#include "../../portability.h"
 #include "../network/streams.h"
 
 #include "../../lists_internal.h"
@@ -534,7 +535,7 @@ int32_t sigil_process_id(void) {
 }
 
 /* Ends the process at once: no finally block, Task or module cleanup runs. */
-_Noreturn void sigil_process_exit(int32_t code) {
+SIGIL_NORETURN void sigil_process_exit(int32_t code) {
     fflush(NULL);
     pthread_mutex_lock(&running_lock);
     for (sigil_process_child *child = running_children; child != NULL; child = child->next_running) {

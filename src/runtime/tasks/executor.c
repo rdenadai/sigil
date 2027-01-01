@@ -1,3 +1,4 @@
+#include "../portability.h"
 #include "tasks.h"
 
 #include "../fiber/fiber.h"
@@ -20,6 +21,11 @@ struct sigil_task {
     uint8_t received;
     /* Parked in sigil_task_settle, which outlives the cancellation of its Task. */
     uint8_t settling;
+    /* Open cleanup regions (SEP-123). A cancel is recorded, but not delivered, while one is open. */
+    uint32_t shield;
+    /* Started by the body of an injected test, or by a Task that was. */
+    uint8_t body_owned;
+    void *test; /* sigil_test_slot */
     sigil_task_body body;
     sigil_task_native_start start;
     sigil_task_native_cancel stop;
@@ -55,19 +61,23 @@ struct sigil_task_scope {
 };
 
 /* One for each worker, and one for the main thread. */
-static _Thread_local struct {
+static SIGIL_THREAD_LOCAL struct {
     uint8_t active;
     sigil_task *main;
     sigil_task *current;
     sigil_task *ready_head;
     sigil_task *ready_tail;
     sigil_task_scope root;
+    /* Holds the Tasks of cleanups, which no cancel of the program reaches. */
+    sigil_task_scope detached;
     /* Started native operations: the backend will wake their Tasks. */
     uint64_t native_pending;
     /* Cancelled Tasks in the ready queue. */
     uint64_t cancelled_ready;
     void (*poll)(uint8_t block);
     void (*shutdown)(void);
+    /* The Task in which a failed assertion releases the scopes of a test. */
+    sigil_task *unwinder;
 } executor;
 
 /* A mistake of the compiler or the runtime: it ends the process, also in a worker. */
@@ -136,6 +146,7 @@ void sigil_task_release(sigil_task *task) {
         return;
     }
     /* Started Tasks hold a reference until they finish, so this one is cold or finished. */
+    if (task->test != NULL) sigil_test_context_free(task->test);
     release_env(task);
     if (task->result != NULL && task->release_result != NULL) task->release_result(task->result);
     free(task);
@@ -176,7 +187,17 @@ static void start_native(sigil_task *task) {
 static void start(sigil_task *task) {
     if (!executor.active) die("spawn requires an active async executor");
     sigil_task_scope *scope = current_scope();
+    /* Cleanup belongs to no group: cancelling one must not reach it. */
+    if (executor.current != NULL && executor.current->shield > 0 && executor.current->scope == NULL) {
+        scope = &executor.detached;
+    }
+    /* A Task that the program spawns from a cleanup runs like any other: the executor waits for it. */
+    if (task->spawned && scope == &executor.detached) scope = &executor.root;
+    if (sigil_test_context_clone != NULL && task->test == NULL) {
+        task->test = sigil_test_context_clone(sigil_test_slot != NULL ? *sigil_test_slot : sigil_test_root);
+    }
     task->owner = scope;
+    task->body_owned = executor.unwinder == NULL && executor.current != NULL && executor.current->body_owned;
     task->member_next = scope->members;
     if (scope->members != NULL) scope->members->member_prev = task;
     scope->members = task;
@@ -255,6 +276,8 @@ static void task_entry(void *argument) {
 
 static void run(sigil_task *task) {
     if (task->cancel_requested) --executor.cancelled_ready;
+    /* After a failed assertion, the body of the test does not run on: its resources are being released. */
+    if (executor.unwinder != NULL && task->body_owned && task != executor.unwinder) return;
     if (task->start != NULL) {
         if (task->cancel_requested) {
             finish(task, SIGIL_TASK_CANCELLED);
@@ -274,11 +297,18 @@ static void run(sigil_task *task) {
     }
     task->state = SIGIL_TASK_RUNNING;
     executor.current = task;
+    void **slot = sigil_test_slot;
+    sigil_test_slot = &task->test;
     sigil_fiber_resume(task->fiber);
+    sigil_test_slot = slot;
     executor.current = NULL;
     if (sigil_fiber_is_finished(task->fiber)) {
         finish(task, task->cancel_delivered ? SIGIL_TASK_CANCELLED : SIGIL_TASK_DONE);
     }
+}
+
+static uint8_t cancel_due(const sigil_task *task) {
+    return task->cancel_requested && task->shield == 0;
 }
 
 static sigil_task *running_task(const char *operation) {
@@ -316,7 +346,7 @@ static void park_on(sigil_task *self, sigil_task *task) {
 
 uint8_t sigil_task_settle(sigil_task *task) {
     sigil_task *self = running_task("wait outside a running task");
-    if (self->cancel_requested) return 1;
+    if (cancel_due(self)) return 1;
     if (task->state == SIGIL_TASK_COLD) start(task);
     sigil_task_retain(task);
     if (!has_ended(task)) {
@@ -325,12 +355,12 @@ uint8_t sigil_task_settle(sigil_task *task) {
         self->settling = 0;
     }
     sigil_task_release(task);
-    return self->cancel_requested;
+    return cancel_due(self);
 }
 
 uint8_t sigil_task_await(sigil_task *task, void **result) {
     sigil_task *self = running_task("await outside a running task");
-    if (self->cancel_requested) return deliver_cancel(self);
+    if (cancel_due(self)) return deliver_cancel(self);
     if (task->state == SIGIL_TASK_COLD) start(task);
     /* The caller's pointer may be borrowed and released by another Task while this one waits. */
     sigil_task_retain(task);
@@ -342,7 +372,7 @@ uint8_t sigil_task_await(sigil_task *task, void **result) {
         make_ready(self);
         sigil_fiber_suspend();
     }
-    uint8_t cancelled = self->cancel_requested || task->state == SIGIL_TASK_CANCELLED;
+    uint8_t cancelled = cancel_due(self) || task->state == SIGIL_TASK_CANCELLED;
     if (!cancelled) {
         *result = task->result;
         task->received = 1;
@@ -351,6 +381,93 @@ uint8_t sigil_task_await(sigil_task *task, void **result) {
     if (!cancelled) return 0;
     self->cancel_requested = 1;
     return deliver_cancel(self);
+}
+
+/* The barrier of a resource scope (SEP-123): start the work and return only when it has ended. A cancel of this Task
+ * cancels the work first, and is delivered later. */
+void sigil_task_drain(sigil_task *work) {
+    sigil_task *self = running_task("wait outside a running task");
+    sigil_task_retain(work);
+    if (work->state == SIGIL_TASK_COLD) {
+        /* Work that never ran owes nothing. */
+        if (cancel_due(self)) sigil_task_cancel(work);
+        else start(work);
+    }
+    uint8_t cancelled = 0;
+    while (!has_ended(work)) {
+        if (cancel_due(self)) {
+            cancelled = 1;
+            sigil_task_cancel(work);
+            ++self->shield;
+            continue;
+        }
+        self->settling = 1;
+        park_on(self, work);
+        self->settling = 0;
+    }
+    if (cancelled) --self->shield;
+    sigil_task_release(work);
+}
+
+void sigil_task_shield_begin(void) {
+    ++running_task("cleanup outside a running task")->shield;
+}
+
+void sigil_task_shield_end(void) {
+    sigil_task *self = running_task("cleanup outside a running task");
+    if (self->shield == 0) die("cleanup regions closed out of order");
+    --self->shield;
+}
+
+uint8_t sigil_task_cancel_requested(void) {
+    return running_task("cleanup outside a running task")->cancel_requested;
+}
+
+uint8_t sigil_task_interrupted(const sigil_task *task) {
+    return task->state == SIGIL_TASK_CANCELLED;
+}
+
+/* The await of a provider setup (SEP-123). A cancel that arrives while the acquisition is in flight cancels it and
+ * waits for it to end. An acquisition that ended with a value hands it over, so that the scope can register its
+ * release; the cancel stays requested and is delivered at the next suspension. */
+uint8_t sigil_task_acquire(sigil_task *task, void **result) {
+    sigil_task *self = running_task("await outside a running task");
+    if (cancel_due(self)) return deliver_cancel(self);
+    if (task->state == SIGIL_TASK_COLD) start(task);
+    sigil_task_retain(task);
+    uint8_t cancelled = 0;
+    uint8_t waited = 0;
+    while (!has_ended(task)) {
+        if (cancel_due(self)) {
+            /* A shared target goes on for its other holders, and hands nothing over to this Task. */
+            if (task->spawned || task->waiters_head != NULL) {
+                sigil_task_release(task);
+                return deliver_cancel(self);
+            }
+            cancelled = 1;
+            sigil_task_cancel(task);
+            ++self->shield;
+            continue;
+        }
+        waited = 1;
+        self->settling = 1;
+        park_on(self, task);
+        self->settling = 0;
+    }
+    if (!waited && task->eager) {
+        make_ready(self);
+        sigil_fiber_suspend();
+    }
+    if (cancelled) --self->shield;
+    if (task->state == SIGIL_TASK_CANCELLED) {
+        sigil_task_release(task);
+        self->cancel_requested = 1;
+        return deliver_cancel(self);
+    }
+    *result = task->result;
+    task->received = 1;
+    sigil_task_release(task);
+    return 0;
 }
 
 void sigil_task_cancel(sigil_task *task) {
@@ -362,6 +479,7 @@ void sigil_task_cancel(sigil_task *task) {
     }
     task->cancel_requested = 1;
     if (task->state == SIGIL_TASK_READY) ++executor.cancelled_ready;
+    if (task->shield > 0) return; /* delivered after the cleanup */
     if (task->state != SIGIL_TASK_WAITING) return; /* delivered when it next suspends or resumes */
     if (task->start != NULL) {
         --executor.native_pending;
@@ -483,7 +601,7 @@ uint8_t sigil_task_scope_close(sigil_task_scope *scope, uint8_t cancel_children)
     uint8_t suspended = 0;
     if (cancel_children) cancel_members(scope);
     while (scope->live > 0) {
-        if (self->cancel_requested && !cancelled_members) {
+        if (cancel_due(self) && !cancelled_members) {
             cancelled_members = 1;
             cancel_members(scope);
             continue;
@@ -496,7 +614,21 @@ uint8_t sigil_task_scope_close(sigil_task_scope *scope, uint8_t cancel_children)
     }
     self->scope = scope->parent;
     free(scope);
-    return suspended && self->cancel_requested ? deliver_cancel(self) : 0;
+    return suspended && cancel_due(self) ? deliver_cancel(self) : 0;
+}
+
+/* The scopes of a test (SEP-122). The body owns the Tasks that it starts, which are cancelled and drained before
+ * the releases. */
+void sigil_test_scope_own(void) {
+    running_task("test body outside a running task")->body_owned = 1;
+}
+
+int64_t sigil_test_scope_tasks_open(void) {
+    return (int64_t)(intptr_t)sigil_task_scope_open();
+}
+
+void sigil_test_scope_tasks_close(int64_t scope) {
+    sigil_task_scope_close((sigil_task_scope *)(intptr_t)scope, 1);
 }
 
 void sigil_task_run_group(sigil_task *work, uint8_t fallible) {
@@ -535,6 +667,34 @@ static void run_ready_round(void) {
         run(task);
         if (final) break;
     }
+}
+
+/* The asynchronous release of a scope, run from a failed assertion. The failing code can be in a generator, on a
+ * fiber of its own, so this does not suspend: it runs the executor from where it is until the release has ended. */
+void sigil_test_scope_release_task(void *target, void *environment) {
+    sigil_task *self = executor.current;
+    if (self == NULL) die("release outside a running task");
+    executor.unwinder = self;
+    sigil_task *work = ((sigil_task * (*)(void *, void *, void *)) target)(environment, NULL, NULL);
+    /* The release belongs to no group, whose cancel would reach it. */
+    sigil_task_scope *group = self->scope;
+    self->scope = NULL;
+    ++self->shield;
+    if (work->state == SIGIL_TASK_COLD) start(work);
+    --self->shield;
+    self->scope = group;
+    while (!has_ended(work)) {
+        if (executor.ready_head != NULL) {
+            run_ready_round();
+            executor.current = self;
+        } else if (executor.native_pending > 0 && executor.poll != NULL) {
+            executor.poll(1);
+        } else {
+            sigil_report("cleanup did not complete: the release waits for a Task of the test");
+            sigil_stop(SIGIL_ABORT);
+        }
+    }
+    sigil_task_release(work);
 }
 
 uint8_t sigil_task_root_runs(void) {

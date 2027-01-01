@@ -1,6 +1,6 @@
 # Rebuild the native compiler
 
-This Linux x86-64 bootstrap uses a previously built native Sigil compiler, its compatible C runtime archive, LLVM 20 or 21 and the platform C linker. Use a versioned seed obtained from a trusted build. The current seed can be produced using the stage-0 command in [native-frontend.md](../../../docs/development/native-frontend.md).
+This Linux x86-64 bootstrap uses a previously built native Sigil compiler, its compatible C runtime archive, LLVM 21 and the platform C linker. Use a versioned seed obtained from a trusted build. The current seed can be produced using the stage-0 command in [native-frontend.md](../../../docs/development/native-frontend.md).
 
 ### Install the published release
 
@@ -11,12 +11,11 @@ bash src/compiler/bootstrap/fetch-release.sh
 The script reads the version, URL, SHA-256 and source revision from
 [release.txt](release.txt), downloads the archive over HTTPS and installs it in
 `build/installed` with `install-bundle.sh`. It never replaces an installation.
-`bin/sigil` and `bin/sigilc` run that directory or the one in `SIGIL_TOOLCHAIN`. It takes the build for LLVM 21,
-or the one for LLVM 20 with `SIGIL_RELEASE_LLVM=20`.
+`bin/sigil` and `bin/sigilc` run that directory or the one in `SIGIL_TOOLCHAIN`. The compiler supports LLVM 21 only.
 
 ### Host requirements
 
-The Linux x86-64 compiler itself loads the LLVM 20 or 21 shared library, libuv 1
+The Linux x86-64 compiler itself loads the LLVM 21 shared library, libuv 1
 and OpenSSL 3 libcrypto in addition to the system C and math libraries.
 These shared libraries must be available even for `sigil check`. The
 package manager uses libcrypto for checksums. To inspect the exact shared
@@ -57,7 +56,7 @@ The installed compiler reports what it was built from.
 $ sigil --version
 sigil 0.1.0
 commit: 0123456789abcdef0123456789abcdef01234567
-LLVM: 20.1.2
+LLVM: 21.1.8
 ```
 
 The version comes from `pyproject.toml`, the only place that states it. The
@@ -82,7 +81,7 @@ The checksummed `BUILD-INFO` file records the target, LLVM shared library name
 and source revision. The isolated validation always includes `seed_revision` and
 `seed_sha256` and checks them after installation. Older seeds without these
 fields remain usable. The installer checks the compiler's ELF architecture
-and LLVM 20 or 21 dependency even for those archives.
+and LLVM 21 dependency even for those archives.
 
 Install a versioned seed from a new archive using the SHA-256 and source commit pinned by the trusted build or release metadata.
 

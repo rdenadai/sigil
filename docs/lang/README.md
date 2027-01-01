@@ -44,6 +44,7 @@ Larger programs: collections, classes, modules, files, and tests.
 - [Testing](02-intermediate/09-testing.md)
 - [Packages](02-intermediate/10-packages.md)
 - [Matrices](02-intermediate/11-matrices.md)
+- [Dependency injection](02-intermediate/12-injection.md)
 
 ### [Advanced](03-advanced/README.md)
 

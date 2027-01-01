@@ -1,4 +1,5 @@
 #define _DEFAULT_SOURCE
+#include "../portability.h"
 #include "fiber.h"
 
 #include "../runtime_internal.h"
@@ -177,11 +178,11 @@ static void **initial_frame(sigil_fiber *fiber, char *top) {
 #endif
 
 /* The thread's own stack, as a context fibers return to. Its bounds are only known under ASan. */
-static _Thread_local sigil_fiber thread_context;
-static _Thread_local sigil_fiber *running;
-static _Thread_local void *stack_cache[SIGIL_FIBER_STACK_CACHE];
-static _Thread_local int cached_stacks;
-static _Thread_local sigil_fiber *generator_stacks;
+static SIGIL_THREAD_LOCAL sigil_fiber thread_context;
+static SIGIL_THREAD_LOCAL sigil_fiber *running;
+static SIGIL_THREAD_LOCAL void *stack_cache[SIGIL_FIBER_STACK_CACHE];
+static SIGIL_THREAD_LOCAL int cached_stacks;
+static SIGIL_THREAD_LOCAL sigil_fiber *generator_stacks;
 
 static sigil_fiber *running_context(void) {
     return running == NULL ? &thread_context : running;

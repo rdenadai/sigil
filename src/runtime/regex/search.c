@@ -2,6 +2,7 @@
 /* A program without --optimize has a runtime without optimizations, and the search loop is the cost of every match. */
 #pragma GCC optimize("O2", "no-strict-aliasing", "wrapv")
 #endif
+#include "../portability.h"
 #include "pattern.h"
 
 #include <stdio.h>
@@ -351,7 +352,7 @@ sigil_string *sigil_regex_part(const sigil_string *text, int64_t start, int64_t 
     return sigil_string_new(text->bytes + start, length, (uint64_t)characters(text, start, end));
 }
 
-_Noreturn static void no_group(const char *method, const uint8_t *name, uint64_t length) {
+SIGIL_NORETURN static void no_group(const char *method, const uint8_t *name, uint64_t length) {
     fprintf(stderr, "Runtime error: %s: the pattern has no group '", method);
     fwrite(name, 1, (size_t)length, stderr);
     fputs("'\n", stderr);

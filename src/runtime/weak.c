@@ -13,7 +13,7 @@ typedef struct sigil_weak_cell {
     struct sigil_weak_cell *next;
 } sigil_weak_cell;
 
-static _Thread_local struct {
+static SIGIL_THREAD_LOCAL struct {
     sigil_weak_cell **buckets;
     uint64_t capacity;
     uint64_t count;

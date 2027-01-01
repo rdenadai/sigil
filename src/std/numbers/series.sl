@@ -20,7 +20,7 @@ export enum Overlap:
 export fn interpolate(
     x: Numbers,
     y: Numbers,
-    at: Union[float64, list[float64], Matrix[float64], Matrix[float32], Matrix[int32], Matrix[int8]],
+    at: Union[float64, list[float64], Matrix[float64], Matrix[float32], Matrix[int32], Matrix[int8], Matrix[byte]],
     outside: Outside = Outside.Stop
 ) -> Union[float64, list[float64], Matrix[float64]]:
     requires in_a_row(x) and in_a_row(y)
@@ -37,6 +37,7 @@ export fn interpolate(
         places: Matrix[float32] => matrix_of(values_at(xs, ys, numbers(places)))
         places: Matrix[int32] => matrix_of(values_at(xs, ys, numbers(places)))
         places: Matrix[int8] => matrix_of(values_at(xs, ys, numbers(places)))
+        places: Matrix[byte] => matrix_of(values_at(xs, ys, numbers(places)))
 
 # The area below the lines between the points. Without `x`, the points are `step` apart.
 export fn integrate(y: Numbers, x: Option[Numbers] = None, step: float64 = 1.0) -> float64:
@@ -101,6 +102,7 @@ fn places_of(x: Option[Numbers]) -> Numbers:
         places: Matrix[float32] => places
         places: Matrix[int32] => places
         places: Matrix[int8] => places
+        places: Matrix[byte] => places
 
 fn in_a_row(values: Numbers) -> bool:
     return match values:
@@ -109,6 +111,7 @@ fn in_a_row(values: Numbers) -> bool:
         m: Matrix[float32] => m.rank() == 1
         m: Matrix[int32] => m.rank() == 1
         m: Matrix[int8] => m.rank() == 1
+        m: Matrix[byte] => m.rank() == 1
 
 fn numbers(values: Numbers) -> list[float64]:
     return match values:
@@ -117,6 +120,7 @@ fn numbers(values: Numbers) -> list[float64]:
         m: Matrix[float32] => listed(numbers_of(m))
         m: Matrix[int32] => listed(numbers_of(m))
         m: Matrix[int8] => listed(numbers_of(m))
+        m: Matrix[byte] => listed(numbers_of(m))
 
 fn listed(m: Matrix[float64]) -> list[float64]:
     return match m.to_flat_list():
@@ -136,7 +140,7 @@ fn grows(x: list[float64]) -> bool:
 
 # A NaN is not beside the points: its result is a NaN.
 fn inside(
-    x: list[float64], at: Union[float64, list[float64], Matrix[float64], Matrix[float32], Matrix[int32], Matrix[int8]]
+    x: list[float64], at: Union[float64, list[float64], Matrix[float64], Matrix[float32], Matrix[int32], Matrix[int8], Matrix[byte]]
 ) -> bool:
     let places = match at:
         place: float64 => [place]
@@ -145,6 +149,7 @@ fn inside(
         m: Matrix[float32] => numbers(m)
         m: Matrix[int32] => numbers(m)
         m: Matrix[int8] => numbers(m)
+        m: Matrix[byte] => numbers(m)
     for place in places:
         if place < x.get(0) or place > x.get(x.len() - 1):
             return false

@@ -563,7 +563,7 @@
                 self.place_protocol(node, concrete, requirement, layout, anchor, checked=true)
 
     fn fits_narrow_literal(self, kind: string, node: Node, anchor: Option[Token] = None) -> bool:
-        if kind != 'int8' and kind != 'int32':
+        if kind not in ['byte', 'int8', 'int32']:
             return true
         let value = signed_integer_literal(node)
         if value is None or fits_integer(kind, value ?? 0):
@@ -761,7 +761,7 @@
             let base = refinement_storage(element)
             if self.records.base(element) in ['Option', 'Union']:
                 return kind
-            if numeric_type(base) and base not in ['byte', 'complex']:
+            if numeric_type(base) and base != 'complex':
                 for value in operand.children:
                     if not self.is_number_operand(value, base):
                         return ''
@@ -770,6 +770,8 @@
                 if family == 'list' and element != base:
                     return `list[{base}]`
                 return kind
+        if family in ['list', 'array', 'set'] and not kind.contains('.refined.') and self.written_numbers(kind, operand):
+            return kind
         if family == 'Union' and operand.kind == 'JunctionLiteral':
             let parts = self.records.arguments(kind)
             if parts.contains('float64') and not parts.contains('float32'):
@@ -788,6 +790,25 @@
         if self.records.base(payload) == 'Result' and operand.kind == 'CallExpression' and operand.value in ['Ok', 'Err']:
             return payload
         return ''
+
+    # A collection literal, nested or not, whose values are all written
+    # numbers that the element type of `kind` can take.
+    fn written_numbers(self, kind: string, operand: Node) -> bool:
+        if kind in ['byte', 'int8', 'int32', 'int64', 'float32', 'float64']:
+            return self.is_number_operand(operand, kind)
+        let family = self.records.base(kind)
+        let wanted = match family:
+            'list' => 'ListLiteral'
+            'array' => 'ArrayLiteral'
+            'set' => 'SetLiteral'
+            _ => ''
+        if operand.kind != wanted:
+            return false
+        let element = self.records.arguments(kind).get(0)
+        for value in operand.children:
+            if not self.written_numbers(element, value):
+                return false
+        return true
 
     fn supports_comparing_tasks(self, kind: string, token: Token) -> bool:
         let signature = self.current_signature

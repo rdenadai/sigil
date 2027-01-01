@@ -227,6 +227,8 @@
             self.records.infer_protocol_arguments(signature.generics, bindings, self.active_generics)
             if matrix and signature.name == 'divide' and bindings.get('$T', '') != '':
                 bindings.set('$Q', matrix_reduction_element('mean', bindings.get('$T', '')))
+            if matrix and signature.name == 'matmul' and bindings.get('$T', '') != '':
+                bindings.set('$Q', matrix_product_element(bindings.get('$T', '')))
             let missing: set[string] = {}
             for name in signature.generics.names:
                 let key = `${name}`
@@ -282,7 +284,8 @@
             return ''
         if signature.native_intrinsic != '' and not signature.class_callable and signature.native_intrinsic not in [
             'sigil_list_held_once', 'sigil_item_held_once', 'sigil_object_held_once',
-            'sigil_value_hash', 'sigil_value_secret_hash', 'sigil_values_equal', 'sigil_value_clone'
+            'sigil_value_hash', 'sigil_value_secret_hash', 'sigil_values_equal', 'sigil_value_clone',
+            'sigil_task_drain', 'sigil_task_interrupted'
         ]:
             for key in bindings.keys():
                 let kind = bindings.get(key, '')

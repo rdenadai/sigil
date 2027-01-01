@@ -669,6 +669,7 @@
             generics.names.append('T')
             let work = self.records.apply_type('Task', ['$T'])
             self.register_std_native(anchor, 'run_group', 'sigil_task_run_group', ['work'], [work], 'none', generics=generics)
+            self.register_cleanup(anchor, work, generics)
             return
         if self.module_name == 'std.formats.document':
             let generics = GenericParameters()
@@ -691,6 +692,48 @@
             # The scalar math registry contains only pure float64 operations.
             signature.pure := true
             self.register_intrinsic(signature, entry.implementation)
+
+    # The barrier of an asynchronous resource scope (SEP-123). Only the
+    # injection pass can write these names.
+    fn register_cleanup(self, anchor: Token, work: string, generics: GenericParameters) -> None:
+        self.register_std_native(anchor, '.drain', 'sigil_task_drain', ['work'], [work], 'none', exported=true,
+                                 generics=generics)
+        self.register_std_native(anchor, '.shield_begin', 'sigil_task_shield_begin', [], [], 'none', exported=true)
+        self.register_std_native(anchor, '.shield_end', 'sigil_task_shield_end', [], [], 'none', exported=true)
+        self.register_std_native(anchor, '.cancel_requested', 'sigil_task_cancel_requested', [], [], 'bool',
+                                 exported=true)
+        self.register_std_native(anchor, '.interrupted', 'sigil_task_interrupted', ['work'], [work], 'bool',
+                                 exported=true, generics=generics)
+        self.register_std_native(anchor, '.secondary', 'sigil_report_secondary', ['message'], ['string'], 'none',
+                                 exported=true)
+        self.register_test_scopes(anchor)
+
+    # The resource scopes of a test. Outside a test binary these calls compile to nothing.
+    fn register_test_scopes(self, anchor: Token) -> None:
+        let release = self.records.apply_type('Callable', ['none'])
+        let waited = self.records.apply_type('Callable', [self.records.apply_type('Task', ['none'])])
+        self.register_std_native(anchor, '.test_hold', 'sigil_test_scope_hold', ['release'], [release], 'int64',
+                                 exported=true)
+        self.register_std_native(anchor, '.test_hold_task', 'sigil_test_scope_hold_task', ['release'], [waited],
+                                 'int64', exported=true)
+        self.register_std_native(anchor, '.test_drop', 'sigil_test_scope_drop', ['scope'], ['int64'], 'none',
+                                 exported=true)
+        self.register_std_native(anchor, '.test_released', 'sigil_test_scope_released', [], [], 'none', exported=true)
+        self.register_std_native(anchor, '.test_begin', 'sigil_test_scope_begin', [], [], 'none', exported=true)
+        self.register_std_native(anchor, '.test_body', 'sigil_test_scope_body', [], [], 'none', exported=true)
+        self.register_std_native(anchor, '.test_own', 'sigil_test_scope_own', [], [], 'none', exported=true)
+        self.register_std_native(anchor, '.test_enter', 'sigil_test_scope_enter', ['name'], ['string'], 'none',
+                                 exported=true)
+        self.register_std_native(anchor, '.test_leave', 'sigil_test_scope_leave', [], [], 'none', exported=true)
+        self.register_std_native(anchor, '.test_mark', 'sigil_test_scope_mark', [], [], 'int64', exported=true)
+        self.register_std_native(anchor, '.test_reset', 'sigil_test_scope_reset', ['mark'], ['int64'], 'none',
+                                 exported=true)
+        self.register_std_native(anchor, '.test_fixture', 'sigil_test_scope_fixture', ['name', 'kind', 'entered', 'line'],
+                                 ['string', 'string', 'int64', 'int64'], 'none', exported=true)
+        self.register_std_native(anchor, '.test_tasks_open', 'sigil_test_scope_tasks_open', [], [], 'int64',
+                                 exported=true)
+        self.register_std_native(anchor, '.test_tasks_close', 'sigil_test_scope_tasks_close', ['scope'], ['int64'],
+                                 'none', exported=true)
 
     fn register_encoders(self, anchor: Token) -> None:
         let bytes = self.records.apply_type('list', ['byte'])

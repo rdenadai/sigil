@@ -23,7 +23,7 @@ typedef enum {
     SIGIL_MATRIX_INT64,
     SIGIL_MATRIX_FLOAT32,
     SIGIL_MATRIX_FLOAT64,
-    SIGIL_MATRIX_BYTE /* only the element of a list that a matrix is built from */
+    SIGIL_MATRIX_BYTE /* unsigned */
 } sigil_matrix_dtype;
 
 /* Kept in step with MAX_MATRIX_RANK in src/parser/matrices.py. */

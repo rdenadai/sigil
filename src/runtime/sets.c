@@ -356,7 +356,7 @@ uint8_t sigil_set_clear(sigil_set *set) {
     free(set->holes.marks);
     set->holes = (sigil_holes){0};
     if (set->index_capacity > 1024) {
-        free(list->data);
+        sigil_list_free_data(list);
         free(set->index);
         list->data = NULL;
         set->index = NULL;

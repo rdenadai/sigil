@@ -15,9 +15,9 @@
 
 /* The place of the call that starts now. A direct call sets it after its arguments, and the function that checks a
    `requires` takes it first, so it never names another call. */
-static _Thread_local const char *calling_place;
+static SIGIL_THREAD_LOCAL const char *calling_place;
 /* The clause that runs now, for the report of a stop inside of it. */
-static _Thread_local const char *running_clause;
+static SIGIL_THREAD_LOCAL const char *running_clause;
 
 void sigil_contract_call(const char *place) {
     calling_place = place;
@@ -71,7 +71,7 @@ void sigil_contract_leave(const char *outer) {
 }
 
 /* `place` names the call of a `requires`, or the literal that an `invariant` rejects. */
-_Noreturn void sigil_contract_fail(const char *message, const char *place_name, const char *place, const char *blame) {
+SIGIL_NORETURN void sigil_contract_fail(const char *message, const char *place_name, const char *place, const char *blame) {
     if (place == NULL) {
         sigil_report("contract violated: %s\n  blame: %s", message, blame);
     } else {

@@ -315,8 +315,8 @@
         return ''
 
     fn wrap_annotation(self, name: string, kind: string, token: Token) -> Result[string, AnalysisIssue]:
-        if name == 'Matrix' and not kind.starts_with('$') and kind not in ['bool', 'int8', 'int32', 'int64', 'float32', 'float64']:
-            return Err(AnalysisIssue { token: token, code: 'E0372', message: `A matrix holds bool, int8, int32, int64, float32 or float64, not {kind}` })
+        if name == 'Matrix' and not kind.starts_with('$') and kind not in ['bool', 'byte', 'int8', 'int32', 'int64', 'float32', 'float64']:
+            return Err(AnalysisIssue { token: token, code: 'E0372', message: `A matrix holds bool, byte, int8, int32, int64, float32 or float64, not {kind}` })
         if name == 'range' and kind not in ['int8', 'int32', 'int64', 'byte']:
             return Err(AnalysisIssue { token: token, code: 'E0372', message: 'Range values require integer bounds' })
         if name == 'set' and self.base(kind) in ['set', 'list']:

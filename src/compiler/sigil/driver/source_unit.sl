@@ -3,6 +3,7 @@ from analyzer_core import ScalarAnalysis
 from analyzer_comptime_eval import CheckBudget
 from analyzer_records import ModuleExports
 from compiler_diagnostics import Diagnostic, SourceFailure, location_message
+from injection_nodes import COPY_COLUMNS
 from lexer_core import Token, scan
 from parser_ast import Node
 from source_decorators import generic_identity_candidate, lower_source_decorators
@@ -90,11 +91,18 @@ export fn analyze_source(nodes: list[Node], filename: string, name: string, line
     analyzed.check_other_constants(lowered)
     if analyzed.errors.len() != 0:
         let entries: list[Diagnostic] = []
+        let reported: set[string] = {}
         for issue in analyzed.errors:
             let token = issue.token
+            # Generated functions have their columns shifted; report it where it was written, once.
+            let column = token.column % COPY_COLUMNS
+            let place = `{token.line}:{column}:{issue.message}`
+            if reported.contains(place):
+                continue
+            reported.add(place)
             entries.append(Diagnostic {
-                stage: 'analyzer', message: issue.message, code: issue.code, line: token.line, column: token.column,
-                end_column: token.end_column, note: issue.note, help: issue.help,
+                stage: 'analyzer', message: issue.message, code: issue.code, line: token.line, column: column,
+                end_column: token.end_column % COPY_COLUMNS, note: issue.note, help: issue.help,
             })
         return Err(SourceFailure { message: location_message(entries.get(0), filename), filename: filename, lines: lines, entries: entries })
     let missing = analyzed.unsupported

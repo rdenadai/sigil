@@ -86,7 +86,9 @@ arithmetic representation. Prefix `~` accepts `int8`, `int32`, and `int64`;
 other operand, as one behind `-` does: `a & ~1` works for an `int64`, and its value must fit
 that type. So does arithmetic made only of
 literals (`+ - * / // % **` under any signs): `a == -6 + 0` works for an `int64`, and only the final
-value must fit, or it is `E0380`.
+value must fit, or it is `E0380`. The same holds where a type is declared, in a result and in an
+argument, for the arms of `? :` and `match`, and for the values of a list, set or map and the bounds
+of a range that hold another number: with an `int64` `n`, `[n, 2147483647 + 1]` is a `list[int64]`.
 
 Integer literals under `& | ^ << >>`, alone or mixed with that arithmetic, follow the same rule,
 beside an operand and where a type is declared: `a == 1 << 3`, `a & (6 | 1)`, `let x: int8 = 1 << 3`.
@@ -99,9 +101,15 @@ does at run time:
   `-128`, as `1 << 31` is the lowest `int32`;
 - `>>` zero-fills the width: `-1 >> 1` is `127` for an `int8` and `int64.highest()` for an `int64`.
 
-A `byte` still takes no integer literals, and beside one the literals keep their own type. A float
+A `byte` takes integer literals from `0` to `255` wherever one is expected, also in a comparison,
+`in` and a compound assignment (`b += 300` is `E0380`). In arithmetic with a `byte`, as in `b + 1`,
+the literal stays `int32`. A float
 type takes the value computed as an `int64`. A union that holds `int32` keeps the literals `int32`;
-one that holds `int64` or `int8` gives them that type. Without a type to take, as in
+one that holds `int64`, `int8` or `byte` gives them that type.
+Where `int8` is the only integer member of a union, a single literal takes it too, as in
+`let u: Union[int8, string] = 127`, and a value outside `int8` is `E0380`. A literal that another
+member already takes keeps that member. `byte` follows the same rule as the only integer member,
+and with `byte` beside `int8` a single literal stays an error. Without a type to take, as in
 `print(1 << 40)`, the literals keep their own type and a wrong count traps at run time.
 Postfix updates return the old value, then
 store the checked integer or floating-point increment/decrement.
@@ -257,3 +265,14 @@ total++
   declared or used as an `int64`, a shift now runs in 64 bits, so `let a: int64 = 1 << 40` no
   longer traps and `let a: int64 = -1 >> 1` is `int64.highest()`, not `2147483647`. A wrong shift
   count where an integer type is declared is `E0380`, where it trapped at run time.
+- Stated that arithmetic made only of literals also takes the type of the other values of a
+  collection, choice or range, and of an `Option` or `Union` place (#834). Compatibility:
+  `[n, -1 >> 1]` with an `int64` `n` now holds `int64.highest()`, not `2147483647`, and a literal
+  expression that does not fit an `int32` value beside it in a list, set, map or range is `E0380`,
+  where it trapped at run time.
+- Stated that an integer literal takes `int8` where it is the only integer member of a union (#834).
+  It was `E0300`. A literal or a literal arithmetic that a float or a wider integer member takes
+  keeps that member.
+- Changed the rule for `byte`: integer literals and literal expressions from `0` to `255` take it,
+  where they were `E0300`. Compatibility: a literal outside that range in a compound assignment,
+  such as `b += -1`, is now `E0380`. Arithmetic with a `byte` is unchanged.

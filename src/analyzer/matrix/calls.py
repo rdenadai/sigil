@@ -219,6 +219,7 @@ class MatrixCallAnalyzerMixin:
                 self._wrap_matrix_scalar(node, operand, kind, element)
         self._check_known_shapes(node, _operands(node, name), product=name == "matmul")
         results = (matrix_quotient_element(element),) if name == "divide" else ()
+        results = (element,) if name == "matmul" else results
         node.metadata["type_arguments"] = tuple(_written(kind, node) for kind in (element, *results))
 
     def _operand_element(

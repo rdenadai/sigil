@@ -72,6 +72,7 @@ regex/classes.c
 regex/parse.c
 regex/search.c
 testing/objects.c
+testing/scopes.c
 testing/choices.c
 testing/values.c
 fiber/generator.c

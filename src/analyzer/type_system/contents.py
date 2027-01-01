@@ -9,6 +9,7 @@ from src.analyzer.schema import TypeMismatchError
 from src.analyzer.symbols import RecordSymbol
 from src.analyzer.type_parts import too_deep_to_specialize
 from src.analyzer.types import (
+    BYTE,
     COMPLEX,
     JSON_NAME,
     NONE,
@@ -141,7 +142,7 @@ class TypeContentMixin:
                 self._validate_hashable_key(semantic_type.element, node, use="Set element")
             self._validate_complex_collection_types(semantic_type.element, node, checked=True)
         elif isinstance(semantic_type, MatrixType):
-            if problem := matrix_element_problem(semantic_type.element):
+            if problem := matrix_element_problem(semantic_type.element, self.module_name):
                 self._raise_error(problem, node, TypeMismatchError, code="E0372")
         elif isinstance(semantic_type, MapType):
             if not checked:
@@ -161,7 +162,9 @@ class TypeContentMixin:
                 self._validate_complex_collection_types(element, node, checked=checked)
         elif isinstance(semantic_type, UnionType):
             for member in semantic_type.members:
-                self._validate_complex_collection_types(member, node, checked=checked)
+                # The unions of the standard modules name byte matrices; see matrix_element_problem.
+                if not (isinstance(member, MatrixType) and member.element == BYTE):
+                    self._validate_complex_collection_types(member, node, checked=checked)
         elif isinstance(semantic_type, FunctionType):
             # A function holds no value of these types, so the element that contains it says nothing of them.
             for parameter in semantic_type.parameters:
