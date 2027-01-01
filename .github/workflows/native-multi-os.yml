@@ -1,0 +1,468 @@
+name: Sigil native compiler
+
+# Native compiler of the language, written in Sigil (PR #657).
+#
+# Tier A builds the native frontend (lexer, parser, analyzer) with the Python
+# reference and runs the frontend parity suite. It needs no LLVM and no seed,
+# so it runs on every runner where the driver links an executable.
+#
+# Tier A also compiles the platform sources of the runtime (errno and entropy)
+# with the C compiler of each platform, because those files answer where the
+# program runs, not where the compiler runs.
+#
+# Tier B links the standalone native compiler with LLVM and the C runtime, and
+# verifies the self-build. It runs where the driver links executables.
+#
+# Tier C is the same as Tier B on macOS and Windows. It is disabled until the
+# driver stops requiring ELF64 objects.
+
+on:
+  push:
+    branches: ["main"]
+  pull_request:
+    branches: ["main"]
+  workflow_dispatch:
+    inputs:
+      tier_c:
+        description: "Rodar os jobs de macOS e Windows (ainda nao verificados)"
+        type: boolean
+        default: false
+
+defaults:
+  run:
+    shell: bash --noprofile --norc -euo pipefail {0}
+
+concurrency:
+  # A run that the next push replaces does not need the minutes.
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  PYTHON_VERSION: "3.13"
+
+jobs:
+  frontend:
+    name: Frontend ${{ matrix.os }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 120
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest]
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+
+      - name: Install the toolchain (Linux)
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get -o APT::Update::ErrorMode=any update
+          sudo apt-get install -y --no-install-recommends llvm-20 build-essential pkg-config libuv1-dev libssl-dev libsqlite3-dev zlib1g-dev
+          # The compiler calls llc and opt by name.
+          echo "/usr/lib/llvm-20/bin" >> "$GITHUB_PATH"
+
+      - name: Install the toolchain (macOS)
+        if: runner.os == 'macOS'
+        run: |
+          brew update
+          brew install llvm libuv openssl@3 sqlite zlib pkg-config
+          echo "$(brew --prefix llvm)/bin" >> "$GITHUB_PATH"
+          echo "LLVM_LIBRARY=$(brew --prefix llvm)/lib/libLLVM.dylib" >> "$GITHUB_ENV"
+          echo "PKG_CONFIG_PATH=$(brew --prefix libuv)/lib/pkgconfig:$(brew --prefix openssl@3)/lib/pkgconfig:$(brew --prefix sqlite)/lib/pkgconfig:$(brew --prefix zlib)/lib/pkgconfig" >> "$GITHUB_ENV"
+
+      - name: Install the project
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -e . pytest
+
+      - name: Build the native frontend with the reference compiler
+        run: python -m src.frontend.build build/sigil-frontend
+
+      - name: Report the version
+        shell: bash
+        run: |
+          if [ -x build/sigil-frontend ]; then
+            build/sigil-frontend --version
+          else
+            ./build/sigil-frontend.exe --version
+          fi
+
+      - name: Check an example with the native frontend
+        shell: bash
+        run: |
+          frontend=build/sigil-frontend
+          [ -x "$frontend" ] || frontend=build/sigil-frontend.exe
+          "$frontend" check docs/examples/01-basics/02-variables.sl
+          "$frontend" check --format=json docs/examples/01-basics/02-variables.sl > /dev/null
+
+      - name: Run the frontend parity suite with the native frontend
+        shell: bash
+        env:
+          SIGIL_NATIVE_FRONTEND: ${{ github.workspace }}/build/sigil-frontend
+        run: |
+          # The frontend has no LLVM, so the tests that build a program skip here.
+          python -m pytest tests/frontend -q \
+            --ignore=tests/frontend/test_native_effect_frames.py \
+            --ignore=tests/frontend/test_native_effect_resumption.py
+
+      - name: Known gap in the effect frames and resumption
+        shell: bash
+        continue-on-error: true
+        env:
+          SIGIL_NATIVE_FRONTEND: ${{ github.workspace }}/build/sigil-frontend
+        run: |
+          # The native compiler still differs from the reference on effects (issue #466).
+          python -m pytest tests/frontend/test_native_effect_frames.py \
+            tests/frontend/test_native_effect_resumption.py -q --tb=no -rf
+
+  platform-sources:
+    name: Platform sources (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest]
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Set up the tools of Visual Studio (Windows)
+        if: runner.os == 'Windows'
+        shell: bash
+        run: |
+          # The image keeps the tools of Visual Studio under a version directory that the shell does not know,
+          # and the layout changes between images, so the script is looked for instead of guessed.
+          root='/c/Program Files/Microsoft Visual Studio'
+          script=$(find "$root" -maxdepth 8 -iname 'vcvars64.sh' -print -quit 2>/dev/null || true)
+          if [ -n "$script" ]; then
+            source "$script"
+          else
+            batch=$(find "$root" -maxdepth 8 -iname 'vcvars64.bat' -print -quit 2>/dev/null || true)
+            if [ -z "$batch" ]; then
+              echo "The tools of Visual Studio are missing." >&2
+              find "$root" -maxdepth 4 -type d >&2 || true
+              exit 1
+            fi
+            # The batch file only sets the tools for the command that calls it, so a wrapper asks for them.
+            # The shell of the runner changes the quotes of a path with spaces, and the wrapper keeps them.
+            mkdir -p build
+            printf '@echo off\n' > build/vcvars.bat
+            printf 'call "%s" >nul\n' "$(cygpath -w "$batch")" >> build/vcvars.bat
+            printf 'set\n' >> build/vcvars.bat
+            MSYS2_ARG_CONV_EXCL='*' cmd.exe /c "$(cygpath -w build/vcvars.bat)" > build/msvc-env.txt
+            while IFS='=' read -r key value; do
+              case "$key" in
+                PATH)
+                  # The path of the tools comes with semicolons and drive letters, so it becomes a shell path.
+                  export PATH="$(printf '%s' "$value" | tr ';' '\n' | while read -r entry; do
+                    [ -n "$entry" ] && cygpath -u "$entry"
+                  done | paste -sd: -)" ;;
+                INCLUDE|LIB|LIBPATH) export "$key=$value" ;;
+                VCToolsInstallDir) export VCToolsInstallDir="$value" ;;
+              esac
+            done < build/msvc-env.txt
+          fi
+          # The tools of Visual Studio name their own headers.
+          echo "INCLUDE=$INCLUDE" >> "$GITHUB_ENV"
+          echo "LIB=$LIB" >> "$GITHUB_ENV"
+          # The compiler and the linker live in the tools of Visual Studio.
+          if [ -n "${VCToolsInstallDir:-}" ]; then
+            echo "$(cygpath -u "$VCToolsInstallDir")/bin/Hostx64/x64" >> "$GITHUB_PATH"
+          else
+            tools=$(printf '%s' "$PATH" | tr ':' '\n' | grep -i 'Tools/MSVC' | head -1 || true)
+            if [ -n "$tools" ]; then
+              echo "$tools" >> "$GITHUB_PATH"
+            fi
+          fi
+
+          # The tools of Visual Studio name their own headers.
+          echo "INCLUDE=$INCLUDE" >> "$GITHUB_ENV"
+          echo "LIB=$LIB" >> "$GITHUB_ENV"
+          # The compiler and the linker live in the tools of Visual Studio.
+          tools=$(printf '%s' "$PATH" | tr ':' '\n' | grep -i 'Tools/MSVC' | head -1 || true)
+          if [ -n "$tools" ]; then
+            echo "$tools" >> "$GITHUB_PATH"
+          fi
+
+      - name: Compile the platform sources of the runtime
+        shell: bash
+        run: |
+          # The errno and the entropy of the runtime answer where the program runs.
+          mkdir -p build/platform
+          for source in src/runtime/platform/errno.c src/runtime/std/numbers/entropy.c; do
+            name=$(basename "$source" .c)
+            if [ "$RUNNER_OS" = "Windows" ]; then
+              # The shell of the runner turns an option that starts with a slash into a path, so the
+              # compiler takes the same options with a dash and keeps them as they are.
+              MSYS2_ARG_CONV_EXCL='*' cl.exe -nologo -c -O2 "-I$(cygpath -w src/runtime)" \
+                "$(cygpath -w "$source")" "-Fo$(cygpath -w "build/platform/$name.obj")"
+            else
+              cc -c -O2 -Wall -Wextra -Isrc/runtime "$source" -o "build/platform/$name.o"
+            fi
+          done
+
+  frontend-windows:
+    name: Frontend windows-latest
+    runs-on: windows-latest
+    timeout-minutes: 120
+    # The runtime is written for POSIX and the driver links ELF64 objects, so the Windows build stops
+    # before it produces a program. The job keeps the log of the port without failing the run.
+    continue-on-error: true
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+
+      - name: Install the toolchain (Windows)
+        run: |
+          # The image leaves a stale LLVM on the PATH and the package looks installed, so it goes again.
+          choco install -y llvm --force --no-progress
+          llc=$(find '/c/Program Files' '/c/ProgramData/chocolatey' -maxdepth 6 -iname 'llc.exe' -print -quit 2>/dev/null)
+          if [ -z "$llc" ]; then
+            echo "The LLVM tools are missing." >&2
+            ls '/c/Program Files' >&2 || true
+            exit 1
+          fi
+          # The compiler calls llc and opt by name.
+          echo "$(cygpath -w "$(dirname "$llc")")" >> "$GITHUB_PATH"
+
+      - name: Restore the packages of vcpkg (Windows)
+        uses: actions/cache@v4
+        with:
+          path: ${{ runner.temp }}/vcpkg
+          key: vcpkg-x64-windows
+
+      - name: Install the packages of vcpkg (Windows)
+        run: |
+          if [ ! -x "$RUNNER_TEMP/vcpkg/vcpkg.exe" ]; then
+            git clone https://github.com/microsoft/vcpkg "$RUNNER_TEMP/vcpkg"
+            "$RUNNER_TEMP/vcpkg/bootstrap-vcpkg.bat" -disableMetrics
+            "$RUNNER_TEMP/vcpkg/vcpkg.exe" install libuv:x64-windows-static openssl:x64-windows-static sqlite3:x64-windows-static zlib:x64-windows-static
+          fi
+          echo "VCPKG_ROOT=$RUNNER_TEMP/vcpkg" >> "$GITHUB_ENV"
+          # The runtime sources include the headers of these libraries.
+          echo "VCPKG_INCLUDE=$RUNNER_TEMP/vcpkg/installed/x64-windows/include" >> "$GITHUB_ENV"
+          echo "VCPKG_LIB=$RUNNER_TEMP/vcpkg/installed/x64-windows/lib" >> "$GITHUB_ENV"
+
+      - name: Install the project
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -e . pytest
+
+      - name: Set up the tools of Visual Studio (Windows)
+        uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: x64
+
+      - name: Build the native frontend with the reference compiler
+        shell: bash
+        run: |
+          # The tools of Visual Studio name their own headers, and the runtime needs the headers of vcpkg.
+          export INCLUDE="$VCPKG_INCLUDE;$INCLUDE"
+          export LIB="$VCPKG_LIB;$LIB"
+          python -m src.frontend.build build/sigil-frontend
+
+      - name: Report the version
+        shell: bash
+        run: ./build/sigil-frontend.exe --version
+
+      - name: Check an example with the native frontend
+        shell: bash
+        run: |
+          ./build/sigil-frontend.exe check docs/examples/01-basics/02-variables.sl
+          ./build/sigil-frontend.exe check --format=json docs/examples/01-basics/02-variables.sl > /dev/null
+
+      - name: Run the frontend parity suite with the native frontend
+        shell: bash
+        env:
+          SIGIL_NATIVE_FRONTEND: ${{ github.workspace }}/build/sigil-frontend.exe
+        run: |
+          python -m pytest tests/frontend -q \
+            --ignore=tests/frontend/test_native_effect_frames.py \
+            --ignore=tests/frontend/test_native_effect_resumption.py
+
+  standalone:
+    name: Standalone compiler (Linux amd64)
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+
+      - name: Install the pinned toolchain
+        run: |
+          sudo apt-get -o APT::Update::ErrorMode=any update
+          sudo apt-get install -y --no-install-recommends llvm-20 build-essential pkg-config libuv1-dev libssl-dev libsqlite3-dev zlib1g-dev
+          # The compiler calls llc and opt by name.
+          echo "/usr/lib/llvm-20/bin" >> "$GITHUB_PATH"
+
+      - name: Install the project
+        run: python -m pip install --upgrade pip && python -m pip install -e . pytest
+
+      - name: Build the standalone compiler
+        run: |
+          llvm=$(ldconfig -p | awk '$1 ~ /^libLLVM(-20|\.so\.20)/ && !found++ { print $NF }')
+          test -f "$llvm"
+          echo "LLVM_LIBRARY=$llvm" >> "$GITHUB_ENV"
+          python -m src.frontend.build --llvm-library "$llvm" build/sigil-standalone
+
+      - name: Build the runtime archive
+        run: bash src/compiler/bootstrap/build-runtime.sh "$PWD" build/sigil-standalone.runtime.a
+
+      - name: Report the version
+        run: build/sigil-standalone --version
+
+      - name: Build and run an example with the standalone compiler
+        run: |
+          # The driver resolves a relative build directory against the source file.
+          build/sigil-standalone build --build-dir "$PWD/build/ci-example" docs/examples/01-basics/04-operators.sl
+          "$PWD/build/ci-example/04-operators"
+
+      - name: Verify the self-build
+        run: |
+          python -m src.frontend.build --self-host --llvm-library "$LLVM_LIBRARY" build/sigil-stage-two
+          test -x build/sigil-stage-two
+
+      - name: Run the frontend parity suite with the standalone compiler
+        shell: bash
+        env:
+          SIGIL_NATIVE_FRONTEND: ${{ github.workspace }}/build/sigil-standalone
+          SIGIL_NATIVE_CODEGEN: ${{ github.workspace }}/build/sigil-standalone
+          SIGIL_RUNTIME_ARCHIVE: ${{ github.workspace }}/build/sigil-standalone.runtime.a
+        run: |
+          # The standalone compiler has LLVM and links programs, so the whole suite runs here.
+          python -m pytest tests/frontend -q \
+            --ignore=tests/frontend/test_native_effect_frames.py \
+            --ignore=tests/frontend/test_native_effect_resumption.py
+
+      - name: Known gap in the effect frames and resumption
+        shell: bash
+        continue-on-error: true
+        env:
+          SIGIL_NATIVE_FRONTEND: ${{ github.workspace }}/build/sigil-standalone
+          SIGIL_NATIVE_CODEGEN: ${{ github.workspace }}/build/sigil-standalone
+          SIGIL_RUNTIME_ARCHIVE: ${{ github.workspace }}/build/sigil-standalone.runtime.a
+        run: |
+          # The native compiler still differs from the reference on effects (issue #466).
+          python -m pytest tests/frontend/test_native_effect_frames.py \
+            tests/frontend/test_native_effect_resumption.py -q --tb=no -rf
+
+  cross-aarch64:
+    name: Cross build (aarch64-linux-gnu)
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+
+      - name: Install the cross toolchain
+        run: |
+          sudo apt-get -o APT::Update::ErrorMode=any update
+          sudo apt-get install -y --no-install-recommends llvm-20 build-essential pkg-config gcc-aarch64-linux-gnu qemu-user libuv1-dev libssl-dev libsqlite3-dev zlib1g-dev
+          # The runtime of the target needs the headers of these libraries for the target.
+          sudo dpkg --add-architecture arm64
+          sudo apt-get -o APT::Update::ErrorMode=any update
+          sudo apt-get install -y --no-install-recommends libuv1-dev:arm64 libssl-dev:arm64 libsqlite3-dev:arm64 zlib1g-dev:arm64
+          echo "/usr/lib/llvm-20/bin" >> "$GITHUB_PATH"
+
+      - name: Install the project
+        run: python -m pip install --upgrade pip && python -m pip install -e . pytest
+
+      - name: Build the standalone compiler
+        run: |
+          # The compiler needs the AArch64 backend of LLVM, and every library carries the
+          # backends it was built with. The library of the distribution usually has it;
+          # when it does not, the one of apt.llvm.org does.
+          llvm=$(ldconfig -p | awk '$1 ~ /^libLLVM(-20|\.so\.20)/ && !found++ { print $NF }')
+          test -f "$llvm"
+          if ! nm -D --defined-only "$llvm" 2>/dev/null | grep -q LLVMInitializeAArch64TargetInfo; then
+            codename=$(lsb_release -cs)
+            wget -qO- https://apt.llvm.org/llvm-snapshot.gpg.key | sudo tee /etc/apt/trusted.gpg.d/llvm.asc > /dev/null
+            echo "deb http://apt.llvm.org/$codename/ llvm-toolchain-$codename-20 main" | sudo tee /etc/apt/sources.list.d/llvm20.list > /dev/null
+            sudo apt-get -o APT::Update::ErrorMode=any update
+            sudo apt-get install -y --no-install-recommends libllvm20
+            llvm=/usr/lib/llvm-20/lib/libLLVM.so.20.1
+            test -f "$llvm"
+          fi
+          echo "LLVM_LIBRARY=$llvm" >> "$GITHUB_ENV"
+          python -m src.frontend.build --llvm-library "$llvm" build/sigil-standalone
+
+      - name: Build the runtime archive for the target
+        run: |
+          # The headers of the target come first, because OpenSSL keeps the configuration
+          # of the architecture in its own headers.
+          CC=aarch64-linux-gnu-gcc AR=aarch64-linux-gnu-ar \
+            SIGIL_RUNTIME_CFLAGS=-I/usr/include/aarch64-linux-gnu \
+            PKG_CONFIG_PATH=/usr/lib/aarch64-linux-gnu/pkgconfig:/usr/share/pkgconfig \
+            bash src/compiler/bootstrap/build-runtime.sh "$PWD" build/sigil-standalone.runtime.a
+
+      - name: Build a program for the target
+        run: |
+          SIGIL_RUNTIME_ARCHIVE="$PWD/build/sigil-standalone.runtime.a" \
+            build/sigil-standalone build --build-dir "$PWD/build/ci-cross" --keep-intermediates \
+            --target aarch64-linux-gnu docs/examples/01-basics/04-operators.sl
+
+      - name: Check the object of the target
+        run: |
+          # The object carries the machine of the target: 183 is AArch64, 62 is x86-64.
+          readelf -h "$PWD/build/ci-cross/04-operators.o" | grep -E "Machine|Class"
+          readelf -h "$PWD/build/ci-cross/04-operators.o" | grep -q "AArch64"
+
+      - name: Check the program and run it
+        run: |
+          file "$PWD/build/ci-cross/04-operators"
+          qemu-aarch64 -L /usr/aarch64-linux-gnu "$PWD/build/ci-cross/04-operators"
+
+  standalone-macos:
+    name: Standalone compiler (macOS)
+    runs-on: macos-latest
+    timeout-minutes: 120
+    if: ${{ github.event_name == 'workflow_dispatch' && inputs.tier_c }}
+    steps:
+      - name: Explain
+        run: |
+          echo "The native driver still links only ELF64 objects with GNU ld flags." >&2
+          echo "See docs/development/native-frontend.md for the porting points." >&2
+          exit 1
+
+  standalone-windows:
+    name: Standalone compiler (Windows)
+    runs-on: windows-latest
+    timeout-minutes: 120
+    if: ${{ github.event_name == 'workflow_dispatch' && inputs.tier_c }}
+    steps:
+      - name: Explain
+        run: |
+          echo "The native driver still links only ELF64 objects and uses POSIX file calls." >&2
+          echo "See docs/development/native-frontend.md for the porting points." >&2
+          exit 1
