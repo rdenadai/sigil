@@ -141,13 +141,20 @@ checksums.
 
 The workflow builds the compiler twice, as the nightly bundle of the CI does:
 the seed with the reference compiler, and the release with the seed itself,
-so the archive does not carry the reference. It installs the archive and runs
-a program with it before publishing it. The release carries
-`sigil-linux-x86_64.tar.gz`, `install-bundle.sh` and `SHA256SUMS`.
+so the archive does not carry the reference. It installs the archive, runs a
+program and the [downstream checks](test-installed.sh) with it before
+publishing it. The release carries `sigil-linux-x86_64.tar.gz`,
+`install-bundle.sh` and `SHA256SUMS`.
 
-The workflow publishes with the token of the repository. It reads
-`secrets.GITHUB_TOKEN`, which the runner provides, and falls back to
-`secrets.SIGIL_FORGEJO_TOKEN` when the repository has one.
+The tag without its leading `v` must be the version that `sigil --version`
+prints, which is the one in `pyproject.toml`. A release that already has
+assets is never changed, because [release.txt](release.txt) pins their
+SHA-256; a release without assets is completed. After an upload that stopped
+half way, delete the assets by hand or publish under a new tag.
+
+The workflow publishes with `secrets.SIGIL_FORGEJO_TOKEN` when the repository
+has one, and otherwise with `secrets.GITHUB_TOKEN`, which the runner
+provides.
 
 The job ends by printing the values that [release.txt](release.txt) carries,
 so the next build of the compiler installs the release just published:
