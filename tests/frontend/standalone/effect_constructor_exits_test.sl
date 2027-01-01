@@ -20,7 +20,7 @@ test 'an early constructor return completes only its own resumption':
             let a: string = resume true
             let b: string = resume false
             abort `{a}, {b}`
-    assert_eq(found, 'start x, start x end')
+    assert found == 'start x, start x end'
 
 effect Request:
     fn get(n: int32) -> int32:
@@ -41,4 +41,4 @@ test 'the second optional default sees the answer of its own branch':
                 let second = resume 3
                 return first + second
             return resume n + 10
-    assert_eq(result, 25)
+    assert result == 25

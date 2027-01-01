@@ -194,9 +194,9 @@ def test_generated_values(tmp_path: Path) -> None:
     program.write_text("""from std.formats.json import Json
 
 test 'a copy is equal'(value: Json, fields: map[string, Json], items: list[Json]):
-    assert_eq(value.clone(), value)
-    assert_eq(fields.clone(), fields)
-    assert_eq(string(items), string(items.clone()))
+    assert value.clone() == value
+    assert fields.clone() == fields
+    assert string(items) == string(items.clone())
 """)
     result = compile_program(program, tmp_path / "build", "--test")
     assert result.returncode == 0, result.stdout + result.stderr

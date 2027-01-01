@@ -92,7 +92,7 @@
                     return ''
                 if not self.expand_spread(argument, arguments):
                     return ''
-            else if argument.kind != 'SourceEnd':
+            else:
                 arguments.append(argument)
         let type_count = signature.generics.names.len()
         if type_count == 0:

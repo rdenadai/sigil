@@ -156,8 +156,8 @@ LLVM trap. `byte(x)` traps outside `0..255`.
 
 Conditional abort. If the condition is true, control flows to the next
 statement. If false, prints `assertion failed:`, the assertion's source
-text, and its location to stderr, then aborts. `assert_eq` and `assert_ne`
-from [SEP-037](037-test-runner.md) also print both compared values.
+text, and its location to stderr, then aborts. The report of a comparison and
+`assert value matches pattern` are in [SEP-122](122-unified-test-api.md#assertions-and-diagnostics).
 
 ```sigil
 fn main() -> None:
@@ -281,3 +281,8 @@ fn main() -> None:
 
 - Corrected the iteration rule for classes to match SEP-058.
 - Linked the accepted `abs` and division changes of SEP-095.
+
+### Update — 2027-01-01
+
+- [SEP-122](122-unified-test-api.md) replaces `assert_eq`, `assert_ne` and
+  `assert_matches` with forms of `assert`.

@@ -13,6 +13,7 @@ import pytest
 
 from src.properties.runner import ATTEMPT_SECONDS, CASE_SECONDS
 from tests.e2e.native_harness import (
+    NATIVE_ONLY,
     ASAN_OPTIONS,
     E2E_SKIP,
     ROOT,
@@ -36,10 +37,10 @@ fn reversed(items: list[int64]) -> list[int64]:
     return out
 
 test 'reverse twice'(items: list[int64]):
-    assert_eq(reversed(reversed(items)), items)
+    assert reversed(reversed(items)) == items
 
 test 'reverse once'(items: list[int64]):
-    assert_eq(reversed(items), items)
+    assert reversed(items) == items
 
 # Drops one of two equal neighbors, as a sort that builds a set would.
 fn wrong_sort(items: list[int32]) -> list[int32]:
@@ -52,7 +53,7 @@ fn wrong_sort(items: list[int32]) -> list[int32]:
 
 test 'sort keeps every element'(items: list[int32]):
     let count = items.len()
-    assert_eq(wrong_sort(items).len(), count)
+    assert wrong_sort(items).len() == count
 
 test 'overflow'(number: int32):
     assert number + 1 > number
@@ -70,7 +71,7 @@ fn parse(text: string) -> int64:
     return number
 
 test 'a parser reads what is written'(number: int64 from perform Draw.int64(-100000, 100000)):
-    assert_eq(parse(`{number}`), number)
+    assert parse(`{number}`) == number
 
 test 'a text has no quote'(text: string):
     assert not text.contains('\\'')
@@ -116,7 +117,9 @@ def test_known_bugs_give_small_counterexamples(tmp_path: Path) -> None:
 
 
 def test_the_report_shows_the_case_and_how_to_run_it_again(tmp_path: Path) -> None:
-    source = "test 'it''s small'(a: int32, b: string):\n    print('seen')\n    assert a < 7\n".replace("''s", "s")
+    source = "test 'it''s small'(a: int32, b: string):\n    print('seen')\n    assert a < 7 and true\n".replace(
+        "''s", "s"
+    )
     result = run(tmp_path, source)
     assert result.returncode == 1, result.stderr
     program = tmp_path / "program.sl"
@@ -131,7 +134,7 @@ def test_the_report_shows_the_case_and_how_to_run_it_again(tmp_path: Path) -> No
         "--- stdout ---",
         "seen",
         "--- stderr ---",
-        "assertion failed: assert a < 7",
+        "assertion failed: assert a < 7 and true",
         f"  --> {shown}:3:5",
         "killed by signal SIGABRT",
     ]
@@ -337,7 +340,7 @@ fn elapsed(start: int32) -> int32 & {Clock}:
 test 'effects'(start: int32 from small()):
     let seconds: int32 = handle elapsed(start):
         effect Clock.now() => resume 25
-    assert_eq(seconds, 25 - start)
+    assert seconds == 25 - start
 """
 
 
@@ -440,7 +443,17 @@ test 'dice'(roll: int32 from dice()):
     assert results(tmp_path, source)["dice"]["status"] == "pass"
 
 
-@pytest.mark.parametrize("file", sorted((ROOT / "tests/properties").glob("*_test.sl")), ids=lambda path: path.stem)
+# These use `assert value matches pattern`, which the Python reference does not have.
+NATIVE_PROPERTIES = {"collections_test", "std_test"}
+
+
+@pytest.mark.parametrize(
+    "file",
+    [
+        pytest.param(path, id=path.stem, marks=[NATIVE_ONLY] if path.stem in NATIVE_PROPERTIES else [])
+        for path in sorted((ROOT / "tests/properties").glob("*_test.sl"))
+    ],
+)
 def test_the_builtin_types_and_std_modules_keep_their_properties(tmp_path: Path, file: Path) -> None:
     ran = compile_program(file, tmp_path / "build", "--test", "--cases", "300", "--seed", "1")
     assert ran.returncode == 0, ran.stdout + ran.stderr

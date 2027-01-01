@@ -131,6 +131,10 @@
         if node.kind == 'TernaryExpression':
             self.ternary_expression(node, position)
             return
+        if node.kind == 'AssertStatement':
+            for child in node.children:
+                self.expression(child, 'read')
+            return
         if node.kind == 'ChainedComparisonExpression':
             self.chained_comparison(node)
             return

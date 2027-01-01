@@ -4,7 +4,7 @@ from pathlib import Path
 
 import pytest
 
-from tests.e2e.native_harness import run_program, run_with_asan
+from tests.e2e.native_harness import NATIVE_ONLY, run_program, run_with_asan
 
 # Coverage: docs/examples/03-advanced/16e-text-of-values.sl
 
@@ -157,7 +157,7 @@ fn main() -> None:
     print(l)
     print(n.name())
     print(m.age)
-    assert_eq(n, n)
+    assert n == n
 """,
         """\
 C
@@ -374,6 +374,7 @@ fn main() -> None:
     )
 
 
+@NATIVE_ONLY
 def test_an_assertion_in_a_generic_body_shows_the_object_behind_a_protocol(tmp_path: Path) -> None:
     result = run_program(
         tmp_path,
@@ -386,7 +387,7 @@ class D:
     pub fn to_string(self) -> string:
         return 'dog'
 fn same[T](a: T, b: T) -> None:
-    assert_eq(a, b)
+    assert a == b
 fn main() -> None:
     let a: N = D()
     let b: N = D()

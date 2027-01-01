@@ -53,8 +53,8 @@ fn pair() -> None:
 
 test 'correct':
     unsafe:
-        assert_eq(past(2), 7)
-        assert_eq(shift(3), 8)
+        assert past(2) == 7
+        assert shift(3) == 8
 
 test 'freed':
     unsafe:
@@ -88,7 +88,7 @@ test 'cycle and leak':
         leak()
 
 test 'assertion':
-    assert_eq(1, 2)
+    assert 1 == 2
 
 test 'property'(index: int32):
     if index >= 0:
@@ -106,7 +106,7 @@ EXPECTED = {
     "allowed cycle": (0, ""),
     # The leak checker does not count the objects of the cycle.
     "cycle and leak": (99, "SUMMARY: AddressSanitizer: 100 byte(s) leaked in 1 allocation(s)."),
-    "assertion": (-6, "assertion failed: assert_eq(1, 2)"),
+    "assertion": (-6, "assertion failed: assert 1 == 2"),
     "property": (99, "first.c:7 in past"),
 }
 

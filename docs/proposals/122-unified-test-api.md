@@ -13,9 +13,11 @@ related: [013, 014, 022, 024, 025, 039, 041, 047, 055, 110]
 # A Unified Test API
 
 > **Status:** partial. Accepted on 2026-12-29. The native compiler has
-> [test dependencies](#test-dependencies); the rest is pending.
+> [test dependencies](#test-dependencies) and the
+> [assertion statement](#assertions-and-diagnostics); the rest is pending.
 
-**Guide:** [Injection in tests](../lang/02-intermediate/12-injection.md#tests).
+**Guide:** [Assertions](../lang/02-intermediate/09-testing.md#assertions) and
+[injection in tests](../lang/02-intermediate/12-injection.md#tests).
 
 ## Motivation
 
@@ -201,9 +203,14 @@ or at module initialization.
 
 - `assert condition` requires a Boolean. `assert actual matches pattern`
   reuses the existing pattern checker, including wildcards, enums and
-  records. Pattern bindings do not escape the assertion.
-- An optional string literal supplies context on failure. Keep the original
-  assertion text and location even when a message is present.
+  records. Pattern bindings do not escape the assertion. It takes no guard and
+  its pattern cannot perform an effect. `matches` is not reserved elsewhere.
+- An assertion is a statement. It can also be the arm of a statement `match`,
+  as in `Ok(x) => assert x == 6`. It is not the value of a `match` expression
+  or the body of a lambda.
+- An optional plain string literal supplies context on failure. An
+  interpolated template is an error, so that a message never runs code. Keep
+  the original assertion text and location even when a message is present.
 - Evaluate each expression once in ordinary order. Preserve short circuiting,
   comparison chains, literal typing and overload selection. Never evaluate a
   skipped branch, rerun a call or move a value solely to print a diagnostic.
@@ -212,6 +219,12 @@ or at module initialization.
   differing index and a bounded excerpt when available. Use the existing
   safe value renderer, falling back to the type for opaque values. Format
   details only on failure. Apply the same rules in optimized builds.
+- A comparison chain reports the first pair that fails and does not evaluate
+  the operands after it. A condition joined by `and`, `or` or `not` reports no
+  operands.
+- A value is cut after 200 characters. A first difference is shown for a
+  failed `==` between two strings or two lists, with at most 40 characters of
+  each side. String indices count characters.
 
 For the deliberately incorrect refund row, a report includes
 
@@ -661,21 +674,20 @@ For a dependency cycle, show the path, for example `client -> db -> client`.
 
 ## Migration
 
-Use only `assert` in the public testing guide once this design ships.
+The public testing guide uses only `assert`.
 
-| Existing builtin | Replacement |
+| Removed builtin | Replacement |
 | --- | --- |
 | `assert_eq(a, b)` | `assert a == b` |
 | `assert_ne(a, b)` | `assert a != b` |
 | `assert_matches(x, Ok(_))` | `assert x matches Ok(_)` |
 
-First ship equivalent diagnostics and migrate the repository's own code,
-examples and snapshot proposal examples. Then warn on resolved legacy
-builtins with a source fix where safe. Remove those builtins at the next
-breaking release following the warning period. Never rewrite a user-defined function with the same name.
-Parenthesize operands as needed and preserve evaluation order. Require
-manual review when a call occurs in expression position or when operator
-semantics differ. This transition also covers uses outside tests.
+The native compiler removed the three builtins in the change that shipped the
+assertion statement, after the repository's own code, examples and proposals
+were migrated. There is no warning period and no source fix, because the
+language has no users outside the repository. The names are free for a program
+to declare. Parenthesize operands as needed: `await` and `try` take everything
+after them. A plain `assert x == None` narrows `x` for the code after it.
 
 ## Implementation notes
 
@@ -695,8 +707,8 @@ semantics differ. This transition also covers uses outside tests.
    cleanup. Merge against source identities rather than binary addresses.
    Keep instrumented artifacts separate in build caches. Disabled coverage
    emits no probes, buffers or reports. Coverage must coexist with ASan.
-5. Update the guide, examples, linter and migration diagnostics. Apply
-   matching behavior to supported frontends and native code paths.
+5. Update the guide, examples and linter. The Python reference compiler
+   keeps the removed builtins and gets no new syntax.
    No Python testing library or additional native dependency is required.
 
 ## Performance and memory
@@ -815,3 +827,12 @@ the migration, failure handling, coverage and runner checks pass.
   `conftest.sl` with shared providers and generators, and coverage. Until then
   these attributes are compile errors, and a provider that is only in
   `conftest.sl` is unknown.
+
+### Update — 2027-01-01
+
+- Shipped the assertion statement in the native compiler: `matches`, the
+  optional message, the failure reports and assertions as arms of a statement
+  `match`. Added the rules for chains, caps and interpolated messages.
+- Removed `assert_eq`, `assert_ne` and `assert_matches` without the warning
+  period and the source fix that the migration section required, because nobody
+  uses Sigil yet. Compatibility: a call of one of them no longer compiles.

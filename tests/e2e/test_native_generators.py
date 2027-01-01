@@ -195,7 +195,7 @@ def test_abort_inside_a_generator_stops_the_program(tmp_path: Path) -> None:
         tmp_path,
         """fn picks(values: list[int32]) -> Iterator[int32]:
     for value in values:
-        assert_ne(value, 8)
+        assert value != 8
         yield value
 
 fn main() -> Result[None, PipelineError]:
@@ -208,7 +208,7 @@ fn main() -> Result[None, PipelineError]:
 
     assert result.returncode == -6
     assert result.stdout == "7\n"
-    assert result.stderr.startswith("assertion failed: assert_ne(value, 8)")
+    assert result.stderr.startswith("assertion failed: assert value != 8")
 
 
 @E2E_SKIP

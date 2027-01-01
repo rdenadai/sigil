@@ -71,7 +71,7 @@ These protocols need no declaration and no import:
 |---|---|---|
 | `Stringable` | `to_string(self) -> string` | `print(x)`, `string(x)`, `` `{x}` `` |
 | `Sized` | `len(self) -> int64` | `len(x)` |
-| `Equatable` | `equals(self, other: Self) -> bool` | `==`, `!=`, `in`, `contains`, `assert_eq` |
+| `Equatable` | `equals(self, other: Self) -> bool` | `==`, `!=`, `in`, `contains`, `assert a == b` |
 | `Hashable` | `hash(self) -> int64`, and `equals` | `hash(x)`, set elements, map keys |
 | `Comparable` | `compare(self, other: Self) -> int32` | `<`, `<=`, `>`, `>=`, `min`, `max`, `list.sort` |
 | `Cloneable` | `clone(self) -> Self` | `clone(x)` |
@@ -152,7 +152,7 @@ fn main() -> None:
 ```
 
 - `equals` works everywhere values are compared: in `==`, `!=`, `in`, `contains`,
-  `remove`, `assert_eq`, and inside lists, tuples, records, enums, and `Option`.
+  `remove`, `assert a == b`, and inside lists, tuples, records, enums, and `Option`.
 - `is` still asks whether two names hold the same object.
 - Equal objects must have equal hashes. A class with `equals` and no `hash` cannot be
   a key, and a `hash` without `equals` is an error. Declare `hash` in the class that

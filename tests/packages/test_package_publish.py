@@ -125,7 +125,7 @@ def test_publish_to_a_named_registry_clones_it(tmp_path: Path, git_package: Call
 
 def test_publish_with_tests_stops_when_a_test_fails(tmp_path: Path, git_package: Callable[..., Path], capsys) -> None:
     index = make_index(tmp_path / "index")
-    failing = {"ops.sl": "fn one() -> int32:\n    return 1\n\ntest 'one is two':\n    assert_eq(one(), 2)\n"}
+    failing = {"ops.sl": "fn one() -> int32:\n    return 1\n\ntest 'one is two':\n    assert one() == 2\n"}
     flaky = git_package("flaky", failing, tag="v0.1.0")
     assert sigil(["publish", str(flaky), "--index", str(index), "--git", f"https://example.invalid/{flaky.name}"]) == 0
     git(index, "reset", "--quiet", "--hard", "HEAD~1")

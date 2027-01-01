@@ -103,13 +103,9 @@
             let body = try self.block(token, function_body, depth, 'loop')
             return Ok(Node('ForStatement', '', token, [Node('ForBindings', '', token, bindings), iterable, Node('Block', '', token, body)]))
         if token.kind == 'ASSERT':
-            let _ = self.advance()
-            if not expression_start(self.peek().kind):
-                return Err(ParseIssue { message: 'assert requires a condition', token: token })
-            let expr = try self.expression(1, 0)
-            let end = Node('SourceEnd', '', self.tokens.get(self.position - 1), [])
-            try self.line_end(expr)
-            return Ok(Node('AssertStatement', token.kind, token, [expr, end]))
+            let statement = try self.assertion()
+            try self.line_end(statement.children.get(0))
+            return Ok(statement)
         if token.kind == 'BREAK' or token.kind == 'CONTINUE':
             let _ = self.advance()
             try self.line_end()

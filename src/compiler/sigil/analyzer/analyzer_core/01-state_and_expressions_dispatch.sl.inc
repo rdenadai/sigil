@@ -122,6 +122,10 @@
             return self.pipe_type(node, expected)
         if node.kind == 'AssertMatchesCall':
             return self.assertion_pattern(node)
+        # The arm of a statement match can be an assertion.
+        if node.kind == 'AssertStatement':
+            let _ = self.statement(node)
+            return 'none'
         if node.kind == 'CastExpression':
             return self.cast_expression(node)
         if node.kind == 'IndexedCall':

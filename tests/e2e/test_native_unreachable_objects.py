@@ -78,7 +78,7 @@ test 'one case leaves them'(size: int32):
 
 test 'its own failure':
     let a = pair()
-    assert_eq(a.name, 'b')
+    assert a.name == 'b'
 
 fn numbers(node: Node) -> Iterator[int32]:
     try:

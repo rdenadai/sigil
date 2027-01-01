@@ -22,11 +22,9 @@ A built-in can only be called. Its name alone, as in `let f = len` or
 | `abs(value)` | `(numeric) -> numeric` | Preserves the numeric type. |
 | `min(a, b)` / `max(a, b)` | `(T, T) -> T` | The smaller or larger of two values of one type: numbers, strings, characters, tuples of them, or objects [with `compare`](../03-advanced/02-protocols.md#order). The first when they have the same place. A number literal takes the type of the other value. |
 | `range(...)` | `range(stop)`, `range(start, stop[, step])` | Creates an integer range for iteration. Arguments are `int32` or `int64`; one `int64` argument makes an `int64` range. |
-| `assert(condition)` | `(bool) -> None` | Aborts when the condition is false, after printing the assertion's source text and location to stderr. |
-| `assert_eq(actual, expected)` / `assert_ne(actual, expected)` | `(T, T) -> None` | Compares like `==` or `!=`; on failure prints the source text, location, and both values, then aborts. See [Testing](../02-intermediate/09-testing.md). |
+| `assert condition` / `assert value matches pattern` | a statement | Aborts when the check fails, after printing the source text, the location and the values of a comparison to stderr. See [Testing](../02-intermediate/09-testing.md#assertions). |
 | `iter(source)` / `next(iterator)` | `(source) -> Iterator[T]`, `(Iterator[T]) -> Result[Option[T], PipelineError]` | Read a sequence one value at a time. See [Iterators](../04-expert/07-iterators.md). |
 | `transform`, `filter`, `skip`, `take`, `to_list`, `reduce`, `each` | | The stages of a lazy pipeline. See [Lazy pipelines](../04-expert/07-iterators.md#stages). |
-| `assert_matches(value, pattern)` | `(T, pattern) -> None` | Checks a value against a `match` pattern. See [Testing](../02-intermediate/09-testing.md#assertions). |
 | `spawn(task)` / `cancel(task)` | `(Task[T]) -> Task[T]`, `(Task[T]) -> None` | Start or stop a Task. See [Async](../04-expert/02-async.md). |
 
 Numeric and string conversions use type-call syntax such as `int(value)` or

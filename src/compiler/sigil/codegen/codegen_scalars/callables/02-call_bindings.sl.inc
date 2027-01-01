@@ -79,7 +79,7 @@
         let position: int64 = 0
         for index in 0..node.children.len():
             let part = node.children.get(index)
-            if part.kind in ['SourceEnd', 'TypeArguments'] or node.kind == 'IndexedCall' and index == node.children.len() - 1:
+            if part.kind == 'TypeArguments' or node.kind == 'IndexedCall' and index == node.children.len() - 1:
                 continue
             if part.kind == 'SpreadExpression':
                 let source = part.children.get(0)

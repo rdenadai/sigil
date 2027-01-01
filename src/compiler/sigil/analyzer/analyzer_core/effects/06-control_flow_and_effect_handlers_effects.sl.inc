@@ -64,7 +64,7 @@
             self.effect_coverage.get(self.effect_coverage.len() - 1).suspension(token)
         let assertion = self.asserting_pattern
         if assertion is Token:
-            self.error(assertion, 'E0375', 'An assert_matches pattern cannot perform an effect; bind the value with let first')
+            self.error(assertion, 'E0375', 'The pattern of an assertion cannot perform an effect; bind the value with let first')
             return false
         let current = self.current_signature
         if current is None and self.current_class != '' and self.collecting_effects is None:

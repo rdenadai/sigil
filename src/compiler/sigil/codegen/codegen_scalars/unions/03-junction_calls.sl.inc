@@ -50,7 +50,7 @@
                 for index in 0..first.parameters.len():
                     identity.append(index)
                 return identity
-            if part.kind in ['SourceEnd', 'TypeArguments']:
+            if part.kind == 'TypeArguments':
                 continue
             if part.kind == 'NamedArgument':
                 supplied.add(first.parameter_index(part.value))
@@ -68,7 +68,7 @@
         let position: int64 = 0
         for index in 0..node.children.len():
             let argument = node.children.get(index)
-            if (argument.kind in ['SourceEnd', 'TypeArguments'] or
+            if (argument.kind == 'TypeArguments' or
                 (node.kind == 'IndexedCall' and index == node.children.len() - 1)):
                 continue
             if argument.kind == 'SpreadExpression':

@@ -25,14 +25,14 @@ test 'one int64 and its neighbors'(a: int8, b: int64, c: byte):
     assert a != int8(-77) or b != -9000000000000000007 or c != byte(131)
 
 test 'one bool'(a: bool, b: int32):
-    assert_ne(a and b == 7654321, true)
+    assert (a and b == 7654321) != true
 
 test 'a refinement'(a: Odd):
-    assert_ne(int32(a), 7654325)
+    assert int32(a) != 7654325
 
 test 'the second counterexample'(a: int32):
-    assert_ne(a, 1234567)
-    assert_ne(a, -7654321)
+    assert a != 1234567
+    assert a != -7654321
 
 test 'overflow'(a: int32):
     assert a - 3 < a
@@ -67,7 +67,7 @@ def test_what_random_values_do_not_find(tmp_path: Path) -> None:
 
 
 def test_the_next_run_starts_with_it(tmp_path: Path) -> None:
-    source = "test 'one'(a: int32):\n    assert_ne(a, 7654321)\n"
+    source = "test 'one'(a: int32):\n    assert a != 7654321\n"
     ran = run(tmp_path, source, "--verify", seed=None)
     assert "property failed on a counterexample of the solver\ncounterexample: a = 7654321\n" in ran.stdout
     assert "--filter=one\n" in ran.stdout

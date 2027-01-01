@@ -12,7 +12,7 @@ fn is_close(found: Option[float64], wanted: float64) -> bool:
 
 fn check(one: fuzzy.Curve, values: list[float64], wanted: list[float64]) -> None:
     for index in 0..values.len():
-        assert_eq(one.at(values.get(index)), wanted.get(index))
+        assert one.at(values.get(index)) == wanted.get(index)
 
 fn fan(steps: int64 = 200) -> fuzzy.Controller[Room]:
     let warm = fuzzy.rises(20, 30)
@@ -37,27 +37,27 @@ test 'a side can be a wall':
 
 test 'bell':
     let bell = fuzzy.bell(4, 1.5)
-    assert_eq(bell.at(4), 1.0)
+    assert bell.at(4) == 1.0
     assert(is_close(bell.at(1), 0.1353352832366127))
     assert(is_close(bell.at(2), 0.41111229050718745))
-    assert_eq(bell.at(1), bell.at(7))
+    assert bell.at(1) == bell.at(7)
 
 test 'a matrix keeps its shape':
     let half = fuzzy.rises(0, 2)
-    assert_eq(half.over(m![[0.0, 1.0], [2.0, 3.0]]), m![[0.0, 0.5], [1.0, 1.0]])
-    assert_eq(half.over(m![[0.0, 1.0], [2.0, 3.0]].transpose()), m![[0.0, 1.0], [0.5, 1.0]])
+    assert half.over(m![[0.0, 1.0], [2.0, 3.0]]) == m![[0.0, 0.5], [1.0, 1.0]]
+    assert half.over(m![[0.0, 1.0], [2.0, 3.0]].transpose()) == m![[0.0, 1.0], [0.5, 1.0]]
 
 test 'combining':
-    assert_eq(fuzzy.both(0.25, 0.75), 0.25)
-    assert_eq(fuzzy.either(0.25, 0.75), 0.75)
-    assert_eq(fuzzy.opposite(0.25), 0.75)
+    assert fuzzy.both(0.25, 0.75) == 0.25
+    assert fuzzy.either(0.25, 0.75) == 0.75
+    assert fuzzy.opposite(0.25) == 0.75
 
 test 'center':
     assert(is_close(fuzzy.center([0, 1, 3, 4], [0, 1, 0.5, 0.25]), 1.8771929824561402))
-    assert_eq(fuzzy.center([2, 4], [1, 1]), 3.0)
-    assert_eq(fuzzy.center([2, 4], [0, 0]), None)
-    assert_eq(fuzzy.center([2], [1]), None)
-    assert_eq(fuzzy.center([], []), None)
+    assert fuzzy.center([2, 4], [1, 1]) == 3.0
+    assert fuzzy.center([2, 4], [0, 0]) == None
+    assert fuzzy.center([2], [1]) == None
+    assert fuzzy.center([], []) == None
 
 test 'decide':
     let one = fan()
@@ -68,8 +68,8 @@ test 'decide':
     assert(is_close(one.decide(Room { heat: 20, wet: 65 }), 16.66666666666667))
 
 test 'nothing applies':
-    assert_eq(fan().decide(Room { heat: 35, wet: 10 }), None)
-    assert_eq(fuzzy.Controller[Room](0, 1).decide(Room { heat: 0, wet: 0 }), None)
+    assert fan().decide(Room { heat: 35, wet: 10 }) == None
+    assert fuzzy.Controller[Room](0, 1).decide(Room { heat: 0, wet: 0 }) == None
 
 test 'the inputs can be a list':
     let one = fuzzy.Controller[list[float64]](-10, 10, steps=2)

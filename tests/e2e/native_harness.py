@@ -86,6 +86,11 @@ E2E_SKIP = pytest.mark.skipif(
     reason="native compiler toolchain is required",
 )
 
+# For what the Python reference does not have, such as `assert value matches pattern` and its reports.
+NATIVE_ONLY = pytest.mark.skipif(
+    not os.environ.get("SIGIL_STANDALONE_E2E"), reason="needs the Sigil compiler (SIGIL_STANDALONE_E2E)"
+)
+
 
 ASAN_LOG_ENV = "SIGIL_ASAN_LOG"
 TSAN_FLAGS = ("-fsanitize=thread", "-pthread")

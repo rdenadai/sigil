@@ -186,7 +186,7 @@ fn main():
     assert execution.stdout == "9\n10\ntrue\ntrue\nfalse\n8\n16\n"
     if invalid_bounds:
         assert execution.returncode != 0
-        assert execution.stderr == "assertion failed: assert(low <= high)\n  --> <std>/numbers/math.sl:17:5\n"
+        assert execution.stderr.startswith("assertion failed: assert(low <= high)\n  --> <std>/numbers/math.sl:17:5\n  left:  ")
     else:
         assert (execution.returncode, execution.stderr) == (0, "")
 

@@ -97,6 +97,9 @@
         let kind = node.kind
         if kind == 'CallExpression':
             return self.call(node)
+        if kind == 'AssertStatement':
+            try self.assertion(node)
+            return Ok(None)
         if kind == 'MatchExpression':
             return self.matching(node, true)
         if kind == 'MatchStatement':

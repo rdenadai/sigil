@@ -40,7 +40,6 @@ from tests.frontend.native_check import run_check
         pytest.param("let x = make[string]\n", id="unknown-specialization"),
         pytest.param("fn main():\n    let r = any(1, 2).nothing()\n", id="junction-without-member"),
         pytest.param("fn main():\n    return match c:\n        _ => 3\n", id="match-unknown-subject"),
-        pytest.param("assert_matches(parse(1), Ok(7))\n", id="pattern-unknown-subject"),
         pytest.param("@verify()\nfn half(x: int32) -> int32:\n    return x\n", id="unknown-decorator-call"),
         pytest.param("@log\n@trace\nfn f():\n    print(1)\n", id="two-unknown-decorators"),
         pytest.param("let x: Worker[Found] = 1\n", id="inner-type-first"),

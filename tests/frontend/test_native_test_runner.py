@@ -276,15 +276,15 @@ def test_standalone_reports_comparison_operands_and_match_pattern(
     return value
 
 test 'passes':
-    assert_eq([1, 2], [1, 2])
-    assert_eq(None, None)
-    assert_matches((7, 'same'), (7, same))
+    assert [1, 2] == [1, 2]
+    assert None == None
+    assert (7, 'same') matches (7, same)
 
 test 'comparison':
-    assert_eq(observe('actual'), observe('expected'))
+    assert observe('actual') == observe('expected')
 
 test 'pattern':
-    assert_matches((7, 'actual'), (8, _))
+    assert (7, 'actual') matches (8, _)
 """,
         encoding="utf-8",
     )
@@ -293,8 +293,8 @@ test 'pattern':
     passed, comparison, pattern = json.loads(result.stdout)["results"]
     assert passed["status"] == "pass"
     assert comparison["stdout"] == "actual\nexpected\n"
-    assert "assertion failed: assert_eq(observe('actual'), observe('expected'))\n" in comparison["stderr"]
-    assert comparison["stderr"].endswith("  left:  actual\n  right: expected\n")
+    assert "assertion failed: assert observe('actual') == observe('expected')\n" in comparison["stderr"]
+    assert "  left:  actual\n  right: expected\n  first difference at index 0: " in comparison["stderr"]
     assert pattern["stderr"].endswith("  value:   (7, actual)\n  pattern: (8, _)\n")
 
 
@@ -619,7 +619,7 @@ def test_standalone_property_executes_a_solver_candidate_before_random_cases(
     source = tmp_path / "property.sl"
     source.write_text(
         """test 'edge'(value: int32):
-    assert_ne(value, 7654321)
+    assert value != 7654321
 
 test 'recheck'(value: int32):
     assert value != 7654322

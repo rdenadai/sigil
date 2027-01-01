@@ -39,11 +39,11 @@ pure fn as_json(rows: list[list[string]]) -> list[list[Json]]:
 
 test 'rows that were written read back equal'(rows: list[list[string]] from some_rows(), separator: string from delimiter()):
     let text = csv.dump_rows(as_json(rows), separator) |> text_of()
-    assert_eq(csv.parse_rows(text, separator) |> rows_of(), rows)
+    assert (csv.parse_rows(text, separator) |> rows_of()) == rows
     # A writer gets the same text, row by row.
     let out = io.buffer()
-    assert_eq(csv.write_rows(out, iter(as_json(rows)), separator), Ok(None))
-    assert_eq(out.text(), Ok(text))
+    assert csv.write_rows(out, iter(as_json(rows)), separator) == Ok(None)
+    assert out.text() == Ok(text)
 
 fn some_maps() -> list[map[string, Json]] & {Draw}:
     let found: list[map[string, Json]] = []
@@ -62,7 +62,7 @@ pure fn as_json_maps(rows: list[map[string, string]]) -> Result[list[map[string,
 
 test 'maps that were written read back equal'(maps: list[map[string, Json]] from some_maps()):
     let read = csv.parse(csv.dump(maps) |> text_of()) |> maps_of()
-    assert_eq(as_json_maps(read), Ok(maps))
+    assert as_json_maps(read) == Ok(maps)
 
 fn any_text() -> string & {Draw}:
     let parts = ['a', 'é', ',', '"', '""', '\n', '\r\n', ' ', '\u{feff}']
@@ -78,8 +78,8 @@ test 'both forms give the same rows and the same errors'(text: string from any_t
     let whole = csv.parse_rows(text)
     match one_by_one(text):
         # `lines()` takes the end of a line away, also inside a field.
-        Ok(rows) => assert_eq(rows, with_new_lines(rows_of(whole)))
-        Err(error) => assert_eq(error.message, whole |> error_of())
+        Ok(rows) => assert rows == with_new_lines(rows_of(whole))
+        Err(error) => assert error.message == (whole |> error_of())
 
 fn with_new_lines(rows: list[list[string]]) -> list[list[string]]:
     let found: list[list[string]] = []

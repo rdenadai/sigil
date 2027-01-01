@@ -7,7 +7,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from tests.e2e.native_harness import run_program, run_with_asan
+from tests.e2e.native_harness import NATIVE_ONLY, run_program, run_with_asan
 
 
 def test_a_json_compares_with_plain_values(tmp_path: Path) -> None:
@@ -158,6 +158,7 @@ def test_both_sides_run_once_from_left_to_right(tmp_path: Path) -> None:
     run_with_asan(tmp_path, source, "plain a1\nheld a1\ntrue\nheld b1\nfalse\n")
 
 
+@NATIVE_ONLY
 def test_the_comparison_stands_in_every_kind_of_code(tmp_path: Path) -> None:
     source = """
     effect Ask:
@@ -187,8 +188,8 @@ def test_the_comparison_stands_in_every_kind_of_code(tmp_path: Path) -> None:
             x if names.get('a') == 'a' => 'a'
             _ => 'no')
         assert names.get('a') == 'a'
-        assert_eq(names.get('a'), 'a')
-        assert_eq('b', names.get('a'))
+        assert names.get('a') == 'a'
+        assert 'b' == names.get('a')
     """
     result = run_program(tmp_path, source, capture_native_output=True)
     assert result.stdout == "true\ntrue\ntrue true\n1\na\n"

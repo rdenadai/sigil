@@ -6,6 +6,7 @@
 #include "hash_index.h"
 #include "lists_internal.h"
 
+#include <inttypes.h>
 #include <stdbool.h>
 #include <stdio.h>
 
@@ -55,6 +56,42 @@ static uint8_t sigil_list_compare(const sigil_list *left, const sigil_list *righ
     sigil_list_drop(right);
     sigil_list_drop(left);
     return same;
+}
+
+static void put_difference_item(const sigil_list *list, uint64_t index, void (*printer)(const void *item)) {
+    if (index >= list->length) {
+        fputs("no item", stdout);
+        return;
+    }
+    sigil_text_begin();
+    printer(sigil_list_at(list, index));
+    sigil_string *text = sigil_text_end();
+    sigil_assert_item(text);
+    sigil_string_release(text);
+}
+
+/* For the report of a failed `==`. A null printer is for elements that have no text. */
+void sigil_assert_list_difference(const sigil_list *left, const sigil_list *right, void (*printer)(const void *item)) {
+    if (left == NULL || right == NULL) return;
+    uint64_t shorter = left->length < right->length ? left->length : right->length;
+    uint64_t index = 0;
+    sigil_list_hold(left);
+    sigil_list_hold(right);
+    while (index < shorter && sigil_value_equals(&left->ops, sigil_list_at(left, index), sigil_list_at(right, index))) {
+        ++index;
+    }
+    if (index < shorter || left->length != right->length) {
+        printf("  first difference at index %" PRIu64, index);
+        if (printer != NULL) {
+            fputs(": left ", stdout);
+            put_difference_item(left, index, printer);
+            fputs(", right ", stdout);
+            put_difference_item(right, index, printer);
+        }
+        putchar('\n');
+    }
+    sigil_list_drop(right);
+    sigil_list_drop(left);
 }
 
 /* The hashes and the equality of a value, for the collections written in Sigil, in std.data.collections. */

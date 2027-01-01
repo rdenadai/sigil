@@ -140,6 +140,10 @@
         return Ok(result)
 
     fn general_expression(self, node: Node) -> Result[Operand, CodegenError]:
+        # The arm of a statement match can be an assertion.
+        if node.kind == 'AssertStatement':
+            let _ = try self.assertion(node)
+            return Ok(Operand { kind: 'none', value: '0' })
         if node.kind == 'CallExpression' and self.replaced_call == node.token:
             let value = self.forwarded_value
             if value is Operand:
@@ -232,8 +236,6 @@
             return Err(unsupported(node))
         if object_call is Annotation and object_call.reference_module in ['@ffi-callback', '@ffi-callback-lambda']:
             return self.c_callback(node, kind, object_call)
-        if object_call is Annotation and object_call.reference_module == '@assert-comparison':
-            return self.assert_value_comparison(node, object_call.reference_name)
         if node.kind == 'AssertMatchesCall':
             return self.assert_matches(node)
         if object_call is Annotation and object_call.reference_module in ['@new', '@static-receiver', '@bound-static', '@priority-queue']:

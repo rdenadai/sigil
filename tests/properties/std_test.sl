@@ -38,24 +38,24 @@ fn path_part() -> string & {Draw}:
     return one_of([slash, letter, dots])
 
 test 'utf-8 survives the way there and back'(text: string):
-    assert_eq(encoding.from_utf8_lossy(encoding.utf8(text)), text)
+    assert encoding.from_utf8_lossy(encoding.utf8(text)) == text
 
 test 'bytes that are not utf-8 decode to text'(data: list[byte]):
     let text = encoding.from_utf8_lossy(data)
     assert text.len() <= data.len()
-    assert_eq(encoding.from_utf8_lossy(encoding.utf8(text)), text)
+    assert encoding.from_utf8_lossy(encoding.utf8(text)) == text
 
 test 'the strict reader accepts what the writer of utf-8 makes'(text: string):
     let found = match encoding.from_utf8(encoding.utf8(text)):
         Ok(read) => read
         Err(error) => error.message
-    assert_eq(found, text)
+    assert found == text
 
 test 'the strict and the lossy reader agree on utf-8'(data: list[byte]):
     let lossy = encoding.from_utf8_lossy(data)
     match encoding.from_utf8(data):
-        Ok(text) => assert_eq(lossy, text)
-        Err(error) => assert_eq(int32(data.get(error.position)) >= 128, true)
+        Ok(text) => assert lossy == text
+        Err(error) => assert int32(data.get(error.position)) >= 128
 
 fn same(found: Result[list[byte], EncodingError], data: list[byte]) -> bool:
     return match found:
@@ -64,13 +64,13 @@ fn same(found: Result[list[byte], EncodingError], data: list[byte]) -> bool:
 
 test 'hex survives the way there and back'(data: list[byte]):
     let text = encoding.hex(data)
-    assert_eq(text.len(), 2 * data.len())
+    assert text.len() == 2 * data.len()
     assert same(encoding.from_hex(text), data)
     assert same(encoding.from_hex(text.replace('a', 'A').replace('f', 'F')), data)
 
 test 'base64 survives the way there and back'(data: list[byte]):
     let text = encoding.base64(data)
-    assert_eq(text.len(), (data.len() + 2) // 3 * 4)
+    assert text.len() == (data.len() + 2) // 3 * 4
     assert same(encoding.from_base64(text), data)
 
 test 'base64 for urls survives the way there and back'(data: list[byte]):
@@ -78,21 +78,21 @@ test 'base64 for urls survives the way there and back'(data: list[byte]):
     assert not text.contains('=')
     assert same(encoding.from_base64_url(text), data)
     let standard = encoding.base64(data)
-    assert_eq(standard.replace('+', '-').replace('/', '_').replace('=', ''), text)
+    assert standard.replace('+', '-').replace('/', '_').replace('=', '') == text
     assert same(encoding.from_base64_url(standard.replace('+', '-').replace('/', '_')), data)
 
 test 'a text that is read is the one that is written'(text: string):
     match encoding.from_base64(text):
-        Ok(data) => assert_eq(encoding.base64(data), text)
-        Err(error) => assert_eq(error.position <= text.len(), true)
+        Ok(data) => assert encoding.base64(data) == text
+        Err(error) => assert error.position <= text.len()
 
 test 'a buffer gives back its lines'(lines: list[int32]):
     let buffer = io.buffer()
     for line in lines:
-        assert_matches(buffer.write_line(`{line}`), Ok(_))
+        assert buffer.write_line(`{line}`) matches Ok(_)
     for line in lines:
-        assert_eq(buffer.read_line() |> text_of(), `{line}`)
-    assert_eq(buffer.read_line() |> text_of(), 'end')
+        assert (buffer.read_line() |> text_of()) == `{line}`
+    assert (buffer.read_line() |> text_of()) == 'end'
 
 fn text_of(found: Result[Option[string], io.IoError]) -> string:
     return match found:
@@ -100,15 +100,15 @@ fn text_of(found: Result[Option[string], io.IoError]) -> string:
         Err(error) => `{error.reason}`
 
 test 'a joined path ends with its name'(folder: string from any_path(), name: string from file_name()):
-    assert_eq(path.name(path.join(folder, name)), name)
+    assert path.name(path.join(folder, name)) == name
 
 test 'stem and extension make up the name'(name: string from file_name()):
-    assert_eq(`{path.stem(name)}{path.extension(name)}`, name)
+    assert `{path.stem(name)}{path.extension(name)}` == name
 
 test 'normalize is done at once'(text: string from any_path()):
     let once = path.normalize(text)
-    assert_eq(path.normalize(once), once)
-    assert_eq(path.is_absolute(once), path.is_absolute(text))
+    assert path.normalize(once) == once
+    assert path.is_absolute(once) == path.is_absolute(text)
 
 test 'a name matches itself and a star'(name: string from file_name()):
     assert path.matches(name, name)
@@ -123,25 +123,25 @@ test 'shared memory keeps every value'(bits: int64, number: int32, real: float64
     let made = shared.allocate(16)
     match made:
         Ok(buffer) => check_views(buffer, int64(at), bits, number, real)
-        Err(error) => assert_eq(`{error.reason}`, 'none')
+        Err(error) => assert `{error.reason}` == 'none'
 
 fn check_views(buffer: shared.SharedBuffer, at: int64, bits: int64, number: int32, real: float64) -> None:
     shared.set_i64(buffer, at, bits)
-    assert_eq(shared.get_i64(buffer, at), bits)
+    assert shared.get_i64(buffer, at) == bits
     shared.set_i32(buffer, at, number)
-    assert_eq(shared.get_i32(buffer, at), number)
+    assert shared.get_i32(buffer, at) == number
     shared.set_f64(buffer, at, real)
-    assert_eq(shared.get_f64(buffer, at), real)
+    assert shared.get_f64(buffer, at) == real
 
 test 'shared memory keeps its bytes'(data: list[byte], at: int32 from perform Draw.int32(0, 9)):
     let made = shared.allocate(200)
     match made:
         Ok(buffer) => check_bytes(buffer, int64(at), data)
-        Err(error) => assert_eq(`{error.reason}`, 'none')
+        Err(error) => assert `{error.reason}` == 'none'
 
 fn check_bytes(buffer: shared.SharedBuffer, at: int64, data: list[byte]) -> None:
     shared.write_bytes(buffer, at, data)
-    assert_eq(shared.read_bytes(buffer, at, data.len()), data)
+    assert shared.read_bytes(buffer, at, data.len()) == data
 
 # Any millisecond of the years 1 to 9000 in some zones, and never in the one of the computer
 fn any_date() -> Date & {Draw}:
@@ -165,10 +165,10 @@ fn read(text: string, pattern: date.Pattern) -> Date:
         Err(_) => date.of(1, 1, 1)
 
 test 'a date survives the way to text and back'(day: Date from any_date()):
-    assert_eq(read(`{day}`, ''), day)
+    assert read(`{day}`, '') == day
     let pattern: date.Pattern = 'dddd D/MMMM/YYYY hh:mm:ss.SSS A Z'
-    assert_eq(read(day.format(pattern), pattern), day)
-    assert_eq(read(day.format(pattern, Locale.Pt), pattern), day)
+    assert read(day.format(pattern), pattern) == day
+    assert read(day.format(pattern, Locale.Pt), pattern) == day
 
 test 'a text is a date or an error'(text: string):
     let pattern: date.Pattern = 'D MMM YY [é] h A Z'
@@ -181,14 +181,14 @@ test 'a part holds its date'(day: Date from any_date(), part: TimeUnit from any_
     assert start <= day
     assert day <= end
     assert start.is_same(day, part)
-    assert_eq(end.add(1, TimeUnit.Millisecond).is_same(day, part), false)
+    assert end.add(1, TimeUnit.Millisecond).is_same(day, part) == false
 
 test 'diff counts what add adds'(day: Date from any_date(), other: Date from any_date(), part: TimeUnit from any_part()):
     # Two dates of one zone: `diff` counts days on the clock of its own.
     let first = day.to_utc()
     let last = other.to_utc()
     let count = last.diff(first, part)
-    assert_eq(first.diff(last, part), -count)
+    assert first.diff(last, part) == -count
     if last >= first:
         assert first.add(count, part) <= last
         assert last < first.add(count + 1, part)
@@ -200,10 +200,10 @@ test 'an uuid survives as text and as bytes'(first: int64, second: int64):
             data.append(byte((half >> (place * 8)) & 0xff))
     match uuid.from_bytes(data):
         Ok(id) => check_uuid(id, data)
-        Err(error) => assert_eq(error.message, '')
+        Err(error) => assert error.message == ''
 
 fn check_uuid(id: uuid.Uuid, data: list[byte]) -> None:
     assert uuid.to_bytes(id) == data
     match uuid.parse(id.replace('-', '')):
-        Ok(read) => assert_eq(read, id)
-        Err(error) => assert_eq(error.message, '')
+        Ok(read) => assert read == id
+        Err(error) => assert error.message == ''

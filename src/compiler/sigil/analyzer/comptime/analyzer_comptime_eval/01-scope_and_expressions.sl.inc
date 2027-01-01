@@ -298,6 +298,10 @@ export class ConstantEvaluator:
             if routine is Signature:
                 return self.remember_callable(routine, None, self.defining_module(routine, self.comptime_module), hint)
             return Err(unknown_value(node.value))
+        if node.kind == 'AssertStatement':
+            if (try self.evaluate(node.children.get(0), locals, depth + 1)).number == 0:
+                return Err(constant_failure('assertion failed'))
+            return Ok(ConstantValue('none'))
         if node.kind in ['Parenthesized', 'ComptimeExpression']:
             return self.evaluate(node.children.get(0), locals, depth + 1, hint)
         if node.kind == 'UnaryExpression':

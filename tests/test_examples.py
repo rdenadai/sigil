@@ -39,9 +39,9 @@ RESERVED_FEATURES: dict[str, set[str]] = {
     "04-expert/25-macros.sl": {"MACRO", "QUOTE"},
 }
 
-# Examples with syntax that only the compiler written in Sigil reads: `A | B` in a type (SEP-119).
-# The native tests run these programs.
-NATIVE_SYNTAX = {"03-advanced/15j-union-syntax.sl"}
+# Examples with syntax that only the compiler written in Sigil reads: `A | B` in a type (SEP-119) and
+# `assert value matches pattern` (SEP-122). The native tests run these programs.
+NATIVE_SYNTAX = {"02-intermediate/20-tests.sl", "03-advanced/15j-union-syntax.sl"}
 
 # Examples of features that only the compiler written in Sigil has. The native tests run these programs.
 NATIVE_FEATURES = {"02-intermediate/24f-byte-matrices.sl": "byte matrices of the Sigil compiler"}
@@ -113,7 +113,7 @@ def _parse_example(path: Path, reserved_tokens: set[str] | None = None, native_s
     try:
         return parser.parse()
     except ExceptionGroup as errors:
-        if native_syntax and all(isinstance(error, ParserError) and error.type == "|" for error in errors.exceptions):
+        if native_syntax and all(isinstance(error, ParserError) for error in errors.exceptions):
             raise _ExpectedExampleFailure from errors
         if reserved_tokens and any(_rejects_reserved_token(error, reserved_tokens) for error in errors.exceptions):
             if all(

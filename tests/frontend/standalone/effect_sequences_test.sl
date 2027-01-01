@@ -26,9 +26,9 @@ test 'distinct clauses share outer slots while each branch retains its own typed
             let a = resume 'ab'
             let b = resume 'c'
             return `{a}|{b}`
-    assert_eq(first_calls, 1)
-    assert_eq(second_calls, 2)
-    assert_eq(value, 'ab2+ab0|c1+c0')
+    assert first_calls == 1
+    assert second_calls == 2
+    assert value == 'ab2+ab0|c1+c0'
 
 fn decide(events: list[string]) -> int32 & {Decision}:
     try:
@@ -46,8 +46,8 @@ test 'branch conditions unwind finally for two copies and their original':
             let a = resume true
             let b = resume false
             return a + b
-    assert_eq(result, 30)
-    assert_eq(events.len(), 3)
+    assert result == 30
+    assert events.len() == 3
 
 effect Step:
     fn number() -> int32:
@@ -66,7 +66,7 @@ test 'string loop snapshots separate UTF-8 byte position and scalar ordinal':
             let a = resume 1
             let b = resume 2
             return a + b
-    assert_eq(result, 16)
+    assert result == 16
 
 effect Choice:
     fn first() -> int32:
@@ -93,7 +93,7 @@ test 'a partial handler starts fresh after each forwarded request':
             let b = resume 2
             return a + b
         effect Choice.second() => resume 100
-    assert_eq(total, 16)
+    assert total == 16
 
 class Box[T]:
     pub items: list[T]
@@ -117,7 +117,7 @@ test 'guard and subject retain independent answers and a generic constructor arg
             let a = resume 'yes'
             let b = resume 'no'
             return `{a}|{b}`
-    assert_eq(result, 'yes!|yes!|no!|none')
+    assert result == 'yes!|yes!|no!|none'
 
 effect Stage:
     fn begin() -> int32:
@@ -153,8 +153,8 @@ test 'each resumed copy advances through the later range elements':
             let a = resume 1
             let b = resume 2
             return a + b
-    assert_eq(result, 20)
-    assert_eq(calls, [0, 1, 1])
+    assert result == 20
+    assert calls == [0, 1, 1]
 
 test 'a forwarded range guard restarts only the chosen element':
     let calls: list[int32] = []
@@ -165,8 +165,8 @@ test 'a forwarded range guard restarts only the chosen element':
             let a = resume 1
             let b = resume 2
             return a + b
-    assert_eq(result, 14)
-    assert_eq(calls, [3])
+    assert result == 14
+    assert calls == [3]
 
 fn tally(count: int32) -> int32 & {Step}:
     let total: int32 = 0
@@ -182,8 +182,8 @@ test 'a deep loop unwinds one clause cleanup per pending caller without growing 
                 return resume 1
             finally:
                 closed += 1
-    assert_eq(total, 200000)
-    assert_eq(closed, 200000)
+    assert total == 200000
+    assert closed == 200000
 
 test 'a clause cleanup runs after returning from its selected suffix branch':
     let seen: list[int32] = []
@@ -195,8 +195,8 @@ test 'a clause cleanup runs after returning from its selected suffix branch':
                 return n + 1
             finally:
                 seen.append(0)
-    assert_eq(total, 6)
-    assert_eq(seen, [3, 0, 4, 0, 5, 0])
+    assert total == 6
+    assert seen == [3, 0, 4, 0, 5, 0]
 
 test 'aborting a later typed operation skips the first clause suffix':
     let after = false
@@ -208,8 +208,8 @@ test 'aborting a later typed operation skips the first clause suffix':
         effect Signal.number(prefix):
             let before = resume 7
             abort `{before}!`
-    assert_eq(value, 'tag7!')
-    assert_eq(after, false)
+    assert value == 'tag7!'
+    assert after == false
 
 test 'the last matching iteration resumes without growing the call stack':
     let result = handle tally(200000):
@@ -221,7 +221,7 @@ test 'the last matching iteration resumes without growing the call stack':
                     if n > highest:
                         highest := n
             return highest
-    assert_eq(result, 400000)
+    assert result == 400000
 
 fn select() -> int32 & {Step}:
     let n = perform Step.number()
@@ -235,7 +235,7 @@ test 'a match subject can suspend again after a first binding':
             let a = resume 0
             let b = resume 2
             return a + b
-    assert_eq(result, 64)
+    assert result == 64
 
 fn prefix(calls: list[int32]) -> int32:
     calls.append(1)
@@ -254,8 +254,8 @@ test 'a comparison keeps the prefix evaluated before a request':
             let a = resume 11
             let b = resume 9
             return a + b
-    assert_eq(result, 1)
-    assert_eq(calls, [1])
+    assert result == 1
+    assert calls == [1]
 
 fn tally_many() -> int32 & {Step}:
     let total: int32 = 0
@@ -272,8 +272,8 @@ test 'the terminal resume of a branching clause is dispatched without stack grow
                 let _ = resume 0
             count += 1
             return resume 1
-    assert_eq(total, 200000)
-    assert_eq(count, 200000)
+    assert total == 200000
+    assert count == 200000
 
 test 'return abort unwinds pending clauses even after the inner branch has returned':
     let seen: list[string] = []
@@ -286,8 +286,8 @@ test 'return abort unwinds pending clauses even after the inner branch has retur
             let n = resume 7
             seen.append(n)
             return abort 'finished'
-    assert_eq(result, 'finished')
-    assert_eq(seen, ['a7'])
+    assert result == 'finished'
+    assert seen == ['a7']
 
 protocol Duplicate:
     n: int32
@@ -307,8 +307,8 @@ test 'a protocol self result retains the witness of the concrete generic receive
             let first: Duplicate = resume 1
             let second: Duplicate = resume 2
             return first
-    assert_eq(result.n, 42)
-    assert_eq(source.n, 42)
+    assert result.n == 42
+    assert source.n == 42
 
 fn suffix_value() -> int32:
     return 10
@@ -326,7 +326,7 @@ test 'a leading interpolation resumes into every suffix':
             let a = resume 'a'
             let b = resume 'b'
             return `{a}:{b}`
-    assert_eq(text, 'a10:b10')
+    assert text == 'a10:b10'
 
 test 'a method suspends in source order before arranging named inputs':
     let render = Render()
@@ -335,7 +335,7 @@ test 'a method suspends in source order before arranging named inputs':
             let a = resume 1
             let b = resume 2
             return a + b
-    assert_eq(total, 23)
+    assert total == 23
 
 fn finish(callback: Callable[int32] & {Choice}, events: list[int32]) -> int32 & {Choice}:
     let result = handle callback():
@@ -355,8 +355,8 @@ test 'a finally entered after resume belongs only to completed continuations':
             let a = resume 2
             let b = resume 3
             return a + b
-    assert_eq(result, 7)
-    assert_eq(events, [1, 1])
+    assert result == 7
+    assert events == [1, 1]
 
 fn reject(n: int32) -> Result[int32, string]:
     return Err(`bad {n}`)
@@ -377,8 +377,8 @@ test 'a catch receives each resumed branch error in its own frame':
             let second = resume 10
             return second
     match answer:
-        Ok(n) => assert_eq(n, 6)
-        Err(reason) => assert_eq(reason, 'unreachable')
+        Ok(n) => assert n == 6
+        Err(reason) => assert reason == 'unreachable'
 
 class Tag[T]:
     fn to_string(self) -> string & {Prompt}:
@@ -391,7 +391,7 @@ test 'a specialized receiver can request a replacement in a template':
             let a = resume 'a'
             let b = resume 'b'
             return `{a}{b}`
-    assert_eq(text, '<a><b>')
+    assert text == '<a><b>'
 
 fn use_concrete(f: Callable[int32] & {Choice}) -> (Callable[int32] & {Choice}):
     return choose
@@ -411,4 +411,4 @@ test 'a partial handler resumes a decorator replacement with its own suffix':
     let value = handle decorate_route():
         effect Choice.first() => resume 0
         effect Choice.second() => resume 3
-    assert_eq(value, 9)
+    assert value == 9

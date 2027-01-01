@@ -69,7 +69,7 @@ The numbers in the file names order the programs. They are not SEP numbers.
 | [`02-intermediate/18-destructuring.sl`](02-intermediate/18-destructuring.sl) | Tuple, record, and class bindings; assignment and rest | passing |
 | [`02-intermediate/18b-swap-objects.sl`](02-intermediate/18b-swap-objects.sl) | Swap of two lists; names that take the objects of a tuple literal | passing |
 | [`02-intermediate/19-temperature-series.sl`](02-intermediate/19-temperature-series.sl) | Monitor stage 2: filter and collect readings with a pipe | passing |
-| [`02-intermediate/20-tests.sl`](02-intermediate/20-tests.sl) | `test` blocks, `assert_eq`, `assert_ne`, `assert_matches`, and handlers as mocks; run with `--test` | passing |
+| [`02-intermediate/20-tests.sl`](02-intermediate/20-tests.sl) | `test` blocks, the forms of `assert`, and handlers as mocks; run with `--test` | passing |
 | [`02-intermediate/20b-property-tests.sl`](02-intermediate/20b-property-tests.sl) | Tests with parameters, and generators with `std.language.testing`; run with `--test` | passing |
 | [`02-intermediate/21-packages/main.sl`](02-intermediate/21-packages/main.sl) | A project with a path dependency in `sigil.toml` and its `sigil.lock` | passing |
 | [`02-intermediate/21b-workspace/app/main.sl`](02-intermediate/21b-workspace/app/main.sl) | Two packages in one workspace that share a `sigil.lock` | passing |

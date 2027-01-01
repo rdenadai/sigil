@@ -139,7 +139,7 @@ The order is free, as for `PersistentMap`.
 
 `==` compares the content: the elements of a vector in order, the entries of a
 map, or the values of a set, each with `==`. `a.equals(b)` is the same operation, and
-`in`, `contains`, and `assert_eq` use it. It
+`in`, `contains`, and `assert a == b` use it. It
 reads every element, also when the two share most of them. `is` tells whether they
 are one object.
 

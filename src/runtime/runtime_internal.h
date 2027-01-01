@@ -588,6 +588,8 @@ void sigil_print_items(char open, char close, const void *values, uint64_t lengt
                        sigil_value_printer print);
 void sigil_print_char_item(const void *item);
 void sigil_print_string_item(const void *item);
+/* A bounded item in the report of a failed assertion. */
+void sigil_assert_item(const sigil_string *value);
 void sigil_print_list(const sigil_list *list, sigil_value_printer print);
 void sigil_print_tuple(const sigil_tuple *tuple, sigil_value_printer print);
 void sigil_print_set(const sigil_set *set, sigil_value_printer print);

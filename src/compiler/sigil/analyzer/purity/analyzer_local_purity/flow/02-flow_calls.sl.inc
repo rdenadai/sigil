@@ -2,8 +2,6 @@
         let values: list[int64] = []
         for index in 0..self.argument_count(node):
             let argument = node.children.get(index)
-            if argument.kind == 'SourceEnd':
-                continue
             if argument.kind in ['SpreadExpression', 'TypeArguments']:
                 self.flow_failed := true
             values.append(self.scan_value(frame, argument, module_name))
@@ -101,14 +99,6 @@
         let unit = self.units.get(target)
         if info is Annotation and info.reference_module == '@blocking-input':
             frame.facts.add(Fact { kind: 'Blocking' }, self.reason(node, module_name, `calls 'input', which reads the keyboard`))
-            return -1
-        if info is Annotation and info.reference_module == '@assert-comparison' and values.len() >= 2:
-            # A failed comparison formats both operands before printing them.
-            for index in 0..2:
-                let operand = node.children.get(index)
-                let kind = self.kind(operand, module_name)
-                let _ = self.operate(frame, operand, module_name, kind, 'to_string', [values.get(index)])
-            self.compare(frame, node, module_name, self.kind(node.children.get(0), module_name), values.get(0), values.get(1))
             return -1
         if info is Annotation and info.reference_module == '@provided-clone' and values.len() == 1:
             let kind = self.kind(node.children.get(0), module_name)
@@ -228,9 +218,7 @@
             if node.value == 'next':
                 return source < 0 ? -1 : self.flow.arena.field(source, '*')
             return self.iterator_cell(source, family == 'map')
-        if node.value in ['assert_eq', 'assert_ne'] and values.len() >= 2:
-            self.compare(frame, node, module_name, self.kind(node.children.get(0), module_name), values.get(0), values.get(1))
-        else if node.value == 'hash' and values.len() == 1:
+        if node.value == 'hash' and values.len() == 1:
             let kind = self.kind(node.children.get(0), module_name)
             let _ = self.operate(frame, node, module_name, kind, 'hash', values)
         else if node.value == 'print':
@@ -248,7 +236,7 @@
                 let kind = self.kind(node.children.get(0), module_name)
                 let _ = self.operate(frame, node, module_name, kind, 'compare', [same, same])
             return same
-        else if node.value not in ['len', 'range', 'assert_matches']:
+        else if node.value not in ['len', 'range']:
             self.flow_failed := true
         return -1
 

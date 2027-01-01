@@ -270,7 +270,7 @@ def self_errors(entry: Path, capsys: pytest.CaptureFixture[str]) -> list[tuple[s
 def test_a_module_of_a_package_compiles_on_its_own(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
     write_files(tmp_path, SELF)
     assert self_errors(tmp_path / "banner.sl", capsys) == []
-    write_files(tmp_path, {"tests/banner_test.sl": "import text.banner\n\ntest 'title':\n    assert_eq(1, 1)\n"})
+    write_files(tmp_path, {"tests/banner_test.sl": "import text.banner\n\ntest 'title':\n    assert 1 == 1\n"})
     assert self_errors(tmp_path / "tests/banner_test.sl", capsys) == []
     write_files(tmp_path, {"frame.sl": "module text.frame\n\nexport let wrap: int32 = 'a'\n"})
     assert self_errors(tmp_path / "banner.sl", capsys)[0][0] == "frame.sl"
