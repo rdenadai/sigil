@@ -30,6 +30,8 @@
 #define SIGIL_LOCK_FILE(stream) _lock_file(stream)
 #define SIGIL_UNLOCK_FILE(stream) _unlock_file(stream)
 #define SIGIL_GETC_UNLOCKED(stream) _getc_nolock(stream)
+/* It has no strcasecmp: the one it has ignores the case of the letters of the locale. */
+#define SIGIL_CASE_EQUAL(left, right) _stricmp((left), (right)) == 0
 /* It has no __attribute__((always_inline)) either: it has __forceinline. */
 #define SIGIL_FORCEINLINE static inline __forceinline
 /* The type that carries the alignment of the largest type of the platform. It stands in a union with the
@@ -53,6 +55,7 @@ typedef struct {
 #define SIGIL_LOCK_FILE(stream) flockfile(stream)
 #define SIGIL_UNLOCK_FILE(stream) funlockfile(stream)
 #define SIGIL_GETC_UNLOCKED(stream) getc_unlocked(stream)
+#define SIGIL_CASE_EQUAL(left, right) strcasecmp((left), (right)) == 0
 #define SIGIL_FORCEINLINE static inline __attribute__((always_inline))
 typedef max_align_t sigil_max_alignment;
 #endif

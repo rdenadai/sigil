@@ -8,7 +8,10 @@
 #include <stdatomic.h>
 #include <stdio.h>
 #include <stdlib.h>
+#ifndef _MSC_VER
+/* The compiler of Windows has no strings.h: its strcasecmp is _stricmp. */
 #include <strings.h>
+#endif
 #include <string.h>
 #ifdef __APPLE__
 #include <xlocale.h>
@@ -88,11 +91,11 @@ static int parse_bool(const char *text, int *out) {
     while (*text == ' ' || *text == '\t') {
         text++;
     }
-    if (strcasecmp(text, "true") == 0 || strcmp(text, "1") == 0) {
+    if (SIGIL_CASE_EQUAL(text, "true") || strcmp(text, "1") == 0) {
         *out = 1;
         return 1;
     }
-    if (strcasecmp(text, "false") == 0 || strcmp(text, "0") == 0 || *text == '\0') {
+    if (SIGIL_CASE_EQUAL(text, "false") || strcmp(text, "0") == 0 || *text == '\0') {
         *out = 0;
         return 1;
     }
