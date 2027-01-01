@@ -14,8 +14,10 @@ from codegen_errors import CodegenError
 from source_unit import CompileUnit, analyze_source, parse_source
 from unused_std import SyntaxModule, without_unused_std
 from compiler_diagnostics import Diagnostic, SourceFailure
+from injection_lowering import Injection, Lowered, lower_injection
+from injection_model import ModuleInjection
 from lexer_core import source_lines
-from parser_ast import Node
+from parser_ast import Node, ParseIssue
 from parser_decorators import attribute_wrapper
 from project_manifest import ProjectManifest, find_manifest
 from project_packages import PackageResolution, resolve_packages
@@ -27,6 +29,7 @@ const MAX_PROJECT_BYTES: int64 = 104857600
 const MAX_MODULES: int64 = 256
 const ENTRY = '$entry'
 const CORE = 'std.language.core'
+const TASKS = 'std.concurrent.tasks'
 const MATRIX = 'std.numbers.matrix'
 const REFINEMENT = 'std.language.refinement'
 
@@ -37,6 +40,23 @@ fn uses_matrices(nodes: list[Node]) -> bool:
         if uses_matrices(node.children):
             return true
     return false
+
+# The functions that `@inject` and `Resource[T]` stand for.
+fn injection_failure(found: ParseIssue, filename: string, lines: list[string]) -> SourceFailure:
+    let token = found.token
+    let issue = Diagnostic {
+        stage: 'analyzer', message: found.message, code: found.code, help: found.help, line: token.line,
+        column: token.column, end_column: token.end_column,
+    }
+    let detail = `{filename}:{token.line}:{token.column}: {found.message}`
+    return SourceFailure { message: detail, filename: filename, lines: lines, entries: [issue] }
+
+fn expanded_source(nodes: list[Node], name: string, filename: string, lines: list[string],
+                   dependencies: map[string, ModuleInjection],
+                   passes: map[string, Injection]) -> Result[Lowered, SourceFailure]:
+    return match lower_injection(nodes, name, dependencies, passes):
+        Ok(lowered) => Ok(lowered)
+        Err(found) => Err(injection_failure(found, filename, lines))
 
 fn uses_refinements(nodes: list[Node]) -> bool:
     for node in nodes:
@@ -224,6 +244,8 @@ class SourceProject:
     active: set[string] = {}
     analyzed: map[string, ModuleExports] = {}
     loaded_names: set[string] = {}
+    injections: map[string, ModuleInjection] = {}
+    injection_passes: map[string, Injection] = {}
     loaded: list[LoadedModule] = []
     sources: map[string, string] = {}
     units: list[CompileUnit] = []
@@ -361,6 +383,14 @@ class SourceProject:
         for node in nodes:
             if node.kind == 'ImportStatement':
                 try self.load_import(name, filename, lines, node)
+        # The injections of a module need those of the modules that it imports.
+        let lowered = try expanded_source(nodes, name, filename, lines, self.injections, self.injection_passes)
+        self.injections.set(name, lowered.injection)
+        for node in lowered.nodes:
+            # The hidden import of std is new; every other one is loaded.
+            if node.kind == 'ImportStatement' and node.value == TASKS and not self.loaded_names.contains(node.value):
+                try self.load_import(name, filename, lines, node)
+        nodes := lowered.nodes
         if (name != MATRIX and not self.loaded_names.contains(MATRIX) and (text.contains('m![') or text.contains('Matrix')) and
             uses_matrices(nodes)):
             let dependency = Node('ImportStatement', MATRIX, nodes.get(0).token, [])

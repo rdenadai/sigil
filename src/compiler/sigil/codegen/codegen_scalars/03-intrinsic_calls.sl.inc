@@ -16,6 +16,19 @@
             return self.matrix_native_call(callee, kind, values, node)
         if callee in ['sigil_worker_channel', 'sigil_worker_send', 'sigil_worker_recv', 'sigil_worker_join']:
             return self.worker_channel_call(callee, kind, values, node)
+        if callee.starts_with('sigil_test_scope_'):
+            if not self.layouts.testing:
+                return Ok(Operand { kind: kind, value: '0' })
+            if callee == 'sigil_test_scope_hold' or callee == 'sigil_test_scope_hold_task':
+                let release = values.get(0).value
+                let target_function = self.output(`extractvalue {CALLABLE_VALUE} {release}, 0`)
+                let environment = self.output(`extractvalue {CALLABLE_VALUE} {release}, 1`)
+                let runner = callee == 'sigil_test_scope_hold' ? 'sigil_test_scope_release' : 'sigil_test_scope_release_task'
+                self.native_declarations.set(runner, `declare void @{runner}(ptr, ptr)`)
+                self.native_declarations.set('sigil_test_scope_hold_with',
+                                             'declare i64 @sigil_test_scope_hold_with(ptr, ptr, ptr)')
+                let held = self.output(`call i64 @sigil_test_scope_hold_with(ptr @{runner}, ptr {target_function}, ptr {environment})`)
+                return Ok(Operand { kind: kind, value: held })
         if callee == 'sigil_weak_object':
             let member = sum_parts(kind).get(0)
             if self.layouts.reference_family(member) != 'class':
@@ -87,7 +100,7 @@
         let slot = ''
         let ty = self.layouts.llvm_type(kind)
         let result_type = callee in ['sigil_draw_bool', 'sigil_sqlite_finished', 'sigil_regex_match', 'sigil_digest_same',
-            'sigil_archive_can_lock', 'sigil_stream_is_silent', 'sigil_stream_is_secure', 'sigil_listener_is_open'] ? 'i8' : ty
+            'sigil_archive_can_lock', 'sigil_stream_is_silent', 'sigil_task_cancel_requested', 'sigil_task_interrupted', 'sigil_stream_is_secure', 'sigil_listener_is_open'] ? 'i8' : ty
         if aggregate:
             slot := callee.starts_with('sigil_linalg_') ? self.matrix_result_slot(ty) : self.entry_slot(ty)
             parameters.append('ptr')

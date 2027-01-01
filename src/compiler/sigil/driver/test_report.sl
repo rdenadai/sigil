@@ -1,4 +1,5 @@
 from property_cache import FailureFile
+from test_record import CaseRecord, TestFailure, record_environment, take_record
 import std.chrono.time as time
 import std.formats.encoding as encoding
 import std.system.process as process
@@ -17,6 +18,7 @@ export record TestOutcome:
     stderr: string = ''
     message: string = ''
     property: Option[PropertyReport] = None
+    observed: CaseRecord = CaseRecord {}
 
 fn exit_message(signal: int32) -> string:
     let label = match signal:
@@ -42,8 +44,9 @@ fn describe_exit(status: int32) -> string:
         return exit_message(-status)
     return status == 0 ? '' : `exit status {status}`
 
-async fn inherit_streams(program: string, args: list[string]) -> Result[process.ProcessResult, process.ProcessError]:
-    let child = try await process.start(program, args, stdin=process.Stdio.Null, kill_on_drop=true)
+async fn inherit_streams(program: string, args: list[string],
+                         environment: map[string, string]) -> Result[process.ProcessResult, process.ProcessError]:
+    let child = try await process.start(program, args, env=environment, stdin=process.Stdio.Null, kill_on_drop=true)
     let status = try await process.wait(child)
     return Ok(ProcessResult { status: status, stdout: [], stderr: [] })
 
@@ -61,11 +64,18 @@ fn finished_outcome(filename: string, name: string, result: process.ProcessResul
 
 export async fn run_case(program: string, filename: string, name: string, index: int64, capture: bool) -> TestOutcome:
     let args = [index.to_string()]
-    let task = capture ? process.run(program, args) : inherit_streams(program, args)
+    let environment = record_environment(program, index.to_string())
+    let task = capture ? process.run(program, args, env=environment) : inherit_streams(program, args, environment)
     let result = await time.timeout(task, time.seconds(float64(TIMEOUT)))
-    return match result:
+    let observed = await take_record(program, index.to_string())
+    let outcome = match result:
         Ok(finished) => process_outcome(filename, name, finished)
         Err(_) => TestOutcome { filename: filename, name: name, message: `timed out after {TIMEOUT}s` }
+    return recorded(outcome, observed)
+
+fn recorded(outcome: TestOutcome, observed: CaseRecord) -> TestOutcome:
+    let stopped = observed.incomplete ? `{outcome.message}; cleanup did not complete` : outcome.message
+    return TestOutcome { ...outcome, message: stopped, observed: observed }
 
 export async fn run_property_case(program: string, filename: string, name: string, index: int64, capture: bool,
                                   settings: PropertySettings, failures: FailureFile, candidates: list[list[int64]] = []) -> TestOutcome:
@@ -77,7 +87,7 @@ export async fn run_property_case(program: string, filename: string, name: strin
             return TestOutcome { ...outcome, property: property.report, message: 'could not generate valid values' }
         let message = (outcome.message == '' and not property.report.complete ?
                        'the program ended with exit status 0 in the middle of a case' : outcome.message)
-        return TestOutcome { ...outcome, property: property.report, message: message }
+        return recorded(TestOutcome { ...outcome, property: property.report, message: message }, property.observed)
     return TestOutcome { filename: filename, name: name, message: property.error, property: property.report }
 
 export fn case_passed(result: TestOutcome) -> bool:
@@ -130,6 +140,9 @@ export fn report_case_failure(result: TestOutcome) -> None:
         else if property.value_failed:
             write_report(1, `could not generate valid values for case {property.cases}\n`)
             write_report(1, 'give the parameter a generator, as in `port: Port from ports()`\n')
+        else if property.held:
+            let noun = property.cases == 1 ? 'case' : 'cases'
+            write_report(1, `property failed after {property.cases} {noun}; a failed provider or cleanup is not run again\n`)
         else if property.saved:
             write_report(1, 'property failed on the counterexample saved by an earlier run\n')
         else if property.solved:
@@ -162,6 +175,14 @@ fn property_json(report: PropertyReport, indent: string) -> string:
         ''.join(['"solved": ', report.solved ? 'true' : 'false']),
     ], indent)
 
+fn failure_json(failure: TestFailure) -> string:
+    return json_block([
+        failure.secondary ? '"secondary": true' : '"secondary": false',
+        ''.join(['"kind": ', json_string(failure.kind)]), ''.join(['"phase": ', json_string(failure.phase)]),
+        ''.join(['"provider": ', json_string(failure.provider)]), ''.join(['"type": ', json_string(failure.type_name)]),
+        ''.join(['"message": ', json_string(failure.message)]),
+    ], '        ')
+
 fn case_json(result: TestOutcome) -> string:
     let passed = case_passed(result)
     let status = result.status
@@ -177,6 +198,13 @@ fn case_json(result: TestOutcome) -> string:
     let property = result.property
     if property is PropertyReport:
         fields.append(''.join(['"property": ', property_json(property, '      ')]))
+    if result.observed.failures.len() != 0:
+        let rows: list[string] = []
+        for failure in result.observed.failures:
+            rows.append(failure_json(failure))
+        fields.append(''.join(['"failures": ', json_block(rows, '      ', '[', ']')]))
+    if result.observed.incomplete:
+        fields.append('"cleanup": "incomplete"')
     return json_block(fields, '    ')
 
 export fn report_tests(results: list[TestOutcome], diagnostics: list[Diagnostic], filename: string) -> None:

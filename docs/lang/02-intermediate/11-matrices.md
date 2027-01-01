@@ -413,6 +413,6 @@ The programs are
 [`24d-matrix-masks.sl`](../../examples/02-intermediate/24d-matrix-masks.sl) and
 [`24e-matrix-shapes.sl`](../../examples/02-intermediate/24e-matrix-shapes.sl).
 
-[Previous: Packages](10-packages.md) | [Intermediate](README.md) | Next: [Advanced](../03-advanced/README.md)
+[Previous: Packages](10-packages.md) | [Intermediate](README.md) | Next: [Dependency injection](12-injection.md)
 
 Designed in: [SEP-059: Numeric Arrays and Matrices](../../proposals/059-numeric-matrices.md), [SEP-087: Statistics](../../proposals/087-statistics.md).

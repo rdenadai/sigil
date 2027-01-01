@@ -191,7 +191,14 @@
         self.local_generic_owner := generic_owner
 
     fn local_function_reference(self, node: Node, binding: int64, signature: Signature, origin: Option[Node] = None) -> string:
-        self.function_references.append(FunctionReference(signature, node.token))
+        # The rest of a resource scope (SEP-123) is passed to its provider, which
+        # calls it once before it returns. Its effects are those of this call.
+        let caller = self.current_signature
+        if signature.name.starts_with('.inject.') and caller is Signature:
+            self.tracked_references.add(`{node.token.line}.{node.token.column}`)
+            self.blocking_calls.append(BlockingEdge(caller, signature, node.token, true))
+        else:
+            self.function_references.append(FunctionReference(signature, node.token))
         let template = self.bindings.get(binding).type_name
         let parameters = signature.generics.names
         if parameters.len() == 0 and node.children.len() == 0:

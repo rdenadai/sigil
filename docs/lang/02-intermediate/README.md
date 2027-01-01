@@ -16,6 +16,7 @@ pattern matching, files, tests, packages, and matrices.
 9. [Testing](09-testing.md) - implemented
 10. [Packages](10-packages.md) - implemented
 11. [Matrices](11-matrices.md) - implemented
+12. [Dependency injection](12-injection.md) - implemented
 
 Some pages use `try` and `Result`, which [Result and `try`](../03-advanced/03-result.md)
 explains. The modules that come with the compiler are in
