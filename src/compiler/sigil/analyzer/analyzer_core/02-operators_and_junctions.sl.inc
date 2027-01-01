@@ -97,7 +97,9 @@
         let left_empty = self.needs_collection_context(lhs, direct=true) and not self.needs_collection_context(rhs, direct=true)
         let left_json_literal = self.json_comparison_literal(lhs) and not self.json_comparison_literal(rhs)
         let defer_left = compare and (left_empty or left_json_literal)
+        let left_start = self.annotations.len()
         let left = defer_left ? '' : presence_test ? self.option_storage_type(lhs) : self.comparison_operand(lhs, hint, compare)
+        let left_end = self.annotations.len()
         let left_open = self.open_result_issue(lhs, left)
         if left_open is AnalysisIssue:
             self.errors.append(left_open)
@@ -144,6 +146,14 @@
             return ''
         if left == '' or right == '':
             return ''
+        # The left side is typed first. A collection of written numbers there
+        # takes the element type of the right side, as it does on the right.
+        if (compare and not defer_left and left != right and
+            self.records.base(left) in ['list', 'array', 'set', 'tuple'] and self.written_numbers(right, lhs)):
+            # Codegen keeps the first type of a value, so forget the first reading.
+            for _ in left_start..left_end:
+                self.annotations.remove(left_start)
+            left := self.expression_type(lhs, right)
         if compare and (lhs.kind == 'RecordLiteral' or rhs.kind == 'RecordLiteral') and (self.is_open(left) or self.is_open(right)):
             let kinds = [left, right]
             self.close_open_arms([lhs, rhs], kinds)

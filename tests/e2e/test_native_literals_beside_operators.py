@@ -554,3 +554,64 @@ def test_a_byte_takes_no_integer_variable(tmp_path: Path) -> None:
     result = run_program(tmp_path, "fn main() -> None:\n    let n = 5\n    let c: byte = n\n")
     assert result.returncode != 0
     assert "E0300" in result.stderr, result.stderr
+
+
+def test_a_written_collection_on_the_left_takes_the_type_of_the_right(tmp_path: Path) -> None:
+    source = """
+    fn rows() -> list[list[int64]]:
+        return [[1]]
+
+    fn pair() -> tuple[int64, int64]:
+        return (1, 2)
+
+    fn main() -> None:
+        let seen: set[int64] = {1}
+        let held = (rows().get(0), 2)
+        print(`{[[1]] == rows()} {[[2]] != rows()} {[[1 + 0]] == rows()}`)
+        print({1} == seen)
+        print(`{(1, 2) == pair()} {[(1, 2)] == [pair()]} {([1], 2) == held}`)
+    """
+    run_with_asan(tmp_path, source, "true true true\ntrue\ntrue true true\n")
+
+
+@pytest.mark.parametrize(
+    "statement",
+    [
+        "let v: int32 = yes ? 2147483647 + 1 : 0",
+        "let v: list[int32] = [yes ? 0 : 2147483647 + 1]",
+        "let v: Option[int32] = yes ? (yes ? 2147483647 + 1 : 0) : 0",
+        "print(take(yes ? 2147483647 + 1 : 0))",
+        "print(wider == (yes ? 2147483647 + 1 : 0))",
+        "print(wider + (yes ? 2147483647 + 1 : 0))",
+        "print([wider, yes ? 2147483647 + 1 : 0])",
+        "print(yes ? 2147483647 + 1 : wider)",
+        "let v: int32 = yes ? 1 << 40 : 0",
+    ],
+)
+def test_an_int32_choice_keeps_the_range_of_its_context(tmp_path: Path, statement: str) -> None:
+    source = (
+        "fn take(x: int32) -> int32:\n    return x\n\n"
+        f"fn main() -> None:\n    let wider: int32 = 9\n    let yes = wider > 0\n    {statement}\n"
+    )
+    result = run_program(tmp_path, source)
+    assert result.returncode != 0
+    assert "E0380" in result.stderr, result.stderr
+
+
+def test_an_int32_choice_of_literals_keeps_its_values_and_its_trap(tmp_path: Path) -> None:
+    source = """
+    fn main() -> None:
+        let wider: int32 = 9
+        let yes = wider > 0
+        let low: int32 = yes ? -2147483647 - 1 : 0
+        let shifted: int32 = yes ? 1 << 31 : 0
+        print(`{low} {shifted} {wider == (yes ? 4 + 5 : 0)}`)
+        print([wider, yes ? 2 + 3 : 0])
+    """
+    run_with_asan(tmp_path, source, "-2147483648 -2147483648 true\n[9, 5]\n")
+    trapped = run_program(
+        tmp_path,
+        "fn main() -> None:\n    let yes = 1 > 0\n    let v: int32 = yes ? (-2147483647 - 1) // -1 : 0\n    print(v)\n",
+    )
+    assert trapped.returncode != 0
+    assert "Runtime error" in trapped.stderr, trapped.stderr

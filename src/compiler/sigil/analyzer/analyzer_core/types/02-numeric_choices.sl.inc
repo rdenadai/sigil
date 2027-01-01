@@ -160,7 +160,7 @@
         if target != actual:
             return self.is_numeric_choice(node, target) ? self.adapt_junction_operand(node, actual, target) : actual
         # Another arm already made the choice this wide.
-        return target == 'int64' ? self.place_literal_arms(node, target) : actual
+        return target in ['int32', 'int64'] ? self.place_literal_arms(node, target) : actual
 
     fn place_literal_arms(self, node: Node, target: string) -> string:
         let arms: list[Node] = []
@@ -174,6 +174,10 @@
                 arms.append(arm.children.get(arm.children.len() - 1))
         for arm in arms:
             if literal_expression(arm):
+                # As for a single expression, an int32 quotient that overflows traps.
+                if (target == 'int32' and arm.kind == 'BinaryExpression' and arm.token.kind == '//' and
+                    self.integer_constant(arm) is None):
+                    continue
                 if self.place_computed_literal(arm, 'int32', target) == '':
                     return ''
             else if literal_choice(arm) and self.place_literal_arms(arm, target) == '':
@@ -189,7 +193,7 @@
         if target == 'int32':
             let written = true
             for value in values:
-                written := written and self.literal_arithmetic(value)
+                written := written and (self.literal_arithmetic(value) or self.is_numeric_choice(value, 'int32'))
             if written:
                 return true
         for index in 0..values.len():
@@ -202,6 +206,9 @@
                     return false
             else if kind != target and literal_choice(value) and self.is_numeric_choice(value, target):
                 if self.adapt_junction_operand(value, kind, target) == '':
+                    return false
+            else if kind == 'int32' and target == 'int32' and literal_choice(value):
+                if self.place_literal_arms(value, target) == '':
                     return false
         return true
 
@@ -223,6 +230,10 @@
     # Before two numbers meet: computed literals take the type of the other
     # side. Between two sides of literals, the wider type decides.
     fn place_computed_operands(self, lhs: Node, rhs: Node, left: string, right: string) -> tuple[string, string]:
+        # Beside an int32, the arms of a choice between literals take int32 too.
+        if (left == 'int32' and right == 'int32' and (literal_choice(lhs) or literal_choice(rhs)) and
+            not self.place_joined_literals([lhs, rhs], [left, right], 'int32')):
+            return ('', '')
         let left_computed = self.computed_literal(lhs)
         let right_computed = self.computed_literal(rhs)
         if not (left_computed or right_computed) or not numeric_type(left) or not numeric_type(right):

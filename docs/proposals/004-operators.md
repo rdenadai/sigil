@@ -276,3 +276,12 @@ total++
 - Changed the rule for `byte`: integer literals and literal expressions from `0` to `255` take it,
   where they were `E0300`. Compatibility: a literal outside that range in a compound assignment,
   such as `b += -1`, is now `E0380`. Arithmetic with a `byte` is unchanged.
+
+### Update — 2027-01-01
+
+- Fixed the arms of a `? :` or `match` between literals in an `int32` context (#839): an arm that
+  does not fit is `E0380`, as a single expression is. It trapped at run time. An `int32` quotient
+  that overflows still traps.
+- Fixed a collection or tuple of literals on the left of `==` and `!=` (#839): it takes the element
+  type of the right side, as one on the right does. `[[1]] == rows` was `E0300` for a
+  `list[list[int64]]`.

@@ -569,7 +569,10 @@
             let family = callable_effect_family('Callable', callable_effects(left))
             return self.records.apply_type(family, self.records.arguments(left))
         if left == right:
-            return left
+            # Arms that are both written wait for the type of the context.
+            if left != 'int32' or self.is_number_operand(left_arm, left) and self.is_number_operand(right_arm, left):
+                return left
+            return self.place_joined_literals([left_arm, right_arm], [left, right], left) ? left : ''
         if self.records.base(left) == 'Result' and self.records.base(right) == 'Result' and self.lambda_open_result(expected):
             if self.lambda_open_result(left) and not self.lambda_open_result(right) and self.close_result_choice(left_arm, left, right):
                 return right
