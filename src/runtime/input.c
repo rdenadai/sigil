@@ -57,9 +57,9 @@ sigil_string *sigil_input_line(void) {
 
 /* input(prompt): the prompt has no line ending, so it is flushed before the read waits. */
 sigil_string *sigil_input_prompt(const sigil_string *prompt) {
-    flockfile(stdout);
+    SIGIL_LOCK_FILE(stdout);
     fwrite(sigil_string_bytes(prompt), 1, (size_t)sigil_string_byte_length(prompt), stdout);
     fflush(stdout);
-    funlockfile(stdout);
+    SIGIL_UNLOCK_FILE(stdout);
     return sigil_input_line();
 }
