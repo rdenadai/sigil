@@ -142,7 +142,7 @@ markers, then run the generator with all merged proposal files present.
 | Status | Count |
 | --- | ---: |
 | proposed | 2 |
-| accepted | 23 |
+| accepted | 24 |
 | in-progress | 0 |
 | partial | 2 |
 | implemented | 94 |
@@ -150,7 +150,7 @@ markers, then run the generator with all merged proposal files present.
 | deferred | 0 |
 | rejected | 0 |
 | superseded | 0 |
-| **Total** | **123** |
+| **Total** | **124** |
 
 ## Categories
 
@@ -162,14 +162,14 @@ markers, then run the generator with all merged proposal files present.
 | errors | [018](018-result-and-try.md), [028](028-iterator-values-and-consumption.md), [029](029-lazy-pipeline-operations.md), [034](034-structured-diagnostics.md), [061](061-errors-of-the-standard-library.md), [068](068-time-limits.md), [101](101-lazy-iterator-adapters.md), [120](120-closed-error-sets.md), [123](123-dependency-injection-and-managed-resources.md) |
 | concurrency | [023](023-async-await.md), [040](040-concurrent-executor-and-async-io.md), [041](041-generators-and-yield.md), [044](044-process.md), [045](045-workers-and-isolates.md), [064](064-tcp-servers.md), [068](068-time-limits.md), [069](069-stopping-a-service.md), [070](070-worker-pools.md), [082](082-http.md), [093](093-groups-of-tasks.md), [112](112-asynchronous-udp-datagrams.md), [113](113-typed-dns-queries.md), [114](114-task-local-async-locks.md), [123](123-dependency-injection-and-managed-resources.md) |
 | verification | [022](022-effects.md), [046](046-pure-functions.md), [047](047-design-by-contract.md), [048](048-refinement-types.md), [054](054-property-based-testing.md), [055](055-static-verification.md), [122](122-unified-test-api.md) |
-| toolchain | [013](013-modules.md), [026](026-hot-reload.md), [034](034-structured-diagnostics.md), [035](035-formatter.md), [036](036-linter.md), [037](037-test-runner.md), [038](038-ffi.md), [039](039-package-manager.md), [042](042-standard-library-modules.md), [051](051-compile-time-execution.md), [055](055-static-verification.md), [094](094-native-dependencies.md), [097](097-fast-matrix-products.md), [099](099-self-hosted-toolchain.md), [100](100-typed-command-line-options.md), [122](122-unified-test-api.md), [124](124-automatic-tail-recursion-elimination.md) |
+| toolchain | [013](013-modules.md), [026](026-hot-reload.md), [034](034-structured-diagnostics.md), [035](035-formatter.md), [036](036-linter.md), [037](037-test-runner.md), [038](038-ffi.md), [039](039-package-manager.md), [042](042-standard-library-modules.md), [051](051-compile-time-execution.md), [055](055-static-verification.md), [094](094-native-dependencies.md), [097](097-fast-matrix-products.md), [099](099-self-hosted-toolchain.md), [100](100-typed-command-line-options.md), [121](121-sigil-factory.md), [122](122-unified-test-api.md), [124](124-automatic-tail-recursion-elimination.md) |
 | numerical-computing | [020](020-custom-numeric-literals.md), [052](052-simd-vector-types.md), [059](059-numeric-matrices.md), [060](060-time-and-random.md), [087](087-statistics.md), [088](088-series-of-measurements.md), [089](089-linear-algebra.md), [090](090-neighbors-and-clusters.md), [091](091-fuzzy-logic.md), [095](095-complex-numbers-as-elements.md), [096](096-fourier-transforms.md), [097](097-fast-matrix-products.md), [098](098-decompositions.md), [102](102-scalar-math-and-checked-integers.md), [103](103-seeded-random-distributions.md), [105](105-matrix-scalar-mapping.md), [106](106-matrix-axis-statistics-and-histograms.md), [115](115-still-image-png.md), [117](117-sampled-audio-analysis.md) |
 | networking | [064](064-tcp-servers.md), [072](072-tls.md), [081](081-urls.md), [082](082-http.md), [104](104-ip-addresses-and-cidr.md), [112](112-asynchronous-udp-datagrams.md), [113](113-typed-dns-queries.md) |
 | security | [072](072-tls.md), [084](084-digests-and-passwords.md), [111](111-authenticated-encryption.md) |
 | filesystem | [056](056-files-and-io-buffers.md), [076](076-gzip.md), [077](077-archives.md), [108](108-filesystem-links-and-space.md), [110](110-test-snapshots.md) |
 | media | [115](115-still-image-png.md), [116](116-wav-pcm-audio.md), [117](117-sampled-audio-analysis.md) |
 | text | [005](005-strings.md), [062](062-binary-and-text-encodings.md), [066](066-csv.md), [071](071-text-operations.md), [073](073-regular-expressions.md), [081](081-urls.md), [107](107-unicode-normalization-and-graphemes.md), [109](109-terminal-capabilities.md), [118](118-unicode-word-token-spans.md) |
-| testing | [037](037-test-runner.md), [054](054-property-based-testing.md), [103](103-seeded-random-distributions.md), [110](110-test-snapshots.md), [122](122-unified-test-api.md) |
+| testing | [037](037-test-runner.md), [054](054-property-based-testing.md), [103](103-seeded-random-distributions.md), [110](110-test-snapshots.md), [121](121-sigil-factory.md), [122](122-unified-test-api.md) |
 | collections | [009](009-collections.md), [010](010-ranges.md), [019](019-junctions.md), [028](028-iterator-values-and-consumption.md), [029](029-lazy-pipeline-operations.md), [041](041-generators-and-yield.md), [053](053-persistent-collections.md), [079](079-one-rule-for-get-and-remove.md), [080](080-more-collections.md), [101](101-lazy-iterator-adapters.md), [118](118-unicode-word-token-spans.md) |
 | serialization | [062](062-binary-and-text-encodings.md), [063](063-json.md), [065](065-toml.md), [066](066-csv.md), [067](067-dates.md), [074](074-uuids.md), [076](076-gzip.md), [077](077-archives.md), [085](085-binary-data.md), [111](111-authenticated-encryption.md), [115](115-still-image-png.md), [116](116-wav-pcm-audio.md) |
 | system | [038](038-ffi.md), [040](040-concurrent-executor-and-async-io.md), [044](044-process.md), [056](056-files-and-io-buffers.md), [057](057-program-arguments-and-environment.md), [060](060-time-and-random.md), [067](067-dates.md), [069](069-stopping-a-service.md), [075](075-settings.md), [083](083-logging.md), [094](094-native-dependencies.md), [100](100-typed-command-line-options.md), [108](108-filesystem-links-and-space.md), [109](109-terminal-capabilities.md) |
@@ -300,6 +300,7 @@ markers, then run the generator with all merged proposal files present.
 | [118](118-unicode-word-token-spans.md) | Unicode Word and Sentence Spans | accepted | 2026-12-27 | 2026-12-29 |  |  |
 | [119](119-union-type-syntax.md) | Union Type Syntax | implemented | 2026-12-28 | 2026-12-29 | 2026-12-31 |  |
 | [120](120-closed-error-sets.md) | Closed Error Sets | implemented | 2026-12-28 | 2026-12-29 | 2026-12-31 |  |
+| [121](121-sigil-factory.md) | Sigil Factory | accepted | 2026-12-29 | 2027-01-01 |  |  |
 | [122](122-unified-test-api.md) | A Unified Test API | partial | 2026-12-29 | 2026-12-29 |  |  |
 | [123](123-dependency-injection-and-managed-resources.md) | Dependency Injection and Managed Resources | implemented | 2026-12-29 | 2026-12-29 | 2026-12-31 |  |
 | [124](124-automatic-tail-recursion-elimination.md) | Automatic Tail Recursion Elimination | implemented | 2026-12-29 | 2026-12-29 | 2026-12-29 |  |
@@ -428,6 +429,7 @@ markers, then run the generator with all merged proposal files present.
 | SEP-118 | [028](028-iterator-values-and-consumption.md), [071](071-text-operations.md), [107](107-unicode-normalization-and-graphemes.md) | [005](005-strings.md), [062](062-binary-and-text-encodings.md) |
 | SEP-119 | [009](009-collections.md) | [043](043-union-type-patterns.md), [049](049-sum-types.md) |
 | SEP-120 | [018](018-result-and-try.md), [043](043-union-type-patterns.md) | [049](049-sum-types.md), [061](061-errors-of-the-standard-library.md), [119](119-union-type-syntax.md) |
+| SEP-121 | [044](044-process.md), [056](056-files-and-io-buffers.md), [063](063-json.md) | [037](037-test-runner.md), [069](069-stopping-a-service.md) |
 | SEP-122 | [028](028-iterator-values-and-consumption.md), [037](037-test-runner.md), [054](054-property-based-testing.md), [123](123-dependency-injection-and-managed-resources.md) | [013](013-modules.md), [014](014-decorators.md), [022](022-effects.md), [024](024-regions.md), [025](025-linear-types.md), [039](039-package-manager.md), [041](041-generators-and-yield.md), [047](047-design-by-contract.md), [055](055-static-verification.md), [110](110-test-snapshots.md) |
 | SEP-123 | [007](007-functions.md), [013](013-modules.md), [018](018-result-and-try.md), [022](022-effects.md), [023](023-async-await.md), [025](025-linear-types.md), [040](040-concurrent-executor-and-async-io.md) | [014](014-decorators.md), [024](024-regions.md), [028](028-iterator-values-and-consumption.md), [041](041-generators-and-yield.md), [046](046-pure-functions.md), [047](047-design-by-contract.md), [082](082-http.md), [093](093-groups-of-tasks.md), [120](120-closed-error-sets.md) |
 | SEP-124 | [006](006-control-flow.md), [007](007-functions.md), [036](036-linter.md), [047](047-design-by-contract.md), [055](055-static-verification.md) | [011](011-pipe.md), [014](014-decorators.md), [018](018-result-and-try.md), [021](021-generics.md), [022](022-effects.md), [023](023-async-await.md), [025](025-linear-types.md), [034](034-structured-diagnostics.md), [041](041-generators-and-yield.md), [046](046-pure-functions.md), [048](048-refinement-types.md), [051](051-compile-time-execution.md), [092](092-weak-references.md), [122](122-unified-test-api.md), [123](123-dependency-injection-and-managed-resources.md) |
