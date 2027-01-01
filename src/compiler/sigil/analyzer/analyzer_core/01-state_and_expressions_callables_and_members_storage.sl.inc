@@ -372,6 +372,14 @@
         if kind in ['byte', 'int8', 'int32', 'int64', 'float32', 'float64']:
             return self.is_number_operand(operand, kind)
         let family = self.records.base(kind)
+        if family == 'tuple' and operand.kind == 'TupleLiteral':
+            let parts = self.records.arguments(kind)
+            if parts.len() != operand.children.len():
+                return false
+            for index in 0..parts.len():
+                if not self.written_numbers(parts.get(index), operand.children.get(index)):
+                    return false
+            return true
         let wanted = match family:
             'list' => 'ListLiteral'
             'array' => 'ArrayLiteral'
