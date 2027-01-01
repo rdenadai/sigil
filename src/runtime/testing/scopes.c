@@ -53,7 +53,11 @@ static _Thread_local struct {
     int body;
     int injected; /* a case of a test with injected parameters runs */
     int failed;
+    int draining; /* the Tasks of a failed test end */
 } scopes;
+
+/* Set by a test binary that has async tests. */
+static void (*drain_tasks)(void (*stuck)(void));
 
 static task_context *context(void) {
     void **slot = sigil_test_slot != NULL ? sigil_test_slot : &sigil_test_root;
@@ -96,13 +100,20 @@ static const char *field(char *buffer, size_t size, const char *text, size_t len
 }
 
 static const char *phase(void) {
-    return context()->released.count > 0 ? "release" : scopes.body ? "body" : "setup";
+    if (context()->released.count > 0) return "release";
+    return scopes.draining ? "cleanup" : scopes.body ? "body" : "setup";
 }
 
 static void failure(const char *kind, const char *at, const char *provider, const char *type, const char *message) {
     record("failure\t%s\t%s\t%s\t%s\t%s\t%s\n", scopes.failed ? "secondary" : "primary", kind, at, provider, type,
            message);
     scopes.failed = 1;
+}
+
+static void on_stuck_tasks(void) {
+    const char *message = "cleanup did not complete: a Task of the test cannot end";
+    sigil_report("secondary error: %s", message);
+    failure("cleanup", "cleanup", "", "", message);
 }
 
 static void on_assertion(const char *message) {
@@ -113,6 +124,12 @@ static void on_assertion(const char *message) {
                            : scopes.body              ? ""
                                                       : top_name(&inside->setting);
     failure("assertion", phase(), provider, "", field(text, sizeof(text), shown, strlen(shown)));
+    /* The Tasks end before the releases of what they use. A worker is no test of its own. */
+    if (drain_tasks != NULL && !sigil_in_worker()) {
+        scopes.draining = 1;
+        drain_tasks(on_stuck_tasks);
+        scopes.draining = 0;
+    }
     /* A release that fails an assertion comes back here, which releases the rest. */
     while (scopes.count > 0) {
         held_scope scope = scopes.items[--scopes.count];
@@ -138,6 +155,11 @@ static void watch(void) {
     sigil_test_context_free = free;
     sigil_assert_hook = on_assertion;
     sigil_secondary_hook = on_secondary;
+}
+
+void sigil_test_scope_watch_tasks(void (*drain)(void (*stuck)(void))) {
+    watch();
+    drain_tasks = drain;
 }
 
 int64_t sigil_test_scope_hold_with(sigil_test_runner run, void *target, void *environment) {

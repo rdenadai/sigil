@@ -313,6 +313,13 @@ Reject a blocking provider in such a graph. In synchronous tests both
 resource phases may block. Join or cancel and drain test-owned tasks before
 release. A forced stop can interrupt cleanup and must be reported.
 
+A failed assertion cancels the Tasks of the test and runs them to their end
+before the releases, in every async test, with or without `@inject`. The Task
+that failed and those that wait for it are not resumed. A second failure while
+they end is secondary and does not cancel again. Tasks that cannot end are a
+secondary cleanup failure, and the deadline of the runner covers a cleanup
+that hangs.
+
 Implement recoverable assertion propagation through helpers and awaited
 tasks before enabling managed test dependencies. Record phase, failure
 kind and location independently of stderr and SIGABRT. Keep the production
@@ -836,3 +843,8 @@ the migration, failure handling, coverage and runner checks pass.
 - Removed `assert_eq`, `assert_ne` and `assert_matches` without the warning
   period and the source fix that the migration section required, because nobody
   uses Sigil yet. Compatibility: a call of one of them no longer compiles.
+- A failed assertion now cancels the other Tasks of the test and runs them to
+  their end before the releases, in every async test
+  ([#843](https://git.rdenadai.dev/rdenadai/sigil/issues/843)). Before, they
+  were stopped where they were and their cleanups never ran. Compatibility: a
+  failed test can now run `finally` blocks and releases that it skipped.

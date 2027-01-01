@@ -51,6 +51,14 @@ test 'square awaits':
 A test can take the values of providers with `@inject`, with setup and release
 around each run. See [injection in tests](12-injection.md#tests).
 
+## Failed async tests
+
+A failed assertion in a test cancels the other Tasks of the test and runs them
+to their end, so that their `finally` blocks and asynchronous releases run. The
+Task that failed, and those that wait for it, do not run again: their own
+`finally` blocks do not run. A cleanup that cannot end is reported as `cleanup
+did not complete`, and the time limit of the runner covers one that hangs.
+
 ## Assertions
 
 `assert` is a statement, available in every function and not only in tests.
