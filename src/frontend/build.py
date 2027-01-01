@@ -131,6 +131,8 @@ def build_runtime_archive(destination: Path, build_dir: Path) -> None:
     objects = cached_runtime_inputs(sources, build_dir, compiler, run_command, cflags=cflags)
     if any(Path(path).suffix != ".o" for path in objects):
         raise OSError("a C compiler is required to package the native runtime")
+    # ar keeps the members of an existing archive, and an old object with a hash name would stay linkable.
+    destination.unlink(missing_ok=True)
     link_with_runtime(archive_command(compiler, objects, str(destination)), objects, run_command)
 
 
