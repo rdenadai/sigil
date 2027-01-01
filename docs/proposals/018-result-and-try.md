@@ -200,6 +200,25 @@ The lazy iterator and pipeline SEPs use the implemented `Result[..., E]`,
 `try expression`, unit representation, and `main` observation boundary from
 this SEP.
 
+## Planned: postfix `!`
+
+Approved on 2027-01-01 and not implemented ([#881](https://git.rdenadai.dev/rdenadai/sigil/issues/881)). `expression!` is the short form of
+`try expression`: it unwraps `Ok` and returns `Err` from the enclosing function, with the same
+rules for the types. It binds like a member access or a call, so it chains:
+
+```
+let port = load(path)!.server()!.port
+```
+
+- `try expression` stays valid, and the `try:` statement does not change.
+- `!=` is still one token. Write `a! == b` to propagate and then compare.
+- `![` where a value starts is an array literal. After a value, `value![i]` propagates and then
+  indexes. `m![` with the three characters touching stays a matrix literal, so a variable named
+  `m` needs `(m!)[0]`.
+- `?.` stays the safe access of `Option` and `?` stays the ternary.
+- The implementation waits for the removal of the Python compiler. The compiler and the standard
+  library use the form only after a release has it.
+
 ## Edge cases
 
 - `?` is the ternary operator and stays in that role. Error propagation
@@ -227,3 +246,10 @@ this SEP.
 
 - Indexed error propagation alongside language fundamentals. Linked iterator errors
   and standard library errors.
+
+### Update — 2027-01-01
+
+- Added the planned postfix `!`, because writing `try` before every call that can fail is
+  repetitive. `?` was not chosen: it is the ternary, and `?.` is the safe access of `Option`, so it
+  needed a rule about spaces or a tie break. `.?` was not chosen: it reads like `?.` reversed. The
+  change is additive, and nothing is implemented yet ([#881](https://git.rdenadai.dev/rdenadai/sigil/issues/881)).
