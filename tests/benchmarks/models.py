@@ -96,6 +96,11 @@ def text_parse(size: int) -> str:
     )
 
 
+def integer_text(size: int) -> str:
+    seeds = enumerate(islice(randoms(), size))
+    return str(folded(len(f"{i},{seed % 1000},{(seed - 1073741824) * 4294967291}") for i, seed in seeds))
+
+
 def invariant_text(size: int) -> str:
     return str(folded([128 + index for index in range(size)]))
 
@@ -199,6 +204,7 @@ WORKLOADS: dict[str, tuple[Callable[[int], str], int, int]] = {
     "graph_bfs": (graph_bfs, 500, 300000),
     "graph_bfs_flat": (graph_bfs, 500, 300000),
     "histogram": (histogram, 2000, 2000000),
+    "integer_text": (integer_text, 200, 500000),
     "list_scan": (scan, 3, 2500),
     "matrix_product": (matrix_product, 12, 400),
     "nbody": (nbody, 100, 150000),

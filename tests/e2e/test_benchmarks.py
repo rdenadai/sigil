@@ -55,6 +55,20 @@ def test_kept_versions_stay_as_they_were_and_a_single_one_changes_in_place(tmp_p
     assert 0 < added[1, "many"] < 8 * 30
 
 
+@pytest.mark.skipif(sys.platform != "linux", reason="the GNU linker counts the allocations")
+def test_the_integer_formatter_makes_one_allocation_for_each_text(tmp_path: Path) -> None:
+    """The runner stops when the lengths of the texts are not those of its model."""
+    report = tmp_path / "format.json"
+    sizes = ["--count", "1000", "--repeats", "1", "--output", str(report)]
+    command = [sys.executable, BENCHMARKS / "integer_format/run.py", *sizes]
+
+    result = subprocess.run(command, cwd=ROOT, capture_output=True, text=True, check=False, timeout=HANG_SECONDS)
+
+    assert result.returncode == 0, result.stderr
+    cases = json.loads(report.read_text())["cases"]
+    assert [case["samples"]["new"][0]["allocations"] for case in cases] == [1, 1]
+
+
 def test_the_phases_of_a_build_show_what_each_cache_saves(tmp_path: Path) -> None:
     report = tmp_path / "phases.json"
     command = [sys.executable, BENCHMARKS / "run.py", "--phases", "calls", "--repeats", "1", "--output", str(report)]
