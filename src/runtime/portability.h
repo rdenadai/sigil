@@ -32,6 +32,12 @@
 #define SIGIL_GETC_UNLOCKED(stream) _getc_nolock(stream)
 /* It has no strcasecmp: the one it has ignores the case of the letters of the locale. */
 #define SIGIL_CASE_EQUAL(left, right) _stricmp((left), (right)) == 0
+/* It has no locale_t: the one it has is _locale_t, and the locale of the C is made with _create_locale. */
+#define SIGIL_LOCALE_TYPE _locale_t
+#define SIGIL_CREATE_C_LOCALE() _create_locale(LC_ALL, "C")
+#define SIGIL_FREE_LOCALE(locale) _free_locale(locale)
+#define SIGIL_STRTOD_L(text, end, locale) _strtod_l((text), (end), (locale))
+#define SIGIL_STRTOF_L(text, end, locale) _strtof_l((text), (end), (locale))
 /* It has no __attribute__((always_inline)) either: it has __forceinline. */
 #define SIGIL_FORCEINLINE static inline __forceinline
 /* The type that carries the alignment of the largest type of the platform. It stands in a union with the
@@ -56,6 +62,11 @@ typedef struct {
 #define SIGIL_UNLOCK_FILE(stream) funlockfile(stream)
 #define SIGIL_GETC_UNLOCKED(stream) getc_unlocked(stream)
 #define SIGIL_CASE_EQUAL(left, right) strcasecmp((left), (right)) == 0
+#define SIGIL_LOCALE_TYPE locale_t
+#define SIGIL_CREATE_C_LOCALE() newlocale(LC_ALL_MASK, "C", (locale_t)0)
+#define SIGIL_FREE_LOCALE(locale) freelocale(locale)
+#define SIGIL_STRTOD_L(text, end, locale) strtod_l((text), (end), (locale))
+#define SIGIL_STRTOF_L(text, end, locale) strtof_l((text), (end), (locale))
 #define SIGIL_FORCEINLINE static inline __attribute__((always_inline))
 typedef max_align_t sigil_max_alignment;
 #endif

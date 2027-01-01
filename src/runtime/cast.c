@@ -55,15 +55,15 @@ static int parse_int64(const char *text, int64_t *out) {
 /* A float32 is read with strtof: rounding to float64 first could give a neighbor of the nearest float32. */
 static int parse_float(const char *text, int is_float32, double *out) {
     /* C code linked into the program can set a locale with another decimal point. */
-    static _Atomic(locale_t) shared_locale;
-    locale_t c_locale = atomic_load(&shared_locale);
-    if (c_locale == (locale_t)0) {
-        c_locale = newlocale(LC_ALL_MASK, "C", (locale_t)0);
-        if (c_locale == (locale_t)0) sigil_abort_oom();
-        locale_t first = (locale_t)0;
+    static _Atomic(SIGIL_LOCALE_TYPE) shared_locale;
+    SIGIL_LOCALE_TYPE c_locale = atomic_load(&shared_locale);
+    if (c_locale == (SIGIL_LOCALE_TYPE)0) {
+        c_locale = SIGIL_CREATE_C_LOCALE();
+        if (c_locale == (SIGIL_LOCALE_TYPE)0) sigil_abort_oom();
+        SIGIL_LOCALE_TYPE first = (SIGIL_LOCALE_TYPE)0;
         /* Another worker can be here too: both use the one that is stored first. */
         if (!atomic_compare_exchange_strong(&shared_locale, &first, c_locale)) {
-            freelocale(c_locale);
+            SIGIL_FREE_LOCALE(c_locale);
             c_locale = first;
         }
     }
@@ -72,7 +72,7 @@ static int parse_float(const char *text, int is_float32, double *out) {
     }
     char *end = NULL;
     errno = 0;
-    double value = is_float32 ? (double)strtof_l(text, &end, c_locale) : strtod_l(text, &end, c_locale);
+    double value = is_float32 ? (double)SIGIL_STRTOF_L(text, &end, c_locale) : SIGIL_STRTOD_L(text, &end, c_locale);
     if (end == text || !at_numeric_end(end)) {
         return 0;
     }
