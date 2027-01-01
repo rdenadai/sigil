@@ -185,6 +185,10 @@ The compiler can build for a target other than the machine that runs it. The
 build/sigil-native build --target aarch64-linux-gnu example.sl
 ```
 
+Only the targets of Linux are supported: the driver of the compiler links
+the programs of Linux only, and a target of another system is refused before
+anything is written.
+
 The compiler registers the family of processors of the triple in LLVM, emits
 the object for that target and links it with the C compiler of the target.
 The runtime archive of the target must be the one of that architecture: the

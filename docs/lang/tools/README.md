@@ -65,6 +65,7 @@ also takes the [build options](#build-options), and `--verify` as `sigil check` 
 `--target TRIPLE` builds for another target, such as `aarch64-linux-gnu`. The
 compiler emits the object of that target and links it with the C compiler of
 that target; the runtime of that target comes from `SIGIL_RUNTIME_ARCHIVE`.
+Only the targets of Linux are supported so far.
 `--verify=remove` also leaves out the checks that are proven;
 see [Remove proven checks](../04-expert/17-static-verification.md#remove-proven-checks).
 
