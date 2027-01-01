@@ -190,6 +190,9 @@ the object for that target and links it with the C compiler of the target.
 The runtime archive of the target must be the one of that architecture: the
 driver asks for `SIGIL_RUNTIME_ARCHIVE` when the family of the target differs
 from the family of the machine that runs the compiler.
+A target of the same family whose environment is neither empty nor `gnu...`,
+such as `x86_64-unknown-linux-musl`, is refused unless both `SIGIL_TARGET_CC`
+and `SIGIL_RUNTIME_ARCHIVE` are set.
 
 The runtime of another target is built by the same script with the C compiler
 of that target:

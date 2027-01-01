@@ -23,7 +23,7 @@ from project_manifest import read_metadata
 from source_project import load_project, save_comptime_cache
 from source_targets import directory_sources
 from source_unit import CompileUnit
-from target_platform import archiver_of, compiler_of, family_of, is_known_family, system_of
+from target_platform import archiver_of, compiler_of, family_of, is_host_environment, is_known_family, system_of
 from test_properties import PropertySettings, property_failure_file, property_seed, property_signals
 from verification_cache import saved_text
 from verification_command import needs_strict_verification, property_refutations, verify_source_units
@@ -303,6 +303,9 @@ fn make_plan(options: BuildOptions, tests: Option[TestCompilation] = None) -> Re
         let own = llvm_cache_target()
         if own != '' and family_of(options.target) != family_of(own) and (env.get('SIGIL_RUNTIME_ARCHIVE') ?? '') == '':
             return Err(CodegenError { message: `A build for '{options.target}' needs the runtime archive of that target; set SIGIL_RUNTIME_ARCHIVE` })
+        if own != '' and family_of(options.target) == family_of(own) and not is_host_environment(options.target):
+            if (env.get('SIGIL_TARGET_CC') ?? '') == '' or (env.get('SIGIL_RUNTIME_ARCHIVE') ?? '') == '':
+                return Err(CodegenError { message: `A build for '{options.target}' needs the C compiler and the runtime archive of that target; set SIGIL_TARGET_CC and SIGIL_RUNTIME_ARCHIVE` })
     if builds_object and archive == '':
         archive := try runtime_archive()
     let source = try path.absolute(options.source)

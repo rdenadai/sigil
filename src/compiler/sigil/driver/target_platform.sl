@@ -42,6 +42,12 @@ export fn environment_of(triple: string) -> string:
             found := true
     return ''
 
+# Whether the C compiler and the runtime of the host can serve a Linux target of
+# their family: they are of the GNU C library.
+export fn is_host_environment(triple: string) -> bool:
+    let environment = environment_of(triple)
+    return environment == '' or environment.starts_with('gnu')
+
 # Whether the compiler knows the family of a triple at all.
 export fn is_known_family(triple: string) -> bool:
     return FAMILIES.contains(family_of(triple))
