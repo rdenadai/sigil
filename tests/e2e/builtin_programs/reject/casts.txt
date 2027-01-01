@@ -1,0 +1,4 @@
+2 E0300 Cannot cast float32 to char
+3 E0300 Cannot cast char to int8
+4 E0300 complex reads a text only as its one argument
+5 E0300 Cannot cast bool to complex

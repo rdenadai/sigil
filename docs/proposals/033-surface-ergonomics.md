@@ -15,7 +15,7 @@ related: [015, 043]
 > record spread, option chaining, and option coalescing are implemented,
 > including their combination with effects.
 
-**Guide:** [Destructuring](../lang/01-basics/02-bindings.md#destructuring), [Optional access](../lang/01-basics/05-operators.md#optional-access-and-fallback), [Spread](../lang/01-basics/07-functions.md#fixed-tuple-spread). **Example:** [`18-destructuring.sl`](../examples/02-intermediate/18-destructuring.sl).
+**Guide:** [Destructuring](../lang/01-basics/02-bindings.md#destructuring), [Optional access](../lang/01-basics/05-operators.md#optional-access-and-fallback), [Spread](../lang/01-basics/07-functions.md#spread-a-tuple-into-arguments). **Example:** [`18-destructuring.sl`](../examples/02-intermediate/18-destructuring.sl).
 
 This SEP groups three closely related expression conveniences: destructuring
 `let`, spread expressions, and option chaining. They reuse existing pattern,
@@ -279,3 +279,7 @@ tuple or option members, and `name := match ...` in an effectful function.
 ### Update — 2026-12-30
 
 - Separated the deferred spread forms from the implemented ones.
+
+### Update — 2027-01-01
+
+- Updated the guide link after the spread section moved under the arguments of the functions page.

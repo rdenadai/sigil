@@ -481,6 +481,7 @@
             return self.membership(node)
         if node.kind in ['BinaryExpression', 'LogicalExpression']:
             if junction_kind(kind):
+                self.uncover_short(node)
                 return self.junction_binary(node, kind)
             if kind == 'bool':
                 let result = node.token.kind in ['AND', 'OR'] ? try self.logic(node) : try self.compare(node)

@@ -40,11 +40,14 @@ RESERVED_FEATURES: dict[str, set[str]] = {
 }
 
 # Examples with syntax that only the compiler written in Sigil reads: `A | B` in a type (SEP-119) and
-# `assert value matches pattern` (SEP-122). The native tests run these programs.
-NATIVE_SYNTAX = {"02-intermediate/20-tests.sl", "03-advanced/15j-union-syntax.sl"}
+# `assert value matches pattern` and `@parametrize`, `@given` and `@case` (SEP-122). The native tests run these programs.
+NATIVE_SYNTAX = {"02-intermediate/20-tests.sl", "02-intermediate/20c-table-tests.sl", "03-advanced/15j-union-syntax.sl"}
 
 # Examples of features that only the compiler written in Sigil has. The native tests run these programs.
-NATIVE_FEATURES = {"02-intermediate/24f-byte-matrices.sl": "byte matrices of the Sigil compiler"}
+NATIVE_FEATURES = {
+    "01-basics/08b-collection-builtins.sl": "collection built-ins of the Sigil compiler",
+    "02-intermediate/24f-byte-matrices.sl": "byte matrices of the Sigil compiler",
+}
 
 # Map example paths to reasons for known gaps after parsing.
 SEMANTIC_FAILURES: dict[str, str] = {

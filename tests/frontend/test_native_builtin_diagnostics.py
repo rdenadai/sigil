@@ -9,6 +9,12 @@ from src.analyzer.schema import SemanticError
 from tests.analyzer.test_builtin_analysis import analyze
 from tests.frontend.native_check import run_check
 
+# The compiler written in Sigil accepts more than the Python reference here (SEP-008), and words these differently.
+NATIVE_MESSAGES = {
+    "print expects 1 argument(s), got 0": "print expects at least 1 argument(s), got 0",
+    "range expects int32 or int64 arguments, got string": "range expects integer arguments, got string",
+}
+
 
 @pytest.mark.e2e
 @pytest.mark.parametrize(
@@ -43,7 +49,7 @@ def test_builtin_and_declaration_errors(tmp_path: Path, request: pytest.FixtureR
     expected = []
     for error in raised.value.exceptions:
         assert isinstance(error, SemanticError)
-        expected.append((error.code, error.message, error.note, error.help))
+        expected.append((error.code, NATIVE_MESSAGES.get(error.message, error.message), error.note, error.help))
     (tmp_path / "main.sl").write_text(source + "\n", encoding="utf-8")
     result = run_check(request.getfixturevalue("native_codegen"), tmp_path, "--format=json", "main.sl")
     assert result.returncode == 0, result.stderr

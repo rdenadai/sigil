@@ -46,8 +46,8 @@
             let kind = refinement_storage(kinds.get(index))
             if kind == '':
                 return ''
-            if kind not in ['int32', 'int64']:
-                self.error(anchors.get(index), 'E0307', `range expects int32 or int64 arguments, got {self.records.shown(kind)}`)
+            if kind not in ['byte', 'int8', 'int32', 'int64']:
+                self.error(anchors.get(index), 'E0307', `range expects integer arguments, got {self.records.shown(kind)}`)
             if index == 2 and invalid.len() > 0:
                 self.error(invalid.get(0), 'E0380', 'range step cannot be zero')
                 return ''

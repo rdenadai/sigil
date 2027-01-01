@@ -109,7 +109,7 @@
             returns := self.matrix_result(member, payload)
         else if name == 'len':
             self.error(member.token, 'E0362', `Unknown matrix member 'len'`,
-                       help='Use `m.size()` for the number of elements, or `m.shape()` for the dimensions')
+                       help='Use `len(m)` for the number of rows, `m.size()` for the number of elements, or `m.shape()`')
             return ''
         else if name not in ['copy', 'transpose', 'diagonal', 'abs', 'negate', 'unique', 'negated'] and not matrix_is_elementwise(name):
             self.skip(member.token)

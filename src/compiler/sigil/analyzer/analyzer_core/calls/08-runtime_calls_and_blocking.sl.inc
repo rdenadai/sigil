@@ -14,10 +14,25 @@
     fn blocking_input(self, node: Node) -> string:
         let expanded: list[Node] = []
         for argument in node.children:
-            if argument.kind == 'SpreadExpression' and not self.expand_spread(argument, expanded):
+            if argument.kind == 'SpreadExpression':
+                if not self.expand_spread(argument, expanded):
+                    return ''
+            else:
+                expanded.append(argument)
+        if expanded.len() > 1:
+            self.error(node.token, 'E0306', `input expects at most 1 argument(s), got {expanded.len()}`,
+                       help='Pass one prompt, or nothing')
+            return ''
+        if expanded.len() == 1:
+            let prompt = expanded.get(0)
+            if prompt.kind in ['NamedArgument', 'TypeArguments']:
+                self.error(prompt.token, 'E0306', 'input takes its prompt by position')
                 return ''
-            if argument.kind != 'SpreadExpression' or expanded.len() != 0:
-                self.error(node.token, 'E0306', 'input expects 0 arguments')
+            let kind = self.expression_type(prompt, 'string')
+            if kind == '':
+                return ''
+            if refinement_storage(kind) != 'string':
+                self.error(prompt.token, 'E0307', `input expects a string prompt, got {self.records.shown(kind, source_types=true)}`)
                 return ''
         if self.in_async_function():
             self.error(node.token, 'E0374', 'Blocking call in async fn would stop every Task',
@@ -406,7 +421,41 @@
         self.error(call.token, 'E0364', `'{call.value}' names a type, not a function`)
         return ''
 
+    # The call that `@parametrize` and `@case` write names its function by the type of the source.
+    fn table_source_call(self, node: Node) -> bool:
+        let source = node.children.get(0)
+        let found = self.lookup(source.value)
+        if found < 0:
+            return false
+        let kind = self.bindings.get(found).type_name
+        let unsupported = self.records.unsupported_record_class(kind)
+        if unsupported != '':
+            let held = self.records.shown(unsupported, source_types=true)
+            self.error(node.token, 'E0300', `A row or a case cannot hold '{held}': rows and cases are values, not objects`)
+            return false
+        # A cursor or a task inside an item has no value to freeze.
+        if kind.contains('Iterator[') and not kind.starts_with('Iterator[') or kind.contains('Task['):
+            self.error(node.token, 'E0300', 'A row or a case cannot hold an iterator or a task: rows and cases are values')
+            return false
+        if kind.starts_with('map['):
+            node.value := 'sigil_rows_map'
+        else if kind.starts_with('list['):
+            node.value := 'sigil_rows_list'
+        else if kind.starts_with('array['):
+            node.value := 'sigil_rows_array'
+            node.children.set(0, Node('CallExpression', 'to_list', source.token, [source]))
+        else if kind.starts_with('Iterator['):
+            self.error(node.token, 'E0300', 'An iterator cannot be the source of a table or of cases yet; collect it into a list')
+            return false
+        else if kind != '':
+            let shown = self.records.shown(kind, source_types=true)
+            self.error(node.token, 'E0300', `The source of a table or of cases must be a list, an array or a map with string keys, not '{shown}'`)
+            return false
+        return true
+
     fn call_type(self, node: Node, expected_result: string = '') -> string:
+        if node.value == 'sigil_table_rows' and not self.table_source_call(node):
+            return ''
         let binding = self.lookup(node.value)
         let routine = self.local_functions.get(binding)
         if routine is Signature:
@@ -477,6 +526,12 @@
             self.lookup(node.value) < 0 and node.children.len() > 0 and
             node.children.get(node.children.len() - 1).kind == 'TypeArguments'):
             node.children.pop()
+        if (index < 0 and binding < 0 and self.lookup(node.value) < 0 and node.children.len() > 0 and
+            node.children.get(node.children.len() - 1).kind == 'TypeArguments' and
+            node.value in ['abs', 'min', 'max', 'sum', 'some', 'every', 'iter', 'next', 'take', 'skip', 'transform',
+                           'filter', 'reduce', 'each', 'to_list']):
+            self.error(node.token, 'E0372', `Built-in '{node.value}' takes no type arguments`)
+            return ''
         if index < 0 and binding < 0 and node.value != 'input' and self.records.builtin_function(node.value):
             for argument in node.children:
                 if argument.kind == 'NamedArgument':
@@ -500,6 +555,8 @@
             return self.iterator_call(node)
         if index < 0 and binding < 0 and node.value in ['abs', 'min', 'max']:
             return self.numeric_builtin(node)
+        if index < 0 and binding < 0 and node.value in ['sum', 'some', 'every']:
+            return self.reduction_call(node)
         if index < 0 and binding < 0 and node.value == 'clone':
             return self.clone_call(node)
         if index < 0 and binding < 0 and node.value == 'hash':
@@ -543,7 +600,7 @@
         if receiver == '':
             return ''
         let family = self.records.base(receiver)
-        if refinement_storage(receiver) == 'string' or receiver == 'tuple[]' or family in ['list', 'map', 'set', 'tuple', 'tuple...', 'array']:
+        if refinement_storage(receiver) == 'string' or receiver == 'tuple[]' or family in ['list', 'map', 'set', 'tuple', 'tuple...', 'array', 'range', 'Matrix']:
             return 'int64'
         let sized = self.records.protocol_layout(CORE_SIZED) is None ? 'Sized' : CORE_SIZED
         if receiver.starts_with('$') and self.records.covers(receiver, sized, self.active_generics):
@@ -590,9 +647,7 @@
                 self.annotate(node, result, '@length-method', receiver)
                 return result
         let message = `len does not support argument type {self.records.shown(receiver, source_types=true)}`
-        let help = family == 'Matrix' ? 'Use `m.size()` for the number of elements, or `m.shape()` for the dimensions' :
-            'Define a method len(self) -> int64 on the type to give it a length'
-        self.error(node.token, 'E0307', message, help=help)
+        self.error(node.token, 'E0307', message, help='Define a method len(self) -> int64 on the type to give it a length')
         return ''
 
     fn spread_length_receiver(self, node: Node) -> bool:
@@ -631,9 +686,15 @@
             else:
                 arguments.append(argument)
                 kinds.append(self.expression_type(argument))
+        if arguments.len() == 1 and name != 'abs':
+            if kinds.get(0) == '':
+                return ''
+            let anchor = spread ? node.children.get(0).token : arguments.get(0).token
+            return self.reduced(node, arguments, [anchor], kinds.get(0), spread)
         if arguments.len() != expected:
-            self.error(node.token, 'E0306', `{name} expects {expected} argument(s), got {arguments.len()}`,
-                       help=`Provide {expected} arguments`)
+            let wanted = arguments.len() == 0 and name != 'abs' ? '1 or 2' : string(expected)
+            self.error(node.token, 'E0306', `{name} expects {wanted} argument(s), got {arguments.len()}`,
+                       help=`Provide {wanted} arguments`)
             return ''
         if kinds.contains(''):
             return ''
@@ -648,7 +709,7 @@
         let right = refinement_storage(kinds.get(1))
         if left != right and numeric_type(left) and numeric_type(right):
             if spread:
-                self.skip(node.token)
+                self.error(node.token, 'E0307', `{name} expects arguments with the same type`)
                 return ''
             let lhs = arguments.get(0)
             let rhs = arguments.get(1)

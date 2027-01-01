@@ -31,7 +31,7 @@ Designs without a guide page are in the
 | [Default and named arguments](01-basics/07-functions.md#defaults-and-named-arguments) | [007](../proposals/007-functions.md) | [`07b-named-and-default-arguments.sl`](../examples/01-basics/07b-named-and-default-arguments.sl) | implemented |
 | [Local functions and captures](01-basics/07-functions.md#pass-a-function-as-a-value) | [007](../proposals/007-functions.md) | [`07c-local-functions-captures-and-generics.sl`](../examples/01-basics/07c-local-functions-captures-and-generics.sl) | implemented |
 | [Methods as values](01-basics/07-functions.md#methods-as-values) | [086](../proposals/086-methods-as-values.md) | [`35-methods-as-values.sl`](../examples/02-intermediate/35-methods-as-values.sl) | implemented |
-| [Spread arguments, `f(...pair)`](01-basics/07-functions.md#fixed-tuple-spread) | [033](../proposals/033-surface-ergonomics.md) | [`18-destructuring.sl`](../examples/02-intermediate/18-destructuring.sl) | implemented |
+| [Spread arguments, `f(...pair)`](01-basics/07-functions.md#spread-a-tuple-into-arguments) | [033](../proposals/033-surface-ergonomics.md) | [`18-destructuring.sl`](../examples/02-intermediate/18-destructuring.sl) | implemented |
 | [`print`, `len`, `range`, and other built-ins](01-basics/08-builtins.md) | [008](../proposals/008-builtins.md) | [`08-builtins-and-casts.sl`](../examples/01-basics/08-builtins-and-casts.sl) | implemented |
 | [Casts, `int32(x)`](01-basics/09-casts.md) | [008](../proposals/008-builtins.md) | [`08-builtins-and-casts.sl`](../examples/01-basics/08-builtins-and-casts.sl) | implemented |
 
@@ -174,6 +174,7 @@ Designs without a guide page are in the
 | [Workspaces](02-intermediate/10-packages.md#workspaces) | [039](../proposals/039-package-manager.md) | [`21b-workspace/`](../examples/02-intermediate/21b-workspace/app/main.sl) | implemented |
 | [Fuzzy logic](std/numbers/fuzzy.md) | [091](../proposals/091-fuzzy-logic.md) | [`36-fuzzy.sl`](../examples/02-intermediate/36-fuzzy.sl) | implemented |
 | [The `sigil` command](tools/README.md) | [039](../proposals/039-package-manager.md) |  | implemented |
+| [The compiler written in Sigil](tools/README.md) | [099](../proposals/099-self-hosted-toolchain.md) |  | partial |
 | [Tests, `sigil test`](02-intermediate/09-testing.md) | [037](../proposals/037-test-runner.md) | [`20-tests.sl`](../examples/02-intermediate/20-tests.sl) | implemented |
 | [Property tests](02-intermediate/09-testing.md#property-tests) | [054](../proposals/054-property-based-testing.md) | [`20b-property-tests.sl`](../examples/02-intermediate/20b-property-tests.sl) | implemented |
 | [Memory errors of C code, `sigil test --sanitize=address`, on Linux](02-intermediate/09-testing.md#memory-errors-of-c-code) | [037](../proposals/037-test-runner.md#memory-errors) |  | implemented |

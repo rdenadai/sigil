@@ -486,6 +486,14 @@ releases the values owned by that clause before the error propagates. Async Task
 - Leaving a handler without any `resume` still discards its suspended frame and
   runs due `finally`; dropping a continuation is not merely freeing its bytes.
 
+A handled computation may call a function value that it did not write itself,
+such as an argument, a result, a list element or a field. The native compiler
+refuses such a call, when the handler needs suspended frames and a value of the
+same type is one of these: a function of another module, a generic or
+asynchronous function, a generator, a lambda or local function inside a generic
+function, a lambda whose body is `try`, an overridden method or a function with
+a precondition ([issue #812](https://git.rdenadai.dev/rdenadai/sigil/issues/812)).
+
 ## See Also
 
 - [Functions](007-functions.md)
@@ -501,3 +509,9 @@ releases the values owned by that clause before the error propagates. Async Task
 
 - Classified effects under type checking and verification. Linked purity and
   asynchronous execution.
+
+### Update — 2027-01-01
+
+- The native compiler runs function values from arguments, results, list
+  elements, fields and later writes inside handled computations, as the Python
+  reference does (#812). Recorded the calls that it still refuses.

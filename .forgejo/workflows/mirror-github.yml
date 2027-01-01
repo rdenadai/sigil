@@ -1,0 +1,34 @@
+name: Mirror on GitHub
+
+# The GitHub repository is a mirror of this one: the main of the Forgejo with
+# the workflows of the mirror, which live in .forgejo/mirror. This workflow
+# publishes the mirror right after a merge into main, so that the GitHub does
+# not wait for the schedule of its own sync workflow.
+#
+# The token of the GitHub comes from the secret SIGIL_GITHUB_TOKEN.
+
+on:
+  push:
+    branches: ["main"]
+  workflow_dispatch:
+
+defaults:
+  run:
+    shell: bash --noprofile --norc -euo pipefail {0}
+
+jobs:
+  mirror:
+    runs-on: ubuntu
+    timeout-minutes: 20
+    env:
+      FORGEJO_URL: https://git.rdenadai.dev/rdenadai/sigil.git
+      GITHUB_URL: https://github.com/rdenadai/sigil.git
+      SIGIL_GITHUB_TOKEN: ${{ secrets.SIGIL_GITHUB_TOKEN }}
+    steps:
+      - name: Checkout the repository
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0 (node20)
+        with:
+          persist-credentials: false
+
+      - name: Publish the mirror
+        run: bash .forgejo/mirror/build-mirror.sh

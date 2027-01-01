@@ -23,7 +23,8 @@ UNSPECIFIED = {GUIDE / "getting-started.md", GUIDE / "features.md"}
 GUIDE_PAGES = sorted(path for path in GUIDE.rglob("*.md") if path.name != "README.md" and path not in UNSPECIFIED)
 # These SEPs describe commands, which no example program shows.
 # 122: its delivered part is `test` syntax that only the compiler written in Sigil reads.
-WITHOUT_EXAMPLE = {"034", "035", "036", "122"}
+# 099: the compiler itself, which no example program shows.
+WITHOUT_EXAMPLE = {"034", "035", "036", "099", "122"}
 
 
 def link_targets(text: str) -> list[str]:
@@ -174,7 +175,7 @@ def standard_signatures(path: Path) -> list[str]:
 
 @pytest.mark.parametrize(
     "path",
-    sorted(path for path in (ROOT / "src/std").glob("*/*.sl") if path.stem not in ("core", "document")),
+    sorted(path for path in (ROOT / "src/std").glob("*/*.sl") if path.stem not in ("core", "document", "test_tables")),
     ids=lambda path: path.stem,
 )
 def test_standard_library_reference_is_complete(path: Path):

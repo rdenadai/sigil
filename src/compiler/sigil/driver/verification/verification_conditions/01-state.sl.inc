@@ -112,6 +112,8 @@ export class Subject:
     pub routine: Option[Signature] = None
     pub reason: string = ''
     pub is_main: bool = false
+    # The parameters that the solver chooses, when a test has others, such as fixtures.
+    pub generated: Option[list[string]] = None
 
     fn new(name: string, unit: int64, node: Node):
         self.name = name

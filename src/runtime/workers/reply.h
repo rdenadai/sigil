@@ -15,7 +15,7 @@ typedef struct {
 /* The function table that releases a Result stands before it. */
 typedef union {
     const sigil_type_ops *ops;
-    max_align_t alignment;
+    sigil_max_alignment alignment;
 } sigil_reply_header;
 
 static inline void release_reply(void *result) {

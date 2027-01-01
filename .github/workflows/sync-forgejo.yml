@@ -1,0 +1,43 @@
+name: Sync from Forgejo
+
+# The GitHub repository is a mirror of the Forgejo repository, which is the source of truth of the project. The
+# Forgejo publishes the mirror at every merge into its main; this workflow is the safety net, for the case where
+# the Forgejo could not publish it at that time.
+#
+# The tree of the mirror is built by the script of the Forgejo, which lives in .forgejo/mirror/build-mirror.sh
+# and is copied here with the other workflows of the mirror. Nothing in this repository is edited by hand: the
+# pull requests that change the workflows of the mirror are opened on the Forgejo.
+
+on:
+  schedule:
+    # Every quarter of an hour. The mirror does not need to be fresher than that.
+    - cron: "*/15 * * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    shell: bash --noprofile --norc -euo pipefail {0}
+
+concurrency:
+  # A sync that the next one replaces does not need the minutes.
+  group: ${{ github.workflow }}
+  cancel-in-progress: true
+
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      FORGEJO_URL: https://git.rdenadai.dev/rdenadai/sigil.git
+      GITHUB_URL: https://github.com/rdenadai/sigil.git
+      # The token of the run cannot change the workflows of the mirror, so the publication uses a token of the
+      # repository, with the permission "Workflows: write".
+      SIGIL_MIRROR_TOKEN: ${{ secrets.SIGIL_MIRROR_TOKEN }}
+    steps:
+      - name: Take the script of the Forgejo
+        run: |
+          git clone --quiet --depth 1 "$FORGEJO_URL" forgejo
+          bash forgejo/.forgejo/mirror/build-mirror.sh

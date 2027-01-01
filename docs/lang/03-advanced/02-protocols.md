@@ -304,7 +304,7 @@ fn main() -> None:
 |---|---|---|---|
 | integers, `byte` | `0` | yes | the ends of the range |
 | floats | `0` | yes | `-inf`, `inf` |
-| `complex` | `0` | | |
+| `complex` | `0` | as `print` writes it: `1+2i` | |
 | `bool` | `false` | `true` or `false` only | |
 | `char` | U+0000 | one character | U+0000, U+10FFFF |
 | `string` | `''` | the text itself | |

@@ -61,28 +61,33 @@
             self.release_temporaries(start)
             return Ok(Operand { kind: kind, value: value })
         let right = values.get(1)
-        let take_min = name == 'min'
+        let selected = try self.preferred(node, kind, left, right, name == 'min')
         if floating(kind):
             self.release_temporaries(start)
+            return Ok(Operand { kind: kind, value: selected })
+        let value = self.retain(Operand { kind: kind, value: selected })
+        self.release_temporaries(start)
+        return Ok(Operand { kind: kind, value: value, owned: self.needs_storage(kind) })
+
+    # The smaller or larger of two values: the first when they have the same place.
+    fn preferred(self, node: Node, kind: string, left: string, right: string, take_min: bool) -> Result[string, CodegenError]:
+        let ty = self.layouts.llvm_type(kind)
+        if floating(kind):
             let suffix = kind == 'float32' ? 'f32' : 'f64'
             let operation = take_min ? 'minnum' : 'maxnum'
             let callee = `llvm.{operation}.{suffix}`
             self.native_declarations.set(callee, `declare {ty} @{callee}({ty}, {ty})`)
-            let value = self.output(`call {ty} @{callee}({ty} {left}, {ty} {right})`)
-            return Ok(Operand { kind: kind, value: value })
+            return Ok(self.output(`call {ty} @{callee}({ty} {left}, {ty} {right})`))
         let first = ''
         if kind == 'string' or not scalar(kind):
             let order = try self.derived_order(Operand { kind: kind, value: left }, Operand { kind: kind, value: right }, node)
             let predicate = take_min ? 'sle' : 'sge'
             first := self.output(`icmp {predicate} i32 {order}, 0`)
         else:
-            let predicate = take_min ? 'lt' : 'gt'
+            let predicate = take_min ? 'le' : 'ge'
             let sign = signed(kind) ? 's' : 'u'
             first := self.output(`icmp {sign}{predicate} {ty} {left}, {right}`)
-        let selected = self.output(`select i1 {first}, {ty} {left}, {ty} {right}`)
-        let value = self.retain(Operand { kind: kind, value: selected })
-        self.release_temporaries(start)
-        return Ok(Operand { kind: kind, value: value, owned: self.needs_storage(kind) })
+        return Ok(self.output(`select i1 {first}, {ty} {left}, {ty} {right}`))
 
     fn absolute_value(self, node: Node, kind: string, value: string) -> Result[string, CodegenError]:
         if kind == 'byte':

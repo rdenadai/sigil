@@ -122,6 +122,31 @@ jobs:
           epoch=$(git show -s --format=%ct "$revision")
           printf 'TAG=%s\nREVISION=%s\nEPOCH=%s\n' "$tag" "$revision" "$epoch" >> "$GITHUB_OUTPUT"
 
+      # Pull requests do not run the e2e tests, so the commit of a release needs a full run of its own.
+      - name: Require a full test run of the commit
+        env:
+          FORGEJO_TOKEN: ${{ secrets.SIGIL_FORGEJO_TOKEN }}
+          GITHUB_TOKEN_VALUE: ${{ secrets.GITHUB_TOKEN }}
+          REVISION: ${{ steps.release.outputs.REVISION }}
+          SERVER_URL: ${{ github.server_url }}
+          REPOSITORY: ${{ github.repository }}
+        run: |
+          token="${FORGEJO_TOKEN:-$GITHUB_TOKEN_VALUE}"
+          runs=$(curl --proto '=https' -fsS --retry 3 -H "Authorization: token $token" \
+            "$SERVER_URL/api/v1/repos/$REPOSITORY/actions/runs?head_sha=$REVISION&status=success&limit=50")
+          python - "$REVISION" "$runs" <<'PY'
+          import json, sys
+          revision, runs = sys.argv[1], json.loads(sys.argv[2]).get("workflow_runs") or []
+          full = [
+              run for run in runs
+              if run["workflow_id"] == "python-tests.yml" and run["commit_sha"] == revision
+              and run["status"] == "success" and run["trigger_event"] in ("schedule", "workflow_dispatch")
+          ]
+          if not full:
+              sys.exit(f"No full test run of {revision} passed. Run the Sigil workflow by hand on that commit, "
+                       "then run the release again.")
+          PY
+
       # The compiler is built twice: the seed by the reference compiler and the
       # release by the seed itself, so the release does not carry the reference.
       - name: Build the compiler and its runtime

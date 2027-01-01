@@ -29,6 +29,59 @@ fn literal_argument(expr: Node, name: string) -> bool:
     let child = expr.children.get(0)
     return child.kind == 'Identifier' and child.value == name
 
+# The attributes of a test that are part of its declaration (SEP-122). `@inject`
+# wraps it, as it wraps a function.
+const TABLE_ATTRIBUTES = ['parametrize', 'given', 'case']
+const ATTRIBUTE_KINDS = ['TestParametrize', 'TestGiven', 'TestCase']
+
+fn tested(node: Node) -> bool:
+    let current = node
+    loop current.kind == 'Decorator':
+        current := current.children.get(1)
+    return current.kind == 'TestDeclaration'
+
+fn table_attribute(expr: Node, token: Token) -> Result[Node, ParseIssue]:
+    let call = expr.kind == 'CallExpression'
+    if expr.value == 'given':
+        if not call:
+            return Ok(Node('TestGiven', '', token, []))
+        for argument in expr.children:
+            if argument.kind != 'NamedArgument':
+                return Err(ParseIssue { message: '@given takes named generators: @given(name=values())', token: argument.token })
+        if expr.children.len() == 0:
+            return Err(ParseIssue { message: 'Write @given without parentheses, or name its generators: @given(name=values())', token: token })
+        return Ok(Node('TestGiven', '', token, expr.children))
+    if not call or expr.children.len() != 1:
+        return Err(ParseIssue { message: `@{expr.value} takes one source: @{expr.value}(values())`, token: token })
+    let source = expr.children.get(0)
+    if expr.value == 'case':
+        if source.kind == 'NamedArgument':
+            return Err(ParseIssue { message: '@case takes no named arguments', token: source.token })
+        return Ok(Node('TestCase', '', token, [source]))
+    if source.kind == 'NamedArgument':
+        return Ok(Node('TestParametrize', source.value, token, [source.children.get(0)]))
+    return Ok(Node('TestParametrize', '', token, [source]))
+
+# Decorators apply from the one nearest to the test, so each attribute goes
+# before the ones that are already there, and they stay in the written order.
+fn with_attribute(target: Node, attribute: Node) -> Result[Node, ParseIssue]:
+    if target.kind == 'Decorator':
+        let inner = try with_attribute(target.children.get(1), attribute)
+        return Ok(Node('Decorator', target.value, target.token, [target.children.get(0), inner]))
+    let parts: list[Node] = []
+    let placed = false
+    for child in target.children:
+        if child.kind == attribute.kind and attribute.kind != 'TestCase':
+            let name = attribute.kind == 'TestGiven' ? 'given' : 'parametrize'
+            return Err(ParseIssue { message: `A test takes one @{name}`, token: attribute.token })
+        if not placed and child.kind in ATTRIBUTE_KINDS:
+            parts.append(attribute)
+            placed := true
+        parts.append(child)
+    if not placed:
+        parts.append(attribute)
+    return Ok(Node('TestDeclaration', target.value, target.token, parts))
+
 export fn decorate(expr: Node, target: Node, token: Token, layout: int64, unsafe_depth: int64) -> Result[Node, ParseIssue]:
     let subject = modifier_target(target)
     if expr.value == 'derive' and (expr.kind == 'Identifier' or expr.kind == 'CallExpression'):
@@ -73,13 +126,12 @@ export fn decorate(expr: Node, target: Node, token: Token, layout: int64, unsafe
     # `@inject` goes before an optional `export`.
     if expr.value == 'inject' and target.kind == 'ExportDeclaration' and subject.kind == 'FunctionDeclaration':
         return Ok(Node('Decorator', '', token, [expr, target]))
-    let inner = target
-    loop inner.kind == 'Decorator':
-        inner := inner.children.get(1)
-    if target.kind == 'TestDeclaration' or (inner.kind == 'TestDeclaration' and expr.value != 'inject'):
-        # SEP-122: a test takes injection, and no decorator of the program.
+    if tested(target):
+        # SEP-122: a test takes these attributes, and no decorator of the program.
+        if expr.value in TABLE_ATTRIBUTES and (expr.kind == 'Identifier' or expr.kind == 'CallExpression'):
+            return with_attribute(target, try table_attribute(expr, token))
         if expr.value != 'inject' or expr.kind != 'CallExpression':
-            return Err(ParseIssue { message: 'A test takes only the attribute @inject(...)', token: token })
+            return Err(ParseIssue { message: 'A test takes only the attributes @inject, @parametrize, @given and @case', token: token })
         return Ok(Node('Decorator', '', token, [expr, target]))
     let concrete = declaration_under(subject)
     if concrete.kind == 'RecordDeclaration' and (subject.kind == 'RecordDeclaration' or attribute_wrapper(subject.kind)):

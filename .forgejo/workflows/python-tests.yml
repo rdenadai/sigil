@@ -144,14 +144,9 @@ jobs:
       - name: Run fast tests
         id: fast
         run: |
-          COVERAGE_FILE=.coverage.fast uv run pytest tests -m "not e2e and not performance" -n "$TEST_JOBS" \
+          uv run pytest tests -m "not e2e and not performance" -n "$TEST_JOBS" \
             --ignore=tests/packages --ignore=tests/cli --ignore=tests/formatter --ignore=tests/linter \
-            --ignore=tests/test_examples.py \
-            --cov-config=.forgejo/ci/coverage.ini --cov-report= --cov
-
-      - name: Report Python coverage
-        run: |
-          uv run coverage report --rcfile=.forgejo/ci/coverage.ini --data-file=.coverage.fast
+            --ignore=tests/test_examples.py
 
       - name: Build the native compiler
         id: seed
@@ -269,13 +264,14 @@ jobs:
           git archive "$revision" | tar -xf - -C "$workspace/source"
           bash "$workspace/source/src/compiler/bootstrap/test-installed.sh" "$workspace/source" "$workspace"
 
-      # Time limits fail when other tests compete for the CPU, so these run alone without coverage.
+      # Time limits fail when other tests compete for the CPU, so these run alone. They measure the Python
+      # reference, so they run nightly and on demand only.
       - name: Run compiler performance tests
-        if: ${{ !cancelled() && steps.fast.outcome != 'skipped' }}
+        if: ${{ !cancelled() && steps.fast.outcome != 'skipped' && env.NATIVE == 'true' }}
         run: |
           uv run pytest tests -m "performance and not e2e"
 
       - name: Run native execution performance tests
-        if: ${{ !cancelled() && steps.fast.outcome != 'skipped' }}
+        if: ${{ !cancelled() && steps.fast.outcome != 'skipped' && env.NATIVE == 'true' }}
         run: |
           uv run pytest tests -m "performance and e2e"

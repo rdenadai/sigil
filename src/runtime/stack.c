@@ -128,7 +128,7 @@ static void watch(void *memory) {
 }
 
 void sigil_stack_watch(void) {
-    static _Alignas(16) char memory[SIGNAL_STACK_SIZE];
+    static SIGIL_ALIGNAS(16) char memory[SIGNAL_STACK_SIZE];
 #ifdef __linux__
     /* The name of the program is the last text above the first frame. */
     main_stack_top = getauxval(AT_EXECFN);

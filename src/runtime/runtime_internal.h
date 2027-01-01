@@ -85,11 +85,19 @@ static inline void *sigil_alloc_payload(uint64_t count, size_t size, uint64_t al
     if (alignment <= SIGIL_MAX_ALIGNMENT) {
         return malloc(bytes);
     }
+#ifdef _MSC_VER
+    /* The compiler of Windows has no aligned_alloc in C, and its malloc aligns to 16 bytes on x86-64, which is the
+       largest alignment that the ABI of that platform asks for. A greater alignment is not a storage that the
+       runtime of Windows can give. */
+    fputs("Runtime error: the runtime of Windows cannot align the storage of a value\n", stderr);
+    abort();
+#else
     if (bytes > SIZE_MAX - (size_t)alignment + 1) {
         return NULL;
     }
     size_t aligned_bytes = (bytes + (size_t)alignment - 1) & ~((size_t)alignment - 1);
     return aligned_alloc((size_t)alignment, aligned_bytes);
+#endif
 }
 
 extern const uint8_t sigil_vtable_marker;

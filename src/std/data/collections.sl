@@ -250,6 +250,10 @@ export class PersistentVector[T]:
     fn clone(self) -> PersistentVector[T]:
         return PersistentVector[T](clone_of(self.to_list()))
 
+    # The text of the items, as for a list.
+    pub fn to_string(self) -> string:
+        return `{self.to_list()}`
+
     pub fn to_list(self) -> list[T]:
         let items: list[T] = []
         for start in range(0, self.size, 32):
@@ -612,6 +616,10 @@ export class PersistentMap[K, V]:
     fn clone(self) -> PersistentMap[K, V]:
         return PersistentMap[K, V](clone_of(self.to_map()))
 
+    # The text of the entries, as for a map.
+    pub fn to_string(self) -> string:
+        return `{self.to_map()}`
+
     pub fn to_map(self) -> map[K, V]:
         let items: map[K, V] = {}
         for node in self.nodes():
@@ -676,6 +684,10 @@ export class PersistentSet[T]:
 
     fn clone(self) -> PersistentSet[T]:
         return PersistentSet[T](clone_of(self.to_set()))
+
+    # The text of the values, as for a set.
+    pub fn to_string(self) -> string:
+        return `{self.to_set()}`
 
     pub fn to_set(self) -> set[T]:
         let items: set[T] = {}
@@ -755,6 +767,10 @@ export class MultiMap[K, V]:
             for value in values:
                 items.append((key, value))
         return items
+
+    # The text of the keys with their values, as for a map of lists.
+    pub fn to_string(self) -> string:
+        return `{self.entries}`
 
     pub fn iter(self) -> Iterator[Entry[K, V]]:
         for key, values in self.entries:

@@ -91,7 +91,7 @@ def test_a_case_ends_with_its_runner(tmp_path: Path, build_folder: Path, number:
         build_folder = tmp_path / "build"
     workspace = build_folder if standalone else folder
     pattern = ".sigil-build-*" if standalone else "sigil-property-*"
-    status = "property-status" if standalone else "status"
+    status = "property-status.*" if standalone else "status"
     runner = subprocess.Popen(
         [*compiler_command(legacy=True), str(program), "--test", "--build-dir", str(build_folder)],
         cwd=ROOT,

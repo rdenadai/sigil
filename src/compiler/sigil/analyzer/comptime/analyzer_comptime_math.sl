@@ -97,6 +97,11 @@ export fn constant_cast(kind: string, value: ConstantValue) -> Result[ConstantVa
         return convert_constant_text(kind, value.text)
     if kind == 'bool':
         return Ok(boolean_value(real_of(value) != 0.0))
+    if kind == 'char' and integer_type(value.kind):
+        let code = value.number
+        if code < 0 or code > 0x10ffff or 0xd800 <= code < 0xe000:
+            return Err(constant_failure('the value is not a Unicode scalar value'))
+        return Ok(ConstantValue('char', code))
     if floating_type(kind):
         return floating_value(kind, real_of(value))
     if integer_type(kind):

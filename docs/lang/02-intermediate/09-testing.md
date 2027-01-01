@@ -3,8 +3,10 @@
 **Status: implemented.** Test declarations, the forms of `assert`, and the `sigil test` runner with `--fail-fast` and JSON
 results work, including test bodies that use `await` or `spawn`, and so do
 [property tests](#property-tests) and
-[checks of C memory](#memory-errors-of-c-code). Fixtures,
-snapshot tests, documentation tests, and coverage are not available yet. See
+[checks of C memory](#memory-errors-of-c-code), [rows](#rows-and-explicit-cases),
+[shared fixtures](#shared-fixtures), [settings](#test-settings) and [coverage](#coverage).
+[Providers injected with `@inject`](12-injection.md) set up and release what a test needs. Snapshot
+tests and documentation tests are not available yet. See
 [SEP-037](../../proposals/037-test-runner.md).
 
 A test is a top-level `test` block with a string name. Tests live in any
@@ -279,6 +281,196 @@ A case that fails, and then passes when it runs again on its own, is reported as
 **flaky**. All cases run in one process, so it may depend on a global variable that an
 earlier case changed, or on something outside the test, such as a file.
 
+## Rows and explicit cases
+
+**Available in the compiler written in Sigil.** `@parametrize` runs a test once for each item of
+a list, an array or a map, and each item has its own result:
+
+```sigil
+@parametrize({'two prices': (100, 20, 120), 'free item': (0, 50, 50)})
+test 'cart total'(a: int32, b: int32, expected: int32):
+    assert a + b == expected
+```
+
+```text
+test cart total[two prices] ... ok
+test cart total[free item] ... ok
+```
+
+A map names its rows with its keys, in the order of the keys. A list or an array names them by
+position, such as `cart total[0]`. Filter the full name to run one row:
+`--filter='cart total[free item]'`. A failed row prints its values.
+
+Each item binds the parameters that nothing else binds: those without `@inject`, `from` or a
+generator of `@given`. One parameter takes the whole item. Several take a tuple, in their order.
+`@parametrize(name=source)` gives the whole item to one parameter, and the other
+parameters are generated. A test with a generated parameter is a property: each row runs the
+usual number of cases and keeps its own counterexample.
+
+`@case(source)` runs given values before the generated ones of a property test. The items bind
+like rows. A test may have several `@case`, which run in the order they are written:
+
+```sigil
+fn quantity() -> int32 & {Draw}:
+    return perform Draw.int32(1, 9)
+
+@given(count=quantity())
+@case([1, 9])
+test 'an order has items'(count: int32):
+    assert count > 0
+```
+
+`@given(name=generator)` is another way to write `name: T from generator`. A plain `@given` is
+not written: parameters without a source are generated already.
+
+A test takes one of `@parametrize` or `@given`. It can be combined with `@inject`, and every
+row and case then builds and releases its own values.
+
+A source is an expression of the module: a literal, a constant, or a call. It cannot use the
+parameters of the test, and it cannot be an iterator yet. It is evaluated in the process that
+finds the rows and again in each process that runs one. When the items differ between two of
+those runs, the test fails, so a source must not depend on the clock, on random numbers or on a
+file that a test changes. The items are compared by value, not by their printed text:
+`['a, b']` and `['a', 'b']` differ, and so do `1` and `'1'` of a union.
+
+An item is a value: numbers, strings, tuples, records, enums, `Option`, `Result`, unions,
+arrays, lists, sets and maps of these. It is frozen when it is read, and each run of the test
+gets its own copy, which it can change. An object of a class, a handle, a function, an iterator
+or a task cannot be in an item, and neither can one list, set, map or array twice.
+
+A test has at most 10000 rows and 10000 explicit cases, and 64 MiB of encoded items. An empty
+source fails, and two rows cannot have the same name. A failed row shows its values as Sigil
+writes them, such as `inputs: name, size = ('a', 3)`.
+
+With `--verify` the solver is asked once for each row, with the values of the row. It binds
+whole numbers, booleans, bytes and characters, and gives no value to a fixture. A row with
+another kind of fixed value, a test with `from` or `@given`, and a body that the solver cannot
+read run as usual, after a line on stderr that says why the row was not asked.
+
+A test with fixtures but no rows is searched the same way: the solver chooses the generated
+parameters and gives no value to a fixture. When it cannot ask, for example because the body
+reads a member of an object or the test has `from` or `@given`, a line on stderr says why.
+
+Run [`20c-table-tests.sl`](../../examples/02-intermediate/20c-table-tests.sl) with `sigil test`.
+
+## Shared fixtures
+
+A `conftest.sl` file holds [providers](12-injection.md) and generators for several test files:
+
+```sigil
+# tests/conftest.sl
+export fn cart() -> list[int32]:
+    let items: list[int32] = []
+    return items
+```
+
+```sigil
+# tests/cart_test.sl needs no import
+@inject(cart)
+test 'a new cart is empty'(cart: list[int32]):
+    assert cart.len() == 0
+```
+
+A test file sees the exported functions of each `conftest.sl` from its folder up to the folder
+that holds `sigil.toml`. Without a project, only its own folder is read. The nearest file wins,
+and a name of the test file wins over all of them. The names work only in `@inject`,
+`@parametrize`, `@given`, `@case` and after `from`. A test body that calls one must import it.
+A `conftest.sl` holds declarations and no statements.
+
+## Test settings
+
+The `[test]` table of `sigil.toml` sets defaults for the tests of a project:
+
+```toml
+[test]
+config = "tests/settings.toml"   # optional: one more file of settings
+fail_fast = false
+capture = true
+timeout = 5000                   # milliseconds for each test, property case or row
+
+[test.property]
+cases = 100
+max_shrinks = 512
+replay = true
+# seed = "18446744073709551615"  # a string keeps a large number exact
+
+[test.profile.ci]
+fail_fast = true
+
+[test.profile.ci.property]
+cases = 1000
+```
+
+The external file uses the same keys without the `test.` prefix, and cannot name another one.
+A later value wins over an earlier one: the defaults, the external file, `sigil.toml`, the
+profile of the external file, the profile of `sigil.toml`, and the command line.
+`sigil test --profile ci` chooses a profile, and the failure report names it.
+
+`--seed S` sets the seed and turns the replay of saved failures off. `--random-seed` ignores a
+seed of the settings, and `--replay` and `--no-replay` override `replay`. `--seed` cannot be
+combined with `--replay` or `--random-seed`. `--format=json` always captures the output of the
+tests.
+
+An unknown key or profile and a value of the wrong type or range stop the run before any test.
+`[test.coverage]` holds the [coverage](#coverage) settings. A file outside a project has no
+settings.
+
+## Coverage
+
+`sigil test --cov` reports which lines of the Sigil source ran. Only the compiler written in Sigil
+has it. A line that ran was not necessarily checked by an assertion.
+
+```sh
+sigil test price.sl --cov --cov-branch --cov-report=term-missing
+```
+
+```text
+File        Lines   Covered  Branches   Covered    Missing
+price.sl      2/3    66.67%      1/2    50.00%    4, 2:false
+TOTAL         2/3    66.67%      1/2    50.00%
+```
+
+This is the report for a single test that passes `free=true`.
+[`20d-coverage.sl`](../../examples/02-intermediate/20d-coverage.sl) has both tests and reaches 100%.
+
+| Option | Effect |
+| --- | --- |
+| `--cov` | Measures the modules of the project that the tests use |
+| `--cov=PATH` | Measures a file or a folder instead, also the modules that no test imports; repeatable |
+| `--cov-branch` | Also measures the outcomes of each decision |
+| `--cov-report=REPORT` | `term` (default), `term-missing`, `html[:DIR]`, `json[:FILE]` or `lcov[:FILE]`; repeatable |
+| `--cov-fail-under=P` | Fails the run below `P` percent of lines |
+| `--cov-branch-fail-under=P` | Fails the run below `P` percent of branches |
+| `--no-cov` | Turns off the coverage that the settings ask for |
+
+The same choices go in `sigil.toml`, also in a profile. Paths there start at the project root,
+and the bare reports go to `build/coverage/`, `build/coverage.json` and `build/coverage.info`.
+
+```toml
+[test.coverage]
+enabled = true
+branch = true
+source = ["src"]
+exclude = ["src/generated"]
+fail_under = 85
+branch_fail_under = 75
+reports = ["term-missing", "html"]
+```
+
+**What counts.** The first line of each executable statement and condition. Test bodies,
+`*_test.sl` files, `conftest.sl`, signatures, type declarations and the standard library do not
+count. `--cov-branch` measures both outcomes of `if`, loop conditions and `? :`, entry and
+exhaustion of `for`, each `match` arm and its guard, both outcomes of `and`, `or` and `??`, and
+success and propagation of `try`. A condition written as `true` or `false`, as in `loop true`,
+is not a decision, and neither is `and` or `or` on junctions, which evaluates both sides. The hits of every test, row, generated input and `--jobs` worker
+are added. Code that runs only to list the rows of `@parametrize` or `@case` does not count.
+
+A failed test still counts what it ran. The report is marked incomplete, and any minimum fails,
+when a test times out or crashes, or when `--fail-fast` stops the run. A report is written only
+over a report of the same format, and HTML only into a new or empty folder or one that
+`sigil test` wrote. Symbolic links are refused. With `--format=json` the console report goes to
+standard error.
+
 ## Objects left behind
 
 Two objects that refer to each other are never freed. When a test passes, the runner looks for
@@ -346,9 +538,9 @@ cycle in another worker, which the first search does not see, is a leak.
 
 The native Linux bundle includes `sigil.runtime.asan.a`. The compiler runs the LLVM AddressSanitizer pass in its
 own process and links tests with that archive. Use `SIGIL_SANITIZED_RUNTIME_ARCHIVE` to point to an instrumented
-archive stored elsewhere. The Python compiler uses `opt` and builds its own instrumented runtime.
+archive stored elsewhere.
 
-Both compilers need the C driver's sanitizer libraries. Fedora provides them in `libasan` and `libubsan`. On
+The checks need the C driver's sanitizer libraries. Fedora provides them in `libasan` and `libubsan`. On
 Debian and Ubuntu they come with `gcc`. `ASAN_OPTIONS` and `UBSAN_OPTIONS` change the
 [options of the sanitizers](https://github.com/google/sanitizers/wiki/AddressSanitizerFlags).
 
@@ -361,6 +553,7 @@ sigil test math_test.sl --no-capture
 sigil test tests/ --fail-fast
 sigil test tests/ --format=json
 sigil test tests/ --sanitize=address
+sigil test tests/ --profile=ci --jobs 4
 ```
 
 `sigilc --test <file-or-directory>` takes the same options.
@@ -396,6 +589,14 @@ failures and the summary. The exit status is 0 when every selected test
 passes and 1 otherwise. A compile error prints its usual diagnostics and
 exits with 1 before any test runs. `sigilc --test` cannot be combined with
 `--check` or `--run`.
+
+`sigil test tests/ --jobs 4` runs up to four tests at the same time, and
+`--jobs 0` one for each CPU. The default is 1. The report keeps the order of
+the declarations, so a test is printed after those before it. Tests that run
+together must not share a file, a port or another outside resource. With
+`--fail-fast` nothing more starts after a failure, and the tests that are
+already running finish and are reported. `--jobs` cannot be combined with
+`--no-capture`.
 
 `--format=json` prints one JSON object on stdout instead of the text report:
 

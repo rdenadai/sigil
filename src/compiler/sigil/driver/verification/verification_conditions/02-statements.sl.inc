@@ -21,6 +21,15 @@
         for index in 0..routine.parameters.len():
             let parameter = routine.parameters.get(index)
             let declared = routine.parameter_types.get(index)
+            let chosen = subject.generated
+            if chosen is list[string] and not chosen.contains(parameter.value):
+                # A fixture of a type without a translation has no value. A use of it is a gap.
+                let readable = match self.modelled(declared, subject.node):
+                    Ok(_) => true
+                    Err(_) => false
+                if not readable:
+                    arguments.append(hidden_term(declared, 'none'))
+                    continue
             let _ = try self.modelled(declared, subject.node)
             let value = try self.unknown(declared)
             arguments.append(value)

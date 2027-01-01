@@ -24,7 +24,7 @@ extern 'C' fn snprintf(buffer: ptr[byte], size: int64, format: string, ...) -> i
 extern 'C' as 'toupper' fn upper_code(letter: int32) -> int32
 
 # A body makes an export: C code calls `scaled_sum` by this name.
-# `sigilc --emit=header --emit=staticlib` builds its header and library.
+# A file without `main` can also be built as a library for C, with `--emit=header --emit=staticlib`.
 extern 'C' fn scaled_sum(left: int32, right: int32) -> int64:
     return int64(left + right) * 10
 

@@ -9,7 +9,7 @@ from verification_cache import AnswerCache
 from verification_conditions import Subject
 from verification_program import Program, nodes_of, node_site
 from verification_proofs import MAY_NOT_END, Proofs, subject_key
-from verification_report import Checked, Questions, refuting_arguments, verification_finding
+from verification_report import Checked, Questions, Refuting, refuting_arguments, verification_finding
 from verification_solver import BUILD_RESOURCES, CHECK_RESOURCES, SolverProblem, VerificationSolver
 from verification_solver import find_verification_solver
 
@@ -332,7 +332,28 @@ export async fn verify_source_units(input: string, format: string, units: list[C
 fn solver_diagnostic(problem: SolverProblem) -> Diagnostic:
     return Diagnostic { stage: 'verify', code: 'E0429', message: problem.message, help: problem.help }
 
-export async fn property_refutations(units: list[CompileUnit], names: list[string]) -> Result[map[string, list[list[int64]]], Diagnostic]:
+# A test with fixtures runs through a wrapper. The solver reads the function that holds its body, and
+# chooses only the parameters of the wrapper, which are the generated ones.
+fn body_subject(program: Program, index: int64, unit: CompileUnit, node: Node, routine: Signature) -> Subject:
+    # Injection names the body after the module and the test. A test file is the entry module.
+    let body = `.inject.main.{node.value}.testbody`
+    for declaration in unit.nodes:
+        if declaration.kind != 'FunctionDeclaration' or declaration.value != body:
+            continue
+        let written = program.units.get(index).routines.get(body)
+        if written is Signature:
+            let subject = Subject(body, index, declaration)
+            subject.routine := written
+            let names: list[string] = []
+            for parameter in routine.parameters:
+                names.append(parameter.value)
+            subject.generated := names
+            return subject
+    let subject = Subject(node.value, index, node)
+    subject.routine := routine
+    return subject
+
+export async fn property_refutations(units: list[CompileUnit], names: list[string]) -> Result[map[string, Refuting], Diagnostic]:
     let index = units.len() - 1
     let unit = units.get(index)
     let selection: Result[VerificationSolver, Diagnostic] = match await configured_solver(unit, false):
@@ -341,19 +362,49 @@ export async fn property_refutations(units: list[CompileUnit], names: list[strin
     let solver = try selection
     let program = Program(units)
     let questions = Questions(solver, CHECK_RESOURCES, AnswerCache('', '', '', false))
-    let findings: map[string, list[list[int64]]] = {}
+    let findings: map[string, Refuting] = {}
     for node in unit.nodes:
         if node.kind != 'TestDeclaration' or not names.contains(node.value):
             continue
         let routine_node = node.children.get(0)
         let routine = program.units.get(index).routines.get(routine_node.value)
-        if routine is not Signature or routine.parameters.len() == 0 or routine.test_generators.len() != 0:
+        if routine is not Signature or routine.parameters.len() == 0:
             continue
-        let subject = Subject(routine_node.value, index, routine_node)
-        subject.routine := routine
-        let answer: Result[list[list[int64]], Diagnostic] = match await refuting_arguments(questions, program, subject):
+        if routine.test_generators.len() != 0:
+            let reason = 'a parameter takes its values from `from` or `@given`'
+            findings.set(node.value, Refuting { arguments: [], reason: reason })
+            continue
+        let subject = body_subject(program, index, unit, routine_node, routine)
+        let answer: Result[Refuting, Diagnostic] = match await refuting_arguments(questions, program, subject):
             Ok(value) => Ok(value)
             Err(problem) => Err(solver_diagnostic(problem))
         let found = try answer
         findings.set(node.value, found)
     return Ok(findings)
+
+# The arguments for the generated parameters of one row of a test, with the parameters of the row
+# bound to its values (SEP-122). `body` is the function that holds the body of the test.
+export async fn row_refutations(units: list[CompileUnit], body: string, bound: map[string, int64],
+                                generated: list[string]) -> Result[Refuting, Diagnostic]:
+    let index = units.len() - 1
+    let unit = units.get(index)
+    let selection: Result[VerificationSolver, Diagnostic] = match await configured_solver(unit, false):
+        Ok(value) => Ok(value)
+        Err(problem) => Err(solver_diagnostic(problem))
+    let solver = try selection
+    let program = Program(units)
+    let questions = Questions(solver, CHECK_RESOURCES, AnswerCache('', '', '', false))
+    for node in unit.nodes:
+        if node.kind != 'FunctionDeclaration' or node.value != body:
+            continue
+        let routine = program.units.get(index).routines.get(body)
+        if routine is not Signature:
+            continue
+        let subject = Subject(body, index, node)
+        subject.routine := routine
+        subject.generated := generated
+        let answer: Result[Refuting, Diagnostic] = match await refuting_arguments(questions, program, subject, bound):
+            Ok(value) => Ok(value)
+            Err(problem) => Err(solver_diagnostic(problem))
+        return Ok(try answer)
+    return Ok(Refuting { arguments: [], reason: 'the body of the test was not found' })

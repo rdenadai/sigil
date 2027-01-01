@@ -1,0 +1,6 @@
+6 E0307 reversed does not support PriorityQueue[int32]: it gives the smallest item first and keeps no order that can be reversed
+7 E0307 reversed does not support PriorityQueue[int32]: it gives the smallest item first and keeps no order that can be reversed
+8 E0307 reversed does not support PriorityQueue[int32]: it gives the smallest item first and keeps no order that can be reversed
+10 E0307 reversed does not support LruCache[string, int32]: its order of use has no reverse view
+11 E0307 reversed does not support LruCache[string, int32]: its order of use has no reverse view
+12 E0307 reversed does not support LruCache[string, int32]: its order of use has no reverse view

@@ -96,6 +96,17 @@ export class Deque[T]:
             yield self.at(index)
             try unchanged(self.changes == changes)
 
+    # reversed(queue): from the last item to the first.
+    pub fn reversed(self) -> Iterator[T]:
+        let changes = self.changes
+        for index in range(self.len() - 1, -1, -1):
+            yield self.at(index)
+            try unchanged(self.changes == changes)
+
+    # The text of the items, as for a list.
+    pub fn to_string(self) -> string:
+        return `{self.to_list()}`
+
     fn at(self, index: int64) -> T:
         let before = self.front.len()
         return index < before ? self.front.get(before - 1 - index) : self.back.get(index - before)
@@ -151,6 +162,10 @@ export abstract class PriorityQueue[T]:
 
     pub fn to_list(self) -> list[T]:
         pass
+
+    # The text of the items in the order in which `pop` gives them, as for a list.
+    pub fn to_string(self) -> string:
+        return `{self.ordered()}`
 
     pub fn iter(self) -> Iterator[T]:
         pass

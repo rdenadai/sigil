@@ -14,7 +14,7 @@ only empty
 circle 8 then 1
 Named { name: o1 }
 true
-PersistentVector
+[Empty, Named { name: v1 }, Circle { radius: 1 }]
 Named { name: k1 }
 [Empty]
 Named { name: iv1 }

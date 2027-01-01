@@ -25,6 +25,9 @@
 
     fn lower_globals(self, nodes: list[Node], initializer: string) -> Result[list[string], CodegenError]:
         for node in nodes:
+            # `statement` marks the executable ones itself.
+            if not executable_module_statement(node):
+                self.cover_statement(node)
             if node.kind == 'SpecializationRegistrations':
                 let target = symbol(self.scope, node.value)
                 self.lines.append(`    call void {target}.registrations()`)

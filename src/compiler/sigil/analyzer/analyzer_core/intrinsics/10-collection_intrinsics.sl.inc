@@ -1,3 +1,10 @@
+    # The encoding of the values of rows and cases and their text, of any type (SEP-122).
+    fn register_typed_natives(self, anchor: Token) -> None:
+        let generic = GenericParameters()
+        generic.names.append('T')
+        self.register_std_native(anchor, 'encoded_of', 'sigil_typed_encoding', ['value'], ['$T'], 'string', generics=generic)
+        self.register_std_native(anchor, 'shown_of', 'sigil_typed_text', ['value'], ['$T'], 'string', generics=generic)
+
     fn register_collection_natives(self, anchor: Token) -> None:
         let generic = GenericParameters()
         generic.names.append('T')

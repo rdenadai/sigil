@@ -1,3 +1,4 @@
+from coverage_sites import CoveragePlan
 from analyzer_scalars import refinement_storage
 import std.formats.encoding as encoding
 from analyzer_classes import ClassLayout, ClassMethod
@@ -202,8 +203,57 @@ export class MethodDispatchTarget:
         self.dispatch = dispatch
         self.layout = layout
 
+# What a function variable can hold, for a frame that calls it without knowing
+# its writes. Only values whose type requests an effect are listed.
+export class FunctionValue:
+    pub kind: string
+    pub module_name: string
+    # The pointer that the value holds, and the name of the definition behind it.
+    pub pointer: string
+    pub definition: string
+    # What a frame runs. None when no frame can run the value.
+    pub routine: Option[Signature] = None
+    # Set for a lambda and a local function.
+    pub captures: Option[CapturedValues] = None
+    # Set for a method value: its receiver type, method and dispatch target.
+    pub receiver: string = ''
+    pub method: string = ''
+    pub dispatched: string = ''
+
+    fn new(kind: string, module_name: string, pointer: string, definition: string):
+        self.kind = kind
+        self.module_name = module_name
+        self.pointer = pointer
+        self.definition = definition
+
+export record CapturedValues:
+    names: list[string]
+    kinds: list[string]
+    shape: string
+
+# A routine that calls a function value from the frames of one handler.
+export class PendingDispatch:
+    pub routine: Signature
+    pub label: string
+    pub root: string
+    pub keys: list[string]
+    pub effects: set[string]
+    pub operations: list[Signature]
+    pub emitted: set[string]
+
+    fn new(routine: Signature, label: string, root: string, keys: list[string], effects: set[string], operations: list[Signature], emitted: set[string]):
+        self.routine = routine
+        self.label = label
+        self.root = root
+        self.keys = keys
+        self.effects = effects
+        self.operations = operations
+        self.emitted = emitted
+
 export class LoweredTypes:
     pub testing: bool = false
+    # The source map of a run with coverage; its code has probes.
+    pub coverage: Option[CoveragePlan] = None
     records: map[string, LoweredRecord] = {}
     record_sources: map[string, LoweredRecord] = {}
     pub pending_records: list[LoweredRecord] = []
@@ -228,6 +278,9 @@ export class LoweredTypes:
     pub annotation_indices: map[string, map[string, Annotation]] = {}
     pub specialization_indices: map[string, map[string, SpecializedCall]] = {}
     pub specializations: list[FunctionSpecialization] = []
+    pub function_values: list[FunctionValue] = []
+    function_value_labels: set[string] = {}
+    pub pending_dispatches: list[PendingDispatch] = []
     specialization_labels: set[string] = {}
     pub method_dispatches: list[MethodDispatch] = []
     pub pending_method_targets: list[MethodDispatchTarget] = []
@@ -522,6 +575,10 @@ export class LoweredTypes:
     pub fn register_specialization(self, specialization: FunctionSpecialization) -> None:
         if self.specialization_labels.add(specialization.label):
             self.specializations.append(specialization)
+
+    pub fn register_function_value(self, value: FunctionValue) -> None:
+        if self.function_value_labels.add(`{value.pointer}{value.dispatched}`):
+            self.function_values.append(value)
 
     pub fn register_method_dispatch(self, dispatch: MethodDispatch) -> None:
         if self.method_dispatch_labels.add(dispatch.label):

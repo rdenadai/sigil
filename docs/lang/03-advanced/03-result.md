@@ -125,6 +125,69 @@ return from the `try` or `catch` body; `finally` cannot contain `return` or
 handler-clause `abort`. Outside a handler clause, `catch` needs a function that
 returns `Result`: only a `try` expression can fail, and it needs one too.
 
+### Each Call That Can Fail Takes `try`
+
+A `try:` block does not unwrap anything by itself. It only says where a failed `try` goes:
+
+```sigil
+import std.files.fs as fs
+from std.files.io import IoError
+
+fn first_line(path: string) -> Result[string, IoError]:
+    try:
+        let file = try fs.open(path)      # on failure, jump to `catch`
+        let line = try file.read_line()   # runs only if `open` worked
+        return Ok(line ?? '')
+    catch Err(error):
+        print(`caught: {error.message}`)
+        return Ok('fallback')
+    finally:
+        print('finally')
+
+fn main() -> None:
+    print(first_line('/no/such/file'))
+```
+
+This prints:
+
+```text
+caught: open '/no/such/file': No such file or directory
+finally
+Ok(fallback)
+```
+
+| Where the `try` is | A failure goes to |
+|---|---|
+| inside a `try:` block with `catch` | the `catch` of that block; the rest of the block does not run |
+| outside any `try:` block | the caller, as the `Err` of this function |
+
+An error leaves a `catch` only when you return it, such as with `return Err(error)`.
+
+Without `try`, a call gives the `Result` itself, also inside the block:
+
+- `let file = fs.open(path)` makes `file` a `Result`, so `file.read_line()` does not compile.
+- A call whose `Result` you do not use, such as `fs.write_text(path, text)` alone on a line, is error E0437.
+- `let _ = fs.write_text(path, text)` ignores the failure on purpose.
+
+### `try` or `match`
+
+Use `try` when only the successful value matters at that place. Use `match` when one call needs its own
+handling, such as a default value for a file that may not exist:
+
+```sigil
+import std.files.fs as fs
+
+fn greeting(path: string) -> string:
+    return match fs.read_text(path):
+        Ok(text) => text
+        Err(_) => 'hello'
+
+fn main() -> None:
+    print(greeting('/no/such/file'))      # hello
+```
+
+An `Err` that a `match` takes does not reach a `catch`: the `match` already handled it. Only `try` leads there.
+
 Run [`17-result-and-try.sl`](../../examples/03-advanced/17-result-and-try.sl)
 to see both `with_spare` errors and how `quantity_or_zero` handles success
 and recovery:

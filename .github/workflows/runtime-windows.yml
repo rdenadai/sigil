@@ -1,0 +1,77 @@
+name: Runtime on Windows
+
+# The core of the C runtime has to compile with the compiler of every platform that the project builds for. This
+# workflow compiles it with the compiler of Windows, which is the one that has no max_align_t, no _Alignas, no
+# aligned_alloc and no write in C.
+#
+# The parts of the standard library (the network, the files) still ask for the sockets and the files of POSIX, so
+# the frontend of Windows stops before it produces a program: the job of the workflow of the mirror keeps the log of
+# that port. This one asks only that the core of the runtime compiles.
+
+on:
+  push:
+    branches: ["main"]
+  pull_request:
+    branches: ["main"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    shell: bash --noprofile --norc -euo pipefail {0}
+
+jobs:
+  runtime:
+    name: Runtime (windows-latest)
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0 (node20)
+        with:
+          persist-credentials: false
+
+      - name: Set up Python
+        uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5.6.0 (node20)
+        with:
+          python-version: "3.13"
+
+      - name: Install the project
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -e .
+
+      - name: Set up the tools of Visual Studio (Windows)
+        uses: ilammy/msvc-dev-cmd@0b201ec74fa43914dc39ae48a89fd1d8cb592756 # v1.13.0
+        with:
+          arch: x64
+
+      - name: Compile the core of the runtime
+        shell: bash
+        run: |
+          # The core of the runtime is the list of the sources that every program links.
+          mkdir -p build/runtime
+          python -c "from src.runtime_sources import RUNTIME_SOURCES; print('\n'.join(RUNTIME_SOURCES))" > build/runtime/sources.txt
+          # The python of Windows writes the lines with a carriage return, and the compiler of Windows does not
+          # take a path with one at its end.
+          tr -d '\r' < build/runtime/sources.txt > build/runtime/sources-clean.txt
+          while read -r source; do
+            name=$(basename "$source" .c)
+            # The runtime uses the atomics of C11, and the compiler of Windows only takes them with the option that
+            # names the standard and the experimental one that turns them on. The shell of the runner turns an
+            # option that starts with a slash into a path, so the options go with a dash. The warning of a
+            # function that the compiler does not know is an error: without that, a call of the POSIX would
+            # leave an object that fails only when the program is linked.
+            MSYS2_ARG_CONV_EXCL='*' cl.exe -nologo -std:c11 -experimental:c11atomics -we4013 -c -O2 "-I$(cygpath -w src/runtime)" \
+              "$(cygpath -w "src/runtime/$source")" "-Fo$(cygpath -w "build/runtime/$name.obj")"
+          done < build/runtime/sources-clean.txt
+          # The compiler of Windows only warns when it ignores a source, so the count of the objects is what
+          # says that the runtime compiled.
+          expected=$(wc -l < build/runtime/sources-clean.txt)
+          built=$(ls build/runtime/*.obj | wc -l)
+          if [ "$built" -ne "$expected" ]; then
+            echo "The runtime compiled $built of $expected sources." >&2
+            exit 1
+          fi

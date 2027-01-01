@@ -3,9 +3,9 @@ from compiler_diagnostics import Diagnostic
 from lexer_core import Token
 from parser_ast import Node
 from verification_cache import AnswerCache
-from verification_conditions import Conditions, Obligation, Subject, CallShown, Gap, FollowResult, followed_conditions
+from verification_conditions import Conditions, Obligation, Subject, CallShown, Gap, NamedTerm, FollowResult, followed_conditions
 from verification_program import Program, Target, node_site
-from verification_script import Term, Script, value_term, FORM_VALUE
+from verification_script import Term, Script, value_term, width_of, FORM_VALUE
 from verification_shown import Shown, leaves, number_of
 from verification_solver import SolverAnswer, SolverProblem, VerificationSolver
 from verification_solver import ask_verification_solver, verification_question
@@ -247,30 +247,65 @@ export async fn check_subject(questions: Questions, program: Program, subject: S
     return Ok(checked)
 
 # The arguments of each counterexample, as numbers in the order of the parameters.
-export async fn refuting_arguments(questions: Questions, program: Program,
-                                   subject: Subject) -> Result[list[list[int64]], SolverProblem]:
+# The values of the parameters that a row of a test fixes, as the literals of the solver.
+export record Refuting:
+    arguments: list[list[int64]]
+    # Why the solver was not asked, or empty.
+    reason: string = ''
+
+fn bound_literal(value: int64, kind: string) -> Option[string]:
+    if kind == 'bool':
+        return value == 0 ? 'false' : 'true'
+    let width = width_of(kind) == 0 and kind == 'char' ? int64(32) : width_of(kind)
+    # The smallest int64 has no positive number of its own.
+    if width == 0 or value < -9223372036854775807:
+        return None
+    if value < 0:
+        return `(bvneg (_ bv{-value} {width}))`
+    return `(_ bv{value} {width})`
+
+export async fn refuting_arguments(questions: Questions, program: Program, subject: Subject,
+                                   bound: map[string, int64] = {}) -> Result[Refuting, SolverProblem]:
     let result = followed_conditions(program, subject, {})
     let findings: list[list[int64]] = []
-    if result.gap is not None:
-        return Ok(findings)
+    let gap = result.gap
+    if gap is Gap:
+        return Ok(Refuting { arguments: findings, reason: `the solver cannot read the test: {gap.reason}` })
     let found = result.found
     let names: list[string] = []
+    let asked: list[NamedTerm] = []
+    let equalities: list[string] = []
     for entry in found.parameters:
+        # A fixture is not generated: the solver leaves it free and gives no argument for it.
+        let only = subject.generated
+        if only is list[string] and not only.contains(entry.name) and bound.get(entry.name) is not int64:
+            continue
         if entry.value.form != FORM_VALUE:
-            return Ok(findings)  # The generator of a value with cases makes more choices than one.
-        names.append(entry.value.text)
+            # The generator of a value with cases makes more choices than one.
+            return Ok(Refuting { arguments: findings, reason: `the solver cannot choose or bind '{entry.name}'` })
+        let value = bound.get(entry.name)
+        if value is int64:
+            let written = bound_literal(value, entry.value.kind)
+            if written is not string:
+                return Ok(Refuting { arguments: findings, reason: `the solver cannot bind the value of '{entry.name}'` })
+            equalities.append(`(= {entry.value.text} {written})`)
+        else:
+            asked.append(entry)
+            names.append(entry.value.text)
     for obligation in found.obligations:
         if obligation.consistency:
             continue
-        let answer = try await ask_facts(questions, found.script, obligation.facts,
-                                         [obligation.path, `(not {obligation.goal})`], names)
+        let goals = [obligation.path, `(not {obligation.goal})`]
+        for equality in equalities:
+            goals.append(equality)
+        let answer = try await ask_facts(questions, found.script, obligation.facts, goals, names)
         if answer.state != 'sat':
             continue
         let numbers: list[int64] = []
-        for entry in found.parameters:
+        for entry in asked:
             let value = answer.values.get(entry.value.text)
             if value is int64:
                 numbers.append(number_of(value, entry.value.kind))
         if numbers.len() == names.len() and not findings.contains(numbers):
             findings.append(numbers)
-    return Ok(findings)
+    return Ok(Refuting { arguments: findings })

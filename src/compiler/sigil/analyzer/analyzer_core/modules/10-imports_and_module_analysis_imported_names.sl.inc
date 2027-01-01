@@ -162,6 +162,8 @@
             self.register_std_native(anchor, 'text_between', 'sigil_string_decode_part', ['data', 'start', 'end'],
                                      [bytes, 'int64', 'int64'], 'string', is_pure=true)
             return
+        if self.module_name == 'std.language.test_tables':
+            self.register_typed_natives(anchor)
         if self.module_name in ['std.data.collections', 'std.data.collections.queues']:
             self.register_std_native(anchor, 'index_error', 'sigil_index_error', ['operation', 'index', 'length'],
                                      ['string', 'int64', 'int64'], 'none', is_pure=true)

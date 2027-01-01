@@ -21,7 +21,7 @@
                 self.module_paths.get(name) is not None or self.namespace_paths.contains(name) or self.imported_types.contains(name))
 
     fn import_conflict(self, name: string) -> bool:
-        return self.imported_name(name) or name == 'Stringable' or self.records.builtin_function(name)
+        return self.imported_name(name) or name == 'Stringable' or self.records.builtin_function(name) and not self.records.shadowable_builtin(name)
 
     fn portable_type(self, kind: string) -> bool:
         let base = self.records.base(kind)

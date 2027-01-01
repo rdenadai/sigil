@@ -1,6 +1,6 @@
 from codegen_errors import CodegenError
 
-const VALUE_OPTIONS = ['--build-dir', '--link-lib', '--link-search', '--link-arg', '--emit', '--format', '--filter', '--cases', '--seed', '--max-shrinks', '--sanitize', '--path', '--git', '--registry', '--tag', '--rev', '--version', '--folder', '--target', '--index', '--yank', '--unyank', '--verify']
+const VALUE_OPTIONS = ['--build-dir', '--link-lib', '--link-search', '--link-arg', '--emit', '--format', '--filter', '--cases', '--seed', '--max-shrinks', '--jobs', '--profile', '--cov-report', '--cov-fail-under', '--cov-branch-fail-under', '--sanitize', '--path', '--git', '--registry', '--tag', '--rev', '--version', '--folder', '--target', '--index', '--yank', '--unyank', '--verify']
 
 # A separate option cannot serve as another option's value. Use --flag=-value
 # to pass literal switches. Negative numbers, a lone dash and text with a space are values.

@@ -104,6 +104,13 @@
         return Ok(false)
 
     fn statement(self, node: Node) -> Result[bool, CodegenError]:
+        self.cover_statement(node)
+        self.cover_source(node, false)
+        let finished = try self.lowered_statement(node)
+        self.cover_source(node, true)
+        return Ok(finished)
+
+    fn lowered_statement(self, node: Node) -> Result[bool, CodegenError]:
         let frames = self.resumable
         if frames is ResumableFrames:
             let hoisted = self.resumable_hoisted(node)
@@ -196,7 +203,6 @@
                 self.effect_lambda_signature(node, child, kind)
             self.bind(node.value, try self.convert(operand, kind, child), effect_lambda=lambda_signature,
                       effect_factory=factory_signature is Signature)
-            self.alias_frame_value(node.value, child)
             if operand.kind != kind and self.layouts.protocol_layout(kind) is LoweredProtocol:
                 let slot = self.values.get(node.value)
                 if slot is StorageSlot and self.layouts.object_layout(operand.kind) is LoweredClass:
@@ -247,7 +253,35 @@
             return Ok(false)
         return Err(unsupported(node))
 
+    # Every value is evaluated before the first text is made, and the line is written once.
+    fn print_values(self, node: Node) -> Result[Operand, CodegenError]:
+        let start = self.managed_slots.len()
+        let sources: list[Node] = []
+        let values = try self.builtin_operands(node, origins=sources)
+        let texts: list[Operand] = []
+        for index, value in values:
+            let kind = refinement_storage(value.kind)
+            let owned = Operand { kind: kind, value: self.retain(value), owned: self.needs_storage(kind) }
+            let text = try self.format_text(owned, sources.get(index))
+            self.hold_temporary(text)
+            texts.append(text)
+        self.native_declarations.set('sigil_text_begin', 'declare void @sigil_text_begin()')
+        self.native_declarations.set('sigil_text_end', 'declare ptr @sigil_text_end()')
+        self.native_declarations.set('sigil_print_string_value', 'declare void @sigil_print_string_value(ptr)')
+        self.lines.append('    call void @sigil_text_begin()')
+        for index, text in texts:
+            if index != 0:
+                self.put_text(' ')
+            self.lines.append(`    call void @sigil_print_string_value(ptr {text.value})`)
+        let line = self.output('call ptr @sigil_text_end()')
+        self.lines.append(`    call void @sigil_print_string(ptr {line})`)
+        self.release(Operand { kind: 'string', value: line, owned: true })
+        self.release_temporaries(start)
+        return Ok(Operand { kind: 'none', value: '0' })
+
     fn print_value(self, node: Node) -> Result[Operand, CodegenError]:
+        if self.iterator_arguments(node).len() > 1:
+            return self.print_values(node)
         let original = try self.unary_operand(node)
         let child = node.children.get(0)
         let operand = Operand { ...original, kind: refinement_storage(original.kind) }

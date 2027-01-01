@@ -512,22 +512,205 @@ def test_native_frames_answer_every_request_of_a_computation(
     run_with_asan(tmp_path, source, expected)
 
 
-UNNAMED = """
-fn make() -> Picker:
-    fn inner() -> int32 & {Choice}:
-        return perform Choice.pick('c')
-    return inner
+VALUE_TYPES = """type Picker = Callable[int32] & {Choice}
+type Op = Callable[int32, int32] & {Choice}
+"""
 
-fn build() -> int32 & {Choice}:
+LAMBDA_CASES = {
+    # Issue #812: the variable changes from a local function to a lambda.
+    "written over a local function": """
+fn build(n: int32) -> int32 & {Choice}:
     fn first() -> int32 & {Choice}:
         return perform Choice.pick('a')
-    let items: list[Picker] = [first]
     let f: Picker = first
-    f := VALUE
+    f := lambda -> int32 & {Choice} => perform Choice.pick('b')
+    return f() + n
+""",
+    "bound once with a capture": """
+fn build(n: int32) -> int32 & {Choice}:
+    let label: string = `n {n}`
+    let f: Picker = lambda -> int32 & {Choice} => perform Choice.pick(label)
+    print(label)
+    return f() + n
+""",
+    "written over a lambda, with a parameter": """
+fn build(n: int32) -> int32 & {Choice}:
+    let label: string = `n {n}`
+    let f: Callable[int32, int32] & {Choice} = lambda x: int32 -> int32 & {Choice} => perform Choice.pick(`{x}`)
+    f := lambda x: int32 -> int32 & {Choice} => x + perform Choice.pick(label)
+    return f(5)
+""",
+}
+
+
+@pytest.mark.e2e
+@pytest.mark.parametrize("name", LAMBDA_CASES)
+def test_native_frames_run_a_lambda_held_by_a_variable(
+    native_codegen: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, name: str
+) -> None:
+    source = PICK + "type Picker = Callable[int32] & {Choice}\n" + LAMBDA_CASES[name] + TWICE
+    expected = reference_output(tmp_path, source)
+    monkeypatch.setenv("SIGIL_STANDALONE_E2E", str(native_codegen))
+    run_with_asan(tmp_path, source, expected)
+
+
+# Issue #812: values that the writes of one function do not name. A frame picks
+# them by their function pointer when the call runs.
+ELSEWHERE_CASES = {
+    "passed as an argument": """
+fn run(f: Picker) -> int32 & {Choice}:
+    let x: int32 = f()
+    return x + f()
+
+fn build(n: int32) -> int32 & {Choice}:
+    let label: string = `n {n}`
+    return run(lambda -> int32 & {Choice} => perform Choice.pick(label)) + n
+""",
+    "handled by the function that takes it": """
+fn run(f: Picker) -> int32:
+    return handle f():
+        effect Choice.pick(label):
+            let a: int32 = resume 1
+            let b: int32 = resume 2
+            return a * 100 + b
+
+fn build(n: int32) -> int32 & {Choice}:
+    return run(lambda -> int32 & {Choice} => perform Choice.pick('z')) + perform Choice.pick('q') + n
+""",
+    "returned by a function": """
+fn make(label: string) -> Picker:
+    return lambda -> int32 & {Choice} => perform Choice.pick(label)
+
+fn named(label: string) -> Picker:
+    fn inner() -> int32 & {Choice}:
+        print(`in {label}`)
+        return perform Choice.pick(label)
+    return inner
+
+fn build(n: int32) -> int32 & {Choice}:
+    let f: Picker = make(`make {n}`)
+    let g: Picker = named(`named {n}`)
+    print(n)
+    return f() + g()
+""",
+    "a list element": """
+fn build(n: int32) -> int32 & {Choice}:
+    let label: string = `n {n}`
+    let items: list[Picker] = [lambda -> int32 & {Choice} => perform Choice.pick(label)]
+    fn other() -> int32 & {Choice}:
+        return perform Choice.pick('other')
+    items.append(other)
+    let total: int32 = 0
+    for f in items:
+        total := total * 10 + f()
+    let g: Picker = items.get(1)
+    return total + g()
+""",
+    "a lambda and a named function through one parameter": """
+fn named(x: int32) -> int32 & {Choice}:
+    return x + perform Choice.pick('named')
+
+fn apply(f: Op, x: int32) -> int32 & {Choice}:
+    return f(x) + perform Choice.pick('after')
+
+fn build(n: int32) -> int32 & {Choice}:
+    let a: int32 = apply(named, n)
+    let label: string = `l {n}`
+    return apply(lambda y: int32 -> int32 & {Choice} => y + perform Choice.pick(label), a)
+""",
+    "a local function declared later in the loop": """
+fn build(n: int32) -> int32 & {Choice}:
+    fn first() -> int32 & {Choice}:
+        return perform Choice.pick('first')
+    let f: Picker = first
+    let total: int32 = 0
+    for i in 0..n:
+        total := total * 10 + f()
+        fn second() -> int32 & {Choice}:
+            return perform Choice.pick(`second {i}`)
+        f := second
+    return total
+""",
+    "a lambda written later in the loop": """
+fn build(n: int32) -> int32 & {Choice}:
+    fn first() -> int32 & {Choice}:
+        return perform Choice.pick('first')
+    let f: Picker = first
+    let total: int32 = 0
+    for i in 0..n:
+        total := total * 10 + f()
+        f := lambda -> int32 & {Choice} => perform Choice.pick(`lambda {i}`)
+    return total
+""",
+    "a method value, a field and a global": """
+class Acc:
+    total: int32 = 5
+
+    fn ask(self) -> int32 & {Choice}:
+        return self.total + perform Choice.pick('ask')
+
+class Holder:
+    f: Picker
+
+    fn new(self, f: Picker):
+        self.f = f
+
+let shared: Picker = lambda -> int32 & {Choice} => perform Choice.pick('global')
+
+fn run(f: Picker) -> int32 & {Choice}:
     return f()
 
+fn build(n: int32) -> int32 & {Choice}:
+    let acc = Acc()
+    let held = Holder(lambda -> int32 & {Choice} => perform Choice.pick(`held {n}`))
+    let g: Picker = held.f
+    return run(acc.ask) + run(g) + shared() + n
+""",
+    "lambdas that call captured lambdas": """
+fn apply(f: Op, x: int32) -> int32 & {Choice}:
+    return f(x)
+
+fn compose(f: Op, g: Op) -> Op:
+    return lambda x: int32 -> int32 & {Choice} => f(g(x)) + perform Choice.pick('c')
+
+fn build(n: int32) -> int32 & {Choice}:
+    let a: Op = lambda x: int32 -> int32 & {Choice} => x % 7 + perform Choice.pick('a') % 7
+    return apply(compose(a, a), n) % 10
+""",
+    "text, no result and a recursive local": """
+fn shout(x: string) -> string & {Choice}:
+    return `{x}!{perform Choice.pick(x)}`
+
+fn say(f: Callable[string, None] & {Choice}) -> None & {Choice}:
+    f('first')
+
+fn log(x: string) -> None & {Choice}:
+    print(`{x} {perform Choice.pick(x)}`)
+
+fn apply(f: Op, x: int32) -> int32 & {Choice}:
+    return f(x)
+
+fn build(n: int32) -> int32 & {Choice}:
+    let suffix: string = `s{n}`
+    let items: list[Callable[string, string] & {Choice}] = [shout]
+    items.append(lambda x: string -> string & {Choice} => `{x}{suffix}{perform Choice.pick(suffix)}`)
+    let text: string = 'a'
+    for f in items:
+        text := f(text)
+    print(text)
+    say(log)
+    fn down(x: int32) -> int32 & {Choice}:
+        if x == 0:
+            return 0
+        return perform Choice.pick(suffix) + down(x - 1)
+    return apply(down, 2)
+""",
+}
+
+
+ONCE = """
 fn main() -> None:
-    let found: int32 = handle build():
+    let found: int32 = handle build(3):
         effect Choice.pick(label):
             print(label)
             let a: int32 = resume 1
@@ -537,16 +720,87 @@ fn main() -> None:
 
 
 @pytest.mark.e2e
-@pytest.mark.parametrize(
-    "value",
-    ["lambda -> int32 & {Choice} => perform Choice.pick('b')", "items.get(0)", "make()"],
-    ids=["lambda", "element", "factory"],
-)
-def test_native_frames_explain_a_function_value_they_cannot_name(
-    native_codegen: Path, tmp_path: Path, value: str
+@pytest.mark.parametrize("name", ELSEWHERE_CASES)
+def test_native_frames_run_a_function_value_from_elsewhere(
+    native_codegen: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, name: str
 ) -> None:
-    program = tmp_path / "unnamed.sl"
-    program.write_text(PICK + "type Picker = Callable[int32] & {Choice}\n" + UNNAMED.replace("VALUE", value))
+    # Two answers for each of many requests would overflow the total.
+    main = ONCE if name == "text, no result and a recursive local" else TWICE
+    source = PICK + VALUE_TYPES + ELSEWHERE_CASES[name] + main
+    expected = reference_output(tmp_path, source)
+    monkeypatch.setenv("SIGIL_STANDALONE_E2E", str(native_codegen))
+    run_with_asan(tmp_path, source, expected)
+
+
+@pytest.mark.e2e
+def test_native_frames_release_a_discarded_function_value_call(
+    native_codegen: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    source = PICK + VALUE_TYPES + DISCARDED
+    expected = reference_output(tmp_path, source)
+    monkeypatch.setenv("SIGIL_STANDALONE_E2E", str(native_codegen))
+    run_with_asan(tmp_path, source, expected)
+
+
+DISCARDED = """
+fn run(f: Picker, tag: string) -> int32 & {Choice}:
+    let kept: list[string] = [tag, `t {tag}`]
+    try:
+        let v: int32 = f()
+        print(kept)
+        return v
+    finally:
+        print(`closed {tag}`)
+
+fn build() -> int32 & {Choice}:
+    let s: string = 'go'
+    let a: int32 = run(lambda -> int32 & {Choice} => perform Choice.pick(s), 'one')
+    let stop: string = 'stop'
+    return a + run(lambda -> int32 & {Choice} => perform Choice.pick(stop), 'two')
+
+fn main() -> None:
+    let found: int32 = handle build():
+        effect Choice.pick(label):
+            print(label)
+            if label == 'stop':
+                return -1
+            let a: int32 = resume 1
+            return a * 100
+    print(found)
+"""
+
+
+# No frame can run these. The compiler refuses the call that might reach them.
+UNFRAMED = {
+    "precondition": """
+fn checked() -> int32 & {Choice}:
+    requires 1 > 0
+    return perform Choice.pick('checked')
+
+fn run(f: Picker) -> int32 & {Choice}:
+    return f()
+
+fn build(n: int32) -> int32 & {Choice}:
+    return run(checked)
+""",
+    "lambda of a generic function": """
+fn make[T](x: T) -> Picker:
+    return lambda -> int32 & {Choice} => perform Choice.pick(`{x}`)
+
+fn run(f: Picker) -> int32 & {Choice}:
+    return f()
+
+fn build(n: int32) -> int32 & {Choice}:
+    return run(make(n))
+""",
+}
+
+
+@pytest.mark.e2e
+@pytest.mark.parametrize("name", UNFRAMED)
+def test_native_frames_refuse_a_function_value_without_a_frame(native_codegen: Path, tmp_path: Path, name: str) -> None:
+    program = tmp_path / "unframed.sl"
+    program.write_text(PICK + VALUE_TYPES + UNFRAMED[name] + TWICE)
     finished = subprocess.run([native_codegen, "build", program], capture_output=True, text=True, timeout=120)
     assert finished.returncode != 0
     assert "issue #812" in finished.stdout + finished.stderr

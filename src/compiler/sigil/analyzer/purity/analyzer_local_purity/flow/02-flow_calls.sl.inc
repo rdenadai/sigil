@@ -100,6 +100,8 @@
         if info is Annotation and info.reference_module == '@blocking-input':
             frame.facts.add(Fact { kind: 'Blocking' }, self.reason(node, module_name, `calls 'input', which reads the keyboard`))
             return -1
+        if info is Annotation and info.reference_module == '@reduction':
+            return self.scan_reduction(frame, node, module_name, values)
         if info is Annotation and info.reference_module == '@provided-clone' and values.len() == 1:
             let kind = self.kind(node.children.get(0), module_name)
             return self.operate(frame, node, module_name, kind, 'clone', values)

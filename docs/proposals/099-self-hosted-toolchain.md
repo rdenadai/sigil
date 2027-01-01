@@ -1,8 +1,8 @@
 ---
 sep: 099
-status: proposed
+status: partial
 proposed: 2026-12-27
-approved:
+approved: 2027-01-01
 implemented:
 superseded-by:
 categories: [toolchain]
@@ -12,7 +12,9 @@ related: [094]
 
 # Self-hosted toolchain
 
-> **Status:** proposed
+> **Status:** partial
+
+**Guide:** [Tools](../lang/tools/README.md).
 
 ## Motivation
 
@@ -241,3 +243,9 @@ shapes and diagnostic differences are tracked in
   built and tested before v1.0.0. The scripts no longer select or accept
   LLVM 20; the LLVM 20 archive of v0.1.0 stays published. Tracked in
   [#694](https://git.rdenadai.dev/rdenadai/sigil/issues/694).
+
+### Update — 2027-01-01
+
+- Changed the status from proposed to partial: the compiler written in Sigil is the default and is published
+  in releases, while the Python compiler is still in the repository and in parts of the tests.
+- Recorded the approval date as the day of this status change, on the decision of the owner of the project.

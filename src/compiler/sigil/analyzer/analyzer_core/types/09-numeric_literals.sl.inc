@@ -75,7 +75,13 @@
                 return
             let before = self.errors.len()
             let template = self.bind_numeric_names(node.children.get(1))
+            let open = self.errors.len() == before ? self.open_numeric_part(template) : None
+            if open is Node:
+                self.error(open.token, 'E0383', 'This cannot be used in the conversion of a numeric literal suffix',
+                           help='Move it into a function of the module and call that function with `$value`')
             if self.errors.len() != before:
+                # The suffix stays declared, so its uses are not reported as unknown.
+                self.numeric_literals.set(suffix, Node('NumericTemplate', '', node.token, [node.children.get(0), template]))
                 return
             let conversion = Node('NumericTemplate', declared, node.token, [node.children.get(0), template])
             self.numeric_literals.set(suffix, conversion)
@@ -85,6 +91,23 @@
         # A conversion expands in a different lexical scope. Retain the
         # provider's identities without exposing private names to the caller.
         let name = node.value
+        if node.kind == 'LambdaExpression':
+            # It declares names of its own, and is reported as a whole.
+            return node
+        if node.kind in ['ClassMemberAccess', 'ReceiverMember']:
+            # The member is a name of its owner, not of the module: only its parts are bound.
+            let at: int64 = node.kind == 'ReceiverMember' ? 1 : 0
+            let bound: list[Node] = []
+            for index in 0..node.children.len():
+                let child = node.children.get(index)
+                if index == at:
+                    let parts: list[Node] = []
+                    for part in child.children:
+                        parts.append(self.bind_numeric_names(part))
+                    bound.append(Node(child.kind, child.value, child.token, parts))
+                else:
+                    bound.append(self.bind_numeric_names(child))
+            return Node(node.kind, name, node.token, bound)
         if node.kind == 'Identifier':
             let index = self.module_names.get(name, -1)
             let binding = index < 0 ? self.imported_values.get(name) : self.bindings.get(index)
@@ -105,6 +128,8 @@
                     # The template may be imported alone or expanded under
                     # a caller-local declaration with the same source name.
                     name := refinement.kind
+                else if not self.records.builtin_function(name) and self.unresolved_name(name):
+                    self.error(node.token, 'E0361', `Undefined function '{name}'`)
         let children: list[Node] = []
         for child in node.children:
             children.append(self.bind_numeric_names(child))
@@ -142,6 +167,7 @@
     fn import_numeric_literal(self, alias: string, template: Node, exported: ModuleExports) -> None:
         self.numeric_literals.set(alias, template)
         self.records.import_type(template.value, exported.layouts)
+        self.import_numeric_types(template.children.get(1), exported)
         for name in exported.numeric_helpers.keys():
             let helper = exported.numeric_helpers.get(name)
             if helper is Signature:
@@ -153,23 +179,57 @@
                 self.records.import_type(binding.type_name, exported.layouts)
                 self.imported_values.set(name, binding)
 
-    fn closed_numeric_conversion(self, node: Node) -> bool:
-        # Only expand direct helper calls when the declaration is available
-        # in the defining module and no local would capture the reference.
+    # The first part of a bound conversion that cannot be expanded in another scope.
+    fn open_numeric_part(self, node: Node) -> Option[Node]:
+        let parts = node.children
         if node.kind == 'CallExpression':
-            if self.imported_functions.get(node.value) is None and self.records.refinements.get(node.value) is None:
-                return false
+            if (self.imported_functions.get(node.value) is None and self.records.refinements.get(node.value) is None and
+                    not (node.value in NUMERIC_BUILTINS and self.functions.get(node.value, -1) < 0)):
+                return node
         else if node.kind == 'Identifier':
-            return self.imported_values.get(node.value) is not None
+            return self.imported_values.get(node.value) is None ? node : None
+        else if node.kind == 'ClassMemberAccess':
+            # An enum variant or a member of a primitive type, such as `int32.MAX`.
+            if self.records.enum_type(node.value) is None and type_name(node.token.kind) == '':
+                return node
+            parts := node.children.get(0).children
+        else if node.kind == 'ReceiverMember':
+            # A method of the value itself, such as `$value.to_string()`.
+            parts := [node.children.get(0)]
+            for argument in node.children.get(1).children:
+                parts.append(argument)
         else if node.kind not in ['MatchExpression', 'MatchArm', 'WildcardPattern', 'TypeArguments', 'TypeAnnotation', 'NumericValuePlaceholder', 'IntegerLiteral', 'FloatLiteral', 'StringLiteral',
-                             'ComplexLiteral', 'CastExpression', 'StringTemplate', 'TemplateText',
-                             'BooleanLiteral', 'NoneLiteral', 'CharLiteral', 'ByteLiteral', 'Parenthesized',
-                             'UnaryExpression', 'BinaryExpression', 'RecordLiteral', 'TupleLiteral', 'NamedArgument', 'TernaryExpression']:
-            return false
+                             'ComplexLiteral', 'ImplicitFloat', 'CharLiteral', 'ByteLiteral', 'BooleanLiteral', 'NoneLiteral',
+                             'CastExpression', 'StringTemplate', 'TemplateText', 'Parenthesized', 'NamedArgument',
+                             'UnaryExpression', 'BinaryExpression', 'LogicalExpression', 'TernaryExpression', 'CoalesceExpression',
+                             'ChainedComparisonExpression', 'ComparisonOperators', 'ComparisonOperator', 'ComparisonOperands',
+                             'RecordLiteral', 'TupleLiteral', 'ListLiteral', 'ArrayLiteral', 'SetLiteral', 'MapLiteral', 'MapEntry',
+                             'MatrixLiteral', 'MatrixShape', 'RangeExpression']:
+            return node
+        for child in parts:
+            let found = self.open_numeric_part(child)
+            if found is Node:
+                return found
+        return None
+
+    # The types a conversion builds come from its module, as its result type does.
+    fn import_numeric_types(self, node: Node, exported: ModuleExports) -> None:
+        if node.kind == 'RecordLiteral' or node.kind == 'ClassMemberAccess':
+            self.records.import_type(node.value, exported.layouts)
         for child in node.children:
-            if not self.closed_numeric_conversion(child):
-                return false
-        return true
+            self.import_numeric_types(child, exported)
+
+    # A built-in that the using scope redefines would change what the conversion calls.
+    fn redefined_numeric_builtin(self, node: Node) -> string:
+        if node.kind == 'CallExpression' and node.value in NUMERIC_BUILTINS:
+            if (self.functions.get(node.value, -1) >= 0 or self.imported_functions.get(node.value) is not None or
+                    self.lookup(node.value) >= 0):
+                return node.value
+        for child in node.children:
+            let found = self.redefined_numeric_builtin(child)
+            if found != '':
+                return found
+        return ''
 
     fn numeric_payload(self, node: Node) -> Option[tuple[string, string, string]]:
         # The lexer supplies one already validated numeric token. Keep the
@@ -225,6 +285,10 @@
         let first_error = self.errors.len()
         let initial_missing = self.unsupported
         let actual = self.expression_type(expanded, declared)
+        if actual != '':
+            self.check_numeric_range(expanded, declared, location)
+        if self.errors.len() != first_error:
+            actual := ''
         for index in first_error..self.errors.len():
             let issue = self.errors.get(index)
             self.errors.set(index, AnalysisIssue { ...issue, token: location })
@@ -237,11 +301,21 @@
             return ''
         return declared
 
+    # A payload that the result type cannot hold is reported by its value, as a plain literal is.
+    fn check_numeric_range(self, expanded: Node, declared: string, location: Token) -> None:
+        let target = refinement_storage(declared)
+        if target not in ['byte', 'int8', 'int32']:
+            return
+        let value = signed_integer_literal(expanded)
+        if value is None and literal_expression(expanded):
+            value := match literal_integer(expanded, target):
+                Ok(number) => number
+                Err(_) => None
+        if value is int64 and not fits_integer(target, value):
+            self.error(location, 'E0380', `Value {value} out of range for {target}`)
+
     fn validate_numeric_template(self, declaration: Node) -> None:
         let template = declaration.children.get(1)
-        if not self.closed_numeric_conversion(template):
-            self.skip(declaration.token)
-            return
         let declared = declaration.value
         if declared == '':
             return
@@ -278,16 +352,14 @@
             self.error(written.token, 'E0361', `Unknown numeric literal suffix '{suffix}'`)
             return ''
         let template = declaration.children.get(1)
-        if not self.closed_numeric_conversion(template):
-            self.skip(written.token)
+        if family == 'IntegerLiteral' and integer_literal(text) is None and not (negative and minimum_integer_magnitude(text)):
+            let shown = negative ? `-{text}` : text
+            self.error(written.token, 'E0380', `Value {shown} out of range for int64`)
             return ''
-        if family == 'IntegerLiteral':
-            let magnitude = integer_literal(text)
-            let limit: int64 = negative ? 2147483648 : 2147483647
-            if magnitude is None or (magnitude ?? 0) > limit:
-                let shown = negative ? `-{text}` : text
-                self.error(written.token, 'E0380', `Value {shown} out of range for int32`)
-                return ''
+        let redefined = self.redefined_numeric_builtin(template)
+        if redefined != '':
+            self.error(written.token, 'E0383', ''.join(['The conversion of suffix \'', suffix, '\' calls the built-in \'', redefined, '\', which this scope redefines']))
+            return ''
         let declared = declaration.value
         if declared == '':
             return ''

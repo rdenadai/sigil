@@ -1,0 +1,7 @@
+12 E0380 Value 300 out of range for int8
+13 E0380 Value -129 out of range for int8
+14 E0380 Value 256 out of range for byte
+15 E0380 Value -1 out of range for byte
+16 E0380 Value 5000000000 out of range for int32
+17 E0380 Value 9_223_372_036_854_775_808 out of range for int64
+18 E0380 Value 300 out of range for int8

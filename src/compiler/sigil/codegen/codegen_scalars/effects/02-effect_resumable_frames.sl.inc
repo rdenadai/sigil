@@ -3,7 +3,8 @@
     # frame: a perform records its state and returns, and resume retains the
     # live values of a copy of the frame and re-enters it after that perform.
     fn handle_effect_or_frames(self, node: Node, kind: string) -> Result[Operand, CodegenError]:
-        let marks = [self.lines.len(), self.allocations.len(), self.managed_slots.len(), self.effect_exits.len()]
+        let marks = [self.lines.len(), self.allocations.len(), self.managed_slots.len(), self.effect_exits.len(),
+                     self.layouts.pending_dispatches.len()]
         let declared = self.native_declarations.keys()
         let values = self.values
         let handlers = self.effect_handlers
@@ -43,6 +44,8 @@
             let _ = self.managed_slots.pop()
         loop self.effect_exits.len() > marks.get(3):
             let _ = self.effect_exits.pop()
+        loop self.layouts.pending_dispatches.len() > marks.get(4):
+            let _ = self.layouts.pending_dispatches.pop()
         let known: set[string] = {}
         for name in declared:
             known.add(name)
@@ -82,7 +85,7 @@
                 frames.effects.add(names.get(names.len() - 1))
         if frames.keys.len() == 0:
             return false
-        self.collect_frame_targets(frames)
+        self.collect_frame_names(frames)
         if routine.name.starts_with('.indirect.'):
             frames.callables.add(routine.parameters.get(0).value)
         for statement in routine.body:
@@ -96,6 +99,9 @@
         # that they must not leave without a handler.
         let framing = self.resumable is ResumableFrames
         if self.held_operand(node) is HeldOperand or framing and self.resumable_enclosed(node, frames):
+            return false
+        # Making the value requests nothing.
+        if framing and node.kind == 'LambdaExpression':
             return false
         if node.kind == 'ClassMemberAccess' and node.children.len() != 0:
             let call = node.children.get(0)
@@ -318,13 +324,10 @@
         let environments: list[string] = []
         for clause in suspending:
             environments.append(try self.clause_environment(clause, outer))
-        self.collect_frame_targets(frames)
+        self.collect_frame_names(frames)
         if indirect:
             frames.callables.add(routine.parameters.get(0).value)
         frames.root := label
-        let bound = self.bound_callables(computation, routine)
-        if bound.len() != 0:
-            frames.bound.set(label, bound)
         try self.emit_resumable_function(label, routine, frames)
         for index in 0..suspending.len():
             let operation = frames.operations.get(index)
@@ -399,14 +402,15 @@
         let arguments = step.output('load ptr, ptr %cps.args')
         step.bind_suspension_values(arguments, step.effect_storage_type(routine.parameter_types),
                                     routine.parameter_types, routine.parameters)
-        step.install_bound_callables(label, frames)
         if step.has_precondition(routine):
             step.contract_caller := step.take_contract_caller()
             for clause in routine.body:
                 if clause.kind != 'ContractClause':
                     break
                 try step.precondition(clause)
-        if not (try step.block(step.deferred_body(routine), scoped=false)):
+        if routine.name.starts_with('.value.'):
+            try step.dispatch_value(routine)
+        else if not (try step.block(step.deferred_body(routine), scoped=false)):
             if kind != 'none':
                 return Err(CodegenError { message: `Native codegen has no lowering for a computation without a return: {routine.name}` })
             try step.emit_return_value(Operand { kind: 'none', value: '0' })
@@ -508,16 +512,18 @@
             return Err(unsupported(node))
         let receiver = node.kind == 'ClassMemberAccess' ? routine.parameter_types.get(0) : ''
         let encoded = encoding.hex(encoding.utf8(`{receiver}.{routine.name}`))
-        let bound = self.bound_callables(node, routine)
-        let label = `{frames.root}.fn.{encoded}{self.bound_suffix(bound)}`
-        if bound.len() != 0:
-            frames.bound.set(label, bound)
+        let label = `{frames.root}.fn.{encoded}`
         let start = self.managed_slots.len()
         let kinds = routine.parameter_types.clone()
         let request = EffectSuspension(routine, frames.operations.get(0), node, [], [], [], 0, [], kinds, None)
         let arguments = try self.suspension_frame(request, node)
         if label not in frames.emitted:
-            try self.emit_resumable_function(label, routine, frames.nested())
+            if routine.name.starts_with('.value.'):
+                frames.emitted.add(label)
+                self.layouts.pending_dispatches.append(PendingDispatch(routine, label, frames.root, frames.keys,
+                    frames.effects, frames.operations, frames.emitted))
+            else:
+                try self.emit_resumable_function(label, routine, frames.nested())
         let holder = self.entry_slot('ptr')
         let child = self.output(`call ptr @{label}.alloc()`)
         self.lines.append(`    store ptr {child}, ptr {holder}`)

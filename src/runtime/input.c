@@ -11,8 +11,8 @@ static uint8_t *read_line_dynamic(uint64_t *out_length) {
     if (line == NULL) sigil_abort_oom();
     int character;
     /* One worker reads a whole line, not single characters of it. */
-    flockfile(stdin);
-    while ((character = getc_unlocked(stdin)) != EOF && character != '\n') {
+    SIGIL_LOCK_FILE(stdin);
+    while ((character = SIGIL_GETC_UNLOCKED(stdin)) != EOF && character != '\n') {
         if (length + 1 >= capacity) {
             if (capacity > (size_t)-1 / 2) {
                 sigil_abort_oom();
@@ -31,7 +31,7 @@ static uint8_t *read_line_dynamic(uint64_t *out_length) {
        set. */
     int failed = character == EOF && ferror(stdin);
     if (failed) clearerr(stdin);
-    funlockfile(stdin);
+    SIGIL_UNLOCK_FILE(stdin);
     /* A line cut off by a failure is not a line. */
     if (failed || (character == EOF && length == 0)) {
         free(line);
@@ -53,4 +53,13 @@ sigil_string *sigil_input_line(void) {
     sigil_string *result = sigil_string_from_input(line, length);
     free(line);
     return result;
+}
+
+/* input(prompt): the prompt has no line ending, so it is flushed before the read waits. */
+sigil_string *sigil_input_prompt(const sigil_string *prompt) {
+    flockfile(stdout);
+    fwrite(sigil_string_bytes(prompt), 1, (size_t)sigil_string_byte_length(prompt), stdout);
+    fflush(stdout);
+    funlockfile(stdout);
+    return sigil_input_line();
 }

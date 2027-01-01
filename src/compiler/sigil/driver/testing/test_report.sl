@@ -9,10 +9,16 @@ from test_properties import PropertyReport, PropertySettings, run_property
 
 const TIMEOUT: int32 = 60
 
+# The limit of one invocation in milliseconds, when the project sets `timeout`.
+fn invocation_limit(extra: map[string, string]) -> int64:
+    let configured = extra.get('SIGIL_TEST_TIMEOUT', '')
+    return configured == '' ? int64(TIMEOUT) * 1000 : int64(configured)
+
 export record TestOutcome:
     filename: string
     name: string
     source: string = ''
+    profile: string = ''
     status: Option[int32] = None
     stdout: string = ''
     stderr: string = ''
@@ -62,15 +68,21 @@ fn finished_outcome(filename: string, name: string, result: process.ProcessResul
         stdout: encoding.from_utf8_lossy(result.stdout), stderr: encoding.from_utf8_lossy(result.stderr),
     }
 
-export async fn run_case(program: string, filename: string, name: string, index: int64, capture: bool) -> TestOutcome:
+export async fn run_case(program: string, filename: string, name: string, index: int64, capture: bool,
+                          extra: map[string, string] = {}) -> TestOutcome:
     let args = [index.to_string()]
-    let environment = record_environment(program, index.to_string())
+    let slot = extra.get('SIGIL_TEST_SLOT', index.to_string())
+    let environment = record_environment(program, slot)
+    for key, value in extra:
+        environment.set(key, value)
     let task = capture ? process.run(program, args, env=environment) : inherit_streams(program, args, environment)
-    let result = await time.timeout(task, time.seconds(float64(TIMEOUT)))
-    let observed = await take_record(program, index.to_string())
+    let limit = invocation_limit(extra)
+    let result = await time.timeout(task, time.milliseconds(float64(limit)))
+    let observed = await take_record(program, slot)
     let outcome = match result:
         Ok(finished) => process_outcome(filename, name, finished)
-        Err(_) => TestOutcome { filename: filename, name: name, message: `timed out after {TIMEOUT}s` }
+        Err(_) => TestOutcome { filename: filename, name: name,
+                                message: limit % 1000 == 0 ? `timed out after {limit // 1000}s` : `timed out after {limit}ms` }
     return recorded(outcome, observed)
 
 fn recorded(outcome: TestOutcome, observed: CaseRecord) -> TestOutcome:
@@ -78,8 +90,9 @@ fn recorded(outcome: TestOutcome, observed: CaseRecord) -> TestOutcome:
     return TestOutcome { ...outcome, message: stopped, observed: observed }
 
 export async fn run_property_case(program: string, filename: string, name: string, index: int64, capture: bool,
-                                  settings: PropertySettings, failures: FailureFile, candidates: list[list[int64]] = []) -> TestOutcome:
-    let property = await run_property(program, index, settings, capture, failures, candidates)
+                                  settings: PropertySettings, failures: FailureFile, candidates: list[list[int64]] = [],
+                                  extra: map[string, string] = {}) -> TestOutcome:
+    let property = await run_property(program, index, settings, capture, failures, candidates, extra)
     let finished = property.process
     if finished is process.ProcessResult:
         let outcome = finished_outcome(filename, name, finished)
@@ -89,6 +102,14 @@ export async fn run_property_case(program: string, filename: string, name: strin
                        'the program ended with exit status 0 in the middle of a case' : outcome.message)
         return recorded(TestOutcome { ...outcome, property: property.report, message: message }, property.observed)
     return TestOutcome { filename: filename, name: name, message: property.error, property: property.report }
+
+# A crash, a time limit or a lost process.
+export fn ended_abruptly(result: TestOutcome) -> bool:
+    let status = result.status
+    if status is not int32:
+        return true
+    # A failed `assert` or contract aborts (signal 6): an ordinary end of a test, not a crash.
+    return (status < 0 and status != -6) or result.observed.incomplete or (status == 70 and result.stderr.contains('coverage: cannot record'))
 
 export fn case_passed(result: TestOutcome) -> bool:
     let property = result.property
@@ -124,7 +145,8 @@ fn shell_word(text: string) -> string:
     return text == '' ? '\'\'' : text
 
 fn reproduction(result: TestOutcome, property: PropertyReport) -> string:
-    let command = `sigil test {shell_word(result.filename)} --filter={shell_word(result.name)}`
+    let profile = result.profile == '' ? '' : ` --profile={shell_word(result.profile)}`
+    let command = `sigil test {shell_word(result.filename)}{profile} --filter={shell_word(result.name)}`
     if property.saved or property.solved:
         return command
     let cases = property.cases > 100 ? ` --cases {property.cases}` : ''

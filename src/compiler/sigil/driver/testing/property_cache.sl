@@ -5,10 +5,22 @@ import std.formats.encoding as encoding
 from std.formats.json import Json
 from compiler_diagnostics import json_string
 
-export record FailureFile:
-    path: string
-    legacy: string
-    name: string
+# The test cases of a file share its saved failures. With several jobs, one of
+# them at a time reads the file and writes it again.
+export class FileLock:
+    pub held: bool = false
+
+export class FailureFile:
+    pub path: string
+    pub legacy: string
+    pub name: string
+    pub lock: FileLock
+
+    fn new(path: string, legacy: string, name: string, lock: FileLock):
+        self.path = path
+        self.legacy = legacy
+        self.name = name
+        self.lock = lock
 
 export record SavedProperty:
     seed: string

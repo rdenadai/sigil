@@ -73,7 +73,9 @@ regex/parse.c
 regex/search.c
 testing/objects.c
 testing/scopes.c
+testing/coverage.c
 testing/choices.c
+testing/row_encoding.c
 testing/values.c
 fiber/generator.c
 platform/errno.c

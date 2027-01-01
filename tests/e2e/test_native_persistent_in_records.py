@@ -104,7 +104,7 @@ fn main() -> None:
 """
     expected = (
         "ana 1\neva\nana 1\nnew\ntrue false true false false\n3\ntrue\nfalse\n"
-        "Box { items: PersistentVector, extra: PersistentSet, result: Ok(PersistentMap) }\n"
+        "Box { items: [1, 2], extra: {1}, result: Ok({a: 1}) }\n"
         "1\n1\n2 x\ntrue\n5\nany(false, true)\n"
     )
     run_with_asan(tmp_path, IMPORT + source, expected)
@@ -368,7 +368,7 @@ fn main() -> None:
     let t: Tree[int32] = Tree.Branch { kids: PersistentVector[Tree[int32]]([Tree.Leaf { value: 1 }]) }
     print(t == Tree.Branch { kids: PersistentVector[Tree[int32]]([Tree.Leaf { value: 1 }]) })
 """
-    expected = "5\n5\ntrue\n1\nGroup { items: PersistentVector, names: PersistentMap }\ntrue\n"
+    expected = "5\n5\ntrue\n1\nGroup { items: [Text { value: ab }, Nothing], names: {n: 3} }\ntrue\n"
     run_with_asan(tmp_path, IMPORT + source, expected)
 
 
@@ -483,7 +483,7 @@ fn main() -> None:
     assert compiled.returncode == 0, compiled.stdout + compiled.stderr
     result = subprocess.run([asan_binary(tmp_path, tmp_path / "build" / "main.ll")], capture_output=True, text=True)
     assert (result.returncode, result.stderr) == (0, "")
-    assert result.stdout == "2\n2\ntrue\nPair { a: PersistentVector, b: PersistentMap }\ntrue\ntrue\n"
+    assert result.stdout == "2\n2\ntrue\nPair { a: [x], b: {x: 1} }\ntrue\ntrue\n"
 
 
 def test_a_record_copies_matrices(tmp_path: Path) -> None:

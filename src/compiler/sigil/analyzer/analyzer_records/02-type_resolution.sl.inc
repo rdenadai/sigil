@@ -1,7 +1,11 @@
     pub fn builtin_function(self, name: string) -> bool:
         return name in ['print', 'input', 'range', 'iter', 'next', 'take', 'skip', 'transform',
                         'filter', 'to_list', 'reduce', 'each', 'Ok', 'Err', 'len', 'abs',
-                        'hash', 'clone', 'reversed', 'min', 'max', 'spawn', 'cancel']
+                        'hash', 'clone', 'reversed', 'min', 'max', 'spawn', 'cancel', 'sum', 'some', 'every']
+
+    # Built-ins added after code could already use their names: an import of such a name wins.
+    pub fn shadowable_builtin(self, name: string) -> bool:
+        return name in ['sum', 'some', 'every']
 
     # src/analyzer/type_system/resolution.py. Names are collected before
     # signatures so a value used as a type has the same error in every slot.

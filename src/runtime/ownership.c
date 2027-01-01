@@ -91,7 +91,7 @@ void sigil_stop(int status) {
         sigil_workers->leave();
     }
     if (status == SIGIL_ABORT) abort();
-    if (status == SIGIL_TRAP) __builtin_trap();
+    if (status == SIGIL_TRAP) SIGIL_TRAP_NOW();
     exit(status);
 }
 

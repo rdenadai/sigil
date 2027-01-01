@@ -47,8 +47,12 @@ fn main() -> None:
 repeated occurrences are allowed. It is typed as the number written in its place
 would be: a floating-point form takes the floating type its use expects, such as
 the declared result type, and is a `float32` elsewhere; an integer form is an
-`int32`. Each use type-checks the conversion for its
+`int32`, or an `int64` above that range, and takes `byte`, `int8` or `int64`
+where that type is expected. Each use type-checks the conversion for its
 payload type, and the conversion result must be assignable to the declared type.
+A value outside the range of the type that receives it is reported as `E0380`
+with the value and the type, and a value above the `int64` range is always
+rejected.
 
 ## Semantics
 
@@ -63,6 +67,23 @@ The conversion expression resolves names in its declaring module, including
 private helpers and types. It expands at each use, with each `$value` replaced by
 the numeric payload; normal evaluation rules apply to the conversion expression.
 Direct and mutual recursive expansions are rejected.
+
+The result type may be a number, `bool`, `complex`, `char`, `string`, a tuple,
+list, set, map, matrix, record, enum, `Option` or `Result`. A conversion may use
+operators, comparisons, conditionals, `match`, casts, template strings,
+collection and record literals, enum variants, methods of a value, constants and
+functions of the declaring module, and the built-ins `Ok`, `Err`, `abs`, `min`,
+`max`, `len`, `sum`, `some`, `every`, `hash`, `clone` and `reversed`. Any other
+expression, such as a lambda or a member of an imported module, is `E0383`; a
+function of the declaring module can hold it. A use is `E0383` when its scope
+declares the name of a built-in that the conversion calls, because the expansion
+would call that name instead.
+
+A suffixed literal may appear wherever an expression may, including constants,
+default arguments, `comptime`, `range` bounds and `match` patterns. As a pattern
+it compares the subject with the conversion result, which must be a number,
+`bool`, `char`, `byte` or `string`, and it does not count toward
+exhaustiveness. Range pattern endpoints remain plain integers.
 
 Unary minus directly applied to a custom literal, with or without whitespace,
 negates the payload before conversion: `-10m` passes `-10` to `$value`.
@@ -108,3 +129,15 @@ module system, and LLVM codegen. The executable coverage program is
 ### Update — 2026-12-28
 
 - Recorded primitive types and modules as prerequisites for custom numeric literals.
+
+### Update — 2027-01-01
+
+- Let the integer payload take the expected type, as the float payload does, so
+  `int64` conversions accept values above the `int32` range. Programs that were
+  rejected now compile; no accepted program changes meaning.
+- Out-of-range payloads report the value and the type.
+- Listed the result types and expressions a conversion supports, and defined
+  suffixed literals as `match` patterns. These forms stopped the native compiler
+  with an internal error before
+  ([#873](https://git.rdenadai.dev/rdenadai/sigil/issues/873)). The Python
+  reference compiler does not implement this update.

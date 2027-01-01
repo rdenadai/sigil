@@ -581,6 +581,21 @@ static void show_any(const shape *shape, const void *value, text_buffer *text) {
         case SHAPE_CELL:
             sigil_show(shape->parts[0], (*(sigil_enum *const *)value)->fields, text);
             break;
+        case SHAPE_ENUM: {
+            const sigil_enum *cell = *(sigil_enum *const *)value;
+            const struct shape *variant = shape->parts[cell->tag];
+            add(text, shape->name);
+            add(text, ".");
+            add(text, shape->field_names[cell->tag]);
+            for (uint64_t field = 0; field < variant->count; ++field) {
+                add(text, field == 0 ? " { " : ", ");
+                add(text, variant->field_names[field]);
+                add(text, ": ");
+                sigil_show(variant->parts[field], cell->fields + variant->offsets[field], text);
+            }
+            if (variant->count > 0) add(text, " }");
+            break;
+        }
         case SHAPE_OPTION:
             if (*bytes & 1) sigil_show(shape->parts[0], bytes + shape->offsets[0], text);
             else add(text, "None");

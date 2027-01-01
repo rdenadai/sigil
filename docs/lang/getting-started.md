@@ -1,19 +1,22 @@
 # Getting Started
 
 This page takes you from nothing to a small project with a test. It assumes
-that you know Python. Sigil is tested on Linux; macOS is best effort, and files
-and async code do not work on Windows yet.
+that you know Python. The compiler runs on Linux x86-64.
 
 ## Install
 
 You need:
 
-- **Python 3.13 or later** and [uv](https://docs.astral.sh/uv/), which run the
-  compiler;
-- **[LLVM](https://releases.llvm.org/) 21**, with `llc` and `opt` on your
-  `PATH`; `llc --version` shows what you have;
-- **a C compiler**: `cc` on Linux, `clang` on macOS;
-- **libuv** and `pkg-config`, only for programs with `async` code;
+- **glibc 2.38 or later**, as in Ubuntu 24.04;
+- **Git** and **curl**, to get the compiler;
+- the **[LLVM](https://releases.llvm.org/) 21** shared library, **libuv 1** and **OpenSSL 3**, which the compiler
+  loads;
+- **a C compiler** (`cc`) and **binutils**, to link programs;
+- **z3**, only for [`--verify`](04-expert/17-static-verification.md) and strict code.
+
+Programs that use some features need more:
+
+- the **libuv** headers and `pkg-config`, only for programs with `async` code;
 - **zlib**, only for programs with [`std.files.gzip`](std/files/gzip.md) or [`std.files.archive`](std/files/archive.md).
   Archives with a password also need **OpenSSL 1.1 or later**, which most systems have.
 - **SQLite** 3.37 or later, and libuv, only for programs with [`std.data.sqlite`](std/data/sqlite.md).
@@ -34,8 +37,7 @@ Continue only if the fingerprint is `6084 F3CF 814B 57C1 CF12  EFD5 15CF 4D18 AF
 echo 'deb [signed-by=/usr/share/keyrings/apt.llvm.org.asc] https://apt.llvm.org/noble/ llvm-toolchain-noble-21 main' \
     | sudo tee /etc/apt/sources.list.d/llvm.list
 sudo apt update
-sudo apt install git build-essential llvm-21 libuv1-dev libsqlite3-dev libssl-dev pkg-config zlib1g-dev
-export PATH="/usr/lib/llvm-21/bin:$PATH"
+sudo apt install git build-essential libllvm21 libuv1-dev libsqlite3-dev libssl-dev pkg-config zlib1g-dev
 ```
 
 On another system, check the version of its `llvm` package first.
@@ -44,11 +46,14 @@ Then get the compiler, and put its `sigil` command on your `PATH`:
 
 ```sh
 git clone https://git.rdenadai.dev/rdenadai/sigil.git
+bash sigil/src/compiler/bootstrap/fetch-release.sh
 export PATH="$PWD/sigil/bin:$PATH"
-sigil --help
+sigil --version
 ```
 
-The first command takes longer, because uv prepares the Python environment.
+The script downloads the release pinned in
+[`release.txt`](../../src/compiler/bootstrap/release.txt), checks its SHA-256 and source revision, and installs it in
+`sigil/build/installed`.
 
 ## Your first program
 
@@ -69,9 +74,7 @@ Hello, Ana!
 backticks is what Python calls an f-string.
 
 `sigil run` compiles the file to a native program in `build/` and starts it. To
-get only the program, use `sigil build hello.sl` and run `./build/hello`. The first
-build takes some seconds more: it compiles the C runtime, which later builds of all your
-programs find in `~/.cache/sigil`.
+get only the program, use `sigil build hello.sl` and run `./build/hello`.
 
 ## Let the compiler find mistakes
 

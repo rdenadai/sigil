@@ -86,7 +86,7 @@
             let high = try self.evaluate(pattern.children.get(1), scope, depth + 1, value.kind)
             let last = try constant_binary(pattern.value == '..=' ? '<=' : '<', value, high)
             return Ok(last.number != 0)
-        if kind in ['StringLiteral', 'CharLiteral', 'ByteLiteral', 'BooleanLiteral', 'IntegerLiteral', 'FloatLiteral', 'UnaryExpression']:
+        if kind in ['StringLiteral', 'CharLiteral', 'ByteLiteral', 'BooleanLiteral', 'IntegerLiteral', 'FloatLiteral', 'CustomNumericLiteral', 'UnaryExpression']:
             let expected = try self.evaluate(pattern, scope, depth + 1, value.kind)
             let same = try constant_binary('==', value, expected)
             return Ok(same.number != 0)

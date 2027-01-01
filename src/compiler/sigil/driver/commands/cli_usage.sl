@@ -16,7 +16,7 @@ fn option_kind(command: string, flag: string) -> int32:
         'run' => ['--verbose']
         'build' => ['--verbose', '--verify', '--verify=remove']
         'check' => ['--verify']
-        'test' => ['--no-capture', '--fail-fast', '--verify']
+        'test' => ['--no-capture', '--fail-fast', '--verify', '--replay', '--no-replay', '--random-seed', '--cov', '--cov-branch', '--no-cov']
         'fmt' => ['--check', '--diff', '--stdin']
         'lint' => ['--fix']
         'fetch' => ['--locked']
@@ -27,7 +27,7 @@ fn option_kind(command: string, flag: string) -> int32:
     let valued = match command:
         'build' => ['--emit']
         'check' => ['--format']
-        'test' => ['--filter', '--cases', '--seed', '--max-shrinks', '--sanitize', '--format']
+        'test' => ['--filter', '--cases', '--seed', '--max-shrinks', '--sanitize', '--format', '--jobs', '--profile', '--cov-report', '--cov-fail-under', '--cov-branch-fail-under']
         'fmt' => ['--format']
         'lint' => ['--format']
         'add' => ['--path', '--git', '--registry', '--tag', '--rev', '--version', '--folder']
@@ -97,7 +97,8 @@ export fn usage_problem(args: list[string], commands: list[string]) -> Option[st
             return None
         let parts = argument.split('=')
         let flag = argument == '--verify=remove' ? argument : parts.get(0)
-        let kind = option_kind(command, flag)
+        # `--cov` alone, or `--cov=PATH`.
+        let kind = command == 'test' and flag == '--cov' and flag != argument ? int32(2) : option_kind(command, flag)
         if kind == 0 or (kind == 1 and flag != argument):
             unknown.append(argument)
         else if kind == 2 and parts.len() == 1:

@@ -11,6 +11,7 @@ Coverage program: docs/examples/04-expert/32-static-verification.sl
 
 from __future__ import annotations
 
+import os
 import re
 import subprocess
 from array import array
@@ -283,6 +284,14 @@ pure fn shape_of(a: int8, b: int8) -> Shape:
 SOURCE += "pure fn difference(a: int8, b: int8) -> int8:\n    if a < b:\n        return b - a\n    return a - b\n\n"
 SOURCE += composed_values.SOURCE
 
+# The compiler written in Sigil stops where these lose a value. The Python reference wraps, and this model is its
+# verifier's, so `test_narrowing.py` covers them for the other compiler.
+CHECKED_BY_SIGIL = (
+    {"byte_to_int8", "int32_to_int8", "int64_to_int8", "int64_to_int32"}
+    if os.environ.get("SIGIL_STANDALONE_E2E")
+    else set()
+)
+
 DRIVER = """#include <setjmp.h>
 #include <signal.h>
 #include <stdbool.h>
@@ -479,7 +488,7 @@ def tables(tmp_path_factory: pytest.TempPathFactory) -> tuple[Program, dict[str,
 
 def test_the_model_agrees_with_the_compiled_program_for_all_arguments(tables: Any) -> None:
     program, native = tables
-    found = {name: _Model(program, name).differences(native[name]) for name in FUNCTIONS}
+    found = {name: _Model(program, name).differences(native[name]) for name in FUNCTIONS.keys() - CHECKED_BY_SIGIL}
     assert {name: text for name, text in found.items() if text} == {}
     # The table is worth something only when both ways of ending are in it.
     assert native["add_int8"].count(None) == 16384
@@ -487,7 +496,7 @@ def test_the_model_agrees_with_the_compiled_program_for_all_arguments(tables: An
 
 def test_integers_of_mathematics_agree_with_the_compiled_program_for_all_arguments(tables: Any) -> None:
     program, native = tables
-    models = {name: _Model(program, name) for name in FUNCTIONS}
+    models = {name: _Model(program, name) for name in FUNCTIONS.keys() - CHECKED_BY_SIGIL}
     found = {name: model.whole_differences(native[name]) for name, model in models.items()}
     assert {name: text for name, text in found.items() if text} == {}
     # Only bits have these.
@@ -499,7 +508,9 @@ def test_integers_of_mathematics_agree_with_the_compiled_program_for_all_argumen
 @needs_z3
 def test_the_solver_agrees_with_the_compiled_program_at_the_edges(tables: Any) -> None:
     program, native = tables
-    found = {name: _Model(program, name).solver_differences(native[name]) for name in FUNCTIONS}
+    found = {
+        name: _Model(program, name).solver_differences(native[name]) for name in FUNCTIONS.keys() - CHECKED_BY_SIGIL
+    }
     assert {name: text for name, text in found.items() if text} == {}
 
 

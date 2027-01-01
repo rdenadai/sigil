@@ -89,6 +89,32 @@
         let _ = arena.join(arena.field(result, '*'), name == 'filter' ? item : value)
         return result
 
+    # sum, some, every, and min and max of one argument read every item of their source now.
+    fn scan_reduction(self, frame: Frame, node: Node, module_name: string, values: list[int64]) -> int64:
+        let unit = self.units.get(module_name)
+        if unit is not ModuleExports or values.len() == 0 or self.flow_failed:
+            self.flow_failed := true
+            return -1
+        let family = unit.layouts.base(self.kind(node.children.get(0), module_name))
+        if family not in ['list', 'array', 'set', 'range', 'tuple...', 'Iterator']:
+            self.flow_failed := true
+            return -1
+        let source = values.get(0)
+        if family == 'Iterator' and source >= 0:
+            self.consume(frame, node, source, module_name)
+        let item = source >= 0 ? self.flow.arena.field(source, '*') : -1
+        if values.len() == 2:
+            let callback = node.children.get(self.argument_count(node) - 1)
+            let shown = callback.kind == 'Identifier' ? callback.value : 'the callback'
+            let _ = self.invoke_callback(frame, node, module_name, self.kind(callback, module_name), values.get(1),
+                                         [item], shown, 'bool', false)
+        if node.value not in ['min', 'max']:
+            return -1
+        let info = self.info(node, module_name)
+        if info is Annotation and item >= 0:
+            let _ = self.operate(frame, node, module_name, self.resolved_type(info.variant, module_name), 'compare', [item, item])
+        return item
+
     fn invoke_callback(self, frame: Frame, node: Node, module_name: string, kind: string, callback_cell: int64,
                        arguments: list[int64], shown: string, returned: string, late: bool) -> int64:
         let arena = self.flow.arena

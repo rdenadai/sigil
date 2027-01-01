@@ -4,6 +4,8 @@
 
 [Matrices](../../02-intermediate/11-matrices.md) explains the type `Matrix[T]` and its
 literal `m![...]`, which need no import.
+[Collections](../../02-intermediate/01-collections.md#which-one-to-use) says when to use a matrix and when another
+collection.
 
 ```sigil
 import std.numbers.matrix as matrix

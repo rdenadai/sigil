@@ -137,11 +137,11 @@ REGEX_RUNTIME_SOURCES = ("regex/classes.c", "regex/parse.c", "regex/search.c")
 REGEX_SYMBOLS = re.compile(r"^declare [^\n]*@sigil_regex_", re.MULTILINE)
 
 # The search of a test for objects that nothing can reach, and `allow_cycles` of std.language.testing.
-TEST_OBJECT_SOURCES = ("testing/objects.c", "testing/scopes.c")
+TEST_OBJECT_SOURCES = ("testing/objects.c", "testing/scopes.c", "testing/coverage.c")
 TEST_OBJECT_SYMBOLS = re.compile(r"^declare [^\n]*@sigil_test_", re.MULTILINE)
 
 # The cases, generators and choices of property tests, linked only into test binaries that have one.
-PROPERTY_RUNTIME_SOURCES = (*TEST_OBJECT_SOURCES, "testing/choices.c", "testing/values.c")
+PROPERTY_RUNTIME_SOURCES = (*TEST_OBJECT_SOURCES, "testing/choices.c", "testing/row_encoding.c", "testing/values.c")
 PROPERTY_SYMBOLS = re.compile(r"^declare [^\n]*@sigil_(?:property|draw)_", re.MULTILINE)
 
 # C runtime files linked only into programs that define a generator.
@@ -339,6 +339,10 @@ class RuntimeParts:
             inputs += platform_runtime_inputs()
         if self.optimize and not is_msvc(compiler):
             cflags = [*cflags, *OPTIMIZED_RUNTIME]
+        if is_msvc(compiler):
+            # The runtime uses the atomics of C11, and the compiler of Windows only takes them when the option that
+            # names the standard is there and the one that turns them on.
+            cflags = [*cflags, "/std:c11", "/experimental:c11atomics"]
         # Async Tasks and generators share the fiber runtime: link each source once.
         return list(dict.fromkeys(inputs)), cflags, libraries
 

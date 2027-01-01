@@ -141,10 +141,10 @@ markers, then run the generator with all merged proposal files present.
 
 | Status | Count |
 | --- | ---: |
-| proposed | 3 |
+| proposed | 2 |
 | accepted | 23 |
 | in-progress | 0 |
-| partial | 1 |
+| partial | 2 |
 | implemented | 94 |
 | reserved | 2 |
 | deferred | 0 |
@@ -278,7 +278,7 @@ markers, then run the generator with all merged proposal files present.
 | [096](096-fourier-transforms.md) | Fourier Transforms | accepted | 2026-12-26 | 2026-12-26 |  |  |
 | [097](097-fast-matrix-products.md) | A Faster Matrix Product, Written in Sigil | accepted | 2026-12-26 | 2026-12-26 |  |  |
 | [098](098-decompositions.md) | Decompositions | accepted | 2026-12-26 | 2026-12-26 |  |  |
-| [099](099-self-hosted-toolchain.md) | Self-hosted toolchain | proposed | 2026-12-27 |  |  |  |
+| [099](099-self-hosted-toolchain.md) | Self-hosted toolchain | partial | 2026-12-27 | 2027-01-01 |  |  |
 | [100](100-typed-command-line-options.md) | Typed Command-Line Options | accepted | 2026-12-27 | 2026-12-29 |  |  |
 | [101](101-lazy-iterator-adapters.md) | Lazy Iterator Adapters | accepted | 2026-12-27 | 2026-12-29 |  |  |
 | [102](102-scalar-math-and-checked-integers.md) | Scalar and Matrix Math | accepted | 2026-12-27 | 2026-12-29 |  |  |
@@ -315,7 +315,7 @@ markers, then run the generator with all merged proposal files present.
 | SEP-005 | [003](003-primitive-types.md) | [071](071-text-operations.md) |
 | SEP-006 |  | [015](015-match.md), [028](028-iterator-values-and-consumption.md) |
 | SEP-007 |  | [021](021-generics.md), [022](022-effects.md), [086](086-methods-as-values.md) |
-| SEP-008 | [003](003-primitive-types.md) | [007](007-functions.md), [058](058-core-protocols.md) |
+| SEP-008 | [003](003-primitive-types.md) | [007](007-functions.md), [058](058-core-protocols.md), [080](080-more-collections.md) |
 | SEP-009 | [003](003-primitive-types.md) | [028](028-iterator-values-and-consumption.md), [053](053-persistent-collections.md), [080](080-more-collections.md) |
 | SEP-010 | [003](003-primitive-types.md) | [006](006-control-flow.md), [028](028-iterator-values-and-consumption.md) |
 | SEP-011 | [007](007-functions.md) | [029](029-lazy-pipeline-operations.md) |

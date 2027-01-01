@@ -332,6 +332,23 @@
             current := unit.layouts.refinements.get(current.parent)
         return None
 
+    # The operands were proved with the call. What is left is to read the source, and to call a named predicate.
+    fn reduction_proof(self, site: Node, invocation: Node, module_name: string) -> Option[PurityFailure]:
+        if invocation.children.len() == 0:
+            return PurityFailure { token: site.token }
+        let failure = self.iteration(invocation.children.get(0), module_name, 'iter', site.token)
+        if failure is PurityFailure or invocation.children.len() != 2:
+            return failure
+        let predicate = invocation.children.get(1)
+        if predicate.kind == 'LambdaExpression':
+            return None
+        let unit = self.units.get(module_name)
+        if unit is ModuleExports:
+            let callee = unit.proof_functions.get(predicate.value)
+            if predicate.kind == 'Identifier' and callee is Signature:
+                return self.through_call(callee, module_name, '', site)
+        return PurityFailure { token: site.token }
+
     fn call(self, site: Node, invocation: Node, module_name: string, owner: string) -> Option[PurityFailure]:
         let count = self.argument_count(invocation)
         for index in 0..count:
@@ -371,6 +388,8 @@
             return PurityFailure { token: site.token }
         if address == '@primitive-static':
             return None
+        if address == '@reduction':
+            return self.reduction_proof(site, invocation, module_name)
         if address == '@refinement-cast':
             return self.refinement_check(site, self.resolved_type(info.inferred, module_name), module_name)
         if address == '@alias-cast':

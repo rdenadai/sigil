@@ -67,7 +67,7 @@
             return self.union_pattern(pattern, subject, names)
         if option and pattern.kind in ['StructPattern', 'ListPattern', 'TuplePattern', 'ResultPattern', 'RangePattern',
                                        'IntegerLiteral', 'FloatLiteral', 'CharLiteral', 'ByteLiteral', 'StringLiteral', 'StringTemplate',
-                                       'BooleanLiteral', 'UnaryExpression']:
+                                       'BooleanLiteral', 'CustomNumericLiteral', 'UnaryExpression']:
             return self.union_pattern(pattern, subject, names)
         if pattern.kind == 'RangePattern':
             return self.range_pattern(pattern, subject)
@@ -121,7 +121,7 @@
         if pattern.kind == 'TypePattern':
             self.reject_member_subject(subject, pattern.token)
             return false
-        if pattern.kind in ['IntegerLiteral', 'FloatLiteral', 'ComplexLiteral', 'CharLiteral', 'ByteLiteral', 'StringLiteral', 'StringTemplate', 'BooleanLiteral', 'NoneLiteral', 'UnaryExpression']:
+        if pattern.kind in ['IntegerLiteral', 'FloatLiteral', 'ComplexLiteral', 'CharLiteral', 'ByteLiteral', 'StringLiteral', 'StringTemplate', 'BooleanLiteral', 'NoneLiteral', 'CustomNumericLiteral', 'UnaryExpression']:
             let actual = self.pattern_literal(pattern, refinement_storage(subject))
             if actual == '':
                 return false
@@ -340,7 +340,7 @@
         for index in 1..node.children.len():
             let arm = node.children.get(index)
             let pattern = arm.children.get(0)
-            if not (bare_wildcard(pattern) or pattern.kind in ['IntegerLiteral', 'UnaryExpression', 'StringLiteral', 'BooleanLiteral']):
+            if not (bare_wildcard(pattern) or pattern.kind in ['IntegerLiteral', 'UnaryExpression', 'StringLiteral', 'BooleanLiteral', 'CustomNumericLiteral']):
                 self.unknown_subject_pattern(pattern)
                 return ''
             kind := self.expression_type(arm.children.get(arm.children.len() - 1))

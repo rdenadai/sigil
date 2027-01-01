@@ -127,7 +127,7 @@
         return true
 
     fn builtin_sized(self, kind: string) -> bool:
-        return refinement_storage(kind) == 'string' or self.base(kind) in ['list', 'set', 'map', 'array', 'tuple', 'tuple...']
+        return refinement_storage(kind) == 'string' or self.base(kind) in ['list', 'set', 'map', 'array', 'tuple', 'tuple...', 'range', 'Matrix']
 
     # Structural protocols may combine methods supplied by the compiler.
     # A built-in that meets a bound still cannot be boxed as a protocol value.

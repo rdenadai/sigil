@@ -173,7 +173,7 @@ fn key_name(value: string) -> string:
         return value.slice(1, value.len() - 1)
     return value
 
-fn section_lines(text: string, table: string) -> map[string, int64]:
+export fn section_lines(text: string, table: string) -> map[string, int64]:
     let keys: map[string, int64] = {}
     let section = ''
     let prefix = `{table}.`

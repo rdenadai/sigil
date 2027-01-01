@@ -115,6 +115,7 @@
             self.unwind(start)
             self.lines.append(`    br label %{next_arm}`)
             self.lines.append(`match_guard_yes{label}:`)
+        self.cover_arm(arm)
         let body = arm.children.get(arm.children.len() - 1)
         # An abort exits the enclosing clause even in a non-tail match.
         # Its return path unwinds the subject and any pattern bindings.
@@ -230,7 +231,7 @@
         if pattern.kind == 'OrPattern':
             return self.test_pattern_alternatives(pattern, value, rejected, names, rests)
         if pattern.kind in ['IntegerLiteral', 'FloatLiteral', 'ComplexLiteral', 'CharLiteral', 'ByteLiteral',
-                            'StringLiteral', 'StringTemplate', 'BooleanLiteral', 'NoneLiteral', 'UnaryExpression']:
+                            'StringLiteral', 'StringTemplate', 'BooleanLiteral', 'NoneLiteral', 'CustomNumericLiteral', 'UnaryExpression']:
             let expected = try self.expression(pattern)
             let tested = Operand { ...value, kind: refinement_storage(value.kind) }
             let same = try self.compare_identity(pattern, tested, expected)

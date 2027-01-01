@@ -8,6 +8,8 @@ import sys
 
 import pytest
 
+from tests.frontend.native_linker import without_native_options
+
 
 @pytest.mark.parametrize(
     ("args", "message"),
@@ -53,7 +55,7 @@ def test_a_bad_value_prints_the_usage_of_the_reference(native_codegen: Path, tmp
     args = ["test", "--seed", "-1", "main.sl"]
     native = subprocess.run([native_codegen, *args], cwd=tmp_path, text=True, capture_output=True, timeout=20)
     expected = reference(tmp_path, args)
-    assert (native.returncode, native.stderr) == (expected.returncode, expected.stderr)
+    assert (native.returncode, without_native_options(native.stderr)) == (expected.returncode, expected.stderr)
 
 
 def reference(folder: Path, args: list[str]) -> subprocess.CompletedProcess[str]:

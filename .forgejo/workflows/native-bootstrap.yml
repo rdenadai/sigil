@@ -3,6 +3,15 @@ name: Sigil native bootstrap
 on:
   pull_request:
     branches: [main]
+    # The job proves that the seed builds the compiler of the pull request: a change of text or of another
+    # workflow cannot change that.
+    paths-ignore:
+      - "*.md"
+      - "**/*.md"
+      - ".forgejo/ci/check-docs.sh"
+      - ".forgejo/workflows/python-tests.yml"
+      - ".forgejo/workflows/release.yml"
+      - ".forgejo/workflows/sep-index.yml"
   workflow_dispatch:
     inputs:
       seed_url:

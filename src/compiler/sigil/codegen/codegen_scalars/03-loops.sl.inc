@@ -58,6 +58,7 @@
         else:
             length := self.collection_length(owned)
         let more = self.output(`icmp ult i64 {index}, {length}`)
+        self.cover_outcome('for', node, more)
         self.lines.append(`    br i1 {more}, label %{body}, label %{done}`)
         self.lines.append(`{body}:`)
         try self.check_loop_entry(checks)
@@ -153,6 +154,7 @@
             owned := Operand { ...owned, value: self.output(`load ptr, ptr {holder}`) }
         let next = self.next_string_scalar(owned.value, position, storage)
         let more = self.output(`icmp ne i64 {next}, 0`)
+        self.cover_outcome('for', node, more)
         self.lines.append(`    br i1 {more}, label %{body}, label %{done}`)
         self.lines.append(`{body}:`)
         try self.check_loop_entry(checks)
@@ -342,6 +344,7 @@
             let fits = self.bind_range_contract_value(variable, element, current)
             try self.check_loop_header(checks, variable, fits)
         let enters = self.output(`load i1, ptr {active}`)
+        self.cover_outcome('for', node, enters)
         self.lines.append(`    br i1 {enters}, label %{body}, label %{done}`)
         self.lines.append(`{body}:`)
         try self.check_loop_entry(checks)

@@ -69,7 +69,7 @@
         if name not in ['default', 'parse', 'lowest', 'highest']:
             self.error(member.token, 'E0362', `The type '{kind}' has no static method '{name}'`)
             return ''
-        if kind == 'complex' and name != 'default' or name in ['lowest', 'highest'] and kind in ['bool', 'string']:
+        if kind == 'complex' and name not in ['default', 'parse'] or name in ['lowest', 'highest'] and kind in ['bool', 'string']:
             self.error(member.token, 'E0362', `The type '{kind}' has no '{name}'`)
             return ''
         let parsing = name == 'parse'

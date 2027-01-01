@@ -8,6 +8,8 @@ import sys
 
 import pytest
 
+from tests.frontend.native_linker import without_native_options
+
 ROOT = Path(__file__).resolve().parents[2]
 BROKEN = "fn main() -> None:\n    let x: int32 = 'a'\n"
 TESTS = "test 'a':\n    assert 1 == 1\n"
@@ -87,4 +89,6 @@ def test_the_commands_that_build_match_the_reference(
     reference = [sys.executable, "-c", f"import sys; sys.path.insert(0, {str(ROOT)!r}); "]
     reference[2] += "from src.cli.command import main; sys.exit(main(sys.argv[1:]))"
     native = outcome([native_compiler, *arguments], tmp_path, environment)
-    assert unquoted_choices(native) == unquoted_choices(outcome([*reference, *arguments], tmp_path))
+    code, output, errors = unquoted_choices(native)
+    native = (code, without_native_options(output), without_native_options(errors))
+    assert native == unquoted_choices(outcome([*reference, *arguments], tmp_path))

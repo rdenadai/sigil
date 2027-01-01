@@ -17,6 +17,15 @@
             length := self.collection_length(receiver)
         else if fixed_tuple_kind(receiver.kind):
             length := tuple_parts(receiver.kind).len().to_string()
+        else if receiver.kind.starts_with('range['):
+            let bounds = self.range_operand_bounds(receiver)
+            let inclusive = self.output(`zext i1 {bounds.inclusive} to i8`)
+            self.native_declarations.set('sigil_range_length', 'declare i64 @sigil_range_length(i64, i64, i64, i8)')
+            let count = self.output(`call i64 @sigil_range_length(i64 {bounds.start}, i64 {bounds.stop}, i64 {bounds.stride}, i8 {inclusive})`)
+            return Ok(Operand { kind: 'int64', value: count })
+        else if matrix_element_kind(receiver.kind) != '':
+            self.native_declarations.set('sigil_matrix_rows', 'declare i64 @sigil_matrix_rows(ptr)')
+            length := self.output(`call i64 @sigil_matrix_rows(ptr {receiver.value})`)
         else:
             return Err(unsupported(argument))
         self.release(receiver)

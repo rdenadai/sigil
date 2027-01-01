@@ -186,7 +186,7 @@
             return Ok(Node('NamedArgument', token.value, token, [try self.expression(1, depth + 1)]))
         return self.expression(1, depth + 1)
 
-    fn call_arguments(self, depth: int64) -> Result[list[Node], ParseIssue]:
+    pub fn call_arguments(self, depth: int64) -> Result[list[Node], ParseIssue]:
         # A first argument beginning with another direct call need not use
         # a parser stack frame. Finish its postfix and operators on the way
         # back out, before parsing any remaining arguments of its parent.

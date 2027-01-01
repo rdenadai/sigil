@@ -60,19 +60,17 @@ fn main() -> Result[None, PipelineError]:
 Async Tasks wait at the same time. This program takes 300 ms, not 500:
 
 ```sigil
-import std.files.io as io
-from std.files.io import IoError
+from std.chrono.time import sleep, milliseconds
 
-async fn brew(name: string, ms: int64) -> Result[string, IoError]:
-    try await io.sleep(ms)
-    return Ok(`{name} is ready`)
+async fn brew(name: string, ms: int64) -> string:
+    let _ = await sleep(milliseconds(float64(ms)))
+    return `{name} is ready`
 
-async fn main() -> Result[None, IoError]:
+async fn main() -> None:
     let tea = spawn(brew('tea', 300))
     let toast = spawn(brew('toast', 200))
-    print(try await tea)
-    print(try await toast)
-    return Ok(None)
+    print(await tea)
+    print(await toast)
 ```
 
 There is more: [protocols](docs/lang/03-advanced/02-protocols.md),
@@ -94,7 +92,7 @@ There is more: [protocols](docs/lang/03-advanced/02-protocols.md),
 
 ## Install
 
-The compiler runs on Linux x86-64. You need Git, curl, binutils, a C compiler
+The compiler runs on Linux x86-64 with glibc 2.38 or later. You need Git, curl, binutils, a C compiler
 (`cc`), and the shared libraries of [LLVM](https://releases.llvm.org/) 21, libuv 1
 and OpenSSL 3. Programs with `std.files.gzip` or `std.files.archive` also need
 zlib, and those with `std.data.sqlite` need SQLite.

@@ -21,30 +21,6 @@ when you need one. A file with only declarations is a module for other files to
 import: `sigil run` says that it has nothing to run. See
 [`11-script-without-main.sl`](../../examples/01-basics/11-script-without-main.sl).
 
-## Tail recursion
-
-A function can pass the next state directly to itself. Both normal and
-optimized builds reuse the frame for simple scalar calls like this one.
-
-```sigil
-fn total(n: int64, acc: int64 = 0) -> int64:
-    requires n >= 0
-    decreases n
-    if n == 0:
-        return acc
-    return total(n - 1, acc + n)
-```
-
-The [runnable example](../../examples/04-expert/30d-tail-recursion.sl)
-sums ten million integers. Each step checks the new arguments and the
-decrease. No annotation is needed. A missing base case can still run forever.
-
-**Scope.** Use a synchronous module function with simple scalar
-parameters and a scalar or `None` result. In `return n + total(n - 1)` the
-addition still needs its caller. Mutual recursion, postconditions, live
-cleanup and calls inside unsafe blocks or exception handlers
-have no stack guarantee. See [SEP-124](../../proposals/124-automatic-tail-recursion-elimination.md).
-
 ## Defaults and Named Arguments
 
 Defaults keep the common call short. Names make it clear which setting a
@@ -69,6 +45,47 @@ Positional arguments come before named ones. A default expression runs when
 its argument is omitted, and it may use an earlier parameter. The full program,
 [`07b-named-and-default-arguments.sl`](../../examples/01-basics/07b-named-and-default-arguments.sl),
 prints the three values first, followed by its aggregate and method examples.
+
+### Spread a Tuple into Arguments
+
+Use `...` to pass the elements of a fixed tuple as positional arguments:
+
+```sigil
+let arguments = (40, 2)
+let result = scale(...arguments)
+```
+
+Arguments and spread operands evaluate once, from left to right. Fixed tuple
+spread also supports constructors, methods, and supported built-ins. Dynamic
+tuple spread is not supported.
+
+Spread works across [effects](../04-expert/01-effects.md). Spread sources and
+other arguments can suspend; they keep their left-to-right order and their
+ownership across each `resume` and abort.
+
+### Order of Evaluation
+
+The parts of an expression run from left to right. Each one keeps the value that it
+read, even if a later part assigns the variable again:
+
+```sigil
+let current: string = 'draft'
+
+fn publish(version: int32) -> string:
+    current := `version {version}`
+    return current
+
+fn change(before: string, after: string) -> string:
+    return `{before} -> {after}`
+
+print(change(current, publish(1)))  # draft -> version 1
+print(change(publish(2), current))  # version 2 -> version 2
+```
+
+The same rule applies to the object of a method call, the parts of a
+collection, a template and an operator, and across `await`. An omitted
+argument runs its default after the written arguments. See
+[`07d-evaluation-order.sl`](../../examples/01-basics/07d-evaluation-order.sl).
 
 ## Pass a Function as a Value
 
@@ -139,8 +156,6 @@ This prints `6`: `advance()` adds the `5` of `main`, not the `1` of `twice`.
 
 ### Methods as values
 
-**Status: implemented.** See [SEP-086](../../proposals/086-methods-as-values.md).
-
 A method without parentheses is a function that remembers its object:
 
 ```sigil
@@ -186,48 +201,29 @@ The [temperature monitor](../temperature-monitor.md#1-check-one-reading)
 uses a named function to keep a comparison separate from the message it
 triggers.
 
-## Order of evaluation
+## Tail recursion
 
-**Status: implemented.** The parts of an expression run from left to right.
-Each part gives the value that its variable holds at that moment, also when a
-later part replaces the variable:
-
-```sigil
-let current: string = 'draft'
-
-fn publish(version: int32) -> string:
-    current := `version {version}`
-    return current
-
-fn change(before: string, after: string) -> string:
-    return `{before} -> {after}`
-
-print(change(current, publish(1)))  # draft -> version 1
-print(change(publish(2), current))  # version 2 -> version 2
-```
-
-The same rule applies to the object of a method call, the parts of a
-collection, a template and an operator, and across `await`. An omitted
-argument runs its default after the written arguments. See
-[`07d-evaluation-order.sl`](../../examples/01-basics/07d-evaluation-order.sl).
-
-## Fixed tuple spread
-
-**Status: implemented.** See [SEP-033](../../proposals/033-surface-ergonomics.md).
-Use `...` to pass the elements of a fixed tuple as positional arguments:
+A function can pass the next state directly to itself. Both normal and
+optimized builds reuse the frame for simple scalar calls like this one.
 
 ```sigil
-let arguments = (40, 2)
-let result = scale(...arguments)
+fn total(n: int64, acc: int64 = 0) -> int64:
+    requires n >= 0
+    decreases n
+    if n == 0:
+        return acc
+    return total(n - 1, acc + n)
 ```
 
-Arguments and spread operands evaluate once, from left to right. Fixed tuple
-spread also supports constructors, methods, and supported built-ins. Dynamic
-tuple spread is not supported.
+The [runnable example](../../examples/04-expert/30d-tail-recursion.sl)
+sums ten million integers. Each step checks the new arguments and the
+decrease. No annotation is needed. A missing base case can still run forever.
 
-Spread works across [effects](../04-expert/01-effects.md). Spread sources and
-other arguments can suspend; they keep their left-to-right order and their
-ownership across each `resume` and abort.
+**Scope.** Use a synchronous module function with simple scalar
+parameters and a scalar or `None` result. In `return n + total(n - 1)` the
+addition still needs its caller. Mutual recursion, postconditions, live
+cleanup and calls inside unsafe blocks or exception handlers
+have no stack guarantee. See [SEP-124](../../proposals/124-automatic-tail-recursion-elimination.md).
 
 [Previous: Control flow](06-control-flow.md) | [Basics](README.md) | Next: [Built-ins](08-builtins.md)
 

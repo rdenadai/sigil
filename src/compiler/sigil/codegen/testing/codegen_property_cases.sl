@@ -1,4 +1,4 @@
-from analyzer_records import JSON_TYPE
+from analyzer_records import JSON_TYPE, EnumLayout
 from analyzer_scalars import integer_literal, refinement_storage
 from analyzer_symbols import Signature
 from codegen_errors import CodegenError
@@ -20,6 +20,8 @@ const SHAPE_OPTION: int64 = 17
 const SHAPE_RESULT: int64 = 18
 const SHAPE_RECORD: int64 = 20
 const SHAPE_NATIVE_UNION: int64 = 22
+# Only for the values of rows and cases: a property test does not generate these.
+const SHAPE_ENUM: int64 = 23
 
 record PropertyShape:
     number: int64
@@ -73,7 +75,7 @@ export fn property_type_supported(kind: string, depth: int64 = 0) -> bool:
             return false
     return true
 
-fn add_shape(lines: list[string], names: map[string, string], prefix: string, kind: string,
+export fn add_shape(lines: list[string], names: map[string, string], prefix: string, kind: string,
              layouts: LoweredTypes, elements: set[string], seen: map[string, string], declarations: map[string, string]) -> Result[string, CodegenError]:
     let earlier = seen.get(kind)
     if earlier is string:
@@ -102,6 +104,17 @@ fn add_shape(lines: list[string], names: map[string, string], prefix: string, ki
             names.set(name, field.name)
             fields.append(`ptr @{name}`)
             parts_kind.append(field.kind)
+    let enumeration = layouts.enum_layout(kind)
+    if enumeration is EnumLayout:
+        parts_kind := []
+        number := SHAPE_ENUM
+        shown := enumeration.source_name
+        for index in 0..enumeration.variants.len():
+            let variant = enumeration.variants.get(index)
+            let name = `{prefix}.variant{index}`
+            names.set(name, variant)
+            fields.append(`ptr @{name}`)
+            parts_kind.append(enumeration.records.get(variant, ''))
     names.set(`{prefix}.type`, shown)
     let parts: list[string] = []
     let offsets: list[string] = []

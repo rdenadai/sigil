@@ -432,7 +432,7 @@ export class Injection:
                 arguments.append(name_node(`{prefix}.v.{link.id()}`, at))
             else:
                 arguments.append(name_node(parameter.value, at))
-        return call_node(self.reach(consumer, 'body'), at, arguments)
+        return call_node(self.reach(consumer, consumer.test ? 'testbody' : 'body'), at, arguments)
 
     # One wrapper for each set of parameters that callers supply.
     fn wrapper(self, consumer: Routine, supplied: set[string], name: string, at: Token) -> Result[Node, ParseIssue]:
@@ -449,13 +449,14 @@ export class Injection:
         let body = self.scope(consumer, name, order, 0, at)
         if consumer.test:
             self.barrier := at
-            # The body is local to the test, so that only a test binary has it.
+            # The body is a function of the module with every parameter, so that `--verify` can read it.
             let written = consumer.node
             let parts = [Node('Parameters', consumer.waits() ? WAITING : '++', written.token, written.children.get(0).children)]
             for index in 1..written.children.len():
                 parts.append(written.children.get(index))
-            let private = Node('FunctionDeclaration', consumer.hidden('body'), written.token, parts)
-            body := [private, call_node('.test_begin', at, []), ...body]
+            let private = Node('FunctionDeclaration', consumer.hidden('testbody'), written.token, parts)
+            self.functions.append(private)
+            body := [call_node('.test_begin', at, []), ...body]
         let spelled = name == consumer.hidden('entry') ? consumer.name : name
         let header = Node('Parameters', consumer.node.children.get(0).value, at, parameters)
         return Ok(Node('FunctionDeclaration', spelled, at, [

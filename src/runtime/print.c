@@ -92,10 +92,10 @@ void sigil_print_string(const sigil_string *value) {
         return;
     }
     /* The line of another worker must not come between the text and its end. */
-    flockfile(stdout);
+    SIGIL_LOCK_FILE(stdout);
     fwrite(sigil_string_bytes(value), 1, (size_t)sigil_string_byte_length(value), stdout);
-    putc_unlocked('\n', stdout);
-    funlockfile(stdout);
+    SIGIL_PUTC_UNLOCKED('\n', stdout);
+    SIGIL_UNLOCK_FILE(stdout);
 }
 
 void (*sigil_assert_hook)(const char *message);
@@ -121,16 +121,16 @@ void sigil_assert_report(const char *message) {
     reported_assertion = message;
     /* A second failure, in the text of an operand of the first, is a part of the same report. */
     if (borrowed_stdout < 0) {
-        flockfile(stdout);
+        SIGIL_LOCK_FILE(stdout);
         fflush(stdout);
-        borrowed_stdout = dup(STDOUT_FILENO);
+        borrowed_stdout = SIGIL_DUP(STDOUT_FILENO);
         if (borrowed_stdout < 0) {
             /* No descriptor to keep it with: the operands stay on stdout. */
-            funlockfile(stdout);
+            SIGIL_UNLOCK_FILE(stdout);
             return;
         }
     }
-    dup2(STDERR_FILENO, STDOUT_FILENO);
+    SIGIL_DUP2(STDERR_FILENO, STDOUT_FILENO);
 }
 
 void sigil_assert_label(const char *label) {
@@ -143,10 +143,10 @@ void sigil_assert_label(const char *label) {
 void sigil_assert_return_stdout(void) {
     if (borrowed_stdout < 0) return;
     fflush(stdout);
-    dup2(borrowed_stdout, STDOUT_FILENO);
-    close(borrowed_stdout);
+    SIGIL_DUP2(borrowed_stdout, STDOUT_FILENO);
+    SIGIL_CLOSE(borrowed_stdout);
     borrowed_stdout = -1;
-    funlockfile(stdout);
+    SIGIL_UNLOCK_FILE(stdout);
 }
 
 void sigil_assert_abort(void) {

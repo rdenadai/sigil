@@ -36,7 +36,7 @@ def test_the_stage_zero_reference_accepts_the_native_sources(tmp_path: Path, llv
 
 def test_module_names_are_unique_across_the_source_folders() -> None:
     """The preparers put every module in one folder, so a second module of a name would replace the first."""
-    names = [module.stem for stage in SOURCES.iterdir() for module, _ in module_sources(stage)]
+    names = [module.stem for stage in SOURCES.iterdir() if stage.is_dir() for module, _ in module_sources(stage)]
     assert sorted(names) == sorted(set(names))
 
 

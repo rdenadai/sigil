@@ -46,7 +46,7 @@ static inline void sigil_list_drop(const sigil_list *list) {
  * That storage is never freed or reallocated alone: a list that outgrows it moves to storage of its own. */
 #define SIGIL_LIST_INSIDE_BYTES 128
 #define SIGIL_LIST_INSIDE_OFFSET \
-    ((sizeof(sigil_list) + _Alignof(max_align_t) - 1) / _Alignof(max_align_t) * _Alignof(max_align_t))
+    ((sizeof(sigil_list) + SIGIL_MAX_ALIGNMENT - 1) / SIGIL_MAX_ALIGNMENT * SIGIL_MAX_ALIGNMENT)
 
 static inline int sigil_list_data_inside(const sigil_list *list) {
     return list->inside && list->data == (const uint8_t *)list + SIGIL_LIST_INSIDE_OFFSET;
@@ -58,7 +58,7 @@ static inline void sigil_list_free_data(sigil_list *list) {
 
 /* An empty list block, with room in it for `length` elements when they are few; `data` points there, or is null. */
 static inline sigil_list *sigil_list_block(const sigil_type_ops *ops, uint64_t length) {
-    uint8_t inside = length != 0 && ops->alignment <= _Alignof(max_align_t) &&
+    uint8_t inside = length != 0 && ops->alignment <= SIGIL_MAX_ALIGNMENT &&
                      length <= SIGIL_LIST_INSIDE_BYTES / ops->size;
     sigil_list *list = calloc(1, inside ? SIGIL_LIST_INSIDE_OFFSET + (size_t)(length * ops->size) : sizeof(*list));
     if (list == NULL) return NULL;

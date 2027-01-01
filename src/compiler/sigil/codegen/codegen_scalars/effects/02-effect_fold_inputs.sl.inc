@@ -325,7 +325,7 @@
                     value.kind != 'BinaryExpression' or value.children.get(1).kind != 'IntegerLiteral'):
                     return None
                 let delta = increment.children.get(1)
-                if delta.kind == 'CastExpression' and delta.children.len() == 1:
+                if delta.kind == 'CastExpression' and delta.token.value in ['int32', 'int64'] and delta.children.len() == 1:
                     delta := delta.children.get(0)
                 if (delta.kind != 'CallExpression' or delta.value != 'len' or delta.children.len() != 1 or
                     self.signatures.get(qualified(self.scope, 'len')) is Signature or

@@ -5,6 +5,20 @@
         self.native_declarations.set(callee, declaration)
         return Ok(None)
 
+    # A call of the typed encoding of a row, with the shape of the concrete type of the value.
+    fn typed_value_text(self, callee: string, value: Operand, node: Node) -> Result[Operand, CodegenError]:
+        let lines: list[string] = []
+        let prefix = `.sigil.typed.{encoding.hex(encoding.utf8(value.kind))}`
+        let shape = try add_shape(lines, self.constants, prefix, value.kind, self.layouts, self.element_types, {},
+                                  self.native_declarations)
+        for line in lines:
+            self.native_declarations.set(line.slice(0, line.find(' ') ?? line.len()), line)
+        let slot = self.entry_slot(self.layouts.element_storage_type(value.kind))
+        self.store_element(slot, value.kind, value.value)
+        self.native_declarations.set(callee, `declare ptr @{callee}(ptr, ptr)`)
+        let result = self.output(`call ptr @{callee}(ptr {shape}, ptr {slot})`)
+        return Ok(Operand { kind: 'string', value: result, owned: true })
+
     fn native_call(self, target: Signature, values: list[Operand], node: Node) -> Result[Operand, CodegenError]:
         let kind = target.return_type
         if kind != 'none' and not self.layouts.available(kind):
@@ -45,6 +59,8 @@
             return Err(unsupported(node))
         if callee == 'sigil_enum_variant_at':
             return self.enum_variant_at(kind, values.get(0).value, node)
+        if callee in ['sigil_typed_encoding', 'sigil_typed_text']:
+            return self.typed_value_text(callee, values.get(0), node)
         if callee == 'sigil_value_clone':
             return self.copy_value(values.get(0), node)
         if callee in ['sigil_value_hash', 'sigil_value_secret_hash', 'sigil_values_equal']:

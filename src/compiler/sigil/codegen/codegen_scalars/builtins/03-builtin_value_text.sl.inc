@@ -124,7 +124,22 @@
         if parts.len() != 0:
             self.write_sum_text(kind, parts, address)
             return Ok(None)
+        # The analyzer rejects a program that shows one of these. A generic method that shows its type parameter, such
+        # as Deque.to_string, is still compiled for them, and nothing asks for its text but a dynamic print.
+        let textless = self.textless_name(kind)
+        if textless != '':
+            self.put_text(textless)
+            return Ok(None)
         return Err(CodegenError { message: `Native codegen cannot format {kind} as text` })
+
+    fn textless_name(self, kind: string) -> string:
+        if kind.starts_with('Callable'):
+            return '<function>'
+        if kind.starts_with('Iterator['):
+            return '<iterator>'
+        if kind.starts_with('Task['):
+            return '<task>'
+        return kind.starts_with('range[') ? '<range>' : ''
 
     fn write_text_field(self, kind: string, part: string, address: string, index: int64) -> None:
         let field = self.output(`getelementptr {self.layouts.llvm_type(kind)}, ptr {address}, i32 0, i32 {index}`)

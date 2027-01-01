@@ -24,7 +24,7 @@ export fn test_case_name(index: int64) -> string:
     return `@.sigil.test.{index}`
 
 export fn test_dispatch(cases: list[Signature], initialize_environment: bool, initializers: list[string],
-                        native_declarations: map[string, string]) -> list[string]:
+                        native_declarations: map[string, string], sites: int64 = -1) -> list[string]:
     native_declarations.set('strtol', 'declare i64 @strtol(ptr, ptr, i32)')
     native_declarations.set('sigil_test_finish', 'declare void @sigil_test_finish()')
     let lines = [
@@ -46,6 +46,9 @@ export fn test_dispatch(cases: list[Signature], initialize_environment: bool, in
         'prepare:',
         '    call void @sigil_stack_watch()',
     ]
+    if sites >= 0:
+        native_declarations.set('sigil_coverage_open', 'declare void @sigil_coverage_open(i64)')
+        lines.append(`    call void @sigil_coverage_open(i64 {sites})`)
     if initialize_environment:
         lines.append('    call void @sigil_env_start(i32 1, ptr %argv)')
     for initializer in initializers:

@@ -145,6 +145,8 @@ export class Checks:
                 let provider = routine.links.get(parameter)
                 if provider is Routine and provider.resource():
                     let at = routine.marker ?? routine.node.token
-                    loans.boundary := `Injected from '{provider.name}' at line {at.line} and released when '{routine.name}' ends. `
+                    # The hidden tests of a test with rows or cases have a mark after its name.
+                    let scope = routine.name.replace('\u{1}case', '').replace('\u{1}rows', '')
+                    loans.boundary := `Injected from '{provider.name}' at line {at.line} and released when '{scope}' ends. `
                     try loans.check(routine, parameter, routine.resource())
         return Ok(None)

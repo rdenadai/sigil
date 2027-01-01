@@ -203,11 +203,19 @@
         self.lines.append(`    br label %{condition}`)
         self.lines.append(`{condition}:`)
         try self.check_loop_header(checks)
-        self.iterator_pull(iterator, storage, body, done, failed)
+        # `break` also goes to `done`, so the exhaustion has a block of its own.
+        let empty = `iterator_empty{label}`
+        self.iterator_pull(iterator, storage, body, empty, failed)
+        self.lines.append(`{empty}:`)
+        if not delegate:
+            self.cover_entry('for', node, 1)
+        self.lines.append(`    br label %{done}`)
         self.lines.append(`{failed}:`)
         let reason = Operand { kind: PIPELINE_ERROR_KIND, value: self.iterator_failure(iterator), owned: true }
         try self.emit_error(reason, node)
         self.lines.append(`{body}:`)
+        if not delegate:
+            self.cover_entry('for', node, 0)
         try self.check_loop_entry(checks)
         let value = self.load_element(storage, element)
         let item = Operand { kind: element, value: value, owned: true }

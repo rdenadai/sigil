@@ -329,6 +329,11 @@ sigil_list *sigil_matrix_shape(const sigil_matrix *matrix, const sigil_type_ops 
     return shape;
 }
 
+/* len(matrix): the number of rows, the size of the first dimension. */
+int64_t sigil_matrix_rows(const sigil_matrix *matrix) {
+    return matrix->shape[0];
+}
+
 /* equality */
 
 #define SAME_FLOATS(type)                                                                         \

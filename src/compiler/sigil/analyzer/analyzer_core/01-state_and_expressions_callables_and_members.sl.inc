@@ -318,6 +318,11 @@
             if target == 'string' and source.contains('$'):
                 self.defer_text_cast(source)
                 continue
+            if target == 'complex' and source == 'string' and (operand.token != node.children.get(0).token or
+                    node.children.get(1).kind != 'ImplicitFloat'):
+                self.error(node.token, 'E0300', 'complex reads a text only as its one argument',
+                           help='Write complex(text), or give two numbers')
+                return ''
             if target == 'complex' and source == 'complex':
                 self.error(node.token, 'E0300', 'Cannot use complex as a complex component')
                 return ''

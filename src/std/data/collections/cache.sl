@@ -52,6 +52,10 @@ export class LruCache[K, V]:
             entries.set(key, value)
         return entries
 
+    # The text of the entries, from the one that was not used for longest. Not a use of an entry.
+    pub fn to_string(self) -> string:
+        return `{self.entries}`
+
     # From the one that was not used for longest to the last one used
     pub fn iter(self) -> Iterator[Entry[K, V]]:
         for entry in iter(self.entries):

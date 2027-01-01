@@ -1,0 +1,24 @@
+true
+false
+true
+false
+0+2i
+2+0i
+[5, 5]
+(1, n1)
+{2}
+{v: 3}
+1
+A
+7
+12
+2
+8
+Ok(9)
+Err(negative)
+2
+red
+[[3, 0],
+ [0, 3]]
+3
+10

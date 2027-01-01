@@ -10,6 +10,7 @@ from source_project import load_project, load_project_text
 from source_unit import CompileUnit
 from codegen_scalars import c_exports, emit_scalar_ir
 from codegen_test_entry import find_test_cases
+from coverage_sites import CoveragePlan
 from object_cache import object_cache_file, remember_object, restore_object
 
 export fn emit_object(source: string, filename: string, destination: string, target: string = '') -> Result[None, Error]:
@@ -78,9 +79,10 @@ export async fn compile_verified_artifacts(units: list[CompileUnit], filename: s
     return Ok(None)
 
 export fn compile_tests(units: list[CompileUnit], destination: string, names: list[string], optimized: bool,
-                        sanitize: bool, ir_files: IrFiles = IrFiles {}, target: string = '') -> Result[None, Error]:
+                        sanitize: bool, ir_files: IrFiles = IrFiles {}, target: string = '',
+                        coverage: Option[CoveragePlan] = None) -> Result[None, Error]:
     let cases = try find_test_cases(units.get(units.len() - 1), names)
-    let ir = try emit_scalar_ir(units, test_cases=cases, sanitize=sanitize)
+    let ir = try emit_scalar_ir(units, test_cases=cases, sanitize=sanitize, coverage=coverage)
     return Ok(try llvm_object(ir, destination, optimized=optimized, sanitize=sanitize, ir_files=ir_files, target=target))
 
 export fn llvm_version() -> string:

@@ -152,12 +152,14 @@ export fn castable(source: string, target: string) -> bool:
     let real_source = integer_type(source) or floating_type(source)
     let real_target = integer_type(target) or floating_type(target)
     if real_source:
-        return real_target or target in ['complex', 'string', 'bool']
+        return real_target or target in ['complex', 'string', 'bool'] or target == 'char' and integer_type(source)
     if source == 'string':
-        return real_target or target == 'bool' or target == 'char'
+        return real_target or target in ['bool', 'char', 'complex']
+    if source == 'bool':
+        return real_target or target == 'string'
     if source == 'char':
         return target in ['byte', 'int32', 'int64', 'string']
-    return source in ['bool', 'complex'] and target == 'string'
+    return source == 'complex' and target == 'string'
 
 fn decimal_exponent(text: string) -> Option[int64]:
     let clean = text.replace('_', '').lower()

@@ -340,7 +340,7 @@ sigil_list *sigil_regex_places(const sigil_list *program, const sigil_string *te
         }
     }
     /* The compiler uses list[int64]. Its offsets already have their final representation. */
-    if (ops->size != sizeof(int64_t) || ops->alignment > _Alignof(int64_t) ||
+    if (ops->size != sizeof(int64_t) || ops->alignment > SIGIL_ALIGNOF(int64_t) ||
         ops->retain != NULL || ops->release != NULL || ops->copy != NULL) abort();
     return sigil_list_adopt(ops, out, length, length);
 }

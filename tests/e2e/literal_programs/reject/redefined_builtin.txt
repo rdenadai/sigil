@@ -1,0 +1,1 @@
+7 E0383 The conversion of suffix 'd' calls the built-in 'abs', which this scope redefines

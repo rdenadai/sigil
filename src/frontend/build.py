@@ -83,7 +83,7 @@ def module_sources(folder: Path) -> Iterator[tuple[Path, list[Path]]]:
 
 
 def prepare_sources(destination: Path, *, llvm: bool = False) -> None:
-    for stage in sorted(SOURCES.iterdir()):
+    for stage in sorted(entry for entry in SOURCES.iterdir() if entry.is_dir()):
         if stage.name == "codegen" and not llvm:
             shutil.copyfile(stage / "codegen_errors.sl", destination / "codegen_errors.sl")
             shutil.copyfile(SOURCES / "driver" / "native" / "codegen_driver.sl.inc", destination / "codegen_driver.sl")

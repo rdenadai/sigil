@@ -201,6 +201,10 @@
             let text = self.output(`call ptr @sigil_ffi_string(ptr {operand.value})`)
             return Ok(Operand { kind: 'string', value: text, owned: true })
         let value = ''
+        if operand.kind == 'bool' and kind != 'string':
+            let operation = floating(kind) ? 'uitofp' : 'zext'
+            value := self.output(`{operation} i1 {operand.value} to {target_ty}`)
+            return Ok(Operand { kind: kind, value: value })
         if kind == 'string':
             return self.format_text(operand, node)
         if operand.kind == 'string':
@@ -212,7 +216,7 @@
         else if floating(kind):
             value := try self.coerce(operand, kind, child)
         else if kind == 'char':
-            return Err(unsupported(node))
+            value := try self.integer_to_char(operand, child, node.token)
         else if floating(operand.kind):
             value := try self.float_to_integer(operand, kind, node.token)
         else:
@@ -223,6 +227,13 @@
                     let above = self.output(`icmp sge {source_ty} {operand.value}, 256`)
                     invalid := self.output(`or i1 {below}, {above}`)
                 self.guard(invalid, '.invalid_byte_cast', node.token)
+            else if kind == 'int8' and operand.kind == 'byte':
+                self.guard(self.output(`icmp slt i8 {operand.value}, 0`), '.narrow_int8', node.token)
+            else if kind != 'byte' and signed(operand.kind) and width(operand.kind) > width(kind):
+                # The value fits when it comes back the same.
+                let narrow = self.output(`trunc {source_ty} {operand.value} to {target_ty}`)
+                let back = self.output(`sext {target_ty} {narrow} to {source_ty}`)
+                self.guard(self.output(`icmp ne {source_ty} {back}, {operand.value}`), `.narrow_{kind}`, node.token)
             value := (width(operand.kind) > width(kind) ?
                 self.output(`trunc {source_ty} {operand.value} to {target_ty}`) : try self.coerce(operand, kind, child))
         return Ok(Operand { kind: kind, value: value })
@@ -257,6 +268,15 @@
             self.guard(self.output(`or i1 {below}, {above}`), '.invalid_int_cast', node.token)
             value := self.output(`trunc i32 {parsed} to i8`)
         return Ok(Operand { kind: kind, value: value })
+
+    fn integer_to_char(self, operand: Operand, child: Node, token: Token) -> Result[string, CodegenError]:
+        let code = try self.coerce(operand, 'int64', child)
+        # An unsigned comparison also rejects a negative value.
+        let above = self.output(`icmp ugt i64 {code}, 1114111`)
+        let offset = self.output(`sub i64 {code}, 55296`)
+        let surrogate = self.output(`icmp ult i64 {offset}, 2048`)
+        self.guard(self.output(`or i1 {above}, {surrogate}`), '.invalid_char', token)
+        return Ok(self.output(`trunc i64 {code} to i32`))
 
     fn float_to_integer(self, operand: Operand, kind: string, token: Token) -> Result[string, CodegenError]:
         let limits = match kind:
@@ -427,6 +447,8 @@
         return Ok(result)
 
     fn logic_step(self, node: Node, lhs: string) -> Result[string, CodegenError]:
+        # `or` skips its right operand when the left one holds.
+        self.cover_outcome('short', node, lhs, inverted=node.token.kind != 'AND')
         let label = self.next_label()
         let slot = `%logic{label}`
         self.allocations.append(`    {slot} = alloca i1`)
@@ -492,8 +514,13 @@
             if node.children.len() != 0:
                 let start = self.managed_slots.len()
                 let operands = try self.builtin_operands(node)
-                if operands.len() != 0:
+                if operands.len() > 1:
                     return Err(unsupported(node))
+                if operands.len() == 1:
+                    self.native_declarations.set('sigil_input_prompt', 'declare ptr @sigil_input_prompt(ptr)')
+                    let line = self.output(`call ptr @sigil_input_prompt(ptr {operands.get(0).value})`)
+                    self.release_temporaries(start)
+                    return Ok(Operand { kind: 'string', value: line, owned: true })
                 self.release_temporaries(start)
             self.native_declarations.set('sigil_input_line', 'declare ptr @sigil_input_line()')
             return Ok(Operand { kind: 'string', value: self.output('call ptr @sigil_input_line()'), owned: true })
@@ -511,6 +538,8 @@
         if (node.kind == 'CallExpression' and name == 'print' and declared is None and
             self.local_or_global(name) is None and info is Annotation and info.reference_module == ''):
             return self.print_value(node)
+        if node.kind == 'CallExpression' and info is Annotation and info.reference_module == '@reduction':
+            return self.reduction(node, info)
         if (node.kind == 'CallExpression' and name in ['abs', 'min', 'max'] and declared is None and
             self.local_or_global(name) is None and info is Annotation and info.reference_module in ['', '@builtin-spread']):
             return self.numeric_builtin(node)
@@ -606,8 +635,12 @@
         let operand = try self.expression(node)
         if junction_kind(operand.kind):
             let result = try self.collapse_junction(operand, node)
+            self.cover_condition(node, result.value)
             return Ok(result.value)
-        return refinement_storage(operand.kind) == 'bool' ? Ok(operand.value) : Err(unsupported(node))
+        if refinement_storage(operand.kind) != 'bool':
+            return Err(unsupported(node))
+        self.cover_condition(node, operand.value)
+        return Ok(operand.value)
 
     fn emit_type_test(self, node: Node, selected: string) -> Result[Operand, CodegenError]:
         let subject = try self.expression(node.children.get(0))

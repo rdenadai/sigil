@@ -105,63 +105,7 @@ class HeldOperand:
         self.slot = slot
         self.operand = operand
 
-# A local function that a parameter of a frame routine is known to hold.
-class BoundCallable:
-    pub declared: LocalCallable
-    pub captures: LocalCaptures
-    # The local functions among what it captured, by name.
-    pub inner: map[string, BoundCallable]
-
-    fn new(declared: LocalCallable, captures: LocalCaptures, inner: map[string, BoundCallable]):
-        self.declared = declared
-        self.captures = captures
-        self.inner = inner
-
-# A method value that a write can give: the thunk of its value, the method
-# that the thunk calls, and the receiver type.
-class WrittenMethod:
-    pub receiver: string
-    pub method: string
-    pub thunk: string
-    pub target: string
-
-    fn new(receiver: string, method: string, thunk: string, target: string):
-        self.receiver = receiver
-        self.method = method
-        self.thunk = thunk
-        self.target = target
-
-# The functions that the writes of one value can give it.
-class WrittenCallables:
-    pub closures: list[BoundCallable]
-    pub named: list[Signature]
-    pub methods: list[WrittenMethod]
-
-    fn new(closures: list[BoundCallable], named: list[Signature], methods: list[WrittenMethod]):
-        self.closures = closures
-        self.named = named
-        self.methods = methods
-
-    fn add_closure(self, held: BoundCallable) -> None:
-        for known in self.closures:
-            if known.declared.label == held.declared.label:
-                return
-        self.closures.append(held)
-
-    fn add_method(self, method: WrittenMethod) -> None:
-        for known in self.methods:
-            if known.thunk == method.thunk and known.target == method.target:
-                return
-        self.methods.append(method)
-
-# A method value that was made in a frame: the local that keeps its receiver.
-record BoundMethod:
-    receiver: string
-    method: string
-
 class ResumableFrames:
-    # By routine label and parameter name.
-    pub bound: map[string, map[string, WrittenCallables]] = {}
     pub keys: list[string] = []
     pub effects: set[string] = {}
     pub unframed: bool = false
@@ -169,14 +113,10 @@ class ResumableFrames:
     pub states: list[ResumableState] = []
     pub emitted: set[string] = {}
     pub root: string = ''
-    # The named functions that a value of a suspending type can be.
-    pub targets: list[Signature] = []
     pub callables: set[string] = {}
     # The local functions whose calls can suspend.
     pub closures: set[string] = {}
-    pub blocked: bool = false
     pub decorated: bool = false
-    pub direct: bool = false
 
     fn new():
         self.keys := []
@@ -190,11 +130,8 @@ class ResumableFrames:
         other.operations := self.operations
         other.emitted := self.emitted
         other.root := self.root
-        other.targets := self.targets
         other.callables := self.callables
         other.closures := self.closures
-        other.bound := self.bound
-        other.blocked := self.blocked
         other.decorated := self.decorated
         return other
 
@@ -267,14 +204,9 @@ class ScalarFunction:
     values: map[string, StorageSlot] = {}
     local_callables: map[string, LocalCallable] = {}
     # What a parameter of a frame routine can hold, when it is not one known function.
-    written_callables: map[string, WrittenCallables] = {}
     # The slot of each local function by name, also after its block ended.
-    declared_closures: map[string, StorageSlot] = {}
     # What each local function captured, by its label.
     closure_captures: map[string, LocalCaptures] = {}
-    closure_inner: map[string, map[string, BoundCallable]] = {}
-    # By the storage address of the value.
-    method_values: map[string, BoundMethod] = {}
     effect_lambdas: map[string, Signature] = {}
     effect_receivers: map[string, string] = {}
     effect_factory_bindings: set[string] = {}

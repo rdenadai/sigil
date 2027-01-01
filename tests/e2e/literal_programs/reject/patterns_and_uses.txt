@@ -1,0 +1,4 @@
+9 E0383 A suffixed literal in a pattern must give a number, bool, char, byte or string, not Meter
+14 E0376 Match range endpoints must be integer constants
+19 E0376 Match range endpoints must be integer constants
+23 E0361 Unknown numeric literal suffix 'zz'

@@ -7,7 +7,8 @@ LLVM comes from the `llvm-toolchain-noble-21` repository of apt.llvm.org.
 Each workflow downloads its key over HTTPS, compares the fingerprint with the
 one published on that site and limits the key to that source with `signed-by`.
 The repository keeps only its latest build, so a new upload there fails the
-install until the version is updated in all three workflows.
+install until the version is updated in the four workflows that install LLVM: the tests, the native bootstrap, the
+release and the SEP catalog.
 When updating Node.js, take the per-architecture archive hashes from its
 official release's `SHASUMS256.txt`. For action updates, resolve the public
 release tag to a commit and check that Forgejo's action mirror has it.
@@ -72,16 +73,14 @@ from a trusted archive instead. It uses the same restricted toolchain and
 downstream checks and verifies the seed digest and revision. Only this path
 validates rebuilding without Python from the start.
 
-Only the fast tests measure Python coverage, and CI reports it in the job log.
-Coverage.py also instruments the Python compiler processes they spawn. The
-native tests collect none, because the compiler they test is not Python. The
-report therefore misses the lines of `src/` that only the end-to-end programs
-and the package, CLI, formatter, linter and example tests reached, and no step
-checks any more that a `python -m src.main` subprocess was traced. No CI run
-executes the end-to-end programs with the Python compiler. Compiler
-and native execution performance tests run in separate steps without
-instrumentation, still with the Python compiler. ASan execution has its own
-check.
+CI measures no coverage: the Python compiler is only a reference. Compiler and native execution performance tests
+still use it, so they run in separate steps on the nightly and manual runs only.
+
+The native bootstrap does not run for a pull request that changes only Markdown, the documentation check or another
+workflow.
+
+The [release workflow](../workflows/release.yml) publishes a commit only after a nightly or manual run of the tests
+passed on it. Before a tag, start a run by hand on the commit if the nightly run did not cover it.
 
 Run the mypy gate locally with `uv run python .forgejo/ci/check-mypy.py`.
 The initial baseline records 5,728 errors from mypy 1.18.2 at `baab3d2`.

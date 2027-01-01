@@ -135,6 +135,9 @@
         let environment = self.capture_environment(first.slice(1, first.len()), captures.shape, captures.values)
         for position in 0..variants.len():
             let variant = variants.get(position)
+            if has_callable_user_effects(variant.kind):
+                self.register_closure_value(variant.kind, variant.routine.label, None, captures.names, captures.slots,
+                                            captures.shape)
             let closure = self.packed_callable(variant.kind, variant.routine.label, environment)
             self.bind_local_callable(variant.binding, Operand { ...closure, owned: position == 0 }, variant.routine)
         return Ok(None)

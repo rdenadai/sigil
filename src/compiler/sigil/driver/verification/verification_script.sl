@@ -522,6 +522,11 @@ export class Script:
             if source > 8:
                 inside := `(and {inside} (bvslt {value.text} {bits(256, source)}))`
             checks.append(self.condition(inside, within_text(whole(value), 0, 255), 'this value fits byte'))
+        if (kind == 'int8' or kind == 'int32') and (source > width or value.kind == 'byte' and kind == 'int8'):
+            let half: int64 = 1 << (width - 1)
+            let inside = value.kind == 'byte' ? `(bvult {value.text} {bits(half, source)})` :
+                         `(and (bvsge {value.text} {bits(-half, source)}) (bvslt {value.text} {bits(half, source)}))`
+            checks.append(self.condition(inside, within_text(whole(value), -half, half - 1), `this value fits {kind}`))
         if source < width:
             return Computed(self.widen(value, kind), checks)
         let term = source == width ? value.text : `((_ extract {width - 1} 0) {value.text})`

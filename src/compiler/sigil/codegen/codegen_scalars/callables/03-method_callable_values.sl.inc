@@ -29,7 +29,21 @@
         let name = try self.method_value_thunk(kind, receiver.kind, shape, '', member)
         let operands = [receiver, Operand { kind: 'ptr[byte]', value: target }]
         let environment = self.capture_environment(name, shape, operands)
+        if has_callable_user_effects(kind):
+            self.register_method_value(kind, receiver.kind, `@{name}`, member, target)
         return Ok(self.packed_callable(kind, `@{name}`, environment))
+
+    # A frame runs the method of a class, whose dispatch is fixed for a method with effects.
+    fn register_method_value(self, kind: string, receiver: string, thunk: string, member: Node, target: string) -> None:
+        let value = FunctionValue(kind, self.scope, thunk, thunk.slice(1, thunk.len()))
+        let layout = self.layouts.object_layout(receiver)
+        if layout is LoweredClass and self.substitutions.len() == 0:
+            let method = layout.method(member.value)
+            if method is ClassMethod and method.signature.generics.names.len() == 0 and user_effects(method.signature):
+                value.receiver := receiver
+                value.method := member.value
+                value.dispatched := target
+        self.layouts.register_function_value(value)
 
     # The protocol names the requirement. Resolve its implementation only
     # after specialization, just as for an immediate T.method(...) call.
@@ -67,6 +81,8 @@
         if callee == '':
             return Err(unsupported(member))
         let name = try self.method_value_thunk(kind, '', '', callee, member)
+        if has_callable_user_effects(kind):
+            self.layouts.register_function_value(FunctionValue(kind, self.scope, `@{name}`, name))
         return Ok(self.packed_callable(kind, `@{name}`, 'null'))
 
     fn static_method_value(self, node: Node, info: Annotation, kind: string) -> Result[Operand, CodegenError]:
@@ -94,6 +110,8 @@
             self.layouts.register_specialization(request)
             callee := request.label
         let name = try self.method_value_thunk(kind, '', '', callee, member)
+        if has_callable_user_effects(kind):
+            self.layouts.register_function_value(FunctionValue(kind, self.scope, `@{name}`, name))
         return Ok(self.packed_callable(kind, `@{name}`, 'null'))
 
     fn method_value_thunk(self, kind: string, receiver_kind: string, shape: string, static_target: string,

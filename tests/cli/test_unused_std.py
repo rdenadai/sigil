@@ -26,7 +26,12 @@ def _kept(analyses: dict, module: str) -> set[str]:
 
 @pytest.mark.parametrize(
     ("domain", "module"),
-    sorted((path.parent.name, path.stem) for path in STD.glob("*/*.sl") if path.stem not in ("core", "document")),
+    # `test_tables` calls natives that only the compiler written in Sigil has.
+    sorted(
+        (path.parent.name, path.stem)
+        for path in STD.glob("*/*.sl")
+        if path.stem not in ("core", "document", "test_tables")
+    ),
 )
 def test_every_function_of_a_module_compiles(tmp_path: Path, comptime_folder: Path, domain: str, module: str) -> None:
     """A program has only what it uses, so an error in another function would not show there."""

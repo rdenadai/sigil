@@ -192,9 +192,13 @@
                 return ''
         else if element == '':
             if builtin == 'iter':
-                self.error(node.token, 'E0307', 'iter requires a variadic tuple, list, set, array, range, or string')
+                self.error(node.token, 'E0307', 'iter requires a variadic tuple, list, set, array, range, or string',
+                           help=self.records.base(source) == 'Matrix' ?
+                               'Use `m.to_flat_list()` for the elements of a matrix, or `m.to_rows()` for one list per row' : '')
             else:
-                self.skip(node.token)
+                self.error(node.token, 'E0307', `{builtin} expects an iterable source, got {self.records.shown(kinds.get(0), source_types=true)}`,
+                           help=self.records.base(source) == 'Matrix' ?
+                               'Use `m.to_flat_list()` for the elements of a matrix, or `m.to_rows()` for one list per row' : '')
             return ''
         if self.records.base(source) != 'Iterator' and not self.check_iteration_element(element, node.token):
             return ''
@@ -231,6 +235,8 @@
             return self.check_iteration_element(element, node.token) ? self.records.apply_type('Iterator', [element]) : ''
         let layout = self.classes.get(family)
         if layout is ClassLayout:
+            if self.unordered_collection(node, kind, layout):
+                return ''
             return self.class_iterator(node, kind, layout, 'reversed', `reversed does not support {self.records.shown(kind, source_types=true)}`, 'E0307')
         if kind.starts_with('$') or self.records.protocol_layout(kind) is RecordLayout:
             let bound = self.records.iteration_bound_element(kind, CORE_REVERSIBLE, self.active_generics)
@@ -244,6 +250,22 @@
                    'Use a list, an array, a tuple[T, ...], a string, or a range'
         self.error(node.token, 'E0307', `reversed does not support {self.records.shown(kind)}`, help=help)
         return ''
+
+    # Two std collections have no order to read backwards: say what to do instead.
+    fn unordered_collection(self, node: Node, kind: string, layout: ClassLayout) -> bool:
+        let reason = ''
+        let help = ''
+        if layout.module_name == 'std.data.collections.queues' and layout.node.value == 'PriorityQueue':
+            reason := 'it gives the smallest item first and keeps no order that can be reversed'
+            help := 'For the largest first, build a queue with descending=true, for example PriorityQueue[T](queue.to_list(), descending=true), and take the items with pop()'
+        else if layout.module_name == 'std.data.collections.cache' and layout.node.value == 'LruCache':
+            reason := 'its order of use has no reverse view'
+            help := 'Collect the entries in a list and reverse that: reversed(try to_list(cache.iter()))'
+        else:
+            return false
+        self.error(node.token, 'E0307', `reversed does not support {self.records.shown(kind, source_types=true)}: {reason}`,
+                   help=help)
+        return true
 
     fn in_async_function(self) -> bool:
         let signature = self.current_signature

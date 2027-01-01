@@ -300,6 +300,7 @@
         let right = self.hold_argument(try self.expression(condition.children.get(1)))
         let mask = self.hold_argument(try self.distribute_binary(condition, self.node_kind(condition), left, right))
         let matched = try self.collapse_junction(mask, condition)
+        self.cover_condition(condition, matched.value)
         let label = self.next_label()
         let yes = `junction_yes{label}`
         let no = `junction_no{label}`

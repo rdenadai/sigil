@@ -2,6 +2,10 @@
 
 **Status: implemented.** See [SEP-008](../../proposals/008-builtins.md).
 
+`sum`, `min` and `max` of one source, `some`, `every`, `print` with several values, the prompt of `input`, `len`
+of a range or matrix and `range` of `byte` or `int8` are in the compiler written in Sigil only. The Python
+reference does not have them.
+
 Built-ins provide common operations without imports. They are type checked like
 ordinary calls and are available from every source file. Pass their arguments by
 position: `min(a=1, b=2)` is an error.
@@ -13,15 +17,18 @@ A built-in can only be called. Its name alone, as in `let f = len` or
 
 | Function | Signature | Behavior |
 |---|---|---|
-| `print(value)` | `(T) -> None` | Writes the value and a newline to stdout. See [What `print` accepts](#what-print-accepts). |
-| `input()` | `() -> string` | Reads one line without its line ending; the end of input returns an empty string. See [Reading standard input](../02-intermediate/08-files.md#reading-standard-input). |
-| `len(value)` | `(sized value) -> int64` | Counts the Unicode scalar values of a string, the elements of an array, list, set, map, or tuple, and the bytes of a `std.files.io` `Buffer`. A class takes part through a method `len(self) -> int64`. |
+| `print(value, ...)` | `(T, ...) -> None` | Writes the values, separated by one space, and a newline to stdout. See [What `print` accepts](#what-print-accepts). |
+| `input()` / `input(prompt)` | `(string) -> string` | Writes the prompt, if there is one, without a line ending, then reads one line without its line ending; the end of input returns an empty string. See [Reading standard input](../02-intermediate/08-files.md#reading-standard-input). |
+| `len(value)` | `(sized value) -> int64` | Counts the Unicode scalar values of a string, the elements of an array, list, set, map, tuple, or range, the rows of a matrix, and the bytes of a `std.files.io` `Buffer`. A class takes part through a method `len(self) -> int64`. |
 | `hash(value)` | `(T) -> int64` | A number that is equal for equal values. It can change between versions, so do not store it. Sets and maps use another one for the types of the language, with a secret of each run, so that nobody can send keys that make them slow. See [Equality and hashing](../03-advanced/02-protocols.md#equality-and-hashing). |
 | `clone(value)` | `(T) -> T` | A copy that shares nothing that can change. A class takes part through a method `clone(self) -> Self`, which it can write or derive. See [Copies](../03-advanced/02-protocols.md#copies). |
-| `reversed(value)` | `(T) -> Iterator[U]` | Reads a list, array, `tuple[T, ...]`, string, or range from its end. A class takes part through a method `reversed(self) -> Iterator[U]`. See [Iteration](../03-advanced/02-protocols.md#iteration). |
+| `reversed(value)` | `(T) -> Iterator[U]` | Reads a list, array, `tuple[T, ...]`, string, range, `Deque`, `SortedSet`, or `SortedMap` from its end. A class takes part through a method `reversed(self) -> Iterator[U]`. `PriorityQueue` and `LruCache` have no order to reverse: see [below](#collections-without-a-reverse-order). See [Iteration](../03-advanced/02-protocols.md#iteration). |
 | `abs(value)` | `(numeric) -> numeric` | Preserves the numeric type. |
+| `sum(source)` | `(source) -> T` | Adds the items. See [Reductions](#reductions). |
+| `min(source)` / `max(source)` | `(source) -> Option[T]` | The smallest or largest item, `None` for an empty source. See [Reductions](#reductions). |
+| `some(source[, predicate])` / `every(source[, predicate])` | `(source, T -> bool) -> bool` | Whether one item, or each item, passes. See [Reductions](#reductions). |
 | `min(a, b)` / `max(a, b)` | `(T, T) -> T` | The smaller or larger of two values of one type: numbers, strings, characters, tuples of them, or objects [with `compare`](../03-advanced/02-protocols.md#order). The first when they have the same place. A number literal takes the type of the other value. |
-| `range(...)` | `range(stop)`, `range(start, stop[, step])` | Creates an integer range for iteration. Arguments are `int32` or `int64`; one `int64` argument makes an `int64` range. |
+| `range(...)` | `range(stop)`, `range(start, stop[, step])` | Creates an integer range for iteration. Arguments are `byte`, `int8`, `int32` or `int64`; the items are `int32`, or `int64` when one argument is `int64`. |
 | `assert condition` / `assert value matches pattern` | a statement | Aborts when the check fails, after printing the source text, the location and the values of a comparison to stderr. See [Testing](../02-intermediate/09-testing.md#assertions). |
 | `iter(source)` / `next(iterator)` | `(source) -> Iterator[T]`, `(Iterator[T]) -> Result[Option[T], PipelineError]` | Read a sequence one value at a time. See [Iterators](../04-expert/07-iterators.md). |
 | `transform`, `filter`, `skip`, `take`, `to_list`, `reduce`, `each` | | The stages of a lazy pipeline. See [Lazy pipelines](../04-expert/07-iterators.md#stages). |
@@ -39,9 +46,59 @@ fn main() -> None:
     print(string(value))
 ```
 
+## Reductions
+
+`sum`, `min`, `max`, `some` and `every` read a source: a list, array, set, `tuple[T, ...]`, range, iterator, or a
+value whose class has `iter`. Each one is also a stage of a pipe: `numbers |> sum`.
+
+```sigil
+fn main() -> None:
+    let numbers: list[int32] = [3, 1, 4]
+    print(sum(numbers), min(numbers), numbers |> max)
+    print(some(numbers, lambda value => value > 3), every(numbers, lambda value => value > 0))
+```
+
+The result depends on the source. A collection or a range cannot fail, so the result is the value itself. An
+iterator can fail, and so can the iterator of a class such as `Deque`, so the result is a
+`Result[..., PipelineError]`, as for `reduce`: `try sum(queue)`.
+
+| Function | Items | Empty source |
+|---|---|---|
+| `sum` | numbers; `byte` items give an `int32` | zero |
+| `min`, `max` | values with an order, as for two values | `None` |
+| `some` | `bool`, or any type with a predicate | `false` |
+| `every` | `bool`, or any type with a predicate | `true` |
+
+- Items are read from the first to the last. `some` stops at the first item that passes and `every` at the first
+  that fails. The other items of an iterator stay in it.
+- `sum` adds as `+` does: an integer overflow stops the program, and floats are added from the left. To add values
+  of another type, use `reduce`.
+- `min` and `max` give the first of two items with the same place in the order.
+- A predicate performs no effects, as a callback of `filter`.
+- A predicate or a `compare` method that changes the list or set being read stops the program, unless the result is
+  a `Result`, which then is `Err` with the code `source_mutated`.
+- A matrix has its own methods, which can work along an axis: `m.sum()`, `m.min()`, `m.max()`, `m.any()` and
+  `m.all()`. The built-ins do not take a matrix.
+- A function or an imported name `sum`, `some` or `every` takes the place of the built-in.
+
+`any(...)` and `all(...)` are not reductions: they build [junctions](../03-advanced/04-junctions.md) from the values
+written between the parentheses, so `any(values)` is a junction with one member, the list. To test the items of
+a collection, use `some` and `every`.
+
+## Collections without a reverse order
+
+`reversed` of these two is a compile error, also as `q |> reversed` and in `for x in reversed(q)`:
+
+- A `PriorityQueue` gives the smallest item first. For the largest first, build a queue with `descending=true`,
+  such as `PriorityQueue[int32](queue.to_list(), descending=true)`, and take the items with `pop`. Give it the
+  same `by` if the queue has one.
+- An `LruCache` has no view of its order of use from the newest. Collect the entries, which start with the one
+  that was not used for longest, and reverse the list: `reversed(try to_list(cache.iter()))`.
+
 ## What `print` accepts
 
-`print` takes one value of almost any type:
+`print` takes one or more values of almost any type. It evaluates all of them from left to right, then writes
+their texts on one line with one space between them:
 
 | Value | Text |
 |---|---|
@@ -53,6 +110,7 @@ fn main() -> None:
 | `Result` | `Ok(1)`, `Err(not found)` |
 | union | the value that it holds |
 | class with `to_string(self) -> string` | what the method returns |
+| a collection of [`std.data.collections`](../std/data/collections.md) | as the list, set or map that it stands for: `[a, b]`, `{a: 1}`. A `PriorityQueue` shows the order of `pop`, a `SortedMap` the order of its keys, a `MultiMap` a list for each key |
 | any other class | its name, such as `Session` |
 | protocol value | the text of the object or record that it holds |
 | junction of numbers, `bool`, strings, or tuples of them | `any(1, 'x')` |
@@ -101,9 +159,11 @@ C locale is.
 
 ## `len`
 
-`len(value)` works like Python's `len`: every value that has a length accepts
-it, and the result is always `int64`, the same type as the `len()` members of
-strings and collections. A class (or a protocol) gives its values a length by
+`len(value)` gives the length of a string, collection, tuple, range, matrix or
+`Buffer`, and of a value whose class has `len`. The result is always `int64`, the
+same type as the `len()` members of strings and collections. The length of a
+matrix is its number of rows, as in NumPy; `m.size()` counts the elements. The
+length of a range is the number of its items. A class (or a protocol) gives its values a length by
 declaring a method `len(self) -> int64`; `len(value)` then calls that method.
 
 ```sigil

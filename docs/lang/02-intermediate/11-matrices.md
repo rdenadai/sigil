@@ -2,6 +2,9 @@
 
 **Status: implemented.**
 
+For other ways to keep values, such as lists, maps, and queues, see
+[Collections](01-collections.md#which-one-to-use).
+
 A matrix holds numbers of one type in one block of memory, with a shape. Write one
 with `m![`, without a space:
 

@@ -10,7 +10,7 @@
 #include <stdbool.h>
 #include <stdio.h>
 
-#define LIST_INLINE static inline __attribute__((always_inline))
+#define LIST_INLINE SIGIL_FORCEINLINE
 
 /* Most lists are not frozen and no method of an element is running: check that before calling out. */
 LIST_INLINE uint8_t list_refuses(const sigil_list *list) {
@@ -153,7 +153,7 @@ uint8_t sigil_list_reserve(sigil_list *list, uint64_t required) {
         sigil_allocation_fits(grown, (size_t)list->ops.size)) {
         capacity = grown;
     }
-    if (list->ops.alignment <= _Alignof(max_align_t) && list->data != NULL && !sigil_list_data_inside(list)) {
+    if (list->ops.alignment <= SIGIL_MAX_ALIGNMENT && list->data != NULL && !sigil_list_data_inside(list)) {
         if (!sigil_allocation_fits(capacity, (size_t)list->ops.size)) return 0;
         /* malloc storage (alignment up to max_align_t) can grow where it is. */
         uint8_t *grown_data = realloc(list->data, (size_t)(capacity * list->ops.size));
@@ -400,8 +400,8 @@ uint8_t sigil_list_append(sigil_list *list, const void *value) {
         return 1;
     }
     /* The value can be an element of this list, so it is copied before the elements move. */
-    _Alignas(max_align_t) uint8_t small[64];
-    int fits = list->ops.size <= sizeof(small) && list->ops.alignment <= _Alignof(max_align_t);
+    SIGIL_ALIGNAS(SIGIL_MAX_ALIGNMENT) uint8_t small[64];
+    int fits = list->ops.size <= sizeof(small) && list->ops.alignment <= SIGIL_MAX_ALIGNMENT;
     uint8_t *temporary = fits ? small : sigil_alloc_payload(1, (size_t)list->ops.size, list->ops.alignment);
     if (temporary == NULL) return 0;
     sigil_value_copy(&list->ops, temporary, value);
@@ -517,8 +517,8 @@ uint8_t sigil_list_set(sigil_list *list, uint64_t index, const void *value) {
         sigil_value_copy(&list->ops, stored, value);
     } else {
         /* The new value may be reachable only through the old one, so own it first. */
-        _Alignas(max_align_t) uint8_t scratch[64];
-        uint8_t *replacement = list->ops.size <= sizeof scratch && list->ops.alignment <= _Alignof(max_align_t)
+        SIGIL_ALIGNAS(SIGIL_MAX_ALIGNMENT) uint8_t scratch[64];
+        uint8_t *replacement = list->ops.size <= sizeof scratch && list->ops.alignment <= SIGIL_MAX_ALIGNMENT
             ? scratch
             : sigil_payload_alloc(&list->ops, 1);
         if (replacement == NULL) return 0;

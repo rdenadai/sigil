@@ -1,0 +1,11 @@
+3 E0307 sum expects a collection or an iterator, got Matrix[int32]
+4 E0307 some expects a collection or an iterator, got Matrix[int32]
+5 E0307 sum expects numbers, got string
+6 E0307 some expects bool values, got int32
+7 E0307 min expects a collection or an iterator, got map[int32, int32]
+8 E0307 min expects a collection or an iterator, got int32
+9 E0306 sum expects 1 argument(s), got 2
+10 E0306 'every' takes no named arguments
+11 E0300 Cannot return int32 from lambda returning bool
+12 E0372 Built-in 'sum' takes no type arguments
+13 E0306 min expects 1 or 2 argument(s), got 0

@@ -1,0 +1,5 @@
+3 E0383 This cannot be used in the conversion of a numeric literal suffix
+5 E0361 Undefined function 'chr'
+6 E0383 Numeric literal conversion must contain '$value'
+7 E0383 Numeric literal suffix 'i' is reserved for complex literals
+9 E0360 Numeric literal suffix 'twice' already declared or imported

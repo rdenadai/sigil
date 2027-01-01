@@ -582,7 +582,7 @@
             return []
         let answer = action.children.get(0)
         let leaf = answer
-        if answer.kind == 'CastExpression' and answer.children.len() == 1:
+        if answer.kind == 'CastExpression' and answer.token.value in ['int32', 'int64'] and answer.children.len() == 1:
             let size = answer.children.get(0)
             if (size.kind != 'CallExpression' or size.value != 'len' or size.children.len() != 1 or
                 self.signatures.get(qualified(self.scope, 'len')) is Signature):

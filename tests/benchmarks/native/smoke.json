@@ -5,6 +5,7 @@
   {"name": "graph_bfs", "size": 500, "expected": "490 205432844"},
   {"name": "graph_bfs_flat", "size": 500, "expected": "490 205432844"},
   {"name": "histogram", "size": 2000, "expected": "669840242 588682023"},
+  {"name": "integer_text", "size": 200, "expected": "197725949"},
   {"name": "list_scan", "size": 3, "expected": "41528169"},
   {"name": "matrix_product", "size": 12, "expected": "34388 8407712"},
   {"name": "nbody", "size": 100, "expected": "-0.16926236516955512"},

@@ -17,7 +17,7 @@
         let frames = ResumableFrames()
         frames.keys.append(operation)
         frames.effects.add(declared)
-        self.collect_frame_targets(frames)
+        self.collect_frame_names(frames)
         return (self.calls_perform(suspension.bindings, frames) or
                 self.calls_perform(suspension.remainder, frames))
 

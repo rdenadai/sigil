@@ -294,6 +294,9 @@ fn emit_unit(unit: CompileUnit, functions: map[string, Signature], constants: ma
             continue
         if omit_main and node.kind == 'MainDeclaration':
             continue
+        # The body of a test with rows or fixtures is a function, which only a test binary has.
+        if not layouts.testing and test_body(node.value):
+            continue
         if node.kind not in ['FunctionDeclaration', 'MainDeclaration']:
             return Err(unsupported(node))
         let signature = functions.get(qualified(unit.analysis.module_name, node.value))
@@ -313,13 +316,17 @@ fn emit_unit(unit: CompileUnit, functions: map[string, Signature], constants: ma
             sections.append(line)
     return Ok(None)
 
+fn test_body(name: string) -> bool:
+    return name.starts_with('.table.') or name.starts_with('.inject.') and name.ends_with('.testbody')
+
 export fn emit_scalar_ir(units: list[CompileUnit], library: bool = false, test_cases: list[Signature] = [],
-                         sanitize: bool = false) -> Result[string, CodegenError]:
+                         sanitize: bool = false, coverage: Option[CoveragePlan] = None) -> Result[string, CodegenError]:
     let functions: map[string, Signature] = {}
     let layouts = LoweredTypes(units)
     let last = units.len() - 1
     let testing = test_cases.len() != 0
     layouts.testing := testing
+    layouts.coverage := coverage
     for index in 0..units.len():
         try register_unit(units.get(index), functions, layouts, index == last, index == last and testing)
     if last < 0:
@@ -357,8 +364,12 @@ export fn emit_scalar_ir(units: list[CompileUnit], library: bool = false, test_c
                     global_text('.invalid_int_cast', 'the parsed value does not fit the integer type'),
                     global_text('.invalid_string_char', 'char: the string does not hold exactly one character'),
                     global_text('.invalid_float_cast', 'the float value does not fit the integer type'),
+                    global_text('.narrow_int8', 'the value does not fit int8'),
+                    global_text('.narrow_int32', 'the value does not fit int32'),
+                    global_text('.invalid_char', 'char: the value is not a Unicode scalar value'),
                     global_text('.out_of_memory', 'out of memory'),
                     global_text('.zero_step', 'the step of a range is zero'),
+                    global_text('.reduction_changed', 'cannot change a collection while sum, min, max, some or every reads it'),
                     'declare void @sigil_trap_report(ptr, ptr, i64)', 'declare void @sigil_stop(i32)',
                     'declare void @sigil_runtime_error(ptr, i64, i64, i32, ptr, i64)',
                     'declare void @sigil_out_of_memory()',
@@ -493,7 +504,8 @@ export fn emit_scalar_ir(units: list[CompileUnit], library: bool = false, test_c
                 let wrapper = try property_wrapper(emitter.specialized_label, index, signature, layouts, constants, external, element_types)
                 for line in wrapper:
                     sections.append(line)
-        for line in test_dispatch(test_cases, environment, entry_steps, external):
+        let sites = coverage is CoveragePlan ? coverage.slots : int64(-1)
+        for line in test_dispatch(test_cases, environment, entry_steps, external, sites=sites):
             sections.append(line)
     if script is Signature:
         let environment = functions.get(qualified('std.system.env', 'args')) is Signature
@@ -507,9 +519,12 @@ export fn emit_scalar_ir(units: list[CompileUnit], library: bool = false, test_c
     let next_specialized: int64 = 0
     let next_default: int64 = 0
     let next_method_target: int64 = 0
+    let next_dispatch: int64 = 0
+    let dispatched_values: int64 = 0
     loop (next_record < layouts.pending_records.len() or next_class < layouts.pending_objects.len() or
           next_specialized < layouts.specializations.len() or next_default < layouts.defaults.len() or
-          next_method_target < layouts.pending_method_targets.len()):
+          next_method_target < layouts.pending_method_targets.len() or next_dispatch < layouts.pending_dispatches.len() or
+          layouts.pending_dispatches.len() != 0 and dispatched_values != layouts.function_values.len()):
         if next_record < layouts.pending_records.len():
             let layout = layouts.pending_records.get(next_record)
             next_record += 1
@@ -559,6 +574,25 @@ export fn emit_scalar_ir(units: list[CompileUnit], library: bool = false, test_c
             next_method_target += 1
             let emitter = ScalarFunction(entry, functions, constants, layouts, element_types, external, globals)
             try emitter.resolve_method_target(target)
+            continue
+        # The dispatch of function values comes last, and again when a routine
+        # that it needed made another function value.
+        if next_default >= layouts.defaults.len():
+            if next_dispatch >= layouts.pending_dispatches.len():
+                next_dispatch := 0
+            if next_dispatch == 0:
+                dispatched_values := layouts.function_values.len()
+            let pending = layouts.pending_dispatches.get(next_dispatch)
+            next_dispatch += 1
+            let unit = layouts.modules.get(pending.routine.module_name)
+            if unit is not CompileUnit:
+                return Err(CodegenError { message: 'No source module for a function value call' })
+            let emitter = ScalarFunction(unit, functions, constants, layouts, element_types, external, globals)
+            let failure = match emitter.define_value_dispatch(pending):
+                Ok(_) => ''
+                Err(issue) => issue.message
+            if failure != '':
+                return Err(CodegenError { message: `{unit.filename}: {failure}` })
             continue
         let default = layouts.defaults.get(next_default)
         next_default += 1

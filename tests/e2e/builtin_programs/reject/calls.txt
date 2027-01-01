@@ -1,0 +1,9 @@
+3 E0307 to_list expects an iterable source, got Matrix[int32]
+4 E0307 iter requires a variadic tuple, list, set, array, range, or string
+5 E0300 List spread requires a list source
+6 E0307 range expects integer arguments, got float32
+7 E0307 input expects a string prompt, got int32
+8 E0306 input expects at most 1 argument(s), got 2
+9 E0306 print expects at least 1 argument(s), got 0
+10 E0307 print does not support argument type 'none'
+11 E0382 print does not support junction member type in 'any[list[bool]]'

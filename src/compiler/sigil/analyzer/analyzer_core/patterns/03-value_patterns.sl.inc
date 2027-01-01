@@ -11,6 +11,15 @@
         let actual = self.infer_expression(node, subject == 'float64' ? subject : '')
         if actual == '':
             return ''
+        # A suffixed literal is compared by value with what its conversion gives.
+        let suffixed = node.kind == 'UnaryExpression' ? node.children.get(0) : node
+        let storage = refinement_storage(actual)
+        if (suffixed.kind == 'CustomNumericLiteral' and storage not in ['bool', 'byte', 'char', 'complex', 'string'] and
+                not integer_type(storage) and not floating_type(storage)):
+            let shown = self.records.shown(actual, source_types=true)
+            self.error(suffixed.token, 'E0383', `A suffixed literal in a pattern must give a number, bool, char, byte or string, not {shown}`,
+                       help='Bind the value with a name and compare it in a guard')
+            return ''
         let integer = signed_integer_literal(node)
         let rank = argument_rank(node)
         let type_name = actual
@@ -460,7 +469,7 @@
             let signed = signed_integer_literal(pattern.children.get(0))
             let upper = signed_integer_literal(pattern.children.get(1))
             if signed is None or upper is None:
-                self.skip(pattern.token)
+                self.error(pattern.token, 'E0376', 'Match range endpoints must be integer constants')
                 return false
             # Both endpoints must fit the same integer member. A floating
             # member may accept a literal, but cannot select a range.
@@ -477,7 +486,7 @@
             self.annotate(pattern, selected, selects_member=true)
             return self.range_pattern(pattern, selected)
         if pattern.kind in ['IntegerLiteral', 'FloatLiteral', 'ComplexLiteral', 'CharLiteral', 'ByteLiteral',
-                            'StringLiteral', 'BooleanLiteral', 'UnaryExpression']:
+                            'StringLiteral', 'BooleanLiteral', 'CustomNumericLiteral', 'UnaryExpression']:
             let actual = self.infer_expression(pattern, '')
             if actual == '':
                 return false

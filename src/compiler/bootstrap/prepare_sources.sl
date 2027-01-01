@@ -87,12 +87,27 @@ fn prepare(root: string, destination: string) -> Result[None, IoError]:
     try bundle_version(root, path.join(destination, 'version_info.sl'))
     return copy_bytes(path.join(root, 'src/compiler/bootstrap/analyzer_c_names.sl'), path.join(destination, 'analyzer_c_names.sl'))
 
+# The tests of the compiler import its modules, so they go into the same folder (tools/compiler_tests.sl).
+fn add_tests(folder: string, destination: string) -> Result[None, IoError]:
+    for filename in try fs.glob(path.join(folder, '*_test.sl')):
+        try copy_bytes(filename, path.join(destination, path.name(filename)))
+    return Ok(None)
+
+fn prepare_with_tests(root: string, destination: string, tests: Option[string]) -> Result[None, IoError]:
+    try prepare(root, destination)
+    if tests is string:
+        try add_tests(path.join(root, tests), destination)
+    return Ok(None)
+
 fn main() -> int32:
     let args = env.args()
-    if args.len() != 2:
-        print('usage: prepare_sources REPO_ROOT NEW_OUTPUT_DIR')
+    if args.len() != 2 and args.len() != 3:
+        print('usage: prepare_sources REPO_ROOT NEW_OUTPUT_DIR [TESTS_DIR]')
         return 2
-    return match prepare(args.get(0), args.get(1)):
+    let tests: Option[string] = None
+    if args.len() == 3:
+        tests := args.get(2)
+    return match prepare_with_tests(args.get(0), args.get(1), tests):
         Ok(_) => 0
         Err(problem) => show_error(problem)
 

@@ -15,6 +15,19 @@ can infer element types from values, and collections can hold other collections.
 | Set | Unique values | `{1, 2, 3}` with `set[int32]` |
 | Map | Key/value association | `{1: 'one'}` with `map[int32, string]` |
 
+## Which One to Use
+
+The collections above are part of the language. Others come with the standard library, and numbers in rows and
+columns have a type of their own.
+
+| You need | Use |
+|---|---|
+| a sequence that grows | `list` |
+| a fixed length, or a different type at each position | `array`, tuple |
+| unique values, or a value for each key | `set`, `map` |
+| a queue, priorities, sorted keys, several values for a key, a cache, or older versions | [`std.data.collections`](../std/data/collections.md) |
+| arithmetic on numbers in one or more dimensions | [`Matrix[T]`](11-matrices.md) |
+
 A literal that mixes types infers a union of them: `[1, 'two', true]` has
 type `list[Union[bool, int32, string]]`. Union values in the literal add their
 members to that one union instead of nesting it. The order of the elements does

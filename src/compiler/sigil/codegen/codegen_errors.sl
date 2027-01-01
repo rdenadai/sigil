@@ -4,7 +4,7 @@ export record CodegenError:
     message: string
 
 # A handler that needs resumable frames cannot follow a function value that the compiler cannot name (#812).
-export const UNNAMED_FUNCTION_HINT = 'A function variable that requests an effect may hold a lambda, a list element or a function result, which the native compiler cannot resume through yet (issue #812): assign a named or local function instead'
+export const UNNAMED_FUNCTION_HINT = 'A function value of this type may be one that the native compiler cannot resume through yet (issue #812), such as one of another module, a generic or asynchronous function, a lambda of a generic function, an overridden method or a function with a precondition'
 
 export fn unsupported(node: Node) -> CodegenError:
     if node.kind == 'HandlerClause':

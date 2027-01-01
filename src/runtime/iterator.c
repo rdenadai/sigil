@@ -69,6 +69,21 @@ static SIGIL_NORETURN void stop_at_zero_step(void) {
     sigil_stop(SIGIL_TRAP);
 }
 
+/* len of a range. The difference of two int64 values can need all 64 bits. */
+int64_t sigil_range_length(int64_t start, int64_t stop, int64_t step, uint8_t inclusive) {
+    if (step == 0) stop_at_zero_step();
+    if (start == stop) return inclusive ? 1 : 0;
+    if (step > 0 ? stop < start : stop > start) return 0;
+    uint64_t span = step > 0 ? (uint64_t)stop - (uint64_t)start : (uint64_t)start - (uint64_t)stop;
+    uint64_t stride = step > 0 ? (uint64_t)step : 0 - (uint64_t)step;
+    uint64_t before_last = (inclusive ? span : span - 1) / stride;
+    if (before_last >= (uint64_t)INT64_MAX) {
+        sigil_report("Runtime error: the length of the range does not fit int64");
+        sigil_stop(SIGIL_TRAP);
+    }
+    return (int64_t)before_last + 1;
+}
+
 void *sigil_range_new(int32_t start, int32_t stop, int32_t step, uint8_t inclusive) {
     if (step == 0) stop_at_zero_step();
     struct SigilRangeValue *value = malloc(sizeof(*value));

@@ -1,8 +1,9 @@
     # Whether no construct here runs a suspending operation where no frame can
     # stop for it: a function value made inline, a nested handle or an await.
     fn resumable_admissible(self, node: Node, frames: ResumableFrames) -> bool:
+        # Its body runs when the value is called, which the call decides.
         if node.kind == 'LambdaExpression':
-            return not has_callable_user_effects(self.node_kind(node))
+            return true
         # The other lowerings write these for a `finally` that they run
         # themselves. A frame that is discarded would not run it.
         if node.kind in ['EffectCleanup', 'EffectBoundTry']:

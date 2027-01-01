@@ -224,7 +224,10 @@
                        help='Spread `iter(values)` for its entries, or `values.keys()`')
         else if family == 'Union':
             return self.spread_list_choice(item, source)
-        else if family == 'Matrix' or source.starts_with('$'):
+        else if family == 'Matrix':
+            self.error(item.token, 'E0300', 'List spread requires a list source',
+                       help='Spread `m.to_flat_list()` for the elements of a matrix, or `m.to_rows()` for its rows')
+        else if source.starts_with('$'):
             self.skip(item.token)
         else:
             self.error(item.token, 'E0300', 'List spread requires a list source')

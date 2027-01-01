@@ -11,6 +11,12 @@ from check_command import check_failure
 from codegen_driver import IrFiles, compile_loaded_artifacts, compile_tests, compile_verified_artifacts
 from codegen_llvm import llvm_cache_target
 from codegen_errors import CodegenError
+from coverage_files import check_destinations, prepare_destinations
+from coverage_finish import report_coverage
+from coverage_options import COVERAGE_VALUE_OPTIONS, CoverageArguments, CoverageOptions, resolve_coverage
+from coverage_report import RunFacts
+from coverage_run import CoverageRun
+from coverage_sites import CoveragePlan
 from command_values import property_number, separate_value
 from cli_usage import value_problem
 from codegen_libraries import runtime_libraries
@@ -24,10 +30,18 @@ from source_project import load_project, save_comptime_cache
 from source_targets import directory_sources
 from source_unit import CompileUnit
 from target_platform import archiver_of, compiler_of, family_of, is_host_environment, is_known_family, system_of
-from test_properties import PropertySettings, property_failure_file, property_seed, property_signals
+from test_properties import PropertySettings, property_failure_file, property_seed
 from verification_cache import saved_text
-from verification_command import needs_strict_verification, property_refutations, verify_source_units
-from test_report import TestOutcome, case_passed, report_case, report_case_failure, report_tests, run_case, run_property_case
+from verification_report import Refuting
+from verification_command import needs_strict_verification, property_refutations, row_refutations, verify_source_units
+from test_report import TestOutcome, report_case_failure, report_tests
+from test_schedule import ScheduleResult, ScheduleSettings, ScheduledFile, job_count, run_schedule
+from test_case import ScheduledCase
+from table_expansion import TableDeclaration, TableFile, expand_table
+from test_settings import TestSettings, load_test_settings
+from table_lowering import DISCOVERY, EXPLICIT
+from parser_ast import Node
+from property_cache import FileLock
 
 extern 'C' fn rename(source: string, destination: string) -> int32
 extern 'C' fn link(source: string, destination: string) -> int32
@@ -38,7 +52,7 @@ extern 'C' fn dprintf(descriptor: int32, format: string, ...) -> int32
 const BUILD_USAGE = 'usage: sigil build [--build-dir DIR] [--optimize] [--verbose] [--verify[=remove]] [--emit KIND] [--link-search DIR] [--link-lib NAME] [--link-arg ARG] file'
 const RUN_USAGE = 'usage: sigil run [--build-dir DIR] [--optimize] [--verbose] [--link-search DIR] [--link-lib NAME] [--link-arg ARG] file [program arguments]'
 
-const TEST_USAGE = 'usage: sigil test [--build-dir DIR] [--keep-intermediates] [--optimize] [--verify] [--filter TEXT] [--fail-fast] [--no-capture] [--format=text|json] [--cases N] [--seed S] [--max-shrinks N] [--sanitize=address] [--link-search DIR] [--link-lib NAME] [--link-arg ARG] path'
+const TEST_USAGE = 'usage: sigil test [--build-dir DIR] [--keep-intermediates] [--optimize] [--verify] [--filter TEXT] [--fail-fast] [--no-capture] [--jobs N] [--format=text|json] [--cases N] [--seed S] [--max-shrinks N] [--profile NAME] [--replay] [--no-replay] [--random-seed] [--cov[=PATH]] [--cov-branch] [--cov-report REPORT] [--cov-fail-under P] [--cov-branch-fail-under P] [--no-cov] [--sanitize=address] [--link-search DIR] [--link-lib NAME] [--link-arg ARG] path'
 
 class BuildOptions:
     pub source: string = ''
@@ -58,12 +72,17 @@ class BuildOptions:
     pub sanitizer_archive: string = ''
     pub fail_fast: bool = false
     pub capture: bool = true
+    pub jobs: int64 = 1
+    pub profile: string = ''
+    # The property options that the command line gave.
+    pub given: set[string] = {}
     pub output_format: string = 'text'
     pub properties: PropertySettings = PropertySettings {}
     pub keep_intermediates: bool = false
     pub verbose: bool = false
     pub legacy: bool = false
     pub target: string = ''
+    pub coverage: CoverageArguments = CoverageArguments()
 
 record BuildArtifact:
     kind: string
@@ -100,6 +119,8 @@ export class BuildPlan:
 class TestCompilation:
     pub units: list[CompileUnit]
     pub names: list[string]
+    # The source map of a run with coverage.
+    pub coverage: Option[CoveragePlan] = None
 
     fn new(units: list[CompileUnit], names: list[string]):
         self.units = units
@@ -109,6 +130,8 @@ record NativeTestCase:
     index: int64
     name: string
     parameterized: bool
+    # The position of its table in the file, for a test with sources.
+    table: Option[int64] = None
 
 class NativeTestFile:
     pub filename: string
@@ -119,6 +142,7 @@ class NativeTestFile:
     pub build: BuildPlan
     pub verification_units: list[CompileUnit] = []
     pub suggestions: map[string, list[list[int64]]] = {}
+    pub tables: list[TableDeclaration] = []
 
     fn new(filename: string, source: string, cases: list[NativeTestCase], build: BuildPlan):
         self.filename = filename
@@ -131,15 +155,21 @@ export class TestPlan:
     pub tests: list[NativeTestFile] = []
     pub fail_fast: bool = false
     pub capture: bool = true
+    pub jobs: int64 = 1
+    pub filter: string = ''
+    pub timeout: int64 = 0
+    pub profile: string = ''
     pub json: bool = false
     pub report: bool = true
     pub diagnostics: list[Diagnostic] = []
     pub diagnostic_file: string = ''
     pub properties: PropertySettings = PropertySettings {}
+    pub coverage: Option[CoverageRun] = None
 
 fn property_option(options: BuildOptions, flag: string, text: string) -> Result[None, CodegenError]:
     let value = try property_number(flag, text)
     let settings = options.properties
+    options.given.add(flag)
     options.properties := match flag:
         '--seed' => PropertySettings { ...settings, seed: value }
         '--cases' => PropertySettings { ...settings, count: int64(value) }
@@ -173,8 +203,13 @@ fn read_options(args: list[string], legacy: bool = false) -> Result[BuildOptions
         if not positional and argument == '--keep-intermediates':
             options.keep_intermediates := true
             continue
+        if not positional and testing and options.coverage.flag(argument):
+            continue
         if not positional and testing and argument == '--no-capture':
             options.capture := false
+            continue
+        if not positional and testing and argument in ['--replay', '--no-replay', '--random-seed']:
+            options.given.add(argument)
             continue
         if not positional and testing and argument == '--fail-fast':
             options.fail_fast := true
@@ -201,7 +236,10 @@ fn read_options(args: list[string], legacy: bool = false) -> Result[BuildOptions
             let test_format = testing and flag == '--format'
             let test_sanitizer = testing and flag == '--sanitize'
             let property_flag = testing and flag in ['--cases', '--seed', '--max-shrinks']
-            if not test_filter and not test_format and not test_sanitizer and not property_flag and flag not in ['--build-dir', '--link-search', '--link-lib', '--link-arg', '--emit', '--target']:
+            let test_jobs = testing and flag == '--jobs'
+            let test_profile = testing and flag == '--profile'
+            let test_coverage = testing and (flag in COVERAGE_VALUE_OPTIONS or flag == '--cov')
+            if not test_filter and not test_format and not test_sanitizer and not test_jobs and not test_profile and not test_coverage and not property_flag and flag not in ['--build-dir', '--link-search', '--link-lib', '--link-arg', '--emit', '--target']:
                 return Err(CodegenError { message: `Unknown option '{flag}'` })
             let value = ''
             if equals is int64:
@@ -215,6 +253,12 @@ fn read_options(args: list[string], legacy: bool = false) -> Result[BuildOptions
                 return Err(CodegenError { message: `Option '{flag}' needs a value` })
             if property_flag:
                 try property_option(options, flag, value)
+            else if test_coverage:
+                options.coverage.value(flag, value)
+            else if test_profile:
+                options.profile := value
+            else if test_jobs:
+                options.jobs := int64(try property_number(flag, value))
             else if test_format:
                 if value not in ['text', 'json']:
                     return Err(CodegenError { message: 'Expected --format=text or --format=json' })
@@ -315,7 +359,9 @@ fn make_plan(options: BuildOptions, tests: Option[TestCompilation] = None) -> Re
     let directory = path.join(path.parent(source), options.directory)
     try prepare_directory(directory)
     let work = try temporary_directory(directory)
-    let name = tests is TestCompilation ? `{path.stem(source)}.test` : path.stem(source)
+    # An instrumented binary that is kept does not replace the ordinary one.
+    let covered = tests is TestCompilation and tests.coverage is CoveragePlan
+    let name = tests is TestCompilation ? `{path.stem(source)}{covered ? '.cov' : ''}.test` : path.stem(source)
     let plan = BuildPlan()
     plan.work := work
     if not options.remove_checks:
@@ -362,7 +408,8 @@ fn make_plan(options: BuildOptions, tests: Option[TestCompilation] = None) -> Re
     plan.linker_args := arguments
     plan.trailing_args := options.link_args
     let cache_object = not options.keep_intermediates and options.emits == ['exe']
-    let compiled = (tests is TestCompilation ? compile_tests(tests.units, plan.object_file, tests.names, options.optimize, options.sanitize, ir_files, options.target) :
+    let compiled = (tests is TestCompilation ? compile_tests(tests.units, plan.object_file, tests.names, options.optimize, options.sanitize, ir_files, options.target,
+                                  coverage=tests.coverage) :
                     make_artifacts(plan, source, archive, options, library, header_file, ir_files, cache_object))
     let checked: Result[None, Error] = match compiled:
         Ok(_) => validate_artifacts(plan, source)

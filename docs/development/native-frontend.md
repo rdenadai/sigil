@@ -52,6 +52,18 @@ modules by domain. A folder with numbered `.sl.inc` fragments is one module: the
 joins the fragments, in the order of their file names, in a temporary build workspace. Every
 module goes into that one folder, so module names are unique and imports name no folder.
 
+Tests of the internals of the compiler are in `tests/compiler/*_test.sl`. They import the
+modules by name, so they run from a prepared copy of the sources:
+
+```sh
+bin/sigil run tools/compiler_tests.sl -- /tmp/new-folder
+bin/sigil test /tmp/new-folder --link-lib crypto --link-lib uv
+```
+
+A test target that imports the whole compiler is slow to build: about 80 seconds and
+1.5 GB of memory on an x86-64 workstation, against 190 seconds and 2 GB for an optimized
+build of the compiler.
+
 Both preparers also generate `version_info.sl` for `sigil --version` from the
 version in `pyproject.toml` and the `SIGIL_SOURCE_REVISION` environment
 variable. See the [bootstrap README](../../src/compiler/bootstrap/README.md)

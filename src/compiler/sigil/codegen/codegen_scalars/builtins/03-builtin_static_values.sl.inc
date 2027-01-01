@@ -36,6 +36,7 @@
             'float32' => 5
             'float64' => 6
             'char' => 7
+            'complex' => 8
             _ => -1
         if index < 0:
             return Err(unsupported(node))

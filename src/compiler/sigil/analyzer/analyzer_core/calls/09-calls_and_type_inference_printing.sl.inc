@@ -140,20 +140,22 @@
         let anchors: list[Token] = []
         for child in node.children:
             if child.kind == 'SpreadExpression':
-                if not self.expand_spread(child, arguments, node.children.len() == 1 ? 'print' : ''):
+                if not self.expand_spread(child, arguments):
                     return ''
                 loop anchors.len() < arguments.len():
                     anchors.append(child.token)
             else:
                 arguments.append(child)
                 anchors.append(child.token)
-        if arguments.len() != 1:
-            for argument in arguments:
-                if argument.kind not in ['NamedArgument', 'SpreadExpression']:
-                    let _ = self.expression_type(argument)
-            self.error(node.token, 'E0306', `print expects 1 argument(s), got {arguments.len()}`, help='Provide 1 arguments')
+        if arguments.len() == 0:
+            self.error(node.token, 'E0306', `print expects at least 1 argument(s), got 0`, help='Provide 1 arguments')
             return ''
-        let value = arguments.get(0)
+        for index in 0..arguments.len():
+            if self.print_argument(node, arguments.get(index), anchors.get(index)) == '':
+                return ''
+        return 'none'
+
+    fn print_argument(self, node: Node, value: Node, anchor: Token) -> string:
         if value.kind == 'NamedArgument' or value.kind == 'SpreadExpression':
             self.skip(value.token)
             return ''
@@ -168,10 +170,13 @@
             return ''
         self.remember_print_use(kind)
         if self.records.junction(kind) and not kind.contains('$') and not self.records.junction_printable(kind):
-            self.error(node.token, 'E0382', `print does not support junction member type in '{self.records.shown(kind, source_types=true)}'`)
+            let items = self.records.arguments(kind).len() > 0 and self.records.base(self.records.arguments(kind).get(0)) in ['list', 'array', 'set', 'tuple...']
+            let reduction = self.records.base(kind) == 'all' ? 'every' : 'some'
+            self.error(node.token, 'E0382', `print does not support junction member type in '{self.records.shown(kind, source_types=true)}'`,
+                       help=items ? `any(...) and all(...) build junctions. To test the items of a collection, use {reduction}(items)` : '')
             return ''
         if kind == 'none' and gives_no_value(value):
-            self.error(anchors.get(0), 'E0307', `print does not support argument type 'none'`,
+            self.error(anchor, 'E0307', `print does not support argument type 'none'`,
                        note='A call that returns None gives no value')
             return ''
         if self.class_text_operand(value, kind):
@@ -182,17 +187,17 @@
             let label = self.method_value_label(value, self.records.shown(kind, source_types=true))
             let message = `print does not support argument type '{label}'`
             if self.method_value_reads.get(purity_site(value)) is string:
-                self.error(anchors.get(0), 'E0307', message, note='A function has no text', help=self.method_call_help(value))
+                self.error(anchor, 'E0307', message, note='A function has no text', help=self.method_call_help(value))
                 return ''
-            if self.check_composite_text(kind, anchors.get(0), 'E0307', message, {}):
-                self.error(anchors.get(0), 'E0307', message, note=kind in ['cstring', 'ellipsis'] ? `{kind} values have no text` : '')
+            if self.check_composite_text(kind, anchor, 'E0307', message, {}):
+                self.error(anchor, 'E0307', message, note=kind in ['cstring', 'ellipsis'] ? `{kind} values have no text` : '')
             return ''
         if self.records.contains_class(kind) or self.records.protocol_layout(kind) is RecordLayout:
             let shown = self.records.shown(kind, source_types=true)
-            if not self.check_composite_text(kind, anchors.get(0), 'E0307', `print does not support argument type '{shown}'`, {}):
+            if not self.check_composite_text(kind, anchor, 'E0307', `print does not support argument type '{shown}'`, {}):
                 return ''
         if kind == 'none' and not self.names_place(value):
-            self.error(anchors.get(0), 'E0307', `print does not support argument type 'none'`,
+            self.error(anchor, 'E0307', `print does not support argument type 'none'`,
                        note='A call that returns None gives no value', help=self.method_call_help(value))
             return ''
         return kind == '' ? '' : 'none'

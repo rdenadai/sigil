@@ -14,6 +14,10 @@
 The persistent collections never change. The others are objects whose content changes, and they
 have [some rules in common](#rules-of-the-collections-that-change).
 
+Lists, arrays, tuples, sets, and maps need no import: see
+[Collections](../../02-intermediate/01-collections.md#which-one-to-use). For numbers in rows and columns, see
+[Matrices](../../02-intermediate/11-matrices.md).
+
 ## Persistent collections
 
 `PersistentVector`, `PersistentMap`, and `PersistentSet` never change. A method such
@@ -58,6 +62,7 @@ fn pop() -> PersistentVector[T]
 fn equals(other: PersistentVector[T]) -> bool
 fn contains(value: T) -> bool
 fn to_list() -> list[T]
+fn to_string() -> string
 fn iter() -> Iterator[T]
 fn reversed() -> Iterator[T]
 ```
@@ -93,6 +98,7 @@ fn set(key: K, value: V) -> PersistentMap[K, V]
 fn remove(key: K) -> PersistentMap[K, V]
 fn equals(other: PersistentMap[K, V]) -> bool
 fn to_map() -> map[K, V]
+fn to_string() -> string
 fn iter() -> Iterator[Entry[K, V]]
 ```
 
@@ -129,6 +135,7 @@ fn add(value: T) -> PersistentSet[T]
 fn remove(value: T) -> PersistentSet[T]
 fn equals(other: PersistentSet[T]) -> bool
 fn to_set() -> set[T]
+fn to_string() -> string
 fn iter() -> Iterator[T]
 ```
 
@@ -272,6 +279,7 @@ fn contains(key: K) -> bool
 fn clear() -> None
 fn equals(other: MultiMap[K, V]) -> bool
 fn to_list() -> list[Entry[K, V]]
+fn to_string() -> string
 fn iter() -> Iterator[Entry[K, V]]
 ```
 
@@ -324,6 +332,8 @@ fn contains(value: T) -> bool
 fn clear() -> None
 fn equals(other: Deque[T]) -> bool
 fn to_list() -> list[T]
+fn to_string() -> string
+fn reversed() -> Iterator[T]
 fn iter() -> Iterator[T]
 ```
 
@@ -388,6 +398,7 @@ fn contains(item: T) -> bool
 fn clear() -> None
 fn equals(other: PriorityQueue[T]) -> bool
 fn to_list() -> list[T]
+fn to_string() -> string
 fn iter() -> Iterator[T]
 ```
 
@@ -463,6 +474,8 @@ fn clear() -> None
 fn equals(other: SortedMap[K, V]) -> bool
 fn to_list() -> list[Entry[K, V]]
 fn to_map() -> map[K, V]
+fn to_string() -> string
+fn reversed() -> Iterator[Entry[K, V]]
 fn iter() -> Iterator[Entry[K, V]]
 ```
 
@@ -482,6 +495,8 @@ fn contains(value: T) -> bool
 fn clear() -> None
 fn equals(other: SortedSet[T]) -> bool
 fn to_list() -> list[T]
+fn to_string() -> string
+fn reversed() -> Iterator[T]
 fn iter() -> Iterator[T]
 ```
 
@@ -520,6 +535,7 @@ fn contains(key: K) -> bool
 fn clear() -> None
 fn equals(other: LruCache[K, V]) -> bool
 fn to_map() -> map[K, V]
+fn to_string() -> string
 fn iter() -> Iterator[Entry[K, V]]
 ```
 
@@ -530,6 +546,10 @@ fn iter() -> Iterator[Entry[K, V]]
 ## Rules of the collections that change
 
 - `len(x)`, `value in x`, and `x == other` work for all of them. `in` tests the keys of a map.
+- `print(x)` and `string(x)` show the elements of these and of the persistent collections, as for a list, set or
+  map. A `PriorityQueue` shows the order of `pop`.
+- `sum`, `min`, `max`, `some` and `every` read them through their iterator, so the result is a `Result`.
+  `reversed(x)` reads a `Deque`, `SortedSet` or `SortedMap` from its end.
 - `get(key, fallback)` gives a plain value: the fallback when there is none.
 - A loop over the object is a [loop over an iterator](../../04-expert/07-iterators.md): its function
   returns `Result[..., PipelineError]`, and a change of the collection during the loop is an error.

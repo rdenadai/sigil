@@ -14,7 +14,7 @@ const SERVER_MODULE = 'std.network.http.server'
 const WHOLE_MODULE = 'std.numbers.matrix'
 const BUILT_IN = ['list', 'map', 'set', 'string']
 # The methods that the compiler calls when the source has another name, or none.
-const UNNAMED = ['new', 'get_or', 'iter_keys', 'ranked']
+const UNNAMED = ['new', 'get_or', 'iter_keys', 'ranked', 'sigil_rows_list', 'sigil_rows_map', 'sigil_rows_array']
 
 # The protocols that `@derive` writes, with their methods, and the module with the functions that this code calls.
 fn derived_module(name: string) -> string:

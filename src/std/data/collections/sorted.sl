@@ -305,6 +305,37 @@ export class SortedMap[K: Comparable, V]:
             entries.set(key, found.values.get(index))
         return entries
 
+    # reversed(map): from the last key to the first.
+    pub fn reversed(self) -> Iterator[Entry[K, V]]:
+        let changes = self.changes
+        # The nodes from the root to the next entry, and the index of the next key of each one
+        let nodes: list[Branch[K, V]] = []
+        let places: list[int64] = []
+        descend_last(nodes, places, self.root)
+        loop nodes.len() > 0:
+            let last = nodes.len() - 1
+            let node = nodes.get(last)
+            let index = places.get(last)
+            if index < 0:
+                nodes.pop()
+                places.pop()
+            else:
+                places.set(last, index - 1)
+                yield node.entry(index)
+                try unchanged(self.changes == changes)
+                if not node.is_leaf():
+                    descend_last(nodes, places, node.children.get(index))
+
+    # The text of the entries in key order, as for a map.
+    pub fn to_string(self) -> string:
+        let parts: list[string] = []
+        let found = self.all_entries()
+        for index, key in found.keys:
+            parts.append(`{shown(key)}: {shown(found.values.get(index))}`)
+        # The brackets of the text of the list give way to braces. `join` would keep `Branch.join` in every program.
+        let text = `{parts}`
+        return `\{{text.slice(1, text.len() - 1)}}`
+
     pub fn iter(self) -> Iterator[Entry[K, V]]:
         let changes = self.changes
         # The nodes from the root to the next entry, and the index of the next key of each one
@@ -384,6 +415,28 @@ export class SortedSet[T: Comparable]:
     pub fn to_list(self) -> list[T]:
         return self.entries.keys()
 
+    # reversed(set): from the last value to the first.
+    pub fn reversed(self) -> Iterator[T]:
+        for entry in self.entries.reversed():
+            yield entry.key
+
+    # The text of the values in their order, as for a set.
+    pub fn to_string(self) -> string:
+        return `{self.to_list()}`
+
     pub fn iter(self) -> Iterator[T]:
         for entry in self.entries.iter():
             yield entry.key
+
+# Add the nodes on the way to the last key below `node`.
+fn descend_last[K: Comparable, V](nodes: list[Branch[K, V]], places: list[int64], node: Branch[K, V]) -> None:
+    nodes.append(node)
+    places.append(node.keys.len() - 1)
+    if not node.is_leaf():
+        descend_last(nodes, places, node.children.get(node.keys.len()))
+
+# The text of a value inside a collection. A `to_string` that performs an effect cannot run here, and the text of a
+# list already shows the name of the class for such a value.
+fn shown[E](value: E) -> string:
+    let text = `{[value]}`
+    return text.slice(1, text.len() - 1)

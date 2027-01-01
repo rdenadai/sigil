@@ -15,7 +15,8 @@ packages.
 | Manage dependencies | [`sigil add`, `remove`, `fetch`, `update`, `tree`](#dependencies) |
 | Publish a package | [`sigil publish`](#sigil-publish) |
 
-`sigil <command> --help` prints the options of a command. More about the tools:
+`sigil <command> --help` prints the options of a command, and `sigil --version` prints the version, the commit and
+the LLVM version of the compiler. More about the tools:
 
 - [Reading compiler errors](errors.md)
 - [Formatting](formatting.md)
@@ -95,6 +96,7 @@ sigil test .                 # every file with tests in this folder
 |---|---|
 | `--filter TEXT` | run only the tests whose name contains the text |
 | `--fail-fast` | stop after the first failure |
+| `--jobs N` | run up to N tests at the same time; 0 for one for each CPU (default 1) |
 | `--no-capture` | show the output of passing tests too |
 | `--format=json` | print the results as one JSON object |
 | `--cases N` | run each [property test](../02-intermediate/09-testing.md#property-tests) with N cases (default 100) |
@@ -218,4 +220,4 @@ stable; use `sigil` for everything else.
 
 [Language guide](../README.md)
 
-Designed in: [SEP-037: Built-in Test Runner](../../proposals/037-test-runner.md), [SEP-039: Package Manager and Single-File Scripts](../../proposals/039-package-manager.md).
+Designed in: [SEP-037: Built-in Test Runner](../../proposals/037-test-runner.md), [SEP-039: Package Manager and Single-File Scripts](../../proposals/039-package-manager.md), [SEP-099: Self-hosted toolchain](../../proposals/099-self-hosted-toolchain.md).

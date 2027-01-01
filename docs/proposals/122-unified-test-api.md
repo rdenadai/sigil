@@ -13,8 +13,12 @@ related: [013, 014, 022, 024, 025, 039, 041, 047, 055, 110]
 # A Unified Test API
 
 > **Status:** partial. Accepted on 2026-12-29. The native compiler has
-> [test dependencies](#test-dependencies) and the
-> [assertion statement](#assertions-and-diagnostics); the rest is pending.
+> [test dependencies](#test-dependencies), the
+> [assertion statement](#assertions-and-diagnostics),
+> [rows and generated inputs](#tables-and-generated-inputs),
+> [parallel runs](#parallel-runs), [settings](#project-settings-and-profiles),
+> [shared fixtures](#shared-fixtures-and-generators) and
+> [coverage](#code-coverage). Iterator sources are pending.
 
 **Guide:** [Assertions](../lang/02-intermediate/09-testing.md#assertions) and
 [injection in tests](../lang/02-intermediate/12-injection.md#tests).
@@ -332,7 +336,9 @@ test header. Use the same expression scope, expected type, effect checks
 and draw stream. Generate in header order regardless of binding order.
 Only the property runner evaluates these expressions, once per parameter
 per generated trial or replay attempt. Fixture setup happens later.
-Evaluate each `@parametrize` and `@case` source once during discovery.
+Evaluate each `@parametrize` and `@case` source during discovery, and again
+in each process that runs a row or a case. The run fails when the items
+differ between two evaluations.
 
 Reject `@given()`, positional arguments, unknown or repeated names, and
 a second explicit source for the same parameter. A test can use `from`
@@ -349,8 +355,9 @@ bindings are resolved whenever either form of `@given` is present.
    same arity with compatible field types.
 2. Both attributes, `@parametrize` and `@case`, share one source reader.
    Each source may be a literal, a module value or a call such as
-   `cart_cases()`. Accept `list[T]`, `array[T, N]`, `Iterator[T]` and
-   `map[string, T]`. Sequence labels are zero-based decimal indices.
+   `cart_cases()`. Accept `list[T]`, `array[T, N]` and `map[string, T]`.
+   `Iterator[T]` sources come later and are a compile error until then; the
+   cursor rules below apply when they arrive. Sequence labels are zero-based decimal indices.
    Map keys label rows in ascending UTF-8 byte order. Reject empty labels,
    brackets and line breaks. For example, `@parametrize([0, 1, 2])`
    supplies three cases for a single integer parameter.
@@ -414,6 +421,15 @@ Never synthesize fixture inputs. Skip unsupported solver queries with a
 reason and still run the tests. Preserve `sigilc.tests/1` and JSON-only
 stdout. Use one result per expanded name, including phase and case details
 in failure text and the existing property report for generated trials.
+
+## Parallel runs
+
+`sigil test --jobs N` runs up to N test cases at the same time, across files.
+The default is 1 and `--jobs 0` means one job for each CPU. Results are reported
+in the order of the declarations. Saved failures of a file are written by one
+case at a time. With `--fail-fast` nothing new starts after a failure and the
+running cases finish. `--jobs` other than 1 cannot be combined with
+`--no-capture`.
 
 ## Project settings and profiles
 
@@ -495,7 +511,7 @@ overrides the default of replaying without a fixed seed. Reject explicit
 `--seed` with `--replay`. JSON forces capture over TOML. Keep the error
 for explicit `--no-capture --format=json`. Reject opposing CLI flags.
 
-Use monotonic deadlines. Default to 60 s for discovery per declaration,
+Use monotonic deadlines. Default to 60 s for discovery per declaration, shared by all its sources,
 60 s for an ordinary test or property loop, 10 s per property trial and
 60 s total for shrinking. A positive `timeout` in ms replaces the individual
 invocation limit from generation through cleanup, including explicit,
@@ -591,7 +607,7 @@ test 'free item':
 ```
 
 Run `sigil test price.sl --cov --cov-branch --cov-report=term-missing`.
-The expected report is illustrative until implementation.
+The native compiler prints this report.
 
 ```text
 File        Lines   Covered    Branches   Covered    Missing
@@ -613,14 +629,19 @@ minimum the first run fails the gate even though its assertion passes.
   beside inline tests remain eligible. Project code called by fixtures,
   helpers and generators counts normally. Ordinary helpers in a production
   module count unless excluded by the rules above.
-- Count both outcomes of each `if`, `elif`, loop condition and conditional
-  expression, including implicit fallthrough. Count enter and exhaustion
+- Count both outcomes of each `if`, `else if`, loop condition and conditional
+  expression, including implicit fallthrough. A condition that is written as
+  the literal `true` or `false`, as in `loop true`, has one possible outcome
+  and is not a decision; its line still counts. Other expressions that happen
+  to be constant are counted. `and` and `or` on junctions evaluate both
+  operands, so they are not short circuits and are not decisions. Count enter and exhaustion
   for iteration, each selected `match` arm, both outcomes of a guard and
   skip versus evaluate for each short-circuit operator. Count success and
   propagation of each `try` expression. Exclude synthetic LLVM branches,
   runtime checks and implicit scheduler paths. Assign distinct IDs by file,
   source span, kind and outcome before optimization or specialization.
-- Discard hits from inventory, discovery and unselected tests. Start
+- Discard hits from inventory, discovery and unselected tests, including the
+  evaluation of a row or case source in the process that uses it. Start
   recording when a selected invocation begins, including generation and
   cleanup. Merge across binaries, imports, generic specializations,
   async tasks, fixture phases, named rows, examples, generated inputs,
@@ -646,19 +667,16 @@ source text and file names. Reports contain no operand values.
 
 A missed minimum or failed report write returns a nonzero exit status.
 On fail-fast truncation, crash, timeout or lost worker data, preserve
-available hits, mark the report incomplete and fail requested gates.
-Do not emit a successful empty report on compile failure. Publish each
-artifact atomically after aggregation. Reject stale or mismatched source
-maps. Keep test failures visible even if report generation also fails.
-Resolve destinations before writing. Reject overlapping targets, aliases
-of sources, manifests or inputs, symlink escapes and unrelated existing
-files. Replace only prior managed report artifacts. Never clear an existing
-directory. Pin the validated parent directory by handle, create exclusive
-temporaries relative to it without following links and publish new names
-without replacement. Replace only owned artifacts in a private managed
-directory using immutable versions and an atomic switch. If the target
-identity or exclusive publication cannot be guaranteed, fail the write.
-A path check followed by an unconditional rename is insufficient.
+available hits, mark the report incomplete and fail requested gates. A failed
+assertion or contract is an ordinary failure, not a crash.
+Do not emit a successful empty report on compile failure. Write each file to
+a temporary file beside it and rename it into place after aggregation. Reject
+stale or mismatched source maps. Keep test failures visible even if report
+generation also fails. Check destinations before any test runs. Reject
+overlapping targets and symbolic links, and replace a file only when it is a
+report of the same format. Write HTML only into a new or empty folder or one
+that `sigil test` wrote. Never clear an existing directory. A change of the
+destination by another process during the write is not defended against.
 
 ## Error handling
 
@@ -771,9 +789,8 @@ effect restrictions so a lazy pipeline cannot silently block an async task.
 - Verify exact discount coverage and exclusion of discovery hits. Compare
   text, HTML, JSON and LCOV for guarded arms, short circuits, propagation,
   unlinked modules, generics, tasks and parallel workers. Test thresholds,
-  empty scopes, missing workers, stale maps, aliases, symlink escapes,
-  protected files and ordinary builds without probes. Race a parent
-  directory replacement and creation of the requested destination.
+  empty scopes, missing workers, stale maps, symbolic links, protected files
+  and ordinary builds without probes.
 
 ## Not included
 
@@ -848,3 +865,46 @@ the migration, failure handling, coverage and runner checks pass.
   ([#843](https://git.rdenadai.dev/rdenadai/sigil/issues/843)). Before, they
   were stopped where they were and their cleanups never ran. Compatibility: a
   failed test can now run `finally` blocks and releases that it skipped.
+- Added `sigil test --jobs N` to the native compiler and to this contract, so
+  that slow suites can use more than one CPU. The default stays sequential.
+- Added rows and explicit cases (`@parametrize`, `@case`, named `@given`),
+  shared `conftest.sl` files and project settings with profiles to the native
+  compiler. `[test.coverage]` is an error until coverage exists.
+- A source is now evaluated during discovery and again in each process that
+  runs a row or a case, and the run fails when the items changed. Rebuilding
+  values in the process that uses them needs no transfer of typed values
+  between processes. Compatibility: a source that is not deterministic fails.
+- Deferred `Iterator[T]` sources. Lists, arrays, maps and literals are accepted.
+- Implemented the versioned typed encoding (version 1) for row fingerprints
+  and for the check between two evaluations: values are told apart by type,
+  not by printed text. A failed input is shown as Sigil source. Classes,
+  handles, cursors, tasks and one mutable container twice in an item are
+  errors. Sets are accepted, in insertion order. Each invocation gets a fresh
+  copy of the frozen item, which the test can change like a generated value.
+  `complex` cannot be in a row because collections cannot hold it yet.
+- `--verify` asks the solver once for each row, with its fixed whole numbers,
+  booleans, bytes and characters bound, and never gives a value to a fixture.
+  Other rows, and tests with generators of their own, run and report why they
+  were not asked.
+- The discovery deadline is one for all the sources of a test. In the process
+  that runs a row or a case, fixtures are built before the sources are
+  evaluated again.
+- Tests with rows or explicit cases can be `async` or use `await`.
+- Fixed `--verify` on a test with `@inject`: the solver read the wrapper that
+  builds the fixtures, found nothing and said nothing. It now reads the body,
+  chooses only the generated parameters, and every test that it cannot ask
+  says why on stderr, with or without fixtures.
+- Shipped coverage in the native compiler: line and branch, the five report
+  formats, both minimums and `[test.coverage]` with profiles. `--no-cov` turns
+  the settings off.
+- Simplified how reports are written. Directory handles, immutable versions and
+  the atomic switch were dropped in favour of a temporary file and a rename,
+  refusing links and foreign files, because a report is a local build output
+  and the extra machinery was out of proportion. A concurrent change of the
+  destination is no longer defended against.
+- Settled details found in implementation: a failed assertion or contract does
+  not make a report incomplete; sources of rows and cases are not recorded when
+  a process evaluates them again; `else if` replaces `elif` in the text.
+- Conditions written as the literal `true` or `false` are no longer branch
+  decisions, because one outcome could never happen and held coverage below
+  100%. `and` and `or` on junctions are not listed either, for the same reason.

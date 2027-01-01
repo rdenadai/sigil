@@ -18,9 +18,10 @@ from analyzer_symbols import Annotation, GenericParameters, ProtocolWitness, Sig
 from codegen_defaults import DefaultExpression, default_uses_try
 from source_unit import CompileUnit, arithmetic_proof_site
 from codegen_test_entry import test_case_name, test_dispatch
-from codegen_property_cases import property_wrapper
+from codegen_property_cases import property_wrapper, add_shape
 from codegen_types import function_symbol
 from codegen_errors import CodegenError, UNNAMED_FUNCTION_HINT, unsupported
+from coverage_sites import CoveragePlan, Decision, FileSites, site_key
 from codegen_list_access import list_access_ir, list_access_name
 from codegen_literals import decode_text, float_constant
 from analyzer_text_literals import byte_literal_value
@@ -28,7 +29,7 @@ from codegen_objects import CLASS_EQUALITY_ROOT_SLOT, CLASS_EQUALS_SLOT, CLASS_H
 from codegen_protocols import ERROR_PROTOCOL, LoweredProtocol, PROTOCOL_EQUALITY_TAG_SLOT, PROTOCOL_HASH_SLOT, PROTOCOL_VALUE, protocol_box_table, protocol_return_kind, protocol_tag, protocol_witness_name
 from codegen_records import LoweredRecord, record_type
 from codegen_types import FunctionSpecialization, LoweredTypes, MethodDispatch, MethodDispatchTarget, array_parts, c_callback_parts, c_parameter_type, c_return_type, c_variadic_type, floating, iterator_element, list_element, map_parts, option_part, scalar, set_element, sum_parts, tagged_parts, task_result, tuple_parts, union_parts, width
-from codegen_types import CALLABLE_VALUE, COMPLEX_VALUE, callable_kind, callable_parts, element_operations, fixed_tuple_kind, junction_kind, junction_parts, matrix_element_kind, variadic_tuple_element
+from codegen_types import CALLABLE_VALUE, COMPLEX_VALUE, CapturedValues, FunctionValue, PendingDispatch, callable_kind, callable_parts, element_operations, fixed_tuple_kind, junction_kind, junction_parts, matrix_element_kind, variadic_tuple_element
 from lexer_core import Token
 from parser_ast import Node
 

@@ -19,7 +19,7 @@
 program = { source_item, statement_end }, eof;
 source_item = statement | effect_declaration | module_declaration | export_declaration
             | test_declaration | extern_declaration | c_record_declaration
-            | derived_declaration | injected_function;
+            | derived_declaration | injected_function | attributed_test;
 
 (* `test` is a contextual keyword: a top-level `test` followed by a string
    literal starts a test declaration. Everywhere else `test` is an ordinary
@@ -266,6 +266,18 @@ injected_function = injection_attribute, [ "export" ], function_declaration;
 injection_attribute = "@", "inject", lparen, injection_binding,
                       { comma, injection_binding }, rparen, newline;
 injection_binding = identifier, [ equal, qualified_name ];
+(* The attributes of a test (SEP-122), in the native compiler. A test takes one
+   each of `@inject`, `@parametrize` and `@given`, and any number of `@case`.
+   `case` is a reserved word everywhere but after `@`. *)
+attributed_test = test_attribute, { test_attribute }, test_declaration;
+test_attribute = injection_attribute | parametrize_attribute | given_attribute
+               | case_attribute;
+parametrize_attribute = "@", "parametrize", lparen, [ identifier, equal ],
+                        expression, rparen, newline;
+given_attribute = "@", "given", [ lparen, generator_binding,
+                  { comma, generator_binding }, rparen ], newline;
+generator_binding = identifier, equal, expression;
+case_attribute = "@", "case", lparen, expression, rparen, newline;
 resource_return = "Resource", lbracket, type, [ comma, type ], rbracket;
 decorated_declaration = decorated_function_declaration | class_declaration;
 decorated_function_declaration = [ "pure" ], [ "async" ], [ "reloadable" ], function_keyword,

@@ -35,6 +35,8 @@ from analyzer_standard_math import math_intrinsics
 const FAILED_BINDING: int64 = -2
 const SETTINGS_TYPE = 'sigil_module_3_std_6_system_8_settings___Settings'
 const SETTINGS_MODULE = 'std.system.settings'
+# The built-ins that the conversion of a numeric literal suffix can call.
+const NUMERIC_BUILTINS = ['Ok', 'Err', 'abs', 'min', 'max', 'len', 'sum', 'some', 'every', 'hash', 'clone', 'reversed']
 from analyzer_symbols import MethodCallback, ScalarConstant, AnalysisIssue, Annotation, Binding, CallPlacement, CallableDefaultCheck, CollectionCheck, CopyCall, PureMethodUse, LargeFloat, SpecializedCall, GenericParameters, LexicalScope, OpenVariant, ProtocolWitness, Signature
 
 const REFINEMENT_ISSUE = '.refinement.Error'

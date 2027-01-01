@@ -12,9 +12,19 @@
             return Err(unsupported(node))
         let real = node.children.get(0)
         let imag = node.children.get(1)
+        if imag.kind == 'ImplicitFloat' and refinement_storage(self.node_kind(real)) == 'string':
+            return self.complex_from_text(try self.expression(real), node.token)
         let a = try self.coerce(try self.expression(real), 'float64', real)
         let b = try self.coerce(try self.expression(imag), 'float64', imag)
         return Ok(Operand { kind: 'complex', value: self.pack_complex(a, b) })
+
+    fn complex_from_text(self, text: Operand, token: Token) -> Result[Operand, CodegenError]:
+        let slot = self.entry_slot(COMPLEX_VALUE)
+        let place = (token.line << 32) | token.column
+        self.native_declarations.set('sigil_parse_complex_value', 'declare void @sigil_parse_complex_value(ptr, ptr, i64, ptr)')
+        self.lines.append(`    call void @sigil_parse_complex_value(ptr {text.value}, ptr @{self.source_label}, i64 {place}, ptr {slot})`)
+        self.release(text)
+        return Ok(Operand { kind: 'complex', value: self.output(`load {COMPLEX_VALUE}, ptr {slot}`) })
 
     fn complex_unary(self, node: Node) -> Result[Operand, CodegenError]:
         let operand = try self.expression(node.children.get(0))

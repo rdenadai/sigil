@@ -16,6 +16,8 @@ from unused_std import SyntaxModule, without_unused_std
 from compiler_diagnostics import Diagnostic, SourceFailure
 from injection_lowering import Injection, Lowered, lower_injection
 from injection_model import ModuleInjection
+from table_lowering import lower_tables
+from shared_fixtures import share_fixtures
 from lexer_core import source_lines
 from parser_ast import Node, ParseIssue
 from parser_decorators import attribute_wrapper
@@ -50,6 +52,11 @@ fn injection_failure(found: ParseIssue, filename: string, lines: list[string]) -
     }
     let detail = `{filename}:{token.line}:{token.column}: {found.message}`
     return SourceFailure { message: detail, filename: filename, lines: lines, entries: [issue] }
+
+fn table_source(nodes: list[Node], filename: string, lines: list[string]) -> Result[list[Node], SourceFailure]:
+    return match lower_tables(nodes):
+        Ok(lowered) => Ok(lowered)
+        Err(found) => Err(injection_failure(found, filename, lines))
 
 fn expanded_source(nodes: list[Node], name: string, filename: string, lines: list[string],
                    dependencies: map[string, ModuleInjection],
@@ -378,6 +385,9 @@ class SourceProject:
             self.manifest := manifest
             if manifest is ProjectManifest:
                 self.packages := try resolve_packages(manifest)
+            let root = manifest is ProjectManifest ? manifest.root : folder
+            nodes := try share_fixtures(nodes, filename, root)
+        nodes := try table_source(nodes, filename, lines)
         let declared_name = name == ENTRY ? self.entry_name(filename, nodes) : name
         try declaration(nodes, declared_name, filename, lines, name.starts_with('std.'), name == ENTRY)
         for node in nodes:

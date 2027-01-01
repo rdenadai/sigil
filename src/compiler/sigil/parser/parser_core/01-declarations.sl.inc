@@ -423,9 +423,17 @@ export class Parser(ExpressionParser):
         try self.line_end(condition)
         return Ok(Node('RefinementDeclaration', name.value, keyword, [base, Node('ContractClause', 'where', where, [condition, end, start])]))
 
+    # `case` is a reserved word everywhere but after `@`.
+    fn attribute_expression(self, depth: int64) -> Result[Node, ParseIssue]:
+        if self.peek().kind != 'CASE' or self.tokens.get(self.position + 1).kind != '(':
+            return self.expression(1, 0)
+        let name = self.advance()
+        let _ = self.advance()
+        return Ok(Node('CallExpression', 'case', name, try self.call_arguments(depth)))
+
     fn decorated(self, function_body: bool, depth: int64) -> Result[Node, ParseIssue]:
         let marker = self.advance()
-        let expression = try self.expression(1, 0)
+        let expression = try self.attribute_expression(depth)
         let _ = try self.take('NEWLINE')
         self.skip_blank_lines()
         if self.peek().kind == 'INDENT':

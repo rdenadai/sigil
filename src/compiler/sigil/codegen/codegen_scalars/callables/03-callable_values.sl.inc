@@ -28,6 +28,8 @@
             callee := instance.signature
             target := instance.label
         let name = try self.define_callable_wrapper(callee, target, node)
+        if user_effects(callee):
+            self.register_named_value(kind, name, callee, declared.generics.names.len() != 0)
         return Ok(self.packed_callable(kind, name, 'null'))
 
     # The function that a value of a named function holds.
@@ -86,15 +88,9 @@
             let framed = try self.frame_closure_call(node, slot, closure_kind)
             if framed is Operand:
                 return Ok(framed)
-            let method = try self.frame_method_value_call(node, slot, closure_kind)
-            if method is Operand:
-                return Ok(method)
-        if has_callable_user_effects(closure_kind):
-            let written = try self.frame_reassigned_call(node, slot, closure_kind)
-            if written is Operand:
-                return Ok(written)
-        if has_callable_user_effects(closure_kind) and self.frame_value_call(node, slot, closure_kind):
-            return self.call_frame_value(node, slot, closure_kind)
+            let dispatched = try self.frame_dispatch_call(node, slot, closure_kind)
+            if dispatched is Operand:
+                return Ok(dispatched)
         let parts = callable_parts(closure_kind)
         let declared = self.local_callables.get(slot.address)
         let start = self.managed_slots.len()
@@ -105,9 +101,7 @@
         let effectful = has_callable_user_effects(closure_kind)
         if effectful and self.effect_signal == 'null':
             return Err(unsupported(node))
-        let frames = self.resumable
-        if frames is not ResumableFrames or not frames.direct:
-            self.mark_unframed(effectful)
+        self.mark_unframed(effectful)
         let arguments = [`ptr {environment}`, `ptr {self.effect_handlers}`, `ptr {self.effect_signal}`]
         let info = self.kinds.get(key(node.kind, node.token, node.value))
         if info is Annotation and info.reference_module == '@callable-signature':
@@ -232,7 +226,23 @@
         for slot in slots:
             values.append(self.load_slot(slot, slot.kind))
         let environment = self.capture_environment(name, shape, values)
+        if has_callable_user_effects(kind):
+            let routine = self.lambda_routine(node, parts)
+            self.register_closure_value(kind, `@{name}`, routine, names, slots, shape)
         return Ok(self.packed_callable(kind, `@{name}`, environment))
+
+    # A frame can run a lambda like a local function that returns its body.
+    fn lambda_routine(self, node: Node, parts: list[string]) -> Option[Signature]:
+        let parameters = node.children.get(0).children
+        let body = node.children.get(2).children.get(0)
+        if body.kind == 'TryExpression':
+            return None
+        let kind = parts.get(parts.len() - 1)
+        let kinds: list[string] = []
+        for index in 0..parameters.len():
+            kinds.append(parts.get(index))
+        let statement = kind == 'none' ? body : Node('ReturnStatement', '', body.token, [body])
+        return Signature('.lambda', node.token, parameters, kinds, kind, [statement], GenericParameters())
 
     fn define_lambda(self, name: string, parameters: list[Node], body: Node, parts: list[string], shape: string,
                      names: list[string], slots: list[StorageSlot], effectful: bool = false, c_abi: bool = false) -> Result[None, CodegenError]:

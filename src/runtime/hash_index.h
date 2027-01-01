@@ -25,7 +25,7 @@ static inline uint64_t sigil_hash_slot(uint64_t hash, uint64_t capacity) {
 /* The bytes of an entry while a method of the program reads them. That method can read the collection, too, which
  * closes the holes and moves the entries. Without holes nothing moves: the caller holds the collection. */
 typedef struct {
-    _Alignas(16) uint8_t small[64];
+    SIGIL_ALIGNAS(16) uint8_t small[64];
     uint8_t *large;
 } sigil_entry_copy;
 
