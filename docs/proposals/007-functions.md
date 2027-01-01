@@ -5,6 +5,9 @@ proposed: 2026-09-11
 approved: 2026-09-11
 implemented: 2026-09-18
 superseded-by:
+categories: [fundamentals]
+depends-on: []
+related: [021, 022, 086]
 ---
 # Functions and Lambdas
 
@@ -99,8 +102,13 @@ Top-level functions may appear before or after `main`. A named function inside
 another function or block is visible from its declaration to the end of that
 block and may capture external values by value. A captured variable cannot be
 assigned inside the function, because the assignment would change only its copy.
-A field of a captured object can be assigned, as in `counter.value := 3`: the
-copy and the original refer to the same object.
+This applies to `:=`, compound assignments and postfix `++` and `--`, including
+when the captured variable holds a junction. Each write to the binding reports
+`E0366`. To change a private copy, declare a local variable inside the function
+with `let snapshot = value` and update `snapshot`.
+A mutable field of a captured object can be assigned or updated, as in
+`counter.value := 3` or `counter.value++`. The copy and the original refer to
+the same object.
 
 ```sigil
 fn main() -> int32:
@@ -257,3 +265,16 @@ ends.
 - [Variables](002-variables.md) for bindings that store lambdas.
 - [Primitive types](003-primitive-types.md) for parameter and return annotations.
 - [Operators](004-operators.md) for expression precedence.
+
+## Revision history
+
+### Update — 2026-12-28
+
+- Linked function signatures to generics, effects and bound methods.
+
+### Update — 2026-12-30
+
+- Clarified that postfix updates assign to the binding under the same capture
+  rules as other assignments. Code that previously changed a captured scalar
+  or junction with `++` or `--` must use an explicit local copy or a mutable
+  object field. See [#466](https://git.rdenadai.dev/rdenadai/sigil/issues/466).

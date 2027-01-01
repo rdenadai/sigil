@@ -5,6 +5,9 @@ proposed: 2026-12-25
 approved: 2026-12-25
 implemented: 2026-12-25
 superseded-by:
+categories: [concurrency, system]
+depends-on: [040]
+related: [044, 064, 093]
 ---
 
 # Stopping a Service
@@ -119,3 +122,10 @@ async fn main() -> Result[None, Error]:
 
 - [SEP-044: Child Processes and Shared Memory](044-process.md)
 - [SEP-064: TCP Servers](064-tcp-servers.md)
+
+## Revision history
+
+### Update — 2026-12-28
+
+- Linked service shutdown to executor behavior, child processes, servers and task
+  groups.

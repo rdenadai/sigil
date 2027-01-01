@@ -5,6 +5,9 @@ proposed: 2026-12-25
 approved: 2026-12-25
 implemented: 2026-12-25
 superseded-by:
+categories: [numerical-computing]
+depends-on: [059]
+related: [087, 096]
 ---
 
 # Series of Measurements
@@ -85,3 +88,9 @@ fn main() -> None:
 ## Not included
 
 - Curves instead of lines, filters, and the Fourier transform.
+
+## Revision history
+
+### Update — 2026-12-28
+
+- Linked measurement series to matrices, statistical summaries and Fourier transforms.

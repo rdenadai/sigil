@@ -131,6 +131,7 @@ int main(void) {
             str(root / "src/runtime"),
             str(source),
             *(str(path) for path in sorted((root / "src/runtime").glob("*.c"))),
+            "-lm",
             "-Wl,--wrap=malloc",
             "-o",
             str(executable),

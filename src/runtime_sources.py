@@ -137,7 +137,7 @@ REGEX_RUNTIME_SOURCES = ("regex/classes.c", "regex/parse.c", "regex/search.c")
 REGEX_SYMBOLS = re.compile(r"^declare [^\n]*@sigil_regex_", re.MULTILINE)
 
 # The search of a test for objects that nothing can reach, and `allow_cycles` of std.language.testing.
-TEST_OBJECT_SOURCES = ("testing/objects.c",)
+TEST_OBJECT_SOURCES = ("testing/objects.c", "testing/scopes.c")
 TEST_OBJECT_SYMBOLS = re.compile(r"^declare [^\n]*@sigil_test_", re.MULTILINE)
 
 # The cases, generators and choices of property tests, linked only into test binaries that have one.
@@ -146,6 +146,11 @@ PROPERTY_SYMBOLS = re.compile(r"^declare [^\n]*@sigil_(?:property|draw)_", re.MU
 
 # C runtime files linked only into programs that define a generator.
 GENERATOR_RUNTIME_SOURCES = (*FIBER_RUNTIME_SOURCES, "fiber/generator.c")
+
+# The errno of the platform, linked only into programs that read it. The compiler needs it to tell an
+# interrupted wait from a real failure, and no program of the language has another use for it.
+PLATFORM_RUNTIME_SOURCES = ("platform/errno.c", "platform/llvm_target.c")
+PLATFORM_SYMBOLS = re.compile(r"^declare [^\n]*@platform_(?:errno_value|errno_interrupted)", re.MULTILINE)
 
 
 def runtime_inputs() -> list[str]:
@@ -250,6 +255,12 @@ def generator_runtime_inputs() -> list[str]:
     return [str(runtime_dir / source) for source in GENERATOR_RUNTIME_SOURCES]
 
 
+def platform_runtime_inputs() -> list[str]:
+    """Return the C sources of the platform helpers; tests can supply prebuilt objects instead."""
+    runtime_dir = Path(__file__).with_name("runtime")
+    return [str(runtime_dir / source) for source in PLATFORM_RUNTIME_SOURCES]
+
+
 @dataclass(frozen=True, slots=True)
 class RuntimeParts:
     """The parts of the C runtime that a program links besides the one of every program."""
@@ -270,6 +281,7 @@ class RuntimeParts:
     test_objects: bool = False  # Any test, and std.language.testing.
     properties: bool = False  # Tests with parameters.
     generators: bool = False
+    platform_helpers: bool = False  # The errno of the platform, for the compiler.
     optimize: bool = False  # Compile the runtime with optimizations.
 
     def sources(self, compiler: str) -> tuple[list[str], list[str], LinkOptions]:
@@ -323,6 +335,8 @@ class RuntimeParts:
             inputs += property_runtime_inputs()
         if self.generators:
             inputs += generator_runtime_inputs()
+        if self.platform_helpers:
+            inputs += platform_runtime_inputs()
         if self.optimize and not is_msvc(compiler):
             cflags = [*cflags, *OPTIMIZED_RUNTIME]
         # Async Tasks and generators share the fiber runtime: link each source once.
@@ -366,5 +380,6 @@ def runtime_link_options(
         test_objects=TEST_OBJECT_SYMBOLS.search(llvm_ir) is not None,
         properties=PROPERTY_SYMBOLS.search(llvm_ir) is not None,
         generators=any(module.get("uses_generators") for module in analyses.values()),
+        platform_helpers=PLATFORM_SYMBOLS.search(llvm_ir) is not None,
         optimize=optimize,
     )

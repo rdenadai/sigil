@@ -5,6 +5,9 @@ proposed: 2026-12-24
 approved: 2026-12-24
 implemented: 2026-12-24
 superseded-by:
+categories: [serialization, text]
+depends-on: [005, 061]
+related: [085]
 ---
 
 # Binary and Text Encodings
@@ -154,3 +157,9 @@ replaces bytes. The old names are gone.
 - [SEP-005: Strings and Bytes](005-strings.md)
 - [SEP-042: Standard Library Modules](042-standard-library-modules.md)
 - [SEP-061: Errors of the Standard Library](061-errors-of-the-standard-library.md)
+
+## Revision history
+
+### Update — 2026-12-28
+
+- Linked encoding operations to strings, typed errors and binary I/O.

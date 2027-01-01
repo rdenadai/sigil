@@ -1,0 +1,704 @@
+from analyzer_comptime_math import ConstantValue
+import std.formats.encoding as encoding
+from analyzer_ffi import is_c_pointer, is_c_scalar
+from analyzer_classes import ClassField, ClassLayout, ClassMethod
+from analyzer_effects import EffectOperations, callable_effect_family, callable_effects
+from lexer_core import Token
+from parser_ast import Node, absent_location
+from analyzer_scalars import compatible, integer_literal, fits_int32, floating_type, minimum_integer_magnitude, numeric_type, refinement_name, refinement_storage, type_name
+from analyzer_symbols import AnalysisIssue, Annotation, Binding, GenericParameters, Signature, SpecializedCall
+
+export const CORE_COMPARABLE = 'sigil_module_3_std_8_language_4_core___Comparable'
+export const CORE_EQUATABLE = 'sigil_module_3_std_8_language_4_core___Equatable'
+export const CORE_HASHABLE = 'sigil_module_3_std_8_language_4_core___Hashable'
+export const CORE_STRINGABLE = 'sigil_module_3_std_8_language_4_core___Stringable'
+export const CORE_DEFAULT = 'sigil_module_3_std_8_language_4_core___Default'
+export const CORE_PARSABLE = 'sigil_module_3_std_8_language_4_core___Parsable'
+export const CORE_BOUNDED = 'sigil_module_3_std_8_language_4_core___Bounded'
+export const CORE_SIZED = 'sigil_module_3_std_8_language_4_core___Sized'
+export const CORE_REVERSIBLE = 'sigil_module_3_std_8_language_4_core___Reversible'
+export const CORE_INDEXABLE = 'sigil_module_3_std_8_language_4_core___Indexable'
+export const CORE_SEQUENCE = 'sigil_module_3_std_8_language_4_core___Sequence'
+export const CORE_ITERABLE = 'sigil_module_3_std_8_language_4_core___Iterable'
+export const CORE_CONTAINER = 'sigil_module_3_std_8_language_4_core___Container'
+export const CORE_COLLECTION = 'sigil_module_3_std_8_language_4_core___Collection'
+export const WEAK_TYPE = 'sigil_module_3_std_8_language_4_weak___Weak'
+
+export fn record_static_name(record_name: string, method: string) -> string:
+    return `.record.{record_name}.{method}`
+
+# Json has a closed, recursive layout. Its name is the leaf spelling used in its list and map members.
+export const JSON_TYPE = 'sigil_module_3_std_7_formats_4_json___Json'
+export const JSON_MODULE = 'std.formats.json'
+export const FROM_JSON = 'sigil_module_3_std_7_formats_4_json___FromJson'
+export const TO_JSON = 'sigil_module_3_std_7_formats_4_json___ToJson'
+export const JSON_PAYLOAD = `Union[bool, float64, int64, list[{JSON_TYPE}], map[string, {JSON_TYPE}], string]`
+
+export const MAX_SPECIALIZATION_DEPTH: int64 = 32
+export const MAX_SPECIALIZATION_PARTS: int64 = 2000
+
+export class RefinementLayout:
+    pub node: Node
+    pub canonical: string
+    pub kind: string = ''
+    pub parent: string = ''
+    pub clause: string = ''
+    pub builtin_length: bool = false
+    pub has_default: bool = false
+    pub default_reason: string = ''
+    pub source_name: string = ''
+    pub predicate: Option[Signature] = None
+    pub conversion: Option[Signature] = None
+    pub parsing: Option[Signature] = None
+
+    fn new(node: Node, canonical: string):
+        self.node = node
+        self.canonical = canonical
+        self.source_name := node.value
+
+export record RecordField:
+    name: string
+    kind: string
+    has_default: bool
+    mutable: bool = false
+
+export record CloneProblem:
+    note: string
+    help: string = ''
+    derived_field: bool = false
+
+export record OrderProblem:
+    note: string = ''
+    help: string = ''
+
+export record DerivedField:
+    owner: string
+    name: string
+    kind: string
+    open: bool
+
+export class RecordLayout:
+    pub name: string
+    pub source_name: string
+    pub token: Token
+    pub generics: GenericParameters
+    pub associated_types: list[string] = []
+    pub fields: list[RecordField] = []
+    pub defaults: map[string, Node] = {}
+    pub default_routines: map[string, Signature] = {}
+    pub inferred_fields: map[string, Token] = {}
+    pub row_open: bool = false
+    pub c_layout: bool = false
+    pub ordered_by_fields: bool = false
+    pub invariants: list[Node] = []
+    pub methods: map[string, ClassMethod] = {}
+    pub static_methods: map[string, Signature] = {}
+    pub parents: list[string] = []
+    positions: map[string, int64] = {}
+
+    fn new(name: string, token: Token, generics: GenericParameters, source_name: string = ''):
+        self.name = name
+        self.source_name = source_name == '' ? name : source_name
+        self.token = token
+        self.generics = generics
+
+    pub fn field(self, name: string) -> Option[RecordField]:
+        let position = self.positions.get(name, -1)
+        return position < 0 ? None : self.fields.get(position)
+
+    pub fn add(self, entry: RecordField) -> None:
+        self.positions.set(entry.name, self.fields.len())
+        self.fields.append(entry)
+
+export class EnumLayout:
+    pub name: string
+    pub source_name: string
+    pub generics: GenericParameters
+    pub variants: list[string] = []
+    pub records: map[string, string] = {}
+    pub variant_results: map[string, string] = {}
+    pub ordered_by_fields: bool = false
+
+    fn new(name: string, source_name: string, generics: GenericParameters):
+        self.name = name
+        self.source_name = source_name
+        self.generics = generics
+
+    pub fn add(self, variant: string, record_name: string) -> None:
+        self.variants.append(variant)
+        self.records.set(variant, record_name)
+
+class AppliedRecord:
+    pub base: string
+    pub arguments: list[string]
+    pub depth: int64
+    pub parts: int64
+
+    fn new(base: string, arguments: list[string], depth: int64, parts: int64):
+        self.base = base
+        self.arguments = arguments
+        self.depth = depth
+        self.parts = parts
+
+export class RecordLayouts:
+    checking_arithmetic: set[string] = {}
+    pub ordered: list[RecordLayout] = []
+    pub local_enums: list[EnumLayout] = []
+    positions: map[string, int64] = {}
+    pub protocols: map[string, RecordLayout] = {}
+    pub local_protocols: set[string] = {}
+    protocol_aliases: map[string, string] = {}
+    pub class_types: map[string, string] = {}
+    pub class_ancestors: map[string, list[string]] = {}
+    pub class_layouts: map[string, ClassLayout] = {}
+    pub class_generics: map[string, GenericParameters] = {}
+    pub class_bases: map[string, list[string]] = {}
+    pub native_handles: set[string] = {}
+    pub native_handle_arities: map[string, int64] = {}
+    pub refinements: map[string, RefinementLayout] = {}
+    refinement_declarations: map[string, RefinementLayout] = {}
+    pub allow_open_weak: bool = false
+    applications: map[string, AppliedRecord] = {}
+    finite: set[string] = {}
+    empty_bindings: map[string, string] = {}
+    pub prelude: map[string, Node] = {}
+    pub effect_names: map[string, string] = {}
+    aliases: map[string, string] = {}
+    named_types: map[string, Node] = {}
+    value_names: map[string, string] = {}
+    resolved_names: map[string, string] = {}
+    resolving_names: set[string] = {}
+    union_aliases: map[string, string] = {}
+    foreign_layouts: map[string, RecordLayout] = {}
+    enums: map[string, EnumLayout] = {}
+    variant_owners: map[string, EnumLayout] = {}
+
+    pub fn install_json() -> None:
+        let items = self.apply_type('list', [JSON_TYPE])
+        let entries = self.apply_type('map', ['string', JSON_TYPE])
+        let payload = self.union_type(['bool', 'float64', 'int64', items, entries, 'string'])
+        let _ = self.apply_type('Option', [payload])
+        self.resolved_names.set('Json', JSON_TYPE)
+
+    pub fn named_type(self, name: string) -> bool:
+        return self.named_types.get(name) is not None or self.resolved_names.get(name) is not None
+
+    pub fn import_named_type(self, name: string, kind: string, source: RecordLayouts) -> None:
+        self.import_type(kind, source)
+        self.remember_alias(name, kind)
+
+    fn remember_alias(self, name: string, kind: string) -> None:
+        self.resolved_names.set(name, kind)
+        let enumeration = self.enum_type(kind)
+        if enumeration is EnumLayout:
+            self.aliases.set(name, enumeration.name)
+            for variant in enumeration.variants:
+                self.aliases.set(`{name}.{variant}`, enumeration.records.get(variant, ''))
+        else if self.base(kind) == 'Union':
+            self.union_aliases.set(kind, name)
+        else if not kind.starts_with('.refined.') and self.get(kind) is RecordLayout:
+            self.aliases.set(name, self.base(kind))
+
+    pub fn declare_alias(self, node: Node) -> None:
+        self.named_types.set(node.value, node)
+
+    pub fn alias_type(self, name: string) -> Result[string, AnalysisIssue]:
+        let cached = self.resolved_names.get(name)
+        if cached is string:
+            return Ok(cached)
+        let declaration = self.named_types.get(name)
+        if declaration is not Node:
+            return Ok('')
+        if self.resolving_names.contains(name):
+            let reason = declaration.kind == 'RefinementDeclaration' ? 'it is its own base' : 'it names itself'
+            return Err(AnalysisIssue { token: declaration.token, code: 'E0400', message: `The type '{name}' has no end: {reason}`,
+                                       help: declaration.kind == 'RefinementDeclaration' ? '' :
+                                             'Declare a record, an enum or a class, which can hold values of its own type' })
+        self.resolving_names.add(name)
+        let base = self.annotation(declaration.children.get(0))
+        let refinement = self.refinement_declarations.get(name)
+        let resolved = refinement is RefinementLayout ? self.resolve_refinement(refinement, base) : base
+        let _ = self.resolving_names.remove(name)
+        let fixed = match resolved:
+            Ok(kind) => kind
+            Err(_) => None
+        if fixed is string:
+            self.remember_alias(name, fixed)
+        return resolved
+
+    pub fn contains(self, name: string) -> bool:
+        return self.get(name) is not None
+
+    pub fn get(self, name: string) -> Option[RecordLayout]:
+        let base = self.base(refinement_storage(name))
+        let canonical = self.aliases.get(base, base)
+        let position = self.positions.get(canonical, -1)
+        return position < 0 ? self.foreign_layouts.get(canonical) : self.ordered.get(position)
+
+    pub fn declare(self, name: string, token: Token, generics: GenericParameters, qualified: string = '') -> None:
+        let canonical = qualified == '' ? name : qualified
+        self.positions.set(canonical, self.ordered.len())
+        self.ordered.append(RecordLayout(canonical, token, generics, name))
+        if canonical != name:
+            self.aliases.set(name, canonical)
+
+    pub fn import_alias(self, alias: string, kind: string, source: RecordLayouts) -> None:
+        self.import_type(kind, source)
+        if self.protocols.get(kind) is RecordLayout:
+            self.protocol_aliases.set(alias, kind)
+            return
+        self.aliases.set(alias, kind)
+        let enumeration = self.enum_type(kind)
+        if enumeration is EnumLayout:
+            for variant in enumeration.variants:
+                self.aliases.set(`{alias}.{variant}`, enumeration.records.get(variant, ''))
+
+    pub fn import_type(self, kind: string, source: RecordLayouts) -> None:
+        if kind.starts_with('.refined.'):
+            if self.refinements.get(kind) is None:
+                let refinement = source.refinements.get(kind)
+                if refinement is RefinementLayout:
+                    self.refinements.set(kind, refinement)
+                    self.import_type(refinement.parent, source)
+                    self.import_type(refinement_storage(kind), source)
+            return
+        let shape = source.applications.get(kind)
+        if shape is AppliedRecord and self.applications.get(kind) is None:
+            self.applications.set(kind, shape)
+            for argument in shape.arguments:
+                self.import_type(argument, source)
+        let base = self.base(kind)
+        let imported_protocol = source.protocols.get(base)
+        if imported_protocol is RecordLayout and self.protocols.get(base) is None:
+            self.protocols.set(base, imported_protocol)
+            for parent in imported_protocol.parents:
+                self.import_type(parent, source)
+            for field in imported_protocol.fields:
+                self.import_type(field.kind, source)
+            for method in imported_protocol.methods.values():
+                self.import_type(method.signature.return_type, source)
+                for parameter in method.signature.parameter_types:
+                    self.import_type(parameter, source)
+        if source.native_handles.contains(base):
+            self.native_handles.add(base)
+            let arity = source.native_handle_arities.get(base)
+            if arity is int64:
+                self.native_handle_arities.set(base, arity)
+        if self.enums.get(base) is None:
+            let enumeration = source.enum_type(base)
+            if enumeration is EnumLayout:
+                self.enums.set(base, enumeration)
+                for result in enumeration.variant_results.values():
+                    self.import_type(result, source)
+                for variant in enumeration.variants:
+                    let record_name = enumeration.records.get(variant, '')
+                    self.variant_owners.set(record_name, enumeration)
+                    self.import_type(record_name, source)
+        if self.positions.get(base, -1) >= 0 or self.foreign_layouts.get(base) is not None:
+            return
+        let layout = source.get(base)
+        if layout is RecordLayout:
+            self.foreign_layouts.set(base, layout)
+            for field in layout.fields:
+                self.import_type(field.kind, source)
+
+    pub fn declare_enum(self, name: string, canonical: string, generics: GenericParameters) -> EnumLayout:
+        let enumeration = EnumLayout(canonical, name, generics)
+        self.enums.set(canonical, enumeration)
+        self.aliases.set(name, canonical)
+        self.local_enums.append(enumeration)
+        return enumeration
+
+    pub fn enum_type(self, name: string) -> Option[EnumLayout]:
+        let base = self.base(name)
+        return self.enums.get(self.aliases.get(base, base))
+
+    pub fn add_variant(self, enumeration: EnumLayout, variant: string, record_name: string) -> None:
+        self.variant_owners.set(record_name, enumeration)
+        enumeration.add(variant, record_name)
+
+    pub fn owner_of_variant(self, name: string) -> Option[EnumLayout]:
+        return self.variant_owners.get(self.aliases.get(name, name))
+
+    pub fn declare_protocol(self, name: string, token: Token, generics: GenericParameters, display: string = '',
+                            qualified: string = '') -> None:
+        if qualified != '':
+            self.local_protocols.add(qualified)
+        if qualified != '' and qualified != name:
+            self.protocols.set(qualified, RecordLayout(qualified, token, generics, name))
+            self.protocol_aliases.set(name, qualified)
+        else:
+            self.protocols.set(name, RecordLayout(display == '' ? name : display, token, generics))
+
+    pub fn protocol_layout(self, kind: string) -> Option[RecordLayout]:
+        let base = self.base(kind)
+        return self.protocols.get(self.protocol_aliases.get(base, base))
+
+    pub fn shadow_prelude_protocol(self, name: string) -> bool:
+        let canonical = self.protocol_aliases.get(name, '')
+        if canonical not in [CORE_SIZED, CORE_REVERSIBLE, CORE_INDEXABLE, CORE_SEQUENCE, CORE_ITERABLE, CORE_CONTAINER, CORE_COLLECTION, CORE_DEFAULT, CORE_PARSABLE, CORE_BOUNDED]:
+            return false
+        let _ = self.protocol_aliases.remove(name)
+        return true
+
+    pub fn core_bound_visible(self, name: string) -> bool:
+        let target = self.protocol_layout(name)
+        return target is None or target is RecordLayout and target.name.starts_with('sigil_module_3_std_8_language_4_core___')
+
+    pub fn value_protocol_name(self, name: string) -> string:
+        let canonical = self.protocol_aliases.get(name)
+        if canonical is string:
+            return canonical
+        if self.protocols.get(name) is not None or self.class_types.get(name) is not None or self.get(name) is not None or self.enum_type(name) is not None:
+            return name
+        let builtin = match name:
+            'Equatable' => CORE_EQUATABLE
+            'Hashable' => CORE_HASHABLE
+            'Stringable' => CORE_STRINGABLE
+            'Comparable' => CORE_COMPARABLE
+            'Cloneable' or 'Addable' or 'Subtractable' or 'Multipliable' or 'Divisible' or 'Negatable' => `sigil_module_3_std_8_language_4_core___{name}`
+            _ => ''
+        return self.protocols.get(builtin) is RecordLayout ? builtin : name
+
+    pub fn read_bound(self, node: Node, scope: GenericParameters, owner: Token) -> Result[string, AnalysisIssue]:
+        if node.value == '<row>' and (owner.line != node.token.line or owner.column != node.token.column):
+            return self.row_type(node, scope.names, scope.aliases, '')
+        let alias = try self.alias_type(node.value)
+        let name = alias == '' ? node.value : alias
+        let declared = self.protocol_layout(name)
+        if declared is RecordLayout:
+            # An applied alias already supplies the protocol arguments.
+            if alias != '' and node.children.len() == 0 and self.arguments(alias).len() != 0:
+                return Ok(alias)
+            if declared.associated_types.len() != 0:
+                return self.associated_application(node, declared, scope.names, scope.aliases, '')
+            let expected = declared.generics.names.len()
+            let supplied = node.children.len()
+            if expected != supplied:
+                if supplied == 0:
+                    return Err(AnalysisIssue { token: owner, code: 'E0372', message: `Generic protocol bound '{name}' expects {expected} argument(s), got {supplied}` })
+                return Err(AnalysisIssue { token: node.token, code: 'E0372', message: `Generic type '{name}' expects {expected} argument(s), got {supplied}` })
+            let kinds: list[string] = []
+            for argument in node.children:
+                kinds.append(try self.annotation(argument, scope.names, scope.aliases))
+            return Ok(self.apply_type(self.protocol_aliases.get(name, name), kinds))
+        let compound = owner.line == node.token.line and owner.column == node.token.column
+        if (compound and (self.class_types.get(name) is not None or self.contains(name) or
+                          self.enum_type(name) is not None or node.token.kind != 'IDENTIFIER')):
+            return Err(AnalysisIssue { token: node.token, code: 'E0372', message: `Type bound '{type_source(node)}' is not a protocol` })
+        if name == 'UNION':
+            return Err(AnalysisIssue { token: owner, code: 'E0372', message: `Type bound '{type_source(node)}' is not a protocol` })
+        if node.children.len() == 0 and builtin_protocol(name) and (self.prelude.len() == 0 or self.prelude.get(name) is not None):
+            return Ok(name)
+        if name.contains('.') or name in ['Default', 'Parsable', 'Bounded', 'Closeable', 'Iterable', 'Reversible', 'Container', 'Indexable', 'Collection', 'Sequence', 'row']:
+            return Err(AnalysisIssue { token: node.token, code: '', message: '' })
+        if node.children.len() > 0:
+            return Err(AnalysisIssue { token: node.token, code: 'E0361', message: `Unknown generic type '{name}'` })
+        return Err(AnalysisIssue { token: owner, code: 'E0361', message: `Unknown protocol bound '{name}'` })
+
+    pub fn covers(self, kind: string, required: string, active: GenericParameters) -> bool:
+        if kind.slice(0, 1) != '$' or active.bounds.len() == 0:
+            return false
+        let name = kind.slice(1, kind.len())
+        let bounds = active.bounds.get(name)
+        if bounds is list[string]:
+            for bound in bounds:
+                if self.extends_protocol(bound, required):
+                    return true
+                if required == 'Comparable':
+                    let layout = self.protocol_layout(bound)
+                    if layout is RecordLayout and self.is_order_requirement(layout):
+                        return true
+        return false
+
+    fn matches_associated_bound(self, provided: string, expected: string) -> bool:
+        if not expected.contains('.associated') or self.base(provided) != self.base(expected):
+            return false
+        let given = self.arguments(provided)
+        let wanted = self.arguments(expected)
+        if given.len() != wanted.len():
+            return false
+        for index in 0..wanted.len():
+            let required = wanted.get(index)
+            if required != '.associated' and required != given.get(index):
+                return false
+        return true
+
+    pub fn extends_protocol(self, provided: string, expected: string) -> bool:
+        return self.protocol_ancestor(provided, expected) != ''
+
+    fn protocol_ancestor(self, provided: string, expected: string, match_family: bool = false) -> string:
+        let seen: set[string] = {}
+        let pending = [provided]
+        loop pending.len() > 0:
+            let current = pending.pop() ?? provided
+            if current == 'Error' and expected == 'sigil_module_3_std_8_language_4_core___Error' and self.protocol_layout(current) is None:
+                return expected
+            let actual_core = self.core_equality_name(current)
+            let expected_core = self.core_equality_name(expected)
+            if (current == expected or match_family and self.base(current) == expected or
+                self.matches_associated_bound(current, expected) or
+                actual_core != '' and (actual_core == expected_core or actual_core == 'Hashable' and expected_core == 'Equatable')):
+                return current
+            if seen.contains(current):
+                continue
+            seen.add(current)
+            let layout = self.protocol_layout(current)
+            if layout is RecordLayout and layout.parents.len() > 0:
+                let bindings = self.bindings(layout, current)
+                for parent in layout.parents:
+                    pending.append(self.substitute(parent, bindings))
+        return ''
+
+    pub fn infer_protocol_arguments(self, generics: GenericParameters, known: map[string, string], active: GenericParameters) -> None:
+        if known.len() == generics.names.len() or generics.bounds.len() == 0:
+            return
+        for _ in 0..generics.bounds.len():
+            let previous = known.len()
+            for name in generics.names:
+                let actual = known.get(`${name}`, '')
+                if actual == '':
+                    continue
+                # Each protocol may supply a missing argument. Earlier
+                # deductions stay fixed, and validate_bounds checks every
+                # requirement against the completed substitution.
+                for required in generics.bounds.get(name, []):
+                    let kind = self.substitute(required, known)
+                    self.infer_protocol_application(kind, actual, generics, known, active)
+            if known.len() == previous or known.len() == generics.names.len():
+                return
+
+    pub fn infer_protocol_application(self, kind: string, actual: string, scope: GenericParameters,
+                                  known: map[string, string], active: GenericParameters) -> None:
+        if not kind.contains('$') or self.arguments(kind).len() == 0:
+            return
+        let required = self.protocol_layout(kind)
+        if required is not RecordLayout:
+            return
+        let provided = actual.starts_with('$') ? active.bounds.get(actual.slice(1, actual.len()), []) : [actual]
+        let applied = ''
+        for bound in provided:
+            applied := self.protocol_ancestor(bound, required.name, match_family=true)
+            if applied != '':
+                break
+        if applied == '':
+            let part = self.builtin_collection_bound(actual, required.name)
+            if part != '':
+                applied := self.apply_type(required.name, [part])
+        if applied != '':
+            let inferred: map[string, string] = {}
+            let _ = self.infer(kind, applied, known, inferred)
+            for name in scope.names:
+                let key = `${name}`
+                let value = inferred.get(key, '')
+                if value != '' and known.get(key, '') == '':
+                    known.set(key, value)
+            return
+        let concrete = self.class_layouts.get(self.base(actual))
+        if concrete is not ClassLayout:
+            return
+        let substitutions = self.bindings(required, kind)
+        let found: map[string, string] = {}
+        self.infer_class_members(required, concrete, actual, substitutions, known, found)
+        for name in scope.names:
+            let key = `${name}`
+            let value = found.get(key, '')
+            if value != '' and known.get(key, '') == '':
+                known.set(key, value)
+
+    fn infer_class_members(self, required: RecordLayout, concrete: ClassLayout, actual: string,
+                           substitutions: map[string, string], known: map[string, string], found: map[string, string]) -> None:
+        for field in required.fields:
+            for ancestor in concrete.order:
+                let owner = self.class_layouts.get(ancestor)
+                if owner is not ClassLayout:
+                    continue
+                let given = owner.fields.get(field.name)
+                if given is ClassField:
+                    let arguments = self.class_bindings(self.class_as(actual, ancestor))
+                    let wanted = self.substitute(field.kind, substitutions)
+                    let provided = self.substitute(given.kind, arguments)
+                    let _ = self.infer(wanted, provided, known, found)
+                    break
+        for name in required.methods.keys():
+            let expected = required.methods.get(name)
+            if expected is not ClassMethod or expected.is_static or expected.signature.generics.names.len() != 0:
+                continue
+            for ancestor in concrete.order:
+                let owner = self.class_layouts.get(ancestor)
+                if owner is not ClassLayout:
+                    continue
+                let given = owner.methods.get(name)
+                if given is not ClassMethod:
+                    continue
+                if given.is_static or given.signature.generics.names.len() != 0:
+                    break
+                let arguments = self.class_bindings(self.class_as(actual, ancestor))
+                let expected_types = expected.signature.parameter_types
+                let provided_types = given.signature.parameter_types
+                if expected_types.len() != provided_types.len():
+                    break
+                for index in 0..expected_types.len():
+                    let wanted = self.substitute(expected_types.get(index), substitutions)
+                    let provided = self.substitute(provided_types.get(index), arguments)
+                    let _ = self.infer(wanted, provided, known, found)
+                let wanted = self.substitute(expected.signature.return_type, substitutions)
+                let provided = self.substitute(given.signature.return_type, arguments)
+                let _ = self.infer(wanted, provided, known, found)
+                break
+
+    pub fn bounded_field(self, kind: string, field: string, active: GenericParameters) -> string:
+        let bounds = active.bounds.get(kind.slice(1, kind.len()))
+        if bounds is list[string]:
+            for bound in bounds:
+                if bound == 'Error' and field == 'message':
+                    return 'string'
+                let required_layout = self.protocol_layout(bound)
+                if required_layout is RecordLayout:
+                    let entry = required_layout.field(field)
+                    if entry is RecordField:
+                        return self.substitute(entry.kind, self.bindings(required_layout, bound))
+        return ''
+
+    pub fn validate_bounds(self, generics: GenericParameters, bindings: map[string, string], active: GenericParameters, token: Token) -> Option[AnalysisIssue]:
+        if generics.bounds.len() == 0:
+            return None
+        for name in generics.names:
+            let actual = bindings.get(`${name}`, '')
+            let bounds = generics.bounds.get(name)
+            if actual != '' and bounds is list[string]:
+                for bound in bounds:
+                    let required = self.substitute(bound, bindings)
+                    if refinement_storage(actual) != actual and required in ['Addable', 'Subtractable', 'Multipliable', 'Divisible', 'Negatable']:
+                        let shown = self.shown(actual, source_types=true)
+                        return AnalysisIssue { token: token, code: 'E0304',
+                            message: `Type '{shown}' does not conform to protocol '{required}'`,
+                            note: `The result of an operation on two values can break the condition of '{shown}'`,
+                            help: `Use its base type {refinement_storage(actual)} as the type argument` }
+                    let notes: list[string] = []
+                    let reason = self.conformance(actual, required, active, notes=notes)
+                    if reason != '':
+                        if required in ['Addable', 'Subtractable', 'Negatable'] and reason.starts_with('Field '):
+                            let shape = self.get(actual)
+                            if shape is RecordLayout:
+                                let message = `Record '{shape.source_name}' cannot conform to protocol '{required}' with methods`
+                                return AnalysisIssue { token: token, code: 'E0304', message: message }
+                        if self.protocol_layout(actual) is RecordLayout and self.extends_protocol(actual, self.value_protocol_name(required)):
+                            let shown = self.shown(actual, source_types=true)
+                            let name = self.shown(required, source_types=true)
+                            let help = `Provide a type that satisfies protocol '{name}'`
+                            return AnalysisIssue { token: token, code: 'E0304', message: reason, help: help,
+                                note: `A method takes another 'Self', and two values of '{shown}' can have different types` }
+                        if required in ['Cloneable', 'sigil_module_3_std_8_language_4_core___Cloneable']:
+                            let copy = self.clone_problem(actual, active)
+                            if copy is CloneProblem and copy.derived_field and self.class_layouts.get(self.base(actual)) is ClassLayout:
+                                return AnalysisIssue { token: token, code: 'E0304',
+                                    message: `'{self.shown(actual, source_types=true)}' has no 'clone'`,
+                                    note: copy.note, help: copy.help }
+                        if required == 'Hashable' and self.has_core_method(actual, 'equals') and self.root_method(actual, 'hash') is None:
+                            let owner = self.class_layouts.get(self.base(actual))
+                            if owner is ClassLayout:
+                                let declaration = '`fn hash(self) -> int64`'
+                                return AnalysisIssue { token: token, code: 'E0304',
+                                    message: `Protocol 'Hashable' requires method 'hash'`,
+                                    help: `Declare {declaration} in '{owner.node.value}'` }
+                        let owner = self.class_layouts.get(self.base(actual))
+                        if owner is ClassLayout and reason.contains('requires a static method'):
+                            return AnalysisIssue { token: token, code: 'E0304', message: reason,
+                                note: `'{owner.node.value}' has an instance method with this name` }
+                        if owner is ClassLayout and reason.starts_with('Protocol ') and reason.contains(' requires method '):
+                            let protocol_name = self.shown(required, source_types=true)
+                            let operation = protocol_name == 'Comparable' ? 'fn compare(self, other: Self) -> int32' :
+                                            required == 'Cloneable' ? 'fn clone(self) -> Self' : ''
+                            if operation != '':
+                                let advice = ''.join(['Declare `', operation, '` in ', `'{owner.node.value}'`])
+                                return AnalysisIssue { token: token, code: 'E0304', message: reason, help: advice }
+                        if reason.starts_with('Type ') and reason.contains(' does not conform to protocol '):
+                            let name = self.shown(self.base(required), source_types=true)
+                            let shape = self.protocol_layout(required)
+                            if self.enum_type(actual) is EnumLayout and (name == 'Error' or shape is RecordLayout and shape.fields.len() > 0):
+                                let value = self.shown(actual, source_types=true)
+                                return AnalysisIssue { token: token, code: 'E0304', message: reason,
+                                    help: `Keep the {value} in a field of a record that has the fields of the protocol` }
+                            let verb = actual.starts_with('$') ? 'Use' : 'Provide'
+                            return AnalysisIssue { token: token, code: 'E0304', message: reason,
+                                help: `{verb} a type that satisfies protocol '{name}'` }
+                        return AnalysisIssue { token: token, code: 'E0304', message: reason, note: notes.get(0, '') }
+        return None
+
+    # The specialization limit applies to arguments of user declarations.
+    # Built-in containers do not by themselves request any specialization.
+    fn specialization_issue(self, shape: AppliedRecord, token: Token) -> Option[AnalysisIssue]:
+        if shape.depth <= MAX_SPECIALIZATION_DEPTH and shape.parts <= MAX_SPECIALIZATION_PARTS:
+            return None
+        let expanded = false
+        for argument in shape.arguments:
+            if self.specialization_grows(argument):
+                expanded := true
+                break
+        if not expanded:
+            return None
+        let name = ''
+        let place = absent_location(token)
+        let enumeration = self.enum_type(shape.base)
+        let object_type = self.class_layouts.get(shape.base)
+        let layout = self.get(shape.base)
+        if enumeration is EnumLayout and enumeration.variants.len() > 0:
+            name := `{enumeration.source_name}.{enumeration.variants.get(0)}`
+        else if object_type is ClassLayout and object_type.generics.names.len() != 0:
+            name := object_type.node.value
+            if object_type.methods.get('new') is ClassMethod:
+                name := 'new'
+                place := token
+        else if layout is RecordLayout and layout.generics.names.len() != 0:
+            name := layout.source_name
+        if name == '':
+            return None
+        return AnalysisIssue { token: place, code: 'E0379', message: `Generic specialization of '{name}' recursively expands type arguments` }
+
+    pub fn type_bound_issue(self, kind: string, active: GenericParameters, token: Token) -> Option[AnalysisIssue]:
+        if kind == JSON_TYPE:
+            return None
+        if self.applications.len() == 0:
+            return None
+        let shape = self.applications.get(kind)
+        if shape is AppliedRecord:
+            let expansion = self.specialization_issue(shape, token)
+            if expansion is AnalysisIssue:
+                return expansion
+            for argument in shape.arguments:
+                let issue = self.type_bound_issue(argument, active, token)
+                if issue is not None:
+                    return issue
+            if shape.base == WEAK_TYPE:
+                let target = shape.arguments.get(0)
+                if (target != '' and self.class_generics.get(self.base(target)) is None and
+                    not (self.allow_open_weak and target.starts_with('$'))):
+                    let shown = self.shown(target, source_types=true)
+                    return AnalysisIssue { token: token, code: 'E0372',
+                        message: `A Weak refers to an object of a class, not to {shown}`,
+                        help: 'Put the value in a field of a class, and refer to its object' }
+            let enumeration = self.enum_type(shape.base)
+            if enumeration is EnumLayout and enumeration.generics.bounds.len() != 0:
+                let bound: map[string, string] = {}
+                for index in 0..shape.arguments.len():
+                    let argument = shape.arguments.get(index)
+                    if argument != 'Unknown':
+                        let name = enumeration.generics.names.get(index)
+                        bound.set(`${name}`, argument)
+                return self.validate_bounds(enumeration.generics, bound, active, token)
+            let parameters = self.class_generics.get(shape.base)
+            if parameters is GenericParameters and parameters.bounds.len() > 0:
+                return self.validate_bounds(parameters, self.class_bindings(kind), active, token)
+            let protocol_type = self.protocol_layout(shape.base)
+            if protocol_type is RecordLayout and protocol_type.generics.bounds.len() > 0:
+                return self.validate_bounds(protocol_type.generics, self.bindings(protocol_type, kind), active, token)
+            let owner = self.get(shape.base)
+            if owner is RecordLayout:
+                if owner.generics.bounds.len() > 0:
+                    let failure = self.validate_bounds(owner.generics, self.bindings(owner, kind), active, token)
+                    if failure is AnalysisIssue:
+                        return failure
+                if not self.record_unions_supported(kind, {}):
+                    return AnalysisIssue { token: token, code: 'E0381', message: 'Record field cannot store unsupported value ABI' }
+        return None

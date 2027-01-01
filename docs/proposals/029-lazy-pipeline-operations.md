@@ -1,11 +1,13 @@
 ---
 sep: 029
-title: Lazy Pipeline Operations
 status: implemented
 proposed: 2026-09-21
 approved: 2026-09-22
 implemented: 2026-09-29
 superseded-by:
+categories: [collections, errors]
+depends-on: [011, 028]
+related: [022, 041, 105]
 ---
 # Lazy Pipeline Operations
 
@@ -84,6 +86,50 @@ let cursor = records |> transform(normalize)
 let first = to_list(take(cursor, 10))
 let rest = to_list(cursor)       # remaining values from shared cursor
 ```
+
+### Proposed builtin extension
+
+The following forms are proposed. The implemented stages above keep
+their current behavior. No import is required.
+
+| Direct call | Pipe form | Lazy result for sources of T and V |
+| --- | --- | --- |
+| `zip(xs, ys)` | `xs \|> zip(ys)` | `Iterator[tuple[T, V]]` |
+| `zip(xs, ys, f)` | `xs \|> zip(ys, f)` | `Iterator[U]` for a callback taking T and V and returning U |
+
+Each argument can independently be a supported concrete source or an
+iterator. Create a fresh cursor for each concrete argument and share
+existing cursors. Resolve arity after pipe insertion. A third argument
+must be a binary callback, never a third source. Apply the same inference
+and effect rules as lazy `transform`. A returned Result remains data.
+
+Pull nothing on construction or under `take(0)`. For each request pull
+left, then right. Stop at the shorter input. If the left ends or fails,
+leave the right untouched. If the right ends or fails, release the already
+consumed left item. Preserve the first error through the shared cursor.
+Yield a pair or call the callback once per complete pair. Use constant
+scratch space and release both cursors on final drop.
+
+```sigil
+fn multiply(price: int32, count: int32) -> int32 & {}:
+    return price * count
+
+fn main() -> Result[None, PipelineError]:
+    let prices = [3, 5, 7]
+    let counts = [2, 4]
+    print(try to_list(zip(prices, counts)))  # [(3, 2), (5, 4)]
+    print(try to_list(prices |> zip(counts, multiply)))  # [6, 20]
+    return Ok(None)
+```
+
+Test both spellings with unequal lengths, empty sources, errors on either
+side and early termination. Passing the same cursor twice pairs successive
+items. A cursor over [1, 2, 3] yields only (1, 2) and consumes 3 on the
+final request. Verify that a third collection produces a callback diagnostic.
+
+[SEP-105](105-matrix-scalar-mapping.md) also proposes indexed
+`itransform` and eager matrix overloads. Matrix `zip` requires a callback
+and broadcasts both shapes. The lazy rules below apply to iterator sources.
 
 ## Semantics
 
@@ -208,7 +254,7 @@ before the trap; it is not silently converted to `PipelineError`.
 - Propagate any callback `Result` automatically: rejected without Union/error
   composition and explicit user intent.
 
-## Open questions
+## Related contracts
 
 - SEP 028 defines the internal pull and ownership contract; SEP 018 defines
   `PipelineError` and native observation.
@@ -232,3 +278,21 @@ runtime failures, not pipeline errors.
 - [Result and Try](018-result-and-try.md)
 - [Language guide](../lang/README.md)
 - [SEP index](README.md#sep-index)
+
+## Revision history
+
+### Update — 2026-12-28
+
+- Recorded pipe forwarding and iterator consumption as the basis for lazy stages.
+- Removed the redundant frontmatter title so the index uses the document heading.
+
+### Update — 2026-12-29
+
+- Linked the proposed SEP-105 overloads to distinguish eager matrix
+  evaluation from the implemented lazy iterator contract.
+- Defined both lazy `zip` forms here so pair creation and combination
+  share one cursor contract without a separate library alias.
+
+### Update — 2026-12-30
+
+- Renamed a section that holds no open question.

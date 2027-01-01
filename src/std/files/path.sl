@@ -15,10 +15,25 @@ export fn join(first: string, second: string) -> string:
     return `{first}/{second}`
 
 export fn join_all(parts: list[string]) -> string:
-    let whole = ''
-    for part in parts:
-        whole := join(whole, part)
+    if parts.len() == 0:
+        return ''
+    let whole = parts.get(0)
+    for index in 1..parts.len():
+        whole := join(whole, parts.get(index))
     return whole
+
+# Join the parts that `parts` gave, or a list with the same shape: at most one '/' at the start, no empty part.
+pure fn assembled(found: list[string]) -> string:
+    if found.len() == 0:
+        return ''
+    if found.get(0) == '/':
+        if found.len() == 1:
+            return '/'
+        let rest: list[string] = []
+        for index in 1..found.len():
+            rest.append(found.get(index))
+        return `/{'/'.join(rest)}`
+    return '/'.join(found)
 
 export fn parts(path: string) -> list[string]:
     let found: list[string] = []
@@ -30,28 +45,44 @@ export fn parts(path: string) -> list[string]:
     return found
 
 export fn name(path: string) -> string:
-    let last = parts(path).pop() ?? ''
-    return last == '/' ? '' : last
+    let end = path.len()
+    loop end > 0 and path.slice(end - 1, end) == '/':
+        end -= 1
+    if end == 0:
+        return ''
+    let trimmed = path.slice(0, end)
+    return match trimmed.find_last('/'):
+        None => trimmed
+        index: int64 => trimmed.slice(index + 1)
+
+pure fn only_dots(text: string) -> bool:
+    for letter in text:
+        if letter != c'.':
+            return false
+    return true
+
+# The extension of a name that has no slash, or ''.
+pure fn extension_of(whole: string) -> string:
+    return match whole.find_last('.'):
+        None => ''
+        index: int64 => index == 0 or only_dots(whole.slice(0, index)) ? '' : whole.slice(index)
 
 export fn extension(path: string) -> string:
-    let pieces = name(path).split('.')
-    let last = pieces.pop() ?? ''
-    # The dots that start a hidden name, or make up '..', do not start an extension.
-    return ''.join(pieces) == '' ? '' : `.{last}`
+    return extension_of(name(path))
 
 export fn stem(path: string) -> string:
     let whole = name(path)
-    if extension(whole) == '':
+    if extension_of(whole) == '':
         return whole
-    let pieces = whole.split('.')
-    pieces.pop()
-    return '.'.join(pieces)
+    return match whole.find_last('.'):
+        None => whole
+        index: int64 => whole.slice(0, index)
 
 export fn parent(path: string) -> string:
     let found = parts(path)
     if found.len() > 1 or not is_absolute(path):
         found.pop()
-    return found.len() == 0 ? '.' : join_all(found)
+    return found.len() == 0 ? '.' : assembled(found)
 
 export fn with_extension(path: string, extension: string) -> string:
     let found = parts(path)
@@ -61,7 +92,7 @@ export fn with_extension(path: string, extension: string) -> string:
     found.pop()
     let dot = extension == '' or extension.starts_with('.') ? '' : '.'
     found.append(`{start}{dot}{extension}`)
-    return join_all(found)
+    return assembled(found)
 
 export fn normalize(path: string) -> string:
     let kept: list[string] = []
@@ -72,7 +103,7 @@ export fn normalize(path: string) -> string:
                 kept.pop()
         else if part != '.':
             kept.append(part)
-    return kept.len() == 0 ? '.' : join_all(kept)
+    return kept.len() == 0 ? '.' : assembled(kept)
 
 export fn relative(path: string, base: string) -> Option[string]:
     if is_absolute(path) != is_absolute(base):
@@ -92,7 +123,7 @@ export fn relative(path: string, base: string) -> Option[string]:
     for i in shared..target.len():
         if target.get(i) != '.':
             steps.append(target.get(i))
-    return steps.len() == 0 ? '.' : join_all(steps)
+    return steps.len() == 0 ? '.' : assembled(steps)
 
 export fn absolute(path: string) -> Result[string, IoError]:
     if is_absolute(path):

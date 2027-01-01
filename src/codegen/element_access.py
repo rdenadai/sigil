@@ -148,6 +148,19 @@ def _is_null(builder: ir.IRBuilder, collection: ir.Value) -> ir.Value:
     return builder.icmp_unsigned("==", collection, ir.Constant(_POINTER, None), name="is_null")
 
 
+# The storage of `sigil_string` in containers_internal.h: the bytes, the byte length, the scalar length, the
+# reference count and the storage kind. The program reads the bytes and their length when it walks a text.
+# tests/e2e/test_native_element_storage.py compares this layout with the C structure, as it does for HEADERS.
+STRING_HEADER = ir.LiteralStructType([_POINTER, _LENGTH, _LENGTH, _LENGTH, _FLAG])
+STRING_FIELDS = {"bytes": 0, "byte_length": 1}
+
+
+def string_field(builder: ir.IRBuilder, text: ir.Value, name: str) -> ir.Value:
+    """The address of a field of the storage of a text."""
+    header = builder.bitcast(text, STRING_HEADER.as_pointer())
+    return builder.gep(header, (_FIELD(0), _FIELD(STRING_FIELDS[name])), inbounds=True)
+
+
 def _field(builder: ir.IRBuilder, collection: ir.Value, owner: str, name: str) -> ir.Value:
     header = builder.bitcast(collection, HEADERS[owner].as_pointer())
     return builder.gep(header, (_FIELD(0), _FIELD(FIELDS[owner][name])), inbounds=True)

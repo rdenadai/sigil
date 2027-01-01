@@ -5,12 +5,11 @@ from __future__ import annotations
 import os
 import signal
 import subprocess
-import sys
 from pathlib import Path
 
 import pytest
 
-from tests.e2e.native_harness import E2E_SKIP, ROOT, compile_program
+from tests.e2e.native_harness import E2E_SKIP, compiler_command, ROOT, compile_program
 
 pytestmark = [pytest.mark.e2e, E2E_SKIP]
 
@@ -20,7 +19,7 @@ def test_script_runs_from_its_own_directory(tmp_path: Path) -> None:
     environment = {**os.environ, "PYTHONPATH": str(ROOT)}
 
     result = subprocess.run(
-        [sys.executable, "-m", "src.cli", "script.sl", "--", "--flag"],
+        [*compiler_command(), "script.sl", "--", "--flag"],
         cwd=tmp_path,
         env=environment,
         capture_output=True,
@@ -37,7 +36,7 @@ def test_script_runs_from_its_own_directory(tmp_path: Path) -> None:
 def test_concurrent_runs_of_one_script_all_succeed(tmp_path: Path) -> None:
     (tmp_path / "script.sl").write_text("fn main():\n    print('hello')\n")
     environment = {**os.environ, "PYTHONPATH": str(ROOT)}
-    command = [sys.executable, "-m", "src.cli", "script.sl"]
+    command = [*compiler_command(), "script.sl"]
     runs = [
         subprocess.Popen(
             command, cwd=tmp_path, env=environment, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True
@@ -54,7 +53,7 @@ def test_signal_exit_status_follows_the_shell_convention(tmp_path: Path) -> None
     )
     environment = {**os.environ, "PYTHONPATH": str(ROOT)}
     result = subprocess.run(
-        [sys.executable, "-m", "src.cli", "trap.sl"],
+        [*compiler_command(), "trap.sl"],
         cwd=tmp_path,
         env=environment,
         capture_output=True,
@@ -80,3 +79,48 @@ def test_missing_library_is_a_link_error(tmp_path: Path) -> None:
     assert result.returncode != 0
     assert "sigil_missing_library" in result.stderr
     assert "--- stderr ---" in result.stderr
+
+
+@pytest.mark.parametrize("command", ["run", "build"])
+def test_script_cannot_replace_its_own_source(tmp_path: Path, command: str) -> None:
+    source = tmp_path / "tool"
+    original = "fn main():\n    print(42)\n"
+    source.write_text(original)
+    result = subprocess.run(
+        [*compiler_command(), command, "--build-dir", str(tmp_path), str(source)],
+        cwd=ROOT,
+        capture_output=True,
+        text=True,
+        timeout=60,
+    )
+    assert source.read_text() == original
+    assert result.returncode == 1
+    assert "would overwrite the source file" in result.stderr
+
+
+def test_script_preserves_symlinked_executable(tmp_path: Path) -> None:
+    source = tmp_path / "tool.sl"
+    source.write_text("fn main():\n    print(42)\n")
+    destination = tmp_path / "build" / "tool"
+    destination.parent.mkdir()
+    destination.symlink_to(source)
+    result = subprocess.run([*compiler_command(), str(source)], cwd=ROOT, capture_output=True, text=True, timeout=60)
+    assert destination.is_symlink()
+    assert result.returncode == 1
+    assert "symlinked artifact" in result.stderr
+
+
+def test_extensionless_script_forwards_arguments_without_shadowing_commands(tmp_path: Path) -> None:
+    script = tmp_path / "tool"
+    script.write_text("import std.system.env as env\nfn main():\n    for arg in env.args():\n        print(arg)\n")
+    (tmp_path / "run").write_text("fn main():\n    print('shadow')\n")
+    for prefix in ([], ["run"]):
+        result = subprocess.run(
+            [*compiler_command(), *prefix, "tool", "--", "two words", "--verbose"],
+            cwd=tmp_path,
+            env={**os.environ, "PYTHONPATH": str(ROOT)},
+            capture_output=True,
+            text=True,
+            timeout=60,
+        )
+        assert (result.returncode, result.stdout, result.stderr) == (0, "two words\n--verbose\n", "")

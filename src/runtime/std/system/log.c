@@ -87,7 +87,13 @@ sigil_string *sigil_log_now(void) {
 /* The descriptor for the next line. Another program can have moved the file away, and then a new one begins. */
 static int target(void) {
     struct stat open_one, named;
-    if (path == NULL) return STDERR_FILENO;
+    if (path == NULL || strcmp(path, "/dev/stderr") == 0) return STDERR_FILENO;
+    /* The standard output is open already. A second opening of a redirected file writes at a place of its own, over
+     * the text of print, and a socket cannot be opened by its name. */
+    if (strcmp(path, "/dev/stdout") == 0) {
+        fflush(stdout); /* the text of print from before this line comes first */
+        return STDOUT_FILENO;
+    }
     if (file >= 0 && fstat(file, &open_one) == 0 && stat(path, &named) == 0 && open_one.st_dev == named.st_dev &&
         open_one.st_ino == named.st_ino) {
         return file;

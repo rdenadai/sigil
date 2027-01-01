@@ -39,8 +39,20 @@ RESERVED_FEATURES: dict[str, set[str]] = {
     "04-expert/25-macros.sl": {"MACRO", "QUOTE"},
 }
 
+# Examples with syntax that only the compiler written in Sigil reads: `A | B` in a type (SEP-119).
+# The native tests run these programs.
+NATIVE_SYNTAX = {"03-advanced/15j-union-syntax.sl"}
+
+# Examples of features that only the compiler written in Sigil has. The native tests run these programs.
+NATIVE_FEATURES = {"02-intermediate/24f-byte-matrices.sl": "byte matrices of the Sigil compiler"}
+
 # Map example paths to reasons for known gaps after parsing.
-SEMANTIC_FAILURES: dict[str, str] = {}
+SEMANTIC_FAILURES: dict[str, str] = {
+    **NATIVE_FEATURES,
+    # SEP-123 is in the native compiler only; tests/frontend/test_native_injection.py runs both.
+    "02-intermediate/42-injection.sl": "the reference compiler has no `@inject`",
+    "04-expert/21q-async-injection.sl": "the reference compiler has no `@inject`",
+}
 
 # Each reason quotes the CodegenError message the example must stop with.
 CODEGEN_FAILURES: dict[str, str] = {}
@@ -52,7 +64,10 @@ class _ExpectedExampleFailure(Exception):
 
 def _example_cases(stage: str) -> list[pytest.param]:
     failures_by_stage = {
-        "parse": dict.fromkeys(RESERVED_FEATURES, "reserved syntax"),
+        "parse": {
+            **dict.fromkeys(RESERVED_FEATURES, "reserved syntax"),
+            **dict.fromkeys(NATIVE_SYNTAX, "union bar syntax of the Sigil compiler"),
+        },
         "semantic": SEMANTIC_FAILURES,
         "codegen": CODEGEN_FAILURES,
     }
@@ -92,12 +107,14 @@ def _is_macro_recovery_error(error: BaseException) -> bool:
     )
 
 
-def _parse_example(path: Path, reserved_tokens: set[str] | None = None):
+def _parse_example(path: Path, reserved_tokens: set[str] | None = None, native_syntax: bool = False):
     src = path.read_text(encoding="utf-8").splitlines()
     parser = Parser(Lexer(filename=str(path), lines=src).tokenize())
     try:
         return parser.parse()
     except ExceptionGroup as errors:
+        if native_syntax and all(isinstance(error, ParserError) and error.type == "|" for error in errors.exceptions):
+            raise _ExpectedExampleFailure from errors
         if reserved_tokens and any(_rejects_reserved_token(error, reserved_tokens) for error in errors.exceptions):
             if all(
                 _rejects_reserved_token(error, reserved_tokens)
@@ -118,7 +135,8 @@ def _example_graph(path: Path):
 
 @pytest.mark.parametrize("path", _example_cases(stage="parse"))
 def test_example_parses(path: Path) -> None:
-    _parse_example(path, RESERVED_FEATURES.get(path.relative_to(EXAMPLES_DIR).as_posix()))
+    case_id = path.relative_to(EXAMPLES_DIR).as_posix()
+    _parse_example(path, RESERVED_FEATURES.get(case_id), case_id in NATIVE_SYNTAX)
 
 
 @pytest.mark.parametrize("path", _example_cases(stage="semantic"))

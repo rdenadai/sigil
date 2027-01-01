@@ -5,6 +5,9 @@ proposed: 2026-09-11
 approved: 2026-09-11
 implemented: 2026-09-14
 superseded-by:
+categories: [fundamentals, collections]
+depends-on: [003]
+related: [006, 028]
 ---
 # Ranges
 
@@ -77,3 +80,9 @@ let is_month = number in 1..=12
 
 - [Control flow](006-control-flow.md) for `for` syntax.
 - [Operators](004-operators.md) for precedence and assignment.
+
+## Revision history
+
+### Update — 2026-12-28
+
+- Linked ranges to their scalar foundation and to their use in loops and iterators.

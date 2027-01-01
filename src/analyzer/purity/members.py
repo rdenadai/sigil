@@ -14,6 +14,7 @@ from src.analyzer.purity.facts import (
     BOUND_CALL,
     EXTERNAL,
     PROMISE,
+    Facts,
     UNKNOWN,
     signature_of,
 )
@@ -30,6 +31,7 @@ from src.analyzer.types import (
     ProtocolType,
     SemanticType,
     TypeParameterType,
+    UnknownType,
 )
 from src.parser.schema import ASTNode, ASTType
 
@@ -346,6 +348,26 @@ class MemberScannerMixin:
         for base in self.program.order(owner) if owner is not None else ():
             if (fields := self.program.class_unit(base)) is not None:
                 self.apply_structure(self.program.facts(fields), {"self": created})
+
+    def remove_constructor_promises(
+        self: Any, facts: Facts, unit: Any, node: ASTNode, bindings: dict[str, SemanticType]
+    ) -> None:
+        """A call through a pure base sees an override after construction erased its class arguments."""
+        base = self.home._called_methods.get(id(node))
+        if base is None or not signature_of(base).pure or base.is_static or node.metadata.get("super_class"):
+            return
+        holder = self.program.owner_of_function(unit)
+        if holder is None or base.name not in self.program.promised_methods(holder):
+            return
+        method = holder.methods.get(base.name)
+        if method is None or method is base or self.program.unit(method) is not unit or not signature_of(method).pure:
+            return
+        # keep_promises checks exactly these obligations at each construction. Method arguments,
+        # aliases and writes still belong to the call. Only edit the fresh copy from Facts.promised.
+        for fact in list(facts.found):
+            if fact[0] == PROMISE and fact[1] in holder.type_parameters and fact[1] not in method.type_parameters:
+                if isinstance(bindings.get(fact[1]), UnknownType):
+                    del facts.found[fact]
 
     def keep_promises(self: Any, symbol: ClassSymbol, kind: Any, node: ASTNode) -> None:
         """Check the type arguments of an object for the methods that are pure because a base class says so."""

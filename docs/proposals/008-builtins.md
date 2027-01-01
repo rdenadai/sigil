@@ -5,6 +5,9 @@ proposed: 2026-09-14
 approved: 2026-09-14
 implemented: 2026-09-23
 superseded-by:
+categories: [fundamentals]
+depends-on: [003]
+related: [007, 058]
 ---
 # Built-in Functions
 
@@ -247,8 +250,11 @@ fn main() -> None:
 - `abs(x)` and `range(x)` do not accept a value whose type is a type parameter
   (`E0307`), and `min` and `max` accept one only with a bound that has an order. `print(value)` and `len(values)` in a generic
   function work.
-- A class cannot be a source of `iter` or `for`. A generator
+- A class is a source of `iter` and `for` when it has `iter(self) -> Iterator[T]`
+  ([SEP-058](058-core-protocols.md#iteration)). A generator
   ([SEP-041](041-generators-and-yield.md)) gives an `Iterator[T]` from code.
+- Accepted, not implemented: with [SEP-095](095-complex-numbers-as-elements.md), `abs` of a `complex` gives a `float64`, and a
+  `complex` division by zero no longer ends the program. Today `abs` preserves the argument type.
 - `assert <condition>, <message>` — a custom message form is not yet
   parsed; the runtime reports the assertion's source text instead.
 - Range struct is opaque and codegen-defined; programs cannot
@@ -263,3 +269,15 @@ fn main() -> None:
 - [Collections](009-collections.md) for the
   collection methods (`append`, `len`, `get`) that live on the
   collection values rather than as standalone builtins.
+
+## Revision history
+
+### Update — 2026-12-28
+
+- Recorded the primitive types used by built-ins and linked the core protocol
+  definitions.
+
+### Update — 2026-12-30
+
+- Corrected the iteration rule for classes to match SEP-058.
+- Linked the accepted `abs` and division changes of SEP-095.

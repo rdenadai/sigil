@@ -16,7 +16,7 @@ import pytest
 
 from src.properties.process import property_process
 from src.properties.runner import PropertySettings, run_property
-from tests.e2e.native_harness import E2E_SKIP, ROOT
+from tests.e2e.native_harness import E2E_SKIP, ROOT, compiler_command
 from tests.e2e.properties.programs import property_binary, results
 
 pytestmark = [pytest.mark.e2e, E2E_SKIP]
@@ -84,8 +84,16 @@ def test_a_case_ends_with_its_runner(tmp_path: Path, build_folder: Path, number:
     program.write_text("test 'endless'(number: int32):\n    loop true:\n        continue\n")
     folder = tmp_path / "temporary"
     folder.mkdir()
+    # The native runner keeps its status in the private build workspace.
+    # A killed runner can leave it behind, so isolate each native invocation.
+    standalone = bool(os.environ.get("SIGIL_STANDALONE_E2E"))
+    if standalone:
+        build_folder = tmp_path / "build"
+    workspace = build_folder if standalone else folder
+    pattern = ".sigil-build-*" if standalone else "sigil-property-*"
+    status = "property-status" if standalone else "status"
     runner = subprocess.Popen(
-        [sys.executable, "-m", "src.main", str(program), "--test", "--build-dir", str(build_folder)],
+        [*compiler_command(legacy=True), str(program), "--test", "--build-dir", str(build_folder)],
         cwd=ROOT,
         env={**os.environ, "TMPDIR": str(folder)},
         stdout=subprocess.DEVNULL,
@@ -97,22 +105,30 @@ def test_a_case_ends_with_its_runner(tmp_path: Path, build_folder: Path, number:
         deadline = time.monotonic() + 60
         while case is None and time.monotonic() < deadline:
             time.sleep(0.02)
-            if any(folder.glob("sigil-property-*/status")):
+            if any(workspace.glob(f"{pattern}/{status}")):
                 case = next(map(int, children.read_text().split()), None)
         assert case is not None
         runner.send_signal(number)
         runner.wait(10)
+        assert runner.returncode == (-number if number == signal.SIGKILL else 128 + number)
         deadline = time.monotonic() + 5
         while is_running(case) and time.monotonic() < deadline:
             time.sleep(0.02)
         assert not is_running(case)
         # Nothing can clean up after SIGKILL.
-        assert number == signal.SIGKILL or not list(folder.glob("sigil-property-*"))
+        assert number == signal.SIGKILL or not list(workspace.glob(pattern))
     finally:
         runner.kill()
         runner.wait()
         if case is not None and is_running(case):
             os.kill(case, signal.SIGKILL)
+
+
+def test_property_cache_lookup_leaves_no_extra_build_workspace(tmp_path: Path) -> None:
+    # Without an explicit seed the runner consults the replay cache.
+    passed = results(tmp_path, "test 'ok'(n: int32):\n    assert n == n\n", seed=None)["ok"]
+    assert passed["status"] == "pass", passed
+    assert not list((tmp_path / "build").glob(".sigil-build-*"))
 
 
 def test_the_choices_of_an_endless_generator_have_a_limit(tmp_path: Path) -> None:

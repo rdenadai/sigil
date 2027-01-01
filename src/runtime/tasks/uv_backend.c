@@ -1,4 +1,5 @@
 #define _DEFAULT_SOURCE
+#include "../portability.h"
 #include "tasks.h"
 
 #include "../runtime_internal.h"
@@ -16,13 +17,13 @@
 
 /* The loop of this thread, or NULL. A worker that traps in a callback leaves it as it is, so it cannot be a part of
  * the thread. */
-static _Thread_local uv_loop_t *loop;
+static SIGIL_THREAD_LOCAL uv_loop_t *loop;
 /* libuv runs, so the code that runs now is a callback. */
-static _Thread_local uint8_t running;
+static SIGIL_THREAD_LOCAL uint8_t running;
 /* One for the streams, one for the listeners, one for the child processes, one for the workers, one for the
  * end of a service. */
 enum { CLOSERS = 5 };
-static _Thread_local void (*close_open_handles[CLOSERS])(void);
+static SIGIL_THREAD_LOCAL void (*close_open_handles[CLOSERS])(void);
 
 static void run_loop(uv_run_mode mode) {
     running = 1;

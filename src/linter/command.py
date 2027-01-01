@@ -16,7 +16,8 @@ from src.linter.cycles import cycle_findings
 from src.linter.fix import fix_calls, fix_imports
 from src.linter.rules import COMPTIME_CANDIDATE, PURE_CANDIDATE, LintDiagnostic
 from src.linter.scopes import mark_variants, name_findings
-from src.linter.structure import sql_findings, structure_findings
+from src.linter.recursion import recursion_findings
+from src.linter.structure import server_print_findings, sql_findings, structure_findings
 from src.main import MAX_INPUT_BYTES
 from src.packages import load_packages
 from src.module_compiler import analyze_module_graph
@@ -78,6 +79,8 @@ def lint_source(source: str, display: str, source_path: Path, config: LintConfig
         return errors
     allowed = suppressions(lines)
     found = [*name_findings(program, lines), *structure_findings(program, lines), *sql_findings(analyzed["body"])]
+    found += recursion_findings(analyzed["body"])
+    found += server_print_findings(analyzed["body"])
     found += cycle_findings(analyzed["body"], analyses[graph.root_name]["node_types"])
     if config.level(PURE_CANDIDATE.name) != "allow":
         found += [pure_candidate(node) for node in analyses[graph.root_name]["purity"].candidates()]

@@ -308,7 +308,7 @@ fn fits(text: string) -> bool:
 # The size at the start of the line counts its own digits too.
 fn line_of(name: string, value: string) -> string:
     let rest = ` {name}={value}\n`
-    let bytes = encoding.utf8(rest).len()
+    let bytes = encoding.utf8_len(rest)
     let size = bytes + string(bytes).len()
     if string(size).len() != string(bytes).len():
         size += 1

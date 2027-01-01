@@ -22,6 +22,16 @@ class OperatorsCodegenMixin:
         proven: Collection[str] = (),
     ) -> ir.Value:
         """`proven` has the names of the traps that cannot happen, as `--verify=remove` finds them."""
+        if signed and operator in ("//", "%") and isinstance(right, ir.Constant):
+            divisor = right.constant
+            if isinstance(divisor, int) and 0 < divisor < 1 << (right.type.width - 1) and divisor.bit_count() == 1:
+                # An arithmetic shift rounds down even for negative dividends. The discarded
+                # bits are the nonnegative remainder. Neither operation can trap here.
+                if operator == "%":
+                    return self._builder.and_(left, ir.Constant(left.type, divisor - 1), name="floor_remainder")
+                shift = ir.Constant(left.type, divisor.bit_length() - 1)
+                return self._builder.ashr(left, shift, name="floor_quotient")
+
         zero = ir.Constant(right.type, 0)
         if "zero" not in proven:
             self._trap_if(self._builder.icmp_signed("==", right, zero), "division_by_zero")  # type: ignore[attr-defined]

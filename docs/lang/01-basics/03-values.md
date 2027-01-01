@@ -63,8 +63,8 @@ lose information. See
   that overflows gives infinity, so `3e38 * 10.0` prints `inf`.
 - An integer literal also takes a narrower declared type when it fits, so
   `tiny(-128)` works for an `int8` parameter. This holds for arguments,
-  returned values, defaults, fields, and collection elements. `byte` takes only
-  byte literals.
+  returned values, defaults, fields, and collection elements. A `byte` also takes
+  one from `0` to `255`, as in `let c: byte = 255`; another integer needs `byte(x)`.
 - `char` is one Unicode scalar value. String loops bind `char`; use
   `int32(c)` or `int64(c)` for its code point. `byte(c)` traps when the code
   point is above `255`. See [casts](09-casts.md#characters).

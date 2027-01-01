@@ -19,6 +19,8 @@ ADDED_BOUND = "added_bound"
 
 def bound_text(bound: str | ASTNode | None) -> str | None:
     """Write a bound as text, so that the same bound of two declarations compares equal."""
+    if isinstance(bound, ASTNode) and bound.type == ASTType.BOUND_LIST:
+        return " & ".join(map(type_text, bound.children))
     return type_text(bound) if isinstance(bound, ASTNode) else bound
 
 

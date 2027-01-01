@@ -5,6 +5,9 @@ proposed: 2026-12-25
 approved: 2026-12-25
 implemented: 2026-12-25
 superseded-by:
+categories: [concurrency]
+depends-on: [040]
+related: [068, 069]
 ---
 # Groups of Tasks
 
@@ -154,3 +157,10 @@ before it runs has not seen its work yet, and leaves such a Task alone.
 - [SEP-040: Concurrent Executor and Async I/O](040-concurrent-executor-and-async-io.md)
 - [SEP-068: Time Limits](068-time-limits.md)
 - [SEP-069: Stopping a Service](069-stopping-a-service.md)
+
+## Revision history
+
+### Update — 2026-12-28
+
+- Linked task groups to the executor, deadlines and shutdown. Moved the index entry
+  after SEP-092.

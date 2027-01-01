@@ -5,6 +5,9 @@ proposed: 2026-10-08
 approved: 2026-12-18
 implemented: 2026-12-22
 superseded-by:
+categories: [concurrency, system]
+depends-on: [023]
+related: [044, 056, 064, 093]
 ---
 # Concurrent Executor and Async I/O
 
@@ -530,3 +533,10 @@ runs end to end.
 - [Modules and Imports](013-modules.md)
 - [Result and Try](018-result-and-try.md)
 - [Generators and Yield](041-generators-and-yield.md)
+
+## Revision history
+
+### Update — 2026-12-28
+
+- Linked the executor to async functions and its users in processes, files, networking
+  and task groups.

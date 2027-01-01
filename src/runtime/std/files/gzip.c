@@ -110,6 +110,10 @@ static sigil_list *run(stream *used, const sigil_list *data, int flush, const si
     } while (used->problem == NO_PROBLEM && (zlib->avail_out == 0 || zlib->avail_in > 0 || waiting > 0));
     zlib->next_in = NULL; /* the list can go away */
     if (used->problem != NO_PROBLEM) found.length = 0;
+    if (found.length != 0 && found.length <= capacity / 2) {
+        uint8_t *packed = realloc(found.bytes, found.length);
+        if (packed != NULL) found.bytes = packed;
+    }
     return sigil_file_bytes_list(byte_ops, &found);
 }
 

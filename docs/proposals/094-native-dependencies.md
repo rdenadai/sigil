@@ -5,6 +5,9 @@ proposed: 2026-12-26
 approved: 2026-12-26
 implemented:
 superseded-by:
+categories: [toolchain, system]
+depends-on: []
+related: [038, 072, 078, 084]
 ---
 
 # External Native Dependencies
@@ -19,10 +22,9 @@ message. For the others the compiler prints the whole output of the C
 preprocessor. A program with `async fn main` and no `uv.h` gives 41,674 lines,
 and the cause is in the last five.
 
-Fourier transforms ([#665](https://git.rdenadai.dev/rdenadai/sigil/issues/665)),
-BLAS ([#666](https://git.rdenadai.dev/rdenadai/sigil/issues/666)) and LAPACK
-([#667](https://git.rdenadai.dev/rdenadai/sigil/issues/667)) will add more
-libraries. All of them get one way to be found and one message.
+All of them get one way to be found and one message. The numeric work of
+[SEP-096](096-fourier-transforms.md), [SEP-097](097-fast-matrix-products.md) and
+[SEP-098](098-decompositions.md) is written in Sigil and adds no library.
 
 ## Messages
 
@@ -60,7 +62,7 @@ One internal table has an entry for each library:
 
 The compiler looks in this order:
 
-1. the options of the user, such as `--link-arg` and `-L`;
+1. the options of the user, such as `--link-arg` and `--link-search`;
 2. `pkg-config`, when it is installed and knows the library;
 3. the default paths of the C compiler.
 
@@ -71,10 +73,13 @@ no option or variable of its own for that.
 Before it compiles the C runtime, the build checks the header and its version
 with one small C file. When the build links, the check links that file too, with
 one function of the library: a header alone does not prove that the library is
-there, or that a BLAS has the C interface. The message then says that the library
+there. The message then says that the library
 is missing, and not the header. It checks only the libraries that the program
 uses, so a program without a database never needs SQLite. The check never runs
 the file that it makes.
+
+A library that is there but lacks a function that Sigil needs gets a message of its own: it says that the
+library was found but cannot be used, and shows the error of the tool.
 
 When several features of a program need the same library, the message names one.
 
@@ -87,7 +92,7 @@ When several features of a program need the same library, the message names one.
 | Cache of the search | none: it is short, and it runs only for what the program uses. The cache of the runtime objects stays as it is |
 | A command that checks the machine (`sigil doctor`) | not now |
 | Tools: C compiler, LLVM, solvers | they keep their own messages, which are short already |
-| Libraries loaded while the program runs | none exists, so there is no rule for them yet |
+| Libraries loaded while the program runs | only `libcrypto`, for [archive passwords](#archive-passwords). It is outside this table and keeps its own error |
 
 ## When the program runs
 
@@ -100,11 +105,20 @@ which library.
 A static library of Sigil (`--emit=staticlib`) does not contain them either: the
 C program that links it adds them.
 
+### Archive passwords
+
+A program with `std.files.archive` does not link OpenSSL, and builds without its
+headers. The first password loads the crypto library of the system:
+`libcrypto.so.3` or `libcrypto.so.1.1`, and on macOS `libcrypto.3.dylib`, also
+from Homebrew. Without it, the call returns an `ArchiveError` whose message says
+what to install. TLS and password hashing are different: they link OpenSSL, and
+need version 3 with its headers and `pkg-config` to build
+([SEP-072](072-tls.md), [SEP-084](084-digests-and-passwords.md)).
+
 ## Licenses
 
 Sigil has the MIT license, and external libraries keep their own. The guide names
-the license of each library in the same table. FFTW is GPL, version 2 or later, or
-commercial. Its SEP says what that means for a program that uses it.
+the license of each library in the same table.
 
 ## Tests
 
@@ -130,3 +144,15 @@ commercial. Its SEP says what that means for a program that uses it.
 - [SEP-059: Numeric Matrices](059-numeric-matrices.md)
 - [SEP-089: Linear Algebra](089-linear-algebra.md)
 - [SEP index](README.md)
+
+## Revision history
+
+### Update — 2026-12-28
+
+- Linked native dependency discovery to the FFI, TLS, SQLite and security modules.
+
+### Update — 2026-12-30
+
+- Removed FFTW, BLAS and LAPACK as reasons: SEP-096 to SEP-098 are written in Sigil.
+- Documented the crypto library that archive passwords load while the program runs, and named the `--link-search` flag.
+- A library that is found but lacks a needed function has its own message.

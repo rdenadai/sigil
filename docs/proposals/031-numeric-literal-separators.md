@@ -5,6 +5,9 @@ proposed: 2026-09-22
 approved: 2026-09-23
 implemented: 2026-09-28
 superseded-by:
+categories: [fundamentals]
+depends-on: [003]
+related: [020]
 ---
 # Numeric Literal Separators
 
@@ -108,3 +111,9 @@ numeric values. Invalid placement uses the existing lexer syntax error.
 - [Custom Numeric Literals](020-custom-numeric-literals.md)
 - [Language reference](../lang/README.md)
 - [SEP index](README.md#sep-index)
+
+## Revision history
+
+### Update — 2026-12-28
+
+- Linked numeric separators to primitive literals and custom numeric syntax.

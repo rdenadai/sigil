@@ -26,6 +26,7 @@ Designs without a guide page are in the
 | [Chained comparisons, `a < b < c`](01-basics/05-operators.md) | [032](../proposals/032-chained-comparisons.md) | [`09-chained-comparisons.sl`](../examples/01-basics/09-chained-comparisons.sl) | implemented |
 | [`if`, `loop`, `for`](01-basics/06-control-flow.md) | [006](../proposals/006-control-flow.md) | [`06-control-flow.sl`](../examples/01-basics/06-control-flow.sl) | implemented |
 | [Functions, lambdas, `Callable`](01-basics/07-functions.md) | [007](../proposals/007-functions.md) | [`07-functions.sl`](../examples/01-basics/07-functions.sl) | implemented |
+| [Automatic tail recursion elimination](01-basics/07-functions.md#tail-recursion) | [124](../proposals/124-automatic-tail-recursion-elimination.md) | [`30d-tail-recursion.sl`](../examples/04-expert/30d-tail-recursion.sl) | implemented |
 | [Scripts without `main`](01-basics/07-functions.md#a-script-without-main) | [007](../proposals/007-functions.md) | [`11-script-without-main.sl`](../examples/01-basics/11-script-without-main.sl) | implemented |
 | [Default and named arguments](01-basics/07-functions.md#defaults-and-named-arguments) | [007](../proposals/007-functions.md) | [`07b-named-and-default-arguments.sl`](../examples/01-basics/07b-named-and-default-arguments.sl) | implemented |
 | [Local functions and captures](01-basics/07-functions.md#pass-a-function-as-a-value) | [007](../proposals/007-functions.md) | [`07c-local-functions-captures-and-generics.sl`](../examples/01-basics/07c-local-functions-captures-and-generics.sl) | implemented |
@@ -50,9 +51,12 @@ Designs without a guide page are in the
 | [`MultiMap`, several values for one key](std/data/collections.md#multimap) | [080](../proposals/080-more-collections.md) | [`29-multi-map.sl`](../examples/02-intermediate/29-multi-map.sl) | implemented |
 | [`Deque`, `PriorityQueue`, `SortedMap`, `SortedSet`, `LruCache`](std/data/collections.md#deque) | [080](../proposals/080-more-collections.md) | [`38-more-collections.sl`](../examples/02-intermediate/38-more-collections.sl) | implemented |
 | [Matrices, `m![...]`](02-intermediate/11-matrices.md) | [059](../proposals/059-numeric-matrices.md) | [`24-matrices.sl`](../examples/02-intermediate/24-matrices.sl), [`24b-matrix-arithmetic.sl`](../examples/02-intermediate/24b-matrix-arithmetic.sl), [`24c-matrix-products.sl`](../examples/02-intermediate/24c-matrix-products.sl), [`24d-matrix-masks.sl`](../examples/02-intermediate/24d-matrix-masks.sl), [`24e-matrix-shapes.sl`](../examples/02-intermediate/24e-matrix-shapes.sl) | implemented |
+| [Injection in tests](02-intermediate/12-injection.md) | [122](../proposals/122-unified-test-api.md) | | partial |
+| [Dependency injection](02-intermediate/12-injection.md) | [123](../proposals/123-dependency-injection-and-managed-resources.md) | [`42-injection.sl`](../examples/02-intermediate/42-injection.sl), [`21q-async-injection.sl`](../examples/04-expert/21q-async-injection.sl) | implemented |
 | [Types of empty literals](02-intermediate/01-collections.md#empty-literals) | [009](../proposals/009-collections.md) | [`08h-empty-literals.sl`](../examples/02-intermediate/08h-empty-literals.sl) | implemented |
 | [Ranges](02-intermediate/02-ranges.md) | [010](../proposals/010-ranges.md) | [`09-ranges.sl`](../examples/02-intermediate/09-ranges.sl) | implemented |
 | [Records](03-advanced/01-records.md) | [016](../proposals/016-records.md) | [`15-records.sl`](../examples/03-advanced/15-records.sl) | implemented |
+| [`A \| B` union types](03-advanced/01-records.md#union-types) | [119](../proposals/119-union-type-syntax.md) | [`15j-union-syntax.sl`](../examples/03-advanced/15j-union-syntax.sl) | implemented |
 | [Enums](03-advanced/08-enums.md) | [049](../proposals/049-sum-types.md) | [`15g-enums.sl`](../examples/03-advanced/15g-enums.sl) | implemented |
 | [Variants with a result type](03-advanced/08-enums.md#variants-that-fix-the-type) | [050](../proposals/050-gadts.md) | [`15h-gadts.sl`](../examples/03-advanced/15h-gadts.sl) | implemented |
 | [Classes and inheritance](02-intermediate/04-classes.md) | [012](../proposals/012-classes.md) | [`11-classes.sl`](../examples/02-intermediate/11-classes.sl) | implemented |
@@ -86,6 +90,7 @@ Designs without a guide page are in the
 | Feature | SEP | Example | Status |
 |---|---|---|---|
 | [`Result`, `try`, `catch`, `finally`](03-advanced/03-result.md) | [018](../proposals/018-result-and-try.md) | [`17-result-and-try.sl`](../examples/03-advanced/17-result-and-try.sl) | implemented |
+| [Closed error sets](03-advanced/03-result.md#several-types-of-error) | [120](../proposals/120-closed-error-sets.md) | [`16m-closed-error-sets.sl`](../examples/03-advanced/16m-closed-error-sets.sl) | implemented |
 | [Effects and handlers](04-expert/01-effects.md) | [022](../proposals/022-effects.md) | [`20-effects.sl`](../examples/04-expert/20-effects.sl) | implemented |
 | [`pure fn` and `& {}`](04-expert/12-pure-functions.md) | [046](../proposals/046-pure-functions.md) | [`29-pure-functions.sl`](../examples/04-expert/29-pure-functions.sl) | implemented |
 | [Regions, `defer`](04-expert/planned.md#regions-and-cleanup) | [024](../proposals/024-regions.md) | [`22-regions-and-defer.sl`](../examples/04-expert/22-regions-and-defer.sl) | reserved |
@@ -156,6 +161,7 @@ Designs without a guide page are in the
 | [Workers and channels](04-expert/16-workers.md) | [045](../proposals/045-workers-and-isolates.md) | [`21f-workers.sl`](../examples/04-expert/21f-workers.sl) | implemented |
 | [Memory and the order of changes](04-expert/19-memory-safety.md) | [045](../proposals/045-workers-and-isolates.md) | [`21f-workers.sl`](../examples/04-expert/21f-workers.sl) | implemented |
 | [Worker pools](04-expert/16-workers.md#several-workers-for-one-queue) | [070](../proposals/070-worker-pools.md) | [`21i-worker-pools.sl`](../examples/04-expert/21i-worker-pools.sl) | implemented |
+| [IP addresses and CIDR](std/network/ip.md) | [104](../proposals/104-ip-addresses-and-cidr.md) | [`41-ip-addresses.sl`](../examples/02-intermediate/41-ip-addresses.sl) | implemented |
 | [TLS](std/network/net.md#tls) | [072](../proposals/072-tls.md) | [`21l-tls.sl`](../examples/04-expert/21l-tls.sl) | implemented |
 | [TCP servers](std/network/net.md#servers) | [064](../proposals/064-tcp-servers.md) | [`21g-tcp-server.sl`](../examples/04-expert/21g-tcp-server.sl) | implemented |
 | [C functions, structs, exports](04-expert/09-c-ffi.md) | [038](../proposals/038-ffi.md) | [`28-c-ffi.sl`](../examples/04-expert/28-c-ffi.sl) | implemented |

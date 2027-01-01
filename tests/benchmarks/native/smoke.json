@@ -1,0 +1,21 @@
+[
+  {"name": "array_scan", "size": 3, "expected": "41528169"},
+  {"name": "calls", "size": 15, "expected": "610 151237353"},
+  {"name": "collatz", "size": 1000, "expected": "59542 178"},
+  {"name": "graph_bfs", "size": 500, "expected": "490 205432844"},
+  {"name": "graph_bfs_flat", "size": 500, "expected": "490 205432844"},
+  {"name": "histogram", "size": 2000, "expected": "669840242 588682023"},
+  {"name": "list_scan", "size": 3, "expected": "41528169"},
+  {"name": "matrix_product", "size": 12, "expected": "34388 8407712"},
+  {"name": "nbody", "size": 100, "expected": "-0.16926236516955512"},
+  {"name": "objects", "size": 5, "expected": "323255584"},
+  {"name": "objects_scalar", "size": 5, "expected": "323255584"},
+  {"name": "results", "size": 1000, "expected": "1431430 285"},
+  {"name": "sort_search", "size": 500, "expected": "185943235"},
+  {"name": "text_parse", "size": 200, "expected": "931771537"},
+  {"name": "text_parse_cached", "size": 200, "expected": "938506604"},
+  {"name": "text_parse_repeated", "size": 200, "expected": "938506604"},
+  {"name": "text_scan", "size": 3, "expected": "252337729"},
+  {"name": "trees", "size": 20, "expected": "193666335 536854528"},
+  {"name": "word_count", "size": 2000, "expected": "1645 118650734"}
+]

@@ -1,5 +1,5 @@
 # Tests: top-level `test` blocks, assert_eq, assert_ne, assert_matches, and handlers as mocks.
-# Run the tests with `python -m src.main --test <this file>`.
+# Run the tests with `sigil test <this file>`.
 # A normal build leaves the tests out and runs main.
 
 effect Clock:

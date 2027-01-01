@@ -5,6 +5,9 @@ proposed: 2026-12-25
 approved: 2026-12-25
 implemented: 2026-12-25
 superseded-by:
+categories: [numerical-computing]
+depends-on: [059]
+related: [097, 098]
 ---
 
 # Linear Algebra
@@ -85,3 +88,10 @@ fn main() -> Result[None, Error]:
 
 - Eigenvalues, singular values, and the parts of LU and QR as results. They need numbers with an
   imaginary part, or an agreement on signs.
+
+## Revision history
+
+### Update — 2026-12-28
+
+- Recorded matrix prerequisites and linked the accepted product and decomposition
+  designs.

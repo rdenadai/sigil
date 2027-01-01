@@ -7,6 +7,11 @@ sigil_tuple *sigil_tuple_new(const sigil_type_ops *ops, const void *values, uint
     return (sigil_tuple *)sigil_list_new_frozen(ops, values, length);
 }
 
+sigil_tuple *sigil_tuple_retype_preserving(const sigil_tuple *source, const sigil_type_ops *target_ops,
+                                           void (*convert)(const void *source, void *target)) {
+    return (sigil_tuple *)sigil_list_retype_preserving((const sigil_list *)source, target_ops, convert);
+}
+
 sigil_tuple *sigil_tuple_copy_frozen(const sigil_tuple *tuple) {
     return (sigil_tuple *)sigil_list_copy_frozen((const sigil_list *)tuple);
 }
@@ -33,6 +38,10 @@ void sigil_tuple_release(sigil_tuple *tuple) {
 
 uint64_t sigil_tuple_len(const sigil_tuple *tuple) {
     return sigil_list_len((const sigil_list *)tuple);
+}
+
+uint8_t sigil_tuple_contains(const sigil_tuple *tuple, const void *value) {
+    return sigil_list_contains((const sigil_list *)tuple, value);
 }
 
 uint8_t sigil_tuple_get(const sigil_tuple *tuple, uint64_t index, void *destination) {

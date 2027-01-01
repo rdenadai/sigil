@@ -16,6 +16,7 @@
  * switch. Linked Sigil programs never enable them: the llc object carries no SHSTK
  * property, so the linker drops it from the executable. */
 
+#include "../portability.h"
 #include <stddef.h>
 #include <stdint.h>
 
@@ -24,6 +25,7 @@ typedef void (*sigil_fiber_entry)(void *argument);
 
 /* Allocate a fiber that calls entry(argument) on its first resume. */
 sigil_fiber *sigil_fiber_new(sigil_fiber_entry entry, void *argument);
+sigil_fiber *sigil_fiber_new_generator(sigil_fiber_entry entry, void *argument);
 /* The same with a stack of `stack_size` bytes, a multiple of the page size, or NULL with `errno` when the
  * system has no memory for it. Another thread may run the fiber, after sigil_fiber_thread_start. */
 sigil_fiber *sigil_fiber_new_sized(sigil_fiber_entry entry, void *argument, size_t stack_size);
@@ -38,7 +40,7 @@ uint8_t sigil_fiber_is_finished(const sigil_fiber *fiber);
 void sigil_fiber_free(sigil_fiber *fiber);
 /* Leave every fiber of this thread as it is and go back to the thread's own stack, after the resume that
  * is active there. Nothing may resume or free the fibers that were running. */
-_Noreturn void sigil_fiber_abandon(void);
+SIGIL_NORETURN void sigil_fiber_abandon(void);
 /* Free a fiber that sigil_fiber_abandon left. */
 void sigil_fiber_discard(sigil_fiber *fiber);
 /* Prepare a thread for a fiber that another thread made. */

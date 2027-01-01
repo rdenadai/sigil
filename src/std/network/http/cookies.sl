@@ -36,7 +36,7 @@ fn plain(text: string) -> string:
     return trimmed(encoding.utf8(text), 0)
 
 fn value_of(pair: string, name: string) -> string:
-    return plain(without_start(pair, encoding.utf8(name).len() + 1))
+    return plain(without_start(pair, encoding.utf8_len(name) + 1))
 
 # What is wrong with a cookie is an error, and not left out: it would add an option, or another cookie.
 export fn cookie_line(name: string, value: string, path: string, max_age: Option[Duration], secure: bool, http_only: bool, same_site: SameSite) -> Result[string, HttpError]:

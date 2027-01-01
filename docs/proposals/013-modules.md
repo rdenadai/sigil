@@ -5,6 +5,9 @@ proposed: 2026-09-11
 approved: 2026-09-11
 implemented: 2026-09-29
 superseded-by:
+categories: [fundamentals, toolchain]
+depends-on: []
+related: [039, 042]
 ---
 # Modules and Imports
 
@@ -149,3 +152,10 @@ dependency-ordered initialization. Packages belong to
   root and its modules.
 - [Package Manager](039-package-manager.md) for modules of other packages.
 - [SEP index](README.md)
+
+## Revision history
+
+### Update — 2026-12-28
+
+- Linked import resolution to package management and the standard library module
+  layout.

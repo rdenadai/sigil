@@ -1,8 +1,8 @@
 module std.formats.json
 
 import std.formats.encoding as encoding
-from std.formats.document import MAX_DEPTH, Cursor, TextError, float_text, is_digit, quoted, variant_named
-from std.formats.document import variant_names
+from std.formats.document import MAX_DEPTH, Cursor, TextError, float_text, is_digit, is_plain, quoted, variant_named
+from std.formats.document import add_quoted, variant_names
 from std.language.refinement import RefinementError
 
 # The place in the text: both numbers start at 1, and the column counts characters. An error that is about a value has 0
@@ -217,6 +217,8 @@ export fn dump[T: ToJson](value: T, indent: int32 = 0) -> Result[string, JsonErr
 class Writer:
     indent: int32
     pub parts: list[string] = []
+    # The bytes of a text with escapes. One list serves for all of them.
+    escaped: Option[list[byte]] = None
 
     fn new(indent: int32):
         self.indent = indent
@@ -227,10 +229,23 @@ class Writer:
             flag: bool => self.parts.append(flag ? 'true' : 'false')
             number: int64 => self.parts.append(string(number))
             number: float64 => self.parts.append(try float_text(number))
-            text: string => self.parts.append(quoted(text))
+            text: string => self.text(text)
             items: list[Json] => try self.items(items, level)
             fields: map[string, Json] => try self.fields(fields, level)
         return Ok(None)
+
+    # Most texts need no escape, and then their parts need no new text.
+    fn text(self, value: string) -> None:
+        if is_plain(value):
+            self.parts.append('"')
+            self.parts.append(value)
+            self.parts.append('"')
+        else:
+            let found = self.escaped ?? []
+            self.escaped := found
+            found.clear()
+            add_quoted(value, found)
+            self.parts.append(encoding.from_utf8_lossy(found))
 
     # Counts a new level.
     fn open(self, level: int32) -> Result[int32, TextError]:
@@ -262,16 +277,16 @@ class Writer:
     fn fields(self, fields: map[string, Json], level: int32) -> Result[None, TextError]:
         let inside = try self.open(level)
         self.parts.append('{')
-        let keys = fields.keys()
-        let values = fields.values()
-        for index in 0..keys.len():
-            if index > 0:
+        let first = true
+        for name, item in fields:
+            if not first:
                 self.parts.append(',')
+            first := false
             self.new_line(inside)
-            self.parts.append(quoted(keys.get(index)))
+            self.text(name)
             self.parts.append(self.indent > 0 ? ': ' : ':')
-            try self.value(values.get(index), inside)
-        if keys.len() > 0:
+            try self.value(item, inside)
+        if not first:
             self.new_line(level)
         self.parts.append('}')
         return Ok(None)
@@ -306,9 +321,7 @@ fn further(step: string, error: JsonError) -> JsonError:
     let what = error.message
     if error.path != '':
         # The message begins with the path so far.
-        let parts = what.split(`{error.path}: `)
-        parts.remove(0)
-        what := `{error.path}: `.join(parts)
+        what := what.slice(error.path.len() + 2)
     return JsonError { message: `{path}: {what}`, line: error.line, column: error.column, path: path }
 
 # `T.from_json` as a function.

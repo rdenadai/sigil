@@ -5,6 +5,9 @@ proposed: 2026-09-22
 approved: 2026-09-23
 implemented: 2026-12-17
 superseded-by:
+categories: [toolchain, errors]
+depends-on: []
+related: [035, 036]
 ---
 # Structured Type Diagnostics
 
@@ -190,6 +193,10 @@ are reserved for SEP-044 and E0355-E0359 for SEP-038. The codes are:
 | `E0435` | Variant with a result type that is not allowed, or in a place that cannot use it ([SEP-050](050-gadts.md)) |
 | `E0436` | Lemma, or use of one, that is not allowed ([SEP-055](055-static-verification.md)) |
 | `E0437` | Discarded `Result` ([SEP-018](018-result-and-try.md#discarded-results)) |
+| `E0438` | A dotted name where a record literal takes a plain name ([SEP-013](013-modules.md)) |
+| `E0439` | Injection graph or provider that is not allowed ([SEP-123](123-dependency-injection-and-managed-resources.md)) |
+| `E0440` | Provider failure that a consumer cannot return ([SEP-123](123-dependency-injection-and-managed-resources.md)) |
+| `E0441` | Borrowed resource that may outlive its release ([SEP-123](123-dependency-injection-and-managed-resources.md)) |
 
 The first mention of a type is fully printed. Repeated long types may be
 abbreviated. Human-readable notes point to declaration sites when available,
@@ -244,7 +251,7 @@ The JSON envelope carries the same text in its `note` and `help` keys.
 - Row and effect codes must not be reported as implemented before their
   underlying language features exist.
 
-## Open questions
+## Deferred
 
 - The shape of structured fix edits for `sigilc.diagnostics/2`. They are
   left for that version because nothing produces them yet.
@@ -309,3 +316,19 @@ Deferred by design: structured fix edits wait for `sigilc.diagnostics/2`.
 - [Linear and Affine Values](025-linear-types.md)
 - [Language reference](../lang/README.md)
 - [SEP index](README.md#sep-index)
+
+## Revision history
+
+### Update — 2026-12-28
+
+- Linked structured diagnostics to the formatter and linter for tooling compatibility.
+
+### Update — 2026-12-30
+
+- Renamed the open question about fix edits to deferred work.
+- Gave a dotted name in a record literal its own code, `E0438`. It used `E0388`, which means text after the end
+  of a statement. Tools that match the old code for this error have to match the new one.
+
+### Update — 2026-12-31
+
+- Added `E0439`, `E0440` and `E0441` for dependency injection (SEP-123). No existing code changed.

@@ -140,7 +140,7 @@ def _preflight_script() -> str:
         ("pinned", None),
         ("missing-opt", "expected opt at"),
         ("shadowed-llc", "expected llc at"),
-        ("wrong-version", "expected opt from LLVM 20"),
+        ("wrong-version", "expected opt from LLVM 21"),
         ("missing-libasan.so", "sanitizer runtime is unavailable"),
         ("missing-libubsan.so", "sanitizer runtime is unavailable"),
         ("missing-libtsan.so", "sanitizer runtime is unavailable"),
@@ -148,16 +148,16 @@ def _preflight_script() -> str:
 )
 def test_asan_ci_preflight_requires_pinned_llvm_and_runtime(tmp_path: Path, scenario: str, error: str | None) -> None:
     # docs/examples/04-expert/20-effects.sl: CI requires the pinned LLVM toolchain and the sanitizers.
-    pinned = tmp_path / "llvm-20" / "bin"
+    pinned = tmp_path / "llvm-21" / "bin"
     pinned.mkdir(parents=True)
     tools = tmp_path / "tools"
     tools.mkdir()
     if scenario != "missing-opt":
-        opt_version = 21 if scenario == "wrong-version" else 20
+        opt_version = 20 if scenario == "wrong-version" else 21
         _write_fake_tool(pinned / "opt", f"printf 'Ubuntu LLVM version {opt_version}.0.0\\n'")
-    _write_fake_tool(pinned / "llc", "printf 'Ubuntu LLVM version 20.0.0\\n'")
+    _write_fake_tool(pinned / "llc", "printf 'Ubuntu LLVM version 21.0.0\\n'")
     if scenario == "shadowed-llc":
-        _write_fake_tool(tools / "llc", "printf 'LLVM version 20.0.0\\n'")
+        _write_fake_tool(tools / "llc", "printf 'LLVM version 21.0.0\\n'")
     for library in ("libasan.so", "libubsan.so", "libtsan.so"):
         if scenario != f"missing-{library}":
             (tmp_path / library).touch()
@@ -171,7 +171,7 @@ def test_asan_ci_preflight_requires_pinned_llvm_and_runtime(tmp_path: Path, scen
     )
     if error is None:
         assert result.returncode == 0, result.stderr
-        assert result.stdout.count("LLVM version 20.0.0") == 2
+        assert result.stdout.count("LLVM version 21.0.0") == 2
         assert f"sanitizer runtime: {tmp_path}/libasan.so" in result.stdout
         assert f"sanitizer runtime: {tmp_path}/libubsan.so" in result.stdout
     else:
@@ -214,8 +214,51 @@ fn main() -> None:
         "7\n",
     )
     instrumented = (tmp_path / "effect-asan_checked.ll").read_text()
-    continuations = re.findall(r"^define[^\n]*\.effect\.stage[^\n]*\{(.*?)^\}", instrumented, re.MULTILINE | re.DOTALL)
-    assert any(re.search(r"call void @__asan_report_(?:load|store)", body) for body in continuations)
+    if os.environ.get("SIGIL_STANDALONE_E2E"):
+        # The native tail path writes its answer directly into the handler
+        # slot. It must not manufacture a continuation for this program.
+        assert ".sigil.effect.split." not in instrumented
+        _assert_instrumented_handler(instrumented, r"\.sigil\.effect\.action")
+    else:
+        _assert_instrumented_handler(instrumented, r"\.effect\.stage")
+
+
+def _assert_instrumented_handler(instrumented: str, symbol: str) -> None:
+    bodies = re.findall(r"^define[^\n]*" + symbol + r"[^\n]*\{(.*?)^\}", instrumented, re.MULTILINE | re.DOTALL)
+    assert any(re.search(r"call void @__asan_report_(?:load|store)", body) for body in bodies)
+
+
+def test_asan_instruments_resumed_continuation_frame(tmp_path: Path, monkeypatch) -> None:
+    monkeypatch.delenv(native_harness.ASAN_CACHE_ENV, raising=False)
+    run_with_asan(
+        tmp_path,
+        """effect Choice:
+    fn pick() -> int32:
+        ...
+
+fn choose(value: int32) -> int32 & {Choice}:
+    let picked: int32 = perform Choice.pick()
+    return picked + value
+
+fn main() -> None:
+    let result: int32 = handle choose(5):
+        effect Choice.pick():
+            let first = resume 2
+            let second = resume 3
+            return first + second
+    print(result)
+""",
+        "15\n",
+    )
+    instrumented = (tmp_path / "effect-asan_checked.ll").read_text()
+    # Both answers read the captured parameter. Check the callback itself,
+    # excluding the dispatcher and any unrelated runtime instrumentation.
+    symbol = (
+        r"\.sigil\.effect\.split\.[^\n]*\.resumption\("
+        if os.environ.get("SIGIL_STANDALONE_E2E")
+        else r"\.effect\.stage"
+    )
+    _assert_instrumented_handler(instrumented, symbol)
 
 
 def test_asan_detects_invalid_access_in_instrumented_ir(tmp_path: Path) -> None:

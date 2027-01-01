@@ -121,6 +121,8 @@ class CallScannerMixin:
         facts = self.program.facts(unit)
         if promised:
             facts = facts.promised(getattr(unit, "name", ""))
+            if any(isinstance(kind, UnknownType) for kind in bindings.values()):
+                self.remove_constructor_promises(facts, unit, node, bindings)
         result = self.apply_structure(facts, arguments)
         self.apply_effects(facts, unit, arguments, node, bindings, name, result, created=created)
         return result
@@ -251,7 +253,18 @@ class CallScannerMixin:
 
         The name can also be an associated type of a protocol, which the class for its type parameter tells.
         """
-        if (kind := bindings.get(name)) is not None:
+        projection = name.startswith("@")
+        if projection:
+            # Track a direct projection through generic forwarding. A different
+            # parameter may satisfy the same protocol with an unrelated type.
+            receiver, _, name = name[1:].partition(":")
+            value = bindings.get(receiver)
+            if isinstance(value, TypeParameterType):
+                return TypeParameterType(f"@{value.name}:{name}")
+            if value is None:
+                return None if receiver in self.own_types() else UnknownType()
+            bindings = {receiver: value}
+        elif (kind := bindings.get(name)) is not None:
             return kind
         found = set()
         for value in bindings.values():
@@ -261,7 +274,7 @@ class CallScannerMixin:
         is_open = any(isinstance(value, OPEN_TYPES) for value in bindings.values())
         if len(found) == 1 and not is_open and not self.home._contains_type_parameter(kind := found.pop()):
             return kind
-        return UnknownType() if found or not is_open and name not in self.own_types() else None
+        return UnknownType() if projection or found or not is_open and name not in self.own_types() else None
 
     def fact_name(self: Any, kind: SemanticType) -> str:
         """Return the name of an open type in a fact, from which `type_arguments` finds the type again.

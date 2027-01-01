@@ -5,6 +5,8 @@ from __future__ import annotations
 import json
 import os
 import re
+import select
+import socket
 import subprocess
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
@@ -26,20 +28,25 @@ from std.system.settings import Secret
 TIME = re.compile(r"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z")
 
 
+@pytest.fixture(autouse=True)
+def clear_log_overrides(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.delenv("LOG_FORMAT", raising=False)
+    monkeypatch.delenv("LOG_LEVEL", raising=False)
+
+
 def main(body: str) -> str:
     lines = "\n".join(f"    {line}" if line else line for line in body.strip("\n").splitlines())
     return f"{HEAD}fn main() -> Result[None, Error]:\n{lines}\n    return Ok(None)\n"
 
 
 def run(program: Path, **environment: str) -> subprocess.CompletedProcess[str]:
-    clean = {name: value for name, value in os.environ.items() if not name.startswith("LOG_")}
     return subprocess.run(
         [str(program)],
         capture_output=True,
         text=True,
         check=False,
         timeout=60,
-        env={**clean, "ASAN_OPTIONS": ASAN_OPTIONS, **environment},
+        env={**os.environ, "ASAN_OPTIONS": ASAN_OPTIONS, **environment},
     )
 
 
@@ -150,6 +157,67 @@ def test_a_log_that_nobody_reads_stops_nothing(tmp_path: Path, target: str) -> N
         result = subprocess.run(command, stdout=subprocess.PIPE, stderr=writer, text=True, check=False, timeout=60)
         os.close(writer)
         assert (result.returncode, result.stdout) == (0, "end\n")
+
+
+def test_a_line_of_a_server_arrives_while_it_runs(tmp_path: Path) -> None:
+    source = """import std.system.log as log
+import std.system.process as process
+
+async fn main() -> Result[None, Error]:
+    log.info('ready')
+    let _ = await process.wait_for_stop()
+    return Ok(None)
+"""
+    for program in binaries(tmp_path, source):
+        environment = {**os.environ, "ASAN_OPTIONS": ASAN_OPTIONS}
+        server = subprocess.Popen([program], stderr=subprocess.PIPE, text=True, env=environment)
+        try:
+            assert server.stderr is not None
+            arrived, _, _ = select.select([server.stderr], [], [], 60)
+            assert arrived, "no line while the server runs"
+            assert without_time(server.stderr.readline()) == "T INFO  ready\n"
+            assert server.poll() is None
+        finally:
+            server.kill()
+            server.wait()
+
+
+def test_the_standard_output_takes_lines_between_those_of_print(tmp_path: Path) -> None:
+    source = main("log.setup(file='/dev/stdout')\nprint('one')\nlog.info('two')\nprint('three')")
+    for program in binaries(tmp_path, source):
+        path = tmp_path / "out.log"
+        path.write_text("old\n")
+        with path.open("w") as output:
+            subprocess.run([program], stdout=output, check=True, timeout=60, env={**os.environ, "ASAN_OPTIONS": ASAN_OPTIONS})
+        assert without_time(path.read_text()) == "one\nT INFO  two\nthree\n"
+        ours, theirs = socket.socketpair()
+        with ours, theirs:
+            subprocess.run([program], stdout=theirs.fileno(), check=True, timeout=60, env={**os.environ, "ASAN_OPTIONS": ASAN_OPTIONS})
+            theirs.close()
+            received = b"".join(iter(lambda: ours.recv(4096), b""))
+        assert without_time(received.decode()) == "one\nT INFO  two\nthree\n"
+
+
+def test_print_arrives_while_an_async_program_waits(tmp_path: Path) -> None:
+    source = """import std.system.process as process
+
+async fn main() -> Result[None, Error]:
+    print('ready')
+    let _ = await process.wait_for_stop()
+    return Ok(None)
+"""
+    for program in binaries(tmp_path, source):
+        environment = {**os.environ, "ASAN_OPTIONS": ASAN_OPTIONS}
+        server = subprocess.Popen([program], stdout=subprocess.PIPE, text=True, env=environment)
+        try:
+            assert server.stdout is not None
+            arrived, _, _ = select.select([server.stdout], [], [], 60)
+            assert arrived, "no text while the program runs"
+            assert server.stdout.readline() == "ready\n"
+            assert server.poll() is None
+        finally:
+            server.kill()
+            server.wait()
 
 
 def test_lines_of_workers_do_not_mix(tmp_path: Path) -> None:

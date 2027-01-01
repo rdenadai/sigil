@@ -528,6 +528,13 @@ class BodyScanner(
         visit = getattr(self, f"_{method_name(node)}", None)
         if visit is not None:
             return visit(node)
+        if kind == ASTType.COMPTIME_EXPRESSION and self.program.checks:
+            # A check may leave the operand unfolded. Prove its callback
+            # obligations without attributing compile-time calls to the enclosing body.
+            operand = BodyScanner(self.program, self.home)
+            operand.scan_value(node.children[0])
+            self.checked.update(operand.checked)
+            return self.new()
         if kind in PLAIN:
             return self.new()
         if kind in HOLDERS or kind in TRANSPARENT:

@@ -193,3 +193,15 @@ def test_the_comparison_stands_in_every_kind_of_code(tmp_path: Path) -> None:
     result = run_program(tmp_path, source, capture_native_output=True)
     assert result.stdout == "true\ntrue\ntrue true\n1\na\n"
     assert "left:  b\n  right: a\n" in result.stderr
+
+
+def test_held_lists_supply_context_to_mixed_literals_on_both_sides(tmp_path: Path) -> None:
+    source = """
+    fn compare(value: Option[list[Option[int32]]]) -> None:
+        print(value == [1, None])
+        print([1, None] != value)
+    fn main() -> None:
+        compare([1, None])
+        compare(None)
+    """
+    run_with_asan(tmp_path, source, "true\nfalse\nfalse\ntrue\n")

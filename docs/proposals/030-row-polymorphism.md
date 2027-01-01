@@ -5,6 +5,9 @@ proposed: 2026-09-21
 approved: 2026-12-18
 implemented: 2026-12-18
 superseded-by:
+categories: [type-system]
+depends-on: [016]
+related: [017, 038]
 ---
 # Row Polymorphism
 
@@ -215,9 +218,9 @@ row tail to keep the caller's type.
 - Canonical NaN and signed-zero equality for rows: rejected. Rows compare like
   the records they hold.
 
-## Open questions
+## Resolved questions
 
-All resolved on 2026-12-18:
+Resolved on 2026-12-18:
 
 - Representation: an anonymous field-only protocol, not an erased handle.
 - C ABI: none in v1.
@@ -245,3 +248,14 @@ guide page is [Row types](../lang/03-advanced/07-row-types.md).
 - [Union type patterns](043-union-type-patterns.md)
 - [Language guide](../lang/README.md)
 - [SEP index](README.md#sep-index)
+
+## Revision history
+
+### Update — 2026-12-28
+
+- Recorded records as the foundation for row polymorphism and linked protocols and the
+  FFI.
+
+### Update — 2026-12-30
+
+- Renamed the section of settled questions.

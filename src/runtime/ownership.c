@@ -1,3 +1,8 @@
+#if defined(__GNUC__) && !defined(__clang__)
+/* A program without --optimize has a runtime without optimizations, and these paths are short and called often. */
+#pragma GCC optimize("O2", "no-strict-aliasing", "wrapv")
+#endif
+#include "containers_internal.h"
 #include "runtime_internal.h"
 
 #include <stdarg.h>
@@ -13,7 +18,7 @@ static _Atomic uint64_t next_class_id = 1;
 const uint8_t sigil_vtable_marker = 0;
 const sigil_worker_hooks *sigil_workers;
 
-_Thread_local uint8_t sigil_change_refused;
+SIGIL_THREAD_LOCAL uint8_t sigil_change_refused;
 uint8_t (*sigil_release_tracer)(void *object);
 
 static void print_place(const char *file, sigil_place place) {
@@ -49,6 +54,21 @@ void sigil_report_at(const char *file, sigil_place place, const char *format, ..
     va_end(arguments);
 }
 
+SIGIL_THREAD_LOCAL void *sigil_test_root;
+SIGIL_THREAD_LOCAL void **sigil_test_slot;
+void *(*sigil_test_context_clone)(const void *parent);
+void (*sigil_test_context_free)(void *context);
+
+void (*sigil_secondary_hook)(const char *message, int length);
+
+/* A failure that lost to another one in a resource scope (SEP-123). Bounded, and runs no code of the program. */
+void sigil_report_secondary(const sigil_string *message) {
+    enum { LARGEST = 480 };
+    int length = message->byte_length > LARGEST ? LARGEST : (int)message->byte_length;
+    sigil_report("%.*s", length, (const char *)message->bytes);
+    if (sigil_secondary_hook != NULL) sigil_secondary_hook((const char *)message->bytes, length);
+}
+
 /* Explain the trap that generated code runs next. The trap of a worker is an `invalid operation` for `join`. */
 void sigil_trap_report(const char *reason, const char *file, sigil_place place) {
     if (sigil_in_worker()) return;
@@ -61,7 +81,7 @@ void sigil_trap_report(const char *reason, const char *file, sigil_place place) 
 }
 
 /* An allocation of generated code failed. */
-_Noreturn void sigil_out_of_memory(void) {
+SIGIL_NORETURN void sigil_out_of_memory(void) {
     sigil_abort_oom();
 }
 
@@ -78,7 +98,9 @@ void sigil_stop(int status) {
 void *sigil_vtable_lookup(void *const *vtable, const char *name, uint64_t legacy_index) {
     if (vtable[1] != &sigil_vtable_marker) return vtable[legacy_index];
     for (size_t index = 3; vtable[index] != NULL; index += 2) {
-        if (strcmp((const char *)vtable[index], name) == 0) return vtable[index + 1];
+        const char *candidate = (const char *)vtable[index];
+        /* The caller and the table often share the same constant, which needs no comparison. */
+        if (candidate == name || strcmp(candidate, name) == 0) return vtable[index + 1];
     }
     abort();
 }
@@ -94,7 +116,7 @@ typedef struct sigil_snapshot_frame {
     struct sigil_snapshot_frame *previous;
 } sigil_snapshot_frame;
 
-static _Thread_local sigil_snapshot_frame *active_snapshots;
+static SIGIL_THREAD_LOCAL sigil_snapshot_frame *active_snapshots;
 
 void *sigil_snapshot_enter(const void *source) {
     for (sigil_snapshot_frame *frame = active_snapshots; frame != NULL; frame = frame->previous) {
@@ -118,7 +140,7 @@ void sigil_snapshot_leave(void *token) {
 }
 
 uint64_t sigil_class_new_id(void) {
-    static _Thread_local uint64_t next, end;
+    static SIGIL_THREAD_LOCAL uint64_t next, end;
     if (next == end) {
         next = atomic_fetch_add_explicit(&next_class_id, CLASS_ID_BLOCK, memory_order_relaxed);
         end = next + CLASS_ID_BLOCK;
@@ -153,8 +175,8 @@ uint8_t sigil_object_held_once(const void *object) {
 
 /* Objects that lost their last owner while another one was being destroyed. Each
  * waits here, linked through its count, so that a long chain does not recurse. */
-static _Thread_local void *pending_objects;
-static _Thread_local uint8_t destroying_object;
+static SIGIL_THREAD_LOCAL void *pending_objects;
+static SIGIL_THREAD_LOCAL uint8_t destroying_object;
 
 static void sigil_class_destroy(void *object) {
     void **vtable = ((void **)object)[1];
@@ -222,20 +244,65 @@ void sigil_protocol_release(void *object, void *witness) {
 
 typedef void (*sigil_closure_destructor)(void *environment);
 
+/* An environment of a closure is small and often of the same few sizes: one per captured variable or so. The free
+ * lists keep the blocks of the sizes that closures use, so that a closure that is dropped and made again does not go
+ * to malloc and back. A sanitized build keeps malloc, whose rules the sanitizer has to see. */
+#if defined(__SANITIZE_ADDRESS__) || defined(__SANITIZE_THREAD__) || defined(__SANITIZE_LEAK__)
+#define SIGIL_CLOSURE_POOL_OFF 1
+#elif defined(__has_feature)
+#if __has_feature(address_sanitizer) || __has_feature(thread_sanitizer) || __has_feature(memory_sanitizer)
+#define SIGIL_CLOSURE_POOL_OFF 1
+#endif
+#endif
+
+#define SIGIL_CLOSURE_POOL_CLASSES 31
+#define SIGIL_CLOSURE_POOL_KEEP 64
+#define SIGIL_CLOSURE_UNIT 8
+/* The top bits of the reference word keep the size class, so the header stays at two words. */
+#define SIGIL_CLOSURE_CLASS_SHIFT 59
+#define SIGIL_CLOSURE_REFERENCE_MASK ((UINT64_C(1) << SIGIL_CLOSURE_CLASS_SHIFT) - 1)
+
 typedef struct {
-    uint64_t refcount;
+    uint64_t references; /* the count in the low bits, the size class above it */
     sigil_closure_destructor destructor;
 } sigil_closure_header;
+
+#ifndef SIGIL_CLOSURE_POOL_OFF
+static SIGIL_THREAD_LOCAL void *closure_pool[SIGIL_CLOSURE_POOL_CLASSES + 1];
+static SIGIL_THREAD_LOCAL uint32_t closure_pool_count[SIGIL_CLOSURE_POOL_CLASSES + 1];
+#endif
 
 void *sigil_closure_alloc(uint64_t payload_size, sigil_closure_destructor destructor) {
     if (payload_size > SIZE_MAX - sizeof(sigil_closure_header)) {
         sigil_abort_oom();
     }
-    sigil_closure_header *header = malloc(sizeof(sigil_closure_header) + payload_size);
-    if (header == NULL) {
+    uint64_t total = sizeof(sigil_closure_header) + payload_size;
+    if (total > SIZE_MAX - (SIGIL_CLOSURE_UNIT - 1)) {
         sigil_abort_oom();
     }
-    header->refcount = 1;
+    uint64_t rounded = (total + (SIGIL_CLOSURE_UNIT - 1)) & ~(uint64_t)(SIGIL_CLOSURE_UNIT - 1);
+#ifndef SIGIL_CLOSURE_POOL_OFF
+    uint64_t pool_class = rounded / SIGIL_CLOSURE_UNIT;
+#endif
+    sigil_closure_header *header = NULL;
+#ifndef SIGIL_CLOSURE_POOL_OFF
+    if (pool_class <= SIGIL_CLOSURE_POOL_CLASSES && closure_pool[pool_class] != NULL) {
+        header = closure_pool[pool_class];
+        closure_pool[pool_class] = *(void **)header;
+        --closure_pool_count[pool_class];
+    }
+#endif
+    if (header == NULL) {
+        header = malloc((size_t)rounded);
+        if (header == NULL) {
+            sigil_abort_oom();
+        }
+    }
+#ifndef SIGIL_CLOSURE_POOL_OFF
+    header->references = (pool_class <= SIGIL_CLOSURE_POOL_CLASSES ? pool_class << SIGIL_CLOSURE_CLASS_SHIFT : 0) | 1;
+#else
+    header->references = 1;
+#endif
     header->destructor = destructor;
     return (char *)header + sizeof(sigil_closure_header);
 }
@@ -246,18 +313,33 @@ static sigil_closure_header *sigil_closure_header_for(void *environment) {
 
 void sigil_closure_retain(void *environment) {
     if (environment != NULL) {
-        ++sigil_closure_header_for(environment)->refcount;
+        ++sigil_closure_header_for(environment)->references;
     }
 }
 
 void sigil_closure_release(void *environment) {
     if (environment != NULL) {
         sigil_closure_header *header = sigil_closure_header_for(environment);
-        if (--header->refcount == 0) {
+        uint64_t word = header->references;
+        uint64_t count = word & SIGIL_CLOSURE_REFERENCE_MASK;
+        if (count == 1) {
+            uint64_t pool_class = word >> SIGIL_CLOSURE_CLASS_SHIFT;
             if (header->destructor != NULL) {
                 header->destructor(environment);
             }
+#ifndef SIGIL_CLOSURE_POOL_OFF
+            if (pool_class != 0 && pool_class <= SIGIL_CLOSURE_POOL_CLASSES &&
+                closure_pool_count[pool_class] < SIGIL_CLOSURE_POOL_KEEP) {
+                *(void **)header = closure_pool[pool_class];
+                closure_pool[pool_class] = header;
+                ++closure_pool_count[pool_class];
+                return;
+            }
+#endif
+            (void)pool_class;
             free(header);
+        } else {
+            header->references = (word & ~SIGIL_CLOSURE_REFERENCE_MASK) | (count - 1);
         }
     }
 }

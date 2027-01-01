@@ -5,6 +5,9 @@ proposed: 2026-09-11
 approved: 2026-09-18
 implemented: 2026-09-18
 superseded-by:
+categories: [type-system]
+depends-on: []
+related: [030, 049]
 ---
 # Records
 
@@ -88,8 +91,11 @@ immutability, and structural equality. A record protocol witness reads boxed
 fields; writes trap because records are immutable. A method that changes a collection
 does not compile on a record field, and traps when called through an alias of the
 field. Records are hashable only when every field is hashable. Union fields
-store record, tuple, and option members by value. Methods, inheritance,
-protocol witnesses with methods, and recursive layouts remain deferred.
+store record, tuple, and option members by value. A record declares no methods,
+but the compiler gives it those of the core protocols, such as `equals` and
+`hash`, so it can be a value of `Equatable` or `Hashable`
+([SEP-058](058-core-protocols.md#what-each-type-has)). Methods in record bodies,
+witnesses for them, inheritance, and recursive layouts remain deferred.
 
 ## Edge cases
 
@@ -114,3 +120,14 @@ protocol witnesses with methods, and recursive layouts remain deferred.
 - [Generic records as protocol values](../examples/03-advanced/15b-generic-records-as-protocol-values.sl)
 - [Hashable record keys](../examples/03-advanced/15c-hashable-record-keys.sl)
 - [Record collection immutability](../examples/03-advanced/15d-record-collection-immutability.sl)
+
+## Revision history
+
+### Update — 2026-12-28
+
+- Added links to row polymorphism and sum types to distinguish those designs from
+  basic records.
+
+### Update — 2026-12-30
+
+- Distinguished declared record methods from the generated core witnesses of SEP-058.

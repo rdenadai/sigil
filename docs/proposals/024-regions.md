@@ -5,6 +5,9 @@ proposed: 2026-09-11
 approved: 
 implemented: 
 superseded-by:
+categories: [memory]
+depends-on: []
+related: [025]
 ---
 # Regions and Cleanup
 
@@ -71,3 +74,9 @@ statements are reserved by the grammar.
 - [Control flow](006-control-flow.md)
 - [Functions](007-functions.md)
 - [Linear and affine values](025-linear-types.md)
+
+## Revision history
+
+### Update — 2026-12-28
+
+- Linked the reserved cleanup design to linear values for future ownership review.

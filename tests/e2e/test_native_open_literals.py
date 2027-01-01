@@ -451,3 +451,20 @@ fn main() -> None:
 """,
         "a1\nb2\n4\n1\n7\na1\nb2\ntrue\n4\n[[1], [0.5]]\n2\n",
     )
+
+
+def test_numeric_list_joins_before_union_storage(tmp_path: Path) -> None:
+    run_with_asan(
+        tmp_path,
+        """fn main() -> None:
+    let wide: int64 = 7
+    let f: float32 = 0.5
+    let first: list[Union[float32, string]] = [wide, f]
+    let last: list[Union[float32, string]] = [f, wide]
+    for value in [...first, ...last]:
+        match value:
+            n: float32 => print(n)
+            s: string => print(s)
+""",
+        "7\n0.5\n0.5\n7\n",
+    )

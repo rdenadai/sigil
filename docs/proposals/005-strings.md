@@ -5,6 +5,9 @@ proposed: 2026-09-11
 approved: 2026-09-21
 implemented: 2026-09-22
 superseded-by:
+categories: [fundamentals, text]
+depends-on: [003]
+related: [071]
 ---
 # Strings and Bytes
 
@@ -249,3 +252,10 @@ Those features require separate contracts and must not change the meaning of
 - [Built-in Functions](008-builtins.md) for `len`, `input`, and `print`.
 - [Iterator Values and Consumption](028-iterator-values-and-consumption.md).
 - [Lazy Pipeline Operations](029-lazy-pipeline-operations.md).
+
+## Revision history
+
+### Update — 2026-12-28
+
+- Linked the string representation to primitive types and the text operations that
+  consume strings.

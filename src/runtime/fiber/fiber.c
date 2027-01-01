@@ -1,4 +1,5 @@
 #define _DEFAULT_SOURCE
+#include "../portability.h"
 #include "fiber.h"
 
 #include "../runtime_internal.h"
@@ -48,7 +49,7 @@
 /* Unmapped space below the stack: a multiple of every page size, wide enough that a large frame cannot skip it. */
 #define SIGIL_FIBER_GUARD_SIZE ((size_t)1 << 16)
 /* Finished stacks kept for reuse: mapping a fresh stack costs several system calls. */
-#define SIGIL_FIBER_STACK_CACHE 4096
+#define SIGIL_FIBER_STACK_CACHE 64
 
 enum { FIBER_NEW, FIBER_SUSPENDED, FIBER_RUNNING, FIBER_FINISHED };
 
@@ -67,6 +68,8 @@ struct sigil_fiber {
     void *tsan;
 #endif
     uint8_t state;
+    sigil_fiber *next_generator;
+    sigil_fiber **generator_link;
 };
 
 #define HIDDEN __attribute__((visibility("hidden")))
@@ -175,10 +178,11 @@ static void **initial_frame(sigil_fiber *fiber, char *top) {
 #endif
 
 /* The thread's own stack, as a context fibers return to. Its bounds are only known under ASan. */
-static _Thread_local sigil_fiber thread_context;
-static _Thread_local sigil_fiber *running;
-static _Thread_local void *stack_cache[SIGIL_FIBER_STACK_CACHE];
-static _Thread_local int cached_stacks;
+static SIGIL_THREAD_LOCAL sigil_fiber thread_context;
+static SIGIL_THREAD_LOCAL sigil_fiber *running;
+static SIGIL_THREAD_LOCAL void *stack_cache[SIGIL_FIBER_STACK_CACHE];
+static SIGIL_THREAD_LOCAL int cached_stacks;
+static SIGIL_THREAD_LOCAL sigil_fiber *generator_stacks;
 
 static sigil_fiber *running_context(void) {
     return running == NULL ? &thread_context : running;
@@ -234,6 +238,15 @@ sigil_fiber *sigil_fiber_new(sigil_fiber_entry entry, void *argument) {
         sigil_report("no stack for a Task or a generator: %s", strerror(errno));
         sigil_stop(SIGIL_ABORT);
     }
+    return fiber;
+}
+
+sigil_fiber *sigil_fiber_new_generator(sigil_fiber_entry entry, void *argument) {
+    sigil_fiber *fiber = sigil_fiber_new(entry, argument);
+    fiber->next_generator = generator_stacks;
+    fiber->generator_link = &generator_stacks;
+    if (generator_stacks != NULL) generator_stacks->generator_link = &fiber->next_generator;
+    generator_stacks = fiber;
     return fiber;
 }
 
@@ -305,6 +318,8 @@ void sigil_fiber_abandon(void) {
 }
 
 void sigil_fiber_thread_end(void) {
+    /* Generators cannot cross worker boundaries. A trap may leave their stacks behind. */
+    while (generator_stacks != NULL) sigil_fiber_discard(generator_stacks);
     while (cached_stacks > 0) munmap(stack_cache[--cached_stacks], mapping_size_of(SIGIL_FIBER_STACK_SIZE));
     sigil_stack_leave_thread();
 }
@@ -316,6 +331,10 @@ void sigil_fiber_free(sigil_fiber *fiber) {
 }
 
 void sigil_fiber_discard(sigil_fiber *fiber) {
+    if (fiber->generator_link != NULL) {
+        *fiber->generator_link = fiber->next_generator;
+        if (fiber->next_generator != NULL) fiber->next_generator->generator_link = fiber->generator_link;
+    }
 #ifdef SIGIL_FIBER_ASAN
     __asan_unpoison_memory_region(fiber->stack_bottom, fiber->stack_size);
 #endif

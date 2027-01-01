@@ -105,6 +105,12 @@ def invariant_text(size: int) -> str:
     return str(folded([128 + index for index in range(size)]))
 
 
+def text_scan(rounds: int) -> str:
+    text = "the quick brown fox jumps over the lazy dog, maçã " * 2000
+    scanned = folded([index if letter == " " else 1 for index, letter in enumerate(text) if letter in " ç"])
+    return str(folded([scanned + index for index in range(rounds)]))
+
+
 def objects(rounds: int) -> str:
     # In round `r` an object has moved `r` times, so each step adds `2 * r`.
     return str(folded([(start + rounds * (rounds - 1)) % 1000003 + rounds for start in range(1000)]))
@@ -209,6 +215,7 @@ WORKLOADS: dict[str, tuple[Callable[[int], str], int, int]] = {
     "text_parse": (text_parse, 200, 300000),
     "text_parse_cached": (invariant_text, 200, 300000),
     "text_parse_repeated": (invariant_text, 200, 300000),
+    "text_scan": (text_scan, 3, 400),
     "trees": (trees, 20, 2500),
     "word_count": (word_count, 2000, 1500000),
 }

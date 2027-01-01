@@ -5,6 +5,9 @@ proposed: 2026-09-11
 approved: 2026-09-11
 implemented: 2026-09-22
 superseded-by:
+categories: [collections, fundamentals]
+depends-on: [003]
+related: [028, 053, 080]
 ---
 # Collections and Generic Types
 
@@ -93,6 +96,9 @@ array while the program runs are those of a matrix: `m.to_array()`
 returns an `Err` when the matrix has another one.
 
 A list, set, array, or map cannot hold `complex` values (`E0381`). A tuple can.
+
+> **Accepted change, not implemented:** [SEP-095](095-complex-numbers-as-elements.md) lets a list,
+> an array and the values of a map hold `complex`. Set elements and map keys still cannot.
 
 Static arrays support these operations:
 
@@ -616,3 +622,14 @@ shows these rules.
 - [Ranges](010-ranges.md) for iterable range values.
 - [Iterator Values and Consumption](028-iterator-values-and-consumption.md)
 - [Lazy Pipeline Operations](029-lazy-pipeline-operations.md)
+
+## Revision history
+
+### Update — 2026-12-28
+
+- Indexed collections under both fundamentals and collections. Linked iterators,
+  persistent collections and additional containers.
+
+### Update — 2026-12-30
+
+- Linked the accepted complex element change of SEP-095.

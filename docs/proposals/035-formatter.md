@@ -5,6 +5,9 @@ proposed: 2026-09-22
 approved: 2026-12-18
 implemented: 2026-12-18
 superseded-by:
+categories: [toolchain]
+depends-on: [001]
+related: [036, 039]
 ---
 # Built-in Formatter
 
@@ -156,7 +159,7 @@ cat file.sl | sigil fmt --stdin
   a later version can add wrapping.
 - Sorting imports. Rejected: import order is module initialization order.
 
-## Open questions
+## Resolved questions
 
 None. Comments are recovered from the source text instead of the AST, and
 folders use the shared discovery helper instead of module discovery.
@@ -175,3 +178,13 @@ aligned with extra spaces; they are left for a separate change.
 - [Package Manager and Single-File Scripts](039-package-manager.md)
 - [Formatting guide](../lang/tools/formatting.md)
 - [SEP index](README.md#sep-index)
+
+## Revision history
+
+### Update — 2026-12-28
+
+- Linked formatting rules to source layout and related command-line tools.
+
+### Update — 2026-12-30
+
+- Renamed the section of settled questions.

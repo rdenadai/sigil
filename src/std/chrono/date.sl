@@ -29,6 +29,9 @@ export enum Locale:
 
 const SECOND: int64 = 1000000000  # in nanoseconds
 
+# Most parts of a date with two digits are not here, and need no padding.
+const SMALL = ['00', '01', '02', '03', '04', '05', '06', '07', '08', '09']
+
 const MONTHS = [
     'January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November',
     'December'
@@ -364,8 +367,23 @@ class Reader:
         return total
 
     fn skip(self, text: string) -> bool:
+        if self.problem != '':
+            return false
+        let at = self.at
+        for symbol in text:
+            let code = int32(symbol)
+            if code >= 0x80:
+                return self.skip_bytes(text)
+            if at >= self.data.len() or int32(self.data.get(at)) != code:
+                return false
+            at += 1
+        self.at := at
+        return true
+
+    # A token with bytes outside ASCII, as the names of months and days in Portuguese.
+    fn skip_bytes(self, text: string) -> bool:
         let wanted = encoding.utf8(text)
-        if self.problem != '' or self.at + wanted.len() > self.data.len():
+        if self.at + wanted.len() > self.data.len():
             return false
         for index, value in wanted:
             if self.data.get(self.at + index) != value:
@@ -506,6 +524,8 @@ pure fn is_exact(part: TimeUnit) -> bool:
     return part == TimeUnit.Hour or part == TimeUnit.Minute or part == TimeUnit.Second
 
 pure fn padded(number: int64, width: int64) -> string:
+    if width == 2 and 0 <= number < 10:
+        return SMALL.get(number)
     let text = string(number)
     loop text.len() < width:
         text := `0{text}`

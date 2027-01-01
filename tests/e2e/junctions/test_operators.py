@@ -82,7 +82,7 @@ def test_native_compiler_rejects_postfix_overflow_on_junction_member(tmp_path: P
 
 
 @E2E_SKIP
-def test_native_compiler_postfix_updates_global_and_captured_junction_bindings(tmp_path: Path) -> None:
+def test_native_compiler_postfix_updates_global_and_local_junction_bindings(tmp_path: Path) -> None:
     result = run_program(
         tmp_path,
         """let values: any[int32] = any(1)
@@ -92,7 +92,8 @@ fn main() -> None:
     print(values)
     let current: any[int32] = any(2)
     fn advance() -> any[int32]:
-        return current++
+        let snapshot = current
+        return snapshot++
     print(advance())
     print(advance())
     print(current)
@@ -101,7 +102,26 @@ fn main() -> None:
     )
 
     assert result.returncode == 0, result.stderr
-    assert result.stdout == "any(1)\nany(2)\nany(2)\nany(3)\nany(2)\n"
+    assert result.stdout == "any(1)\nany(2)\nany(2)\nany(2)\nany(2)\n"
+
+
+@E2E_SKIP
+@pytest.mark.parametrize("operator", ["++", "--"])
+@pytest.mark.parametrize("mode", ["any", "all"])
+def test_postfix_rejects_captured_junction(tmp_path: Path, operator: str, mode: str) -> None:
+    result = run_program(
+        tmp_path,
+        f"""fn main() -> None:
+    let current: {mode}[int32] = {mode}(2)
+    fn advance() -> {mode}[int32]:
+        return current{operator}
+    print(advance())
+""",
+        capture_native_output=True,
+    )
+    assert result.returncode != 0
+    assert "E0366" in result.stderr
+    assert "Cannot assign to captured variable 'current'" in result.stderr
 
 
 @E2E_SKIP

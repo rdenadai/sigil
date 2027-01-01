@@ -5,6 +5,9 @@ proposed: 2026-12-19
 approved: 2026-12-23
 implemented: 2026-12-24
 superseded-by:
+categories: [testing, verification]
+depends-on: [037]
+related: [055, 060]
 ---
 
 # Property-Based Testing
@@ -377,3 +380,10 @@ decided above; a test names its own.
 - [Static Verification](055-static-verification.md)
 - [Language reference](../lang/README.md)
 - [SEP index](README.md#sep-index)
+
+## Revision history
+
+### Update — 2026-12-28
+
+- Connected property tests to the test runner, deterministic randomness and
+  verification.

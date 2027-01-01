@@ -185,3 +185,17 @@ def test_a_mistake_in_the_program_ends_it(tmp_path: Path, line: str, message: st
     source = f"import std.formats.regex as regex\n\nfn main() -> None:\n    let wrong = '(' \n    print({line})\n"
     result = run_program(tmp_path, source, capture_native_output=True)
     assert (result.returncode, result.stdout, result.stderr) == (1, "", f"Runtime error: {message}\n")
+
+
+def test_groups_and_scalar_offsets_in_many_matches(tmp_path: Path) -> None:
+    source = r"""
+import std.formats.regex as regex
+
+fn main() -> None:
+    let found = regex.compile('(a)?é').find_all('aéé'.repeat(64))
+    print(found.len())
+    for index in [0, 63, 64, 127]:
+        let hit = found.get(index)
+        print(`{hit.start()} {hit.end()} {hit.text()} {hit.get(1)}`)
+"""
+    run_with_asan(tmp_path, source, "128\n0 2 aé a\n95 96 é None\n96 98 aé a\n191 192 é None\n")

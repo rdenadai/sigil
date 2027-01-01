@@ -5,6 +5,9 @@ proposed: 2026-12-25
 approved: 2026-12-25
 implemented: 2026-12-25
 superseded-by:
+categories: [databases]
+depends-on: [061]
+related: [063, 094]
 ---
 
 # SQLite
@@ -180,3 +183,9 @@ for one that does not fit, `Closed`, or `Other` with the code of SQLite. The mes
 
 - Functions in Sigil that SQL can call, copies of an open database, and full access to `PRAGMA`.
 - Other databases. Their modules can have the same methods.
+
+## Revision history
+
+### Update — 2026-12-28
+
+- Linked SQLite to standard errors, JSON and native dependency discovery.

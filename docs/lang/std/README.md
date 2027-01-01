@@ -105,6 +105,7 @@ Connections and HTTP.
 |---|---|---|
 | [`std.network.http`](network/http.md) | send requests to a server, and answer them | |
 | [`std.network.http_sync`](network/http.md) | the same without async | |
+| [`std.network.ip`](network/ip.md) | read IPv4 and IPv6 addresses and CIDR networks | |
 | [`std.network.net`](network/net.md) | look up names, TCP clients and servers | [Async](../04-expert/02-async.md#talking-to-a-server-with-stdnetworknet) |
 
 What needs no import, such as `print` and `len`, is in
@@ -140,6 +141,7 @@ of what is wrong. A `UuidError` and a `SettingsError` have only the message.
 |---|---|
 | `IoError` | `std.files.fs`, `std.files.path`, `std.files.io`, `std.files.gzip`, `std.files.digest` |
 | `NetError` | `std.network.net` |
+| `IpError` | `std.network.ip` |
 | `ProcessError` | `std.system.process` |
 | `SharedError` | `std.system.shared` |
 | `WorkerError` | `std.concurrent.worker` |

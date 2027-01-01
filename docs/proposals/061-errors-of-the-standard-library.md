@@ -5,6 +5,9 @@ proposed: 2026-12-24
 approved: 2026-12-24
 implemented: 2026-12-24
 superseded-by:
+categories: [errors]
+depends-on: [018, 049]
+related: [056, 063]
 ---
 
 # Errors of the Standard Library
@@ -176,3 +179,9 @@ become enums in a change of their own.
 - [SEP-049: Sum Types](049-sum-types.md)
 - [SEP-056: Files, Paths, and I/O Buffers](056-files-and-io-buffers.md)
 - [SEP-058: Core Protocols](058-core-protocols.md)
+
+## Revision history
+
+### Update — 2026-12-28
+
+- Linked standard library error records to Result propagation and sum types.

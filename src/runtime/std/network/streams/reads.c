@@ -1,3 +1,4 @@
+#include "../../../portability.h"
 #include "internal.h"
 
 #include <errno.h>
@@ -28,8 +29,17 @@ static void complete_collect(reader *waiting, const failure *error) {
     if (error != NULL) {
         result->error = failure_error(error);
     } else {
-        result->bytes = sigil_list_new(waiting->byte_ops, waiting->collected, waiting->collected_size);
-        if (result->bytes == NULL) sigil_abort_oom();
+        uint8_t *data = waiting->collected;
+        size_t capacity = waiting->capacity, length = waiting->collected_size;
+        if (length != 0 && length < capacity) {
+            uint8_t *packed = realloc(data, length);
+            if (packed != NULL) {
+                data = packed;
+                capacity = length;
+            }
+        }
+        result->bytes = sigil_list_adopt(waiting->byte_ops, data, length, capacity);
+        waiting->collected = NULL;
     }
     sigil_task_complete(waiting->task, result);
 }
@@ -66,7 +76,7 @@ void sigil_stream_end_reads(sigil_stream *stream, const failure *error) {
 }
 
 /* The buffer of every read, of the socket and of TLS. Its bytes are copied out at once. */
-static _Thread_local char chunk_buffer[CHUNK];
+static SIGIL_THREAD_LOCAL char chunk_buffer[CHUNK];
 
 static void offer_buffer(uv_handle_t *handle, size_t suggested, uv_buf_t *buffer) {
     (void)suggested;

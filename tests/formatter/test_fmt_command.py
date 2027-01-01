@@ -10,8 +10,9 @@ from pathlib import Path
 
 import pytest
 
-from src.cli import main as sigil
+from src.cli import main as reference_cli
 from src.formatter import layout
+from tests.cli.legacy_checks import public_command as sigil
 
 MESSY = "fn main() -> None:\n  let x:int32=1\n"
 CLEAN = "fn main() -> None:\n    let x: int32 = 1\n"
@@ -41,7 +42,7 @@ def test_a_failed_write_keeps_the_original_file(tmp_path: Path, monkeypatch: pyt
         raise OSError(27, "File too large")
 
     monkeypatch.setattr("os.replace", fail)
-    assert sigil(["fmt", str(messy)]) == 1
+    assert reference_cli(["fmt", str(messy)]) == 1
     assert messy.read_text() == MESSY
     assert [path.name for path in tmp_path.iterdir()] == ["messy.sl"]
 
@@ -134,7 +135,7 @@ def test_a_formatter_failure_names_the_whole_path(
     path = tmp_path / "main.sl"
     path.write_text("let x = 1\n")
 
-    assert sigil(["fmt", str(path)]) == 1
+    assert reference_cli(["fmt", str(path)]) == 1
     assert f"formatting '{path}' would change its tokens" in capsys.readouterr().err
     assert path.read_text() == "let x = 1\n"
 
@@ -202,7 +203,7 @@ def test_a_symlinked_directory_argument_is_refused_as_a_symlink(
 def test_stdin_writes_the_formatted_source(monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
     feed(monkeypatch, MESSY)
 
-    assert sigil(["fmt", "--stdin"]) == 0
+    assert sigil(["fmt", "--stdin"], forward_stdin=True) == 0
     assert capsys.readouterr().out == CLEAN
 
 
@@ -211,7 +212,7 @@ def test_stdin_reports_parse_errors_as_text(
 ) -> None:
     feed(monkeypatch, BROKEN)
 
-    assert sigil(["fmt", "--stdin"]) == 1
+    assert sigil(["fmt", "--stdin"], forward_stdin=True) == 1
     captured = capsys.readouterr()
     assert captured.out == ""
     assert captured.err.startswith("Error: ")
@@ -222,7 +223,7 @@ def test_stdin_reports_parse_errors_as_a_json_envelope(
 ) -> None:
     feed(monkeypatch, "let s = 'open\n")
 
-    assert sigil(["fmt", "--stdin", "--format=json"]) == 1
+    assert sigil(["fmt", "--stdin", "--format=json"], forward_stdin=True) == 1
     envelope = json.loads(capsys.readouterr().out)
     assert envelope["schema"] == "sigilc.diagnostics/1"
     assert envelope["file"] == "<stdin>"
@@ -241,13 +242,13 @@ def test_stdin_that_is_not_utf8_is_an_error(
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
     feed(monkeypatch, b"let s = '\xff'\n")
-    assert sigil(["fmt", "--stdin"]) == 1
+    assert sigil(["fmt", "--stdin"], forward_stdin=True) == 1
     captured = capsys.readouterr()
     assert captured.out == ""
     assert captured.err.startswith("Error: standard input is not valid UTF-8")
 
     feed(monkeypatch, b"let s = '\xff'\n")
-    assert sigil(["fmt", "--stdin", "--format=json"]) == 1
+    assert sigil(["fmt", "--stdin", "--format=json"], forward_stdin=True) == 1
     [error] = json_errors(capsys)
     assert error["severity"] == "error"
     assert str(error["message"]).startswith("standard input is not valid UTF-8")
@@ -259,7 +260,7 @@ def test_stdin_over_the_size_limit_is_an_error(
     monkeypatch.setattr("src.formatter.command.MAX_INPUT_BYTES", 8)
     feed(monkeypatch, "let x = 1\n")
 
-    assert sigil(["fmt", "--stdin", "--format=json"]) == 1
+    assert reference_cli(["fmt", "--stdin", "--format=json"]) == 1
     [error] = json_errors(capsys)
     assert error["message"] == "standard input exceeds the 8-byte size limit"
 
@@ -270,7 +271,7 @@ def test_stdin_formatter_failure_is_a_json_error(
     monkeypatch.setattr(layout, "_code", lambda line, line_tokens: "let x = 2")
     feed(monkeypatch, "let x = 1\n")
 
-    assert sigil(["fmt", "--stdin", "--format=json"]) == 1
+    assert reference_cli(["fmt", "--stdin", "--format=json"]) == 1
     [error] = json_errors(capsys)
     assert error["stage"] == "parser"
     assert "would change its tokens" in str(error["message"])
@@ -287,6 +288,9 @@ def test_misused_options_exit_2(arguments: list[str], capsys: pytest.CaptureFixt
 
 
 def test_check_and_diff_are_exclusive() -> None:
+    if os.environ.get("SIGIL_STANDALONE_E2E"):
+        assert sigil(["fmt", "--check", "--diff"]) == 2
+        return
     with pytest.raises(SystemExit) as raised:
         sigil(["fmt", "--check", "--diff"])
     assert raised.value.code == 2

@@ -1,15 +1,18 @@
 ---
 sep: 096
-status: proposed
+status: accepted
 proposed: 2026-12-26
-approved:
+approved: 2026-12-26
 implemented:
 superseded-by:
+categories: [numerical-computing]
+depends-on: [095]
+related: [088, 097]
 ---
 
 # Fourier Transforms
 
-> **Status:** proposed. Answers [#665](https://git.rdenadai.dev/rdenadai/sigil/issues/665). Needs
+> **Status:** accepted. Answers [#665](https://git.rdenadai.dev/rdenadai/sigil/issues/665). Needs
 > SEP-095 (`complex` as an element), and is fast in a normal build with SEP-097.
 
 ## Motivation
@@ -74,13 +77,20 @@ numbers, so a wrong call is a mistake in the program and ends it, as in `matmul`
 | Case | What happens |
 |---|---|
 | no values along the axis | ends the program |
+| `irfft` with a `length` below 1, also when the spectrum has `length // 2 + 1` numbers | ends the program |
 | another axis of length 0 | an empty matrix, as for `sum` |
-| a matrix of rank zero, an axis that does not exist, the same axis twice in `axes` | ends the program |
+| a matrix of rank zero (also with `axes` empty), an axis that does not exist, the same axis twice in `axes` | ends the program |
 | `axes` is an empty list | the values as they are, as complex numbers |
 | `irfft` with a spectrum that is not `length // 2 + 1` long | ends the program |
 | `frequencies` with a `length` below 1, or a `step` that is not finite and above 0 | ends the program |
 | a NaN or an infinity | no error. The numbers of its row have no meaning then, and are NaN or infinite |
 | no memory | ends the program, as for every matrix |
+
+```sigil
+fft.irfft(m![1], length=0)             # ends the program
+fft.rfft(matrix.zeros([0, 4]))         # no signals: shape [0, 3]
+fft.fftn(m![[1, 2]], [])               # no axes: [[1+0i, 2+0i]]
+```
 
 ```text
 Runtime error: fft.irfft: length 6 needs 4 numbers along axis 0, and the shape is [3]
@@ -134,7 +144,7 @@ its time includes the plan that each call needs, for a length that it has seen b
 
 ### Two conditions for the speed
 
-- A normal build does not run the optimizer of LLVM, and is two to four times slower. SEP-097 proposes
+- A normal build does not run the optimizer of LLVM, and is two to four times slower. SEP-097 specifies
   that the numeric functions of the standard library are always optimized, and this module is one of them.
 - A `for` loop over a range that is known only at run time is not turned into vector instructions today
   ([#679](https://git.rdenadai.dev/rdenadai/sigil/issues/679)). The measured version uses `loop` instead.
@@ -221,3 +231,16 @@ fn main() -> None:
 - `rfftn` and `irfftn`: `rfft` along one axis and `fftn` along the others give the same.
 - An order with frequency 0 in the middle, windows, spectrograms, filters, and cosine transforms.
 - `float32` results.
+
+## Revision history
+
+### Update — 2026-12-28
+
+- Recorded the accepted Fourier interface and distinguished the complex element
+  prerequisite from the matrix optimization work.
+- Set the approval milestone to 2026-12-26. The implementation remains pending.
+
+### Update — 2026-12-30
+
+- A requested `irfft` length has to be positive, and examples show the empty cases.
+- A matrix of rank zero is an error also with an empty `axes`.

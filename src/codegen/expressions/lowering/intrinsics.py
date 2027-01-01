@@ -9,6 +9,7 @@ from llvmlite import ir  # type: ignore[import-untyped]
 from src.analyzer.symbols import FunctionSymbol
 from src.analyzer.types import (
     NONE,
+    ORDERED_TYPES,
     CollectionType,
     IteratorType,
     MapType,
@@ -56,6 +57,9 @@ def emit_native_intrinsic(
         return builder.call(builder.module.declare_intrinsic(name, [arguments[0].type]), arguments)
     if name == "sigil_value_clone":
         return codegen._emit_provided_clone(arguments[0], type_argument, provided=True)
+    if name == "sigil_can_heapify":
+        # Only built-in scalar orders are guaranteed to run without calling user code.
+        return ir.Constant(ir.IntType(1), int(type_argument in ORDERED_TYPES))
     if name == "sigil_enum_variant_at":
         return codegen._emit_variant_at(builder, type_argument, arguments[0])
     if name == "sigil_weak_cell_of":

@@ -72,7 +72,10 @@ _INDEX_ERROR: Entries = {
 
 FUNCTIONS: Natives = {
     "std.data.sqlite": _sqlite_functions(),
-    "std.data.collections.queues": _INDEX_ERROR,
+    "std.data.collections.queues": {
+        **_INDEX_ERROR,
+        "can_heapify": ({"ranks": CollectionType("list", T)}, BOOL, "sigil_can_heapify"),
+    },
     "std.data.collections": {
         **_INDEX_ERROR,
         "popcount": ({"bits": INT64}, INT64, "llvm.ctpop"),

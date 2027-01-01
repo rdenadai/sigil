@@ -5,6 +5,9 @@ proposed: 2026-12-18
 approved: 2026-12-18
 implemented: 2026-12-23
 superseded-by:
+categories: [concurrency, memory]
+depends-on: [040]
+related: [044, 070]
 ---
 # Workers and Isolates
 
@@ -418,10 +421,11 @@ closed, because the runtime has lists of it that no trap can leave half changed:
   wait for a DNS lookup that cannot stop;
 - its open files. Text that waits in a buffer is lost, as when a contract ends a
   program, and a gzip file gets no end;
-- its SQLite connections. An open transaction is undone, so the file is not locked.
+- its SQLite connections. An open transaction is undone, so the file is not locked;
+- its generator stacks, which can be unmapped without resuming the generators.
 
-Leaked with the objects are: its mappings of a `SharedBuffer`, the stacks of paused
-generators, and a channel end inside a message that it built and never sent, or
+Leaked with the objects are its mappings of a `SharedBuffer` and a channel end
+inside a message that it built and never sent, or
 inside the result of a worker that it never joined. The workers that it started are
 cancelled, and `join` returns after they have ended.
 
@@ -701,9 +705,9 @@ The speedup test calibrates its loop size so the 1-worker run takes at least
 - **Blocking `join` for synchronous code.** Rejected: one way to wait, and a
   blocking join in async code would stall its loop.
 
-## Open questions
+## Deferred by decision
 
-None. Deferred by decision: zero-copy frozen sharing, STM, worker pools,
+No open questions remain. Deferred: zero-copy frozen sharing, STM, worker pools,
 cross-worker deadlock detection, `io.read_line` in workers, Windows.
 
 ## See also
@@ -715,3 +719,14 @@ cross-worker deadlock detection, `io.read_line` in workers, Windows.
 - [Standard Library Modules](042-standard-library-modules.md)
 - [Structured Type Diagnostics](034-structured-diagnostics.md)
 - [SEP index](README.md#sep-index)
+
+## Revision history
+
+### Update — 2026-12-28
+
+- Linked worker isolation to the executor, child processes and worker pools.
+
+### Update — 2026-12-30
+
+- Track generator stack mappings per worker so they can be released after a trap.
+- Renamed the section of deferred work.

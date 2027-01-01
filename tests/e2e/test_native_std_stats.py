@@ -302,3 +302,59 @@ async fn main() -> None:
     print([1, 2, 3] |> stats.quantile(0.5))
 """
     run_with_asan(tmp_path, source, "1.5\n1 1 3\n2\n1.5 1.4142135623730951\n2\n")
+
+
+def test_describe_reuses_one_ordering_with_bitwise_identical_quartiles(tmp_path: Path) -> None:
+    source = (
+        CALLS.split("fn main()")[0]
+        + """fn main() -> Result[None, Error]:
+    for line in io.stdin().lines():
+        let x = try values_of(line)
+        let result = stats.describe(x)
+        show(result.q1)
+        show(stats.quantile(x, 0.25))
+        show(result.median)
+        show(stats.median(x))
+        show(result.q3)
+        show(stats.quantile(x, 0.75))
+        for item in x:
+            show(item)
+    return Ok(None)
+"""
+    )
+    rows = [
+        [-0.0],
+        [0.0, -0.0, -0.0, 0.0],
+        [3.0, -1.0, 3.0, 3.0, 1.0],
+        [-1.79e308, 1.79e308],
+        [math.inf, math.inf],
+        [math.inf, -math.inf],
+        [math.nan, 1.0, struct.unpack(">d", bytes.fromhex("7ff8000000000012"))[0]],
+    ]
+    encoded = [struct.pack(f">{len(row)}d", *row).hex() for row in rows]
+    given = "\n".join(encoded) + "\n"
+    result = run_program(tmp_path, source, capture_native_output=True, input_data=given)
+    assert result.returncode == 0, result.stderr
+    lines = iter(result.stdout.splitlines())
+    for row, original in zip(rows, encoded, strict=True):
+        for _ in range(3):
+            assert next(lines) == next(lines)
+        assert "".join(next(lines) for _ in row) == original
+    assert not list(lines)
+    ir = (tmp_path / "build/program.ll").read_text()
+    assert sum("call " in line and "sigil_matrix_sort(" in line.replace('"', "") for line in ir.splitlines()) == 1
+
+
+def test_describe_preserves_the_input_and_rejects_empty_matrices(tmp_path: Path) -> None:
+    source = """import std.numbers.stats as stats
+import std.numbers.matrix as matrix
+
+fn main() -> None:
+    let x = m![[3, 1], [2, 4]]
+    assert stats.describe(x).median == 2.5
+    assert x.get([0, 0]) == 3 and x.get([0, 1]) == 1 and x.get([1, 0]) == 2 and x.get([1, 1]) == 4
+    print(stats.describe(matrix.zeros([2, 0])))
+"""
+    result = run_program(tmp_path, source, capture_native_output=True)
+    assert result.returncode != 0
+    assert "contract violated: requires size(values) > 0" in result.stderr

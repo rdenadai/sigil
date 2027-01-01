@@ -138,6 +138,10 @@ new list from a filter.
 an index stop the program when the index is out of range: they print the index,
 the length and the position of the call to stderr and exit with status 1.
 
+`insert` and `remove` move every element after the index, so both take longer
+as the list grows. A loop that takes values from the front is a queue: a
+[`Deque`](../std/data/collections.md#deque) does that in constant time.
+
 ```sigil
 fn main() -> None:
     let names: list[string] = ['Bia', 'Ana']

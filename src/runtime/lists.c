@@ -1,8 +1,33 @@
+#if defined(__GNUC__) && !defined(__clang__)
+/* A program without --optimize has a runtime without optimizations, and list access is most of a container program.
+ * The other two flags are the ones that --optimize passes to the runtime (see OPTIMIZED_RUNTIME). */
+#pragma GCC optimize("O2", "no-strict-aliasing", "wrapv")
+#endif
 #include "hash_index.h"
 #include "lists_internal.h"
 
 #include <stdbool.h>
 #include <stdio.h>
+
+#define LIST_INLINE static inline __attribute__((always_inline))
+
+/* Most lists are not frozen and no method of an element is running: check that before calling out. */
+LIST_INLINE uint8_t list_refuses(const sigil_list *list) {
+    if (list->frozen == 0 && list->held == 0) return 0;
+    return sigil_refuse_change(list->frozen, list->held, "list");
+}
+
+/* A value that needs no callback is copied by its size; the common sizes become one load and one store. */
+LIST_INLINE void plain_copy(void *destination, const void *source, uint64_t size) {
+    switch (size) {
+    case 1: *(uint8_t *)destination = *(const uint8_t *)source; break;
+    case 2: memcpy(destination, source, 2); break;
+    case 4: memcpy(destination, source, 4); break;
+    case 8: memcpy(destination, source, 8); break;
+    case 16: memcpy(destination, source, 16); break;
+    default: memcpy(destination, source, (size_t)size); break;
+    }
+}
 
 static void sigil_value_release(const sigil_type_ops *ops, void *value) {
     if (ops->release != NULL) {
@@ -83,13 +108,22 @@ static uint8_t *sigil_payload_alloc(const sigil_type_ops *ops, uint64_t capacity
     return sigil_alloc_payload(capacity, (size_t)ops->size, ops->alignment);
 }
 
-static uint8_t sigil_list_reserve(sigil_list *list, uint64_t required) {
+uint8_t sigil_list_reserve(sigil_list *list, uint64_t required) {
     if (required <= list->capacity) return 1;
     uint64_t capacity = required;
     uint64_t grown;
     if (sigil_next_capacity(list->capacity, &grown) && grown > required &&
         sigil_allocation_fits(grown, (size_t)list->ops.size)) {
         capacity = grown;
+    }
+    if (list->ops.alignment <= _Alignof(max_align_t) && list->data != NULL && !sigil_list_data_inside(list)) {
+        if (!sigil_allocation_fits(capacity, (size_t)list->ops.size)) return 0;
+        /* malloc storage (alignment up to max_align_t) can grow where it is. */
+        uint8_t *grown_data = realloc(list->data, (size_t)(capacity * list->ops.size));
+        if (grown_data == NULL) return 0;
+        list->data = grown_data;
+        list->capacity = capacity;
+        return 1;
     }
     uint8_t *data = sigil_payload_alloc(&list->ops, capacity);
     if (data == NULL) {
@@ -98,29 +132,40 @@ static uint8_t sigil_list_reserve(sigil_list *list, uint64_t required) {
     if (list->length != 0) {
         memcpy(data, list->data, (size_t)(list->length * list->ops.size));
     }
-    free(list->data);
+    sigil_list_free_data(list);
     list->data = data;
     list->capacity = capacity;
     return 1;
 }
 
-sigil_list *sigil_list_new(const sigil_type_ops *ops, const void *values, uint64_t length) {
-    if (ops == NULL || ops->size == 0 || ops->alignment == 0 || (length != 0 && values == NULL)) {
-        return NULL;
-    }
+sigil_list *sigil_list_adopt(const sigil_type_ops *ops, void *data, uint64_t length, uint64_t capacity) {
     sigil_list *list = calloc(1, sizeof(*list));
+    if (list == NULL) sigil_abort_oom();
+    list->ops = *ops;
+    list->refcount = 1;
+    list->length = length;
+    list->capacity = capacity;
+    list->data = data;
+    return list;
+}
+
+/* Without `values` the list is empty, with room for `length` elements that the caller appends. */
+sigil_list *sigil_list_new(const sigil_type_ops *ops, const void *values, uint64_t length) {
+    if (ops == NULL || ops->size == 0 || ops->alignment == 0) return NULL;
+    sigil_list *list = sigil_list_block(ops, length);
     if (list == NULL) {
         return NULL;
     }
     list->ops = *ops;
     list->refcount = 1;
     if (length != 0) {
-        list->data = sigil_payload_alloc(ops, length);
+        if (list->data == NULL) list->data = sigil_payload_alloc(ops, length);
         if (list->data == NULL) {
             free(list);
             return NULL;
         }
         list->capacity = length;
+        if (values == NULL) return list;
         if (ops->copy == NULL && ops->retain == NULL) {
             memcpy(list->data, values, (size_t)(length * ops->size));
             list->length = length;
@@ -259,7 +304,7 @@ void sigil_list_release(sigil_list *list) {
             sigil_value_release(&list->ops, sigil_list_at(list, i));
         }
     }
-    free(list->data);
+    sigil_list_free_data(list);
     free(list);
 }
 
@@ -275,7 +320,13 @@ uint8_t sigil_list_get(const sigil_list *list, uint64_t index, void *destination
     if (list == NULL || destination == NULL || index >= list->length) {
         return 0;
     }
-    sigil_value_copy(&list->ops, destination, sigil_list_at(list, index));
+    const sigil_type_ops *ops = &list->ops;
+    const uint8_t *source = sigil_list_at(list, index);
+    if (ops->copy == NULL && ops->retain == NULL) {
+        plain_copy(destination, source, ops->size);
+        return 1;
+    }
+    sigil_value_copy(ops, destination, source);
     return 1;
 }
 
@@ -287,7 +338,7 @@ uint8_t sigil_list_get_or(const sigil_list *list, uint64_t index, void *slot) {
 }
 
 uint8_t sigil_list_pop(sigil_list *list, uint64_t index, void *destination) {
-    if (list == NULL || destination == NULL || sigil_refuse_change(list->frozen, list->held, "list") || index >= list->length) return 0;
+    if (list == NULL || destination == NULL || list_refuses(list) || index >= list->length) return 0;
     uint8_t *removed = sigil_list_at(list, index);
     memcpy(destination, removed, (size_t)list->ops.size);
     if (index + 1 < list->length) {
@@ -299,12 +350,15 @@ uint8_t sigil_list_pop(sigil_list *list, uint64_t index, void *destination) {
 }
 
 uint8_t sigil_list_append(sigil_list *list, const void *value) {
-    if (list == NULL || value == NULL || sigil_refuse_change(list->frozen, list->held, "list") || list->length == UINT64_MAX) {
+    if (list == NULL || value == NULL || list_refuses(list) || list->length == UINT64_MAX) {
         return 0;
     }
-    if (list->ops.size == 1 && list->length < list->capacity) {
-        /* A byte owns nothing. Text is built from many of them. */
-        list->data[list->length++] = *(const uint8_t *)value;
+    if (list->length < list->capacity && list->ops.copy == NULL && list->ops.retain == NULL &&
+        list->ops.release == NULL) {
+        /* A value that owns nothing goes straight into the storage it already has: no temporary,
+           no call through the type operations, and no second copy. */
+        plain_copy(list->data + list->length * list->ops.size, value, list->ops.size);
+        ++list->length;
         ++list->mutation_version;
         return 1;
     }
@@ -327,11 +381,24 @@ uint8_t sigil_list_append(sigil_list *list, const void *value) {
     return 1;
 }
 
+/* Put an element that is already owned into the list, without copy or retain. The runtime uses it when it builds
+   the elements itself and hands the list to the program. */
+uint8_t sigil_list_append_move(sigil_list *list, const void *value) {
+    if (list == NULL || value == NULL || list_refuses(list) || list->length == UINT64_MAX) {
+        return 0;
+    }
+    if (!sigil_list_reserve(list, list->length + 1)) return 0;
+    memcpy(sigil_list_at(list, list->length), value, (size_t)list->ops.size);
+    ++list->length;
+    ++list->mutation_version;
+    return 1;
+}
+
 uint8_t sigil_list_extend(sigil_list *list, const sigil_list *source) {
     if (list == NULL || source == NULL || list == source) return 0;
     if (list->ops.size != source->ops.size || list->ops.alignment != source->ops.alignment) return 0;
     if (source->length == 0) return 1;
-    if (sigil_refuse_change(list->frozen, list->held, "list") || source->length > UINT64_MAX - list->length) return 0;
+    if (list_refuses(list) || source->length > UINT64_MAX - list->length) return 0;
     if (!sigil_list_reserve(list, list->length + source->length)) return 0;
     if (list->ops.copy == NULL && list->ops.retain == NULL) {
         memcpy(sigil_list_at(list, list->length), source->data, (size_t)(source->length * list->ops.size));
@@ -401,26 +468,34 @@ uint8_t sigil_item_held_once(const sigil_list *list, uint64_t index) {
 }
 
 uint8_t sigil_list_set(sigil_list *list, uint64_t index, const void *value) {
-    if (list == NULL || value == NULL || sigil_refuse_change(list->frozen, list->held, "list") || index >= list->length) return 0;
+    if (list == NULL || value == NULL || list_refuses(list) || index >= list->length) return 0;
     uint8_t *stored = sigil_list_at(list, index);
     uint8_t unchanged = sigil_value_unchanged(&list->ops, stored, value);
+    if (list->ops.copy == NULL && list->ops.retain == NULL && list->ops.release == NULL) {
+        plain_copy(stored, value, list->ops.size);
+        if (!unchanged) ++list->mutation_version;
+        return 1;
+    }
     if (list->ops.release == NULL) {
         sigil_value_copy(&list->ops, stored, value);
     } else {
         /* The new value may be reachable only through the old one, so own it first. */
-        uint8_t *replacement = sigil_payload_alloc(&list->ops, 1);
+        _Alignas(max_align_t) uint8_t scratch[64];
+        uint8_t *replacement = list->ops.size <= sizeof scratch && list->ops.alignment <= _Alignof(max_align_t)
+            ? scratch
+            : sigil_payload_alloc(&list->ops, 1);
         if (replacement == NULL) return 0;
         sigil_value_copy(&list->ops, replacement, value);
         sigil_value_release(&list->ops, stored);
         memcpy(stored, replacement, (size_t)list->ops.size);
-        free(replacement);
+        if (replacement != scratch) free(replacement);
     }
     if (!unchanged) ++list->mutation_version;
     return 1;
 }
 
 uint8_t sigil_list_insert(sigil_list *list, uint64_t index, const void *value) {
-    if (list == NULL || value == NULL || sigil_refuse_change(list->frozen, list->held, "list") || index > list->length || list->length == UINT64_MAX) return 0;
+    if (list == NULL || value == NULL || list_refuses(list) || index > list->length || list->length == UINT64_MAX) return 0;
     if (!sigil_list_reserve(list, list->length + 1)) return 0;
     uint8_t *slot = sigil_list_at(list, index);
     memmove(slot + list->ops.size, slot, (size_t)((list->length - index) * list->ops.size));
@@ -431,19 +506,19 @@ uint8_t sigil_list_insert(sigil_list *list, uint64_t index, const void *value) {
 }
 
 uint8_t sigil_list_pop_last(sigil_list *list, void *destination) {
-    if (list == NULL || sigil_refuse_change(list->frozen, list->held, "list")) return SIGIL_MEMBER_FAILED;
+    if (list == NULL || list_refuses(list)) return SIGIL_MEMBER_FAILED;
     if (list->length == 0) return SIGIL_MEMBER_UNCHANGED;
     return sigil_list_pop(list, list->length - 1, destination) ? SIGIL_MEMBER_CHANGED : SIGIL_MEMBER_FAILED;
 }
 
 uint8_t sigil_list_pop_first(sigil_list *list, void *destination) {
-    if (list == NULL || sigil_refuse_change(list->frozen, list->held, "list")) return SIGIL_MEMBER_FAILED;
+    if (list == NULL || list_refuses(list)) return SIGIL_MEMBER_FAILED;
     if (list->length == 0) return SIGIL_MEMBER_UNCHANGED;
     return sigil_list_pop(list, 0, destination) ? SIGIL_MEMBER_CHANGED : SIGIL_MEMBER_FAILED;
 }
 
 uint8_t sigil_list_clear(sigil_list *list) {
-    if (list == NULL || sigil_refuse_change(list->frozen, list->held, "list")) return 0;
+    if (list == NULL || list_refuses(list)) return 0;
     if (list->length == 0) return 1;
     for (uint64_t i = 0; i < list->length; ++i) {
         sigil_value_release(&list->ops, sigil_list_at(list, i));
@@ -454,7 +529,7 @@ uint8_t sigil_list_clear(sigil_list *list) {
 }
 
 uint8_t sigil_list_reverse(sigil_list *list) {
-    if (list == NULL || sigil_refuse_change(list->frozen, list->held, "list")) return 0;
+    if (list == NULL || list_refuses(list)) return 0;
     uint8_t changed = 0;
     for (uint64_t i = 0; i < list->length / 2; ++i) {
         uint8_t *left = sigil_list_at(list, i);
@@ -506,11 +581,15 @@ static const sigil_compare sigil_comparisons[] = {
     sigil_compare_float32, sigil_compare_float64, sigil_compare_char,  sigil_compare_string,
 };
 
+sigil_compare sigil_list_order(uint8_t element) {
+    return element < sizeof(sigil_comparisons) / sizeof(*sigil_comparisons) ? sigil_comparisons[element] : NULL;
+}
+
 /* Sort `*data`, whose elements have the size and alignment of `ops`. Elements that are equal in order keep theirs, also
  * in a descending sort. `*data` has every element, in some order, whenever `compare` runs a method of the program.
  * Return 0 without memory; `*changed` says whether an element moved. */
-static uint8_t sigil_merge(const sigil_type_ops *ops, uint8_t **data, uint64_t length, uint64_t capacity,
-                           sigil_compare compare, uint8_t descending, uint8_t *changed) {
+static uint8_t sigil_merge(const sigil_type_ops *ops, uint8_t **data, uint64_t length, sigil_compare compare,
+                           uint8_t descending, uint8_t *changed) {
     size_t size = (size_t)ops->size;
     uint8_t *source = *data;
     uint64_t ordered = 1;
@@ -518,7 +597,8 @@ static uint8_t sigil_merge(const sigil_type_ops *ops, uint8_t **data, uint64_t l
     while (ordered < length && SIGIL_IN_ORDER(source + (ordered - 1) * size, source + ordered * size)) ++ordered;
     *changed = ordered < length;
     if (!*changed) return 1;
-    uint8_t *merged = sigil_payload_alloc(ops, capacity);
+    uint8_t *original = source;
+    uint8_t *merged = sigil_payload_alloc(ops, length);
     if (merged == NULL) return 0;
     for (uint64_t width = 1; width < length; width = width > length / 2 ? length : width * 2) {
         for (uint64_t start = 0; start < length;) {
@@ -539,23 +619,157 @@ static uint8_t sigil_merge(const sigil_type_ops *ops, uint8_t **data, uint64_t l
         source = *data;
     }
 #undef SIGIL_IN_ORDER
+    if (source != original) {
+        memcpy(original, source, (size_t)length * size);
+        *data = original;
+        merged = source;
+    }
     free(merged);
     return 1;
 }
 
 uint8_t sigil_list_sort_by(sigil_list *list, sigil_compare compare, uint8_t descending) {
-    if (list == NULL || sigil_refuse_change(list->frozen, list->held, "list")) return 0;
+    if (list == NULL || list_refuses(list)) return 0;
     uint8_t changed = 0;
     sigil_list_hold(list);
-    uint8_t sorted = sigil_merge(&list->ops, &list->data, list->length, list->capacity, compare, descending, &changed);
+    uint8_t sorted = sigil_merge(&list->ops, &list->data, list->length, compare, descending, &changed);
     if (changed && sorted) ++list->mutation_version;
     sigil_list_drop(list);
     return sorted;
 }
 
+/* A sort of plain numbers: the order is that of the C value, without a call for each comparison. It keeps the
+ * same rules as sigil_merge: it is stable, it allocates nothing when the order is already right, and it bumps the
+ * mutation version only when an element moves. */
+#define SIGIL_MERGE_PLAIN(name, type)                                                                             \
+    static uint8_t name(sigil_list *list, uint8_t descending) {                                                   \
+        if (list == NULL || list_refuses(list)) return 0;                      \
+        uint64_t length = list->length;                                                                           \
+        if (length < 2) return 1;                                                                                 \
+        type *source = (type *)list->data;                                                                        \
+        uint64_t ordered = 1;                                                                                     \
+        while (ordered < length &&                                                                                \
+               (descending ? source[ordered - 1] >= source[ordered] : source[ordered - 1] <= source[ordered]))    \
+            ++ordered;                                                                                            \
+        if (ordered == length) return 1;                                                                          \
+        sigil_list_hold(list);                                                                                    \
+        type *merged = (type *)sigil_payload_alloc(&list->ops, length);                                           \
+        if (merged == NULL) {                                                                                     \
+            sigil_list_drop(list);                                                                                \
+            return 0;                                                                                             \
+        }                                                                                                         \
+        type *original = source;                                                                                  \
+        for (uint64_t width = 1; width < length; width = width > length / 2 ? length : width * 2) {              \
+            for (uint64_t start = 0; start < length;) {                                                           \
+                uint64_t middle = length - start > width ? start + width : length;                                \
+                uint64_t end = length - middle > width ? middle + width : length;                                 \
+                uint64_t left = start;                                                                            \
+                uint64_t right = middle;                                                                          \
+                for (uint64_t target = start; target < end; ++target) {                                           \
+                    uint8_t taken = right >= end ||                                                               \
+                            (left < middle && (descending ? source[left] >= source[right]                         \
+                                                          : source[left] <= source[right]))                       \
+                        ? 1                                                                                       \
+                        : 0;                                                                                      \
+                    merged[target] = taken ? source[left++] : source[right++];                                    \
+                }                                                                                                 \
+                start = end;                                                                                      \
+            }                                                                                                     \
+            type *swap = source;                                                                                  \
+            source = merged;                                                                                      \
+            merged = swap;                                                                                        \
+        }                                                                                                         \
+        if (source != original) {                                                                                 \
+            memcpy(original, source, (size_t)length * sizeof(type));                                              \
+            free(source);                                                                                         \
+        } else {                                                                                                  \
+            free(merged);                                                                                         \
+        }                                                                                                         \
+        ++list->mutation_version;                                                                                 \
+        sigil_list_drop(list);                                                                                    \
+        return 1;                                                                                                 \
+    }
+
+SIGIL_MERGE_PLAIN(sigil_merge_byte, uint8_t)
+SIGIL_MERGE_PLAIN(sigil_merge_int8, int8_t)
+SIGIL_MERGE_PLAIN(sigil_merge_int32, int32_t)
+SIGIL_MERGE_PLAIN(sigil_merge_int64, int64_t)
+SIGIL_MERGE_PLAIN(sigil_merge_char, uint32_t)
+
+/* A stable radix sort of plain numbers, eleven bits of the key for each pass. Equal values keep their order in both
+ * directions: a signed value flips its sign bit before the digits, and descending flips every bit of the key, which
+ * keeps equal keys equal. The ordered check comes first: a list already in order allocates nothing. */
+#define SIGIL_RADIX_SORT(name, type, unsigned_type, sign_mask)                                                     \
+    static uint8_t name(sigil_list *list, uint8_t descending) {                                                    \
+        if (list == NULL || list_refuses(list)) return 0;                                                          \
+        uint64_t length = list->length;                                                                            \
+        if (length < 2) return 1;                                                                                  \
+        type *original = (type *)list->data;                                                                       \
+        uint64_t ordered = 1;                                                                                      \
+        while (ordered < length &&                                                                                \
+               (descending ? original[ordered - 1] >= original[ordered]                                            \
+                           : original[ordered - 1] <= original[ordered]))                                          \
+            ++ordered;                                                                                             \
+        if (ordered == length) return 1;                                                                           \
+        sigil_list_hold(list);                                                                                     \
+        type *buffer = (type *)sigil_payload_alloc(&list->ops, length);                                            \
+        if (buffer == NULL) {                                                                                      \
+            sigil_list_drop(list);                                                                                 \
+            return 0;                                                                                              \
+        }                                                                                                          \
+        const unsigned_type all = (unsigned_type)~(unsigned_type)0;                                                \
+        const unsigned_type flip = (unsigned_type)((unsigned_type)(sign_mask) ^ (descending ? all : (unsigned_type)0)); \
+        type *source = original;                                                                                   \
+        type *target = buffer;                                                                                     \
+        uint64_t count[2048];                                                                                       \
+        for (unsigned shift = 0; shift < (unsigned)(sizeof(type) * 8); shift += 11) {                               \
+            memset(count, 0, sizeof count);                                                                        \
+            for (uint64_t at = 0; at < length; ++at) ++count[((unsigned_type)source[at] ^ flip) >> shift & 0x7ff];  \
+            uint64_t sum = 0;                                                                                      \
+            for (unsigned digit = 0; digit < 2048; ++digit) {                                                       \
+                uint64_t times = count[digit];                                                                     \
+                count[digit] = sum;                                                                                \
+                sum += times;                                                                                      \
+            }                                                                                                      \
+            for (uint64_t at = 0; at < length; ++at) {                                                             \
+                unsigned_type key = (unsigned_type)source[at] ^ flip;                                              \
+                target[count[key >> shift & 0x7ff]++] = source[at];                                                 \
+            }                                                                                                      \
+            type *swap = source;                                                                                   \
+            source = target;                                                                                       \
+            target = swap;                                                                                         \
+        }                                                                                                          \
+        if (source != original) memcpy(original, source, (size_t)(length * sizeof(type)));                         \
+        free(buffer);                                                                                              \
+        ++list->mutation_version;                                                                                  \
+        sigil_list_drop(list);                                                                                     \
+        return 1;                                                                                                  \
+    }
+
+SIGIL_RADIX_SORT(sigil_radix_byte, uint8_t, uint8_t, 0)
+SIGIL_RADIX_SORT(sigil_radix_int8, int8_t, uint8_t, (uint8_t)0x80)
+SIGIL_RADIX_SORT(sigil_radix_int32, int32_t, uint32_t, UINT32_C(0x80000000))
+SIGIL_RADIX_SORT(sigil_radix_int64, int64_t, uint64_t, UINT64_C(0x8000000000000000))
+SIGIL_RADIX_SORT(sigil_radix_char, uint32_t, uint32_t, 0)
+
 uint8_t sigil_list_sort(sigil_list *list, uint8_t element, uint8_t descending) {
-    if (element >= sizeof(sigil_comparisons) / sizeof(*sigil_comparisons)) return 0;
-    return sigil_list_sort_by(list, sigil_comparisons[element], descending);
+    sigil_compare compare = sigil_list_order(element);
+    if (compare == NULL) return 0;
+    if (list != NULL && list->ops.copy == NULL && list->ops.retain == NULL && list->ops.release == NULL) {
+        uint64_t size = list->ops.size;
+        uint8_t large = list->length >= 512;
+        if (element == 0 && size == sizeof(uint8_t))
+            return large ? sigil_radix_byte(list, descending) : sigil_merge_byte(list, descending);
+        if (element == 1 && size == sizeof(int8_t))
+            return large ? sigil_radix_int8(list, descending) : sigil_merge_int8(list, descending);
+        if (element == 2 && size == sizeof(int32_t))
+            return large ? sigil_radix_int32(list, descending) : sigil_merge_int32(list, descending);
+        if (element == 3 && size == sizeof(int64_t))
+            return large ? sigil_radix_int64(list, descending) : sigil_merge_int64(list, descending);
+        if (element == 6 && size == sizeof(uint32_t))
+            return large ? sigil_radix_char(list, descending) : sigil_merge_char(list, descending);
+    }
+    return sigil_list_sort_by(list, compare, descending);
 }
 
 typedef uint8_t (*sigil_list_key)(const void *function, void *environment, const void *element, void *key);
@@ -563,7 +777,7 @@ typedef uint8_t (*sigil_list_key)(const void *function, void *environment, const
 /* Sort by the value that `call` gives for each element, which it computes once. */
 uint8_t sigil_list_sort_keys(sigil_list *list, const sigil_type_ops *keys, sigil_list_key call, const void *function,
                              void *environment, sigil_compare compare, uint8_t descending) {
-    if (list == NULL || sigil_refuse_change(list->frozen, list->held, "list")) return 0;
+    if (list == NULL || list_refuses(list)) return 0;
     if (list->length < 2) return 1;
     /* A row is a key and the index of its element, so `compare` reads a row as a key. */
     size_t place = ((size_t)keys->size + sizeof(uint64_t) - 1) / sizeof(uint64_t) * sizeof(uint64_t);
@@ -579,7 +793,7 @@ uint8_t sigil_list_sort_keys(sigil_list *list, const sigil_type_ops *keys, sigil
         memcpy(rows + i * row.size + place, &i, sizeof(i));
     }
     uint8_t changed = 0;
-    uint8_t sorted = sigil_merge(&row, &rows, length, length, compare, descending, &changed);
+    uint8_t sorted = sigil_merge(&row, &rows, length, compare, descending, &changed);
     uint8_t *data = sorted && changed ? sigil_payload_alloc(&list->ops, list->capacity) : NULL;
     for (uint64_t i = 0; i < length; ++i) {
         uint64_t taken;
@@ -589,7 +803,7 @@ uint8_t sigil_list_sort_keys(sigil_list *list, const sigil_type_ops *keys, sigil
     }
     free(rows);
     if (data != NULL) {
-        free(list->data);
+        sigil_list_free_data(list);
         list->data = data;
         ++list->mutation_version;
     }

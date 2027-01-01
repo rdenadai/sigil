@@ -5,6 +5,9 @@ proposed: 2026-12-19
 approved: 2026-12-23
 implemented: 2026-12-24
 superseded-by:
+categories: [collections, memory]
+depends-on: [009, 021]
+related: [045, 058]
 ---
 
 # Persistent Collections
@@ -222,7 +225,8 @@ an element whose own `to_string` has an effect has no text there.
 Following SEP-042's rule "prefer Sigil code", the algorithms are written in
 `src/std/data/collections.sl` as generic classes ([SEP-021](021-generics.md)):
 trie descent, path copying, and HAMT bitmap indexing. Each
-node holds its children in a list that no code changes after the node is built.
+node holds its children in a list. It changes only in an [update in place](#updates-in-place),
+when nothing else can see the node.
 
 `PersistentVector` needs a private native, `index_error`, which stops the
 program with the message of an invalid list index. The other types need four:
@@ -260,10 +264,10 @@ a C helper in `src/runtime/` later without changing the API.
 
 ### Workers
 
-A persistent collection's nodes never change, so a future worker transfer
-([SEP-045](045-workers-and-isolates.md)) could share them instead of copying,
-if their elements are also transferable. That is a later optimization; v1
-copies like any other value.
+A node that two versions can see never changes, so a future worker transfer
+([SEP-045](045-workers-and-isolates.md)) could share nodes instead of copying,
+if their elements are also transferable. It would have to keep updates in place
+off shared nodes. That is a later optimization; v1 copies like any other value.
 
 ### Verification
 
@@ -393,3 +397,13 @@ Sharing of nodes relies on lists that hold objects themselves, not copies
 - [Workers and Isolates](045-workers-and-isolates.md)
 - [Language reference](../lang/README.md)
 - [SEP index](README.md#sep-index)
+
+## Revision history
+
+### Update — 2026-12-28
+
+- Linked persistent collections to collection types, generics and worker isolation.
+
+### Update — 2026-12-30
+
+- Stated node immutability for shared nodes, so that it agrees with updates in place.

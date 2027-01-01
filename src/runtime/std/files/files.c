@@ -1,4 +1,5 @@
 #define _DEFAULT_SOURCE
+#include "../../portability.h"
 #include "../../lists_internal.h"
 #include "files.h"
 
@@ -146,14 +147,12 @@ int sigil_file_write_all(int descriptor, const atomic_bool *stop, const uint8_t 
 }
 
 sigil_list *sigil_file_bytes_list(const sigil_type_ops *byte_ops, sigil_file_contents *contents) {
-    sigil_list *list = calloc(1, sizeof(*list));
-    if (list == NULL) sigil_abort_oom();
-    list->ops = *byte_ops;
-    list->refcount = 1;
-    list->length = list->capacity = contents->length;
-    /* A list frees its bytes with free(), as the buffer would be. */
-    list->data = contents->length > 0 ? contents->bytes : NULL;
-    if (contents->length == 0) free(contents->bytes);
+    uint8_t *data = contents->bytes;
+    if (contents->length == 0) {
+        free(data);
+        data = NULL;
+    }
+    sigil_list *list = sigil_list_adopt(byte_ops, data, contents->length, contents->length);
     contents->bytes = NULL;
     return list;
 }
@@ -187,7 +186,7 @@ struct sigil_file {
 };
 
 /* The files of a worker, which closes them when it traps. */
-static _Thread_local sigil_file *own_files;
+static SIGIL_THREAD_LOCAL sigil_file *own_files;
 
 /* Result[Option[string], IoError], Result[Option[list[byte]], IoError] */
 typedef struct {
@@ -434,6 +433,23 @@ static int read_block(sigil_file *file, size_t limit, block *found) {
     return 0;
 }
 
+static sigil_list *block_list(const sigil_type_ops *ops, block *found) {
+    uint8_t *data = found->bytes;
+    if (found->length == 0) {
+        free(data);
+        data = NULL;
+        found->capacity = 0;
+    } else if (found->length <= found->capacity / 2) {
+        uint8_t *packed = realloc(data, found->length);
+        if (packed != NULL) {
+            data = packed;
+            found->capacity = found->length;
+        }
+    }
+    found->bytes = NULL;
+    return sigil_list_adopt(ops, data, found->length, found->capacity);
+}
+
 void sigil_file_read(sigil_file *file, int32_t count, const sigil_type_ops *byte_ops, option_result *result) {
     *result = (option_result){0};
     if (count < 0) {
@@ -449,8 +465,7 @@ void sigil_file_read(sigil_file *file, int32_t count, const sigil_type_ops *byte
         result->error = file_error(file, error, "read");
     } else if (found.length > 0 || count == 0) {
         result->found.present = 1;
-        result->found.value = sigil_list_new(byte_ops, found.bytes, found.length);
-        if (result->found.value == NULL) sigil_abort_oom();
+        result->found.value = block_list(byte_ops, &found);
     }
     free(found.bytes);
 }
@@ -464,8 +479,7 @@ void sigil_file_read_bytes(sigil_file *file, const sigil_type_ops *byte_ops, val
     if (error != 0) {
         result->error = file_error(file, error, "read_bytes");
     } else {
-        result->value = sigil_list_new(byte_ops, found.bytes, found.length);
-        if (result->value == NULL) sigil_abort_oom();
+        result->value = block_list(byte_ops, &found);
     }
     free(found.bytes);
 }
@@ -490,8 +504,7 @@ void sigil_file_read_exact(sigil_file *file, int64_t count, const sigil_type_ops
         result->error = sigil_file_path_error(because(IO_INVALID_DATA), "read_exact", file->name, reason);
     } else {
         result->ok = 1;
-        result->value = sigil_list_new(byte_ops, found.bytes, found.length);
-        if (result->value == NULL) sigil_abort_oom();
+        result->value = block_list(byte_ops, &found);
     }
     free(found.bytes);
 }

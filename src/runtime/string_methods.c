@@ -1,6 +1,8 @@
 #include "containers_internal.h"
 #include "unicode.h"
 
+#include <fenv.h>
+#include <float.h>
 #include <math.h>
 
 /* The methods of a text that build a changed copy: another case, a part, or more characters. */
@@ -60,7 +62,9 @@ static sigil_string *mapped_case(const sigil_string *value, uint8_t first, int u
     }
     /* No mapping has more than three times the bytes; make_tables.py checks it. */
     if (length > SIZE_MAX / 3) sigil_abort_oom();
-    uint8_t *bytes = malloc((size_t)length * 3);
+    /* Most texts fit here: mapping them takes no heap memory of its own. */
+    uint8_t small[512];
+    uint8_t *bytes = length * 3 <= sizeof small ? small : malloc((size_t)length * 3);
     if (bytes == NULL) sigil_abort_oom();
     map_ascii(bytes, value->bytes, offset, first);
     uint8_t *out = bytes + offset;
@@ -83,8 +87,9 @@ static sigil_string *mapped_case(const sigil_string *value, uint8_t first, int u
         scalars += (uint64_t)count;
         offset = next;
     }
-    sigil_string *result = sigil_string_new(bytes, (uint64_t)(out - bytes), scalars);
-    free(bytes);
+    sigil_string *result = sigil_string_unwritten((uint64_t)(out - bytes), scalars);
+    memcpy(result->bytes, bytes, (size_t)(out - bytes));
+    if (bytes != small) free(bytes);
     return result;
 }
 
@@ -184,19 +189,100 @@ sigil_string *sigil_string_pad_end(sigil_string *value, int64_t width, uint32_t 
     return padded(value, width, fill, 0);
 }
 
+/* The scaled value of a finite float: the value is exactly m * 2^e, and the scaled value m * 10^d * 2^e is a
+ * division with a remainder, in integers of 128 bits. The remainder decides the rounding, the same way printf
+ * rounds the exact value. When the numbers do not fit, the printf remains. */
+#if defined(__SIZEOF_INT128__) && FLT_RADIX == 2 && DBL_MANT_DIG == 53 && DBL_MAX_EXP == 1024
+static int fixed_scaled(double value, int64_t decimals, uint64_t *out) {
+    if (decimals < 0 || decimals > 19) return 0;
+    uint64_t bits;
+    memcpy(&bits, &value, sizeof bits);
+    uint64_t fraction = bits & 0xFFFFFFFFFFFFFull;
+    int biased = (int)(bits >> 52 & 0x7FF);
+    if (biased == 0x7FF) return 0; /* not finite */
+    uint64_t mantissa;
+    int exponent;
+    if (biased == 0) {
+        if (fraction == 0) {
+            *out = 0;
+            return 1;
+        }
+        mantissa = fraction; /* a subnormal has no hidden bit */
+        exponent = -1074;
+    } else {
+        mantissa = fraction | (1ull << 52);
+        exponent = biased - 1075;
+    }
+    unsigned __int128 power = 1;
+    for (int64_t index = 0; index < decimals; ++index) power *= 10;
+    unsigned __int128 numerator = (unsigned __int128)mantissa * power;
+    unsigned __int128 scaled;
+    if (exponent == 0) {
+        scaled = numerator;
+    } else if (exponent > 0) {
+        if (exponent >= 128 || (numerator >> (128 - exponent)) != 0) return 0;
+        scaled = numerator << exponent;
+    } else {
+        int shift = -exponent;
+        if (shift >= 128) {
+            scaled = 0; /* the value is smaller than one decimal */
+        } else {
+            scaled = numerator >> shift;
+            unsigned __int128 remainder = numerator - (scaled << shift);
+            unsigned __int128 half = (unsigned __int128)1 << (shift - 1);
+            if (remainder > half || (remainder == half && (scaled & 1) != 0)) ++scaled;
+        }
+    }
+    if (scaled >> 64) return 0; /* too many digits for the text */
+    *out = (uint64_t)scaled;
+    return 1;
+}
+
+/* Fill the buffer backwards to share the digit loop for both parts. */
+static int fixed_text(double value, int64_t decimals, char *out) {
+    uint64_t scaled;
+    if (!fixed_scaled(value, decimals, &scaled)) return -1;
+    char digits[24];
+    char *const end = digits + sizeof digits;
+    char *start = end;
+    for (int64_t index = 0; index < decimals; ++index) {
+        *--start = (char)('0' + scaled % 10);
+        scaled /= 10;
+    }
+    if (decimals != 0) *--start = '.';
+    do {
+        *--start = (char)('0' + scaled % 10);
+        scaled /= 10;
+    } while (scaled != 0);
+    if (signbit(value)) *--start = '-';
+    size_t length = (size_t)(end - start);
+    memcpy(out, start, length);
+    return (int)length;
+}
+#endif
+
 /* A float with a fixed number of digits after the point, or NULL when there cannot be so many. printf rounds the
  * exact value, but takes the point from the locale, which a C library of the program can change. */
 sigil_string *sigil_float_fixed(double value, int64_t decimals) {
     char text[512]; /* The largest float has 309 digits before the point. */
     if (decimals < 0 || decimals > 100) return NULL;
     int finite = isfinite(value);
-    int length = finite ? snprintf(text, sizeof text, "%.*f", (int)decimals, value) : sigil_float_text(text, value, 0);
-    int whole = text[0] == '-';
-    while (text[whole] >= '0' && text[whole] <= '9') ++whole;
-    if (finite && decimals != 0) {
-        text[whole] = '.';
-        memmove(text + whole + 1, text + length - decimals, (size_t)decimals);
-        length = whole + 1 + (int)decimals;
+    int length = -1;
+#if defined(__SIZEOF_INT128__) && FLT_RADIX == 2 && DBL_MANT_DIG == 53 && DBL_MAX_EXP == 1024
+    /* Honor rounding modes selected by C callers as the snprintf path does. */
+    if (finite && sizeof(double) == sizeof(uint64_t) && fegetround() == FE_TONEAREST) {
+        length = fixed_text(value, decimals, text);
+    }
+#endif
+    if (length < 0) {
+        length = finite ? snprintf(text, sizeof text, "%.*f", (int)decimals, value) : sigil_float_text(text, value, 0);
+        int whole = text[0] == '-';
+        while (text[whole] >= '0' && text[whole] <= '9') ++whole;
+        if (finite && decimals != 0) {
+            text[whole] = '.';
+            memmove(text + whole + 1, text + length - decimals, (size_t)decimals);
+            length = whole + 1 + (int)decimals;
+        }
     }
     return sigil_string_new((const uint8_t *)text, (uint64_t)length, (uint64_t)length);
 }

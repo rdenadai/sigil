@@ -72,7 +72,7 @@ def test_a_class_with_contracts_goes_with_them(tmp_path: Path) -> None:
         (
             "import std.formats.json as json\n\nfn main() -> None:\n    print(json.dump(1))\n",
             "std.formats.document",
-            {"quoted"},
+            {"is_plain", "add_quoted"},
         ),
         # A name in a private function of the module, and a name in another module.
         (

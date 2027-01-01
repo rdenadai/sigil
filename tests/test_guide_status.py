@@ -22,7 +22,8 @@ SEPS = {path.name[:3]: path for path in sorted(PROPOSALS.glob("[0-9][0-9][0-9]-*
 UNSPECIFIED = {GUIDE / "getting-started.md", GUIDE / "features.md"}
 GUIDE_PAGES = sorted(path for path in GUIDE.rglob("*.md") if path.name != "README.md" and path not in UNSPECIFIED)
 # These SEPs describe commands, which no example program shows.
-WITHOUT_EXAMPLE = {"034", "035", "036"}
+# 122: its delivered part is `test` syntax that only the compiler written in Sigil reads.
+WITHOUT_EXAMPLE = {"034", "035", "036", "122"}
 
 
 def link_targets(text: str) -> list[str]:
@@ -104,7 +105,7 @@ def test_available_sep_links_its_guide_page_and_example(number: str):
 def test_feature_index_matches_the_seps():
     index = GUIDE / "features.md"
     rows = re.findall(
-        r"^\| (\[.+\]\(.+?\)) \| (\[(\d{3})\]\(.+?\)) \| (.*?) ?\| (\w+) \|$", index.read_text(), re.MULTILINE
+        r"^\| (\[.+\]\(.+?\)) \| (\[(\d{3})\]\(.+?\)) \| (.*?) ?\| ([a-z-]+) \|$", index.read_text(), re.MULTILINE
     )
     assert len(rows) == sum(line.startswith("| [") for line in index.read_text().splitlines())
     for feature, sep, number, example, status in rows:
@@ -118,11 +119,9 @@ def test_feature_index_matches_the_seps():
 
 def test_proposal_index_matches_the_frontmatter():
     index = (PROPOSALS / "README.md").read_text()
-    rows = {
-        row[0]: row[1:]
-        for row in re.findall(r"^\| \[(\d{3})\]\((.+?)\) \|" + r" *(.*?) *\|" * 6 + "$", index, re.MULTILINE)
-    }
-    assert rows.keys() == SEPS.keys()
+    entries = re.findall(r"^\| \[(\d{3})\]\((.+?)\) \|" + r" *(.*?) *\|" * 6 + "$", index, re.MULTILINE)
+    assert [row[0] for row in entries] == sorted(SEPS)
+    rows = {row[0]: row[1:] for row in entries}
     for number, (filename, title, *fields) in rows.items():
         data = frontmatter(number)
         assert filename == SEPS[number].name

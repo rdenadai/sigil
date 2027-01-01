@@ -1,6 +1,7 @@
 module std.formats.uuid
 
 import std.formats.encoding as encoding
+import std.files.digest as digest
 import std.chrono.time as time
 
 # 36 characters in lower case, as RFC 9562 writes them
@@ -68,13 +69,13 @@ export fn v7() -> Uuid:
 
 # The same name in the same namespace always gives the same one.
 export pure fn v5(namespace: Uuid, name: string) -> Uuid:
-    let words = sha1(named(namespace, name))
-    return versioned((words.get(0) << 32) | words.get(1), (words.get(2) << 32) | words.get(3), 5)
+    let bytes = digest.old_sha1(named(namespace, name))
+    return versioned((joined(bytes, 0, 4) << 32) | joined(bytes, 4, 4), (joined(bytes, 8, 4) << 32) | joined(bytes, 12, 4), 5)
 
 # As `v5`, for systems that already use this version
 export pure fn v3(namespace: Uuid, name: string) -> Uuid:
-    let words = md5(named(namespace, name))
-    return versioned((words.get(0) << 32) | words.get(1), (words.get(2) << 32) | words.get(3), 3)
+    let bytes = digest.old_md5(named(namespace, name))
+    return versioned((joined(bytes, 0, 4) << 32) | joined(bytes, 4, 4), (joined(bytes, 8, 4) << 32) | joined(bytes, 12, 4), 3)
 
 # Accepts what other programs write: upper case, `{...}`, `urn:uuid:...`, and digits without `-`.
 export pure fn parse(text: string) -> Result[Uuid, UuidError]:
@@ -131,9 +132,19 @@ export pure fn version(id: Uuid) -> int32:
 
 # The 16 bytes, the first digits first
 export pure fn to_bytes(id: Uuid) -> list[byte]:
-    return match encoding.from_hex(id.replace('-', '')):
-        Ok(data) => data
-        Err(_) => []  # The digits of an Uuid are right.
+    let found: list[byte] = []
+    let high: int64 = -1
+    for value in encoding.utf8(id):
+        if value == b'-':
+            continue
+        let lower = value >= b'A' and value <= b'F' ? byte(value | 0x20) : value
+        let digit = lower <= b'9' ? int64(lower - b'0') : int64(lower - b'a' + 10)
+        if high < 0:
+            high := digit
+        else:
+            found.append(byte((high << 4) | digit))
+            high := -1
+    return found
 
 export pure fn from_bytes(data: list[byte]) -> Result[Uuid, UuidError]:
     if data.len() != 16:
@@ -170,105 +181,3 @@ pure fn named(namespace: Uuid, name: string) -> list[byte]:
         data.append(value)
     return data
 
-# SHA-1 and MD5 stay in this module: both are broken, and only these two versions of a UUID still need them. Each
-# function gives 32-bit numbers, and keeps what fits in them.
-
-# The data, a 1 bit, zeros, and at the end the length in bits, as blocks of 64 bytes
-pure fn padded(data: list[byte], highest_first: bool) -> list[byte]:
-    let bits = data.len() * 8
-    let blocks = [...data, byte(0x80)]
-    loop blocks.len() % 64 != 56:
-        blocks.append(byte(0))
-    for place in int64(0)..8:
-        blocks.append(byte((bits >> ((highest_first ? 7 - place : place) * 8)) & 0xff))
-    return blocks
-
-pure fn rotated(value: int64, count: int64) -> int64:
-    return ((value << count) | (value >> (32 - count))) & WORD
-
-pure fn sha1(data: list[byte]) -> list[int64]:
-    let blocks = padded(data, true)
-    let state: list[int64] = [0x67452301, 0xefcdab89, 0x98badcfe, 0x10325476, 0xc3d2e1f0]
-    for block in 0..blocks.len() // 64:
-        let words: list[int64] = []
-        for place in int64(0)..80:
-            if place < 16:
-                words.append(joined(blocks, block * 64 + place * 4, 4))
-            else:
-                let mixed = words.get(place - 3) ^ words.get(place - 8) ^ words.get(place - 14) ^ words.get(place - 16)
-                words.append(rotated(mixed, 1))
-        let a = state.get(0)
-        let b = state.get(1)
-        let c = state.get(2)
-        let d = state.get(3)
-        let e = state.get(4)
-        for place in 0..80:
-            let chosen = b ^ c ^ d
-            let constant: int64 = 0x6ed9eba1
-            if place < 20:
-                chosen := (b & c) | (~b & d)
-                constant := 0x5a827999
-            else if 40 <= place < 60:
-                chosen := (b & c) | (b & d) | (c & d)
-                constant := 0x8f1bbcdc
-            else if place >= 60:
-                constant := 0xca62c1d6
-            let next = (rotated(a, 5) + chosen + e + constant + words.get(place)) & WORD
-            e := d
-            d := c
-            c := rotated(b, 30)
-            b := a
-            a := next
-        added(state, [a, b, c, d, e])
-    return state
-
-fn added(state: list[int64], values: list[int64]) -> None:
-    for place in 0..state.len():
-        state.set(place, (state.get(place) + values.get(place)) & WORD)
-
-const MD5_CONSTANTS: list[int64] = [
-    0xd76aa478, 0xe8c7b756, 0x242070db, 0xc1bdceee, 0xf57c0faf, 0x4787c62a, 0xa8304613, 0xfd469501,
-    0x698098d8, 0x8b44f7af, 0xffff5bb1, 0x895cd7be, 0x6b901122, 0xfd987193, 0xa679438e, 0x49b40821,
-    0xf61e2562, 0xc040b340, 0x265e5a51, 0xe9b6c7aa, 0xd62f105d, 0x02441453, 0xd8a1e681, 0xe7d3fbc8,
-    0x21e1cde6, 0xc33707d6, 0xf4d50d87, 0x455a14ed, 0xa9e3e905, 0xfcefa3f8, 0x676f02d9, 0x8d2a4c8a,
-    0xfffa3942, 0x8771f681, 0x6d9d6122, 0xfde5380c, 0xa4beea44, 0x4bdecfa9, 0xf6bb4b60, 0xbebfbc70,
-    0x289b7ec6, 0xeaa127fa, 0xd4ef3085, 0x04881d05, 0xd9d4d039, 0xe6db99e5, 0x1fa27cf8, 0xc4ac5665,
-    0xf4292244, 0x432aff97, 0xab9423a7, 0xfc93a039, 0x655b59c3, 0x8f0ccc92, 0xffeff47d, 0x85845dd1,
-    0x6fa87e4f, 0xfe2ce6e0, 0xa3014314, 0x4e0811a1, 0xf7537e82, 0xbd3af235, 0x2ad7d2bb, 0xeb86d391,
-]
-const MD5_TURNS: list[int64] = [7, 12, 17, 22, 5, 9, 14, 20, 4, 11, 16, 23, 6, 10, 15, 21]
-
-pure fn md5(data: list[byte]) -> list[int64]:
-    let blocks = padded(data, false)
-    let state: list[int64] = [0x67452301, 0xefcdab89, 0x98badcfe, 0x10325476]
-    for block in 0..blocks.len() // 64:
-        let a = state.get(0)
-        let b = state.get(1)
-        let c = state.get(2)
-        let d = state.get(3)
-        for place in int64(0)..64:
-            let chosen = (b & c) | (~b & d)
-            let source = place
-            if 16 <= place < 32:
-                chosen := (d & b) | (~d & c)
-                source := (5 * place + 1) % 16
-            else if 32 <= place < 48:
-                chosen := b ^ c ^ d
-                source := (3 * place + 5) % 16
-            else if place >= 48:
-                chosen := c ^ (b | (~d & WORD))
-                source := (7 * place) % 16
-            let word: int64 = 0
-            for part in int64(0)..4:
-                word := (word << 8) | blocks.get(block * 64 + source * 4 + 3 - part)
-            let sum = (a + chosen + MD5_CONSTANTS.get(place) + word) & WORD
-            a := d
-            d := c
-            c := b
-            b := (b + rotated(sum, MD5_TURNS.get(place // 16 * 4 + place % 4))) & WORD
-        added(state, [a, b, c, d])
-    let found: list[int64] = []
-    for value in state:
-        # MD5 writes the lowest byte first.
-        found.append((value & 0xff) << 24 | (value & 0xff00) << 8 | (value >> 8) & 0xff00 | value >> 24)
-    return found

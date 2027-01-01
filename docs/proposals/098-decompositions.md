@@ -1,15 +1,18 @@
 ---
 sep: 098
-status: proposed
+status: accepted
 proposed: 2026-12-26
-approved:
+approved: 2026-12-26
 implemented:
 superseded-by:
+categories: [numerical-computing]
+depends-on: [089, 097]
+related: [095]
 ---
 
 # Decompositions
 
-> **Status:** proposed. Answers [#667](https://git.rdenadai.dev/rdenadai/sigil/issues/667). Extends
+> **Status:** accepted. Answers [#667](https://git.rdenadai.dev/rdenadai/sigil/issues/667). Extends
 > [SEP-089](089-linear-algebra.md). Needs the kernels of SEP-097
 > ([#666](https://git.rdenadai.dev/rdenadai/sigil/issues/666)).
 
@@ -72,6 +75,13 @@ For a matrix with `m` rows and `n` columns, and `k` the smaller of the two:
 | not two dimensions | ends the program |
 | a NaN or an infinity | every number of every part is NaN, as in `solve`. No error |
 | a side of length 0 | parts with a side of length 0 |
+
+The checks run in this order, as in `solve`:
+
+1. The shape: two dimensions, and square for `cholesky` and `eigh`. A wrong shape ends the program,
+   whatever the numbers are.
+2. A NaN or an infinity: all parts are NaN, symmetric or not, and `cholesky` returns them in `Ok`.
+3. For finite numbers, the symmetry, and then whether `cholesky` can go on.
 
 A matrix is positive definite when `x a x` is above zero for every direction `x`. Sums of products such as
 `m.transpose().matmul(m)` are, unless one column is a sum of others. The message is
@@ -143,10 +153,10 @@ Integers and `float32` are converted to `float64` first, as today, so one versio
 
 ### Complex numbers
 
-They no longer wait for a library. When `complex` is an element of a matrix (SEP-095), each function can get a second
-kernel for it. The names and the rules stay the same: `transpose` becomes the transposed conjugate, and "symmetric"
-means equal to that. Until then a complex matrix is a compile-time error. This proposal does the real numbers
-first.
+[SEP-095](095-complex-numbers-as-elements.md) owns the complex variants of these functions and of those of SEP-089, with their
+[result types and Hermitian checks](095-complex-numbers-as-elements.md#linear-algebra). They need the real
+kernels of this proposal, and land with them or after them. Until then a complex matrix is a compile-time error.
+This proposal delivers the real numbers only, with its comparisons against the C functions.
 
 ### Port the existing functions to Sigil
 
@@ -261,3 +271,16 @@ The maintainer approved these design decisions on 2026-12-26.
 - Eigenvalues of a matrix that is not symmetric: they are complex numbers.
 - LU as parts, and the matrix that undoes one with several answers (the pseudoinverse).
 - Matrices with more than two dimensions as many tables at once. Use a loop.
+
+## Revision history
+
+### Update — 2026-12-28
+
+- Recorded the accepted decomposition design and its linear algebra and matrix product
+  prerequisites.
+- Set the approval milestone to 2026-12-26. The implementation remains pending.
+
+### Update — 2026-12-30
+
+- Fixed the order of the shape, nonfinite and symmetry checks.
+- Said that SEP-095 owns the complex variants, after the real kernels.

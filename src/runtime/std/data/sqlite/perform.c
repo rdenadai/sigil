@@ -372,8 +372,17 @@ static uint8_t collect(request *asked, sqlite3_stmt *statement, uint8_t in_parts
     uint64_t limit = !in_parts ? UINT64_MAX : used->submit == NULL ? 1 : PART_ROWS;
     int code = SQLITE_ROW;
     for (uint64_t rows = 0; rows < limit && asked->byte_count < (in_parts ? PART_BYTES : UINT64_MAX); ++rows) {
+        int prepared = rows == 0 && asked->kind != REQUEST_NEXT
+            ? sqlite3_stmt_status(statement, SQLITE_STMTSTATUS_REPREPARE, 0) : -1;
         code = step(used, statement);
         if (code != SQLITE_ROW) break;
+        if (prepared >= 0 && sqlite3_stmt_status(statement, SQLITE_STMTSTATUS_REPREPARE, 0) != prepared) {
+            /* SQLite can refresh a cached statement on the first step after a schema change. */
+            for (int i = 0; i < asked->column_count; ++i) free(asked->columns[i]);
+            free(asked->columns);
+            asked->column_count = 0;
+            if (!describe_columns(asked, statement)) return 1;
+        }
         if (asked->kind != REQUEST_EXECUTE) keep_row(asked, statement);
     }
     asked->last_id = sqlite3_last_insert_rowid(used->handle);
@@ -407,8 +416,10 @@ static void read_more(request *asked) {
         if (rows->broken) fail(asked, SQLITE_REASON_CLOSED, SQLITE_MISUSE, "an error ended these rows");
         return;
     }
-    asked->column_count = 0;
-    if (!describe_columns(asked, rows->statement) || collect(asked, rows->statement, 1)) {
+    /* The active statement already returned a row and the owner keeps its column names alive. */
+    asked->columns = rows->columns;
+    asked->column_count = rows->column_count;
+    if (collect(asked, rows->statement, 1)) {
         rows->broken = asked->reason != NO_REASON;
         rows->finished = asked->finished = 1;
         end_reading(rows);

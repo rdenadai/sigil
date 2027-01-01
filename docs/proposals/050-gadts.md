@@ -5,6 +5,9 @@ proposed: 2026-12-19
 approved: 2026-12-23
 implemented: 2026-12-24
 superseded-by:
+categories: [type-system]
+depends-on: [021, 049]
+related: [043, 048]
 ---
 
 # GADTs
@@ -312,11 +315,11 @@ Existential variants are out of scope; see open questions.
 - The arms are checked, not joined.
 - Existential variants stay out.
 
-## Open questions
+## Deferred
 
-- Should existentials come later through protocol values
+- v1 has no existential variants. A later proposal can consider protocol values
   ([SEP-017](017-protocols.md)), which already erase a concrete type behind
-  a witness?
+  a witness.
 
 ## Status
 
@@ -331,3 +334,13 @@ Implemented in the parser, the formatter, the analyzer, and code generation;
 - [Static Verification](055-static-verification.md)
 - [Language reference](../lang/README.md)
 - [SEP index](README.md#sep-index)
+
+## Revision history
+
+### Update — 2026-12-28
+
+- Connected GADTs to generics and sum types and linked the related refinement rules.
+
+### Update — 2026-12-30
+
+- Recorded existential variants as deferred.

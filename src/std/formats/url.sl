@@ -8,7 +8,9 @@ export record UrlError:
     message: string
     position: int64
 
-const HEX_DIGITS = '0123456789ABCDEF'
+const HEX_DIGITS: list[byte] = [
+    b'0', b'1', b'2', b'3', b'4', b'5', b'6', b'7', b'8', b'9', b'A', b'B', b'C', b'D', b'E', b'F'
+]
 const PORTS: map[string, int32] = {'http': 80, 'https': 443, 'ws': 80, 'wss': 443, 'ftp': 21}
 
 # What each place takes besides letters, digits, and `-._~`
@@ -30,30 +32,46 @@ export class Url:
     pub fragment: string = ''
 
     pub fn to_string(self) -> string:
-        let pieces: list[string] = []
-        if self.scheme != '':
-            pieces.append(`{escaped(self.scheme, '+')}:`)
+        # One template writes the whole URL, and '' stands for what it does not have.
+        let scheme = escaped(self.scheme, '+')
+        let colon = self.scheme == '' ? '' : ':'
         # Without its own slashes, a path that starts with two would give the URL a host.
-        let slashes = self.host != '' or self.scheme == 'file' or self.path.starts_with('//')
-        if slashes:
-            pieces.append('//')
+        let has_slashes = self.host != '' or self.scheme == 'file' or self.path.starts_with('//')
+        let slashes = has_slashes ? '//' : ''
+        let user = ''
+        let at = ''
+        let open = ''
+        let host = ''
+        let close = ''
+        let port_colon = ''
+        let port = ''
         if self.host != '':
             # URLs end up in logs, so the text does not have the password.
             if self.password != '':
-                pieces.append(`{encode(self.user)}:***@`)
+                user := encode(self.user)
+                at := ':***@'
             else if self.user != '':
-                pieces.append(`{encode(self.user)}@`)
-            pieces.append(is_ipv6(self.host) ? `[{self.host}]` : escaped(self.host, IN_HOST))
+                user := encode(self.user)
+                at := '@'
+            if is_ipv6(self.host):
+                open := '['
+                host := self.host
+                close := ']'
+            else:
+                host := escaped(self.host, IN_HOST)
             if self.port != 0 and self.port != PORTS.get(self.scheme, 0):
-                pieces.append(`:{self.port}`)
-        if slashes and self.path != '' and not self.path.starts_with('/'):
-            pieces.append('/')
-        pieces.append(escaped(self.path, IN_PATH, escapes=true))
+                port_colon := ':'
+                port := string(self.port)
+        let slash = has_slashes and self.path != '' and not self.path.starts_with('/') ? '/' : ''
+        let path = escaped(self.path, IN_PATH, escapes=true)
+        let mark = ''
+        let pairs_text = ''
         if self.query.len() > 0:
-            pieces.append(`?{query(self.query)}`)
-        if self.fragment != '':
-            pieces.append(`#{escaped(self.fragment, IN_FRAGMENT)}`)
-        return ''.join(pieces)
+            mark := '?'
+            pairs_text := query(self.query)
+        let hash = self.fragment == '' ? '' : '#'
+        let fragment = escaped(self.fragment, IN_FRAGMENT)
+        return `{scheme}{colon}{slashes}{user}{at}{open}{host}{close}{port_colon}{port}{slash}{path}{mark}{pairs_text}{hash}{fragment}`
 
     pub fn parts(self) -> list[string]:
         let found: list[string] = []
@@ -76,7 +94,9 @@ export class Url:
         found.password := self.password
         found.host := self.host
         found.port := self.port
-        found.query := try link.query()
+        # A new Url has an empty query already.
+        if link.query_start >= 0:
+            found.query := try link.query()
         found.fragment := try link.fragment()
         let path = try link.path()
         if path == '':
@@ -131,7 +151,9 @@ class Text:
         if found.host == '' and (scheme in PORTS or found.user != '' or found.password != ''):
             return Err(problem(self.data, self.host_start < 0 ? self.path_start : self.host_start, 'expected a host'))
         found.path := try self.path()
-        found.query := try self.query()
+        # A new Url has an empty query already.
+        if self.query_start >= 0:
+            found.query := try self.query()
         found.fragment := try self.fragment()
         return Ok(found)
 
@@ -191,8 +213,6 @@ class Text:
         return Ok(text_of(self.data, self.path_start, self.path_end))
 
     fn query(self) -> Result[MultiMap[string, string], UrlError]:
-        if self.query_start < 0:
-            return Ok(MultiMap[string, string]())
         try check(self.data, self.query_start, self.query_end, IN_FRAGMENT)
         return pairs(self.data, self.query_start, self.query_end)
 
@@ -213,6 +233,8 @@ export pure fn encode(text: string) -> string:
     return escaped(text, '')
 
 export pure fn decode(text: string) -> Result[string, UrlError]:
+    if not text.contains('%'):
+        return Ok(text)
     let data = encoding.utf8(text)
     return decoded(data, 0, data.len())
 
@@ -225,11 +247,18 @@ export fn query(values: Union[MultiMap[string, string], map[string, string]]) ->
     let pieces: list[string] = []
     if values is map[string, string]:
         for name, value in values:
-            pieces.append(`{encode(name)}={encode(value)}`)
+            add_pair(pieces, name, value)
     else:
         for pair in values.to_list():
-            pieces.append(`{encode(pair.key)}={encode(pair.value)}`)
-    return '&'.join(pieces)
+            add_pair(pieces, pair.key, pair.value)
+    return ''.join(pieces)
+
+fn add_pair(pieces: list[string], name: string, value: string) -> None:
+    if pieces.len() > 0:
+        pieces.append('&')
+    pieces.append(encode(name))
+    pieces.append('=')
+    pieces.append(encode(value))
 
 fn pairs(data: list[byte], start: int64, end: int64) -> Result[MultiMap[string, string], UrlError]:
     let found = MultiMap[string, string]()
@@ -254,13 +283,12 @@ pure fn problem(data: list[byte], at: int64, message: string) -> UrlError:
 
 # Each character has to be one that stands for itself in this place, or `%` and two digits.
 pure fn check(data: list[byte], start: int64, end: int64, allowed: string) -> Result[None, UrlError]:
-    let others = encoding.utf8(allowed)
     for at in start..end:
         let letter = data.get(at)
         if letter == b'%':
             if not is_escape(data, at, end):
                 return Err(no_escape(data, at))
-        else if not is_unreserved(letter) and not others.contains(letter):
+        else if not is_unreserved(letter) and not has(allowed, letter):
             let next = at + 1
             loop next < end and data.get(next) & 0xc0 == 0x80:
                 next += 1
@@ -302,21 +330,47 @@ pure fn scheme_end(data: list[byte]) -> int64:
             return -1
     return -1
 
+# Whether an ASCII text has this byte. It makes no list of the bytes of the text.
+pure fn has(text: string, wanted: byte) -> bool:
+    for symbol in text:
+        if int32(symbol) == int32(wanted):
+            return true
+    return false
+
+# Whether `escaped` gives the text back as it is
+pure fn stays(text: string, allowed: string, escapes: bool) -> bool:
+    let digits_due = 0
+    for symbol in text:
+        let code = int32(symbol)
+        if code >= 0x80:
+            return false
+        let letter = byte(code)
+        if digits_due > 0:
+            if hexadecimal(letter) < 0:
+                return false
+            digits_due -= 1
+        else if escapes and letter == b'%':
+            digits_due := 2
+        else if not is_unreserved(letter) and not has(allowed, letter):
+            return false
+    return digits_due == 0
+
 # With `escapes`, the text has some already, and they stay.
 pure fn escaped(text: string, allowed: string, escapes: bool = false) -> string:
+    # Most texts have nothing to escape.
+    if stays(text, allowed, escapes):
+        return text
     let data = encoding.utf8(text)
-    let others = encoding.utf8(allowed)
-    let digits = encoding.utf8(HEX_DIGITS)
     let written: list[byte] = []
     for at in 0..data.len():
         let letter = data.get(at)
-        let stays = is_unreserved(letter) or others.contains(letter)
-        if stays or escapes and letter == b'%' and is_escape(data, at, data.len()):
+        let is_kept = is_unreserved(letter) or has(allowed, letter)
+        if is_kept or escapes and letter == b'%' and is_escape(data, at, data.len()):
             written.append(letter)
         else:
             written.append(b'%')
-            written.append(digits.get(int64(letter >> 4)))
-            written.append(digits.get(int64(letter & 0x0f)))
+            written.append(HEX_DIGITS.get(int64(letter >> 4)))
+            written.append(HEX_DIGITS.get(int64(letter & 0x0f)))
     return encoding.from_utf8_lossy(written)
 
 # In a form, `+` is a space.
@@ -349,6 +403,8 @@ pure fn source_of(data: list[byte], start: int64, count: int64) -> int64:
     return at
 
 pure fn text_of(data: list[byte], start: int64, end: int64) -> string:
+    if start >= end:
+        return ''
     let found: list[byte] = []
     for at in start..end:
         found.append(data.get(at))
@@ -370,6 +426,8 @@ pure fn after(data: list[byte], start: int64, end: int64, wanted: byte) -> int64
 
 # RFC 3986, 5.2.4
 pure fn without_dots(path: string) -> string:
+    if not path.contains('.'):
+        return path
     let kept: list[string] = []
     let last = ''
     for part in path.split('/'):
@@ -399,6 +457,8 @@ pure fn is_ipv4(text: string) -> bool:
     return parts.len() == 4
 
 pure fn is_ipv6(text: string) -> bool:
+    if not text.contains(':'):
+        return false
     let halves = text.split('::')
     let count: int32 = 0
     for index in 0..halves.len():

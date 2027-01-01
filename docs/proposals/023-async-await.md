@@ -5,6 +5,9 @@ proposed: 2026-09-11
 approved: 2026-10-08
 implemented: 2026-12-22
 superseded-by:
+categories: [concurrency]
+depends-on: [007]
+related: [022, 040, 093]
 ---
 # Async and Await
 
@@ -285,8 +288,11 @@ Future work, outside the Linux implementation:
 - Task lowering: stackful Tasks, not a CPS transform (see Runtime model).
 - Effects on Tasks: none in this version; `& {E}` on an async fn or a Task
   type is parsed and rejected.
-- Child ownership: dynamic, by the active `handle`; only `async main` and
-  `handle` join children.
+- Child ownership: dynamic. A started Task belongs to the innermost `handle`
+  scope or `tasks.group` ([SEP-093](093-groups-of-tasks.md)) of the Task that
+  started it, or else to `async main`. Only these three join children. A Task
+  started before a group is awaited and cancelled with it, but the Tasks that it
+  starts stay with the scope where it began.
 - `await` in `finally`: rejected. `spawn` in `finally`: allowed.
 - `await` inside a `handle` expression: rejected (see Effects across Task
   boundaries).
@@ -302,3 +308,14 @@ Future work, outside the Linux implementation:
 - [Concurrent Executor and Async I/O](040-concurrent-executor-and-async-io.md)
 - [Generators and Yield](041-generators-and-yield.md)
 - [Standard Library Modules](042-standard-library-modules.md)
+
+## Revision history
+
+### Update — 2026-12-28
+
+- Connected async functions to the executor and task groups while keeping their design
+  boundaries visible.
+
+### Update — 2026-12-30
+
+- Brought the resolved ownership rule in line with task groups.

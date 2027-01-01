@@ -709,25 +709,32 @@ export class MultiMap[K, V]:
         return key in self.entries
 
     pub fn add(self, key: K, value: V) -> None:
-        let values: list[V] = self.entries.get(key, [])
-        values.append(value)
-        self.entries.set(key, values)
+        match self.entries.get(key):
+            None => self.entries.set(key, [value])
+            values: list[V] => values.append(value)
         self.size := self.size + 1
 
     pub fn get(self, key: K) -> Option[V]:
-        let values: list[V] = self.entries.get(key, [])
-        return values.len() == 0 ? None : values.get(0)
+        let values = self.entries.get(key)
+        if values is None or values.len() == 0:
+            return None
+        return values.get(0)
 
     # The compiler calls it for `get(key, fallback)`.
     fn get_or(self, key: K, fallback: V) -> V:
-        let values: list[V] = self.entries.get(key, [])
-        return values.len() == 0 ? fallback : values.get(0)
+        let values = self.entries.get(key)
+        if values is None or values.len() == 0:
+            return fallback
+        return values.get(0)
 
     pub fn get_all(self, key: K) -> list[V]:
-        return [...self.entries.get(key, [])]
+        return match self.entries.get(key):
+            None => []
+            values: list[V] => [...values]
 
     pub fn set(self, key: K, value: V) -> None:
-        self.size := self.size - len(self.entries.get(key, [])) + 1
+        let values = self.entries.get(key)
+        self.size := self.size - (values is None ? 0 : values.len()) + 1
         self.entries.set(key, [value])
 
     pub fn remove(self, key: K) -> list[V]:

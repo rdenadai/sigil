@@ -9,6 +9,7 @@ from pathlib import Path
 from src import diagnostics
 from src.cli.sources import SourceError, read_source, replace_source, source_targets
 from src.formatter.layout import FormatError, format_source
+from src.frontend.process import NativeFrontendError
 from src.main import MAX_INPUT_BYTES
 from src.parser import ParserError
 
@@ -49,7 +50,7 @@ def _format_stdin(output_format: str) -> int:
         formatted = format_source(source, STDIN_NAME)
     except ExceptionGroup as group:
         errors = list(group.exceptions)
-    except (SyntaxError, FormatError) as error:
+    except (SyntaxError, FormatError, NativeFrontendError) as error:
         errors = [error]
     else:
         sys.stdout.write(formatted)
@@ -57,7 +58,10 @@ def _format_stdin(output_format: str) -> int:
     if output_format == "json":
         # A client tells the envelope from formatted source by the exit status. The envelope has no formatter
         # stage, so a formatter failure is reported as a parser error.
-        reported = [ParserError(str(error)) if isinstance(error, FormatError) else error for error in errors]
+        reported = [
+            ParserError(str(error)) if isinstance(error, (FormatError, NativeFrontendError)) else error
+            for error in errors
+        ]
         diagnostics.emit(reported, file=STDIN_NAME, out=sys.stdout)
     else:
         sys.stderr.write(diagnostics.render_text(errors, file=STDIN_NAME, source=source))
@@ -76,7 +80,7 @@ def _format_file(path: Path, *, check: bool, diff: bool) -> int:
         print(f"{path}: not formatted", file=sys.stderr)
         sys.stderr.write(diagnostics.render_text(list(group.exceptions), file=str(path), source=source))
         return 1
-    except FormatError as error:
+    except (FormatError, NativeFrontendError) as error:
         print(f"Error: {error}", file=sys.stderr)
         return 1
     if formatted == source:

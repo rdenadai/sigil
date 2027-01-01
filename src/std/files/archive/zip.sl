@@ -278,7 +278,7 @@ fn put_common(out: list[byte], entry: NewEntry, extra_size: int64) -> None:
     put(out, entry.locks ? 0 : entry.crc, 4)
     put(out, entry.large ? LARGE : entry.stored, 4)
     put(out, entry.large ? LARGE : entry.size, 4)
-    put(out, encoding.utf8(entry.name).len(), 2)
+    put(out, encoding.utf8_len(entry.name), 2)
     put(out, extra_size, 2)
 
 fn extra_data(entry: NewEntry, large_start: bool) -> list[byte]:

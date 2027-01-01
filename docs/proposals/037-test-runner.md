@@ -5,6 +5,9 @@ proposed: 2026-09-22
 approved: 2026-12-18
 implemented: 2026-12-18
 superseded-by:
+categories: [testing, toolchain]
+depends-on: [007]
+related: [039, 054]
 ---
 # Built-in Test Runner
 
@@ -250,9 +253,7 @@ coverage program.
 - Make `test` a hard keyword. Rejected because existing code uses `test` as a
   name.
 
-## Open questions
-
-None. Resolved:
+## Resolved questions
 
 - JSON test results use a new schema, `sigilc.tests/1`, next to
   `sigilc.diagnostics/1`.
@@ -278,3 +279,14 @@ tests, and coverage.
 - [Regions and Cleanup](024-regions.md)
 - [Language reference](../lang/README.md)
 - [SEP index](README.md#sep-index)
+
+## Revision history
+
+### Update — 2026-12-28
+
+- Linked the test runner to function declarations, package tooling and property-based
+  testing.
+
+### Update — 2026-12-30
+
+- Renamed the section of settled questions.

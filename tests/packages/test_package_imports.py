@@ -3,11 +3,14 @@
 from __future__ import annotations
 
 import json
+import os
+import shutil
+import subprocess
 from pathlib import Path
 
 import pytest
 
-import src.main as main_module
+from tests.packages.commands import check_json, sigil
 from tests.packages.conftest import write_files
 
 # docs/examples/02-intermediate/21-packages/main.sl: imports name a dependency, and its folder is a source root.
@@ -25,7 +28,7 @@ def project(tmp_path: Path, dependencies: str, main: str, files: dict[str, str] 
 
 
 def check(entry: Path, capsys: pytest.CaptureFixture[str]) -> list[dict[str, object]]:
-    assert main_module.main([str(entry), "--check", "--format=json"]) == 0
+    assert check_json(entry) == 0
     return json.loads(capsys.readouterr().out)["diagnostics"]
 
 
@@ -209,6 +212,35 @@ def test_project_manifest_is_read_once(
 ) -> None:
     entry = project(tmp_path, 'greet = { path = "../greet" }\n', USE_GREET)
     manifest = tmp_path / "app/sigil.toml"
+    binary = os.environ.get("SIGIL_STANDALONE_PACKAGES")
+    if binary is not None:
+        tracer = shutil.which("strace")
+        if tracer is None:
+            pytest.skip("native manifest open counting requires strace")
+        report = tmp_path / "opens.log"
+        observed = subprocess.run(
+            [
+                tracer,
+                "-f",
+                "-o",
+                report,
+                "-e",
+                "trace=open,openat,openat2",
+                "-P",
+                manifest,
+                binary,
+                "check",
+                "--format=json",
+                entry,
+            ],
+            capture_output=True,
+            text=True,
+            timeout=30,
+        )
+        assert observed.returncode == 0, observed.stderr
+        assert json.loads(observed.stdout)["diagnostics"] == []
+        assert sum("O_RDONLY" in line and " = -1" not in line for line in report.read_text().splitlines()) == 1
+        return
     reads: list[Path] = []
     read_bytes = Path.read_bytes
 
@@ -231,7 +263,7 @@ SELF = {
 
 def self_errors(entry: Path, capsys: pytest.CaptureFixture[str]) -> list[tuple[str, str]]:
     capsys.readouterr()
-    assert main_module.main([str(entry), "--check", "--format=json"]) == 0
+    assert check_json(entry) == 0
     return [(item["file"], item["message"]) for item in json.loads(capsys.readouterr().out)["diagnostics"]]
 
 
@@ -256,8 +288,6 @@ def test_a_local_folder_with_the_name_of_the_package_comes_first(
 
 
 def test_lint_finds_the_packages_of_a_project(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
-    from src.cli.command import main as sigil
-
     write_files(tmp_path / "text", SELF)
     write_files(
         tmp_path / "app",
@@ -274,8 +304,6 @@ def test_lint_finds_the_packages_of_a_project(tmp_path: Path, capsys: pytest.Cap
 def test_a_dependency_cannot_have_the_name_of_the_program(
     tmp_path: Path, direct: bool, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    from src.cli.command import main as sigil
-
     # The program's own folder must not take the place of the package that the lock file pins.
     write_files(
         tmp_path / "other", {"sigil.toml": '[package]\nname = "app"\n', "tool.sl": "export let from_other = 1\n"}

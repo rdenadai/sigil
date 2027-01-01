@@ -405,6 +405,7 @@ EXPRESSIONS = {
     "date.now().add(3590, TimeUnit.Second).from_now()": "in 1 hour",
     "date.now().subtract(100, TimeUnit.Second).from_now()": "2 minutes ago",
     "date.today() == date.now().start_of(TimeUnit.Day)": "true",
+    "day.format('D, DD,, M  MM::H-HH h hh m mm s ss SSS A Z [é [ ] é')": "5, 05,, 1  01::7-07 7 07 8 08 9 09 050 AM -03:00 é [  é",
 }
 
 

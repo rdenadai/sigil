@@ -1,6 +1,12 @@
 #!/usr/bin/env bash
-# Run the compiler from this checkout without changing the caller's directory.
-# -P keeps a `src` package in the working directory from shadowing the compiler.
+# Resolve the checkout independently of the caller's working directory.
 set -euo pipefail
-root="$(cd "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")/.." && pwd)"
-exec uv run --project "$root" python -P -m src.main "$@"
+launcher=$(realpath -e -- "${BASH_SOURCE[0]}")
+root=$(dirname -- "$(dirname -- "$launcher")")
+install=${SIGIL_TOOLCHAIN-"$root/build/installed"}
+command="$install/sigilc"
+if [[ "$install" != /* || ! -f "$command" || ! -x "$command" || "$command" -ef "$launcher" ]]; then
+    printf '%s\n' 'sigilc: no compiler found. Run src/compiler/bootstrap/fetch-release.sh to fill build/installed, or set SIGIL_TOOLCHAIN to the absolute directory of an installation.' >&2
+    exit 2
+fi
+exec "$command" "$@"

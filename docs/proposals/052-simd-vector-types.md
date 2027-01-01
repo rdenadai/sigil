@@ -5,6 +5,9 @@ proposed: 2026-12-19
 approved:
 implemented:
 superseded-by:
+categories: [numerical-computing, type-system]
+depends-on: [003, 004]
+related: [051, 059]
 ---
 
 # SIMD and Vector Types
@@ -176,12 +179,13 @@ and shuffle masks; [SEP-055](055-static-verification.md) for integer vectors.
 
 ## Open questions
 
-- Allow non-power-of-two lengths (LLVM supports them; codegen quality
-  varies)?
-- Is the overflow trap per operation too slow for the kernels that motivate
-  this SEP, so that wrapping should be the default for vectors?
 - Should `print` show vectors as `![...]` or `vector![...]`?
-- Should scalar-vector operations require an explicit `splat`?
+
+Kept as the semantics above say, until a measurement asks for a change:
+
+- Lengths are powers of two from 2 to 64.
+- Vector arithmetic checks for overflow, with explicit wrapping helpers.
+- A scalar beside a vector is repeated without an explicit `splat`.
 
 ## Status
 
@@ -195,3 +199,14 @@ Proposed. No compiler stage implements vector types.
 - [Static Verification](055-static-verification.md)
 - [Language reference](../lang/README.md)
 - [SEP index](README.md#sep-index)
+
+## Revision history
+
+### Update — 2026-12-28
+
+- Classified the SIMD proposal under numerical computing and the type system. Linked
+  existing matrix operations.
+
+### Update — 2026-12-30
+
+- Kept the lengths, the overflow check, and the implicit scalar. Printing stays open.

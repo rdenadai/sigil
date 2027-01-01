@@ -2,6 +2,7 @@
 #include "runtime_internal.h"
 
 #include <errno.h>
+#include <inttypes.h>
 #include <locale.h>
 #include <math.h>
 #include <stdatomic.h>
@@ -158,6 +159,12 @@ static char *format_value(int kind, void *value) {
     char stack[64];
     int written = 0;
     switch (kind) {
+        case 0:
+            written = snprintf(stack, sizeof(stack), "%" PRId32, *(int32_t *)value);
+            break;
+        case 1:
+            written = snprintf(stack, sizeof(stack), "%" PRId64, *(int64_t *)value);
+            break;
         case 2:
             written = sigil_float_text(stack, *(float *)value, 1);
             break;
@@ -301,31 +308,6 @@ uint8_t sigil_try_parse(const sigil_string *input, uint32_t kind, void *value, s
     free(text);
     *error = valid ? NULL : parse_error(input, names[kind]);
     return (uint8_t)valid;
-}
-
-/* The digits are written from the last one, straight from the stack into the one allocation of the text. They are
-   ASCII, so the text has as many scalars as bytes. */
-static sigil_string *format_integer(int64_t value) {
-    char text[20]; /* The longest is "-9223372036854775808". */
-    char *end = text + sizeof(text);
-    char *start = end;
-    /* Negated as unsigned: the magnitude of INT64_MIN fits no int64_t. */
-    uint64_t magnitude = value < 0 ? 0 - (uint64_t)value : (uint64_t)value;
-    do {
-        *--start = (char)('0' + magnitude % 10);
-        magnitude /= 10;
-    } while (magnitude != 0);
-    if (value < 0) *--start = '-';
-    uint64_t length = (uint64_t)(end - start);
-    return sigil_string_new((const uint8_t *)start, length, length);
-}
-
-sigil_string *sigil_format_i32(int32_t value) {
-    return format_integer(value);
-}
-
-sigil_string *sigil_format_i64(int64_t value) {
-    return format_integer(value);
 }
 
 sigil_string *sigil_format_f32(float value) {

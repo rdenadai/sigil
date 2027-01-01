@@ -5,6 +5,9 @@ proposed: 2026-12-22
 approved: 2026-12-22
 implemented: 2026-12-22
 superseded-by:
+categories: [system]
+depends-on: [042]
+related: [044, 075]
 ---
 # Program Arguments and Environment
 
@@ -99,7 +102,9 @@ a C program that links it `args()` is empty. `get` and `vars` work there.
 ## Not included
 
 - Typed settings read from the environment (#215) build on `get` and `vars`.
-- Parsing of options, `.env` files, and setting variables.
+- Parsing of options, `.env` files, and setting variables. Later,
+  [SEP-075](075-settings.md) added `settings.load`, which reads `.env` from the current directory,
+  and the environment wins over the file.
 - The program name (`argv[0]`).
 
 ## See also
@@ -107,3 +112,13 @@ a C program that links it `args()` is empty. `get` and `vars` work there.
 - SEP-039: `sigil run` and the `sigil` command.
 - SEP-042: standard library modules.
 - SEP-044: child processes, which take an environment of their own.
+
+## Revision history
+
+### Update — 2026-12-28
+
+- Connected process arguments and environment access to child processes and settings.
+
+### Update — 2026-12-30
+
+- Linked the settings work that shipped later.

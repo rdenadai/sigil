@@ -155,15 +155,15 @@ class Branch[K: Comparable, V]:
         self.keys.append(node.keys.get(index))
         self.values.append(node.values.get(index))
 
-    # Add the keys from `start` on to `found`, as long as `within` takes them.
-    pub fn collect(self, start: K, within: Callable[K, bool], found: Branch[K, V]) -> bool:
+    # Add the entries from `start` on to `into`, as long as `within` takes them.
+    pub fn collect_into(self, start: K, within: Callable[K, bool], into: list[Entry[K, V]]) -> bool:
         for index in range(place_of(self.keys, start), self.keys.len()):
-            if not self.is_leaf() and not self.children.get(index).collect(start, within, found):
+            if not self.is_leaf() and not self.children.get(index).collect_into(start, within, into):
                 return false
             if not within(self.keys.get(index)):
                 return false
-            found.append(self, index)
-        return self.is_leaf() or self.children.get(self.keys.len()).collect(start, within, found)
+            into.append((self.keys.get(index), self.values.get(index)))
+        return self.is_leaf() or self.children.get(self.keys.len()).collect_into(start, within, into)
 
     pub fn collect_all(self, found: Branch[K, V]) -> None:
         for index in range(self.keys.len()):
@@ -220,6 +220,20 @@ export class SortedMap[K: Comparable, V]:
             top.split(0)
             self.root := top
 
+    # Add a key that is not in the map, in one descent, and return whether it was new. The value of an equal key
+    # stands, which is what SortedSet needs.
+    fn set_new(self, key: K, value: V) -> bool:
+        let added = self.root.put(key, value)
+        if added:
+            self.changes := self.changes + 1
+            self.size := self.size + 1
+            if self.root.keys.len() > MOST:
+                let top = Branch[K, V]()
+                top.children.append(self.root)
+                top.split(0)
+                self.root := top
+        return added
+
     pub fn remove(self, key: K) -> Option[V]:
         if key not in self:
             return None
@@ -250,16 +264,16 @@ export class SortedMap[K: Comparable, V]:
             value: V => (key, value)
 
     pub fn between(self, start: K, end: K) -> list[Entry[K, V]]:
-        let found = Branch[K, V]()
-        self.root.collect(start, lambda key => before(key, end), found)
-        return found.entries()
+        let found: list[Entry[K, V]] = []
+        self.root.collect_into(start, lambda key => before(key, end), found)
+        return found
 
     # The compiler takes it only for keys that are a string, so the text of a key is the key.
     pub fn starting_with(self, prefix: K) -> list[Entry[K, V]]:
-        let found = Branch[K, V]()
+        let found: list[Entry[K, V]] = []
         let text = `{prefix}`
-        self.root.collect(prefix, lambda key => `{key}`.starts_with(text), found)
-        return found.entries()
+        self.root.collect_into(prefix, lambda key => `{key}`.starts_with(text), found)
+        return found
 
     pub fn clear(self) -> None:
         self.changes := self.changes + 1
@@ -335,12 +349,9 @@ export class SortedSet[T: Comparable]:
     pub fn contains(self, value: T) -> bool:
         return value in self.entries
 
-    # Whether the value is new, as for a set
+    # Whether the value is new, as for a set. One descent, not a membership test and then a set.
     pub fn add(self, value: T) -> bool:
-        if value in self.entries:
-            return false
-        self.entries.set(value, true)
-        return true
+        return self.entries.set_new(value, true)
 
     pub fn remove(self, value: T) -> bool:
         return self.entries.remove(value) is not None

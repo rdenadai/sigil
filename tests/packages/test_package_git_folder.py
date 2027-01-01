@@ -7,9 +7,9 @@ from pathlib import Path
 
 import pytest
 
-from src.cli.command import main as sigil
 from src.packages.git import tree_checksum
 from src.packages.lock import parse_lock
+from tests.packages.commands import sigil
 from tests.packages.conftest import GIT_SKIP, git, write_files
 from tests.packages.test_package_git import app, check, lock, remote
 

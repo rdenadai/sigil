@@ -1,0 +1,149 @@
+[
+  {
+    "path": "04-expert/22-regions-and-defer.sl",
+    "diagnostics": [
+      {
+        "stage": "parser",
+        "severity": "error",
+        "code": null,
+        "message": "Keyword 'region' is reserved",
+        "file": "22-regions-and-defer.sl",
+        "line": 4,
+        "column": 5,
+        "endLine": 4,
+        "endColumn": 11
+      },
+      {
+        "stage": "parser",
+        "severity": "error",
+        "code": null,
+        "message": "Keyword 'defer' is reserved",
+        "file": "22-regions-and-defer.sl",
+        "line": 6,
+        "column": 9,
+        "endLine": 6,
+        "endColumn": 14
+      },
+      {
+        "stage": "parser",
+        "severity": "error",
+        "code": null,
+        "message": "Keyword 'errdefer' is reserved",
+        "file": "22-regions-and-defer.sl",
+        "line": 8,
+        "column": 9,
+        "endLine": 8,
+        "endColumn": 17
+      }
+    ]
+  },
+  {
+    "path": "04-expert/24-hot-reload.sl",
+    "diagnostics": [
+      {
+        "stage": "parser",
+        "severity": "error",
+        "code": null,
+        "message": "Unexpected token in expression",
+        "file": "24-hot-reload.sl",
+        "line": 4,
+        "column": 1,
+        "endLine": 4,
+        "endColumn": 5
+      },
+      {
+        "stage": "parser",
+        "severity": "error",
+        "code": null,
+        "message": "Unexpected token in expression",
+        "file": "24-hot-reload.sl",
+        "line": 7,
+        "column": 1,
+        "endLine": 7,
+        "endColumn": 11
+      }
+    ]
+  },
+  {
+    "path": "04-expert/25-macros.sl",
+    "diagnostics": [
+      {
+        "stage": "parser",
+        "severity": "error",
+        "code": null,
+        "message": "Keyword 'macro' is reserved",
+        "file": "25-macros.sl",
+        "line": 4,
+        "column": 1,
+        "endLine": 4,
+        "endColumn": 6
+      },
+      {
+        "stage": "parser",
+        "severity": "error",
+        "code": null,
+        "message": "Unexpected token in expression",
+        "file": "25-macros.sl",
+        "line": 5,
+        "column": 12,
+        "endLine": 5,
+        "endColumn": 17
+      },
+      {
+        "stage": "parser",
+        "severity": "error",
+        "code": null,
+        "message": "Only '$value' is supported in literal declarations",
+        "file": "25-macros.sl",
+        "line": 6,
+        "column": 17,
+        "endLine": 6,
+        "endColumn": 26
+      },
+      {
+        "stage": "parser",
+        "severity": "error",
+        "code": null,
+        "message": "Keyword 'macro' is reserved",
+        "file": "25-macros.sl",
+        "line": 9,
+        "column": 1,
+        "endLine": 9,
+        "endColumn": 6
+      },
+      {
+        "stage": "parser",
+        "severity": "error",
+        "code": null,
+        "message": "Unexpected token in expression",
+        "file": "25-macros.sl",
+        "line": 10,
+        "column": 12,
+        "endLine": 10,
+        "endColumn": 17
+      },
+      {
+        "stage": "parser",
+        "severity": "error",
+        "code": null,
+        "message": "Only '$value' is supported in literal declarations",
+        "file": "25-macros.sl",
+        "line": 12,
+        "column": 23,
+        "endLine": 12,
+        "endColumn": 27
+      },
+      {
+        "stage": "parser",
+        "severity": "error",
+        "code": "E0388",
+        "message": "Expected a new line after the statement but got 'n'",
+        "file": "25-macros.sl",
+        "line": 18,
+        "column": 12,
+        "endLine": 18,
+        "endColumn": 13
+      }
+    ]
+  }
+]

@@ -1,4 +1,5 @@
 #define _DEFAULT_SOURCE
+#include "../../portability.h"
 #include "stop.h"
 
 #include "../../tasks/tasks.h"
@@ -14,7 +15,7 @@
 
 /* Natives of std.system.process that end a service (SEP-069). */
 
-_Noreturn void sigil_process_exit(int32_t code);
+SIGIL_NORETURN void sigil_process_exit(int32_t code);
 
 /* wait_for_stop */
 
@@ -33,11 +34,11 @@ typedef struct stop_wait {
     struct stop_wait *next;
 } stop_wait;
 
-static _Thread_local stop_wait *waits;
+static SIGIL_THREAD_LOCAL stop_wait *waits;
 /* Watches the pipe while a Task of this thread waits. */
-static _Thread_local uv_poll_t *watch;
+static SIGIL_THREAD_LOCAL uv_poll_t *watch;
 /* Ends the time of finish_within. */
-static _Thread_local uv_timer_t *timer;
+static SIGIL_THREAD_LOCAL uv_timer_t *timer;
 
 static void free_handle(uv_handle_t *handle) {
     free(handle);
@@ -144,8 +145,8 @@ sigil_task *sigil_process_wait_for_stop(void) {
 enum { SECOND = 1000000000, MILLISECOND = 1000000 };
 
 /* When this thread has to end, on the clock of uv_hrtime. */
-static _Thread_local uint64_t limit = UINT64_MAX;
-static _Thread_local uint8_t is_over;
+static SIGIL_THREAD_LOCAL uint64_t limit = UINT64_MAX;
+static SIGIL_THREAD_LOCAL uint8_t is_over;
 
 uint64_t sigil_stop_time_left(void) {
     if (limit == UINT64_MAX || is_over) return UINT64_MAX;
@@ -191,13 +192,19 @@ static void leave_now(int number) {
 }
 
 /* A thread of its own ends the program one second after the limit, whatever the others do. */
+static uv_mutex_t deadline_lock;
+static uv_cond_t deadline_changed;
+static uint64_t force_deadline;
+
 static void *end_program(void *argument) {
-    uint64_t end = *(uint64_t *)argument;
-    free(argument);
-    for (uint64_t now; (now = uv_hrtime()) < end;) {
-        uint64_t left = (end - now) / MILLISECOND + 1;
-        uv_sleep(left < 1000000 ? (unsigned int)left : 1000000);
+    (void)argument;
+    uv_mutex_lock(&deadline_lock);
+    for (uint64_t now; (now = uv_hrtime()) < force_deadline;) {
+        uint64_t left = force_deadline - now;
+        int error = uv_cond_timedwait(&deadline_changed, &deadline_lock, left < SECOND ? left : SECOND);
+        if (error != 0 && error != UV_ETIMEDOUT) abort();
     }
+    uv_mutex_unlock(&deadline_lock);
     /* Something may hold the output, such as a print to a pipe that nobody reads. */
     struct sigaction action = {.sa_handler = leave_now, .sa_flags = SA_ONSTACK};
     sigaction(SIGALRM, &action, NULL);
@@ -207,13 +214,23 @@ static void *end_program(void *argument) {
 }
 
 static void start_end(uint64_t end) {
-    uint64_t *argument = allocate(sizeof(*argument));
-    *argument = end;
+    /* Only the main thread publishes deadlines. The watchdog reads them under the lock. */
+    static uint8_t started;
+    if (started) {
+        uv_mutex_lock(&deadline_lock);
+        force_deadline = end;
+        uv_cond_signal(&deadline_changed);
+        uv_mutex_unlock(&deadline_lock);
+        return;
+    }
+    if (uv_mutex_init(&deadline_lock) != 0 || uv_cond_init(&deadline_changed) != 0) abort();
+    force_deadline = end;
+    started = 1;
     pthread_attr_t attributes;
     pthread_t thread;
     if (pthread_attr_init(&attributes) != 0) abort();
     pthread_attr_setdetachstate(&attributes, PTHREAD_CREATE_DETACHED);
-    int error = pthread_create(&thread, &attributes, end_program, argument);
+    int error = pthread_create(&thread, &attributes, end_program, NULL);
     pthread_attr_destroy(&attributes);
     if (error == 0) return;
     sigil_report("finish_within: %s", strerror(error));

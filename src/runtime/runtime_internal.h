@@ -7,6 +7,8 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include "portability.h"
+
 static inline int sigil_allocation_fits(uint64_t count, size_t element_size) {
     return element_size == 0 || count <= SIZE_MAX / element_size;
 }
@@ -20,7 +22,7 @@ static inline int sigil_next_capacity(uint64_t capacity, uint64_t *next) {
 }
 
 /* End the process, also from a worker: no memory is left to report the end of one. */
-static inline _Noreturn void sigil_abort_oom(void) {
+static inline SIGIL_NORETURN void sigil_abort_oom(void) {
     fflush(stdout);
     fputs("Runtime error: out of memory\n", stderr);
     fflush(stderr);
@@ -54,14 +56,14 @@ static inline int sigil_in_worker(void) {
  * and `sigil_stop` ends the process with an exit status, or like abort. In a worker they end only the worker. */
 enum { SIGIL_ABORT = -1, SIGIL_TRAP = -2 };
 void sigil_report(const char *format, ...);
-_Noreturn void sigil_stop(int status);
+SIGIL_NORETURN void sigil_stop(int status);
 /* A position in the source: the name of the file, and the line and the column in the halves of a number. */
 typedef uint64_t sigil_place;
 void sigil_report_at(const char *file, sigil_place place, const char *format, ...);
 /* What is wrong with the arguments of the operation that sigil_runtime_error reports. */
 enum { SIGIL_EMPTY_SEPARATOR = 0, SIGIL_BAD_INDEX = 1, SIGIL_BAD_NUMBER = 2 };
 /* A change of a frozen or a held value on this thread has printed its reason. */
-extern _Thread_local uint8_t sigil_change_refused;
+extern SIGIL_THREAD_LOCAL uint8_t sigil_change_refused;
 /* The clause of a contract that runs on this thread, for the report of a stop inside of it. Safe in a signal handler. */
 void sigil_contract_report_clause(void);
 /* The report of a stack overflow (stack.c): `main` starts it, and so does each thread that runs a fiber. */
@@ -69,7 +71,7 @@ void sigil_stack_watch(void);
 void sigil_stack_watch_thread(void);
 void sigil_stack_leave_thread(void);
 /* Whether the fiber that runs overflowed its stack at an address; fiber.c sets it. */
-extern uint8_t (*_Atomic sigil_fiber_overflowed)(uintptr_t address);
+extern uint8_t (*SIGIL_ATOMIC sigil_fiber_overflowed)(uintptr_t address);
 /* End the report of a failed assertion of this thread, if it has one. */
 void sigil_assert_return_stdout(void);
 
@@ -80,7 +82,7 @@ static inline void *sigil_alloc_payload(uint64_t count, size_t size, uint64_t al
         return NULL;
     }
     size_t bytes = (size_t)(count * size);
-    if (alignment <= _Alignof(max_align_t)) {
+    if (alignment <= SIGIL_MAX_ALIGNMENT) {
         return malloc(bytes);
     }
     if (bytes > SIZE_MAX - (size_t)alignment + 1) {
@@ -96,6 +98,16 @@ void *sigil_vtable_lookup(void *const *vtable, const char *name, uint64_t legacy
 uint64_t sigil_class_field_offset(const void *object, uint64_t entry, uint64_t base_offset);
 
 typedef struct sigil_string sigil_string;
+void sigil_report_secondary(const sigil_string *message);
+/* A test binary releases its resource scopes when an assertion fails (testing/scopes.c). */
+extern void (*sigil_assert_hook)(const char *message);
+extern void (*sigil_secondary_hook)(const char *message, int length);
+/* What the running Task of a test is inside (testing/scopes.c). The executor names the slot of the Task and copies it
+ * to the Tasks that it starts. */
+extern SIGIL_THREAD_LOCAL void *sigil_test_root;
+extern SIGIL_THREAD_LOCAL void **sigil_test_slot;
+extern void *(*sigil_test_context_clone)(const void *parent);
+extern void (*sigil_test_context_free)(void *context);
 /* The record PipelineError of src/std/language/core.sl. */
 typedef struct {
     sigil_string *code;
@@ -109,7 +121,21 @@ typedef struct {
 int sigil_float_digits(char digits[SIGIL_FLOAT_DIGITS], double value, int is_float32, int *exponent);
 int sigil_float_text(char *out, double value, int is_float32);
 int sigil_complex_text(char *out, double real, double imag);
+sigil_string *sigil_float_fixed(double value, int64_t decimals);
+sigil_string *sigil_format_i32(int32_t value);
+sigil_string *sigil_format_i64(int64_t value);
+sigil_string *sigil_integer_piece(int64_t value, void *storage);
+sigil_string *sigil_format_f32(float value);
+sigil_string *sigil_format_f64(double value);
+sigil_string *sigil_format_complex(double real, double imag);
+sigil_string *sigil_format_bool(int value);
+int32_t sigil_parse_i32_value(const sigil_string *input, const char *file, sigil_place place);
+int64_t sigil_parse_i64_value(const sigil_string *input, const char *file, sigil_place place);
+float sigil_parse_f32_value(const sigil_string *input, const char *file, sigil_place place);
+double sigil_parse_f64_value(const sigil_string *input, const char *file, sigil_place place);
+int sigil_parse_bool_value(const sigil_string *input, const char *file, sigil_place place);
 sigil_string *sigil_string_new(const uint8_t *bytes, uint64_t byte_length, uint64_t scalar_length);
+sigil_string *sigil_string_measured(const uint8_t *bytes, uint64_t byte_length);
 sigil_string *sigil_string_unwritten(uint64_t byte_length, uint64_t scalar_length);
 sigil_string *sigil_string_new_static(const uint8_t *bytes, uint64_t byte_length, uint64_t scalar_length);
 sigil_string *sigil_string_literal(const sigil_string *constant);
@@ -366,9 +392,9 @@ uint8_t sigil_string_ends_with(const sigil_string *value, const sigil_string *te
 int64_t sigil_string_find(const sigil_string *value, const sigil_string *text);
 sigil_list *sigil_string_split(const sigil_string *value, const sigil_string *separator, const sigil_type_ops *ops);
 sigil_string *sigil_string_replace(const sigil_string *value, const sigil_string *old, const sigil_string *replacement);
-sigil_string *sigil_string_trim(const sigil_string *value);
-sigil_string *sigil_string_trim_start(const sigil_string *value);
-sigil_string *sigil_string_trim_end(const sigil_string *value);
+sigil_string *sigil_string_trim(sigil_string *value);
+sigil_string *sigil_string_trim_start(sigil_string *value);
+sigil_string *sigil_string_trim_end(sigil_string *value);
 int64_t sigil_string_find_last(const sigil_string *value, const sigil_string *text);
 uint8_t sigil_string_split_once(const sigil_string *value, const sigil_string *separator, sigil_string *parts[2]);
 sigil_list *sigil_string_lines(const sigil_string *value, const sigil_type_ops *ops);
@@ -386,6 +412,8 @@ sigil_list *sigil_string_encode_utf8(const sigil_string *value, const sigil_type
 
 sigil_tuple *sigil_tuple_new(const sigil_type_ops *ops, const void *values, uint64_t length);
 sigil_tuple *sigil_tuple_tail(const sigil_tuple *tuple);
+sigil_tuple *sigil_tuple_retype_preserving(const sigil_tuple *source, const sigil_type_ops *target_ops,
+                                           void (*convert)(const void *source, void *target));
 sigil_tuple *sigil_tuple_copy_frozen(const sigil_tuple *tuple);
 uint8_t sigil_tuple_equals(const sigil_tuple *left, const sigil_tuple *right);
 uint8_t sigil_tuple_content_equals(const sigil_tuple *left, const sigil_tuple *right);
@@ -393,6 +421,7 @@ uint64_t sigil_tuple_hash(const sigil_tuple *tuple);
 void sigil_tuple_retain(sigil_tuple *tuple);
 void sigil_tuple_release(sigil_tuple *tuple);
 uint64_t sigil_tuple_len(const sigil_tuple *tuple);
+uint8_t sigil_tuple_contains(const sigil_tuple *tuple, const void *value);
 uint8_t sigil_tuple_get(const sigil_tuple *tuple, uint64_t index, void *destination);
 uint8_t sigil_tuple_freeze(sigil_tuple *tuple);
 void *sigil_tuple_iterator_new(sigil_tuple *tuple, const sigil_type_ops *ops);
@@ -468,6 +497,7 @@ uint8_t sigil_map_get(const sigil_map *map, const void *key, void *value_destina
 uint8_t sigil_map_key_contains(const sigil_map *map, const void *key);
 uint8_t sigil_map_value_contains(const sigil_map *map, const void *value);
 uint8_t sigil_map_remove(sigil_map *map, const void *key, void *key_destination, void *value_destination);
+uint8_t sigil_map_increment_i64(sigil_map *map, const void *key);
 uint8_t sigil_map_set(sigil_map *map, const void *key, const void *value);
 uint8_t sigil_map_freeze(sigil_map *map);
 uint8_t sigil_map_contains(const sigil_map *map, const void *key);
@@ -553,6 +583,7 @@ void sigil_put_format(const char *format, ...);
 typedef void (*sigil_value_printer)(const void *value);
 /* A negative number, zero or a positive number: the first value comes before, with or after the second. */
 typedef int32_t (*sigil_compare)(const void *left, const void *right);
+sigil_compare sigil_list_order(uint8_t element);
 void sigil_print_items(char open, char close, const void *values, uint64_t length, uint64_t size,
                        sigil_value_printer print);
 void sigil_print_char_item(const void *item);

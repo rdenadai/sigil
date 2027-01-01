@@ -183,7 +183,9 @@ carries the compiler-owned `Blocking` effect, propagated through helpers and
 callables, and is rejected in async functions even when called indirectly;
 await `io.read_line()` there. The calls of `std.files.fs` are rejected the same way;
 await `io.read_text()` and `io.write_text()` instead.
-`print()` stays synchronous and may block. See
+`print()` stays synchronous and may block. Into a pipe or a file its text waits in a buffer, which is written out
+when no Task is ready and the program waits. A server reports with
+[`std.system.log`](../std/system/log.md#in-a-server), which writes each line at once. See
 [`21a-async-tasks.sl`](../../examples/04-expert/21a-async-tasks.sl) and, for
 I/O with `std.files.io`,
 [`21-async-await.sl`](../../examples/04-expert/21-async-await.sl). Synchronous

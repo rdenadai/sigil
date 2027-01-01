@@ -288,6 +288,34 @@ fn main() -> Result[None, Error]:
     run_with_asan(tmp_path, source, expected)
 
 
+def test_texts_that_need_escapes_and_texts_that_do_not(tmp_path: Path) -> None:
+    source = """import std.formats.url as url
+from std.formats.url import Url
+
+fn main() -> Result[None, Error]:
+    let page = Url()
+    page.scheme := 'x'
+    for path in ['/a%2Fb', '/a%2', '/a%', '/a%g0', '/é', '/a b', '']:
+        page.path := path
+        print(page)
+    page.host := 'a:b'
+    page.fragment := 'ok?/@'
+    print(page)
+    let base = try url.parse('http://h/a/b?q=1')
+    for link in ['c', 'c/d', '', '#f', '?', '/e']:
+        print(try base.join(link))
+    print(url.query({'a b': '', 'c': 'é&'}))
+    return Ok(None)
+"""
+    expected = (
+        "x:/a%2Fb\nx:/a%252\nx:/a%25\nx:/a%25g0\nx:/%C3%A9\nx:/a%20b\nx:\n"
+        "x://a%3Ab#ok?/@\n"
+        "http://h/a/c\nhttp://h/a/c/d\nhttp://h/a/b?q=1\nhttp://h/a/b?q=1#f\nhttp://h/a/b\nhttp://h/e\n"
+        "a%20b=&c=%C3%A9%26\n"
+    )
+    run_with_asan(tmp_path, source, expected)
+
+
 def test_decode_and_parse_query(tmp_path: Path) -> None:
     source = """import std.formats.url as url
 

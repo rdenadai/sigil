@@ -5,6 +5,9 @@ proposed: 2026-12-17
 approved: 2026-12-17
 implemented: 2026-12-17
 superseded-by:
+categories: [type-system]
+depends-on: [015]
+related: [049, 050]
 ---
 # Union Type Patterns
 
@@ -902,12 +905,12 @@ The open questions were settled on 2026-12-17:
 2. **`e is T as name`.** Not added. Use `match` with a type pattern, or bind
    the expression to a local name first. It can be added later without
    breaking programs.
-3. **Narrowing on `Option`.** Out of scope. `if o is not None:` does not
-   narrow `o`, because narrowing would change the type of `o` in existing
-   blocks. It needs its own change with a compatibility review. That change came on
-   2026-12-25 (issue #620): see [Narrowing](#narrowing). No program of the standard
-   library, the examples and the tests changed its meaning, because what reads an
-   `Option` still takes the narrowed name.
+3. **Narrowing on `Option`.** A test for `None`, such as `if o is not None:`,
+   narrows a local `Option[T]`: see [Narrowing](#narrowing).
+   Compatibility note: until 2026-12-25 it did not, because narrowing changes the
+   type of `o` in existing blocks. The change (issue #620) altered the meaning of no
+   program of the standard library, the examples or the tests, because what reads
+   an `Option` still takes the narrowed name.
 4. **`None` in unions.** `None` is never a union member, and `Option` covers
    absence. `e is None`, `e is not None`, and a `None` pattern on a union
    subject, including one with `Option` members, are error `E0322`, with help
@@ -1056,3 +1059,13 @@ tests under ASan and the coverage program above.
 - [Surface Ergonomics](033-surface-ergonomics.md)
 - [Structured Type Diagnostics](034-structured-diagnostics.md)
 - [SEP index](README.md#sep-index)
+
+## Revision history
+
+### Update — 2026-12-28
+
+- Linked union type patterns to match expressions and related sum type designs.
+
+### Update — 2026-12-30
+
+- Put the current narrowing rule first in decision 3.

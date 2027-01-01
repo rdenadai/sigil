@@ -5,6 +5,9 @@ proposed: 2026-09-22
 approved: 2026-12-18
 implemented: 2026-12-23
 superseded-by:
+categories: [toolchain]
+depends-on: [013]
+related: [035, 036, 037]
 ---
 # Package Manager and Single-File Scripts
 
@@ -519,7 +522,7 @@ is a runnable project with a path dependency. `sigil add json --version
 - Make single-file scripts a separate language mode. Rejected; scripts should
   use the same parser and compiler pipeline as project files.
 
-## Open questions
+## Resolved questions
 
 - Resolved: the registry is a git index pointing at git repositories, not a
   static-file index with `.tar.gz` archives. A git index needs no server, keeps
@@ -561,3 +564,14 @@ that is not at the top of its repository.
 - [Built-in Test Runner](037-test-runner.md)
 - [Language reference](../lang/README.md)
 - [SEP index](README.md#sep-index)
+
+## Revision history
+
+### Update — 2026-12-28
+
+- Recorded the module dependency and linked the formatter, linter and test runner used
+  in package workflows.
+
+### Update — 2026-12-30
+
+- Renamed the section of settled questions.

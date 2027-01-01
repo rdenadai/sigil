@@ -1,6 +1,7 @@
 #ifndef SIGIL_TESTING_PROPERTY_H
 #define SIGIL_TESTING_PROPERTY_H
 
+#include "../portability.h"
 #include "../runtime_internal.h"
 
 /* Property tests (SEP-054). Every random decision of a case is one choice: a number from 0 to
@@ -16,7 +17,7 @@ uint64_t sigil_grow_values(uint64_t size);
 uint8_t sigil_refused_too_long(void);
 /* End the program: no value of the type satisfies the condition, as far as this many attempts can tell.
  * Without an attempt the condition contradicts itself. */
-_Noreturn void sigil_no_valid_value(const char *type, const char *condition, uint64_t attempts);
+SIGIL_NORETURN void sigil_no_valid_value(const char *type, const char *condition, uint64_t attempts);
 double sigil_draw_float64(double low, double high);
 
 /* The next choice. `fresh` is the number a new case makes up; a replayed case reads its own instead. */
@@ -59,6 +60,7 @@ typedef enum {
     SHAPE_UNION,
     SHAPE_RECORD,
     SHAPE_CELL, /* a pointer to a large field of a record */
+    SHAPE_NATIVE_UNION, /* a uint32_t tag followed by separate fields at their native sizes */
 } shape_kind;
 
 /* The condition of a refinement type, and what the compiler could read in it: a range for numbers, whose

@@ -5,6 +5,9 @@ proposed: 2026-12-19
 approved: 2026-12-23
 implemented: 2026-12-23
 superseded-by:
+categories: [type-system]
+depends-on: [015]
+related: [016, 043, 050]
 ---
 
 # Sum Types
@@ -306,18 +309,18 @@ All four phases are implemented:
   with fields. Rejected: adding a field to one variant would then change the
   kind of the declaration.
 
-## Open questions
+## Deferred
 
-None of these blocks a program that is valid today; each only accepts more.
+Construction is qualified in v1: `Shape.Circle { radius: 1.0 }`. The following are not part of v1. None
+blocks a program that is valid today, and each needs a proposal of its own:
 
-- Should variants become types (`Shape.Circle` as a parameter type), with
-  narrowing after a type test?
+- Variants as types (`Shape.Circle` as a parameter type), with narrowing after a type test.
 - Positional variants.
 - Syntax for per-variant invariants with SEP-047.
-- Should unqualified construction be allowed when the expected type is
-  known (`let s: Shape = Circle { radius: 1.0 }`)?
-- Coverage inside fields, tuples, and `Result`, which SEP-043 leaves open for
-  every match.
+- Unqualified construction where the expected type is known (`let s: Shape = Circle { radius: 1.0 }`).
+
+Coverage inside fields, tuples, and `Result` is no longer open: see
+[coverage of parts](043-union-type-patterns.md#coverage-of-parts).
 
 ## Status
 
@@ -347,3 +350,14 @@ Known limits:
 - [Static Verification](055-static-verification.md)
 - [Language reference](../lang/README.md)
 - [SEP index](README.md#sep-index)
+
+## Revision history
+
+### Update — 2026-12-28
+
+- Recorded pattern matching as a prerequisite and related sum types to records, unions
+  and GADTs.
+
+### Update — 2026-12-30
+
+- Marked qualified construction as the v1 rule, listed the deferred work, and linked the coverage that shipped.

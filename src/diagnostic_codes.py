@@ -169,4 +169,8 @@ CODES: tuple[tuple[str, str, str], ...] = (
     ("E0435", "Variant with a result type that is not allowed, or in a place that cannot use it", "050-gadts.md"),
     ("E0436", "Lemma, or use of one, that is not allowed", "055-static-verification.md"),
     ("E0437", "Discarded `Result`", "018-result-and-try.md#discarded-results"),
+    ("E0438", "A dotted name where a record literal takes a plain name", "013-modules.md"),
+    ("E0439", "Injection graph or provider that is not allowed", "123-dependency-injection-and-managed-resources.md"),
+    ("E0440", "Provider failure that a consumer cannot return", "123-dependency-injection-and-managed-resources.md"),
+    ("E0441", "Borrowed resource that may outlive its release", "123-dependency-injection-and-managed-resources.md"),
 )

@@ -76,6 +76,9 @@ class Server:
     finish_within: Duration
     clients: map[int64, Place] = {}
     stopping: bool = false
+    # Each server's event loop owns this cache. Refreshing it never suspends.
+    date_second: Option[int64] = None
+    date_header: string = ''
 
     fn new(handler: Callable[Request, Task[Result[Response, Error]]], max_body: int64, max_clients: int64, read_timeout: Duration, write_timeout: Duration, idle_timeout: Duration, finish_within: Duration):
         self.handler = handler
@@ -168,11 +171,11 @@ class Server:
             Ok(response) => response
             Err(error) => excuse(incoming, error)
         let keep = incoming.keep and not self.stopping and incoming.reader.is_short()
-        let head = head_of(response, incoming, keep)
+        let head = self.head_of(response, incoming, keep)
         if head.len() == 0:
             log_line(`{incoming.name()}: a wrong status or header`)
             response := short(500)
-            head := head_of(response, incoming, keep)
+            head := self.head_of(response, incoming, keep)
         # An interim answer in the middle of this one would be a part of its body.
         incoming.reader.asks_first := false
         connection.limit := self.write_timeout
@@ -197,9 +200,39 @@ class Server:
         let response = short(status)
         let incoming = Incoming(Request('GET', '/'), BodyReader(connection, BodyEnd.Length), false, false)
         connection.limit := self.write_timeout
-        let _ = await send(connection, response, head_of(response, incoming, false), incoming)
+        let _ = await send(connection, response, self.head_of(response, incoming, false), incoming)
         await linger(connection)
         return false
+
+    # The first line and the headers, or nothing when the handler gave a status or a header that cannot be sent
+    fn head_of(self, response: Response, incoming: Incoming, keep: bool) -> list[byte]:
+        if response.status < 200 or response.status > 599:
+            return []
+        let headers = Headers()
+        let is_head = incoming.request.method == 'HEAD'
+        for header in response.headers.to_list():
+            # How the message goes over the connection is not the matter of a handler.
+            if header.key != 'connection' and header.key != 'transfer-encoding' and (header.key != 'content-length' or is_head):
+                headers.add(header.key, header.value)
+        if not has_no_body(response.status) and not headers.contains('content-length'):
+            if response.length >= 0:
+                headers.set('content-length', `{response.length}`)
+            else if incoming.takes_chunks:
+                headers.set('transfer-encoding', 'chunked')
+        if not keep:
+            headers.set('connection', 'close')
+        if not headers.contains('date'):
+            headers.set('date', self.date())
+        return match head_bytes(`HTTP/1.1 {response.status} `, headers):
+            Ok(data) => data
+            Err(_) => []
+
+    fn date(self) -> string:
+        let second = int64(time.now().since_epoch().seconds())
+        if self.date_second != second:
+            self.date_header := date_text(second)
+            self.date_second := second
+        return self.date_header
 
 async fn rest_after(error: NetError) -> None:
     if error.reason != NetReason.Closed:
@@ -245,20 +278,18 @@ async fn read_request(connection: Connection, client: Address, max_body: int64) 
 
 fn url_of(scheme: string, target: string, host: string) -> Result[Url, HttpError]:
     for letter in encoding.utf8(host):
-        if encoding.utf8('/?#@\\').contains(letter):
+        if letter == b'/' or letter == b'?' or letter == b'#' or letter == b'@' or letter == b'\\':
             return Err(refused('the host is wrong'))
     # No client sends a fragment, a user in front of the host is a trap for the reader, and bytes that are not UTF-8
     # have been replaced here, so two addresses would become one.
-    if target.contains('#') or target.contains('\u{FFFD}') or target.starts_with(`{scheme}://`) and target.split('?').get(0).split('/').get(2).contains('@'):
+    if target.contains('#') or target.contains('\u{FFFD}') or not target.starts_with('/') and target.starts_with(`{scheme}://`) and target.split('?').get(0).split('/').get(2).contains('@'):
         return Err(refused('the address of the request is wrong'))
-    let plain: list[byte] = []
-    for letter in encoding.utf8(target):
-        # Browsers send these as they are.
-        if int32(letter) >= 128 or encoding.utf8('"<>[\\]^`{|}').contains(letter):
-            append_all(plain, encoding.utf8(`%{encoding.hex([letter])}`))
-        else:
-            plain.append(letter)
-    let path = encoding.from_utf8_lossy(plain)
+    let path = target
+    let data = encoding.utf8(target)
+    for letter in data:
+        if is_sent_as_is(letter):
+            path := with_escapes(data)
+            break
     if path.starts_with('/'):
         path := `{scheme}://{host}{path}`
     else if not path.starts_with(`{scheme}://`):
@@ -266,6 +297,21 @@ fn url_of(scheme: string, target: string, host: string) -> Result[Url, HttpError
     return match urls.parse(path):
         Ok(url) => Ok(url)
         Err(error) => Err(refused(error.message))
+
+# Browsers send these as they are, but a URL takes them only with a %.
+pure fn is_sent_as_is(letter: byte) -> bool:
+    return int32(letter) >= 128 or match letter:
+        b'"' or b'<' or b'>' or b'[' or b'\\' or b']' or b'^' or b'`' or b'{' or b'|' or b'}' => true
+        _ => false
+
+fn with_escapes(data: list[byte]) -> string:
+    let found: list[byte] = []
+    for letter in data:
+        if is_sent_as_is(letter):
+            append_all(found, encoding.utf8(`%{encoding.hex([letter])}`))
+        else:
+            found.append(letter)
+    return encoding.from_utf8_lossy(found)
 
 fn short(status: int32) -> Response:
     return text(SHORT_TEXTS.get(status, 'error'), status)
@@ -280,29 +326,6 @@ fn excuse(incoming: Incoming, error: Error) -> Response:
 
 fn has_no_body(status: int32) -> bool:
     return status == 204 or status == 304
-
-# The first line and the headers, or nothing when the handler gave a status or a header that cannot be sent
-fn head_of(response: Response, incoming: Incoming, keep: bool) -> list[byte]:
-    if response.status < 200 or response.status > 599:
-        return []
-    let headers = Headers()
-    let is_head = incoming.request.method == 'HEAD'
-    for header in response.headers.to_list():
-        # How the message goes over the connection is not the matter of a handler.
-        if header.key != 'connection' and header.key != 'transfer-encoding' and (header.key != 'content-length' or is_head):
-            headers.add(header.key, header.value)
-    if not has_no_body(response.status) and not headers.contains('content-length'):
-        if response.length >= 0:
-            headers.set('content-length', `{response.length}`)
-        else if incoming.takes_chunks:
-            headers.set('transfer-encoding', 'chunked')
-    if not keep:
-        headers.set('connection', 'close')
-    if not headers.contains('date'):
-        headers.set('date', date_text(int64(time.now().since_epoch().seconds())))
-    return match head_bytes(`HTTP/1.1 {response.status} `, headers):
-        Ok(data) => data
-        Err(_) => []
 
 async fn send(connection: Connection, response: Response, head: list[byte], incoming: Incoming) -> Result[None, HttpError]:
     if has_no_body(response.status) or incoming.request.method == 'HEAD':

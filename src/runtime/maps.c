@@ -27,6 +27,34 @@ void sigil_map_close(const sigil_map *source) {
                                     map->key_ops.size, map->values, map->value_ops.size);
 }
 
+/* Room for `count` entries at once, so that a map built with a known length does not grow the storage and rebuild the
+   index several times. The map must be empty. */
+static uint8_t sigil_map_reserve_empty(sigil_map *map, uint64_t count) {
+    if (count == 0 || map->length != 0) return 1;
+    if (count > SIZE_MAX / 70) return 0;
+    uint64_t capacity = 0, next;
+    while (capacity < count) {
+        if (!sigil_next_capacity(capacity, &next) || !sigil_allocation_fits(next, (size_t)map->key_ops.size) ||
+            !sigil_allocation_fits(next, (size_t)map->value_ops.size)) return 0;
+        capacity = next;
+    }
+    uint64_t index_capacity = 8;
+    while (count * 10 >= index_capacity * 7) {
+        if (index_capacity > SIZE_MAX / 14) return 0;
+        index_capacity *= 2;
+    }
+    if (!sigil_allocation_fits(index_capacity, sizeof(uint64_t))) return 0;
+    uint8_t *keys = sigil_alloc_payload(capacity, (size_t)map->key_ops.size, map->key_ops.alignment);
+    uint8_t *values = sigil_alloc_payload(capacity, (size_t)map->value_ops.size, map->value_ops.alignment);
+    if (keys == NULL || values == NULL) { free(keys); free(values); return 0; }
+    uint64_t *index = calloc((size_t)index_capacity, sizeof(*index));
+    if (index == NULL) { free(keys); free(values); return 0; }
+    free(map->keys); free(map->values); free(map->index);
+    map->keys = keys; map->values = values; map->capacity = capacity;
+    map->index = index; map->index_capacity = index_capacity;
+    return 1;
+}
+
 static uint8_t sigil_map_grow(sigil_map *map) {
     uint64_t capacity;
     if (!sigil_next_capacity(map->capacity, &capacity) || !sigil_allocation_fits(capacity, (size_t)map->key_ops.size) ||
@@ -152,6 +180,9 @@ sigil_map *sigil_map_new(const sigil_type_ops *key_ops, const sigil_type_ops *va
     sigil_map *map = calloc(1, sizeof(*map));
     if (map == NULL) return NULL;
     map->key_ops = *key_ops; map->value_ops = *value_ops; map->refcount = 1;
+    if (!sigil_map_reserve_empty(map, length)) {
+        sigil_map_release(map); return NULL;
+    }
     for (uint64_t i = 0; i < length; ++i) {
         if (!sigil_map_set(map, (const uint8_t *)keys + i * key_ops->size, (const uint8_t *)values + i * value_ops->size)) {
             sigil_map_release(map); return NULL;
@@ -187,9 +218,10 @@ static sigil_map *sigil_map_retype_impl(const sigil_map *source, const sigil_typ
     if (source == NULL || key_ops == NULL || value_ops == NULL) abort();
     sigil_map *result = sigil_map_new(key_ops, value_ops, NULL, NULL, 0);
     if (result == NULL) sigil_abort_oom();
+    uint8_t reserved = sigil_map_reserve_empty(result, source->length);
     void *key_buffer = convert_key == NULL ? NULL : sigil_alloc_payload(1, (size_t)key_ops->size, key_ops->alignment);
     void *value_buffer = convert_value == NULL ? NULL : sigil_alloc_payload(1, (size_t)value_ops->size, value_ops->alignment);
-    if ((convert_key != NULL && key_buffer == NULL) || (convert_value != NULL && value_buffer == NULL)) {
+    if (!reserved || (convert_key != NULL && key_buffer == NULL) || (convert_value != NULL && value_buffer == NULL)) {
         free(key_buffer); free(value_buffer); sigil_map_release(result); sigil_abort_oom();
     }
     uint8_t freezes = !preserve_frozen || source->frozen;
@@ -248,6 +280,7 @@ sigil_map *sigil_map_clone(const sigil_map *source, void (*clone_key)(void *, co
     if (copy == NULL || (clone_key != NULL && new_key == NULL) || (clone_value != NULL && new_value == NULL)) {
         sigil_abort_oom();
     }
+    if (!sigil_map_reserve_empty(copy, source->length)) sigil_abort_oom();
     sigil_map_close(source);
     sigil_map_hold(source);
     for (uint64_t index = 0; index < source->length; ++index) {
@@ -275,10 +308,12 @@ void sigil_map_retain(sigil_map *map) { if (map != NULL) ++map->refcount; }
 
 void sigil_map_release(sigil_map *map) {
     if (map == NULL || --map->refcount != 0) return;
-    sigil_map_close(map);
-    for (uint64_t i = 0; i < map->length; ++i) {
-        if (map->key_ops.release != NULL) map->key_ops.release(sigil_map_at(map->keys, i, &map->key_ops));
-        if (map->value_ops.release != NULL) map->value_ops.release(sigil_map_at(map->values, i, &map->value_ops));
+    if (map->key_ops.release != NULL || map->value_ops.release != NULL) {
+        sigil_map_close(map);
+        for (uint64_t i = 0; i < map->length; ++i) {
+            if (map->key_ops.release != NULL) map->key_ops.release(sigil_map_at(map->keys, i, &map->key_ops));
+            if (map->value_ops.release != NULL) map->value_ops.release(sigil_map_at(map->values, i, &map->value_ops));
+        }
     }
     free(map->keys); free(map->values); free(map->index); free(map->holes.marks); free(map);
 }
@@ -348,6 +383,8 @@ uint8_t sigil_map_remove(sigil_map *map, const void *key, void *key_destination,
     return sigil_map_take_entry(map, key, key_destination, value_destination) == SIGIL_MEMBER_CHANGED;
 }
 
+static uint8_t *sigil_map_scratch(const sigil_type_ops *ops, uint8_t *bytes, size_t size);
+
 /* Put a value in the place of one that the map has. */
 static uint8_t sigil_map_replace(sigil_map *map, uint8_t *destination, const void *value) {
     const sigil_type_ops *ops = &map->value_ops;
@@ -357,12 +394,13 @@ static uint8_t sigil_map_replace(sigil_map *map, uint8_t *destination, const voi
         /* A plain value needs no ownership transfer, and the source can be the slot itself. */
         memmove(destination, value, (size_t)ops->size);
     } else {
-        uint8_t *replacement = sigil_alloc_payload(1, (size_t)ops->size, ops->alignment);
+        _Alignas(max_align_t) uint8_t scratch[64];
+        uint8_t *replacement = sigil_map_scratch(ops, scratch, sizeof scratch);
         if (replacement == NULL) return 0;
         sigil_value_copy(ops, replacement, value);
         if (ops->release != NULL) ops->release(destination);
         memcpy(destination, replacement, (size_t)ops->size);
-        free(replacement);
+        if (replacement != scratch) free(replacement);
     }
     if (!unchanged) ++map->mutation_version;
     return 1;
@@ -389,10 +427,16 @@ static uint8_t sigil_map_room(sigil_map *map) {
     return map->length < map->capacity || sigil_map_grow(map);
 }
 
+static uint8_t *sigil_map_scratch(const sigil_type_ops *ops, uint8_t *bytes, size_t size) {
+    if (ops->size <= size && ops->alignment <= _Alignof(max_align_t)) return bytes;
+    return sigil_alloc_payload(1, (size_t)ops->size, ops->alignment);
+}
+
 static uint8_t sigil_map_add(sigil_map *map, uint64_t hash, uint64_t slot, const void *key, const void *value) {
     /* The key or the value can be in the storage that changes, so copy both first. */
-    uint8_t *stored_key = sigil_alloc_payload(1, (size_t)map->key_ops.size, map->key_ops.alignment);
-    uint8_t *stored_value = sigil_alloc_payload(1, (size_t)map->value_ops.size, map->value_ops.alignment);
+    _Alignas(max_align_t) uint8_t key_scratch[64], value_scratch[64];
+    uint8_t *stored_key = sigil_map_scratch(&map->key_ops, key_scratch, sizeof key_scratch);
+    uint8_t *stored_value = sigil_map_scratch(&map->value_ops, value_scratch, sizeof value_scratch);
     uint8_t copied = stored_key != NULL && stored_value != NULL;
     if (copied) {
         sigil_value_copy(&map->key_ops, stored_key, key);
@@ -408,8 +452,8 @@ static uint8_t sigil_map_add(sigil_map *map, uint64_t hash, uint64_t slot, const
         if (map->key_ops.release != NULL) map->key_ops.release(stored_key);
         if (map->value_ops.release != NULL) map->value_ops.release(stored_value);
     }
-    free(stored_key);
-    free(stored_value);
+    if (stored_key != key_scratch) free(stored_key);
+    if (stored_value != value_scratch) free(stored_value);
     return added;
 }
 
@@ -424,6 +468,29 @@ uint8_t sigil_map_set(sigil_map *map, const void *key, const void *value) {
         : sigil_map_add(map, hash, slot, key, value);
     sigil_map_drop(map);
     return done;
+}
+
+/* Only for m.set(k, m.get(k, 0) + 1) on map[string, int64]. A hit changes
+ * a plain integer without ownership callbacks. A miss uses the normal
+ * insertion path, including a second lookup before any resize. */
+uint8_t sigil_map_increment_i64(sigil_map *map, const void *key) {
+    if (map == NULL || key == NULL) return 0;
+    sigil_map_hold(map);
+    int64_t index = sigil_map_find(map, key);
+    sigil_map_drop(map);
+    int64_t count = 1;
+    if (index < 0) return sigil_map_set(map, key, &count);
+
+    /* No user code can run between the lookup and this write. Evaluate
+     * the checked addition before reporting a forbidden mutation. */
+    uint8_t *value = sigil_map_at(map->values, (uint64_t)index, &map->value_ops);
+    memcpy(&count, value, sizeof count);
+    if (count == INT64_MAX) return 2;
+    if (sigil_refuse_change(map->frozen, map->held, "map")) return 0;
+    ++count;
+    memcpy(value, &count, sizeof count);
+    ++map->mutation_version;
+    return 1;
 }
 
 uint8_t sigil_map_freeze(sigil_map *map) {
@@ -461,25 +528,41 @@ uint8_t sigil_map_take(sigil_map *map, const void *key, void *value_destination)
     if (map == NULL) return SIGIL_MEMBER_FAILED;
     /* The removed key can own the map, so nothing reads the map after its release. */
     const sigil_type_ops ops = map->key_ops;
-    void *removed = sigil_alloc_payload(1, (size_t)ops.size, ops.alignment);
+    _Alignas(max_align_t) uint8_t scratch[64];
+    void *removed = ops.size <= sizeof scratch && ops.alignment <= _Alignof(max_align_t)
+        ? scratch
+        : sigil_alloc_payload(1, (size_t)ops.size, ops.alignment);
     if (removed == NULL) return SIGIL_MEMBER_FAILED;
     uint8_t done = sigil_map_take_entry(map, key, removed, value_destination);
     if (done == SIGIL_MEMBER_CHANGED && ops.release != NULL) ops.release(removed);
-    free(removed);
+    if (removed != scratch) free(removed);
     return done;
 }
 
 uint8_t sigil_map_clear(sigil_map *map) {
     if (map == NULL || sigil_refuse_change(map->frozen, map->held, "map")) return 0;
-    if (map->length == 0) return 1;
-    sigil_map_close(map);
-    for (uint64_t i = 0; i < map->length; ++i) {
-        if (map->key_ops.release != NULL) map->key_ops.release(sigil_map_at(map->keys, i, &map->key_ops));
-        if (map->value_ops.release != NULL) map->value_ops.release(sigil_map_at(map->values, i, &map->value_ops));
+    uint8_t changed = map->length != 0;
+    if (map->key_ops.release != NULL || map->value_ops.release != NULL) {
+        sigil_map_close(map);
+        for (uint64_t i = 0; i < map->length; ++i) {
+            if (map->key_ops.release != NULL) map->key_ops.release(sigil_map_at(map->keys, i, &map->key_ops));
+            if (map->value_ops.release != NULL) map->value_ops.release(sigil_map_at(map->values, i, &map->value_ops));
+        }
     }
-    map->length = map->holes.position = map->holes.rank = 0;
-    memset(map->index, 0, (size_t)map->index_capacity * sizeof(*map->index));
-    ++map->mutation_version;
+    map->length = 0;
+    free(map->holes.marks);
+    map->holes = (sigil_holes){0};
+    if (map->index_capacity > 1024) {
+        free(map->keys);
+        free(map->values);
+        free(map->index);
+        map->keys = map->values = NULL;
+        map->index = NULL;
+        map->capacity = map->index_capacity = 0;
+    } else if (map->index_capacity != 0) {
+        memset(map->index, 0, (size_t)map->index_capacity * sizeof(*map->index));
+    }
+    if (changed) ++map->mutation_version;
     return 1;
 }
 

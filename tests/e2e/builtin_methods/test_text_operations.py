@@ -1,13 +1,14 @@
 """Case, parts of a text, and columns, for docs/examples/01-basics/05d-text-operations.sl."""
 
 import re
+from textwrap import dedent
 import unicodedata
 from decimal import ROUND_HALF_EVEN, Context, Decimal
 from pathlib import Path
 
 import pytest
 
-from tests.e2e.native_harness import E2E_SKIP, run_program, run_with_asan
+from tests.e2e.native_harness import E2E_SKIP, compile_program, run_program, run_with_asan
 
 pytestmark = [
     pytest.mark.e2e,
@@ -186,6 +187,39 @@ def test_float_with_fixed_digits(tmp_path: Path) -> None:
     run_with_asan(tmp_path, source, "".join(expected) + "0.1000000015 2 0.1\ninf -inf\n")
 
 
+def test_fixed_digits_respect_the_c_rounding_mode(tmp_path: Path) -> None:
+    modes = tmp_path / "rounding.c"
+    modes.write_text(
+        """
+        #include <fenv.h>
+        #include <stdint.h>
+        int32_t set_rounding_mode(int32_t mode) {
+            const int modes[] = { FE_TONEAREST, FE_DOWNWARD, FE_UPWARD, FE_TOWARDZERO };
+            return fesetround(modes[mode]);
+        }
+    """,
+        encoding="utf-8",
+    )
+    source = tmp_path / "rounding.sl"
+    source.write_text(
+        dedent("""
+        extern 'C' fn set_rounding_mode(mode: int32) -> int32
+
+        fn main() -> None:
+            let values: list[float64] = [2.5, -2.5, -0.3]
+            for mode in 0..4:
+                unsafe:
+                    assert(set_rounding_mode(mode) == 0)
+                for value in values:
+                    print(value.to_string(decimals=0))
+    """),
+        encoding="utf-8",
+    )
+    result = compile_program(source, tmp_path / "build", "--run", "--optimize", f"--link-arg={modes}")
+    assert result.returncode == 0, result.stderr
+    assert result.stdout == "2\n-2\n-0\n2\n-3\n-1\n3\n-2\n-0\n2\n-2\n-0\n"
+
+
 @pytest.mark.parametrize(
     ("expression", "message"),
     [
@@ -252,3 +286,33 @@ def test_they_run_while_the_program_is_compiled(tmp_path: Path) -> None:
         print(`{NAME}{PRICE}`)
     """
     assert run_program(tmp_path, source).stdout == "content-type..002.50\n"
+
+
+def test_trim_preserves_aliases_and_scalar_counts(tmp_path: Path) -> None:
+    source = r"""
+    import std.concurrent.worker as worker
+    from std.concurrent.worker import WorkerError
+
+    fn echo(text: string) -> string:
+        return text.trim_end()
+
+    async fn main() -> Result[None, WorkerError]:
+        let text = 'é\0😀'.repeat(2).trim()
+        let alias = text.trim_start()
+        let reply = try await worker.join(try worker.spawn(echo, alias.trim()))
+        assert reply == 'é\0😀é\0😀'
+        assert text.len() == 6
+        let padded = ''.join(['\u{3000} ', text, '\u{A0}'])
+        assert padded.trim_start().len() == 7
+        assert padded.trim_end().len() == 8
+        assert padded.trim() == text
+        assert padded.len() == 9
+        assert text.trim().len() == 6
+        assert text == alias
+        assert 'literal'.trim() == 'literal'
+        assert ''.trim_end() == ''
+        assert ' \u{2003}\t'.trim().len() == 0
+        assert '\u{200B}x\u{FEFF}'.trim().len() == 3
+        return Ok(None)
+    """
+    run_with_asan(tmp_path, source, "", optimize=True)

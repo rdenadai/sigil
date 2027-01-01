@@ -510,39 +510,38 @@ class Writer:
     # `name` is that of the header and `path` that of an error.
     pub fn table(self, fields: map[string, Json], name: string, path: string, level: int32) -> Result[None, TomlError]:
         try check(level)
-        let keys = fields.keys()
-        let values = fields.values()
-        for index in 0..keys.len():
-            let value = values.get(index)
+        for field, value in fields:
             if value is not None and not is_section(value):
-                self.parts.append(`{key(keys.get(index))} = `)
-                try self.value(value, below(path, keys.get(index)), level)
+                self.parts.append(key(field))
+                self.parts.append(' = ')
+                # Only a list can fail here, so only a list needs its place.
+                try self.value(value, value is list[Json] ? below(path, field) : '', level)
                 self.parts.append('\n')
-        for index in 0..keys.len():
-            let inner = name == '' ? key(keys.get(index)) : `{name}.{key(keys.get(index))}`
-            let place = below(path, keys.get(index))
-            let value = values.get(index)
+        for field, value in fields:
             if value is map[string, Json]:
+                let inner = dotted(name, field)
                 if not only_tables(value):
-                    self.header(`[{inner}]`)
-                try self.table(value, inner, place, level + 1)
+                    self.header('[', inner, ']\n')
+                try self.table(value, inner, below(path, field), level + 1)
             else if value is list[Json] and only_maps(value):
-                try self.tables(value, inner, place, level + 1)
+                try self.tables(value, dotted(name, field), below(path, field), level + 1)
         return Ok(None)
 
     fn tables(self, items: list[Json], name: string, path: string, level: int32) -> Result[None, TomlError]:
         try check(level)
         for index in 0..items.len():
-            self.header(`[[{name}]]`)
+            self.header('[[', name, ']]\n')
             let item = items.get(index)
             if item is map[string, Json]:
                 try self.table(item, name, `{path}[{index}]`, level + 1)
         return Ok(None)
 
-    fn header(self, text: string) -> None:
+    fn header(self, open: string, name: string, close: string) -> None:
         if self.parts.len() > 0:
             self.parts.append('\n')
-        self.parts.append(`{text}\n`)
+        self.parts.append(open)
+        self.parts.append(name)
+        self.parts.append(close)
 
     fn value(self, value: Json, path: string, level: int32) -> Result[None, TomlError]:
         match value:
@@ -550,10 +549,19 @@ class Writer:
             flag: bool => self.parts.append(flag ? 'true' : 'false')
             number: int64 => self.parts.append(string(number))
             number: float64 => self.parts.append(real_text(number))
-            text: string => self.parts.append(quoted_text(text))
+            text: string => self.text(text)
             items: list[Json] => try self.items(items, path, level + 1)
             fields: map[string, Json] => try self.braces(fields, path, level + 1)
         return Ok(None)
+
+    # A text with nothing to escape goes in as it is.
+    fn text(self, value: string) -> None:
+        if not is_verbatim(value):
+            self.parts.append(quoted_text(value))
+            return
+        self.parts.append('"')
+        self.parts.append(value)
+        self.parts.append('"')
 
     fn items(self, items: list[Json], path: string, level: int32) -> Result[None, TomlError]:
         try check(level)
@@ -568,13 +576,12 @@ class Writer:
         try check(level)
         self.parts.append('{')
         let first = true
-        let keys = fields.keys()
-        let values = fields.values()
-        for index in 0..keys.len():
-            let value = values.get(index)
+        for field, value in fields:
             if value is not None:
-                self.parts.append(`{first ? ' ' : ', '}{key(keys.get(index))} = `)
-                try self.value(value, below(path, keys.get(index)), level)
+                self.parts.append(first ? ' ' : ', ')
+                self.parts.append(key(field))
+                self.parts.append(' = ')
+                try self.value(value, below(path, field), level)
                 first := false
         self.parts.append(first ? '}' : ' }')
         return Ok(None)
@@ -592,6 +599,10 @@ fn check(level: int32) -> Result[None, TomlError]:
 fn below(path: string, name: string) -> string:
     return path == '' ? name : `{path}.{name}`
 
+# The name of a header inside the one of `name`
+fn dotted(name: string, field: string) -> string:
+    return name == '' ? key(field) : `{name}.{key(field)}`
+
 # Whether a header starts the value, and not its key
 fn is_section(value: Json) -> bool:
     return value is map[string, Json] or (value is list[Json] and only_maps(value))
@@ -605,7 +616,7 @@ fn only_maps(items: list[Json]) -> bool:
 # Whether a table needs no header, because those of the tables inside make it
 fn only_tables(fields: map[string, Json]) -> bool:
     let tables = 0
-    for value in fields.values():
+    for _, value in fields:
         if is_section(value):
             tables += 1
         else if value is not None:
@@ -613,11 +624,18 @@ fn only_tables(fields: map[string, Json]) -> bool:
     return tables > 0
 
 fn key(name: string) -> string:
-    let data = encoding.utf8(name)
-    for next in data:
-        if not is_plain(next):
+    for symbol in name:
+        let code = int32(symbol)
+        if code >= 0x80 or not is_plain(byte(code)):
             return quoted_text(name)
-    return data.len() == 0 ? '""' : name
+    return name == '' ? '""' : name
+
+# Whether a text needs only the quotes around it
+fn is_verbatim(text: string) -> bool:
+    for symbol in text:
+        if symbol < c' ' or symbol == c'"' or symbol == c'\\' or symbol == c'\u{7f}':
+            return false
+    return true
 
 fn quoted_text(text: string) -> string:
     return quoted(text).replace('\u{7f}', '\\u007F')

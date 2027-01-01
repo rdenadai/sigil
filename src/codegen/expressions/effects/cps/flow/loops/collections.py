@@ -14,7 +14,7 @@ from src.analyzer.types import (
     MapType,
 )
 from src.analyzer.walk import assigns
-from src.codegen.element_access import access_function, length_function
+from src.codegen.element_access import access_function, length_function, string_field
 from src.parser.schema import ASTType
 
 from .iterators import IteratorCPSCodegenMixin
@@ -117,7 +117,13 @@ class SequenceLoopCPSCodegenMixin(IteratorCPSCodegenMixin):
             self._restore_managed_tracking(loop_tracking)
             iteration_tracking = self._cleanup_snapshot()
             scalar = self._entry_alloca(ir.IntType(32), "effect.string.scalar")
-            self._emit_string_next_scalar(source, offset_slot, scalar)
+            self._emit_string_next_scalar_inline(
+                source,
+                offset_slot,
+                scalar,
+                self._builder.load(string_field(self._builder, source, "bytes"), name="next_scalar_bytes"),
+                self._builder.load(string_field(self._builder, source, "byte_length"), name="next_scalar_length"),
+            )
             for iterator, value, semantic_type in zip(
                 iterators,
                 (index, self._builder.load(scalar))[-len(iterators) :],

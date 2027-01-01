@@ -72,14 +72,15 @@ export fn correlation(x: Numbers, y: Numbers) -> float64:
 export fn describe(values: Numbers) -> Summary:
     requires size(values) > 0
     let numbers = vector(values)
+    let ordered = numbers.sort(axis=0)
     return Summary {
         count: numbers.size(),
         mean: mean(numbers),
         deviation: deviation(numbers),
         min: numbers.min(),
-        q1: numbers.quantile(0.25),
-        median: numbers.median(),
-        q3: numbers.quantile(0.75),
+        q1: sorted_quantile(ordered, 0.25),
+        median: sorted_quantile(ordered, 0.5),
+        q3: sorted_quantile(ordered, 0.75),
         max: numbers.max()
     }
 

@@ -6,6 +6,7 @@ from collections.abc import Iterator
 from copy import deepcopy
 from typing import Any
 
+from src.analyzer.generated_source import parse_generated
 from src.analyzer.contracts.folding import constant
 from src.analyzer.contracts.names import clause_name
 from src.analyzer.contracts.lowering import identifier_node
@@ -25,9 +26,8 @@ from src.analyzer.types import (
     TypeParameterType,
     UnknownType,
 )
-from src.lexer import Lexer, TokenAnnotationTypes
+from src.lexer import TokenAnnotationTypes
 from src.lexer.token import Token
-from src.parser import Parser
 from src.parser.generics import type_text
 from src.parser.schema import ASTDeclaration, ASTFunctionDeclaration, ASTNode, ASTType, ASTTypeValue
 
@@ -136,7 +136,7 @@ class RecordWriter:
         token: Token,
     ) -> ASTNode:
         source = ["fn made(value: string):", *body]
-        node = Parser(Lexer("<derive>", source).tokenize(), source).parse()["body"][0]
+        node = parse_generated("<derive>", source)["body"][0]
         for statement in node.children:
             for item in _walk(statement):
                 item.token = token

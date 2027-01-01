@@ -1,3 +1,8 @@
+#if defined(__GNUC__) && !defined(__clang__)
+/* A program without --optimize has a runtime without optimizations, and the search loop is the cost of every match. */
+#pragma GCC optimize("O2", "no-strict-aliasing", "wrapv")
+#endif
+#include "../portability.h"
 #include "pattern.h"
 
 #include <stdio.h>
@@ -123,20 +128,44 @@ static int takes(const search *state, const regex_step *step, uint32_t scalar) {
     }
 }
 
-static thread_list new_threads(size_t steps, size_t width) {
-    return (thread_list){.steps = room(steps, sizeof(uint32_t)),
-                         .index = room(steps, sizeof(uint32_t)),
-                         .before = room(steps, sizeof(uint64_t)),
-                         .slots = room(steps * width, sizeof(int64_t)),
-                         .seen = room(steps, sizeof(uint64_t))};
+/* Carve one thread list out of a zeroed block; the arrays of eight bytes come before the ones of four. */
+static thread_list carve_threads(uint8_t **cursor, size_t steps, size_t width) {
+    thread_list list = {0};
+    list.before = (uint64_t *)*cursor;
+    *cursor += steps * sizeof(uint64_t);
+    list.seen = (uint64_t *)*cursor;
+    *cursor += steps * sizeof(uint64_t);
+    list.slots = (int64_t *)*cursor;
+    *cursor += steps * width * sizeof(int64_t);
+    list.steps = (uint32_t *)*cursor;
+    *cursor += steps * sizeof(uint32_t);
+    list.index = (uint32_t *)*cursor;
+    *cursor += steps * sizeof(uint32_t);
+    return list;
 }
 
-static void free_threads(thread_list *list) {
-    free(list->steps);
-    free(list->index);
-    free(list->before);
-    free(list->slots);
-    free(list->seen);
+/* All the scratch of one search in one zeroed allocation: the two thread lists, the stack and the slots. */
+static uint8_t *search_arena(size_t steps, size_t width, thread_list lists[2], pending **stack, int64_t **slots) {
+    if (width > SIZE_MAX / sizeof(int64_t)) sigil_abort_oom();
+    size_t per_slot = width * sizeof(int64_t);
+    size_t per = 2 * sizeof(uint64_t) + 2 * sizeof(uint32_t) + per_slot;
+    if (per < per_slot || (steps != 0 && per > SIZE_MAX / steps)) sigil_abort_oom();
+    size_t lists_bytes = per * steps;
+    if (lists_bytes > SIZE_MAX / 2) sigil_abort_oom();
+    lists_bytes *= 2;
+    if (steps > (SIZE_MAX - sizeof(pending)) / (2 * sizeof(pending))) sigil_abort_oom();
+    size_t stack_bytes = (2 * steps + 1) * sizeof(pending);
+    if (lists_bytes > SIZE_MAX - stack_bytes - per_slot) sigil_abort_oom();
+    size_t total = lists_bytes + stack_bytes + per_slot;
+    uint8_t *block = calloc(1, total);
+    if (block == NULL) sigil_abort_oom();
+    uint8_t *cursor = block;
+    lists[0] = carve_threads(&cursor, steps, width);
+    lists[1] = carve_threads(&cursor, steps, width);
+    *stack = (pending *)cursor;
+    cursor += stack_bytes;
+    *slots = (int64_t *)cursor;
+    return block;
 }
 
 /* Go to the first place from here on where the beginning that every match has is. */
@@ -189,13 +218,13 @@ static matches run(const int32_t *program, const sigil_string *text, uint64_t mo
                     .previous = END_OF_TEXT};
     matches found = {0};
     if (text->byte_length == 0) state.next = END_OF_TEXT;
+    else if (text->bytes[0] < 0x80) state.next = text->bytes[0];
     else sigil_string_next_scalar(text, 0, &state.next);
     if (!skip_to_prefix(&state)) return found;
 
-    thread_list lists[2] = {new_threads(steps, width), new_threads(steps, width)};
+    thread_list lists[2];
+    uint8_t *arena = search_arena(steps, width, lists, &state.stack, &state.slots);
     thread_list *current = &lists[0], *following = &lists[1];
-    state.stack = room(2 * steps + 1, sizeof(pending));
-    state.slots = room(width, sizeof(int64_t));
     int searching = 1;
     uint64_t no_empty_at = NOWHERE; /* An empty match here would be the same one again. */
     uint64_t rounds = 1; /* One for each time that the threads of a place are followed */
@@ -262,10 +291,7 @@ static matches run(const int32_t *program, const sigil_string *text, uint64_t mo
         state.next = beyond;
     }
 done:
-    free_threads(&lists[0]);
-    free_threads(&lists[1]);
-    free(state.stack);
-    free(state.slots);
+    free(arena);
     return found;
 }
 
@@ -288,11 +314,22 @@ sigil_list *sigil_regex_places(const sigil_list *program, const sigil_string *te
     const int32_t *cells = (const int32_t *)program->data;
     size_t width = (size_t)cells[REGEX_SLOTS];
     matches found = run(cells, text, (uint64_t)most, width);
-    int64_t *out = room((size_t)found.count * (width + 2) + 1, sizeof(int64_t));
+    if (found.count > SIZE_MAX / sizeof(int64_t) / (width + 2)) sigil_abort_oom();
+    size_t length = (size_t)found.count * (width + 2);
+    int64_t *out = found.places;
+    if (length != 0 && found.room != length) {
+        int64_t *resized = realloc(out, length * sizeof(*out));
+        if (resized != NULL) out = resized;
+        else if (length > found.room) sigil_abort_oom();
+    }
+    /* Make room for two scalar offsets per record, starting with the last record so the source is intact. */
+    for (uint64_t index = found.count; index-- > 0;) {
+        memmove(out + index * (width + 2) + 2, out + index * width, width * sizeof(*out));
+    }
     int64_t byte = 0, character = 0;
     for (uint64_t index = 0; index < found.count; ++index) {
-        const int64_t *slots = found.places + index * width;
         int64_t *place = out + index * (width + 2);
+        const int64_t *slots = place + 2;
         place[0] = character + characters(text, byte, slots[0]);
         place[1] = character = place[0] + characters(text, slots[0], slots[1]);
         byte = slots[1];
@@ -302,11 +339,10 @@ sigil_list *sigil_regex_places(const sigil_list *program, const sigil_string *te
             place[slot + 3] = whole ? slots[slot + 1] : -1;
         }
     }
-    sigil_list *places = sigil_list_new(ops, out, found.count * (width + 2));
-    if (places == NULL) sigil_abort_oom();
-    free(out);
-    free(found.places);
-    return places;
+    /* The compiler uses list[int64]. Its offsets already have their final representation. */
+    if (ops->size != sizeof(int64_t) || ops->alignment > _Alignof(int64_t) ||
+        ops->retain != NULL || ops->release != NULL || ops->copy != NULL) abort();
+    return sigil_list_adopt(ops, out, length, length);
 }
 
 /* The text between two bytes that are the first ones of a character. An end of -1 is that of the text. */
@@ -316,7 +352,7 @@ sigil_string *sigil_regex_part(const sigil_string *text, int64_t start, int64_t 
     return sigil_string_new(text->bytes + start, length, (uint64_t)characters(text, start, end));
 }
 
-_Noreturn static void no_group(const char *method, const uint8_t *name, uint64_t length) {
+SIGIL_NORETURN static void no_group(const char *method, const uint8_t *name, uint64_t length) {
     fprintf(stderr, "Runtime error: %s: the pattern has no group '", method);
     fwrite(name, 1, (size_t)length, stderr);
     fputs("'\n", stderr);
@@ -432,10 +468,20 @@ static uint64_t put_together(const sigil_string *text, const matches *found, siz
 }
 
 sigil_string *sigil_regex_replace(const sigil_list *program, const sigil_string *text, const sigil_string *with) {
-    piece *pieces = room((size_t)with->byte_length + 1, sizeof(piece));
+    size_t dollars = 0;
+    for (uint64_t i = 0; i < with->byte_length; ++i) dollars += with->bytes[i] == '$';
+    if (dollars > (SIZE_MAX - 1) / 2) sigil_abort_oom();
+    size_t max_pieces = 2 * dollars < with->byte_length ? 2 * dollars : (size_t)with->byte_length;
+    piece *pieces = room(max_pieces + 1, sizeof(piece));
     uint64_t count = read_template(program, with, pieces);
     int32_t slots = ((const int32_t *)program->data)[REGEX_SLOTS];
     matches found = run((const int32_t *)program->data, text, UINT64_MAX, (size_t)slots);
+    if (found.count == 0) {
+        free(found.places);
+        free(pieces);
+        sigil_string_retain((sigil_string *)text);
+        return (sigil_string *)text;
+    }
     uint64_t length = put_together(text, &found, (size_t)slots, pieces, count, NULL);
     uint8_t *bytes = room((size_t)length + 1, 1);
     put_together(text, &found, (size_t)slots, pieces, count, bytes);

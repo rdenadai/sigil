@@ -31,6 +31,8 @@ compiler errors instead and exits 1.
 | `L0401` | `comptime-candidate` | a call in a loop or in a module `const` that [`comptime`](../04-expert/18-comptime.md) could compute in the build |
 | `L0501` | `sql-template` | a value inside a template for the SQL of [`std.data.sqlite`](../std/data/sqlite.md#values), where a `?` belongs |
 | `L0502` | `reference-cycle` | two objects that a function makes refer to each other, so neither is ever freed; use a [`Weak`](../std/language/weak.md) |
+| `L0503` | `unconditional-recursion` | every modeled path reaches a direct self call before returning. Check the [base case](../01-basics/07-functions.md#tail-recursion) |
+| `L0504` | `print-in-server` | a module starts a server and uses `print`, whose text can wait in a buffer. Reported once per module; report with [`log`](../std/system/log.md#in-a-server) |
 
 ```sigil
 fn total(values: list[int32]) -> int32:
@@ -97,4 +99,4 @@ envelope with `"stage": "lint"`, the `L` code in `code`, and the rule name in
 
 [Tools](README.md)
 
-Designed in: [SEP-036: Built-in Linter](../../proposals/036-linter.md).
+Designed in: [SEP-036: Built-in Linter](../../proposals/036-linter.md), [SEP-124: Automatic Tail Recursion Elimination](../../proposals/124-automatic-tail-recursion-elimination.md).

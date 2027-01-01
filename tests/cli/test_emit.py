@@ -16,6 +16,7 @@ import src.main as main_module
 from src import runtime_sources
 from src.cli import command
 from src.cli.toolchain import archive_command, export_list, shared_library_command
+from tests.cli.legacy_checks import public_command
 
 LIBRARY = """extern 'C' fn add(left: int32, right: int32) -> int32:
     return left + right
@@ -31,6 +32,11 @@ extern 'C' fn reset() -> None:
 def run_main(monkeypatch: pytest.MonkeyPatch, *args: str) -> int:
     monkeypatch.setattr(sys, "argv", ["sigilc", *args])
     return main_module.main()
+
+
+def emit_without_tools(source: Path, *flags: str) -> int:
+    args = [str(source), "--build-dir", str(source.parent / "build"), *flags]
+    return public_command(args, legacy=True, without_tools=True)
 
 
 def toolchain_calls(monkeypatch: pytest.MonkeyPatch) -> list[list[str]]:
@@ -52,7 +58,7 @@ def test_header_only_skips_codegen(tmp_path: Path, monkeypatch: pytest.MonkeyPat
     source = tmp_path / "mathlib.sl"
     source.write_text(LIBRARY)
 
-    assert run_main(monkeypatch, str(source), "--build-dir", str(tmp_path / "build"), "--emit=header") == 0
+    assert emit_without_tools(source, "--emit=header") == 0
 
     assert calls == []
     assert not (tmp_path / "build/mathlib.ll").exists()
@@ -123,11 +129,11 @@ def test_default_build_is_unchanged(tmp_path: Path, monkeypatch: pytest.MonkeyPa
     ],
 )
 def test_invalid_emit_combinations(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], flags: list[str], message: str
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], flags: list[str], message: str
 ) -> None:
     source = tmp_path / "main.sl"
     source.write_text("fn main() -> None:\n    print(1)\n")
-    assert run_main(monkeypatch, str(source), *flags) == 1
+    assert public_command([str(source), *flags], legacy=True, without_tools=True) == 1
     assert message in capsys.readouterr().err
 
 
@@ -138,8 +144,8 @@ def test_library_rejects_main(
     toolchain_calls(monkeypatch)
     source = tmp_path / "main.sl"
     source.write_text("fn main() -> None:\n    print(1)\n")
-    assert run_main(monkeypatch, str(source), "--build-dir", str(tmp_path / "build"), f"--emit={kind}") == 1
-    assert f"--emit={kind} builds a library for C; remove main" in capsys.readouterr().err
+    assert emit_without_tools(source, f"--emit={kind}") == 1
+    assert capsys.readouterr().err == f"Error: --emit={kind} builds a library for C; remove main from '{source}'.\n"
 
 
 @pytest.mark.parametrize("call", ["wait_for_stop()", "finish_within(time.seconds(1))"])
@@ -153,7 +159,7 @@ def test_library_rejects_what_ends_the_program(
         "import std.system.process as process\nimport std.chrono.time as time\n\n"
         f"extern 'C' fn begin() -> None:\n    let _ = process.{call}\n"
     )
-    assert run_main(monkeypatch, str(source), "--build-dir", str(tmp_path / "build"), "--emit=staticlib") == 1
+    assert emit_without_tools(source, "--emit=staticlib") == 1
     message = f"a library for C cannot call process.{call.split('(')[0]}: the signals"
     assert message in capsys.readouterr().err
 
@@ -222,7 +228,7 @@ def test_header_renames_parameters_that_c_reserves(tmp_path: Path, monkeypatch: 
     toolchain_calls(monkeypatch)
     source = tmp_path / "words.sl"
     source.write_text(KEYWORD_PARAMETERS)
-    assert run_main(monkeypatch, str(source), "--build-dir", str(tmp_path / "build"), "--emit=header") == 0
+    assert emit_without_tools(source, "--emit=header") == 0
     header = (tmp_path / "build/words.h").read_text()
     assert (
         "double scaled(int32_t long_, float register_, bool default_, void *unsigned_, const char *int32_t_, "

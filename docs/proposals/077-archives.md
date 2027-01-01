@@ -5,6 +5,9 @@ proposed: 2026-12-25
 approved: 2026-12-25
 implemented: 2026-12-25
 superseded-by:
+categories: [filesystem, serialization]
+depends-on: [056, 076]
+related: []
 ---
 
 # ZIP and TAR Archives
@@ -99,8 +102,9 @@ It has a `message` and a `reason`: `NotAnArchive`, `Damaged`, `Unsafe`, `TooLarg
 
 ## Implementation notes
 
-- In Sigil, on top of `std.files.fs` and `std.files.gzip`. AES and HMAC come from OpenSSL, linked only
-  into programs that use it, as for [TLS](072-tls.md).
+- In Sigil, on top of `std.files.fs` and `std.files.gzip`. AES and HMAC come from the OpenSSL of the
+  system, loaded when a program first uses a password and not linked
+  ([SEP-094](094-native-dependencies.md#archive-passwords)).
 - ZIP64 for large files, and the long names of TAR (ustar, pax, GNU).
 - Reads and writes the disk, so it blocks, as `std.files.fs` does. An async program does it in a worker.
 - Tests: `zip`, `unzip`, `tar`, `7z`, and Python as the other side; each attack from above; bombs;
@@ -131,3 +135,13 @@ It has a `message` and a `reason`: `NotAnArchive`, `Damaged`, `Unsafe`, `TooLarg
 
 - Changing an archive in place, archives from the network without a file, and `.7z`, `.rar`,
   `.zst`.
+
+## Revision history
+
+### Update — 2026-12-28
+
+- Recorded file I/O and gzip as prerequisites for archive operations.
+
+### Update — 2026-12-30
+
+- Corrected how OpenSSL is used: it is loaded while the program runs, not linked.

@@ -5,6 +5,9 @@ proposed: 2026-12-16
 approved: 2026-12-17
 implemented: 2026-12-18
 superseded-by:
+categories: [fundamentals, toolchain]
+depends-on: [013]
+related: [039]
 ---
 # Standard Library Modules
 
@@ -573,7 +576,7 @@ native tests, and programs without `std` imports declare no `std` symbols.
 - **One module per builtin type, such as `std.list`:** duplicates methods that
   the compiler already provides.
 
-## Open questions
+## Resolved questions
 
 None.
 
@@ -583,3 +586,13 @@ None.
 - [Modules](013-modules.md)
 - [Foreign Function Interface](038-ffi.md)
 - [Concurrent Executor and Async I/O](040-concurrent-executor-and-async-io.md)
+
+## Revision history
+
+### Update — 2026-12-28
+
+- Connected the standard library layout to imports and package management.
+
+### Update — 2026-12-30
+
+- Renamed the section of settled questions.

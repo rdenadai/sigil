@@ -88,3 +88,25 @@ async fn main() -> None:
 """,
         "a\nb\n[None, None]\nc\nd\n{k: None, l: None}\ne\n3\nm\nw\n[None, None] [None]\ng\ng\n2\ni\none\n",
     )
+
+
+def test_collection_lookup_keeps_present_none_distinct_from_absence(tmp_path: Path) -> None:
+    run_with_asan(
+        tmp_path,
+        """fn state(x: Option[None]) -> string:
+    return x is None ? 'absent' : 'present'
+
+fn main():
+    let items: list[None] = [None, None]
+    print(state(items.pop()))
+    print(state(items.pop_first()))
+    print(state(items.pop()))
+    print(state(items.pop_first()))
+    let entries: map[int32, None] = {1: None}
+    print(state(entries.get(1)))
+    print(state(entries.get(2)))
+    print(state(entries.remove(1)))
+    print(state(entries.remove(1)))
+""",
+        "present\npresent\nabsent\nabsent\npresent\nabsent\npresent\nabsent\n",
+    )

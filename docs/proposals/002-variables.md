@@ -5,6 +5,9 @@ proposed: 2026-09-11
 approved: 2026-09-11
 implemented: 2026-09-18
 superseded-by:
+categories: [fundamentals]
+depends-on: []
+related: [003]
 ---
 # Variables and Constants
 
@@ -103,3 +106,9 @@ length := 3
 - [Primitive types](003-primitive-types.md) for annotation names and defaults.
 - [Operators](004-operators.md) for assignment precedence.
 - [Pipe operator](011-pipe.md) for the `_` placeholder.
+
+## Revision history
+
+### Update — 2026-12-28
+
+- Linked binding rules to primitive types for reviews of inferred variable types.

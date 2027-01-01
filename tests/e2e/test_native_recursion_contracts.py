@@ -204,3 +204,45 @@ fn main() -> None:
         print(later(n + 6))
 """
     assert run(tmp_path, source, optimize=optimize) == (0, ["3", "9", "9", "9"], [])
+
+
+@pytest.mark.parametrize(
+    ("header", "body"),
+    [
+        ("async fn later(n: int32) -> int32:", "return n < 1 ? 0 : await later(n - 1)"),
+        (
+            "fn later(n: int32) -> Iterator[int32]:",
+            "yield n\n    if n > 0:\n        for x in later(n - 1):\n            yield x",
+        ),
+    ],
+)
+def test_deferred_calls_check_the_measure_before_the_body_runs(tmp_path: Path, header: str, body: str) -> None:
+    source = f"""{header}
+    decreases n
+    {body}
+
+fn main() -> None:
+    let _ = later(-1)
+    print('not reached')
+"""
+    assert run(tmp_path, source) == (
+        -6,
+        [],
+        ["contract violated: decreases n: the value is negative", "  --> program.sl:2:5", "  blame: function"],
+    )
+
+
+def test_local_function_carries_the_enclosing_measure(tmp_path: Path) -> None:
+    source = """fn outer(n: int32) -> int32:
+    decreases n
+    fn inner(k: int32) -> int32:
+        return n > 0 ? outer(n - k) : 0
+    return inner(0)
+
+fn main() -> None:
+    print(outer(1))
+"""
+    code, output, errors = run(tmp_path, source)
+    assert (code, output) == (-6, [])
+    assert errors[0] == "contract violated: decreases n: the value did not get smaller"
+    assert errors[2] == "  caller: program.sl:4:24"

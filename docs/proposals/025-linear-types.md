@@ -5,6 +5,9 @@ proposed: 2026-09-11
 approved: 2026-12-23
 implemented: 2026-12-23
 superseded-by:
+categories: [memory, type-system]
+depends-on: [002]
+related: [024, 038]
 ---
 # Linear and Affine Values
 
@@ -496,3 +499,10 @@ A test compares the check with a model that runs every path of random programs.
 - [Variables](002-variables.md)
 - [Functions](007-functions.md)
 - [FFI](038-ffi.md)
+
+## Revision history
+
+### Update — 2026-12-28
+
+- Recorded the dependency on bindings and linked regions and foreign calls for
+  ownership review.

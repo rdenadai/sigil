@@ -5,6 +5,9 @@ proposed: 2026-12-25
 approved: 2026-12-25
 implemented: 2026-12-25
 superseded-by:
+categories: [numerical-computing]
+depends-on: [059]
+related: [088, 090]
 ---
 
 # Statistics
@@ -88,3 +91,9 @@ of the mean.
 ## Not included
 
 - Tests of hypotheses and distributions, and distances between texts.
+
+## Revision history
+
+### Update — 2026-12-28
+
+- Connected statistics to matrices, measurement series and clustering.

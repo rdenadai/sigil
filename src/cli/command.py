@@ -34,6 +34,15 @@ def _add_build_options(parser: ArgumentParser) -> None:
     add_link_arguments(parser)
 
 
+def _add_target_argument(parser: ArgumentParser) -> None:
+    """Name the target of the build. The reference builds for the machine that runs it."""
+    parser.add_argument(
+        "--target",
+        metavar="TRIPLE",
+        help="Build for another target (for example aarch64-linux-gnu)",
+    )
+
+
 def _add_verify_argument(
     parser: ArgumentParser, help: str = "Prove contracts and refinements with a solver; warn otherwise"
 ) -> None:
@@ -46,12 +55,14 @@ def _parser() -> ArgumentParser:
 
     run = commands.add_parser("run", help="Compile a file and run it")
     _add_build_options(run)
+    _add_target_argument(run)
     run.add_argument("--verbose", action="store_true", help="Print tokens, AST, analyzer result, and LLVM IR")
     run.add_argument("file", type=Path, help="Program to run")
     run.add_argument("program_args", nargs=REMAINDER, help="Arguments passed to the program")
 
     build = commands.add_parser("build", help="Compile a file to a native executable")
     _add_build_options(build)
+    _add_target_argument(build)
     build.add_argument("--verbose", action="store_true", help="Print tokens, AST, analyzer result, and LLVM IR")
     add_emit_argument(build)
     _add_verify_argument(build)
@@ -95,6 +106,15 @@ def main(argv: list[str] | None = None) -> int:
     if arguments and arguments[0] not in COMMANDS and (arguments[0].lower().endswith(".sl") or isfile(arguments[0])):
         arguments = ["run", *arguments]
     args = _parser().parse_args(arguments)
+    if args.command in ("build", "run") and getattr(args, "target", None):
+        # The native compiler builds for another target; the reference builds for the machine that runs it.
+        # The packages have a target of their own, which this check does not touch.
+        print(
+            "Error: the reference compiler builds for the machine that runs it; "
+            "the native compiler builds for another target.",
+            file=sys.stderr,
+        )
+        return 1
     if args.command == "fmt":
         from src.formatter.command import run_fmt
 

@@ -3,7 +3,7 @@
 import pytest
 
 from tests.e2e.builtin_methods.programs import main_program
-from tests.e2e.native_harness import E2E_SKIP, run_asan, run_program
+from tests.e2e.native_harness import E2E_SKIP, run_asan, run_program, run_with_asan
 
 pytestmark = [
     pytest.mark.e2e,
@@ -13,6 +13,25 @@ pytestmark = [
 
 def _prints(*expressions: str) -> list[str]:
     return [f"print({expression})" for expression in expressions]
+
+
+def test_substring_membership_matches_python(tmp_path) -> None:
+    values = ["", "a", "aba", "abaaba", "\0", "a\0b", "b\0", "é😀é", "😀", "e\u0301", "a" * 512, "z" + "a" * 510 + "bc"]
+    needles = [*values, "aab", "aabc", "aaxaa", "aaaaab", "😀é", "\0b", "a\0", "aa", "bc"]
+
+    def literals(items):
+        return str(items).replace("\\x00", "\\0")
+
+    source = main_program(
+        f"let values = {literals(values)}",
+        f"let needles = {literals(needles)}",
+        "for value in values:",
+        "    for needle in needles:",
+        "        print(value.contains(needle))",
+        "        print(needle in value)",
+    )
+    expected = "".join(f"{str(q in s).lower()}\n" * 2 for s in values for q in needles)
+    run_with_asan(tmp_path, source, expected, optimize=True)
 
 
 def test_search(tmp_path) -> None:

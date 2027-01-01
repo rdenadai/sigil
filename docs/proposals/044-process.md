@@ -5,6 +5,9 @@ proposed: 2026-12-18
 approved: 2026-12-18
 implemented: 2026-12-23
 superseded-by:
+categories: [system, concurrency]
+depends-on: [018, 040]
+related: [045, 057]
 ---
 # Child Processes and Shared Buffers
 
@@ -676,9 +679,9 @@ Future work: macOS verification, and Windows.
 - **Sharing Sigil values in shared memory.** Rejected: heap pointers and
   refcounts are per process.
 
-## Open questions
+## Deferred by decision
 
-None. Deferred by decision: `wait`/`notify` on `SharedBuffer`, detached
+No open questions remain. Deferred: `wait`/`notify` on `SharedBuffer`, detached
 children, process groups and pseudo-terminals, terminal size and modes,
 Windows.
 
@@ -692,3 +695,14 @@ Windows.
 - [Workers and Isolates](045-workers-and-isolates.md)
 - [Result and Try](018-result-and-try.md)
 - [SEP index](README.md#sep-index)
+
+## Revision history
+
+### Update — 2026-12-28
+
+- Recorded error propagation and executor requirements for child processes. Linked
+  workers and environment access.
+
+### Update — 2026-12-30
+
+- Renamed the section of deferred work.

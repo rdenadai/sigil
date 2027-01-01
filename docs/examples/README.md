@@ -14,6 +14,7 @@ sigil run docs/examples/01-basics/02-variables.sl
 A `passing` program compiles, runs, and gives the result that the tests expect. An
 `xfail reserved` program shows the syntax of a [planned
 feature](../lang/04-expert/planned.md), which the compiler refuses.
+A program with syntax that only the compiler written in Sigil reads has a status that says so.
 
 The numbers in the file names order the programs. They are not SEP numbers.
 
@@ -82,6 +83,7 @@ The numbers in the file names order the programs. They are not SEP numbers.
 | [`02-intermediate/24c-matrix-products.sl`](02-intermediate/24c-matrix-products.sl) | `matmul`, `transpose`, and reductions such as `sum` and `mean` | passing |
 | [`02-intermediate/24d-matrix-masks.sl`](02-intermediate/24d-matrix-masks.sl) | comparisons, `where`, `convert`, `sort`, and `reshape` | passing |
 | [`02-intermediate/24e-matrix-shapes.sl`](02-intermediate/24e-matrix-shapes.sl) | `arange`, `concatenate`, `stack`, `diagonal`, `unique`, and `isclose` | passing |
+| [`02-intermediate/24f-byte-matrices.sl`](02-intermediate/24f-byte-matrices.sl) | `Matrix[byte]`: checked arithmetic, `int64` totals, `int32` products, and conversions | Sigil compiler only |
 | [`02-intermediate/25-time.sl`](02-intermediate/25-time.sl) | `std.chrono.time`: durations, measuring, the date, and waiting | passing |
 | [`02-intermediate/26-random.sl`](02-intermediate/26-random.sl) | `std.numbers.random`: numbers that a seed repeats, and secure bytes | passing |
 | [`02-intermediate/27-encodings.sl`](02-intermediate/27-encodings.sl) | `std.formats.encoding`: UTF-8, hex and base64, and errors with a position | passing |
@@ -117,6 +119,7 @@ The numbers in the file names order the programs. They are not SEP numbers.
 | [`03-advanced/15f-union-patterns.sl`](03-advanced/15f-union-patterns.sl) | Match a union by member type, `is` type tests, and narrowing | passing |
 | [`03-advanced/15g-enums.sl`](03-advanced/15g-enums.sl) | Enums with fields, exhaustive matches, map keys, and recursive trees | passing |
 | [`03-advanced/15h-gadts.sl`](03-advanced/15h-gadts.sl) | Variants with a result type, and functions that return the type of the value they match | passing |
+| [`03-advanced/15j-union-syntax.sl`](03-advanced/15j-union-syntax.sl) | `A \| B` in a type, beside `Union[...]`; only the compiler written in Sigil reads it | xfail in the Python compiler, passing in the Sigil compiler |
 | [`03-advanced/15i-type-aliases.sl`](03-advanced/15i-type-aliases.sl) | Second names for a union, a record, a list, and a function type, and in a refinement | passing |
 | [`03-advanced/16-protocols.sl`](03-advanced/16-protocols.sl) | Protocols | passing |
 | [`03-advanced/16b-generic-protocol-specializations.sl`](03-advanced/16b-generic-protocol-specializations.sl) | Generic protocol with distinct witness specializations | passing |
@@ -130,6 +133,7 @@ The numbers in the file names order the programs. They are not SEP numbers.
 | [`03-advanced/16j-arithmetic-protocols.sl`](03-advanced/16j-arithmetic-protocols.sl) | `add`, `subtract`, and `negate` of a class in `+`, `-`, and `+=`; derived arithmetic of records; `Addable` bounds | passing |
 | [`03-advanced/16k-default-parse-bounds.sl`](03-advanced/16k-default-parse-bounds.sl) | `default`, `parse`, `lowest`, and `highest` on types and type parameters; derived `Default` | passing |
 | [`03-advanced/16l-errors-of-several-types.sl`](03-advanced/16l-errors-of-several-types.sl) | `Error` and `Closeable`; `try` to a protocol, type tests on a protocol value, `Self` before a static member | passing |
+| [`03-advanced/16m-closed-error-sets.sl`](03-advanced/16m-closed-error-sets.sl) | `Result[T, Union[...]]`: closed error sets, forwarding into a wider set, a match over every member | passing |
 | [`03-advanced/17-result-and-try.sl`](03-advanced/17-result-and-try.sl) | `Result`, `try`, `try expr` | passing |
 | [`03-advanced/18-junctions.sl`](03-advanced/18-junctions.sl) | Junction values, distribution, collapse, narrowing, and printing | passing |
 | [`03-advanced/19-custom-numeric-literals.sl`](03-advanced/19-custom-numeric-literals.sl) | Numeric suffix declarations, conversion, signed payloads, and arithmetic | passing |
@@ -156,6 +160,8 @@ The numbers in the file names order the programs. They are not SEP numbers.
 | [`04-expert/21k-async-sqlite.sl`](04-expert/21k-async-sqlite.sl) | `sqlite.connect`: the calls of `std.data.sqlite` with `await`, and a query that is cancelled | passing |
 | [`04-expert/21l-tls.sl`](04-expert/21l-tls.sl) | `std.network.net` with TLS: a certificate for one day, a server and a client, and two checks that fail | passing |
 | [`04-expert/21n-task-groups.sl`](04-expert/21n-task-groups.sl) | `tasks.group`: a page whose Tasks end with it, after a result, an error, and a time limit | passing |
+| [`04-expert/21o-http-async-adapter.sl`](04-expert/21o-http-async-adapter.sl) | An async HTTP adapter with routing, repeated values, JSON and request errors | passing |
+| [`04-expert/21p-http-sync-adapter.sl`](04-expert/21p-http-sync-adapter.sl) | The same adapter using the synchronous HTTP interface | passing |
 | [`04-expert/22-regions-and-defer.sl`](04-expert/22-regions-and-defer.sl) | `region`, `defer`, `errdefer` | xfail reserved |
 | [`04-expert/23-linear-types.sl`](04-expert/23-linear-types.sl) | `linear`, `affine`, and `@finishes`: a transaction and a file that must end correctly | passing |
 | [`04-expert/24-hot-reload.sl`](04-expert/24-hot-reload.sl) | `live`, `reloadable` | xfail reserved |

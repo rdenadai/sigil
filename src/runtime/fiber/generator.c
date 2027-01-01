@@ -8,6 +8,7 @@
  * the release, so the body runs its cleanup and returns. Pulls nest: a
  * generator body may pull another generator, never itself. */
 
+#include "../portability.h"
 #include "../runtime_internal.h"
 #include "fiber.h"
 
@@ -37,7 +38,7 @@ void *sigil_generator_new(sigil_generator_fn entry, sigil_generator_fn release_f
 uint8_t sigil_generator_yield(const void *value);
 void sigil_generator_fail(const sigil_pipeline_error_value *error);
 
-static _Thread_local sigil_generator *running_generator;
+static SIGIL_THREAD_LOCAL sigil_generator *running_generator;
 
 static void die(const char *message) {
     sigil_report("%s", message);
@@ -71,7 +72,7 @@ static uint8_t generator_pull(void *source, void *output, sigil_pipeline_error_v
     sigil_generator *generator = source;
     if (generator->running) die("generator pulled itself while running");
     if (generator->finished) return 0;
-    if (generator->fiber == NULL) generator->fiber = sigil_fiber_new(generator_main, generator);
+    if (generator->fiber == NULL) generator->fiber = sigil_fiber_new_generator(generator_main, generator);
     generator->output = output;
     generator->status = 0;
     generator_resume(generator);

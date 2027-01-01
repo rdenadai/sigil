@@ -94,17 +94,23 @@ There is more: [protocols](docs/lang/03-advanced/02-protocols.md),
 
 ## Install
 
-You need Python 3.13 or later, [uv](https://docs.astral.sh/uv/),
-[LLVM](https://releases.llvm.org/) 20 or later with `llc` and `opt` on your
-`PATH`, and a C compiler: `cc`, or `clang` on macOS. Programs with `async` code
-also need libuv, those with `std.files.gzip` or `std.files.archive` need zlib, those with `std.data.sqlite` need libuv and SQLite,
-and those with TLS or passwords need OpenSSL 3.
+The compiler runs on Linux x86-64. You need Git, curl, binutils, a C compiler
+(`cc`), and the shared libraries of [LLVM](https://releases.llvm.org/) 21, libuv 1
+and OpenSSL 3. Programs with `std.files.gzip` or `std.files.archive` also need
+zlib, and those with `std.data.sqlite` need SQLite.
 
 ```sh
 git clone https://git.rdenadai.dev/rdenadai/sigil.git
+bash sigil/src/compiler/bootstrap/fetch-release.sh
 export PATH="$PWD/sigil/bin:$PATH"
 sigil run sigil/docs/examples/01-basics/02-variables.sl
 ```
+
+The script downloads the release pinned in
+[`release.txt`](src/compiler/bootstrap/release.txt), checks its SHA-256 and
+source revision, and installs it in `build/installed`. To use another
+installation, set `SIGIL_TOOLCHAIN` to its absolute directory. To install a
+bundle that you built, see the [bootstrap guide](src/compiler/bootstrap/README.md).
 
 ## Commands
 
@@ -126,22 +132,25 @@ flag, and [Packages](docs/lang/02-intermediate/10-packages.md) the dependencies 
 
 ## Architecture
 
-The compiler is written in Python and generates LLVM IR. A small C runtime in
+The compiler is written in Sigil and generates LLVM IR. A small C runtime in
 [`src/runtime/`](src/runtime/) is linked into each program.
 
 ```text
 source.sl -> Lexer -> Parser -> Analyzer -> Code generator -> LLVM IR
                                                                  |
-              executable <- C compiler <- object file <- llc <- opt (optional)
+                     executable <- C compiler <- object file <- LLVM
 ```
 
 | Stage | Folder | Work |
 |---|---|---|
-| Lexer | `src/lexer/` | turns the text into tokens, and indentation into blocks |
-| Parser | `src/parser/` | builds the syntax tree; the [grammar](src/parser/sigil.ebnf) is normative |
-| Analyzer | `src/analyzer/` | resolves names and checks types |
-| Code generator | `src/codegen/` | writes LLVM IR |
-| Backend | `src/main.py` | runs `opt`, `llc`, and the C compiler |
+| Lexer | `src/compiler/sigil/lexer/` | turns the text into tokens, and indentation into blocks |
+| Parser | `src/compiler/sigil/parser/` | builds the syntax tree; the [grammar](src/parser/sigil.ebnf) is normative |
+| Analyzer | `src/compiler/sigil/analyzer/` | resolves names and checks types |
+| Code generator | `src/compiler/sigil/codegen/` | writes LLVM IR, optimizes it and emits objects |
+| Driver | `src/compiler/sigil/driver/` | runs the commands and the linker |
+
+The Python compiler in `src/` is the historical reference and stage zero of the
+[bootstrap](src/compiler/bootstrap/README.md).
 
 [`AGENTS.md`](AGENTS.md) has the conventions and test commands for changes to
 the compiler.

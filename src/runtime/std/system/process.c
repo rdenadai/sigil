@@ -1,4 +1,5 @@
 #define _DEFAULT_SOURCE
+#include "../../portability.h"
 #include "../network/streams.h"
 
 #include "../../lists_internal.h"
@@ -6,8 +7,16 @@
 
 #include <pthread.h>
 #include <signal.h>
+#include <stdatomic.h>
 #include <sys/stat.h>
 #include <unistd.h>
+
+#ifdef __linux__
+#include <fcntl.h>
+#include <spawn.h>
+#include <sys/wait.h>
+#include <time.h>
+#endif
 
 extern char **environ;
 
@@ -526,7 +535,7 @@ int32_t sigil_process_id(void) {
 }
 
 /* Ends the process at once: no finally block, Task or module cleanup runs. */
-_Noreturn void sigil_process_exit(int32_t code) {
+SIGIL_NORETURN void sigil_process_exit(int32_t code) {
     fflush(NULL);
     pthread_mutex_lock(&running_lock);
     for (sigil_process_child *child = running_children; child != NULL; child = child->next_running) {
@@ -534,3 +543,148 @@ _Noreturn void sigil_process_exit(int32_t code) {
     }
     _exit(code);
 }
+
+#ifdef __linux__
+/* Private to the compiler's property runner. A signal can interrupt the
+ * allocator or arrive on another thread. Leave killing, reaping and file
+ * cleanup to the normal Sigil task, never the handler. */
+_Static_assert(ATOMIC_INT_LOCK_FREE == 2, "property signals require lock-free int");
+static atomic_int property_signal;
+static const int property_signals[] = {SIGTERM, SIGHUP};
+static struct sigaction property_previous[2];
+
+static void interrupt_property(int number) {
+    atomic_store_explicit(&property_signal, number, memory_order_relaxed);
+}
+
+int32_t sigilc_property_signal(void) {
+    return atomic_load_explicit(&property_signal, memory_order_relaxed);
+}
+
+int32_t sigilc_property_signals(int32_t enable) {
+    struct sigaction action = {.sa_handler = interrupt_property, .sa_flags = SA_RESTART | SA_ONSTACK};
+    sigemptyset(&action.sa_mask);
+    if (enable) atomic_store_explicit(&property_signal, 0, memory_order_relaxed);
+    for (size_t i = 0; i < sizeof(property_signals) / sizeof(property_signals[0]); ++i) {
+        int number = property_signals[i];
+        struct sigaction *previous = &property_previous[i];
+        if (enable) {
+            /* Preserve inherited ignores (e.g. nohup) and existing handlers. */
+            if (sigaction(number, NULL, previous) != 0 || previous->sa_handler != SIG_DFL ||
+                sigaction(number, &action, NULL) != 0) previous->sa_handler = SIG_ERR;
+        } else if (previous->sa_handler != SIG_ERR) {
+            sigaction(number, previous, NULL);
+        }
+    }
+    return sigilc_property_signal();
+}
+
+/* Each package command owns a process group. Stop its helpers too if we cannot enforce the deadline. */
+static int sigilc_stop_package_child(pid_t child, int error) {
+    (void)kill(-child, SIGKILL);
+    while (waitpid(child, NULL, 0) < 0 && errno == EINTR) {}
+    return -error;
+}
+
+static int sigilc_wait_package_child(pid_t child) {
+    int status;
+    struct timespec start;
+    if (clock_gettime(CLOCK_MONOTONIC, &start) != 0) return sigilc_stop_package_child(child, errno);
+    for (;;) {
+        pid_t done = waitpid(child, &status, WNOHANG);
+        if (done == child) break;
+        if (done < 0 && errno != EINTR) return -errno;
+        struct timespec now;
+        if (clock_gettime(CLOCK_MONOTONIC, &now) != 0) return sigilc_stop_package_child(child, errno);
+        if (now.tv_sec - start.tv_sec >= 600) return sigilc_stop_package_child(child, ETIMEDOUT);
+        (void)nanosleep(&(struct timespec){.tv_nsec = 10000000}, NULL);
+    }
+    return WIFEXITED(status) ? WEXITSTATUS(status) : WIFSIGNALED(status) ? 128 + WTERMSIG(status) : -ECHILD;
+}
+
+/* A Git hook can export the checkout's paths even when its child names another repository. */
+static int sigilc_git_repository_variable(const char *value) {
+    static const char *const names[] = {
+        "GIT_ALTERNATE_OBJECT_DIRECTORIES=", "GIT_COMMON_DIR=", "GIT_DIR=", "GIT_GRAFT_FILE=",
+        "GIT_IMPLICIT_WORK_TREE=", "GIT_INDEX_FILE=", "GIT_INTERNAL_SUPER_PREFIX=", "GIT_NAMESPACE=",
+        "GIT_NO_REPLACE_OBJECTS=", "GIT_OBJECT_DIRECTORY=", "GIT_PREFIX=", "GIT_QUARANTINE_PATH=",
+        "GIT_REPLACE_REF_BASE=", "GIT_SHALLOW_FILE=", "GIT_WORK_TREE="
+    };
+    for (size_t i = 0; i < sizeof(names) / sizeof(names[0]); ++i) {
+        if (strncmp(value, names[i], strlen(names[i])) == 0) return 1;
+    }
+    return 0;
+}
+
+/* Only Git redirects its diagnostics. Keep the test report on the caller's streams. */
+static int sigilc_package_child(char **arguments, const char *input, const char *output) {
+    size_t length = 0;
+    while (environ[length] != NULL) ++length;
+    char **environment = calloc(length + 4, sizeof(*environment));
+    if (environment == NULL) return -ENOMEM;
+    size_t copied = 0;
+    int ssh_configured = 0;
+    for (size_t i = 0; i < length; ++i) {
+        const char *item = environ[i];
+        if (strncmp(item, "GIT_TERMINAL_PROMPT=", 20) == 0 || sigilc_git_repository_variable(item)) continue;
+        if (strncmp(item, "GIT_SSH=", 8) == 0 || strncmp(item, "GIT_SSH_COMMAND=", 16) == 0) ssh_configured = 1;
+        environment[copied++] = environ[i];
+    }
+    environment[copied++] = "GIT_TERMINAL_PROMPT=0";
+    environment[copied++] = "GIT_NO_REPLACE_OBJECTS=1";
+    if (!ssh_configured) environment[copied++] = "GIT_SSH_COMMAND=ssh -o BatchMode=yes";
+
+    posix_spawn_file_actions_t actions;
+    int error = posix_spawn_file_actions_init(&actions);
+    if (error != 0) {
+        free(environment);
+        return -error;
+    }
+    error = posix_spawn_file_actions_addopen(&actions, STDIN_FILENO, *input == 0 ? "/dev/null" : input,
+                                            O_RDONLY | O_NOFOLLOW, 0);
+    if (error == 0 && output != NULL)
+        error = posix_spawn_file_actions_addopen(&actions, STDOUT_FILENO, output,
+                                                O_WRONLY | O_CREAT | O_TRUNC | O_NOFOLLOW, 0600);
+    if (error == 0 && output != NULL)
+        error = posix_spawn_file_actions_addopen(&actions, STDERR_FILENO, "/dev/null", O_WRONLY, 0);
+    posix_spawnattr_t attributes;
+    int initialized = 0;
+    if (error == 0) {
+        error = posix_spawnattr_init(&attributes);
+        initialized = error == 0;
+    }
+    if (error == 0) error = posix_spawnattr_setpgroup(&attributes, 0);
+    if (error == 0) error = posix_spawnattr_setflags(&attributes, POSIX_SPAWN_SETPGROUP);
+    pid_t child;
+    if (error == 0) error = posix_spawnp(&child, arguments[0], &actions, &attributes, arguments, environment);
+    if (initialized) posix_spawnattr_destroy(&attributes);
+    posix_spawn_file_actions_destroy(&actions);
+    free(environment);
+    return error == 0 ? sigilc_wait_package_child(child) : -error;
+}
+
+/* The synchronous compiler driver passes Git arguments through argv.
+ * Its redirections live inside a private work directory. The caller supplies
+ * packed NUL-terminated arguments, excluding argv[0]. */
+int32_t sigilc_git_run(char *packed, int64_t count, int64_t size, const char *input, const char *output) {
+    if (count <= 0 || count > 64 || size < count || (uint64_t)size > SIZE_MAX) return -EINVAL;
+    char *arguments[66] = {"git"};
+    char *cursor = packed;
+    char *end = packed + size;
+    for (int64_t i = 0; i < count; ++i) {
+        char *zero = memchr(cursor, 0, (size_t)(end - cursor));
+        if (zero == NULL) return -EINVAL;
+        arguments[i + 1] = cursor;
+        cursor = zero + 1;
+    }
+    if (cursor != end) return -EINVAL;
+
+    return sigilc_package_child(arguments, input, output);
+}
+
+/* The synchronous package command validates the private copy before changing the index. */
+int32_t sigilc_publish_test(char *executable, char *build, char *tree) {
+    char *arguments[] = {executable, "test", "--build-dir", build, tree, NULL};
+    return sigilc_package_child(arguments, "", NULL);
+}
+#endif

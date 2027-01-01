@@ -212,3 +212,23 @@ fn main() -> None:
 """,
         "9\na1\ntrue\ntrue\ntrue\ntrue\ntrue\n3\ntrue\ntrue\n",
     )
+
+
+def test_integer_text_preserves_width_limits_and_unsigned_bytes(tmp_path: Path) -> None:
+    run_with_asan(
+        tmp_path,
+        """
+        fn main() -> None:
+            let narrow = int8('-128')
+            let octet = byte('255')
+            let smallest = int32('-2147483648')
+            let greatest = int64('9223372036854775807')
+            let negative = int64('-9223372036854775808')
+            print(string(narrow))
+            print(string(octet))
+            print(string(smallest))
+            print(`{greatest} {negative} {int64('0')}`)
+        """,
+        "-128\n255\n-2147483648\n9223372036854775807 -9223372036854775808 0\n",
+        optimize=True,
+    )

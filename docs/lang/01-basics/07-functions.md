@@ -21,6 +21,30 @@ when you need one. A file with only declarations is a module for other files to
 import: `sigil run` says that it has nothing to run. See
 [`11-script-without-main.sl`](../../examples/01-basics/11-script-without-main.sl).
 
+## Tail recursion
+
+A function can pass the next state directly to itself. Both normal and
+optimized builds reuse the frame for simple scalar calls like this one.
+
+```sigil
+fn total(n: int64, acc: int64 = 0) -> int64:
+    requires n >= 0
+    decreases n
+    if n == 0:
+        return acc
+    return total(n - 1, acc + n)
+```
+
+The [runnable example](../../examples/04-expert/30d-tail-recursion.sl)
+sums ten million integers. Each step checks the new arguments and the
+decrease. No annotation is needed. A missing base case can still run forever.
+
+**Scope.** Use a synchronous module function with simple scalar
+parameters and a scalar or `None` result. In `return n + total(n - 1)` the
+addition still needs its caller. Mutual recursion, postconditions, live
+cleanup and calls inside unsafe blocks or exception handlers
+have no stack guarantee. See [SEP-124](../../proposals/124-automatic-tail-recursion-elimination.md).
+
 ## Defaults and Named Arguments
 
 Defaults keep the common call short. Names make it clear which setting a
@@ -207,4 +231,4 @@ ownership across each `resume` and abort.
 
 [Previous: Control flow](06-control-flow.md) | [Basics](README.md) | Next: [Built-ins](08-builtins.md)
 
-Designed in: [SEP-007: Functions and Lambdas](../../proposals/007-functions.md), [SEP-033: Surface Ergonomics](../../proposals/033-surface-ergonomics.md), [SEP-086: Methods as Values](../../proposals/086-methods-as-values.md).
+Designed in: [SEP-007: Functions and Lambdas](../../proposals/007-functions.md), [SEP-033: Surface Ergonomics](../../proposals/033-surface-ergonomics.md), [SEP-086: Methods as Values](../../proposals/086-methods-as-values.md), [SEP-124: Automatic Tail Recursion Elimination](../../proposals/124-automatic-tail-recursion-elimination.md).

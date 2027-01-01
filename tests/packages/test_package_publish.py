@@ -4,14 +4,14 @@ from __future__ import annotations
 
 import subprocess
 from collections.abc import Callable
-from types import SimpleNamespace
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
-from src.cli.command import main as sigil
 from src.packages.git import cache_root, run_git
 from src.packages.registry import parse_index
+from tests.packages.commands import sigil
 from tests.packages.conftest import GIT_SKIP, git, write_files
 from tests.packages.test_package_registry import OPS, USE_MATH, configure, locked, make_index
 

@@ -107,6 +107,10 @@ typedef int64_t (*binary_kernel)(void *out, const void *left, const void *right,
         result[i] = (double)(x) / (double)(y);                                   \
     }
 
+KERNEL(add_byte, uint8_t, uint8_t, CHECKED_PLUS)
+KERNEL(subtract_byte, uint8_t, uint8_t, CHECKED_MINUS)
+KERNEL(multiply_byte, uint8_t, uint8_t, CHECKED_TIMES)
+KERNEL(divide_byte, double, uint8_t, QUOTIENT)
 KERNEL(add_int8, int8_t, int8_t, CHECKED_PLUS)
 KERNEL(add_int32, int32_t, int32_t, CHECKED_PLUS)
 KERNEL(add_int64, int64_t, int64_t, CHECKED_PLUS)
@@ -152,6 +156,7 @@ KERNEL(divide_float64, double, double, OVER)
     KERNEL(greater_##SUFFIX, uint8_t, TYPE, IS_GREATER)          \
     KERNEL(greater_equal_##SUFFIX, uint8_t, TYPE, IS_GREATER_EQUAL)
 
+NUMBER_KERNELS(byte, uint8_t)
 NUMBER_KERNELS(int8, int8_t)
 NUMBER_KERNELS(int32, int32_t)
 NUMBER_KERNELS(int64, int64_t)
@@ -162,14 +167,15 @@ KERNEL(atan2_float64, double, double, ANGLE_FLOAT64)
 KERNEL(both_bool, uint8_t, uint8_t, AND)
 KERNEL(either_bool, uint8_t, uint8_t, OR)
 
-#define FOR_NUMBERS(NAME) NAME##_int8, NAME##_int32, NAME##_int64, NAME##_float32, NAME##_float64
+/* In the order of the element types after bool. */
+#define FOR_NUMBERS(NAME) NAME##_int8, NAME##_int32, NAME##_int64, NAME##_float32, NAME##_float64, NAME##_byte
 
 /* By operation and element type. The compiler rejects the others. A bool is one byte with 0 or 1. */
-static const binary_kernel KERNELS[][6] = {
-    {NULL, add_int8, add_int32, add_int64, add_float32, add_float64},
-    {NULL, subtract_int8, subtract_int32, subtract_int64, subtract_float32, subtract_float64},
-    {NULL, multiply_int8, multiply_int32, multiply_int64, multiply_float32, multiply_float64},
-    {NULL, divide_int8, divide_int32, divide_int64, divide_float32, divide_float64},
+static const binary_kernel KERNELS[][7] = {
+    {NULL, FOR_NUMBERS(add)},
+    {NULL, FOR_NUMBERS(subtract)},
+    {NULL, FOR_NUMBERS(multiply)},
+    {NULL, FOR_NUMBERS(divide)},
     {NULL, FOR_NUMBERS(minimum)},
     {NULL, FOR_NUMBERS(maximum)},
     {NULL, NULL, NULL, NULL, atan2_float32, atan2_float64},

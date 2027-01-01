@@ -5,6 +5,9 @@ proposed: 2026-09-11
 approved: 2026-09-11
 implemented: 2026-09-14
 superseded-by:
+categories: [fundamentals]
+depends-on: [007]
+related: [029]
 ---
 # Pipe Operator
 
@@ -91,3 +94,10 @@ at its line break ([SEP-001](001-comments-and-layout.md)).
 
 - [Operators](004-operators.md) for expression precedence.
 - [Variables](002-variables.md) for binding pipe results.
+
+## Revision history
+
+### Update — 2026-12-28
+
+- Recorded function calls as the basis for pipe forwarding. Linked the lazy pipeline
+  rules separately.

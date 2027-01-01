@@ -10,6 +10,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, replace
 
+from src.frontend.process import NativeFrontend
 from src.lexer import (
     Lexer,
     Token,
@@ -208,8 +209,9 @@ def _gap(left: Unit, left_binary: bool, right: Unit, right_binary: bool) -> str:
 
 def same_tokens(code: str, tokens: list[Token]) -> bool:
     """Whether `code`, lexed alone, gives the same tokens; a removed space could join two tokens into one."""
+    frontend = NativeFrontend.configured()
     try:
-        relexed = Lexer("<line>", [code]).tokenize()
+        relexed = Lexer("<line>", [code]).tokenize() if frontend is None else frontend.lex("<line>", code.encode())
     except ExceptionGroup:
         return False
     found = [(token.type, token.value) for token in relexed if token.type not in LAYOUT]

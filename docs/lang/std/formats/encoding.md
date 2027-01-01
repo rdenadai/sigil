@@ -59,11 +59,13 @@ let data = try encoding.from_base64(text.replace('\n', ''))
 
 ```text
 fn utf8(text: string) -> list[byte]
+fn utf8_len(text: string) -> int64
 fn from_utf8(data: list[byte]) -> Result[string, EncodingError]
 fn from_utf8_lossy(data: list[byte]) -> string
 ```
 
 - `utf8` gives the bytes of a text, which every string has as UTF-8.
+- `utf8_len` gives how many bytes `utf8` would give, without making the list.
 - `from_utf8` gives the text, or an error when a byte is wrong or a character is cut.
 - `from_utf8_lossy` always gives a text. It puts `U+FFFD` in the place of each byte that
   is not part of a character. Use it to show the output of another program, and not for

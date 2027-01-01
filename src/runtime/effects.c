@@ -24,9 +24,9 @@ typedef struct {
  * and drains it before returning; a cleanup that starts another operation
  * therefore observes a finished frame graph.
  */
-static _Thread_local sigil_effect_clone_context *active_clone;
-static _Thread_local sigil_effect_worklist *clone_work;
-static _Thread_local sigil_effect_worklist *release_work;
+static SIGIL_THREAD_LOCAL sigil_effect_clone_context *active_clone;
+static SIGIL_THREAD_LOCAL sigil_effect_worklist *clone_work;
+static SIGIL_THREAD_LOCAL sigil_effect_worklist *release_work;
 
 typedef union {
     struct {

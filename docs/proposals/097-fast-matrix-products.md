@@ -1,15 +1,18 @@
 ---
 sep: 097
-status: proposed
+status: accepted
 proposed: 2026-12-26
-approved:
+approved: 2026-12-26
 implemented:
 superseded-by:
+categories: [numerical-computing, toolchain]
+depends-on: [059]
+related: [096, 098]
 ---
 
 # A Faster Matrix Product, Written in Sigil
 
-> **Status:** proposed. Answers [#666](https://git.rdenadai.dev/rdenadai/sigil/issues/666). Changes how
+> **Status:** accepted. Answers [#666](https://git.rdenadai.dev/rdenadai/sigil/issues/666). Changes how
 > `matmul` of [SEP-059](059-numeric-matrices.md) works, and nothing that a program sees.
 
 ## Motivation
@@ -51,13 +54,16 @@ optimized files. Numeric Sigil code gets the same treatment, and so it is fast i
 - The inner loops are in modules of their own, the **kernels**, in `src/std/numbers/kernels/`.
 - The compiler builds them once, always with `opt -O3`, and keeps the object file in the cache where the
   objects of the C runtime are. Every later program links it.
-- Only a program that uses matrices links them.
+- Only a program that uses a function with a kernel links them. That includes a transform of a list
+  ([SEP-096](096-fourier-transforms.md)).
 
 | Question | Answer |
 |---|---|
 | Time of a build | about one second once, after an installation or a change of the compiler. Then only the link, as for the C runtime. `opt` itself takes 0.04 s for the matrix product, and 0.15 s for the kernels of SEP-098 |
 | Tools | `opt` is needed for a program with matrices also in a normal build. It comes with `llc`, in the same package |
-| Errors and positions | a kernel reports none. The code around it checks everything first, and reports the line of the call as today |
+| Errors and positions | the code around a kernel checks what it can first. A failure that only the kernel can see, such as `svd` that does not converge, comes back as a status code, and the Sigil function reports it at the line of the call |
+| Memory | the Sigil function allocates and frees every buffer. A kernel only borrows the pointers |
+| Self-hosted compiler | building the kernels belongs to the parity list of [#657](https://git.rdenadai.dev/rdenadai/sigil/pulls/657), with the same rules |
 | `sigil test --sanitize` | needs a second object with the checks, as the C runtime has. We tried it: an element behind the end is found |
 | Cache | the key has the text of the kernel, the compiler, and the version of `opt` and `llc` |
 | `comptime` | the kernels are linked into the runtime that evaluates expressions. `--check` builds nothing, as today |
@@ -136,6 +142,7 @@ fn main() -> None:
   larger ones, vectors and batches, and values with NaN, infinities, and `-0.0`. It runs in a normal and in an
   optimized build.
 - A benchmark checks that no size becomes slower, small ones included.
+- The integer product does not change: the tests keep its overflow errors and the element that they name.
 
 ## Alternatives considered
 
@@ -150,19 +157,27 @@ fn main() -> None:
 
 ## Decisions
 
-| Question | Recommendation |
+| Question | Decision |
 |---|---|
 | Does `matmul` keep its digits? | yes |
 | Threads | none: workers exist for that |
 | Kernels in packages of users | no. A package has `--optimize` like every program |
-
-## Decisions for review
-
-| Question | Recommendation |
-|---|---|
 | Numeric code of the standard library is always optimized, and built once like the C runtime? | yes |
-| Integers in Sigil too? | later, if at all: they work, and the error message would need extra work |
+| Integers in Sigil too? | not now: the checked integer product stays in C |
 
 ## Not included
 
 - Products that use a graphics card, and matrices that are mostly zeros.
+
+## Revision history
+
+### Update — 2026-12-28
+
+- Consolidated the approved optimization decisions and recorded the matrix
+  prerequisite. The public matmul contract stays unchanged.
+- Set the approval milestone to 2026-12-26. The implementation remains pending.
+
+### Update — 2026-12-30
+
+- Recorded that the integer product stays in C for now, and that kernels are linked by use, also for lists.
+- A kernel reports a failure as a status code, borrows its buffers, and is part of the parity list of the self-hosted compiler.

@@ -53,6 +53,9 @@ _V = TypeParameterType("V")
 _MATRIX_RESULT = ResultType(MatrixType(T), MATRIX_ERROR)
 
 FUNCTIONS: Natives = {
+    "std.numbers.stats": {
+        "sorted_quantile": ({"ordered": MatrixType(FLOAT64), "part": FLOAT64}, FLOAT64, "sigil_matrix_sorted_quantile"),
+    },
     # The matrix kernels take the numbers of their types; see src/codegen/matrix/natives.py.
     "std.numbers.matrix": {
         "create": ({"operation": STRING, "shape": INDICES, "fill": INT32}, MatrixType(T), "sigil_matrix_create"),
@@ -73,7 +76,7 @@ FUNCTIONS: Natives = {
             "sigil_matrix_combine",
         ),
         "product": (
-            {"operation": STRING, "left": MatrixType(T), "right": MatrixType(T)},
+            {"operation": STRING, "left": MatrixType(_V), "right": MatrixType(_V)},
             _MATRIX_RESULT,
             "sigil_matrix_product",
         ),
@@ -148,11 +151,15 @@ FUNCTIONS: Natives = {
 }
 PRIVATE: Names = frozenset(
     {("std.numbers.random", "system_seed")}
-    | {(module, name) for module in ("std.numbers.matrix", "std.numbers.linalg") for name in FUNCTIONS[module]}
+    | {
+        (module, name)
+        for module in ("std.numbers.matrix", "std.numbers.linalg", "std.numbers.stats")
+        for name in FUNCTIONS[module]
+    }
 )
 PURE: Names = frozenset(
     (module, name)
-    for module in ("std.numbers.math", "std.numbers.matrix", "std.numbers.linalg")
+    for module in ("std.numbers.math", "std.numbers.matrix", "std.numbers.linalg", "std.numbers.stats")
     for name in FUNCTIONS[module]
 )
 

@@ -49,6 +49,9 @@ test 'square awaits':
     assert_eq(await task, 16)
 ```
 
+A test can take the values of providers with `@inject`, with setup and release
+around each run. See [injection in tests](12-injection.md#tests).
+
 ## Assertions
 
 `assert_eq(actual, expected)` and `assert_ne(actual, expected)` are builtins
@@ -300,9 +303,12 @@ Each kind of error has one report. [Objects left behind](#objects-left-behind) a
 the leak report leaves them out, with all that they hold. A cycle that `allow_cycles()` permits is no leak either. Only a
 cycle in another worker, which the first search does not see, is a leak.
 
-A loop runs about seven times slower, and the first build compiles the C runtime once more. It needs `opt` of LLVM,
-and the libraries of the C compiler: `sudo dnf install libasan libubsan` on Fedora, while Debian and Ubuntu have them
-with `gcc`. `ASAN_OPTIONS` and `UBSAN_OPTIONS` change the
+The native Linux bundle includes `sigil.runtime.asan.a`. The compiler runs the LLVM AddressSanitizer pass in its
+own process and links tests with that archive. Use `SIGIL_SANITIZED_RUNTIME_ARCHIVE` to point to an instrumented
+archive stored elsewhere. The Python compiler uses `opt` and builds its own instrumented runtime.
+
+Both compilers need the C driver's sanitizer libraries. Fedora provides them in `libasan` and `libubsan`. On
+Debian and Ubuntu they come with `gcc`. `ASAN_OPTIONS` and `UBSAN_OPTIONS` change the
 [options of the sanitizers](https://github.com/google/sanitizers/wiki/AddressSanitizerFlags).
 
 ## Running tests
@@ -316,8 +322,7 @@ sigil test tests/ --format=json
 sigil test tests/ --sanitize=address
 ```
 
-`sigilc --test <file-or-directory>` and `python -m src.main --test` take the
-same options.
+`sigilc --test <file-or-directory>` takes the same options.
 
 `sigil test` takes a file or a directory. A directory runs every `*_test.sl`
 file and every `.sl` file with a top-level `test` line, in path order, and

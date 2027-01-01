@@ -1,10 +1,38 @@
 # AGENTS.md
 
 Conventions and tooling reference for agents working on the Sigil compiler.
-Read top-to-bottom on first session; rerun the TL;DR block before claiming
-any change is done.
+Read top-to-bottom on first use. Choose checks from the final PR diff.
 
 ## TL;DR
+
+Run `git diff --check "$(git merge-base origin/main HEAD)"` and inspect
+untracked files. Substitute the actual PR target for `origin/main` throughout.
+
+### Documentation only
+
+For Markdown-only changes, skip Ruff, mypy and the general pytest suite,
+including the native and performance suites. Check the edited text and links.
+
+- For the root `README.md` or Markdown under `docs/`, run
+  `bash .forgejo/ci/check-docs.sh origin/main`.
+  It checks guide links and status, adds catalog validation for SEPs and
+  selects the diagnostic table or native async example test when its
+  source page changes. Regenerate a stale SEP index as described below.
+- For other Markdown, including `AGENTS.md`, check affected commands or
+  references directly. No compiler run is required.
+
+### Workflow changes only
+
+For workflow definitions, documentation checks and their instructions,
+validate YAML, path filters and affected commands. Run
+`bash .forgejo/ci/check-docs.sh` to verify the documentation workflow
+itself. Compiler and test infrastructure changes still follow the code rules.
+
+### Code and mixed changes
+
+Use the normal checks below for code, tests, build inputs and executable
+examples, including `.sl`, manifests and lockfiles under `docs/examples/`.
+For mixed changes also run the applicable documentation checks.
 
 ```sh
 uv run ruff format --check ./src && \
@@ -20,24 +48,51 @@ Notes on the block:
   relevant ASan tests.
 - Run this block when finishing a batch of changes. It excludes `e2e` and
   `performance`; run relevant native or performance tests separately.
-- Run the full suite (`uv run pytest tests -q`) on the final diff before
-  opening a PR, including `e2e` and `performance`. Do not run it after each
-  change unless needed to investigate a failure.
+- Run the full suite (`uv run pytest tests -q`) once on the final code diff
+  before opening a PR, including `e2e` and `performance`. Repeat only when
+  investigating failures or after further code changes.
 - Run performance tests when changes may affect compilation cost or LLVM IR
   size.
 - The mypy gate permits existing diagnostics from the reviewed baseline.
   See [Python CI](.forgejo/ci/README.md) for updating the baseline.
 - Stop on first failure. While iterating, rerun only the failing tool.
 
+## Versions and roadmap
+
+Decided on 2026-12-30.
+
+- Once the migration in PR #657 is merged, the compiler written in Sigil becomes
+  the default compiler of the language, in a PR of its own. The Python compiler
+  then stays only as history. Until that PR lands, the Python compiler is the
+  default and the reference.
+- Versions are `vMAJOR.MINOR.PATCH`. The first published one is `v0.1.0`, the
+  first build of the compiler written in Sigil. It also seeds later builds.
+  Publish it only after the switch of the default.
+- Before `v1.0.0`, raise `MINOR` for a new feature or an incompatible change and
+  `PATCH` for a fix.
+- `v1.0.0` follows these stages, in this order:
+  1. Implement SEP-123 (dependency injection and managed resources), then
+     SEP-122 (unified test API), which depends on it.
+  2. Implement SEP-119 (union type syntax) and SEP-120 (closed error sets), so
+     that new tests use the final syntax.
+  3. Port the tests that are still in Python to Sigil with the SEP-122 API.
+     Group programs by topic, keep one file for each syntax error, and expect
+     the exact list of diagnostics.
+  4. Implement SEP-094 (native dependencies), which SEP-111 to SEP-115 need,
+     then the other `accepted` SEPs.
+  5. A larger stage of fine tuning.
+
 ## Layout
 
 ```
 src/
+  compiler/sigil/   the default compiler, written in Sigil
+  compiler/bootstrap/ build, bundle, install and release scripts
   lexer/         tokens, scanners, rules
   parser/        AST schema, Parser, sigil.ebnf (normative grammar)
   analyzer/      semantic analysis, types, symbols, errors
   codegen/       LLVM IR generation (llvmlite); C helpers in src/runtime/
-  main.py        CLI: sigilc
+  main.py        Python reference CLI: sigilc
   diagnostics.py structured JSON envelope (schema sigilc.diagnostics/1)
 packages/        official packages in Sigil, each with its own `*_test.sl`
 tests/
@@ -54,18 +109,22 @@ docs/
 conftest.py    shared fixtures: lex, parse, find_first, find_all
 pyproject.toml requires-python >=3.13; deps: llvmlite
                dev: ruff, mypy, pytest, pytest-cov, pytest-xdist
-.forgejo/workflows/python-tests.yml  CI: ruff format-check + lint + pytest
-                                     (fast, then native in parallel, then performance)
+.forgejo/workflows/python-tests.yml  CI: ruff, mypy, fast pytest, native compiler build,
+                                     native tests in parallel (e2e nightly), performance
 ```
 
-CLI: `uv run python -m src.main <file.sl>` with `--run --optimize --check
+The lexer, parser, analyzer, codegen and `main.py` entries above are the Python
+reference: stage zero of the bootstrap, kept for comparison. The test suite
+exercises it.
+
+CLI: `bin/sigilc <file.sl>` with `--run --optimize --check
 --format=json --verbose --build-dir`. The VS Code extension calls
 `--check --format=json` on every keystroke; that path must not touch the
 filesystem.
 
 ## Everytime rules
 
-1. Run the TL;DR verify block before claiming success.
+1. Run the applicable TL;DR checks before claiming success.
 2. Surgical edits only. Do not refactor or "improve" code outside the
    touched area. Match existing style.
 3. No new third-party dependencies without justification. Stack stays
@@ -166,6 +225,22 @@ Rules:
   `docs:`, `style:`, `refactor:`, `test:`). Keep it consistent.
 - One logical change per commit. No "while I was here" tidy-ups.
 
+## Designing builtins and standard library APIs
+
+Before adding a public operation, check existing builtins, methods and
+stdlib functions, including pending SEPs. Prefer one source-first builtin
+when several source types share an operation and the compiler can resolve
+it from the argument types and arity. Keep direct and piped calls equivalent
+under [SEP-029](docs/proposals/029-lazy-pipeline-operations.md). Avoid
+parallel method and module aliases for the same behavior.
+
+Keep domain-specific operations in their module or type. For a new builtin
+or overload, explain why it belongs in the language and check for collisions
+with existing identifiers and imports. Document accepted inputs, inferred
+results, evaluation order, laziness, effects and errors for each form.
+Include examples and tests for both spellings and for ambiguous or invalid
+calls. Mark proposed extensions separately from implemented behavior.
+
 ## Language Documentation and SEPs
 
 Every SEP lives in `docs/proposals/`, regardless of status. SEP IDs are global
@@ -194,18 +269,40 @@ Feature tests and strict xfail reasons must reference the corresponding
 Frontmatter schema (date fields are ISO `YYYY-MM-DD` or empty):
 
 - `sep`: 3-digit ID matching the filename prefix; globally stable
-- `status`: `proposed | accepted | partial | implemented | reserved | rejected | superseded`
+- `status`: `proposed | accepted | in-progress | partial | implemented | reserved | deferred | rejected | superseded`
 - `proposed`: when the proposal first landed
-- `approved`: when the design was accepted (status moved off `proposed`)
+- `approved`: when the design was explicitly accepted
 - `implemented`: when end-to-end pipeline coverage was reached
 - `superseded-by`: ID of the replacement SEP, when applicable
+- `categories`: nonempty inline list of topics from the SEP index
+- `depends-on`: inline list of direct prerequisite IDs, without cycles
+- `related`: inline list of related IDs without an ordering constraint
 
 The page title is the H1; do not duplicate it in frontmatter.
 
-When a proposal is accepted, keep it in `docs/proposals/`, fill `approved:`,
-and bump `status` from `accepted` to `partial` or `implemented` as the
-pipeline fills in. Add or update its `docs/proposals/README.md` entry. Promote
-end-to-end behavior into `docs/lang/` separately as user documentation.
+Start from [TEMPLATE.md](docs/proposals/TEMPLATE.md). Follow the
+[lifecycle](docs/proposals/README.md#lifecycle) for design approval,
+implementation and delivery. Approval and a documentation merge are
+separate decisions. After editing indexed metadata run `bin/sigilc tools/sep_index.sl`
+and `tools/build/sep_index` at the repository root. Commit the refreshed
+README with the proposal. Verify with `tools/build/sep_index --check` and
+`uv run pytest tests/test_guide_status.py -q`.
+
+### Dated updates to existing SEPs
+
+Every edit to an existing numbered SEP, including metadata or status changes,
+must append a dated update to that file in the same commit. Keep one
+`## Revision history` section at the very end, after references. Use
+`### Update — YYYY-MM-DD` with the actual edit date. Append a separate bullet
+for each change under that day's heading, oldest first. Preserve earlier
+entries. State what changed and why, identify any compatibility impact and
+link the decision, issue or evidence when available.
+
+Keep the body and frontmatter accurate. A history entry cannot substitute
+for updating the current contract. Preserve original milestone dates unless
+correcting a documented error. Initial submission uses `proposed` and needs
+no update entry. The generated index and template are outside this rule.
+Follow the [revision history convention](docs/proposals/README.md#recording-updates).
 
 ## Known state (do not fix opportunistically)
 
@@ -216,28 +313,40 @@ dedicated, scoped changes.
 
 ## Build / run quick refs
 
-Run as a module (`-m src.main`), not as a script, so `import src` resolves:
+`bin/sigil` and `bin/sigilc` run the native compiler in `SIGIL_TOOLCHAIN` or
+`build/installed`. Install the pinned release once per checkout:
+
+```sh
+bash src/compiler/bootstrap/fetch-release.sh
+```
+
+That release does not contain your changes to `src/compiler/sigil`. Build them
+with [`rebuild.sh`](src/compiler/bootstrap/README.md) and set
+`SIGIL_TOOLCHAIN` to the new directory.
 
 ```sh
 # Compile to native executable (artifacts in build/ next to the source)
-uv run python -m src.main docs/examples/01-basics/02-variables.sl
+bin/sigilc docs/examples/01-basics/02-variables.sl
 
 # Compile and execute
-uv run python -m src.main <file.sl> --run
+bin/sigilc <file.sl> --run
 
 # Compile and print tokens, AST, semantic analysis, and LLVM IR
-uv run python -m src.main <file.sl> --verbose
+bin/sigilc <file.sl> --verbose
 
 # Optimize at -O3 (experimental; emits *_opt.ll)
-uv run python -m src.main <file.sl> --optimize --run
+bin/sigilc <file.sl> --optimize --run
 
 # Stop after semantic analysis; no build/, no LLVM tooling.
 # Used by the VS Code extension on every keystroke.
-uv run python -m src.main <file.sl> --check
+bin/sigilc <file.sl> --check
 
 # JSON diagnostics envelope on stdout (requires --check)
-uv run python -m src.main <file.sl> --check --format=json
+bin/sigilc <file.sl> --check --format=json
 ```
+
+To run the Python reference, use `uv run python -m src.main <file.sl>` with the
+same flags. Run it as a module, not as a script, so `import src` resolves.
 
 See `docs/examples/README.md` for example status. `--check` reports parser
 and semantic errors without compiling; it does not cover codegen or execution.
@@ -261,6 +370,10 @@ programs there with `run_program`, `compile_program` or `run_with_asan` from
 program, and one prebuilt copy of the C runtime. Both otherwise take most of
 each test. `test_example_programs.py` keeps the shipped `python -m src.main`
 path covered.
+
+CI runs these tests against the native compiler, not the Python one, so they
+must pass with `SIGIL_STANDALONE_E2E` set. See
+[Python CI](.forgejo/ci/README.md) for the commands.
 
 `run_with_asan` runs the program a second time, with AddressSanitizer for the
 program and the C runtime, and UndefinedBehaviorSanitizer for the C runtime.

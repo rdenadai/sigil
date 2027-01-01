@@ -5,6 +5,9 @@ proposed: 2026-12-25
 approved: 2026-12-25
 implemented: 2026-12-25
 superseded-by:
+categories: [serialization, filesystem]
+depends-on: [056]
+related: [077, 082]
 ---
 
 # Gzip
@@ -100,4 +103,16 @@ try unzip.finish()                     # an error if the end is missing
 ## Not included
 
 - Archives with several files, such as `.zip` and `.tar`.
-- Whether HTTP unpacks an answer by itself. The HTTP proposal decides it (#207).
+- Whether HTTP unpacks an answer by itself. [SEP-082](082-http.md#rules-for-the-wire) decided it: the
+  client asks for gzip and unpacks the answer, and the server does not pack by itself.
+
+## Revision history
+
+### Update — 2026-12-28
+
+- Linked gzip to file I/O and the archive and HTTP interfaces that consume compressed
+  data.
+
+### Update — 2026-12-30
+
+- Linked the decompression behavior that HTTP shipped.

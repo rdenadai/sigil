@@ -13,7 +13,7 @@ typedef struct sigil_text {
     size_t capacity;
 } sigil_text;
 
-static _Thread_local sigil_text *current;
+static SIGIL_THREAD_LOCAL sigil_text *current;
 
 void sigil_put_bytes(const void *bytes, uint64_t length) {
     if (length == 0) return;
@@ -61,7 +61,7 @@ void sigil_text_begin(void) {
 
 sigil_string *sigil_text_end(void) {
     sigil_text *text = current;
-    sigil_string *result = sigil_string_new(text->bytes, text->length, UINT64_MAX);
+    sigil_string *result = sigil_string_measured(text->bytes, text->length);
     current = text->outer;
     free(text->bytes);
     free(text);

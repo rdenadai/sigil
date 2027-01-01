@@ -26,17 +26,13 @@ static uint8_t *room(uint64_t size) {
     return bytes;
 }
 
-static sigil_string *ascii(uint8_t *bytes, uint64_t length) {
-    sigil_string *text = sigil_string_new(bytes, length, length);
-    free(bytes);
-    return text;
-}
-
 static void finish(uint8_t *bytes, uint64_t length, const sigil_type_ops *byte_ops, decoded *result) {
-    result->bytes = sigil_list_new(byte_ops, bytes, length);
-    if (result->bytes == NULL) sigil_abort_oom();
+    if (length == 0) {
+        free(bytes);
+        bytes = NULL;
+    }
+    result->bytes = sigil_list_adopt(byte_ops, bytes, length, length);
     result->ok = 1;
-    free(bytes);
 }
 
 /* The value of each digit, and -1 for the other bytes */
@@ -47,12 +43,14 @@ static void index_digits(int8_t values[256], const char *digits) {
 
 sigil_string *sigil_encoding_hex(const sigil_list *data) {
     const uint8_t *bytes = data->data;
-    uint8_t *text = room(data->length * 2);
+    if (data->length > UINT64_MAX / 2) sigil_abort_oom();
+    sigil_string *result = sigil_string_unwritten(data->length * 2, data->length * 2);
+    uint8_t *text = result->bytes;
     for (uint64_t at = 0; at < data->length; at++) {
         text[2 * at] = (uint8_t)HEX_DIGITS[bytes[at] >> 4];
         text[2 * at + 1] = (uint8_t)HEX_DIGITS[bytes[at] & 15];
     }
-    return ascii(text, data->length * 2);
+    return result;
 }
 
 void sigil_encoding_from_hex(const sigil_string *text, const sigil_type_ops *byte_ops, decoded *result) {
@@ -82,7 +80,11 @@ void sigil_encoding_from_hex(const sigil_string *text, const sigil_type_ops *byt
 sigil_string *sigil_encoding_base64(const sigil_list *data, uint8_t url) {
     const char *digits = url ? BASE64_URL_DIGITS : BASE64_DIGITS;
     const uint8_t *bytes = data->data;
-    uint8_t *text = room(data->length / 3 * 4 + 4);
+    uint64_t groups = data->length / 3, tail = data->length % 3;
+    if (groups > (UINT64_MAX - 4) / 4) sigil_abort_oom();
+    uint64_t size = groups * 4 + (tail == 0 ? 0 : url ? tail + 1 : 4);
+    sigil_string *result = sigil_string_unwritten(size, size);
+    uint8_t *text = result->bytes;
     uint64_t length = 0;
     uint64_t at = 0;
     for (; data->length - at >= 3; at += 3) {
@@ -100,7 +102,7 @@ sigil_string *sigil_encoding_base64(const sigil_list *data, uint8_t url) {
         if (rest == 2) text[length++] = (uint8_t)digits[group >> 6 & 63];
         while (!url && length % 4 != 0) text[length++] = '=';
     }
-    return ascii(text, length);
+    return result;
 }
 
 /* `url` chooses the alphabet with `-` and `_`, and accepts a text without the `=` at the end. */

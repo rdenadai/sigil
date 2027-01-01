@@ -465,3 +465,84 @@ fn main() -> None:
 """
     expected = "[a1]\n[a1, b]\nOk(x end)\nErr(bad y2)\nNamed { name: n3, items: [k, l5] }\n"
     run_with_asan(tmp_path, source, expected, optimize=optimize)
+
+
+def test_generator_requires_runs_before_the_first_item(tmp_path: Path) -> None:
+    source = """\
+fn numbers(n: int32) -> Iterator[int32]:
+    requires n > 0
+    yield n
+
+fn main() -> None:
+    let n = 0
+    let items = numbers(n)
+    print('not reached')
+    print(next(items))
+"""
+    expected = report("requires n > 0", "2:5", "caller: program.sl:7:17", "blame: caller")
+    check_failure(tmp_path, source, "", expected)
+
+
+def test_an_abort_does_not_check_a_dummy_return_value(tmp_path: Path) -> None:
+    source = """\
+effect Ask:
+    fn read() -> int32:
+        ...
+
+fn positive() -> int32 & {Ask}:
+    ensures result > 0
+    return perform Ask.read()
+
+fn main() -> None:
+    let stopped: int32 = handle positive():
+        effect Ask.read() => abort 42
+    print(stopped)
+"""
+    result = run_program(tmp_path, source, capture_native_output=True)
+    assert result.returncode == 0, result.stderr
+    assert result.stdout == "42\n"
+
+
+@pytest.mark.parametrize("part", ["week", "year"])
+def test_literal_membership_checks_calls_and_record_invariants(tmp_path: Path, part: str) -> None:
+    source = f"""\
+const KIND = 'week'
+record Step:
+    part: string
+    invariant part in {{'day', KIND}}
+
+fn valid(part: string) -> bool:
+    requires part in {{'day', KIND}}
+    return true
+
+fn main() -> None:
+    print(valid(part='{part}'))
+    print(Step {{ part: '{part}' }}.part)
+"""
+    result = run_program(tmp_path, source, capture_native_output=True)
+    if part == "week":
+        assert result.returncode == 0, result.stderr
+        assert result.stdout == "true\nweek\n"
+    else:
+        assert result.returncode != 0
+        assert "E0401" in result.stderr
+        assert "This call breaks the contract of 'valid'" in result.stderr
+        assert "This value breaks the contract of 'Step'" in result.stderr
+
+
+@pytest.mark.parametrize(("clause", "value"), [("requires", "x"), ("ensures", "result")])
+def test_generic_contract_checks_the_concrete_equality(tmp_path: Path, clause: str, value: str) -> None:
+    source = f"""class Loud:
+    pub fn equals(self, other: Self) -> bool:
+        print(1)
+        return true
+fn same[T](x: T) -> T:
+    {clause} {value} == {value}
+    return x
+fn main() -> None:
+    let _ = same(Loud())
+"""
+    result = run_program(tmp_path, source, capture_native_output=True)
+    assert result.returncode != 0
+    assert "E0393" in result.stderr
+    assert f"The `{clause}` clause of 'same' must be pure but 'Loud.equals' is not" in result.stderr

@@ -5,6 +5,9 @@ proposed: 2026-12-24
 approved: 2026-12-24
 implemented: 2026-12-24
 superseded-by:
+categories: [networking, concurrency]
+depends-on: [040, 061]
+related: [068, 072, 082]
 ---
 
 # TCP Servers
@@ -223,11 +226,22 @@ let read = try await time.timeout(net.read(client, 4096), time.seconds(10))
 
 - TLS ([SEP-072](072-tls.md)), HTTP (#207), UDP, and Unix sockets.
 - Options such as `TCP_NODELAY` and the length of the queue.
-- Stopping at a signal such as `SIGTERM`: `std.system.process` can send signals, and no module can
-  receive them.
+- Stopping at a signal such as `SIGTERM`. [SEP-069](069-stopping-a-service.md) later added the wait for
+  `SIGINT` and `SIGTERM`, and [SEP-082](082-http.md#the-server) uses it in the HTTP server.
 - Windows and macOS.
 
 ## See also
 
 - [SEP-023: Async and Await](023-async-await.md)
 - [SEP-040: Concurrent Executor and Async I/O](040-concurrent-executor-and-async-io.md)
+
+## Revision history
+
+### Update — 2026-12-28
+
+- Linked TCP to the executor and standard errors. Added navigation to deadlines, TLS
+  and HTTP.
+
+### Update — 2026-12-30
+
+- Linked the signal support that shipped later.
