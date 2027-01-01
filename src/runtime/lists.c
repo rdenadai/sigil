@@ -88,7 +88,7 @@ void sigil_assert_list_difference(const sigil_list *left, const sigil_list *righ
             fputs(", right ", stdout);
             put_difference_item(right, index, printer);
         }
-        putchar('\n');
+        fputc('\n', stdout);
     }
     sigil_list_drop(right);
     sigil_list_drop(left);
