@@ -51,10 +51,21 @@ jobs:
           # The core of the runtime is the list of the sources that every program links.
           mkdir -p build/runtime
           python -c "from src.runtime_sources import RUNTIME_SOURCES; print('\n'.join(RUNTIME_SOURCES))" > build/runtime/sources.txt
+          # The python of Windows writes the lines with a carriage return, and the compiler of Windows does not
+          # take a path with one at its end.
+          tr -d '\r' < build/runtime/sources.txt > build/runtime/sources-clean.txt
           while read -r source; do
             name=$(basename "$source" .c)
             # The shell of the runner turns an option that starts with a slash into a path, so the compiler takes
             # the same options with a dash and keeps them as they are.
             MSYS2_ARG_CONV_EXCL='*' cl.exe -nologo -c -O2 "-I$(cygpath -w src/runtime)" \
               "$(cygpath -w "src/runtime/$source")" "-Fo$(cygpath -w "build/runtime/$name.obj")"
-          done < build/runtime/sources.txt
+          done < build/runtime/sources-clean.txt
+          # The compiler of Windows only warns when it ignores a source, so the count of the objects is what
+          # says that the runtime compiled.
+          expected=$(wc -l < build/runtime/sources-clean.txt)
+          built=$(ls build/runtime/*.obj | wc -l)
+          if [ "$built" -ne "$expected" ]; then
+            echo "The runtime compiled $built of $expected sources." >&2
+            exit 1
+          fi
