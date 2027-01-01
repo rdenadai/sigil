@@ -53,6 +53,25 @@ in a provider whose release awaits, nothing that can leave, another `await`,
 however its value is kept; split such a setup into two providers. An error
 that the cancel replaces writes one line to standard error.
 
+The code after `yield` runs only after the handoff. A setup that fails or is
+cancelled before it skips that code, also when the release does not await. Such
+a provider may await again after it acquires, so it rolls back its partial work
+itself, with `try` and `finally` around the later steps:
+
+```sigil
+async fn session() -> Resource[Session]:
+    let opened = await connect()
+    let handed = false
+    try:
+        await greet(opened)
+        handed := true
+    finally:
+        if not handed:
+            opened.close()
+    yield opened
+    opened.close()
+```
+
 ## Tests
 
 `@inject` goes before a `test` declaration as before a function: parameters
