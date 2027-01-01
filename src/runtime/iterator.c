@@ -679,6 +679,17 @@ void sigil_iterator_retain(void *value) {
     }
 }
 
+/* The references to a cursor, plus the other references to each cursor that it reads. */
+int64_t sigil_iterator_owners(void *value) {
+    const struct SigilIterator *iterator = value;
+    uint64_t owners = iterator->refcount;
+    while (iterator->adapter) {
+        iterator = ((const struct SigilAdapterSource *)iterator->source)->upstream;
+        owners += iterator->refcount - 1;
+    }
+    return (int64_t)owners;
+}
+
 void sigil_iterator_release(void *value) {
     struct SigilIterator *iterator = value;
     if (iterator == NULL) {

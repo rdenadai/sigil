@@ -113,9 +113,8 @@ its release undone: the report says `cleanup did not complete` (in JSON,
 The executor runs the test when its body or a provider is asynchronous, and
 then no provider may block.
 
-The other parts of [SEP-122](../../proposals/122-unified-test-api.md) are not
-available: a test takes no `@parametrize`, `@given` or `@case`, and no
-provider is found in `conftest.sl`. Both are compile errors.
+A test can also take [rows and explicit cases](09-testing.md#rows-and-explicit-cases) and
+providers from [`conftest.sl`](09-testing.md#shared-fixtures).
 
 ## Loans
 

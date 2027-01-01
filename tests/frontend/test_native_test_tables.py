@@ -205,13 +205,8 @@ def test_a_bad_source_fails_the_run(
         ("@given\ntest 'a':\n    assert true\n", "@given needs a parameter that is generated"),
         ("@given()\ntest 'a'(n: int32):\n    assert true\n", "Write @given without parentheses"),
         ("@case([1])\ntest 'a':\n    assert true\n", "@case needs a parameter that is generated"),
-        ("@case(1)\ntest 'a'(n: int32):\n    assert true\n", "must be a list, an array or a map"),
+        ("@case(1)\ntest 'a'(n: int32):\n    assert true\n", "must be a list, an array, an iterator or a map"),
         ("@parametrize(['x'])\ntest 'a'(n: int32):\n    assert true\n", "error"),
-        (
-            "fn numbers() -> Iterator[int32]:\n    yield 1\n\n@parametrize(numbers())\n"
-            "test 'a'(n: int32):\n    assert true\n",
-            "An iterator cannot be the source",
-        ),
         ("@parametrize([n])\ntest 'a'(n: int32):\n    assert true\n", "cannot use the parameter 'n'"),
         ("@parametrize([1])\n@parametrize([2])\ntest 'a'(n: int32):\n    assert true\n", "one @parametrize"),
     ],
@@ -451,3 +446,128 @@ test 'row'(base: int64, id: int64, expected: int64):
     result = run(standalone_linker, tmp_path, program, "--verify", "--max-shrinks=0", "--format=json")
     outcome = results(result)["row[0]"]
     assert outcome["property"]["counterexample"] == {"id": "987654321012345"}, result.stdout
+
+
+CURSORS = """const NUMBERS = [5, 6]
+
+fn squares() -> Iterator[int32]:
+    for n in 1..4:
+        yield n * n
+
+fn doubled(n: int64) -> int64:
+    return n * 2
+
+fn evens() -> Iterator[int64]:
+    let numbers: list[int64] = [1, 2]
+    return numbers |> transform(doubled)
+
+fn maybe() -> Iterator[Option[int32]]:
+    let items: list[Option[int32]] = [None, 2]
+    return iter(items)
+
+@parametrize(squares())
+test 'generator'(n: int32):
+    assert n > 0
+
+@parametrize(evens())
+test 'pipeline'(n: int64):
+    assert n % 2 == 0
+
+@parametrize(iter(NUMBERS))
+test 'cursor of a constant'(n: int32):
+    assert n > 4
+
+@parametrize(maybe())
+test 'a None item does not end the cursor'(value: Option[int32]):
+    assert value is None or value == 2
+
+async fn same(value: int32) -> int32:
+    return value
+
+@parametrize(squares())
+test 'async'(n: int32):
+    assert (await same(n)) == n
+
+@given
+@case(squares())
+@case(squares())
+test 'cases'(n: int32):
+    assert true
+"""
+
+
+@pytest.mark.e2e
+def test_an_iterator_is_a_source(standalone_linker: tuple[Path, dict[str, str]], tmp_path: Path) -> None:
+    result = run(standalone_linker, tmp_path, CURSORS, "--cases=2", "--sanitize=address")
+    assert result.returncode == 0, result.stdout + result.stderr
+    for name in (
+        "generator[0]",
+        "generator[2]",
+        "pipeline[1]",
+        "cursor of a constant[1]",
+        "a None item does not end the cursor[1]",
+        "async[2]",
+        "cases",
+    ):
+        assert f"test {name} ... ok" in result.stdout
+    assert "generator[3]" not in result.stdout
+
+
+ROW = "@parametrize(rows())\ntest 'a'(n: int32):\n    assert true\n"
+BAD_CURSORS = {
+    "empty": (
+        "fn rows() -> Iterator[int32]:\n    let items: list[int32] = []\n    return iter(items)\n",
+        "a source of rows or cases is empty",
+    ),
+    "endless": (
+        "fn rows() -> Iterator[int32]:\n    loop true:\n        yield 1\n",
+        "a source gives more than 10000 rows or cases",
+    ),
+    "one too many": (
+        "fn rows() -> Iterator[int32]:\n    for n in 0..10001:\n        yield n\n",
+        "a source gives more than 10000 rows or cases",
+    ),
+    "error after rows": (
+        "let ITEMS: list[int32] = [1, 2]\n\n"
+        "fn changed(n: int32) -> int32:\n    ITEMS.append(n)\n    return n\n\n"
+        "fn rows() -> Iterator[int32]:\n    return ITEMS |> transform(changed)\n",
+        "a source failed after 1 items",
+    ),
+    "module cursor": (
+        "let SHARED: Iterator[int32] = iter([1, 2])\n\nfn rows() -> Iterator[int32]:\n    return SHARED\n",
+        "a source gives a shared cursor",
+    ),
+    "wrapped module cursor": (
+        "let SHARED: Iterator[int32] = iter([1, 2])\n\nfn rows() -> Iterator[int32]:\n    return SHARED |> take(1)\n",
+        "a source gives a shared cursor",
+    ),
+    "kept by a factory": (
+        "let KEPT: list[Iterator[int32]] = []\n\nfn rows() -> Iterator[int32]:\n"
+        "    if KEPT.len() == 0:\n        KEPT.append(iter([1, 2]))\n    return KEPT.get(0)\n",
+        "a source gives a shared cursor",
+    ),
+    "too large": (
+        "fn rows() -> Iterator[tuple[string, int32]]:\n    let parts: list[string] = []\n"
+        "    for i in 0..1048576:\n        parts.append('x')\n    let text = ''.join(parts)\n"
+        "    loop true:\n        yield (text, 1)\n",
+        "more than 64 MiB of encoded inputs",
+    ),
+}
+
+
+@pytest.mark.e2e
+@pytest.mark.parametrize("case", BAD_CURSORS)
+def test_a_bad_cursor_fails_the_run(standalone_linker: tuple[Path, dict[str, str]], tmp_path: Path, case: str) -> None:
+    factory, message = BAD_CURSORS[case]
+    test = ROW.replace("n: int32", "text: string, n: int32") if case == "too large" else ROW
+    result = run(standalone_linker, tmp_path, f"{factory}\n{test}")
+    assert result.returncode == 1, result.stdout + result.stderr
+    assert message in result.stdout, result.stdout + result.stderr
+
+
+@pytest.mark.e2e
+def test_a_module_cursor_is_not_a_source(standalone_linker: tuple[Path, dict[str, str]], tmp_path: Path) -> None:
+    program = "let SHARED: Iterator[int32] = iter([1])\n\n@parametrize(SHARED)\ntest 'a'(n: int32):\n    assert true\n"
+    result = run(standalone_linker, tmp_path, program)
+    assert result.returncode == 1, result.stdout + result.stderr
+    assert "a source gives a shared cursor" in result.stdout

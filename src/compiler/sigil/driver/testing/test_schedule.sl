@@ -84,7 +84,7 @@ async fn run_one(item: ScheduledCase, settings: ScheduleSettings) -> TestOutcome
     let shown = report is PropertyReport and item.stream ? TestOutcome { ...outcome, property: PropertyReport { ...report, seed: seed } } : outcome
     return case_passed(shown) ? shown : with_inputs(shown, item.inputs)
 
-fn record_outcome(totals: ScheduleResult, item: ScheduledCase, outcome: TestOutcome, json: bool, profile: string) -> None:
+fn record_outcome(totals: ScheduleResult, item: ScheduledCase, outcome: TestOutcome, settings: ScheduleSettings) -> None:
     let succeeded = case_passed(outcome)
     if totals.lost == '' and ended_abruptly(outcome):
         totals.lost := `'{outcome.name}' did not end on its own`
@@ -92,9 +92,10 @@ fn record_outcome(totals: ScheduleResult, item: ScheduledCase, outcome: TestOutc
         totals.passed += 1
     else:
         totals.failures += 1
-    if json or not succeeded:
-        totals.results.append(TestOutcome { ...outcome, source: item.written, profile: profile })
-    if not json:
+    if settings.json or not succeeded:
+        let budget = settings.properties.count
+        totals.results.append(TestOutcome { ...outcome, source: item.written, profile: settings.profile, budget: budget })
+    if not settings.json:
         report_case(outcome)
 
 # A header of a file, or one of its cases.
@@ -143,7 +144,7 @@ fn flush(queue: Queue) -> None:
             let outcome = queue.done.get(position)
             if outcome is not TestOutcome:
                 return
-            record_outcome(queue.totals, item, outcome, queue.settings.json, queue.settings.profile)
+            record_outcome(queue.totals, item, outcome, queue.settings)
         else:
             # A header waits for its first case to start; a file without cases has none.
             let empty = position + 1 >= queue.entries.len() or queue.entries.get(position + 1).item is None

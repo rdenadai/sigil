@@ -10,6 +10,9 @@ import std.system.env as env
 
 const MAX_ITEMS: int64 = 10000
 const MAX_ENCODED: int64 = 67108864
+# The references to a new cursor inside `sigil_rows_cursor`: the local of the test, the argument,
+# the parameter and the argument of `owners_of`. A cursor that something else holds has more.
+const OWN_REFERENCES: int64 = 4
 
 export record TableRow[T]:
     label: string
@@ -38,6 +41,40 @@ export fn sigil_rows_array[T](source: Result[list[T], PipelineError]) -> list[Ta
         Ok(found) => found
         Err(_) => empty
     return sigil_rows_list(items)
+
+fn pulled[T](source: Iterator[T], read: int64) -> Result[Option[T], string]:
+    return match next(source):
+        Ok(found) => Ok(found)
+        Err(problem) => Err(`a source failed after {read} items: {problem.message}`)
+
+# The items of a cursor up to its end or to the first one over a limit. A list can only hold what
+# was read, so the limits are checked while reading, and an endless cursor stops at one of them.
+fn drawn[T](source: Iterator[T]) -> Result[list[TableRow[T]], string]:
+    let rows: list[TableRow[T]] = []
+    let size: int64 = 0
+    loop true:
+        let found = try pulled(source, rows.len())
+        if found is None:
+            break
+        if rows.len() == MAX_ITEMS:
+            return Err('a source gives more than 10000 rows or cases')
+        let item = row(string(rows.len()), found)
+        size += item.encoded.len()
+        if size > MAX_ENCODED:
+            return Err('a test has more than 64 MiB of encoded inputs')
+        rows.append(item)
+    return Ok(rows)
+
+# A cursor is read once, so each evaluation needs its own one. A cursor in a module, or one that a
+# factory keeps, has another owner.
+export fn sigil_rows_cursor[T](source: Iterator[T]) -> list[TableRow[T]]:
+    if owners_of(source) > OWN_REFERENCES:
+        fail('a source gives a shared cursor: it must make a new one every time')
+    let rows: list[TableRow[T]] = []
+    match drawn(source):
+        Ok(found) => rows := found
+        Err(message) => fail(message)
+    return rows
 
 # The rows of a map, in the order of the UTF-8 bytes of their keys.
 export fn sigil_rows_map[T](source: map[string, T]) -> list[TableRow[T]]:

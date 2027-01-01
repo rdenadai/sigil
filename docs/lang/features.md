@@ -51,7 +51,6 @@ Designs without a guide page are in the
 | [`MultiMap`, several values for one key](std/data/collections.md#multimap) | [080](../proposals/080-more-collections.md) | [`29-multi-map.sl`](../examples/02-intermediate/29-multi-map.sl) | implemented |
 | [`Deque`, `PriorityQueue`, `SortedMap`, `SortedSet`, `LruCache`](std/data/collections.md#deque) | [080](../proposals/080-more-collections.md) | [`38-more-collections.sl`](../examples/02-intermediate/38-more-collections.sl) | implemented |
 | [Matrices, `m![...]`](02-intermediate/11-matrices.md) | [059](../proposals/059-numeric-matrices.md) | [`24-matrices.sl`](../examples/02-intermediate/24-matrices.sl), [`24b-matrix-arithmetic.sl`](../examples/02-intermediate/24b-matrix-arithmetic.sl), [`24c-matrix-products.sl`](../examples/02-intermediate/24c-matrix-products.sl), [`24d-matrix-masks.sl`](../examples/02-intermediate/24d-matrix-masks.sl), [`24e-matrix-shapes.sl`](../examples/02-intermediate/24e-matrix-shapes.sl) | implemented |
-| [Injection in tests](02-intermediate/12-injection.md) | [122](../proposals/122-unified-test-api.md) | | partial |
 | [Dependency injection](02-intermediate/12-injection.md) | [123](../proposals/123-dependency-injection-and-managed-resources.md) | [`42-injection.sl`](../examples/02-intermediate/42-injection.sl), [`21q-async-injection.sl`](../examples/04-expert/21q-async-injection.sl) | implemented |
 | [Types of empty literals](02-intermediate/01-collections.md#empty-literals) | [009](../proposals/009-collections.md) | [`08h-empty-literals.sl`](../examples/02-intermediate/08h-empty-literals.sl) | implemented |
 | [Ranges](02-intermediate/02-ranges.md) | [010](../proposals/010-ranges.md) | [`09-ranges.sl`](../examples/02-intermediate/09-ranges.sl) | implemented |
@@ -177,6 +176,12 @@ Designs without a guide page are in the
 | [The compiler written in Sigil](tools/README.md) | [099](../proposals/099-self-hosted-toolchain.md) |  | partial |
 | [Tests, `sigil test`](02-intermediate/09-testing.md) | [037](../proposals/037-test-runner.md) | [`20-tests.sl`](../examples/02-intermediate/20-tests.sl) | implemented |
 | [Property tests](02-intermediate/09-testing.md#property-tests) | [054](../proposals/054-property-based-testing.md) | [`20b-property-tests.sl`](../examples/02-intermediate/20b-property-tests.sl) | implemented |
+| [Assertions, `assert ... matches`](02-intermediate/09-testing.md#assertions) | [122](../proposals/122-unified-test-api.md) |  | implemented |
+| [Rows and explicit cases, `@parametrize` and `@case`](02-intermediate/09-testing.md#rows-and-explicit-cases) | [122](../proposals/122-unified-test-api.md) | [`20c-table-tests.sl`](../examples/02-intermediate/20c-table-tests.sl) | implemented |
+| [Injection in tests](02-intermediate/12-injection.md#tests) | [122](../proposals/122-unified-test-api.md) |  | implemented |
+| [Shared fixtures, `conftest.sl`](02-intermediate/09-testing.md#shared-fixtures) | [122](../proposals/122-unified-test-api.md) |  | implemented |
+| [Test settings and profiles](02-intermediate/09-testing.md#test-settings) | [122](../proposals/122-unified-test-api.md) |  | implemented |
+| [Coverage, `sigil test --cov`](02-intermediate/09-testing.md#coverage) | [122](../proposals/122-unified-test-api.md) | [`20d-coverage.sl`](../examples/02-intermediate/20d-coverage.sl) | implemented |
 | [Memory errors of C code, `sigil test --sanitize=address`, on Linux](02-intermediate/09-testing.md#memory-errors-of-c-code) | [037](../proposals/037-test-runner.md#memory-errors) |  | implemented |
 | [Error messages and JSON diagnostics](tools/errors.md) | [034](../proposals/034-structured-diagnostics.md) |  | implemented |
 | [Formatter, `sigil fmt`](tools/formatting.md) | [035](../proposals/035-formatter.md) |  | implemented |

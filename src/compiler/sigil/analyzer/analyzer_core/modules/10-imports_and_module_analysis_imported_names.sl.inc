@@ -164,6 +164,11 @@
             return
         if self.module_name == 'std.language.test_tables':
             self.register_typed_natives(anchor)
+            let generic = GenericParameters()
+            generic.names.append('T')
+            let cursor = self.records.apply_type('Iterator', ['$T'])
+            self.register_std_native(anchor, 'owners_of', 'sigil_iterator_owners', ['cursor'], [cursor], 'int64',
+                                     generics=generic)
         if self.module_name in ['std.data.collections', 'std.data.collections.queues']:
             self.register_std_native(anchor, 'index_error', 'sigil_index_error', ['operation', 'index', 'length'],
                                      ['string', 'int64', 'int64'], 'none', is_pure=true)

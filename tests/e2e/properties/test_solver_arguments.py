@@ -70,7 +70,7 @@ def test_the_next_run_starts_with_it(tmp_path: Path) -> None:
     source = "test 'one'(a: int32):\n    assert a != 7654321\n"
     ran = run(tmp_path, source, "--verify", seed=None)
     assert "property failed on a counterexample of the solver\ncounterexample: a = 7654321\n" in ran.stdout
-    assert "--filter=one\n" in ran.stdout
+    assert "--filter=one --verify\n" in ran.stdout
     again = results(tmp_path, source, seed=None)["one"]
     assert counterexample(again) == {"a": "7654321"}
     assert (again["property"]["saved"], again["property"]["solved"]) == (True, False)

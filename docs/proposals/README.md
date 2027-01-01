@@ -144,8 +144,8 @@ markers, then run the generator with all merged proposal files present.
 | proposed | 2 |
 | accepted | 24 |
 | in-progress | 0 |
-| partial | 2 |
-| implemented | 94 |
+| partial | 1 |
+| implemented | 95 |
 | reserved | 2 |
 | deferred | 0 |
 | rejected | 0 |
@@ -301,7 +301,7 @@ markers, then run the generator with all merged proposal files present.
 | [119](119-union-type-syntax.md) | Union Type Syntax | implemented | 2026-12-28 | 2026-12-29 | 2026-12-31 |  |
 | [120](120-closed-error-sets.md) | Closed Error Sets | implemented | 2026-12-28 | 2026-12-29 | 2026-12-31 |  |
 | [121](121-sigil-factory.md) | Sigil Factory | accepted | 2026-12-29 | 2027-01-01 |  |  |
-| [122](122-unified-test-api.md) | A Unified Test API | partial | 2026-12-29 | 2026-12-29 |  |  |
+| [122](122-unified-test-api.md) | A Unified Test API | implemented | 2026-12-29 | 2026-12-29 | 2027-01-01 |  |
 | [123](123-dependency-injection-and-managed-resources.md) | Dependency Injection and Managed Resources | implemented | 2026-12-29 | 2026-12-29 | 2026-12-31 |  |
 | [124](124-automatic-tail-recursion-elimination.md) | Automatic Tail Recursion Elimination | implemented | 2026-12-29 | 2026-12-29 | 2026-12-29 |  |
 

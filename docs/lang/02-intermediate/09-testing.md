@@ -323,15 +323,34 @@ test 'an order has items'(count: int32):
 `@given(name=generator)` is another way to write `name: T from generator`. A plain `@given` is
 not written: parameters without a source are generated already.
 
-A test takes one of `@parametrize` or `@given`. It can be combined with `@inject`, and every
+A test takes at most one `@parametrize` and one `@given`. Both can be combined with `@inject`, and every
 row and case then builds and releases its own values.
 
 A source is an expression of the module: a literal, a constant, or a call. It cannot use the
-parameters of the test, and it cannot be an iterator yet. It is evaluated in the process that
-finds the rows and again in each process that runs one. When the items differ between two of
-those runs, the test fails, so a source must not depend on the clock, on random numbers or on a
-file that a test changes. The items are compared by value, not by their printed text:
-`['a, b']` and `['a', 'b']` differ, and so do `1` and `'1'` of a union.
+parameters of the test. It is evaluated in the process that finds the rows and again in each
+process that runs one. When the items differ between two of those runs, the test fails, so a
+source must not depend on the clock, on random numbers or on a file that a test changes. The
+items are compared by value, not by their printed text: `['a, b']` and `['a', 'b']` differ, and
+so do `1` and `'1'` of a union.
+
+A source can also be an `Iterator[T]`, such as a generator or a lazy pipeline. Its items are
+named by position, as those of a list:
+
+```sigil
+fn squares() -> Iterator[int32]:
+    for n in 1..4:
+        yield n * n
+
+@parametrize(squares())
+test 'a square is positive'(n: int32):
+    assert n > 0
+```
+
+The source must make a new cursor every time, so a cursor in a module, or one that a function
+keeps and returns again, fails the run. The cursor ends at its first `Ok(None)`. An error of the
+cursor fails the run, also after it gave items. A cursor is read only up to the first item over
+the limits below, so an endless one fails with that message, and one that gives nothing at all
+ends at the time limit of discovery, 60 seconds.
 
 An item is a value: numbers, strings, tuples, records, enums, `Option`, `Result`, unions,
 arrays, lists, sets and maps of these. It is frozen when it is read, and each run of the test

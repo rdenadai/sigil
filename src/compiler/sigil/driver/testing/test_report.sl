@@ -19,6 +19,8 @@ export record TestOutcome:
     name: string
     source: string = ''
     profile: string = ''
+    # The number of cases that each property of the run had.
+    budget: int64 = 100
     status: Option[int32] = None
     stdout: string = ''
     stderr: string = ''
@@ -147,9 +149,11 @@ fn shell_word(text: string) -> string:
 fn reproduction(result: TestOutcome, property: PropertyReport) -> string:
     let profile = result.profile == '' ? '' : ` --profile={shell_word(result.profile)}`
     let command = `sigil test {shell_word(result.filename)}{profile} --filter={shell_word(result.name)}`
-    if property.saved or property.solved:
+    if property.solved:
+        return `{command} --verify`
+    if property.saved:
         return command
-    let cases = property.cases > 100 ? ` --cases {property.cases}` : ''
+    let cases = result.budget != 100 ? ` --cases {result.budget}` : ''
     return `{command} --seed {property.seed}{cases}`
 
 export fn report_case_failure(result: TestOutcome) -> None:

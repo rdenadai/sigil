@@ -428,13 +428,17 @@
         if found < 0:
             return false
         let kind = self.bindings.get(found).type_name
+        # The source already has its error.
+        if kind == '' and self.errors.len() > 0:
+            return false
         let unsupported = self.records.unsupported_record_class(kind)
         if unsupported != '':
             let held = self.records.shown(unsupported, source_types=true)
             self.error(node.token, 'E0300', `A row or a case cannot hold '{held}': rows and cases are values, not objects`)
             return false
         # A cursor or a task inside an item has no value to freeze.
-        if kind.contains('Iterator[') and not kind.starts_with('Iterator[') or kind.contains('Task['):
+        let cursor = kind.starts_with('Iterator[')
+        if kind.slice(cursor ? 9 : 0, kind.len()).contains('Iterator[') or kind.contains('Task['):
             self.error(node.token, 'E0300', 'A row or a case cannot hold an iterator or a task: rows and cases are values')
             return false
         if kind.starts_with('map['):
@@ -444,12 +448,11 @@
         else if kind.starts_with('array['):
             node.value := 'sigil_rows_array'
             node.children.set(0, Node('CallExpression', 'to_list', source.token, [source]))
-        else if kind.starts_with('Iterator['):
-            self.error(node.token, 'E0300', 'An iterator cannot be the source of a table or of cases yet; collect it into a list')
-            return false
+        else if cursor:
+            node.value := 'sigil_rows_cursor'
         else if kind != '':
             let shown = self.records.shown(kind, source_types=true)
-            self.error(node.token, 'E0300', `The source of a table or of cases must be a list, an array or a map with string keys, not '{shown}'`)
+            self.error(node.token, 'E0300', `The source of a table or of cases must be a list, an array, an iterator or a map with string keys, not '{shown}'`)
             return false
         return true
 

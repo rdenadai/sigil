@@ -1,9 +1,9 @@
 ---
 sep: 122
-status: partial
+status: implemented
 proposed: 2026-12-29
 approved: 2026-12-29
-implemented:
+implemented: 2027-01-01
 superseded-by:
 categories: [testing, verification, toolchain]
 depends-on: [028, 037, 054, 123]
@@ -12,16 +12,15 @@ related: [013, 014, 022, 024, 025, 039, 041, 047, 055, 110]
 
 # A Unified Test API
 
-> **Status:** partial. Accepted on 2026-12-29. The native compiler has
+> **Status:** implemented. Accepted on 2026-12-29. The compiler written in Sigil has
 > [test dependencies](#test-dependencies), the
 > [assertion statement](#assertions-and-diagnostics),
 > [rows and generated inputs](#tables-and-generated-inputs),
 > [parallel runs](#parallel-runs), [settings](#project-settings-and-profiles),
 > [shared fixtures](#shared-fixtures-and-generators) and
-> [coverage](#code-coverage). Iterator sources are pending.
+> [coverage](#code-coverage). The Python reference compiler does not.
 
-**Guide:** [Assertions](../lang/02-intermediate/09-testing.md#assertions) and
-[injection in tests](../lang/02-intermediate/12-injection.md#tests).
+**Guide:** [Assertions](../lang/02-intermediate/09-testing.md#assertions), [rows and explicit cases](../lang/02-intermediate/09-testing.md#rows-and-explicit-cases), [coverage](../lang/02-intermediate/09-testing.md#coverage) and [injection in tests](../lang/02-intermediate/12-injection.md#tests). **Example:** [`20c-table-tests.sl`](../examples/02-intermediate/20c-table-tests.sl) and [`20d-coverage.sl`](../examples/02-intermediate/20d-coverage.sl).
 
 ## Motivation
 
@@ -356,8 +355,7 @@ bindings are resolved whenever either form of `@given` is present.
 2. Both attributes, `@parametrize` and `@case`, share one source reader.
    Each source may be a literal, a module value or a call such as
    `cart_cases()`. Accept `list[T]`, `array[T, N]` and `map[string, T]`.
-   `Iterator[T]` sources come later and are a compile error until then; the
-   cursor rules below apply when they arrive. Sequence labels are zero-based decimal indices.
+   `Iterator[T]` is a source too, with the cursor rules below. Sequence and cursor labels are zero-based decimal indices.
    Map keys label rows in ascending UTF-8 byte order. Reject empty labels,
    brackets and line breaks. For example, `@parametrize([0, 1, 2])`
    supplies three cases for a single integer parameter.
@@ -365,7 +363,8 @@ bindings are resolved whenever either form of `@given` is present.
    [SEP-028](028-iterator-values-and-consumption.md) when consuming a cursor.
    Accept `Ok(Some(item))`, stop only at `Ok(None)` and fail discovery on
    `Err` even after valid rows. Require a fresh cursor per evaluation.
-   Reject module cursors and factories returning shared cursors. Release
+   Reject module cursors and factories returning shared cursors: a cursor
+   that something else still holds, also under a lazy pipeline, fails the run. Release
    discovery's reference on every recoverable exit under SEP-028.
    Before running any row reject empty or failed sources, more than 10,000
    rows or 10,000 explicit cases per test, or over 64 MiB of encoded inputs
@@ -756,6 +755,46 @@ Track runtime, binary size and peak memory for 1 and 10,000 property trials.
 Hit storage should scale with sites and concurrent workers, independently
 of the number of completed trials.
 
+### Measured
+
+Measured on 2027-01-01 with the compiler written in Sigil, LLVM 21 and GCC 15.2,
+on Linux 7.0 x86-64, an Intel Core i7-8750H with 12 threads, while other work ran
+on the machine. Each value is the median of ten runs, with the fastest and the
+slowest in brackets.
+
+Coverage was measured by running the test binary of one property by itself, so
+the times leave out the compiler. The peak memory is the resident set of that
+process.
+
+| Coverage | Binary | 1 trial | 10,000 trials | Peak RSS at 10,000 |
+| --- | --- | --- | --- | --- |
+| off | 76,616 B | 3.1 ms [3.0, 3.3] | 22.7 ms [22.2, 23.8] | 1,798 KiB |
+| line | 76,880 B | 2.6 ms [2.5, 2.8] | 21.1 ms [20.0, 22.6] | 1,768 KiB |
+| line and branch | 76,880 B | 2.8 ms [2.6, 3.0] | 20.4 ms [19.5, 21.3] | 1,828 KiB |
+
+The probes add 264 bytes here. Their cost in time is inside the noise, and the
+memory does not grow with the number of trials.
+
+Rows were compared with the same checks written as one test each, and with one
+property of as many cases. `Build` is the time until the first test process, and
+`all` is the whole command. The peak memory is that of the largest process, which
+is the compiler. The IR is the same body for every number of rows.
+
+| Checks | Form | Build, debug | All, debug | All, `--optimize` | IR, debug | Processes | Peak RSS |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| 1 | rows | 0.23 s | 0.27 s [0.19, 1.13] | 0.21 s [0.20, 0.26] | 150 KB | 2 | 89 MiB |
+| 1 | tests | 0.08 s | 0.08 s [0.07, 0.10] | 0.07 s [0.06, 0.10] | 32 KB | 1 | 84 MiB |
+| 1 | property | 0.08 s | 0.08 s [0.08, 0.31] | 0.08 s [0.07, 0.13] | 35 KB | 1 | 84 MiB |
+| 100 | rows | 0.18 s | 0.40 s [0.38, 0.59] | 0.43 s [0.40, 0.57] | 150 KB | 101 | 89 MiB |
+| 100 | tests | 0.22 s | 0.42 s [0.36, 0.56] | 0.35 s [0.32, 0.40] | 162 KB | 100 | 86 MiB |
+| 100 | property | 0.09 s | 0.09 s [0.09, 0.11] | 0.09 s [0.08, 0.10] | 35 KB | 1 | 84 MiB |
+| 1,000 | rows | 0.23 s | 3.8 s [3.3, 12.5] | 3.7 s [3.0, 11.1] | 150 KB | 1,001 | 89 MiB |
+| 1,000 | tests | 2.7 s | 7.3 s [4.0, 25.4] | 7.2 s [3.7, 17.9] | 1,366 KB | 1,000 | 110 MiB |
+| 1,000 | property | 0.08 s | 0.08 s [0.08, 0.10] | 0.09 s [0.07, 0.17] | 35 KB | 1 | 84 MiB |
+
+Each row runs in its own process, which reads the whole source again, so the run
+time of a large table grows with the square of its size.
+
 ## Alternatives and decisions
 
 Keep `ensures` for postconditions and `assert` for immediate checks.
@@ -908,3 +947,13 @@ the migration, failure handling, coverage and runner checks pass.
 - Conditions written as the literal `true` or `false` are no longer branch
   decisions, because one outcome could never happen and held coverage below
   100%. `and` and `or` on junctions are not listed either, for the same reason.
+- Added `Iterator[T]` sources of `@parametrize` and `@case`, the last deferred
+  item. A cursor is read up to the first item over a limit, and one that
+  something else holds fails the run.
+- The command that reproduces a failed property now has `--cases` whenever the
+  run did not use 100 cases, and `--verify` for a counterexample of the solver.
+  Before, a profile with fewer cases could give a command that did not reach the
+  failing case.
+- Recorded the row and coverage measurements, also the one of 10,000 trials.
+- Checked the contract against the code and added tests for the validation items
+  that had none. Status changed from `partial` to `implemented`.

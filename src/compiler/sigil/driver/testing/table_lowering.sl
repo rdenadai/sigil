@@ -12,7 +12,8 @@ export const TABLES = 'std.language.test_tables'
 # What follows the name of a test in the names of its hidden tests.
 export const DISCOVERY = '\u{1}rows'
 export const EXPLICIT = '\u{1}case'
-const HELPERS = ['sigil_rows_list', 'sigil_rows_map', 'sigil_rows_array', 'sigil_table_row', 'sigil_table_case', 'sigil_table_case_source',
+const HELPERS = ['sigil_rows_list', 'sigil_rows_map', 'sigil_rows_array', 'sigil_rows_cursor',
+                 'sigil_table_row', 'sigil_table_case', 'sigil_table_case_source',
                  'sigil_table_lines', 'sigil_table_write']
 const ATTRIBUTES = ['TestParametrize', 'TestGiven', 'TestCase']
 
