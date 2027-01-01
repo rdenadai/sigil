@@ -332,6 +332,11 @@ jobs:
       - name: Build the runtime archive
         run: bash src/compiler/bootstrap/build-runtime.sh "$PWD" build/sigil-standalone.runtime.a
 
+      - name: Build the sanitized runtime archive
+        # The compiler looks for the archive of the sanitizer next to itself, and the
+        # tests that run a program with the sanitizer need it.
+        run: bash src/compiler/bootstrap/build-runtime.sh "$PWD" build/sigil-standalone.runtime.asan.a --sanitize=address
+
       - name: Report the version
         run: build/sigil-standalone --version
 
