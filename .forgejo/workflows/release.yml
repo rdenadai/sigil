@@ -122,20 +122,26 @@ jobs:
           epoch=$(git show -s --format=%ct "$revision")
           printf 'TAG=%s\nREVISION=%s\nEPOCH=%s\n' "$tag" "$revision" "$epoch" >> "$GITHUB_OUTPUT"
 
-      # Pull requests do not run the e2e tests, so the commit of a release needs a full run of its own.
+      # Pull requests do not run the e2e tests, so the commit of a release needs a full run of its own: a manual
+      # run of the Sigil workflow, or the status local/full-suite, set on the commit after a local run.
+      # Relaxed until v1.0.0, while the language is in intensive development and has no users: a v0 tag without
+      # either one gets a warning and is released. The step refuses it again from v1.0.0 on.
       - name: Require a full test run of the commit
         env:
           FORGEJO_TOKEN: ${{ secrets.SIGIL_FORGEJO_TOKEN }}
           GITHUB_TOKEN_VALUE: ${{ secrets.GITHUB_TOKEN }}
           REVISION: ${{ steps.release.outputs.REVISION }}
+          TAG: ${{ steps.release.outputs.TAG }}
           SERVER_URL: ${{ github.server_url }}
           REPOSITORY: ${{ github.repository }}
         run: |
           token="${FORGEJO_TOKEN:-$GITHUB_TOKEN_VALUE}"
           runs=$(curl --proto '=https' -fsS --retry 3 -H "Authorization: token $token" \
             "$SERVER_URL/api/v1/repos/$REPOSITORY/actions/runs?head_sha=$REVISION&status=success&limit=50")
-          python - "$REVISION" "$runs" <<'PY'
-          import json, sys
+          statuses=$(curl --proto '=https' -fsS --retry 3 -H "Authorization: token $token" \
+            "$SERVER_URL/api/v1/repos/$REPOSITORY/commits/$REVISION/statuses?limit=50")
+          python - "$REVISION" "$runs" "$statuses" <<'PY'
+          import json, os, sys
           revision, runs = sys.argv[1], json.loads(sys.argv[2]).get("workflow_runs") or []
           full = [
               run for run in runs
@@ -143,9 +149,16 @@ jobs:
               # A nightly run may test a release branch while it records the commit of main.
               and run["status"] == "success" and run["trigger_event"] == "workflow_dispatch"
           ]
-          if not full:
-              sys.exit(f"No full test run of {revision} passed. Run the Sigil workflow by hand on that commit, "
-                       "then run the release again.")
+          # The last status of the context decides, so a later failure withdraws an earlier success.
+          local = sorted((item for item in json.loads(sys.argv[3]) or [] if item["context"] == "local/full-suite"),
+                         key=lambda item: item["id"])
+          if not full and not (local and local[-1]["status"] == "success"):
+              message = (f"No full test run of {revision} passed. Run the Sigil workflow by hand on that commit, or run "
+                         "the suite locally and set its status local/full-suite, then run the release again.")
+              if os.environ["TAG"].startswith("v0."):
+                  print(f"::warning::{message} Released anyway: the rule is relaxed until v1.0.0.")
+              else:
+                  sys.exit(message)
           PY
 
       # The compiler is built twice: the seed by the reference compiler and the

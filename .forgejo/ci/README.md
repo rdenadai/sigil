@@ -81,9 +81,12 @@ still use it, so they run in separate steps on the nightly and manual runs only.
 The native bootstrap does not run for a pull request that changes only Markdown, the documentation check or another
 workflow.
 
-The [release workflow](../workflows/release.yml) publishes a commit only after a manual run of the tests
-passed on it. Start one by hand on the commit before a tag. A nightly run does not count, because it may test a
-release branch.
+The [release workflow](../workflows/release.yml) publishes a commit only after a full run of the tests passed on
+it. A local run counts: attach its result to the pull request, then set the commit status `local/full-suite` to
+`success` on the commit of the tag (`POST /api/v1/repos/<owner>/<repo>/statuses/<sha>`). The result of a run holds
+for another commit only when both have the same tree. Without a local run, start one by hand on the commit. A
+nightly run does not count, because it may test a release branch. Until `v1.0.0`, while the language is in
+intensive development, a `v0` tag without either one is released with a warning.
 
 Run the mypy gate locally with `uv run python .forgejo/ci/check-mypy.py`.
 The initial baseline records 5,728 errors from mypy 1.18.2 at `baab3d2`.

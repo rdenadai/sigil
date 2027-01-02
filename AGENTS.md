@@ -74,6 +74,12 @@ LLVM 21 is the only supported version. Releases are Linux x86-64.
 
 ## Verification
 
+**Relaxed until v1.0.0.** The language is in intensive development and has no
+users yet. Until then, a merge needs only the checks and tests that the change
+can affect, and the full suite runs once for each version. A `v0` release without
+a record of that run gets a warning instead of being refused. Remove this
+paragraph at `v1.0.0`: the rules below then hold as written.
+
 Run checks on what you touched first, then widen. Never report a pass without
 running the command. A regression test must fail without the fix.
 
@@ -93,7 +99,9 @@ uv run python .forgejo/ci/check-mypy.py
 
 - **Analyzer, code generation or runtime changes:** run the full native e2e
   suite before the merge. PR CI does not run it. [Python CI](.forgejo/ci/README.md)
-  has the commands and environment variables.
+  has the commands and environment variables. A local run on the content to be
+  merged is enough: start it in CI only when it did not run locally. After a
+  small fix on top of a full run, repeat only the tests that the fix can affect.
 - Ownership, `resume` or abort changes need AddressSanitizer tests. Use
   `run_program`, `compile_program` or `run_with_asan` from
   `tests/e2e/native_harness.py`. Fix what the sanitizer reports; a suppression
@@ -111,9 +119,9 @@ branch, `release/vX.Y.Z`, created from `main` right after the previous tag.
 1. A pull request targets the release branch and is merged with **squash**: one
    commit for each pull request. Its title is the commit subject.
 2. When the version is complete, set the version number on the release branch,
-   start the `Sigil` workflow on it by hand, and open a pull request into `main`.
+   run the full suite locally or with the `Sigil` workflow, and open a pull request into `main` with the result.
 3. Merge that pull request with a **merge commit**, never a squash.
-4. Start the `Sigil` workflow on `main`, and tag the merge commit when it passes.
+4. Tag the merge commit after a full run passed on it, local or by the `Sigil` workflow.
 
 A hotfix of the released version targets `main`, is released as a new `PATCH`,
 and `main` is then merged into the release branch with a merge commit.
@@ -131,8 +139,10 @@ and `main` is then merged into the release branch with a merge commit.
 - Merge only with green CI.
 - Versions are `vMAJOR.MINOR.PATCH`. Before `v1.0.0`, `MINOR` rises for a feature
   or an incompatible change, `PATCH` for a fix.
-- A tag publishes a release, after a full run of the `Sigil` workflow, started
-  by hand, passed on the commit. A nightly run does not count.
+- A tag publishes a release, after a full run passed on the commit: a local one,
+  recorded as the status `local/full-suite`, or the `Sigil` workflow started by
+  hand. A nightly run does not count. See
+  [Python CI](.forgejo/ci/README.md).
 
 ## Language behavior
 
