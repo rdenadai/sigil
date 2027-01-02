@@ -6,7 +6,7 @@ approved:
 implemented:
 superseded-by:
 categories: [toolchain, errors]
-depends-on: [034, 042, 099]
+depends-on: [034, 042, 099, 134]
 related: [013, 037, 094, 122]
 ---
 
@@ -47,30 +47,8 @@ project and accept `--format=json` as an alternative to plain text.
 Output is UTF-8. No pager, network access, project imports, execution of
 examples or loading optional native libraries. No new effects.
 
-### Docstrings
-
-The prose of a symbol is written beside it, as a docstring. A docstring is a
-string literal that is the first statement of a module or of the body of a
-function, method, class, record, enum or protocol. It has no effect when the
-program runs.
-
-```sigil
-fn area(side: int32) -> int32:
-    '''Return the area of a square.
-
-    The result is never negative.
-    '''
-    return side * side
-```
-
-The first line is the summary, and the rest is the body of the entry. The
-common indentation and the blank lines at both ends are removed. `sigil fmt`
-keeps the text as written.
-
-`'''` opens a string literal that may span lines, ends at the next `'''`
-and follows the escape rules of `'...'`. The lexer rejects it today, so no
-program changes meaning. A one line `'...'` is a docstring too, and today
-such a statement is already accepted and ignored.
+The prose of a symbol comes from its documentation comments,
+[SEP-134](134-doc-comments.md).
 
 ## Complete examples
 
@@ -142,7 +120,7 @@ Recommend reinstalling the matching distribution on a version mismatch.
 
 Generate the index in Sigil during release assembly. Signatures, imports,
 defaults and effects come from the analyzer, summaries and bodies of symbols
-from their docstrings, and codes from the diagnostic registry. Guides and the
+from their documentation comments, and codes from the diagnostic registry. Guides and the
 explanations of codes are curated Markdown, since no declaration holds them.
 Examples come from `docs/examples`, which are tested.
 Snippets of `docs/lang` are not tests and may describe proposed features, so
@@ -174,15 +152,12 @@ users. Generated signatures plus curated examples avoid parallel API lists.
 
 ## Decisions
 
-- Sigil gets docstrings, and the prose of a symbol comes from them.
+- The prose of a symbol comes from `##` documentation comments (SEP-134).
 - The first version covers every public signature, the eight guides and the most frequent error codes. Other codes print their registered message.
 
 ## Decisions for review
 
-| Question | Recommendation and trade-off | Decision or evidence still needed |
-| --- | --- | --- |
-| Docstring form? | A first statement in `'...'` or `'''...'''`, as above. The other choice is a comment before the declaration, which needs no new literal. | Confirm the syntax. |
-| Methods without a body? | A protocol or abstract requirement has no body to hold a docstring. In the first version, describe it in the docstring of its protocol or class. | Confirm, or define a place for it. |
+No open question. Approval of the proposal is the remaining decision.
 
 ## Validation
 
@@ -201,8 +176,8 @@ installation, interactive REPL or generation of a project's public site.
 
 ## Delivery and references
 
-Deliver docstrings first, with the change of `src/parser/sigil.ebnf`, and
-write those of the standard library. Then the catalog builder and release checks, then the three command
+Deliver after SEP-134 and the comments of the standard library. Then the
+catalog builder and release checks, then the three command
 families and shell-independent examples. See [diagnostics](034-structured-diagnostics.md),
 [the CLI](../lang/tools/README.md) and [distribution](099-self-hosted-toolchain.md).
 
@@ -213,3 +188,5 @@ families and shell-independent examples. See [diagnostics](034-structured-diagno
 Review before approval. Said where each part of an entry comes from, took examples from `docs/examples` and put the release scripts in the first milestone. Kept the design references on Sigil specifications. Compatibility: none, the proposal is not implemented.
 
 Recorded the answers under Decisions. Added docstrings and the multiline literal, which the proposal needs as the source of the prose: new syntax, with no change of meaning for a program accepted today. The status stays proposed.
+
+Documentation comments of SEP-134 replace the docstrings proposed earlier the same day, which could not describe fields, variants or methods without a body. The multiline literal is no longer needed.
