@@ -141,7 +141,7 @@ markers, then run the generator with all merged proposal files present.
 
 | Status | Count |
 | --- | ---: |
-| proposed | 4 |
+| proposed | 5 |
 | accepted | 24 |
 | in-progress | 0 |
 | partial | 1 |
@@ -150,7 +150,7 @@ markers, then run the generator with all merged proposal files present.
 | deferred | 0 |
 | rejected | 0 |
 | superseded | 0 |
-| **Total** | **126** |
+| **Total** | **127** |
 
 ## Categories
 
@@ -162,7 +162,7 @@ markers, then run the generator with all merged proposal files present.
 | errors | [018](018-result-and-try.md), [028](028-iterator-values-and-consumption.md), [029](029-lazy-pipeline-operations.md), [034](034-structured-diagnostics.md), [061](061-errors-of-the-standard-library.md), [068](068-time-limits.md), [101](101-lazy-iterator-adapters.md), [120](120-closed-error-sets.md), [123](123-dependency-injection-and-managed-resources.md) |
 | concurrency | [023](023-async-await.md), [040](040-concurrent-executor-and-async-io.md), [041](041-generators-and-yield.md), [044](044-process.md), [045](045-workers-and-isolates.md), [064](064-tcp-servers.md), [068](068-time-limits.md), [069](069-stopping-a-service.md), [070](070-worker-pools.md), [082](082-http.md), [093](093-groups-of-tasks.md), [112](112-asynchronous-udp-datagrams.md), [113](113-typed-dns-queries.md), [114](114-task-local-async-locks.md), [123](123-dependency-injection-and-managed-resources.md) |
 | verification | [022](022-effects.md), [046](046-pure-functions.md), [047](047-design-by-contract.md), [048](048-refinement-types.md), [054](054-property-based-testing.md), [055](055-static-verification.md), [122](122-unified-test-api.md) |
-| toolchain | [013](013-modules.md), [026](026-hot-reload.md), [034](034-structured-diagnostics.md), [035](035-formatter.md), [036](036-linter.md), [037](037-test-runner.md), [038](038-ffi.md), [039](039-package-manager.md), [042](042-standard-library-modules.md), [051](051-compile-time-execution.md), [055](055-static-verification.md), [094](094-native-dependencies.md), [097](097-fast-matrix-products.md), [099](099-self-hosted-toolchain.md), [100](100-typed-command-line-options.md), [121](121-sigil-factory.md), [122](122-unified-test-api.md), [124](124-automatic-tail-recursion-elimination.md) |
+| toolchain | [013](013-modules.md), [026](026-hot-reload.md), [034](034-structured-diagnostics.md), [035](035-formatter.md), [036](036-linter.md), [037](037-test-runner.md), [038](038-ffi.md), [039](039-package-manager.md), [042](042-standard-library-modules.md), [051](051-compile-time-execution.md), [055](055-static-verification.md), [094](094-native-dependencies.md), [097](097-fast-matrix-products.md), [099](099-self-hosted-toolchain.md), [100](100-typed-command-line-options.md), [121](121-sigil-factory.md), [122](122-unified-test-api.md), [124](124-automatic-tail-recursion-elimination.md), [127](127-incremental.md) |
 | numerical-computing | [020](020-custom-numeric-literals.md), [052](052-simd-vector-types.md), [059](059-numeric-matrices.md), [060](060-time-and-random.md), [087](087-statistics.md), [088](088-series-of-measurements.md), [089](089-linear-algebra.md), [090](090-neighbors-and-clusters.md), [091](091-fuzzy-logic.md), [095](095-complex-numbers-as-elements.md), [096](096-fourier-transforms.md), [097](097-fast-matrix-products.md), [098](098-decompositions.md), [102](102-scalar-math-and-checked-integers.md), [103](103-seeded-random-distributions.md), [105](105-matrix-scalar-mapping.md), [106](106-matrix-axis-statistics-and-histograms.md), [115](115-still-image-png.md), [117](117-sampled-audio-analysis.md), [126](126-gpu-compute.md) |
 | networking | [064](064-tcp-servers.md), [072](072-tls.md), [081](081-urls.md), [082](082-http.md), [104](104-ip-addresses-and-cidr.md), [112](112-asynchronous-udp-datagrams.md), [113](113-typed-dns-queries.md) |
 | security | [072](072-tls.md), [084](084-digests-and-passwords.md), [111](111-authenticated-encryption.md) |
@@ -306,6 +306,7 @@ markers, then run the generator with all merged proposal files present.
 | [124](124-automatic-tail-recursion-elimination.md) | Automatic Tail Recursion Elimination | implemented | 2026-12-29 | 2026-12-29 | 2026-12-29 |  |
 | [125](125-machine-resources.md) | Resources of the Machine | proposed | 2027-01-01 |  |  |  |
 | [126](126-gpu-compute.md) | GPU Compute for Matrix Operations | proposed | 2027-01-01 |  |  |  |
+| [127](127-incremental.md) | Incremental Compilation | proposed | 2027-01-02 |  |  |  |
 
 ## Dependencies and related proposals
 
@@ -437,6 +438,7 @@ markers, then run the generator with all merged proposal files present.
 | SEP-124 | [006](006-control-flow.md), [007](007-functions.md), [036](036-linter.md), [047](047-design-by-contract.md), [055](055-static-verification.md) | [011](011-pipe.md), [014](014-decorators.md), [018](018-result-and-try.md), [021](021-generics.md), [022](022-effects.md), [023](023-async-await.md), [025](025-linear-types.md), [034](034-structured-diagnostics.md), [041](041-generators-and-yield.md), [046](046-pure-functions.md), [048](048-refinement-types.md), [051](051-compile-time-execution.md), [092](092-weak-references.md), [122](122-unified-test-api.md), [123](123-dependency-injection-and-managed-resources.md) |
 | SEP-125 | [061](061-errors-of-the-standard-library.md) | [044](044-process.md), [057](057-program-arguments-and-environment.md), [108](108-filesystem-links-and-space.md) |
 | SEP-126 | [059](059-numeric-matrices.md), [094](094-native-dependencies.md), [125](125-machine-resources.md) | [061](061-errors-of-the-standard-library.md), [087](087-statistics.md) |
+| SEP-127 | [013](013-modules.md), [099](099-self-hosted-toolchain.md) | [022](022-effects.md), [034](034-structured-diagnostics.md), [051](051-compile-time-execution.md), [055](055-static-verification.md), [123](123-dependency-injection-and-managed-resources.md) |
 
 <!-- END SEP INDEX -->
 
