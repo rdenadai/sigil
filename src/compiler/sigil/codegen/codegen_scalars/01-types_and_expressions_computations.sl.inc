@@ -167,6 +167,8 @@ class ScalarFunction:
     loops: list[LoopLabels] = []
     try_frames: list[TryFrame] = []
     pending_exits: list[ControlExit] = []
+    # A failed assertion of a test can jump back into this function.
+    jumps_back: bool = false
     effect_exits: list[EffectExit] = []
     effect_handlers: string = 'null'
     effect_signal: string = 'null'

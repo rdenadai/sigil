@@ -81,6 +81,8 @@ method witnesses cannot add effects (SEP-017).
 
 In a template, `\{` and `\}` are the braces themselves. `\\` is a backslash and
 does not escape what follows it, so `\\{name}` is a backslash and the value.
+The other escapes below work in a template too, and the brace of `\u{HEX}` opens
+no interpolation. A template and a `char` literal also take `\"`.
 
 Supported string and character escapes are:
 
@@ -259,3 +261,12 @@ Those features require separate contracts and must not change the meaning of
 
 - Linked the string representation to primitive types and the text operations that
   consume strings.
+
+### Update — 2027-01-01
+
+- `\u{HEX}` works in a backtick template (#883). `check` now reports an
+  unsupported escape, with its place, in templates, `char` literals and the
+  messages of contracts and assertions, which failed in code generation or kept
+  the text as written. The native compiler no longer lets `check` pass `c'\a'`,
+  `c'\u0041'`, `c'\101'` and the other escapes outside the table, which it could
+  not compile. The Python reference does not read `\u{HEX}` in a template.

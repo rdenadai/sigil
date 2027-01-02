@@ -53,13 +53,19 @@ test 'square awaits':
 A test can take the values of providers with `@inject`, with setup and release
 around each run. See [injection in tests](12-injection.md#tests).
 
-## Failed async tests
+## Cleanup of a failed test
 
-A failed assertion in a test cancels the other Tasks of the test and runs them
-to their end, so that their `finally` blocks and asynchronous releases run. The
-Task that failed, and those that wait for it, do not run again: their own
-`finally` blocks do not run. A cleanup that cannot end is reported as `cleanup
-did not complete`, and the time limit of the runner covers one that hangs.
+A failed assertion in a test runs the `finally` blocks around it, innermost
+first, in the function that fails and in those that call it. In an async test it
+first cancels the other Tasks of the test and runs them to their end, so that
+their `finally` blocks and asynchronous releases run. Then the Task that failed
+ends as a cancelled one: the Tasks that wait for it run their `finally` blocks,
+and no other statement of theirs. A cleanup that cannot end is reported as
+`cleanup did not complete`, and the time limit of the runner covers one that
+hangs.
+
+A generator that fails runs its own `finally` blocks, but not those of the code
+that reads it.
 
 ## Assertions
 

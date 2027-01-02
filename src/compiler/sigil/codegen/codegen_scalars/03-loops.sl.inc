@@ -12,7 +12,7 @@
             else:
                 if binding.kind != 'WildcardPattern':
                     let names: map[string, Operand] = {}
-                    try self.test_pattern(binding, operand, '', names)
+                    try self.test_pattern(binding, Operand { ...operand, owned: false }, '', names)
                     for name, value in names:
                         self.bind(name, value)
                 self.release(operand)

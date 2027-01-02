@@ -54,6 +54,16 @@ a record with a blocking omitted default is invalid in async code. A default can
 a field that is declared later, in its own record or in another one, when that field
 has a written type. A default that builds its own record without the field, directly or
 through the defaults of other records and variants, never ends and is the error `E0379`.
+The native compiler also follows the functions that a default calls, and reports the
+error when they always build that record without the field. A build that only a
+branch reaches is accepted, and method calls and function values are not followed.
+
+A field with a default can have no written type, and then has the type of the
+default, which can be any expression that a written field accepts: literals,
+calls, constants, record and variant literals, and operations on them. The
+default sees the functions, records and enums of the module and its imports, and
+the module constants and variables declared above the record. The type must be
+one that a field can store.
 
 Records accept primitives, strings, records, tuples, options, arrays,
 results, collections, and [persistent
@@ -131,3 +141,13 @@ witnesses for them, inheritance, and recursive layouts remain deferred.
 ### Update — 2026-12-30
 
 - Distinguished declared record methods from the generated core witnesses of SEP-058.
+
+### Update — 2027-01-01
+
+- Stated how a field without a written type takes the type of its default. The
+  Python compiler did this already. The native compiler only did it for literals
+  and now accepts any default ([#813](https://git.rdenadai.dev/rdenadai/sigil/issues/813)).
+- The native compiler now reports `E0379` for a default that builds itself
+  through functions, which compiled and recursed without an end
+  ([#813](https://git.rdenadai.dev/rdenadai/sigil/issues/813)). Compatibility:
+  such a program no longer compiles.

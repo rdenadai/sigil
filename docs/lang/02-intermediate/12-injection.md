@@ -100,9 +100,10 @@ secondary.
 
 A failed assertion in the body, in a function that it calls or in a Task that
 it started first cancels the other Tasks of the test and runs them to their
-end, so that their `finally` blocks and releases run. Then it releases the
-live scopes in reverse order, and the case stops. The Task that failed, and
-those that wait for it, do not run again.
+end, so that their `finally` blocks and releases run. Then the `finally` blocks
+around the failure run, and the live scopes are released in reverse order, as
+[a failed test](09-testing.md#cleanup-of-a-failed-test) describes, and the case
+stops.
 
 A property stops at a failure of a provider, with no shrinking and no saved
 counterexample. A failed assertion in the body is shrunk when the releases

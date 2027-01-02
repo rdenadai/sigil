@@ -55,7 +55,8 @@
         if token.kind == 'RETURN':
             let _ = self.advance()
             let values: list[Node] = []
-            if self.peek().kind != 'NEWLINE' and self.peek().kind != 'EOF' and self.peek().kind != 'DEDENT':
+            # A `)`, `,` or `:` starts no value: the end of the line reports it.
+            if self.peek().kind not in ['NEWLINE', 'EOF', 'DEDENT', ')', ',', ':']:
                 values.append(try self.expression(1, 0))
             try self.line_end(values.len() == 0 ? None : values.get(0))
             # `abort` is already terminal, so `return` adds nothing.

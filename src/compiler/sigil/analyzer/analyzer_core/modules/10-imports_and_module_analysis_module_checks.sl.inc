@@ -469,6 +469,7 @@
                            help=`Mark '{name}' in the base class; every override then ends the object`)
 
     fn assertion_pattern(self, node: Node) -> string:
+        self.message_escapes(node.children.get(node.children.len() - 1).children)
         let before = self.errors.len()
         let kind = self.expression_type(node.children.get(0))
         if kind == '':
@@ -558,13 +559,23 @@
         if generators.len() > 0:
             self.attach_property_generators(signature, generators)
 
+    # The declaration was recorded before an assignment chose the payload, and
+    # code generation takes the type of the storage from it.
+    fn close_inferred_option(self, binding: Binding) -> None:
+        for position in 0..self.annotations.len():
+            let item = self.annotations.get(position)
+            if item.kind == 'VariableDeclaration' and item.token == binding.token and item.value == binding.name:
+                self.annotations.set(position, Annotation { ...item, inferred: binding.type_name })
+
     # module_compiler._validate_open_options runs after all assignments.
     pub fn validate_open_options(self) -> None:
         if self.errors.len() > 0 or self.unsupported is not None:
             return
         for index in self.inferred_options:
             let binding = self.bindings.get(index)
-            if binding.type_name == 'Option[Unknown]':
+            if binding.type_name != 'Option[Unknown]':
+                self.close_inferred_option(binding)
+            else:
                 let name = binding.name
                 let site = Token { ...binding.token, end_column: 0 }
                 let advice = ''.join(['Declare it, as in `', name, ': Option[int32] = None`, or assign it a value later'])

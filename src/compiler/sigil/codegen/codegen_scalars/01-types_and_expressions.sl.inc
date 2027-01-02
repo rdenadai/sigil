@@ -144,6 +144,8 @@ class TryFrame:
     pub kind: string = ''
     pub dispatch: string = ''
     pub address: string = ''
+    # In a test binary, what a `finally` registered for a failed assertion.
+    pub registered: string = ''
 
     fn new(variables: map[string, StorageSlot], cleanup: list[Node], scope_start: int64,
            loop_depth: int64, task_scope_depth: int64):

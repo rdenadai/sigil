@@ -69,7 +69,7 @@ uint8_t sigil_task_settle(sigil_task *task);
 void sigil_task_cancel(sigil_task *task);
 
 /* A failed assertion of a test: cancel the other Tasks and run them to their end. */
-void sigil_test_tasks_drain(void (*stuck)(void));
+void sigil_test_tasks_drain(void (*report)(void), uint8_t ending);
 
 /* Cancel the root Task of this thread, which cancels the others when it has ended, or the others when it has returned. */
 void sigil_task_cancel_root(void);

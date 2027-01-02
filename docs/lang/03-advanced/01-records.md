@@ -24,6 +24,12 @@ field values. `q` therefore compares equal to
 `Person { name: 'Bia', age: 0, active: true }`. A default cannot build the same
 record without that field, because it would never end (error `E0379`).
 
+A field with a default can leave out its type, as in `retries = 3` or
+`origin = Point {}`, and takes the type of the default. Such a default sees what
+is declared in the module: functions, records and enums anywhere, and constants
+and variables above the record. It is still evaluated for each value that leaves
+the field out.
+
 Run [`15-records.sl`](../../examples/03-advanced/15-records.sl) to see both
 constructions and the equality check:
 

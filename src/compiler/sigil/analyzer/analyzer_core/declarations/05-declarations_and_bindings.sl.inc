@@ -59,23 +59,28 @@
         for node in nodes:
             if node.kind == 'RecordDeclaration':
                 let layout = self.records.get(node.value)
-                if layout is RecordLayout and not self.record_needs_lengths(node):
+                if layout is RecordLayout and not self.record_is_delayed(node):
                     self.define_record(node, layout)
-            else if node.kind == 'EnumDeclaration' and node.children.len() != 0:
-                let enumeration = self.records.enum_type(node.value)
-                if enumeration is EnumLayout:
-                    self.set_generic_bounds(node.children.get(0), node.token, enumeration.generics)
-                    for index in 1..node.children.len():
-                        let variant = node.children.get(index)
-                        let layout = self.records.get(variant.value)
-                        if layout is RecordLayout:
-                            self.define_enum_variant(variant, enumeration, layout)
-                            for field in layout.fields:
-                                if self.records.growing_enum_field(field.kind, enumeration):
-                                    self.error(node.token, 'E0379', `The type of field '{field.name}' of '{variant.value}' has no end`,
-                                               note='Each level of the value needs a larger type than the level above it',
-                                               help=`Use the type parameters of '{enumeration.source_name}' as they are`)
-                                    return
+            else if node.kind == 'EnumDeclaration' and not self.record_needs_inference(node):
+                self.define_enum(node)
+
+    fn define_enum(self, node: Node) -> None:
+        if node.children.len() == 0:
+            return
+        let enumeration = self.records.enum_type(node.value)
+        if enumeration is EnumLayout:
+            self.set_generic_bounds(node.children.get(0), node.token, enumeration.generics)
+            for index in 1..node.children.len():
+                let variant = node.children.get(index)
+                let layout = self.records.get(variant.value)
+                if layout is RecordLayout:
+                    self.define_enum_variant(variant, enumeration, layout)
+                    for field in layout.fields:
+                        if self.records.growing_enum_field(field.kind, enumeration):
+                            self.error(node.token, 'E0379', `The type of field '{field.name}' of '{variant.value}' has no end`,
+                                       note='Each level of the value needs a larger type than the level above it',
+                                       help=`Use the type parameters of '{enumeration.source_name}' as they are`)
+                            return
 
     fn uses_map_part(self, nodes: list[Node]) -> bool:
         for node in nodes:

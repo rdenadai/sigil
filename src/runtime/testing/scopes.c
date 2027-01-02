@@ -1,9 +1,11 @@
 /* The resource scopes of a test binary (SEP-123, SEP-122). A failed assertion does not unwind: the releases of the
  * live scopes run from the failing call, in reverse order, while every frame below it is still alive. Then the
  * process stops as it does without them. What happened goes to the file that the runner names, not to stderr. */
+#include "../fiber/fiber.h"
 #include "../runtime_internal.h"
 
 #include <inttypes.h>
+#include <setjmp.h>
 #include <stdarg.h>
 
 typedef void (*sigil_test_runner)(void *target, void *environment);
@@ -35,8 +37,17 @@ typedef struct {
     sigil_test_runner run;
     void *target;
     void *environment;
+    sigil_fiber *fiber;
     char provider[NAME_SIZE];
 } held_scope;
+
+/* A `try` with a `finally` that a test is inside. A failed assertion does not unwind, so it jumps here to run the
+ * block, and the block comes back to go on. */
+typedef struct {
+    jmp_buf frame; /* first: the compiled code gets its address */
+    sigil_fiber *fiber;
+    int64_t order; /* counted with the scopes */
+} held_finally;
 
 /* What one Task is inside. A Task starts with what its parent is inside. */
 typedef struct {
@@ -49,6 +60,9 @@ static _Thread_local struct {
     size_t count;
     size_t capacity;
     int64_t next;
+    held_finally **finals;
+    size_t final_count;
+    size_t final_capacity;
     int releasing; /* the releases that run, of all Tasks */
     int body;
     int injected; /* a case of a test with injected parameters runs */
@@ -56,8 +70,8 @@ static _Thread_local struct {
     int draining; /* the Tasks of a failed test end */
 } scopes;
 
-/* Set by a test binary that has async tests. */
-static void (*drain_tasks)(void (*stuck)(void));
+/* Set by a test binary that has async tests. With `ending`, the failed Task ends for those that wait for it. */
+static void (*drain_tasks)(void (*report)(void), uint8_t ending);
 
 static task_context *context(void) {
     void **slot = sigil_test_slot != NULL ? sigil_test_slot : &sigil_test_root;
@@ -116,6 +130,62 @@ static void on_stuck_tasks(void) {
     failure("cleanup", "cleanup", "", "", message);
 }
 
+static void release_at(size_t index) {
+    held_scope scope = scopes.items[index];
+    memmove(&scopes.items[index], &scopes.items[index + 1], (scopes.count - index - 1) * sizeof(*scopes.items));
+    --scopes.count;
+    ++scopes.releasing;
+    push_name(&context()->released, scope.provider);
+    scope.run(scope.target, scope.environment);
+    pop_name(&context()->released);
+    --scopes.releasing;
+}
+
+static void forget_finally(size_t index) {
+    memmove(&scopes.finals[index], &scopes.finals[index + 1],
+            (scopes.final_count - index - 1) * sizeof(*scopes.finals));
+    --scopes.final_count;
+}
+
+/* A Task that unwinds releases its own scopes. A release that it could not finish stops the case, as one that
+ * `sigil_test_scope_release_task` runs does. The scope may have called itself closed, so the file opens again. */
+static void on_cut_release(void) {
+    record("open\n");
+    sigil_report("cleanup did not complete: the release waits for a Task of the test");
+    fflush(NULL);
+    sigil_stop(SIGIL_ABORT);
+}
+
+/* What is left after a failed assertion: the `finally` blocks of the failing call with the releases of what it
+ * entered inside them and its other releases, then the Tasks that wait for it, then the releases that are left. A jump cannot leave a fiber, so
+ * the blocks around a generator that fails do not run. */
+static SIGIL_NORETURN void unwind(void) {
+    sigil_fiber *fiber = sigil_fiber_current();
+    for (size_t index = scopes.final_count; index > 0; --index) {
+        held_finally *entry = scopes.finals[index - 1];
+        if (entry->fiber != fiber) continue;
+        while (scopes.count > 0 && scopes.items[scopes.count - 1].id > entry->order &&
+               scopes.items[scopes.count - 1].fiber == fiber) {
+            release_at(scopes.count - 1);
+        }
+        forget_finally(index - 1);
+        _longjmp(entry->frame, 1); /* the entry is not freed: the process stops */
+    }
+    for (size_t index = scopes.count; index > 0; --index) {
+        if (index <= scopes.count && scopes.items[index - 1].fiber == fiber) release_at(index - 1);
+    }
+    if (drain_tasks != NULL && !sigil_in_worker()) {
+        scopes.draining = 1;
+        drain_tasks(on_cut_release, 1);
+        scopes.draining = 0;
+    }
+    /* A release that fails an assertion comes back here, which releases the rest. */
+    while (scopes.count > 0) release_at(scopes.count - 1);
+    record("closed\n");
+    fflush(NULL);
+    sigil_stop(SIGIL_ABORT);
+}
+
 static void on_assertion(const char *message) {
     char text[400];
     const char *shown = message == NULL ? "condition is false" : message;
@@ -127,20 +197,10 @@ static void on_assertion(const char *message) {
     /* The Tasks end before the releases of what they use. A worker is no test of its own. */
     if (drain_tasks != NULL && !sigil_in_worker()) {
         scopes.draining = 1;
-        drain_tasks(on_stuck_tasks);
+        drain_tasks(on_stuck_tasks, 0);
         scopes.draining = 0;
     }
-    /* A release that fails an assertion comes back here, which releases the rest. */
-    while (scopes.count > 0) {
-        held_scope scope = scopes.items[--scopes.count];
-        ++scopes.releasing;
-        push_name(&context()->released, scope.provider);
-        scope.run(scope.target, scope.environment);
-        pop_name(&context()->released);
-        --scopes.releasing;
-    }
-    record("closed\n");
-    fflush(NULL);
+    unwind();
 }
 
 static void on_secondary(const char *message, int length) {
@@ -157,7 +217,7 @@ static void watch(void) {
     sigil_secondary_hook = on_secondary;
 }
 
-void sigil_test_scope_watch_tasks(void (*drain)(void (*stuck)(void))) {
+void sigil_test_scope_watch_tasks(void (*drain)(void (*report)(void), uint8_t ending)) {
     watch();
     drain_tasks = drain;
 }
@@ -173,7 +233,8 @@ int64_t sigil_test_scope_hold_with(sigil_test_runner run, void *target, void *en
     }
     if (scopes.count == 0) record("open\n");
     held_scope *held = &scopes.items[scopes.count++];
-    *held = (held_scope){.id = ++scopes.next, .run = run, .target = target, .environment = environment};
+    *held = (held_scope){.id = ++scopes.next, .run = run, .target = target, .environment = environment,
+                         .fiber = sigil_fiber_current()};
     snprintf(held->provider, NAME_SIZE, "%s", top_name(&context()->setting));
     pop_name(&context()->setting);
     return scopes.next;
@@ -220,6 +281,43 @@ void sigil_test_scope_reset(int64_t mark) {
 /* The setup of a provider that holds nothing has ended. */
 void sigil_test_scope_leave(void) {
     pop_name(&context()->setting);
+}
+
+void *sigil_test_finally_enter(void) {
+    watch();
+    if (scopes.final_count == scopes.final_capacity) {
+        size_t capacity = scopes.final_capacity == 0 ? 8 : scopes.final_capacity * 2;
+        held_finally **grown = realloc(scopes.finals, capacity * sizeof(*grown));
+        if (grown == NULL) sigil_abort_oom();
+        scopes.finals = grown;
+        scopes.final_capacity = capacity;
+    }
+    held_finally *entry = malloc(sizeof(*entry));
+    if (entry == NULL) sigil_abort_oom();
+    entry->fiber = sigil_fiber_current();
+    entry->order = ++scopes.next;
+    scopes.finals[scopes.final_count++] = entry;
+    return entry->frame;
+}
+
+/* The `try` is left the usual way. */
+void sigil_test_finally_leave(void *frame) {
+    for (size_t index = scopes.final_count; index > 0; --index) {
+        if ((void *)scopes.finals[index - 1] != frame) continue;
+        free(scopes.finals[index - 1]);
+        forget_finally(index - 1);
+        break;
+    }
+    if (scopes.final_count == 0) {
+        free(scopes.finals);
+        scopes.finals = NULL;
+        scopes.final_capacity = 0;
+    }
+}
+
+/* The end of a `finally` block that a failed assertion jumped to. */
+void sigil_test_finally_resume(void) {
+    unwind();
 }
 
 void sigil_test_scope_release(void *target, void *environment) {

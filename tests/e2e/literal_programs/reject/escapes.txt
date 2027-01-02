@@ -1,0 +1,15 @@
+3 E0380 string literal has an unsupported escape \q
+8 E0380 string literal has an unsupported escape \q
+9 E0380 string literal has an unsupported escape \x; write the character as \u{HEX}
+10 E0380 string literal has an unsupported escape \u; write the character as \u{HEX}
+11 E0380 string literal has an invalid Unicode scalar
+12 E0380 string literal has an invalid Unicode escape
+13 E0380 string literal has an invalid Unicode escape
+14 E0380 string literal has an invalid Unicode escape
+15 E0380 char literal has an unsupported escape \a
+16 E0380 char literal has an unsupported escape \u; write the character as \u{HEX}
+17 E0380 char literal has an unsupported escape \1
+18 E0380 char literal has an unsupported escape \N
+19 E0380 char literal has an invalid Unicode escape
+20 E0380 char literal must decode to exactly one character
+21 E0380 string literal has an unsupported escape \q

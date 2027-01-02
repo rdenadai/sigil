@@ -15,7 +15,8 @@
             try self.destructure_variadic_tuple(pattern, source, names, projections)
         else:
             let rests: list[ListRestBinding] = []
-            try self.test_pattern(pattern, source, '', names, rests)
+            # The names borrow from the source, which is released below.
+            try self.test_pattern(pattern, Operand { ...source, owned: false }, '', names, rests)
             for binding in rests:
                 let copy = self.copy_pattern_tail(binding)
                 projections.append(copy)

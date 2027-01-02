@@ -317,8 +317,12 @@ resource phases may block. Join or cancel and drain test-owned tasks before
 release. A forced stop can interrupt cleanup and must be reported.
 
 A failed assertion cancels the Tasks of the test and runs them to their end
-before the releases, in every async test, with or without `@inject`. The Task
-that failed and those that wait for it are not resumed. A second failure while
+before the releases, in every async test, with or without `@inject`. Then the
+`finally` blocks around the failure run, innermost first, with the releases of
+what was entered inside them, in synchronous tests too. The Task that failed
+then ends as a cancelled one for those that wait for it, which unwind. A jump
+cannot leave a fiber: the `finally` blocks around the reader of a generator that
+fails do not run. A second failure while
 they end is secondary and does not cancel again. Tasks that cannot end are a
 secondary cleanup failure, and the deadline of the runner covers a cleanup
 that hangs.
@@ -947,6 +951,10 @@ the migration, failure handling, coverage and runner checks pass.
 - Conditions written as the literal `true` or `false` are no longer branch
   decisions, because one outcome could never happen and held coverage below
   100%. `and` and `or` on junctions are not listed either, for the same reason.
+- A failed assertion now runs the `finally` blocks of the failing Task and of
+  those that wait for it, and those of a synchronous test
+  ([#857](https://git.rdenadai.dev/rdenadai/sigil/issues/857)). Before, they
+  never ran. Compatibility: a failed test can run code that it skipped.
 - Added `Iterator[T]` sources of `@parametrize` and `@case`, the last deferred
   item. A cursor is read up to the first item over a limit, and one that
   something else holds fails the run.

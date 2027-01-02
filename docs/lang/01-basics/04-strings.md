@@ -61,6 +61,9 @@ When `to_string` performs an [effect](../04-expert/01-effects.md) or waits for
 input, the value must be a variable or a field, as in `{today}`, and not part of
 another value.
 
+A template takes the escapes of a quoted string, such as `\n` and `\u{e9}`. Write `\{` and
+`\}` for the braces themselves.
+
 Put an `r` before a string to take each `\` as it is: `r'\d+'` has three characters. A text with a
 `'` goes in `r"..."`. This form is for patterns of [`std.formats.regex`](../std/formats/regex.md).
 

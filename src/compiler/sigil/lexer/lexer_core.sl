@@ -467,6 +467,10 @@ export class Scanner:
             if ch == '\\' and next == '\\' and brace < 0:
                 cursor += 2
                 continue
+            # The brace of `\u{41}` is part of the escape and opens no interpolation.
+            if ch == '\\' and next == 'u' and text.at(cursor + 2) == '{' and brace < 0:
+                cursor += 3
+                continue
             if ch == '`':
                 if brace >= 0:
                     fail(self.errors, 'Backtick not allowed inside interpolation body', row, cursor)
@@ -503,6 +507,10 @@ export class Scanner:
             if ch == '\\' and (next == '{' or next == '}' or next == '\\'):
                 raw.append(next == '\\' ? '\\\\' : next)
                 pos += 2
+                continue
+            if ch == '\\' and next == 'u' and text.at(pos + 2) == '{':
+                raw.append('\\u{')
+                pos += 3
                 continue
             if ch == '{':
                 if raw.len() != 0 or segmented:

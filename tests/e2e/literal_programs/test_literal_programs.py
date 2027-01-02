@@ -1,4 +1,4 @@
-"""SEP-020: custom numeric literal suffixes.
+"""Literals: SEP-020 numeric suffixes and SEP-005 text escapes.
 
 Each behaviour is a Sigil program next to what it must write, so the port of these tests to Sigil keeps the files:
 `run/` has programs with their standard output, and `reject/` programs with the diagnostics of the analyzer, one

@@ -92,6 +92,7 @@
                 let _ = self.loops.pop()
             self.pending_exits.append(ControlExit { payload: transfer.payload, loop_depth: frame.loop_depth,
                                                     try_depth: self.try_frames.len() })
+            self.leave_finally(frame)
             transferred := try self.block(frame.cleanup)
             let _ = self.pending_exits.pop()
         if not transferred:
@@ -140,6 +141,8 @@
             frame.kind := kind
             frame.dispatch := `try_catch{label}`
             frame.address := self.entry_slot(self.layouts.payload_type(frame.kind))
+        if self.layouts.testing and cleanup.len() != 0:
+            frame.registered := try self.register_finally(cleanup, label)
         self.try_frames.append(frame)
         let finished = try self.block(node.children.get(0).children)
         let _ = self.try_frames.pop()
@@ -152,7 +155,37 @@
         if finished and caught:
             return Ok(true)
         self.lines.append(`{done}:`)
+        self.leave_finally(frame)
         return self.block(cleanup)
+
+    # A failed assertion does not unwind: in a test binary it jumps back here to run the `finally` block. The jump
+    # finds the variables in memory, which an optimized function would not keep up to date.
+    fn register_finally(self, cleanup: list[Node], label: string) -> Result[string, CodegenError]:
+        self.native_declarations.set('sigil_test_finally_enter', 'declare ptr @sigil_test_finally_enter()')
+        self.native_declarations.set('sigil_test_finally_leave', 'declare void @sigil_test_finally_leave(ptr)')
+        self.native_declarations.set('sigil_test_finally_resume', 'declare void @sigil_test_finally_resume()')
+        self.native_declarations.set('_setjmp', 'declare i32 @_setjmp(ptr) returns_twice')
+        self.jumps_back := true
+        let registered = self.output('call ptr @sigil_test_finally_enter()')
+        let status = self.output(`call i32 @_setjmp(ptr {registered}) returns_twice`)
+        let failed = self.output(`icmp ne i32 {status}, 0`)
+        self.lines.append(`    br i1 {failed}, label %finally_failed{label}, label %finally_entered{label}`)
+        self.lines.append(`finally_failed{label}:`)
+        if not try self.block(cleanup):
+            self.lines.append('    call void @sigil_test_finally_resume()')
+            self.lines.append('    unreachable')
+        self.lines.append(`finally_entered{label}:`)
+        return Ok(registered)
+
+    fn leave_finally(self, frame: TryFrame) -> None:
+        if frame.registered != '':
+            self.lines.append(`    call void @sigil_test_finally_leave(ptr {frame.registered})`)
+
+    # The frame of a `catch` clause: it has the `finally` of its `try`, and catches nothing.
+    fn inner_frame(self, frame: TryFrame) -> TryFrame:
+        let inner = TryFrame(frame.variables, frame.cleanup, frame.scope_start, frame.loop_depth, frame.task_scope_depth)
+        inner.registered := frame.registered
+        return inner
 
     fn emit_catches(self, clauses: list[Node], frame: TryFrame, done: string) -> Result[bool, CodegenError]:
         let outer = self.values
@@ -184,7 +217,7 @@
                 self.bind(name, value)
             for binding in rests:
                 self.bind(binding.pattern.value, self.copy_pattern_tail(binding))
-            self.try_frames.append(TryFrame(frame.variables, frame.cleanup, frame.scope_start, frame.loop_depth, frame.task_scope_depth))
+            self.try_frames.append(self.inner_frame(frame))
             let returned = try self.block(clause.children.get(clause.children.len() - 1).children, scoped=false)
             let _ = self.try_frames.pop()
             if not returned:
@@ -198,7 +231,7 @@
                 return Ok(all_return)
             self.lines.append(`{rejected}:`)
         # Run this try's finally before forwarding an unmatched error.
-        self.try_frames.append(TryFrame(frame.variables, frame.cleanup, frame.scope_start, frame.loop_depth, frame.task_scope_depth))
+        self.try_frames.append(self.inner_frame(frame))
         try self.emit_error(Operand { ...borrowed, owned: true }, clauses.get(clauses.len() - 1))
         let _ = self.try_frames.pop()
         return Ok(all_return)

@@ -93,7 +93,7 @@
         for node in nodes:
             if node.kind in ['MainDeclaration', 'FunctionDeclaration', 'ExternWrapper']:
                 self.register_with_lengths(node, final_numbers)
-            else if self.record_needs_lengths(node):
+            else if self.record_needs_lengths(node) and not self.record_needs_inference(node):
                 let layout = self.records.get(node.value)
                 if layout is RecordLayout:
                     self.define_record(node, layout)
@@ -107,6 +107,7 @@
                     self.error(routine.token, 'E0332', `{category} '{routine.value}' cannot be decorated`)
             else:
                 scanned := self.track_module_numbers(node, nodes, invoked, scanned)
+        self.define_inferred_records(nodes)
         # A field whose length depends on comptime can add an initializer
         # during registration. Derive and register helpers after all fields exist.
         for generated in self.add_record_derives(nodes, delayed=true):
@@ -114,6 +115,7 @@
         for generated in self.generated_functions:
             nodes.append(generated)
             self.register_with_lengths(generated, final_numbers)
+        self.type_inferred_initializers()
         self.signature_phase := false
         for issue in self.rejected_parameters:
             let _ = self.annotation_issue(issue)
@@ -227,6 +229,7 @@
                     let kind = self.records.substitute(check.signature.hash_uses.get(index), check.bindings)
                     if not self.check_hashed_value(kind, check.token):
                         break
+            self.link_defaults_through_calls(nodes)
             self.check_initializer_cycles()
             self.check_omitted_effects()
             self.validate_blocking_calls()

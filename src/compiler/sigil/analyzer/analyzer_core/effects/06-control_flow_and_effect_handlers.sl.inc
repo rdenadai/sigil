@@ -529,6 +529,8 @@
             self.annotate(node, 'ellipsis')
             return false
         if node.kind == 'ContractClause':
+            if node.children.len() == 3 and node.children.get(2).kind == 'ContractMessage':
+                self.message_escapes([node.children.get(2)])
             self.contract_depth += 1
             if node.value == 'ensures':
                 self.check_postcondition(node)
@@ -609,6 +611,7 @@
             let _ = self.expression_type(node)
             return node.kind == 'AbortExpression'
         else if node.kind == 'AssertStatement':
+            self.message_escapes(node.children.get(node.children.len() - 1).children)
             let condition = node.children.get(0)
             let kind = self.expression_type(condition)
             if self.records.accepts('bool', kind):

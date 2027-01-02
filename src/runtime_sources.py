@@ -333,7 +333,8 @@ class RuntimeParts:
             inputs += test_object_inputs()
         if self.properties:
             inputs += property_runtime_inputs()
-        if self.generators:
+        # The scopes of a test ask for the fiber that runs.
+        if self.generators or self.test_objects or self.properties:
             inputs += generator_runtime_inputs()
         if self.platform_helpers:
             inputs += platform_runtime_inputs()

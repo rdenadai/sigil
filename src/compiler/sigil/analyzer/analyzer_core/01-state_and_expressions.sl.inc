@@ -90,6 +90,8 @@ export class ScalarAnalysis:
     pub errors: list[AnalysisIssue] = []
     generated_positions: int64 = 0
     pub generated_functions: list[Node] = []
+    # The initializers of the fields with no declared type, with the type of each default.
+    inferred_initializers: map[string, string] = {}
     open_results: list[AnalysisIssue] = []
     open_variants: list[OpenVariant] = []
     selected_pattern_types: map[string, string] = {}

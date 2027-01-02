@@ -198,22 +198,25 @@
             return result
         return None
 
+    fn holds_comptime(self, node: Node) -> bool:
+        if node.kind == 'ComptimeExpression':
+            return true
+        for child in node.children:
+            if self.holds_comptime(child):
+                return true
+        return false
+
     fn resolve_array_lengths(self, node: Node) -> Node:
         if node.kind == 'ArrayLength':
             let operand = node.children.get(0)
-            if operand.kind == 'ComptimeExpression':
-                if self.signature_phase:
-                    let known = self.signature_constant(operand)
-                    if known is ConstantValue and integer_type(known.kind):
-                        return Node(node.kind, string(known.number), node.token, node.children)
-                else:
-                    let before = self.errors.len()
-                    let _ = self.expression_type(operand)
-                    if self.errors.len() > before and self.errors.get(before).code == 'E0361':
-                        let failure = self.errors.get(before)
-                        loop self.errors.len() > before:
-                            let _ = self.errors.pop()
-                        self.error(operand.token, 'E0405', `cannot evaluate this expression: {failure.message}`, note=failure.note)
+            if not self.signature_phase and self.holds_comptime(operand):
+                let before = self.errors.len()
+                let _ = self.expression_type(operand)
+                if self.errors.len() > before and self.errors.get(before).code == 'E0361':
+                    let failure = self.errors.get(before)
+                    loop self.errors.len() > before:
+                        let _ = self.errors.pop()
+                    self.error(operand.token, 'E0405', `cannot evaluate this expression: {failure.message}`, note=failure.note)
             if self.pending_integer(operand):
                 return Node(node.kind, '?', node.token, node.children)
             let length = self.integer_constant(operand)
@@ -638,10 +641,17 @@
                         if kind == '':
                             return
                 else:
-                    if not written or layout.c_layout:
+                    if layout.c_layout:
                         self.skip(initializer.token)
                         return
-                    self.generate_record_initializer(layout, member, first, initializer)
+                    if written:
+                        self.generate_record_initializer(layout, member, [first], initializer)
+                    else:
+                        kind := self.expression_type(initializer)
+                        if kind == '':
+                            return
+                        self.generate_record_initializer(layout, member, [], initializer)
+                        self.inferred_initializers.set(self.record_initializer_name(layout, member.value), kind)
                 if not written:
                     layout.inferred_fields.set(member.value, member.token)
                 layout.defaults.set(member.value, initializer)
@@ -689,13 +699,13 @@
                 if self.literal_default_type(layout, member, initializer, field.kind) == '':
                     return
 
-    fn generate_record_initializer(self, layout: RecordLayout, member: Node, kind: Node, initializer: Node) -> None:
+    fn generate_record_initializer(self, layout: RecordLayout, member: Node, kind: list[Node], initializer: Node) -> None:
         let anchor = member.token
         let name = self.record_initializer_name(layout, member.value)
         let returned = Node('ReturnStatement', '', initializer.token, [initializer])
         self.generated_functions.append(Node('FunctionDeclaration', name, anchor, [
             Node('Parameters', '++', anchor, []),
-            Node('ReturnType', '', anchor, [kind]),
+            Node('ReturnType', '', anchor, kind),
             Node('Block', '', anchor, [returned]),
             Node('TypeParameters', '', anchor, []),
             Node('EffectList', '', anchor, []),

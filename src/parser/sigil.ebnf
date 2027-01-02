@@ -603,7 +603,8 @@ raw_string_literal = "r", single_quote, ? characters except a single quote ?, si
                    | "r", double_quote, ? characters except a double quote ?, double_quote;
 char_literal = "c", single_quote, { character | escape }, single_quote;
 byte_literal = "b", single_quote, { character | escape }, single_quote;
-string_template = backtick, { character | interpolation }, backtick;
+(* The brace of `\u{HEX}` belongs to the escape and opens no interpolation. *)
+string_template = backtick, { character | escape | interpolation }, backtick;
 interpolation = lbrace, expression, rbrace;
 custom_numeric_literal = number, custom_numeric_suffix;
 custom_numeric_suffix = identifier;

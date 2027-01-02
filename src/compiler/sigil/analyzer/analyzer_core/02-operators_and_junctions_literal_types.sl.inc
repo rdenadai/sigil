@@ -145,6 +145,9 @@
             return target
         if target != actual and numeric_type(target) and self.records.accepts(target, actual):
             return target
+        # A narrow element takes a value computed at compile time as a declaration does.
+        if target in ['int8', 'int32'] and target != actual and value.kind == 'ComptimeExpression' and self.can_store(target, actual, value):
+            return target
         if (target.contains('.refined.') or actual.contains('.refined.')) and self.records.accepts(target, actual):
             return target
         if target == 'Option[int8]' and integer_type(actual):
@@ -702,9 +705,24 @@
         let kinds = family == 'map' ? [key, value] : [key]
         return self.checked_collection(self.records.apply_type(family, kinds), node.token)
 
+    # Every literal that code generation decodes is checked here, so that `check` and `run` agree.
+    fn text_escapes(self, node: Node, double_quote: bool = false) -> bool:
+        let problem = string_escape_problem(node.value, double_quote=double_quote)
+        if problem == '':
+            return true
+        self.error(node.token, 'E0380', `string literal has an {problem}`)
+        return false
+
+    # The message of a contract or of an assertion is a literal that has no type to infer.
+    fn message_escapes(self, messages: list[Node]) -> None:
+        for message in messages:
+            let _ = self.text_escapes(message)
+
     fn string_template(self, node: Node) -> string:
         for part in node.children:
             if part.kind == 'TemplateText':
+                if not self.text_escapes(part, double_quote=true):
+                    return ''
                 self.annotate(part, 'string')
                 continue
             let kind = self.expression_type(part)

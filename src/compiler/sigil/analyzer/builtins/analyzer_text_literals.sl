@@ -2,7 +2,6 @@ from analyzer_scalars import integer_literal, plain_byte
 
 const HEX = '0123456789abcdefABCDEF'
 const STRING_ESCAPES = ['\\', '\'', 'n', 'r', 't', '0']
-const PYTHON_ESCAPES = ['\\', '\'', '"', 'a', 'b', 'f', 'n', 'r', 't', 'v']
 
 fn digits_in(part: string, alphabet: string) -> bool:
     if part == '':
@@ -18,7 +17,8 @@ fn unicode_scalar(digits: string) -> bool:
         return false
     return candidate <= 1114111 and (candidate < 55296 or candidate > 57343)
 
-export fn string_escape_problem(raw: string) -> string:
+# A template and a char also take `\"`, which a quoted string does not.
+export fn string_escape_problem(raw: string, double_quote: bool = false) -> string:
     if not raw.contains('\\'):
         return ''
     let characters: list[string] = []
@@ -33,7 +33,7 @@ export fn string_escape_problem(raw: string) -> string:
         if index == characters.len():
             return 'unterminated escape'
         let escape = characters.get(index)
-        if STRING_ESCAPES.contains(escape):
+        if STRING_ESCAPES.contains(escape) or double_quote and escape == '"':
             index += 1
             continue
         if escape == 'u' and index + 1 < characters.len() and characters.get(index + 1) == '{':
@@ -85,33 +85,11 @@ export fn byte_literal_value(raw: string) -> Option[int64]:
         'v' => 11
         _ => None
 
+# A char takes the escapes of a string, the ones that code generation decodes.
 export fn char_escape_problem(raw: string) -> string:
-    if raw.starts_with('\\u{') and raw.ends_with('}'):
-        # A character body uses the same base-16 convention as an integer.
-        let digits = raw.slice(3, raw.len() - 1).trim()
-        if not unicode_scalar(digits):
-            return 'invalid Unicode escape'
+    let problem = string_escape_problem(raw, double_quote=true)
+    if problem != '':
+        return `char literal has an {problem}`
+    if raw == '\\"' or single_string_scalar(raw):
         return ''
-    if raw.contains('\\x'):
-        return 'unsupported escape \\x in char literal'
-    if raw.starts_with('\\'):
-        let escape = raw.slice(1, raw.len())
-        if PYTHON_ESCAPES.contains(escape) or escape.len() <= 3 and digits_in(escape, '01234567'):
-            return ''
-        if escape.starts_with('N{'):
-            return '@unicode-name'
-        let digits_width: int64 = escape.starts_with('u') ? 4 : escape.starts_with('U') ? 8 : 0
-        if digits_width != 0:
-            let digits = escape.slice(1, escape.len())
-            if digits.len() != digits_width or not digits_in(digits, HEX):
-                return 'invalid char literal'
-            let number = integer_literal(`0x{digits}`) ?? 0
-            if number > 1114111:
-                return 'invalid char literal'
-            if number >= 55296 and number <= 57343:
-                return 'char literal must be a valid Unicode scalar'
-            return ''
-    let count = 0
-    for _ in raw:
-        count += 1
-    return count == 1 ? '' : 'char literal must decode to exactly one character'
+    return 'char literal must decode to exactly one character'

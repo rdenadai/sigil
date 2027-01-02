@@ -359,6 +359,9 @@
     fn integer_constant(self, node: Node) -> Option[int64]:
         if node.kind == 'ComptimeExpression':
             let known = self.comptime_values.get(constant_site(node))
+            # A signature is read before the bodies that evaluate their values.
+            if known is None and self.signature_phase:
+                known := self.signature_constant(node)
             return known is ConstantValue and integer_type(known.kind) ? known.number : None
         if node.kind == 'IntegerLiteral':
             return integer_literal(node.value)

@@ -89,9 +89,6 @@
             return ''
         if node.kind == 'CharLiteral':
             let problem = char_escape_problem(node.value)
-            if problem == '@unicode-name':
-                self.skip(node.token)
-                return ''
             if problem != '':
                 self.error(node.token, 'E0380', problem)
                 return ''
@@ -106,11 +103,7 @@
             self.error(node.token, 'E0300', 'Complex literal component is out of range for float64')
             return ''
         if node.kind == 'StringLiteral':
-            let problem = string_escape_problem(node.value)
-            if problem != '':
-                self.error(node.token, 'E0380', `string literal has an {problem}`)
-                return ''
-            return 'string'
+            return self.text_escapes(node) ? 'string' : ''
         if node.kind == 'EllipsisLiteral':
             self.annotate(node, 'ellipsis')
             return 'ellipsis'

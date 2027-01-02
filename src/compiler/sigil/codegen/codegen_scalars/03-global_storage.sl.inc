@@ -72,7 +72,8 @@
         return ' '.join(lines)
 
     fn defined_function(self, header: string, body: list[string]) -> list[string]:
-        let instructions = [`define {header} \{`, 'entry:']
+        let attributes = self.jumps_back ? ' noinline optnone' : ''
+        let instructions = [`define {header}{attributes} \{`, 'entry:']
         for allocation in self.allocations:
             instructions.append(allocation)
         for instruction in body:
