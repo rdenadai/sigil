@@ -46,8 +46,10 @@ LLVM 21 is the only supported version. Releases are Linux x86-64.
 
 ## Working
 
-- Work in a worktree on a branch from `origin/main`, never in the main checkout:
-  `git worktree add -b fix/area-thing .worktrees/fix/area-thing origin/main`.
+- Work in a worktree on a branch from the open release branch, never in the main
+  checkout:
+  `git worktree add -b fix/area-thing .worktrees/fix/area-thing origin/release/vX.Y.Z`.
+  Without an open release branch, and for a hotfix, use `origin/main`.
 - One concern per branch and per PR.
 - Never use a bare `git stash`: the stash is shared between worktrees.
 - `bin/sigil` runs the compiler in `SIGIL_TOOLCHAIN` or `build/installed`, filled
@@ -77,7 +79,7 @@ running the command. A regression test must fail without the fix.
 
 | Change | Run |
 |---|---|
-| Markdown in `docs/` or the root `README.md` | `bash .forgejo/ci/check-docs.sh origin/main` |
+| Markdown in `docs/` or the root `README.md` | `bash .forgejo/ci/check-docs.sh <base branch>` |
 | Other Markdown | check the commands and links it names |
 | Workflows | validate the YAML, the path filters and the commands |
 | Code | the block below, then the native tests it touches |
@@ -101,6 +103,21 @@ uv run python .forgejo/ci/check-mypy.py
 - Run `tests/test_examples.py` after any lexer, parser or grammar change.
 - `git diff --check` must be clean.
 
+## Release branches
+
+`main` holds what was released. The work for the next version goes into one
+branch, `release/vX.Y.Z`, created from `main` right after the previous tag.
+
+1. A pull request targets the release branch and is merged with **squash**: one
+   commit for each pull request. Its title is the commit subject.
+2. When the version is complete, set the version number on the release branch,
+   start the `Sigil` workflow on it by hand, and open a pull request into `main`.
+3. Merge that pull request with a **merge commit**, never a squash.
+4. Start the `Sigil` workflow on `main`, and tag the merge commit when it passes.
+
+A hotfix of the released version targets `main`, is released as a new `PATCH`,
+and `main` is then merged into the release branch with a merge commit.
+
 ## Commits, PRs and releases
 
 - [Conventional Commits](https://www.conventionalcommits.org):
@@ -114,8 +131,8 @@ uv run python .forgejo/ci/check-mypy.py
 - Merge only with green CI.
 - Versions are `vMAJOR.MINOR.PATCH`. Before `v1.0.0`, `MINOR` rises for a feature
   or an incompatible change, `PATCH` for a fix.
-- A tag publishes a release, after a full run of the `Sigil` workflow passed on
-  the commit. Start one by hand if the nightly run did not cover it.
+- A tag publishes a release, after a full run of the `Sigil` workflow, started
+  by hand, passed on the commit. A nightly run does not count.
 
 ## Language behavior
 

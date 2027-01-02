@@ -54,7 +54,7 @@ The installed compiler reports what it was built from.
 
 ```sh
 $ sigil --version
-sigil 0.2.0
+sigil 0.3.0
 commit: 0123456789abcdef0123456789abcdef01234567
 LLVM: 21.1.8
 ```

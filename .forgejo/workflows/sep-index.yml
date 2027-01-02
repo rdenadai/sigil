@@ -1,7 +1,7 @@
 name: SEP catalog
 on:
   pull_request:
-    branches: ["main", "docs/sep-*"]
+    branches: ["main", "release/**", "docs/sep-*"]
     paths:
       - "README.md"
       - "docs/*.md"

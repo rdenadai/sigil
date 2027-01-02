@@ -2,7 +2,7 @@ name: Sigil native bootstrap
 
 on:
   pull_request:
-    branches: [main]
+    branches: [main, 'release/**']
     # The job proves that the seed builds the compiler of the pull request: a change of text or of another
     # workflow cannot change that.
     paths-ignore:

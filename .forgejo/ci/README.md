@@ -18,7 +18,9 @@ builds the stage-zero compiler, unoptimized, with its runtime and its
 AddressSanitizer archive. The native tests then run against that compiler:
 `tests/packages`, `tests/cli`, `tests/formatter`, `tests/linter` and
 `tests/test_examples.py` on pull requests, and `tests/e2e` as well on the
-nightly schedule and on manual runs. The fast selection leaves those
+nightly schedule and on manual runs. The nightly run tests the newest
+`release/*` branch while it has commits that `main` does not have, and `main` otherwise. Pull requests into
+`main` or into a release branch run the same checks. The fast selection leaves those
 directories out. Python is the test harness there, not the compiler under
 test; only the tests that mock the Python toolchain still run it. A merge into
 `main` starts no run, so a native regression in `tests/e2e` can stay on `main`
@@ -79,8 +81,9 @@ still use it, so they run in separate steps on the nightly and manual runs only.
 The native bootstrap does not run for a pull request that changes only Markdown, the documentation check or another
 workflow.
 
-The [release workflow](../workflows/release.yml) publishes a commit only after a nightly or manual run of the tests
-passed on it. Before a tag, start a run by hand on the commit if the nightly run did not cover it.
+The [release workflow](../workflows/release.yml) publishes a commit only after a manual run of the tests
+passed on it. Start one by hand on the commit before a tag. A nightly run does not count, because it may test a
+release branch.
 
 Run the mypy gate locally with `uv run python .forgejo/ci/check-mypy.py`.
 The initial baseline records 5,728 errors from mypy 1.18.2 at `baab3d2`.

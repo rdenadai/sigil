@@ -140,7 +140,8 @@ jobs:
           full = [
               run for run in runs
               if run["workflow_id"] == "python-tests.yml" and run["commit_sha"] == revision
-              and run["status"] == "success" and run["trigger_event"] in ("schedule", "workflow_dispatch")
+              # A nightly run may test a release branch while it records the commit of main.
+              and run["status"] == "success" and run["trigger_event"] == "workflow_dispatch"
           ]
           if not full:
               sys.exit(f"No full test run of {revision} passed. Run the Sigil workflow by hand on that commit, "
